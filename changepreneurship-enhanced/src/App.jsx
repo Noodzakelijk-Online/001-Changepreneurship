@@ -51,6 +51,7 @@ const BusinessPillarsPlanning = React.lazy(() => import('./components/assessment
 const ProductConceptTesting = React.lazy(() => import('./components/assessment/ProductConceptTesting'));
 const BusinessDevelopmentDecisionMaking = React.lazy(() => import('./components/assessment/BusinessDevelopmentDecisionMaking'));
 const BusinessPrototypeTesting = React.lazy(() => import('./components/assessment/BusinessPrototypeTesting'));
+const MVPActionReviewPage = React.lazy(() => import('./pages/MVPActionReviewPage.jsx'));
 import LandingPage from "./components/LandingPage";
 import UnifiedDashboard from "./components/dashboard/UnifiedDashboard";
 import ProfileSettings from "./components/ProfileSettings";
@@ -570,6 +571,11 @@ function App() {
                 <Route path="/ai-insights/recommendations" element={<AIInsightsPage />} />
                 <Route path="/strategy-engine" element={<StrategyEnginePage />} />
                 <Route path="/evidence-ledger" element={<EvidenceLedgerPage />} />{/* Sprint E3 */}
+                <Route path="/mvp-action-review" element={
+                  <React.Suspense fallback={<div className="p-8 text-slate-500">Loading MVP action review...</div>}>
+                    <MVPActionReviewPage />
+                  </React.Suspense>
+                } />
               <Route path="/graduation" element={<GraduationPage />} />{/* Sprint P5 */}
               <Route path="/mode/:mode" element={<OperatingModePage />} />{/* Sprint P5 */}
               <Route path="/post-journey" element={<PostJourneyCockpitPage />} />{/* P0 post-journey */}
