@@ -65,6 +65,7 @@ from src.routes.professional_review import professional_review_bp  # S8-2
 from src.routes.privacy import privacy_bp  # S11-1
 from src.routes.llm_status import llm_status_bp  # TASK-2 LLM fallback
 from src.routes.mvp_infrastructure import mvp_bp
+from src.routes.mvp_logic import mvp_logic_bp
 
 _flask_env = os.getenv("FLASK_ENV", "development")
 _test_helpers_enabled = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
@@ -204,6 +205,7 @@ app.register_blueprint(billing_bp, url_prefix="/api/v1")  # TASK-17
 app.register_blueprint(credits_bp, url_prefix="/api/v1")  # Sprint 2 — Venture Credits ledger
 app.register_blueprint(llm_status_bp, url_prefix="/api/v1")  # TASK-2 LLM fallback
 app.register_blueprint(mvp_bp, url_prefix="/api/mvp")
+app.register_blueprint(mvp_logic_bp, url_prefix="/api/mvp/logic")
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         _test_helpers_enabled:
     try:
