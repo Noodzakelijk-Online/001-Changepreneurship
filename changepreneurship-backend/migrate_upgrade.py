@@ -18,7 +18,7 @@ from sqlalchemy import text, inspect, create_engine
 from sqlalchemy.exc import ProgrammingError
 
 BASE_REVISION = "479a67b65e65"               # initial schema revision id
-HEAD_REVISION = "expand_password_hash_len"    # current head revision id
+HEAD_REVISION = "20260513_01_sprint13"        # current head revision id
 
 def main():
     url = os.environ.get("DATABASE_URL")

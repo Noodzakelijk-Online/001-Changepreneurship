@@ -66,7 +66,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       
       # CORS
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org,http://localhost:3000,http://127.0.0.1:3000}
     ports:
       - "127.0.0.1:5000:5000"  # localhost only — Caddy proxies internally
     depends_on:
@@ -92,14 +92,15 @@ services:
       dockerfile: Dockerfile
     container_name: changepreneurship-frontend
     restart: unless-stopped
-    # No direct port exposure — Caddy proxies to this service
+    ports:
+      - "127.0.0.1:3000:80"  # localhost dev access
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - changepreneurship-network
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/"]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
       interval: 30s
       timeout: 10s
       retries: 3

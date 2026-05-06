@@ -1,0 +1,593 @@
+/**
+ * Action Center — Sprint eco-system-wiring
+ *
+ * Surfaces the UserAction state machine to the founder.
+ * CEO doc §13.2: "No action is taken without the user understanding what is being done."
+ *
+ * API:
+ *   GET  /api/v1/actions/pending     → { pending: [...], count: N }
+ *   GET  /api/v1/actions/history     → { history: [...] }
+ *   POST /api/v1/actions/<id>/approve
+ *   POST /api/v1/actions/<id>/reject
+ *   POST /api/v1/actions/<id>/outcome
+ *   GET  /api/v1/actions/mentors?q=  → mentor search + auto-creates SEARCH_MENTORS action
+ */
+import React, { useState, useEffect, useCallback } from 'react'
+import { Link } from 'react-router-dom'
+import apiService from '../services/api'
+import {
+  ClipboardList, CheckCircle2, XCircle, Clock, Zap, Send,
+  Search, FileText, Users, ChevronDown, ChevronUp, RefreshCw,
+  ExternalLink, AlertTriangle, CheckCheck, Activity, Loader2,
+  ArrowRight, Info, MessageSquare, Star, X,
+} from 'lucide-react'
+
+// ─── Action type labels + icons ──────────────────────────────────────────────
+const ACTION_META = {
+  SEND_MESSAGE:                { label: 'Send Message',            icon: Send,          color: 'blue' },
+  SUBMIT_APPLICATION:          { label: 'Submit Application',      icon: FileText,      color: 'purple' },
+  CHANGE_PROFILE:              { label: 'Update Profile',          icon: Users,         color: 'slate' },
+  SEND_OUTREACH:               { label: 'Send Outreach',           icon: Send,          color: 'indigo' },
+  POST_CONTENT:                { label: 'Post Content',            icon: FileText,      color: 'pink' },
+  HIGH_IMPACT_ACTION:          { label: 'High-Impact Action',      icon: Zap,           color: 'orange' },
+  DRAFT_DOCUMENT:              { label: 'Draft Document',          icon: FileText,      color: 'slate' },
+  SEARCH_MENTORS:              { label: 'Find Mentors',            icon: Search,        color: 'cyan' },
+  DRAFT_OUTREACH:              { label: 'Draft Outreach Email',    icon: MessageSquare, color: 'blue' },
+  DRAFT_FOLLOWUP:              { label: 'Draft Follow-up',         icon: MessageSquare, color: 'slate' },
+  IMPROVE_PROFILE_SUGGESTION:  { label: 'Profile Improvement',     icon: Star,          color: 'yellow' },
+}
+
+const STATUS_META = {
+  PROPOSED:         { label: 'Awaiting Review',  cls: 'bg-amber-500/10  border-amber-500/20  text-amber-400'  },
+  REVIEWED:         { label: 'Reviewed',         cls: 'bg-sky-500/10    border-sky-500/20    text-sky-400'    },
+  APPROVED:         { label: 'Approved',         cls: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400' },
+  QUEUED:           { label: 'Queued',           cls: 'bg-purple-500/10 border-purple-500/20 text-purple-400' },
+  EXECUTED:         { label: 'Executed',         cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
+  OUTCOME_RECORDED: { label: 'Done ✓',           cls: 'bg-green-500/10  border-green-500/20  text-green-400'  },
+  REJECTED:         { label: 'Rejected',         cls: 'bg-red-500/10    border-red-500/20    text-red-400'    },
+  EXPIRED:          { label: 'Expired',          cls: 'bg-slate-500/10  border-slate-500/20  text-slate-500'  },
+  FAILED:           { label: 'Failed',           cls: 'bg-red-500/10    border-red-500/20    text-red-400'    },
+  CANCELLED:        { label: 'Cancelled',        cls: 'bg-slate-500/10  border-slate-500/20  text-slate-500'  },
+}
+
+const ICON_COLORS = {
+  blue:   'text-blue-400   bg-blue-500/10',
+  indigo: 'text-indigo-400 bg-indigo-500/10',
+  purple: 'text-purple-400 bg-purple-500/10',
+  cyan:   'text-cyan-400   bg-cyan-500/10',
+  pink:   'text-pink-400   bg-pink-500/10',
+  orange: 'text-orange-400 bg-orange-500/10',
+  yellow: 'text-yellow-400 bg-yellow-500/10',
+  slate:  'text-slate-400  bg-slate-500/10',
+}
+
+function fmtDate(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+function timeAgo(iso) {
+  if (!iso) return ''
+  const diff = Date.now() - new Date(iso).getTime()
+  const mins = Math.floor(diff / 60000)
+  if (mins < 2)  return 'just now'
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24)  return `${hrs}h ago`
+  return `${Math.floor(hrs / 24)}d ago`
+}
+
+// ─── Status badge ─────────────────────────────────────────────────────────────
+function StatusBadge({ status }) {
+  const m = STATUS_META[status] || { label: status, cls: 'bg-white/5 border-white/10 text-slate-400' }
+  return (
+    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${m.cls}`}>
+      {m.label}
+    </span>
+  )
+}
+
+// ─── Reject modal ─────────────────────────────────────────────────────────────
+function RejectModal({ actionId, onDone, onCancel }) {
+  const [reason, setReason] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+
+  async function submit() {
+    if (!reason.trim()) { setErr('Please provide a reason.'); return }
+    setLoading(true)
+    const res = await apiService.request(`/v1/actions/${actionId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    })
+    setLoading(false)
+    if (res.success) onDone()
+    else setErr(res.data?.error || 'Reject failed.')
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+      <div className="bg-[#13131a] border border-white/10 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+        <h3 className="text-sm font-semibold text-white mb-3">Reason for rejecting</h3>
+        <textarea
+          className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/50"
+          rows={3}
+          placeholder="Not relevant right now..."
+          value={reason}
+          onChange={e => { setReason(e.target.value); setErr('') }}
+        />
+        {err && <p className="text-xs text-red-400 mt-1">{err}</p>}
+        <div className="flex gap-2 mt-4">
+          <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-white/10 text-sm text-slate-400 hover:bg-white/5">
+            Cancel
+          </button>
+          <button onClick={submit} disabled={loading} className="flex-1 py-2 rounded-xl bg-red-500/20 border border-red-500/30 text-sm text-red-300 hover:bg-red-500/30 disabled:opacity-40">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : 'Reject'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── Outcome modal ────────────────────────────────────────────────────────────
+function OutcomeModal({ actionId, onDone, onCancel }) {
+  const [notes, setNotes] = useState('')
+  const [outcome, setOutcome] = useState('SUCCESS')
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+
+  async function submit() {
+    setLoading(true)
+    const res = await apiService.request(`/v1/actions/${actionId}/outcome`, {
+      method: 'POST',
+      body: JSON.stringify({ outcome: { result: outcome }, notes }),
+    })
+    setLoading(false)
+    if (res.success) onDone()
+    else setErr(res.data?.error || 'Could not record outcome.')
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+      <div className="bg-[#13131a] border border-white/10 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+        <h3 className="text-sm font-semibold text-white mb-1">Record Outcome</h3>
+        <p className="text-xs text-slate-500 mb-4">How did this action go? The platform uses this to learn.</p>
+        <div className="flex gap-2 mb-3">
+          {['SUCCESS', 'PARTIAL', 'FAILED'].map(v => (
+            <button key={v} onClick={() => setOutcome(v)}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                outcome === v
+                  ? v === 'SUCCESS' ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                  : v === 'PARTIAL' ? 'bg-yellow-500/20 border-yellow-500/40 text-yellow-300'
+                  : 'bg-red-500/20 border-red-500/40 text-red-300'
+                  : 'bg-white/5 border-white/10 text-slate-500 hover:bg-white/8'
+              }`}
+            >{v}</button>
+          ))}
+        </div>
+        <textarea
+          className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/50"
+          rows={2}
+          placeholder="Optional notes..."
+          value={notes}
+          onChange={e => setNotes(e.target.value)}
+        />
+        {err && <p className="text-xs text-red-400 mt-1">{err}</p>}
+        <div className="flex gap-2 mt-4">
+          <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-white/10 text-sm text-slate-400 hover:bg-white/5">Cancel</button>
+          <button onClick={submit} disabled={loading} className="flex-1 py-2 rounded-xl bg-indigo-600/30 border border-indigo-500/40 text-sm text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-40">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : 'Save Outcome'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── Single action card ───────────────────────────────────────────────────────
+function ActionCard({ action, onRefresh }) {
+  const meta = ACTION_META[action.action_type] || { label: action.action_type, icon: Activity, color: 'slate' }
+  const IconComp = meta.icon
+  const iconCls  = ICON_COLORS[meta.color] || ICON_COLORS.slate
+
+  const [approving, setApproving]     = useState(false)
+  const [showReject, setShowReject]   = useState(false)
+  const [showOutcome, setShowOutcome] = useState(false)
+  const [expanded, setExpanded]       = useState(false)
+
+  const isPending  = ['PROPOSED', 'REVIEWED'].includes(action.approval_status)
+  const isExecuted = action.approval_status === 'EXECUTED'
+  const isTerminal = ['OUTCOME_RECORDED', 'REJECTED', 'EXPIRED', 'FAILED', 'CANCELLED'].includes(action.approval_status)
+
+  async function handleApprove() {
+    setApproving(true)
+    await apiService.request(`/v1/actions/${action.id}/approve`, { method: 'POST' })
+    setApproving(false)
+    onRefresh()
+  }
+
+  return (
+    <>
+      <div className={`rounded-xl border p-4 transition-all ${
+        isPending
+          ? 'border-indigo-500/20 bg-indigo-500/5 hover:border-indigo-500/30'
+          : isTerminal && !isExecuted
+          ? 'border-white/5 bg-white/[0.02] opacity-60'
+          : 'border-white/8 bg-white/[0.03]'
+      }`}>
+        <div className="flex items-start gap-3">
+          {/* Icon */}
+          <div className={`mt-0.5 rounded-lg p-2 shrink-0 ${iconCls}`}>
+            <IconComp className="h-4 w-4" />
+          </div>
+
+          {/* Body */}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap mb-1">
+              <span className="text-sm font-semibold text-white">{meta.label}</span>
+              <StatusBadge status={action.approval_status} />
+              {action.requires_approval && isPending && (
+                <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
+                  Requires Approval
+                </span>
+              )}
+              {action.external_platform && (
+                <span className="text-[10px] text-slate-500 bg-white/5 border border-white/8 px-1.5 py-0.5 rounded-full">
+                  {action.external_platform}
+                </span>
+              )}
+            </div>
+
+            {action.rationale && (
+              <p className="text-xs text-slate-400 leading-relaxed mb-2">{action.rationale}</p>
+            )}
+
+            {/* Action data preview */}
+            {action.action_data && Object.keys(action.action_data).length > 0 && (
+              <button onClick={() => setExpanded(v => !v)} className="flex items-center gap-1 text-[11px] text-slate-600 hover:text-slate-400 mb-2">
+                {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                {expanded ? 'Hide details' : 'Show details'}
+              </button>
+            )}
+            {expanded && action.action_data && (
+              <div className="bg-black/30 rounded-lg p-3 mb-2 text-xs text-slate-400 font-mono leading-relaxed max-h-32 overflow-y-auto">
+                {JSON.stringify(action.action_data, null, 2)}
+              </div>
+            )}
+
+            {/* Result data if executed */}
+            {action.result_data && (
+              <div className="bg-emerald-500/5 border border-emerald-500/15 rounded-lg p-2 mb-2 text-xs text-emerald-400">
+                {action.result_data.content_preview
+                  || action.result_data.summary
+                  || action.result_data.outcome
+                  || 'Executed successfully'}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between mt-2">
+              <span className="text-[11px] text-slate-600">{timeAgo(action.proposed_at)}</span>
+
+              {/* Action buttons */}
+              <div className="flex items-center gap-2">
+                {isPending && (
+                  <>
+                    <button
+                      onClick={() => setShowReject(true)}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-red-400 border border-red-500/20 hover:bg-red-500/10 transition-colors"
+                    >
+                      <XCircle className="h-3 w-3" />
+                      Reject
+                    </button>
+                    <button
+                      onClick={handleApprove}
+                      disabled={approving}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
+                    >
+                      {approving
+                        ? <Loader2 className="h-3 w-3 animate-spin" />
+                        : <CheckCircle2 className="h-3 w-3" />}
+                      Approve
+                    </button>
+                  </>
+                )}
+                {isExecuted && (
+                  <button
+                    onClick={() => setShowOutcome(true)}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 hover:bg-indigo-500/25 transition-colors"
+                  >
+                    <CheckCheck className="h-3 w-3" />
+                    Record Outcome
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {showReject && (
+        <RejectModal
+          actionId={action.id}
+          onDone={() => { setShowReject(false); onRefresh() }}
+          onCancel={() => setShowReject(false)}
+        />
+      )}
+      {showOutcome && (
+        <OutcomeModal
+          actionId={action.id}
+          onDone={() => { setShowOutcome(false); onRefresh() }}
+          onCancel={() => setShowOutcome(false)}
+        />
+      )}
+    </>
+  )
+}
+
+// ─── Mentor search panel ──────────────────────────────────────────────────────
+function MentorSearchPanel({ onRefresh }) {
+  const [query, setQuery]     = useState('')
+  const [loading, setLoading] = useState(false)
+  const [results, setResults] = useState(null)
+  const [err, setErr]         = useState('')
+
+  async function search(e) {
+    e.preventDefault()
+    if (!query.trim()) return
+    setLoading(true); setErr(''); setResults(null)
+    const res = await apiService.request(`/v1/actions/mentors?q=${encodeURIComponent(query)}`)
+    setLoading(false)
+    if (res.success) {
+      setResults(res.data)
+      onRefresh() // SEARCH_MENTORS action is auto-created by the endpoint
+    } else {
+      setErr(res.data?.error || 'Mentor search failed.')
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-cyan-500/15 bg-cyan-500/5 p-4">
+      <div className="flex items-center gap-2 mb-3">
+        <Users className="h-4 w-4 text-cyan-400" />
+        <span className="text-sm font-semibold text-cyan-300">Find a Mentor</span>
+        <span className="text-[10px] text-slate-500 ml-auto">via MicroMentor</span>
+      </div>
+      <form onSubmit={search} className="flex gap-2">
+        <input
+          type="text"
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          placeholder="e.g. SaaS, fundraising, B2B sales..."
+          className="flex-1 bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 focus:outline-none focus:border-cyan-500/40 placeholder:text-slate-600"
+        />
+        <button
+          type="submit"
+          disabled={loading || !query.trim()}
+          className="px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-sm text-cyan-300 hover:bg-cyan-500/30 disabled:opacity-40 flex items-center gap-1.5"
+        >
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+          Search
+        </button>
+      </form>
+      {err && <p className="text-xs text-red-400 mt-2">{err}</p>}
+      {results?.mentors?.length > 0 && (
+        <div className="mt-3 space-y-2">
+          {results.mentors.slice(0, 4).map((m, i) => (
+            <div key={i} className="flex items-start gap-3 p-3 rounded-lg bg-white/5 border border-white/8">
+              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-cyan-500/30 to-indigo-500/30 flex items-center justify-center text-xs font-bold text-white shrink-0">
+                {(m.name || '?')[0].toUpperCase()}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-medium text-white truncate">{m.name}</p>
+                <p className="text-[11px] text-slate-500 truncate">{m.expertise || m.bio?.slice(0, 60)}</p>
+              </div>
+              {m.profile_url && (
+                <a href={m.profile_url} target="_blank" rel="noopener noreferrer"
+                  className="text-cyan-500 hover:text-cyan-400">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+          ))}
+          {results.action_created && (
+            <p className="text-[11px] text-slate-600 mt-1 flex items-center gap-1">
+              <CheckCircle2 className="h-3 w-3 text-emerald-500/50" />
+              Search logged as an action
+            </p>
+          )}
+        </div>
+      )}
+      {results?.mentors?.length === 0 && (
+        <p className="text-xs text-slate-500 mt-2">No mentors found for "{query}". Try broader keywords.</p>
+      )}
+    </div>
+  )
+}
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
+export default function ActionCenterPage() {
+  const [pending, setPending]             = useState([])
+  const [history, setHistory]             = useState([])
+  const [loading, setLoading]             = useState(true)
+  const [showHistory, setShowHistory]     = useState(false)
+  const [err, setErr]                     = useState('')
+  const [updatedRoute, setUpdatedRoute]   = useState(null)  // routing update after outcome
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const [pendRes, histRes] = await Promise.allSettled([
+      apiService.request('/v1/actions/pending'),
+      apiService.request('/v1/actions/history'),
+    ])
+    setLoading(false)
+
+    if (pendRes.status === 'fulfilled' && pendRes.value.success) {
+      setPending(pendRes.value.data?.pending || [])
+    }
+    if (histRes.status === 'fulfilled' && histRes.value.success) {
+      setHistory(histRes.value.data?.history || [])
+    }
+    if (
+      (pendRes.status === 'rejected' || !pendRes.value?.success) &&
+      (histRes.status === 'rejected' || !histRes.value?.success)
+    ) {
+      setErr('Could not load actions. Make sure you are logged in.')
+    }
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  // After an outcome is recorded, re-fetch the platform's routing recommendation
+  // This is the "outcome → platform learns → new routing" loop (CEO doc §2 core loop)
+  const handleOutcomeRecorded = useCallback(async () => {
+    load()  // refresh lists
+    const res = await apiService.request('/v1/progress/next-action')
+    if (res.success && res.data?.next_action) {
+      setUpdatedRoute(res.data.next_action)
+    }
+  }, [load])
+
+  // Active = pending or approved/queued
+  const activeHistory = history.filter(a =>
+    !['PROPOSED', 'REVIEWED'].includes(a.approval_status)
+  )
+  const pendingCount  = pending.length
+
+  return (
+    <div className="min-h-screen bg-[#0a0a0f] text-white">
+      <div className="max-w-3xl mx-auto px-4 py-10">
+
+        {/* Header */}
+        <div className="mb-8">
+          <div className="flex items-center gap-3 mb-2">
+            <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/20 p-2.5">
+              <ClipboardList className="h-5 w-5 text-indigo-400" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-white">Action Center</h1>
+              <p className="text-sm text-slate-500">Tasks the platform recommends based on your progress</p>
+            </div>
+            <button
+              onClick={load}
+              disabled={loading}
+              className="ml-auto p-2 rounded-lg hover:bg-white/5 text-slate-500 hover:text-white transition-colors"
+              title="Refresh"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          {/* Info strip */}
+          <div className="flex items-start gap-2 mt-3 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/8">
+            <Info className="h-4 w-4 text-slate-500 mt-0.5 shrink-0" />
+            <p className="text-xs text-slate-500 leading-relaxed">
+              The platform proposes actions based on your venture journey — outreach, applications, documents.
+              <strong className="text-slate-400"> Nothing is sent or submitted without your explicit approval.</strong>
+            </p>
+          </div>
+        </div>
+
+        {err && (
+          <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-400">
+            {err}
+          </div>
+        )}
+
+        {/* Routing update — shown after outcome recorded */}
+        {updatedRoute && (
+          <div className="mb-6 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4 flex items-start gap-3">
+            <RefreshCw className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
+            <div className="flex-1">
+              <p className="text-xs font-bold text-indigo-400 mb-0.5">Platform updated your routing</p>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Based on your outcome,
+                your recommended next step is: <span className="text-white font-medium">{updatedRoute.action}</span>
+                {updatedRoute.reason && ` — ${updatedRoute.reason}`}
+              </p>
+            </div>
+            <button onClick={() => setUpdatedRoute(null)} className="text-slate-600 hover:text-slate-400">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Pending actions */}
+        <section className="mb-8">
+          <div className="flex items-center gap-2 mb-3">
+            <Clock className="h-4 w-4 text-amber-400" />
+            <h2 className="text-sm font-semibold text-white">Awaiting Your Decision</h2>
+            {pendingCount > 0 && (
+              <span className="ml-1 text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full">
+                {pendingCount}
+              </span>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="flex items-center gap-2 py-8 justify-center text-slate-600">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span className="text-sm">Loading actions...</span>
+            </div>
+          ) : pendingCount === 0 ? (
+            <div className="rounded-xl border border-white/8 bg-white/[0.02] p-8 text-center">
+              <CheckCircle2 className="h-10 w-10 text-slate-700 mx-auto mb-3" />
+              <p className="text-sm font-medium text-slate-500 mb-1">All caught up</p>
+              <p className="text-xs text-slate-600 max-w-xs mx-auto">
+                Actions are generated automatically as you complete phases and the platform analyses your journey.
+                Complete more phases to unlock recommendations.
+              </p>
+              <Link to="/dashboard" className="inline-flex items-center gap-1 mt-4 text-xs text-indigo-400 hover:text-indigo-300">
+                Go to Journey Map <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {pending.map(action => (
+                <ActionCard key={action.id} action={action} onRefresh={handleOutcomeRecorded} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Mentor search */}
+        <section className="mb-8">
+          <MentorSearchPanel onRefresh={load} />
+        </section>
+
+        {/* History section */}
+        <section>
+          <button
+            onClick={() => setShowHistory(v => !v)}
+            className="w-full flex items-center gap-2 mb-3 group"
+          >
+            <Activity className="h-4 w-4 text-slate-500" />
+            <h2 className="text-sm font-semibold text-slate-400 group-hover:text-white transition-colors">
+              Action History
+            </h2>
+            {activeHistory.length > 0 && (
+              <span className="text-[11px] text-slate-600 ml-1">{activeHistory.length} actions</span>
+            )}
+            <div className="ml-auto text-slate-600 group-hover:text-slate-400">
+              {showHistory ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </div>
+          </button>
+
+          {showHistory && (
+            <div className="space-y-2">
+              {activeHistory.length === 0 ? (
+                <p className="text-xs text-slate-600 py-4 text-center">No action history yet.</p>
+              ) : (
+                activeHistory.map(action => (
+                  <ActionCard key={action.id} action={action} onRefresh={handleOutcomeRecorded} />
+                ))
+              )}
+            </div>
+          )}
+        </section>
+
+      </div>
+    </div>
+  )
+}

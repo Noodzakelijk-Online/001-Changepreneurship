@@ -562,17 +562,27 @@ export function AssessmentProvider({ children }) {
           const result = await apiService.saveAssessmentResponse(assessmentId, responseData);
           
           if (result.success && result.data?.assessment) {
+            const serverAssessment = result.data.assessment;
+            const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
+            // Never let editing a response downgrade a completed phase
+            const mergedCompleted = wasCompleted || Boolean(serverAssessment.is_completed);
+            const mergedProgress = mergedCompleted
+              ? Math.max(100, Math.round(serverAssessment.progress_percentage || 0))
+              : Math.round(serverAssessment.progress_percentage || 0);
+            // NOTE: do NOT spread state.assessmentData[phase] here — that is stale
+            // (captured in closure before UPDATE_RESPONSE was dispatched). The reducer
+            // already merges with current state via ...currentPhaseData, so only send
+            // the fields that actually changed.
             dispatch({
               type: ACTIONS.BULK_UPDATE_PHASE_DATA,
               payload: {
                 phase,
                 data: {
-                  ...state.assessmentData[phase],
-                  assessmentId: result.data.assessment.id,
-                  progress: Math.round(result.data.assessment.progress_percentage || 0),
-                  completed: Boolean(result.data.assessment.is_completed),
-                  startedAt: result.data.assessment.started_at,
-                  completedAt: result.data.assessment.completed_at,
+                  assessmentId: serverAssessment.id,
+                  progress: mergedProgress,
+                  completed: mergedCompleted,
+                  startedAt: serverAssessment.started_at,
+                  completedAt: serverAssessment.completed_at,
                 },
               },
             });
@@ -588,9 +598,16 @@ export function AssessmentProvider({ children }) {
 
   const updateProgress = async (phase, progress) => {
     if (!validatePhase(phase)) return;
-    if (!isAuthenticated || !user?.id) {
-      dispatch({ type: ACTIONS.UPDATE_PROGRESS, payload: { phase, progress } });
-    }
+    // Always update local state — but preserve completed flag if already done
+    const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
+    dispatch({
+      type: ACTIONS.UPDATE_PROGRESS,
+      payload: {
+        phase,
+        // If phase was already completed, keep progress at 100
+        progress: wasCompleted ? 100 : progress,
+      }
+    });
   };
 
   const completePhase = async (phase, afterClose = null) => {

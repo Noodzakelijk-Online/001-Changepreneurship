@@ -21,7 +21,7 @@
  */
 
 import React, { useState, useEffect } from 'react'
-import { CheckCircle, ArrowRight, ArrowLeft } from 'lucide-react'
+import { CheckCircle, ArrowRight, ArrowLeft, PenLine, Info } from 'lucide-react'
 import { Slider } from '@/components/ui/slider.jsx'
 import { Textarea } from '@/components/ui/textarea.jsx'
 import DragDropRanking from '@/components/ui/drag-drop-ranking.jsx'
@@ -338,6 +338,7 @@ const AssessmentShell = ({
   onNext,
   nextLabel = 'Next Phase',
   children,
+  isCompletedPhase = false,
 }) => {
   const [questionIndex, setQuestionIndex] = useState(0)
 
@@ -392,6 +393,17 @@ const AssessmentShell = ({
 
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
+
+      {/* ── Completed-phase review banner ── */}
+      {isCompletedPhase && (
+        <div className="flex items-center gap-3 px-5 py-2.5 bg-emerald-950/60 border-b border-emerald-500/20">
+          <PenLine className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+          <p className="text-xs text-emerald-300 flex-1">
+            <strong>Review &amp; Edit mode</strong> — this phase is complete. Changes are saved immediately and may affect downstream phases.
+          </p>
+          <Info className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+        </div>
+      )}
 
       {/* ── Section sub-track ── */}
       <div className="bg-black/40 border-b border-gray-800/50 px-4 py-0">

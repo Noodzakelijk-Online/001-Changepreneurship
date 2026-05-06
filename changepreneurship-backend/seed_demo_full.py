@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+"""
+Seed a full 100% completed demo user directly inside the backend container.
+Credentials: demo_full / DemoFull2024!
+
+Idempotent: if the user already exists, it is dropped and re-created.
+"""
+import sys, os, json
+sys.path.insert(0, '/app')
+
+os.environ.setdefault('FLASK_ENV', 'production')
+os.environ.setdefault('DATABASE_URL', os.getenv('DATABASE_URL', ''))
+
+from datetime import datetime
+from src.main import app
+from src.models.assessment import db, Assessment, AssessmentResponse, User, UserSession
+from src.models.founder_profile import FounderReadinessProfile, PhaseGate
+from werkzeug.security import generate_password_hash
+
+USERNAME = 'demo_full'
+PASSWORD = 'DemoFull2024!'
+EMAIL    = 'demo_full@changepreneurship.test'
+
+# ── Phase definitions & realistic answers ────────────────────────────────────
+# NOTE: section_id and question_id values MUST match exactly what each UI
+# assessment component expects (see src/components/assessment/*.jsx).
+PHASES = [
+    {
+        'id': 'self_discovery', 'name': 'Self Discovery', 'order': 1,
+        'questions': [
+            # section: motivation (3 questions)
+            ('primary-motivation', 'motivation', 'solve-problems',  'multiple-choice'),
+            ('success-vision',     'motivation',
+             'A profitable SaaS company serving 10,000 SMBs globally, with a strong team, '
+             'recurring revenue, and genuine impact on how small businesses operate.',
+             'textarea'),
+            ('risk-tolerance',     'motivation', '8', 'scale'),
+            # section: life-impact (1 question — multiple-scale, areas keyed by label string)
+            ('life-satisfaction', 'life-impact',
+             json.dumps({"Health": 8, "Money": 7, "Family": 9, "Friends": 8,
+                         "Career": 7, "Growth": 9, "Recreation": 6, "Environment": 8}),
+             'multiple-scale'),
+            # section: values (1 question — ranking, options keyed by value strings)
+            ('top-values', 'values',
+             json.dumps(["financial-success", "personal-freedom", "making-difference",
+                         "learning", "security", "family-time", "adventure", "recognition"]),
+             'ranking'),
+            # section: vision (1 question)
+            ('ten-year-vision', 'vision',
+             'Build a globally recognized platform helping 100,000+ small businesses '
+             'thrive through AI. A team of 150 people sharing ownership and purpose. '
+             'Working remotely, financially free, with time for family and health.',
+             'textarea'),
+            # section: confidence (1 question)
+            ('vision-confidence', 'confidence', '9', 'scale'),
+        ]
+    },
+    {
+        'id': 'idea_discovery', 'name': 'Idea Discovery', 'order': 2,
+        'questions': [
+            # section: core-alignment
+            ('passion-work-matrix', 'core-alignment',
+             json.dumps({
+                 "creative-work":    {"passion": 3, "skill": 4, "potential": 4},
+                 "analytical-work":  {"passion": 4, "skill": 5, "potential": 5},
+                 "technical-work":   {"passion": 4, "skill": 5, "potential": 5},
+                 "people-work":      {"passion": 3, "skill": 4, "potential": 4},
+                 "operational-work": {"passion": 3, "skill": 4, "potential": 3},
+             }),
+             'matrix'),
+            ('cause-alignment', 'core-alignment',
+             json.dumps(["technology-innovation", "economic-empowerment", "education",
+                         "personal-development", "community-building",
+                         "healthcare", "environmental", "social-justice"]),
+             'ranking'),
+            # section: skills-assessment
+            ('current-skills', 'skills-assessment',
+             json.dumps({
+                 "leadership":           {"current": 4, "importance": 5, "willingness": 4},
+                 "sales-marketing":      {"current": 3, "importance": 5, "willingness": 4},
+                 "financial-management": {"current": 3, "importance": 4, "willingness": 4},
+                 "product-development":  {"current": 5, "importance": 5, "willingness": 5},
+                 "operations":           {"current": 4, "importance": 4, "willingness": 3},
+                 "strategic-thinking":   {"current": 5, "importance": 5, "willingness": 5},
+                 "communication":        {"current": 4, "importance": 5, "willingness": 4},
+                 "problem-solving":      {"current": 5, "importance": 5, "willingness": 5},
+             }),
+             'matrix'),
+            # section: problem-identification
+            ('problem-experiences', 'problem-identification',
+             'Spent 6 years working in SMB operations. Daily pain: juggling 6+ separate tools, '
+             'manual data re-entry between systems, missed customer follow-ups, no consolidated '
+             'view of business health. Lost revenue due to poor CRM/scheduling coordination.',
+             'textarea'),
+            ('problem-observation', 'problem-identification',
+             'Every SMB owner I interviewed mentioned the same 3 problems within the first '
+             '2 minutes: tool overload, manual admin consuming 10+ hours per week, and no '
+             'single source of truth for their business data.',
+             'textarea'),
+            # section: market-promise
+            ('value-proposition', 'market-promise',
+             'An AI-powered all-in-one platform that replaces 5 separate tools with one unified '
+             'workspace — purpose-built for service SMBs. Industry-specific AI automations out '
+             'of the box, no technical setup required.',
+             'textarea'),
+            ('target-customer', 'market-promise',
+             'Owner-operated service businesses with 5–50 employees: retail, hospitality, '
+             'professional services, trades, and health & beauty. Digitally aware but '
+             'non-technical, time-poor, frustrated with fragmented tooling.',
+             'textarea'),
+            # section: opportunity-scoring
+            ('opportunity-criteria', 'opportunity-scoring', '8', 'scale'),
+        ]
+    },
+    {
+        'id': 'market_research', 'name': 'Market Research', 'order': 3,
+        'questions': [
+            # section: competitive-analysis
+            ('competitor-identification', 'competitive-analysis',
+             json.dumps([
+                 {"title": "HubSpot",
+                  "description": "Enterprise CRM & marketing platform. Strong brand and ecosystem. "
+                                 "Expensive (800+/mo for SMBs), complex onboarding, not industry-specific."},
+                 {"title": "Zoho",
+                  "description": "Broad suite of 50+ apps. Good pricing. Poor UX, no cohesive AI "
+                                 "workflow, steep learning curve for non-technical users."},
+                 {"title": "Monday.com",
+                  "description": "Visual project management. Excellent UX. Project-only focus — "
+                                 "no CRM, billing, or industry-specific automations."},
+                 {"title": "Notion",
+                  "description": "All-in-one workspace. Highly flexible. No automation engine, "
+                                 "no vertical focus, requires heavy customisation."},
+                 {"title": "Pipedrive",
+                  "description": "Sales-focused CRM. Clean UX, strong pipeline. Limited to "
+                                 "sales — no operations, scheduling, or billing."},
+             ]),
+             'competitor-analysis'),
+            ('competitive-advantage', 'competitive-analysis',
+             'Deep vertical focus combined with AI automation out-of-the-box for sub-50 employee '
+             'businesses at under 100/month. No competitor offers industry-specific workflows for '
+             'this segment at this price point. Proprietary SMB dataset enables AI features '
+             'competitors cannot replicate quickly.',
+             'textarea'),
+            ('market-positioning', 'competitive-analysis', 'niche', 'multiple-choice'),
+            # section: customer-research
+            ('primary-persona', 'customer-research',
+             'Emma, 38, owner of a 15-person interior design studio.\n\n'
+             'Demographics: urban, college-educated, annual revenue 600K, tech-comfortable but time-poor.\n\n'
+             'Goals: grow revenue, reduce admin time, retain clients longer.\n\n'
+             'Pains: uses 7 tools (Gmail, Sheets, Trello, Xero, Calendly, WhatsApp, Instagram). '
+             'Re-enters data manually 2+ hours/day. Misses follow-ups regularly.\n\n'
+             'How she currently solves it: pays VA 1,200/mo to handle admin — still has gaps.\n\n'
+             'Where to find her: LinkedIn, local business associations, design community Slack groups.',
+             'textarea'),
+            ('customer-journey', 'customer-research',
+             'Awareness: sees an Instagram ad or gets a referral from a peer -> '
+             'Interest: visits landing page, reads case study -> '
+             'Consideration: starts free trial, imports existing contacts -> '
+             'Decision: has 1:1 demo with sales, gets ROI calculator -> '
+             'Purchase: monthly subscription, migration support -> '
+             'Onboarding: 2-week guided setup -> '
+             'Activation: first AI workflow saves 3+ hours, shares with team.',
+             'textarea'),
+            ('customer-validation', 'customer-research', 'interviews', 'multiple-choice'),
+            # section: stakeholder-mapping
+            ('stakeholder-ecosystem', 'stakeholder-mapping',
+             json.dumps({
+                 "customers":  "SMB owner-operators in service industries (retail, hospitality, "
+                               "professional services, trades, health & beauty). Primary decision makers.",
+                 "suppliers":  "AWS (cloud), Stripe (payments), Google Workspace (integrations), "
+                               "Xero/QuickBooks (accounting sync), OpenAI (AI capabilities).",
+                 "regulators": "GDPR supervisory authorities (EU), national data protection "
+                               "regulators, industry-specific compliance bodies.",
+                 "community":  "Local SMB owner networks, industry trade associations, entrepreneur "
+                               "communities (YC alumni, Indie Hackers), digital business hubs.",
+                 "investors":  "Pre-seed angels in B2B SaaS/AI, seed-stage VCs focused on "
+                               "vertical SaaS, potential strategic investors from CRM sector.",
+             }),
+             'stakeholder-map'),
+            # section: problem-classification
+            ('problem-type',      'problem-classification', 'hybrid',  'multiple-choice'),
+            ('problem-urgency',   'problem-classification', '9',       'scale'),
+            ('problem-frequency', 'problem-classification', 'daily',   'multiple-choice'),
+            # section: market-validation
+            ('validation-methods', 'market-validation',
+             '500 customer discovery interviews across 8 countries; 3 paying pilot customers '
+             'at 99/mo; 4,200 MRR pre-launch; landing page A/B tests generated 1,400 waitlist '
+             'sign-ups at 23% conversion. Validated willingness-to-pay through JTBD interviews.',
+             'textarea'),
+            ('success-metrics', 'market-validation',
+             'Primary: NPS >50 after 30 days, weekly active usage >70%, churn <5% monthly. '
+             'Secondary: time-saved per user >5 hrs/week, support tickets per account <2/month, '
+             'referral rate >20%.',
+             'textarea'),
+            ('validation-timeline', 'market-validation', '3-months', 'multiple-choice'),
+        ]
+    },
+    {
+        'id': 'business_pillars', 'name': 'Business Pillars', 'order': 4,
+        'questions': [
+            # section: customer-segmentation
+            ('target-segments', 'customer-segmentation',
+             json.dumps([
+                 {"title": "SMB Retail & E-commerce",
+                  "description": "Independent retailers with physical and online presence, 5-30 staff. "
+                                 "Need inventory integration, customer loyalty, and automated follow-ups."},
+                 {"title": "Professional Services",
+                  "description": "Accountants, lawyers, consultants, designers, 5-25 staff. Need "
+                                 "project tracking, client CRM, scheduling, and billing in one place."},
+                 {"title": "Hospitality & Lifestyle",
+                  "description": "Restaurants, salons, gyms, clinics with 10-50 staff. Need staff "
+                                 "scheduling, booking management, and customer retention tools."},
+             ]),
+             'customer-segments'),
+            ('segment-priority', 'customer-segmentation',
+             'Professional Services is highest-priority for Year 1 due to faster sales cycles, '
+             'higher willingness to pay, and strong referral behaviour. SMB Retail is Year 2 '
+             'expansion once core platform is stable.',
+             'textarea'),
+            # section: value-proposition
+            ('value-proposition-canvas', 'value-proposition',
+             'Customer jobs: manage operations, retain customers, grow revenue. '
+             'Pains: tool fragmentation, data re-entry, missed follow-ups, no business visibility. '
+             'Gains: time savings, single source of truth, proactive AI suggestions.\n\n'
+             'Gain creators: AI auto-drafts follow-ups; unified dashboard replaces manual reporting; '
+             'industry templates eliminate setup time. Pain relievers: replaces 5+ tools with one '
+             'login; migration service removes switching friction; ROI guarantee reduces financial risk.',
+             'textarea'),
+            ('unique-selling-proposition', 'value-proposition',
+             'The only AI-powered business platform purpose-built for service SMBs — replace your '
+             'patchwork of tools with one intelligent workspace that learns your industry, automates '
+             'your admin, and keeps your customers coming back. Guaranteed to save you 5+ hours '
+             'per week or your money back.',
+             'textarea'),
+            # section: business-model
+            ('business-model-canvas', 'business-model',
+             'Key Partners: AWS, Stripe, Google, Xero. Key Activities: AI model training, product '
+             'development, customer success, vertical content. Key Resources: proprietary SMB dataset, '
+             'AI models, brand, CS team. Value Proposition: AI-powered unified ops platform. '
+             'Customer Relationships: self-serve + dedicated CSM. Channels: PLG, content SEO, '
+             'vertical communities, direct sales. Cost Structure: R&D 38%, Sales 28%, Cloud 14%, '
+             'CS 12%, G&A 8%. Revenue Streams: SaaS subscriptions + onboarding fees.',
+             'textarea'),
+            ('revenue-model', 'business-model', 'subscription', 'multiple-choice'),
+            # section: financial-planning
+            ('financial-projections', 'financial-planning',
+             'Year 1: 200 customers, 240K ARR, burn 650K, runway 14 months. '
+             'Year 2: 800 customers, 1.1M ARR, approaching breakeven at M22. '
+             'Year 3: 2,500 customers, 3.5M ARR, Series A deployed, profitable unit economics. '
+             'Key metrics: LTV 4,200, CAC 280, LTV:CAC 15:1, payback 4 months.',
+             'textarea'),
+            ('funding-strategy', 'financial-planning', 'angel-investors', 'multiple-choice'),
+            # section: operational-strategy
+            ('key-resources', 'operational-strategy',
+             json.dumps({
+                 "human-resources":       "Founder (CEO/Product), CTO co-founder, 2 full-stack engineers, "
+                                          "1 AI/ML specialist, 1 Customer Success lead. Hiring plan: +3 "
+                                          "engineers and 1 sales lead post-seed.",
+                 "physical-resources":    "Fully remote team. Cloud infrastructure on AWS (multi-region). "
+                                          "No physical office required for first 18 months.",
+                 "intellectual-resources":"Proprietary vertical SMB dataset (500 interviews), trained AI "
+                                          "workflow models, EU trademark filed, software copyright registered, "
+                                          "trade secret policy, NDA standard.",
+                 "financial-resources":   "4,200 MRR from 3 pilot customers. Targeting 800K seed round for "
+                                          "18-month runway. Convertible note at 6M cap for angel bridging.",
+             }),
+             'resource-planning'),
+            ('key-partnerships', 'operational-strategy',
+             'Stripe (payments infrastructure), Google Workspace (calendar/email integrations), '
+             'Xero & QuickBooks (accounting sync), AWS (preferred cloud with startup credits), '
+             'vertical trade associations for distribution, certified implementation partners '
+             'for onboarding at scale.',
+             'textarea'),
+            # section: go-to-market
+            ('customer-acquisition', 'go-to-market',
+             'Phase 1 (M1-M3): Direct outreach to 200 warm contacts from discovery research — '
+             'convert 30 to paying beta users. '
+             'Phase 2 (M4-M6): Content-led SEO targeting "SMB [tool] alternative" queries, '
+             'referral programme (20% MRR credit for 3 months). '
+             'Phase 3 (M7-M12): Vertical community sponsorship, partnership channel with '
+             'accountants and bookkeepers who serve SMB clients.',
+             'textarea'),
+            ('marketing-channels', 'go-to-market', 'digital-marketing', 'multiple-choice'),
+            ('launch-timeline',    'go-to-market', '6-months',           'multiple-choice'),
+        ]
+    },
+    {
+        'id': 'product_concept_testing', 'name': 'Product Concept Testing', 'order': 5,
+        'questions': [
+            ('pct-1', 'general',
+             'Closed beta with 30 paying customers across professional services and retail. '
+             '2-week sprint demos with structured feedback sessions. Metrics: NPS, weekly active '
+             'users, feature adoption rate, support ticket volume. Target: NPS >50 and WAU >70% '
+             'before public launch.',
+             'textarea'),
+            ('pct-2', 'general',
+             '30 closed beta users: 15 professional service firms (accountants, designers, '
+             'consultants), 10 retail shops, and 5 hospitality businesses — all recruited from '
+             'discovery interview pool with confirmed willingness to pay.',
+             'text'),
+            ('pct-3', 'general',
+             'In-app feedback widget after each AI automation completion; monthly 30-minute user '
+             'interviews with cohort of 8 power users; automated NPS survey at day 7, 30, and 60; '
+             'Slack community for real-time product feedback; fortnightly product roadmap review '
+             'sessions with paying customers.',
+             'textarea'),
+        ]
+    },
+    {
+        'id': 'business_development', 'name': 'Business Development', 'order': 6,
+        'questions': [
+            ('bd-1', 'general',
+             'Product-led growth as core engine: freemium tier to drive top-of-funnel, conversion '
+             'through AI "aha moments" in first session. Partnerships with accountants and bookkeepers '
+             '(4,000+ in target markets) as distribution channel. Vertical community sponsorship for '
+             'brand trust. Content SEO targeting 200+ high-intent keywords. Referral programme with '
+             '20% MRR credit.',
+             'textarea'),
+            ('bd-2', 'general',
+             'Seed round allocation: R&D 38% (4 engineers + AI infra), Sales & Marketing 28% '
+             '(1 sales lead + content + events), Cloud infrastructure 14%, Customer Success 12% '
+             '(2 CSMs), G&A 8%. Prioritise customer success over growth marketing in Year 1 — '
+             'retention is the growth lever.',
+             'textarea'),
+            ('bd-3', 'general',
+             'Stripe for payments automation, Google Workspace for core productivity integration, '
+             'Xero/QuickBooks for financial sync (critical for professional services segment), '
+             'AWS startup program for cloud credits, industry trade associations for co-marketing '
+             'and distribution reach.',
+             'textarea'),
+        ]
+    },
+    {
+        'id': 'business_prototype_testing', 'name': 'Business Prototype Testing', 'order': 7,
+        'questions': [
+            ('bpt-1', 'general',
+             '3-month paid pilot with 15 SMBs across 3 verticals at 99/mo. Full access to all '
+             'features, dedicated CSM support, bi-weekly retrospectives. Hypothesis: SMBs will '
+             'actively use AI features 3+ times per week and achieve measurable time savings '
+             'within 30 days.',
+             'textarea'),
+            ('bpt-2', 'general',
+             'Weekly Active Users (target >70%), AI workflow completion rate (target >60%), '
+             'monthly churn (target <5%), NPS (target >55), referral rate (target >20%), '
+             'time saved per user per week (target >5 hours), support ticket volume per account '
+             '(target <2/month).',
+             'text'),
+            ('bpt-3', 'general',
+             '90-day structured programme: Days 1-14 onboarding and first AI workflow activation; '
+             'Days 15-30 first ROI measurement and NPS; Days 31-60 advanced feature adoption and '
+             'team expansion; Days 61-90 retention analysis, referral trigger, and Series A '
+             'readiness assessment.',
+             'text'),
+        ]
+    },
+]
+
+def run():
+    with app.app_context():
+        # ── Drop existing user if present ────────────────────────────────────
+        existing = User.query.filter_by(username=USERNAME).first()
+        if existing:
+            # Delete sessions first (no cascade defined on User model)
+            UserSession.query.filter_by(user_id=existing.id).delete()
+            db.session.delete(existing)
+            db.session.commit()
+            print(f'Removed existing user: {USERNAME}')
+
+        # ── Create user ───────────────────────────────────────────────────────
+        user = User(
+            username=USERNAME,
+            email=EMAIL,
+            password_hash=generate_password_hash(PASSWORD),
+        )
+        db.session.add(user)
+        db.session.flush()
+        uid = user.id
+        print(f'Created user: {USERNAME}  (id={uid})')
+
+        now = datetime.utcnow()
+
+        # ── Create FounderReadinessProfile (needed for Phase 1 routing) ──────
+        profile = FounderReadinessProfile(
+            user_id=uid,
+            version=1,
+            is_latest=True,
+            financial_readiness_score=80,  financial_readiness_level=2,
+            time_capacity_score=75,        time_capacity_level=2,
+            personal_stability_score=85,   personal_stability_level=2,
+            motivation_quality_score=90,   motivation_quality_level=1,
+            skills_experience_score=78,    skills_experience_level=2,
+            idea_clarity_score=88,         idea_clarity_level=1,
+            founder_idea_fit_score=82,     founder_idea_fit_level=1,
+            strategic_position_score=70,   strategic_position_level=2,   # legal_employment
+            evidence_quality_score=76,     evidence_quality_level=2,     # health_energy
+            founder_market_fit_score=83,   founder_market_fit_level=1,
+            market_validity_score=81,      market_validity_level=1,
+            business_model_score=85,       business_model_level=1,
+            network_mentorship_score=68,   network_mentorship_level=2,
+            overall_readiness_level=2,
+            recommended_route='CONTINUE',
+            ai_narrative='Solid founder profile with strong motivation and idea clarity. Financial runway is adequate. Main risk is early market validation — continue to Phase 2.',
+            created_at=now,
+        )
+        db.session.add(profile)
+        db.session.flush()
+
+        # ── Create Phase Gates (all COMPLETED) ───────────────────────────────
+        for i in range(1, 8):
+            gate = PhaseGate(
+                user_id=uid,
+                phase_number=i,
+                status='COMPLETED',
+                blockers=[],
+                unlock_conditions=[{'condition': f'phase_{i}_completed', 'met': True}],
+                unlocked_at=now,
+                completed_at=now,
+            )
+            db.session.add(gate)
+
+        # ── Create Assessments + Responses ───────────────────────────────────
+        total_r = 0
+        for phase in PHASES:
+            a = Assessment(
+                user_id=uid,
+                phase_id=phase['id'],
+                phase_name=phase['name'],
+                progress_percentage=100.0,
+                is_completed=True,
+                started_at=now,
+                completed_at=now,
+            )
+            db.session.add(a)
+            db.session.flush()
+
+            for (qid, sec, val, rtype) in phase['questions']:
+                db.session.add(AssessmentResponse(
+                    assessment_id=a.id,
+                    question_id=qid,
+                    section_id=sec,
+                    response_value=val,
+                    response_type=rtype,
+                    question_text=f'Question: {qid}',
+                ))
+                total_r += 1
+
+            print(f'  Phase {phase["order"]}: {phase["name"]:30s}  {len(phase["questions"])} responses  100%')
+
+        db.session.commit()
+
+        print()
+        print('=' * 60)
+        print('  DEMO USER CREATED — 100% complete')
+        print('=' * 60)
+        print(f'  Username : {USERNAME}')
+        print(f'  Password : {PASSWORD}')
+        print(f'  Email    : {EMAIL}')
+        print(f'  Phases   : 7/7 COMPLETED')
+        print(f'  Responses: {total_r}')
+        print('=' * 60)
+
+
+if __name__ == '__main__':
+    run()

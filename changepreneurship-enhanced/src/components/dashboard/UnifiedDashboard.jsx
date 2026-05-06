@@ -8,6 +8,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui
 import { Progress } from '../ui/progress'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import PlatformIntelligencePanel from './PlatformIntelligencePanel'
+import PostJourneyPanel from './PostJourneyPanel'
+import StaleDataBanner from './StaleDataBanner'
+import PendingActionsWidget from './PendingActionsWidget'
+import ContradictionBanner from './ContradictionBanner'
 import { 
   User, 
   TrendingUp, 
@@ -33,6 +38,7 @@ const UnifiedDashboard = () => {
   const { getOverallProgress } = useAssessment()
   const { metrics, profile, responses, insights, loading, error, refresh, hasData } = useDashboardData()
   const [showAllResponses, setShowAllResponses] = useState(false)
+  const [pendingActionsCount, setPendingActionsCount] = useState(0)
 
   // Phase definitions
   const phases = [
@@ -91,25 +97,36 @@ const UnifiedDashboard = () => {
     responsesById: Object.keys(responses?.by_phase || {})
   })
 
+  // Build a map of authoritative phase completion from backend
+  // metrics.phase_progress is [{phase_id, is_completed, progress}] from analytics overview
+  const phaseProgressMap = {}
+  if (metrics?.phase_progress) {
+    metrics.phase_progress.forEach(pp => {
+      phaseProgressMap[pp.phase_id] = { isCompleted: pp.is_completed, progress: pp.progress || 0 }
+    })
+  }
+
   // Get next steps
   const getNextSteps = () => {
     const steps = []
     
-    // Check incomplete phases - only show if there are actual incomplete phases
+    // Check incomplete phases using authoritative backend data
     phases.forEach(phase => {
-      const phaseResponses = responses?.by_phase?.[phase.id]
-      const responseCount = phaseResponses?.length || 0
-      
-      // Only add if phase is not completed (less than 10 responses)
-      if (responseCount < 10) {
-        const remaining = 10 - responseCount
+      const authoritative = phaseProgressMap[phase.id]
+      // Use authoritative is_completed if available; fall back to response heuristic
+      const isPhaseCompleted = authoritative
+        ? authoritative.isCompleted
+        : (responses?.by_phase?.[phase.id]?.length || 0) >= 10
+
+      if (!isPhaseCompleted) {
         const slug = phaseIdToSlug(phase.id) || phase.id
+        const responseCount = responses?.by_phase?.[phase.id]?.length || 0
         steps.push({
           type: 'assessment',
           icon: '📝',
-          text: `Complete ${remaining} more ${remaining === 1 ? 'question' : 'questions'} in ${phase.name}`,
+          text: responseCount === 0 ? `Start ${phase.name}` : `Continue ${phase.name}`,
           link: `/assessment/${slug}`,
-          priority: responseCount === 0 ? 1 : 2 // Prioritize phases with 0 responses
+          priority: responseCount === 0 ? 1 : 2
         })
       }
     })
@@ -203,7 +220,19 @@ const UnifiedDashboard = () => {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        
+
+        {/* Post-journey panel — only visible when all 7 phases complete */}
+        <PostJourneyPanel />
+
+        {/* Stale-data / re-entry banner — only visible when user has been away 7+ days */}
+        <StaleDataBanner />
+
+        {/* Pending Actions — centrepiece of the ecosystem loop. Must be seen first. */}
+        <PendingActionsWidget onCountChange={setPendingActionsCount} />
+
+        {/* Contradiction detection — cross-phase logical conflict detection */}
+        <ContradictionBanner />
+
         {/* Compact Metrics Row */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800 hover:border-cyan-500/50 transition-colors">
@@ -290,6 +319,22 @@ const UnifiedDashboard = () => {
           </Card>
         )}
 
+        {/* Platform Intelligence — routing engine + blockers + benchmark */}
+        <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-white flex items-center text-base">
+              <span className="text-lg mr-2">⚡</span>
+              Platform Intelligence
+            </CardTitle>
+            <CardDescription className="text-gray-400 text-xs">
+              Routing-aware recommendations based on your actual situation, not just the next step in line
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PlatformIntelligencePanel />
+          </CardContent>
+        </Card>
+
         {/* Two Column Layout: Progress + AI Insights */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           
@@ -306,9 +351,13 @@ const UnifiedDashboard = () => {
             </CardHeader>
             <CardContent className="space-y-3">
               {phases.map((phase) => {
-                const phaseResponses = responses?.by_phase?.[phase.id] || []
-                const phaseProgress = phaseResponses.length > 0 ? Math.min(100, (phaseResponses.length / 10) * 100) : 0
-                const isCompleted = phaseProgress === 100
+                const authoritative = phaseProgressMap[phase.id]
+                const phaseProgress = authoritative
+                  ? authoritative.progress
+                  : Math.min(100, ((responses?.by_phase?.[phase.id]?.length || 0) / 10) * 100)
+                const isCompleted = authoritative
+                  ? authoritative.isCompleted
+                  : phaseProgress === 100
 
                 return (
                   <div key={phase.id} className="space-y-2">

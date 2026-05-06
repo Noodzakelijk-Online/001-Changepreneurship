@@ -18,9 +18,11 @@ PHASE_QUESTION_TOTALS = {
 
 
 def recompute_assessment_status(assessment, force_complete=False):
+    was_completed = bool(assessment.is_completed)
     response_count = AssessmentResponse.query.filter_by(assessment_id=assessment.id).count()
     total_questions = PHASE_QUESTION_TOTALS.get(assessment.phase_id) or 1
-    if force_complete:
+    if force_complete or was_completed:
+        # Once completed, do NOT lower progress — edits should not un-complete a phase
         progress = 100.0
     else:
         progress = min(100.0, round((response_count / total_questions) * 100, 2))
@@ -32,11 +34,12 @@ def recompute_assessment_status(assessment, force_complete=False):
     metadata['last_synced_at'] = datetime.utcnow().isoformat()
     assessment.set_assessment_data(metadata)
 
-    should_complete = force_complete or response_count >= total_questions
+    should_complete = force_complete or was_completed or response_count >= total_questions
     assessment.is_completed = bool(should_complete)
     if should_complete and not assessment.completed_at:
         assessment.completed_at = datetime.utcnow()
-    elif not should_complete:
+    elif not should_complete and not was_completed:
+        # Only clear completed_at if it was never completed
         assessment.completed_at = None
 
     return assessment

@@ -316,6 +316,7 @@ const SelfDiscoveryAssessment = () => {
         sectionProgress={sectionProgress}
         onNext={() => completePhase('self_discovery', () => updatePhase('idea_discovery'))}
         nextLabel="Next Phase: Idea Discovery"
+        isCompletedPhase={Boolean(selfDiscoveryData.completed)}
       >
         {/* Results panel shown when on 'results' section */}
         <ArchetypeResults

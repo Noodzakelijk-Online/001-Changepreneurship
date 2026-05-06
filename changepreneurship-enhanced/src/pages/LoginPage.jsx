@@ -6,6 +6,8 @@ import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { Loader2, Eye, EyeOff, Brain } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
+import { isOnboardingDone, markOnboardingDone } from "@/pages/OnboardingPage.jsx";
+import apiService from "@/services/api";
 import "./LoginPage.css";
 
 const LoginPage = () => {
@@ -43,7 +45,25 @@ const LoginPage = () => {
     try {
       const result = await login(credentials);
       if (result.success) {
-        navigate(from, { replace: true });
+        // Already flagged as done in localStorage → go straight to destination
+        if (isOnboardingDone()) {
+          navigate(from, { replace: true });
+          return;
+        }
+        // Check backend: returning user who has any phase progress skips onboarding
+        let hasExistingProgress = false;
+        try {
+          const progressRes = await apiService.request('/v1/progress/phases');
+          const phases = progressRes.data?.phases || [];
+          hasExistingProgress = phases.some(p => p.status && p.status !== 'NOT_STARTED');
+          if (hasExistingProgress) markOnboardingDone(); // cache decision
+        } catch (_) {
+          // ignore — fall through to onboarding for safety
+        }
+        const dest = hasExistingProgress || (from !== '/dashboard' && from !== '/')
+          ? from
+          : '/onboarding';
+        navigate(dest, { replace: true });
       } else {
         const msg = result.error || result.data?.message || "Invalid username or password.";
         setError(msg.includes("401") || msg.includes("unauthorized") ? "Invalid username or password." : msg);
