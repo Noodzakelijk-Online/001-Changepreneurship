@@ -58,16 +58,21 @@ DIMENSION_WEIGHTS: Dict[str, float] = {
     'execution_feasibility': 0.05,
 }
 
+# T2: evidence that can validate vs evidence that only informs
+CAN_VALIDATE_STRENGTHS: frozenset = frozenset({'DIRECT', 'BEHAVIORAL'})
+INFORMING_ONLY_STRENGTHS: frozenset = frozenset({'AI_RESEARCH', 'DESK_RESEARCH', 'INDIRECT', 'OPINION'})
+
 _DONE = ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
 
 
 def _level_to_score(level: Optional[int]) -> int:
     """
     Convert FounderReadinessProfile level (0=Healthy → 5=HardStop) to 0-100 score.
-    Inverted: Healthy=100, HardStop=0.  Returns 50 if level is None (unknown).
+    Inverted: Healthy=100, HardStop=0.
+    Returns 0 if level is None — missing data is worst-case, not neutral (T3).
     """
     if level is None:
-        return 50
+        return 0
     return max(0, 100 - level * 20)
 
 
@@ -128,6 +133,29 @@ class ValueZoneService:
 
         score = round(sum(DIMENSION_WEIGHTS[d['id']] * d['score'] for d in dimensions))
 
+        # T1 — extract fit + demand scores before status derivation so they gate ACTIVE_VALIDATED
+        dim_idea_fit = next(d for d in dimensions if d['id'] == 'founder_idea_fit')
+        dim_market_fit = next(d for d in dimensions if d['id'] == 'founder_market_fit')
+        dim_market_demand = next(d for d in dimensions if d['id'] == 'market_demand')
+        idea_fit_ok = dim_idea_fit['score'] >= 60
+        market_fit_ok = dim_market_fit['score'] >= 60
+        market_evidence_ok = dim_market_demand['score'] >= 60
+
+        # Surface human-readable reasons blocking ACTIVE_VALIDATED (T1)
+        fit_blocks_active: List[str] = []
+        if not idea_fit_ok:
+            fit_blocks_active.append(
+                f"Founder-idea fit too weak ({dim_idea_fit['score']}/100, need \u226560)"
+            )
+        if not market_fit_ok:
+            fit_blocks_active.append(
+                f"Founder-market fit too weak ({dim_market_fit['score']}/100, need \u226560)"
+            )
+        if not market_evidence_ok:
+            fit_blocks_active.append(
+                f"Market evidence score too low ({dim_market_demand['score']}/100, need \u226560)"
+            )
+
         # --- Status derivation ---
         has_direct = evidence_summary.get('has_direct_evidence', False)
         has_target = bool(venture and venture.target_user_hypothesis)
@@ -155,11 +183,12 @@ class ValueZoneService:
             status = 'MAPPED_UNVALIDATED'
         elif stale_evidence:
             status = 'STALE'
+        elif not idea_fit_ok or not market_fit_ok or not market_evidence_ok:
+            # T1: direct evidence exists but fit/demand dimensions below threshold.
+            # Venture is mapped but fit is not strong enough to claim ACTIVE_VALIDATED.
+            status = 'MAPPED_UNVALIDATED'
         else:
             status = 'ACTIVE_VALIDATED'
-
-        dim_idea_fit = next(d for d in dimensions if d['id'] == 'founder_idea_fit')
-        dim_market_fit = next(d for d in dimensions if d['id'] == 'founder_market_fit')
 
         fit_summary = {
             'founder_idea_fit': {
@@ -178,9 +207,12 @@ class ValueZoneService:
                 ),
                 'reason': dim_market_fit['why'],
             },
+            # T1: list of reasons blocking ACTIVE_VALIDATED (empty when status is achievable)
+            'blocks_active_validated': fit_blocks_active,
         }
 
         stale_ids = {s['id'] for s in stale_evidence}
+        # T2: all evidence with can_validate flag (not just DIRECT/BEHAVIORAL)
         evidence_basis_details = [
             {
                 'id': e.id,
@@ -190,9 +222,16 @@ class ValueZoneService:
                 'externally_validated': bool(getattr(e, 'externally_validated', False)),
                 'stale': e.id in stale_ids,
                 'phase': e.phase,
+                'can_validate': e.strength in CAN_VALIDATE_STRENGTHS,
             }
             for e in evidence_items
-            if e.strength in ('DIRECT', 'BEHAVIORAL')
+        ]
+        # T2: separate views — validating (DIRECT/BEHAVIORAL) vs informing (AI/DESK/INDIRECT)
+        validating_evidence = [
+            e for e in evidence_basis_details if e['strength'] in CAN_VALIDATE_STRENGTHS
+        ]
+        informing_evidence = [
+            e for e in evidence_basis_details if e['strength'] in INFORMING_ONLY_STRENGTHS
         ]
 
         return {
@@ -206,7 +245,12 @@ class ValueZoneService:
             'hard_limits': self._hard_limits(status, has_direct, hard_blocker, phase7_decision),
             'recommended_action': self._recommended_action(status, phase_gates, has_direct, has_target),
             'do_not_claim': self._do_not_claim(status),
+            # T2: all evidence with can_validate flag
             'evidence_basis_details': evidence_basis_details,
+            # T2: DIRECT/BEHAVIORAL only — used by UI for "validates" claims
+            'validating_evidence': validating_evidence,
+            # T2: AI/DESK/INDIRECT — informs but does not validate
+            'informing_evidence': informing_evidence,
         }
 
     # ------------------------------------------------------------------
@@ -322,7 +366,7 @@ class ValueZoneService:
                 + _level_to_score(profile.idea_clarity_level) * 0.5
             )
             if profile.founder_idea_fit_level is not None
-            else 50
+            else 0  # T3: missing data → 0, not 50
         )
         return {
             'id': 'founder_idea_fit',
@@ -351,7 +395,7 @@ class ValueZoneService:
         profile_score = (
             _level_to_score(profile.founder_market_fit_level)
             if profile and profile.founder_market_fit_level is not None
-            else 50
+            else 0  # T3: missing data → 0, not 50
         )
         market_bonus = 15 if (market_ctx and market_ctx.target_segment) else 0
         score = min(100, round(profile_score * 0.85 + market_bonus))

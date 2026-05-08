@@ -1,512 +1,384 @@
-# Next To Do: Changepreneurship Ecosystem Hardening
+# Next To Do: From Early Ecosystem To CEO-Grade Venture OS
 
-Last audit: 2026-05-08
-Branch: `eco-system-wiring`
+Last audit: 2026-05-08  
+Branch: `eco-system-wiring`  
+Mode: no mock, no parallel truth, no green success without evidence
 
-## Current Verdict
+---
+
+## 0. Current Verdict
+
+The product is no longer only an input-output assessment app.
+
+It is now:
 
 ```text
-Current product is no longer only an input-output assessment app.
-Current product is an early ecosystem / venture operating-system skeleton.
-Current product is not yet the full CEO ecosystem.
+early ecosystem OS backbone + legacy assessment-app leftovers
 ```
 
-The app now has real ecosystem backbone:
+Backend now has real ecosystem primitives:
 
 ```text
-Venture State
-Evidence Ledger
-Evidence-based Phase Gates
-Action Center
-Recommended Actions
-Deliverable Lifecycle
-Venture Profile
-Operating Mode
-Graduation
-Mentor integration shell
-Dashboard/Cockpit wiring
+VentureStateService
+EvidenceLedgerEntry
+PhaseGateEvaluator
+Action Center / UserAction state machine
+Deliverable lifecycle fields
+ValueZoneService
+MindMapService
+PhaseInvalidationLog
+VentureStateSnapshot
 ```
 
-But legacy assessment-app logic is still alive:
+But it is not yet the full CEO ecosystem because:
 
 ```text
-AssessmentContext still influences app state in places.
-EnhancedAssessmentContext still exists.
-/assessment/phases still exists and is still referenced.
-Some pages still read assessmentData directly.
-Some imports still point to legacy evidence paths.
-Full Playwright suite is not green.
+Some FE surfaces still treat DRAFT_COMPLETE as "done enough".
+Some dashboard/sidebar/post-journey logic still has legacy completion semantics.
+Value Zone activation is still too easy.
+Mind Map is a dependency graph foundation, not yet the full living graph.
+Legacy value-zone and mind-mapping routes still exist.
+Full Playwright suite is not currently trustworthy because global login setup fails.
 ```
 
-So the product is currently:
+Current product state:
 
 ```text
-early ecosystem OS + legacy assessment app leftovers
+Not static mock.
+Not plain questionnaire.
+Not full venture ecosystem yet.
+Hybrid: ecosystem spine is present, semantic hardening is next.
 ```
 
-Target state:
+Target CEO loop:
 
 ```text
-VentureState -> EvidenceLedger -> PhaseGates -> Actions -> Cockpit -> Deliverables -> Trust -> Integrations
+User changes answer/evidence/action outcome
+-> VentureState refreshes
+-> PhaseGate changes
+-> evidence gaps update
+-> deliverables become draft/stale/validated
+-> Mind Map shows dependency impact
+-> Value Zone recalculates fit
+-> Action Center proposes next action
+-> user approves/completes action
+-> outcome creates evidence/audit
+-> dashboard explains what changed and why
 ```
 
 ---
 
-## Non-Negotiable Product Direction
+## 1. Current Verified State
 
-From the CEO document, Changepreneurship must not become:
+### 1.1 Confirmed Good
 
 ```text
-generic AI chatbot
-static business plan generator
+GET  /api/v1/venture/state exists.
+POST /api/v1/venture/state/refresh exists.
+Evidence API uses EvidenceLedgerEntry.
+Phase 3 evidence writes/read/deletes use EvidenceLedgerEntry.
+EvidenceAnalysisService reads ledger only.
+PhaseGateEvaluator uses ledger/evidence analysis.
+ValueZonePage calls /v1/value-zone.
+MindMappingPage calls /v1/mind-map.
+ValueZoneService reads VentureStateService + EvidenceLedgerEntry.
+MindMapService reads VentureStateService + EvidenceLedgerEntry.
+Legacy /api/value-zone and /api/mind-mapping are marked as legacy.
+Landing page messaging has been updated toward ecosystem positioning.
+```
+
+### 1.2 Verified With Tests / Commands
+
+Static guard subset passed:
+
+```text
+7 passed:
+- ValueZonePage calls /v1/value-zone
+- MindMappingPage calls /v1/mind-map
+- ValueZonePage does not treat DRAFT_COMPLETE as fully validated
+- canonical FE pages do not call legacy /api/value-zone
+- canonical FE pages do not call legacy /api/mind-mapping
+- ValueZoneService checks VALIDATED_COMPLETE for P3 gate
+- ValueZoneService returns evidence_basis_details
+```
+
+Direct API smoke with isolated user passed:
+
+```text
+/api/v1/value-zone:
+  success true
+  status NOT_MAPPED
+  7 dimensions
+  recommended_action START_PHASE_1
+
+/api/v1/mind-map:
+  success true
+  nodes returned
+  edges returned
+  recommended_action START_PHASE_1
+```
+
+### 1.3 Current QA Problem
+
+Full Mind/Value Playwright suite did not reach actual tests because global setup failed:
+
+```text
+global-setup.js waits for sessionStorage token
+demo_full login failed / token was never created
+```
+
+This is a test harness / seed problem that blocks trust in full E2E.
+
+Do not claim full delivery until:
+
+```text
+docker compose --profile e2e run --rm playwright npx playwright test tests/mindmap-valuezone.spec.js --project=chromium
+```
+
+actually runs and passes.
+
+---
+
+## 2. Product Law
+
+The app must not become:
+
+```text
+static business-plan generator
+generic AI advice chatbot
 course platform
-public community/feed
-plain dashboard
-template/document generator
-mocked advice website
+template site
+mocked dashboard
+pretty phase checklist
 ```
 
 It must become:
 
 ```text
-personalized venture decision-and-execution system
-evidence-based guided journey
-stateful venture memory
-phase gates with blockers
-approved action layer
-deliverable lifecycle
-mentor/support/integration bridge
-audit trail
-real-world execution support
+stateful venture decision system
+evidence-based guided execution journey
+living venture memory
+blocker-aware operating cockpit
+deliverable lifecycle engine
+approval and audit system
+mentor/integration/action bridge
 ```
 
-CEO chain:
+Rule:
 
 ```text
-input -> state -> decision -> evidence -> action -> approval -> execution -> outcome -> updated state
+Draft is not validation.
+AI research is not validation.
+Form completion is not phase completion.
+Evidence is the system currency.
+VentureState is the source of truth.
 ```
-
-Current app only partially completes this chain.
 
 ---
 
-## Current Runtime / QA Status
+# S0 - QA Harness First
 
-Latest known full Playwright result:
-
-```text
-33 passed
-19 failed
-```
-
-Focused S0/S1 ecosystem checks were green in the last successful Docker run:
-
-```text
-@state
-@evidence
-@gates
-@s1-gates
-@actions-e6
-@p1-cockpit
-```
-
-But focused green is not enough.
-
-Required DoD:
-
-```text
-Full 50+ Playwright suite green.
-Full visual tests either green or intentionally updated.
-No hidden mock/static data in runtime paths.
-No legacy state source for gate decisions.
-No legacy evidence source for gate decisions.
-```
-
-Fresh 2026-05-08 note:
-
-```text
-Docker was not available during one fresh sanity run:
-failed to connect to dockerDesktopLinuxEngine
-```
-
-When Docker is available again, full suite must be rerun before claiming delivery.
-
----
-
-# S0 - Truth Purge
-
-Priority: P0/P1
-Status: approximately 70 percent done
-Goal: remove parallel truth sources.
-
-## S0 Desired End State
-
-Only these endpoints decide platform state:
-
-```text
-GET  /api/v1/venture/state
-POST /api/v1/venture/state/refresh
-```
-
-Only this frontend context decides phase/product state:
-
-```text
-VentureStateContext
-useVentureState()
-```
-
-Allowed use of assessment contexts:
-
-```text
-active form answers
-current question UI state
-temporary section progress inside active phase
-answer editing
-autosave
-```
-
-Forbidden use of assessment contexts:
-
-```text
-phase locked/unlocked
-phase completed/validated
-dashboard status
-sidebar status
-next action
-blockers
-operating mode
-evidence state
-deliverable state
-graduation readiness
-```
-
-## S0 Current State
-
-Already good:
-
-```text
-VentureStateContext exists.
-/api/v1/venture/state exists.
-/api/v1/venture/state/refresh exists.
-Dashboard and sidebar partially use VentureState.
-Phase picker partially uses phaseGates from VentureState.
-usePhaseGates hook file has been deleted.
-VentureStateService computes phase_gates, blockers, evidence summary, deliverables.
-```
-
-Still not clean:
-
-```text
-AssessmentContext still globally mounted and used widely.
-EnhancedAssessmentContext still active in adaptive components.
-/assessment/phases still exists and is referenced.
-/api/v1/progress/phases still exists as compatibility layer.
-phase1.py still has older phase gate concepts.
-UserDashboard still reads assessmentData for progress-like views.
-StrategyEnginePage / ValueZonePage / MindMappingPage still read assessmentData.
-```
+Priority: P0  
+Status: not done  
+Reason: if tests cannot run, implementation claims cannot be trusted.
 
 ## S0 Tasks
 
-### S0-1 EvidenceItem migration script -> EvidenceLedgerEntry
+### S0-1 Fix Playwright global setup
 
-Status:
+Problem:
 
 ```text
-Partial / mostly present.
+global-setup.js times out waiting for sessionStorage token.
+demo_full login currently fails in current DB.
 ```
 
-Evidence:
+Tasks:
 
 ```text
-changepreneurship-backend/migrate_evidence_items.py exists.
-EvidenceLedgerEntry model exists.
-EvidenceItem legacy model still exists.
-```
-
-Need:
-
-```text
-Make migration script idempotent.
-Document when/how it runs.
-Ensure production boot does not depend on old EvidenceItem.
-Add migration verification command.
+Make demo users deterministic.
+Ensure demo_full exists with password DemoFull2024!.
+Ensure draft_phase3 exists with password DraftPhase32024!.
+Ensure global-setup.js can auth via API if UI login is flaky.
+Write /tmp/playwright-token.txt and /tmp/playwright-draft-token.txt reliably.
 ```
 
 Acceptance:
 
 ```text
-Can migrate old EvidenceItem rows into EvidenceLedgerEntry without duplicates.
-After migration, no gate/report/profile logic reads EvidenceItem.
-Only migration script may query EvidenceItem.
+docker compose --profile e2e run --rm playwright npx playwright test tests/mindmap-valuezone.spec.js --project=chromium
 ```
 
-### S0-2 Phase3 GET /phase3/evidence reads ledger only
+starts real tests and does not fail in global setup.
 
-Status:
+### S0-2 Separate auth setup from public tests
+
+Keep a no-auth config for public pages:
 
 ```text
-Done.
+playwright/landing.config.js
 ```
 
-Current:
+But full app suites must use reliable auth.
+
+Acceptance:
 
 ```text
-phase3 POST writes EvidenceLedgerEntry.
-phase3 GET reads EvidenceLedgerEntry.
-phase3 DELETE deletes EvidenceLedgerEntry.
-phase3 report reads EvidenceLedgerEntry.
+Landing tests can run without backend auth.
+Authenticated suites can run with seeded/API auth.
 ```
 
-Keep:
+### S0-3 Clean generated report artifacts before commit
+
+Current dirty files may include:
 
 ```text
-Do not reintroduce EvidenceItem query in phase3.py.
+playwright/playwright-report/index.html
+playwright/playwright-report/landing/index.html
 ```
 
-### S0-3 EvidenceAnalysisService -> ledger only, legacy flag
+These should not be committed unless intentionally updating reports.
 
-Status:
+---
+
+# S1 - Truth Purge Completion
+
+Priority: P0  
+Status: mostly done, not complete
+
+## Desired End State
+
+Only VentureState decides product state:
 
 ```text
-Mostly done.
+phase status
+locks
+blockers
+evidence gaps
+stale evidence
+deliverable state
+next action
+operating mode
+graduation readiness
 ```
 
-Current:
+Allowed AssessmentContext role:
 
 ```text
-EvidenceAnalysisService reads EvidenceLedgerEntry.
-Comments say legacy EvidenceItem is no longer read.
+active form answers
+draft input state
+current assessment UI
+autosave
+adaptive question flow inside active phase
 ```
 
-Need:
+Forbidden AssessmentContext role:
 
 ```text
-Remove misleading legacy comments if stale.
-Add explicit LEGACY_EVIDENCE_FALLBACK=false behavior if desired.
-Guard test: EvidenceAnalysisService must not import/query EvidenceItem.
+global progress
+phase complete/locked
+dashboard status
+sidebar status
+next action
+deliverable status
+value zone status
+mind map status
+graduation readiness
+```
+
+## S1 Tasks
+
+### S1-1 Audit FE completion semantics
+
+Known risk patterns:
+
+```text
+DRAFT_COMPLETE treated as "done"
+COMPLETED treated as only validated status
+LOCKED used instead of BLOCKED
+progress percentage used as product truth
+```
+
+Files to review:
+
+```text
+changepreneurship-enhanced/src/App.jsx
+changepreneurship-enhanced/src/components/dashboard/UnifiedDashboard.jsx
+changepreneurship-enhanced/src/components/dashboard/PostJourneyPanel.jsx
+changepreneurship-enhanced/src/components/layout/AppSidebar.jsx
+changepreneurship-enhanced/src/pages/VentureProfilePage.jsx
+changepreneurship-enhanced/src/pages/StrategyEnginePage.jsx
+```
+
+Acceptance:
+
+```text
+DRAFT_COMPLETE is shown as draft/evidence missing, not as validated.
+VALIDATED_COMPLETE is the canonical validated status.
+COMPLETED is compat only.
+```
+
+### S1-2 Add/keep guard tests
+
+Required guards:
+
+```text
+no usePhaseGates import anywhere
+no EvidenceItem.query in live backend src
+no EvidenceItem import in backend routes/services
+no FE gate decision from AssessmentContext
+ValueZonePage calls /v1/value-zone
+MindMappingPage calls /v1/mind-map
+canonical FE pages never call legacy /api/value-zone
+canonical FE pages never call legacy /api/mind-mapping
+ValueZoneService has no hardcoded market_data
+```
+
+Acceptance:
+
+```text
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/guard.spec.js --config=landing.config.js --project=chromium
+```
+
+passes.
+
+### S1-3 Remove bad live legacy evidence usage
+
+Target:
+
+```text
+EvidenceLedgerEntry is authoritative.
+EvidenceItem may exist only for migration/backward compatibility model history.
 ```
 
 Acceptance:
 
 ```text
 rg "EvidenceItem.query" changepreneurship-backend/src -> 0
-rg "from src.models.venture_record import .*EvidenceItem" live service paths -> 0
-```
-
-### S0-4 PhaseGateEvaluator -> ledger only
-
-Status:
-
-```text
-Mostly done.
-```
-
-Current:
-
-```text
-PhaseGateEvaluator uses EvidenceAnalysisService / EvidenceLedgerEntry for evidence gates.
-Phase 3 rule checks EvidenceLedgerEntry.
-```
-
-Need:
-
-```text
-Remove stale comments that imply both ledger and legacy evidence count.
-Add guard test.
-```
-
-Acceptance:
-
-```text
-PhaseGateEvaluator has no EvidenceItem import.
-PhaseGateEvaluator has no EvidenceItem query.
-DIRECT ledger evidence can validate required gate.
-Legacy EvidenceItem alone cannot validate gate.
-```
-
-### S0-5 Guard PW test - no FE gate from AssessmentContext
-
-Status:
-
-```text
-Not done.
-```
-
-Need new guard test:
-
-```text
-Fail if dashboard/sidebar/phase picker gate status is computed from AssessmentContext.
-Fail if assessmentData.completed decides locked/unlocked.
-Fail if getCompletedPhases/calculateOverallProgress drives product gate status.
-```
-
-Suggested implementation:
-
-```text
-Scan runtime frontend files.
-Allow useAssessment in active assessment form components.
-Deny useAssessment in:
-  App.jsx phase picker gate logic
-  UnifiedDashboard
-  AppSidebar
-  SideNav
-  GlobalPlatformAlerts
-  PostJourneyPanel
-  VentureProfilePage
-  OperatingModePage
-  ActionCenterPage
-```
-
-Acceptance:
-
-```text
-@guard no FE gate from AssessmentContext passes.
-```
-
-### S0-6 Guard PW test - no usePhaseGates import anywhere
-
-Status:
-
-```text
-Code mostly clean.
-Guard not done.
-```
-
-Current:
-
-```text
-changepreneurship-enhanced/src/hooks/usePhaseGates.js is deleted.
-```
-
-Need:
-
-```text
-Add guard test that fails on:
-usePhaseGates
-from "./hooks/usePhaseGates"
-from "../hooks/usePhaseGates"
-```
-
-Acceptance:
-
-```text
-@guard no usePhaseGates passes.
-```
-
-### S0-7 EnhancedAssessmentContext audit, neutralize gate reads
-
-Status:
-
-```text
-Not done.
-```
-
-Current:
-
-```text
-EnhancedAssessmentContext still exists.
-Adaptive components still import useEnhancedAssessment.
-```
-
-Need:
-
-```text
-Classify adaptive components as:
-  allowed: question ordering, wording, skip logic inside active phase
-  denied: phase completion, route unlock, dashboard status, next action
-
-Make EnhancedAssessmentContext unable to decide gate/progression.
-If adaptive demo is deprecated, move it fully under _deprecated and exclude from runtime routes.
-```
-
-Acceptance:
-
-```text
-EnhancedAssessmentContext has zero influence on phase gates.
-Adaptive components cannot unlock or complete phases.
-```
-
-## S0 Remaining Known Leaks
-
-Fix these explicitly:
-
-```text
-changepreneurship-enhanced/src/services/api.js -> getAssessmentPhases()
-changepreneurship-enhanced/src/hooks/useAssessmentAPI.js -> /assessment/phases
-changepreneurship-enhanced/src/components/dashboard/UserDashboard.jsx -> assessmentData progress
-changepreneurship-enhanced/src/pages/ValueZonePage.jsx -> assessmentData
-changepreneurship-enhanced/src/pages/StrategyEnginePage.jsx -> assessmentData
-changepreneurship-enhanced/src/pages/MindMappingPage.jsx -> assessmentData
-changepreneurship-backend/src/routes/phase2.py -> imports EvidenceItem
-changepreneurship-backend/src/services/phase3_market_service.py -> imports EvidenceItem
-changepreneurship-backend/src/routes/deliverables.py -> bad import src.models.evidence
-changepreneurship-backend/src/routes/graduation.py -> bad import src.models.evidence
-```
-
-## S0 DoD
-
-```text
-EvidenceItem.query = 0 in live backend src.
-usePhaseGates = 0 in frontend src.
-No gate/progress source from AssessmentContext.
-No gate/progress source from EnhancedAssessmentContext.
-/assessment/phases not used for product state.
-/progress/phases only compatibility proxy or unused by FE.
-Full Playwright 50+ tests pass.
+rg "from src.models.venture_record import .*EvidenceItem" changepreneurship-backend/src/routes changepreneurship-backend/src/services -> 0
 ```
 
 ---
 
-# S1 - Evidence-Based Gates
+# S2 - Phase Gate Semantics
 
-Priority: P2 High
-Status: approximately 60-65 percent done
+Priority: P0/P1  
+Status: partial
 
-## S1 Desired End State
+## Target Contract
 
-Phase state must not mean "questionnaire filled".
+Backend should expose:
 
-Phase state must mean:
-
-```text
-required answers
-+ required evidence
-+ required deliverable
-+ no hard blocker
-+ backend verdict
+```json
+{
+  "status": "VALIDATED_COMPLETE",
+  "compat_status": "COMPLETED",
+  "locked": false,
+  "validation_missing": []
+}
 ```
 
-## S1 Current State
-
-Already good:
-
-```text
-PhaseGateEvaluator exists.
-PhaseGateEvaluator evaluates phases 1-7.
-Phase 3 rule exists.
-DRAFT_COMPLETE exists.
-COMPLETED is used as validated compatibility alias.
-validation_missing array exists on gates.
-Focused @s1-gates tests pass when Docker is healthy.
-```
-
-Still incomplete:
-
-```text
-VALIDATED_COMPLETE is not a runtime status.
-BLOCKED is not the gate status; LOCKED is still used.
-STALE is not a phase gate status.
-COMPLETED is still the main validated status.
-FE handles DRAFT_COMPLETE but not full target status model.
-Full suite is not green.
-```
-
-## S1 Tasks
-
-### S1-1 Add gate statuses
-
-Target statuses:
+Canonical statuses:
 
 ```text
 NOT_STARTED
@@ -517,483 +389,340 @@ STALE
 BLOCKED
 ```
 
-Compatibility:
+Compat aliases:
 
 ```text
-COMPLETED = alias for VALIDATED_COMPLETE
-LOCKED = alias or deprecated old name for BLOCKED/prerequisite locked
+COMPLETED = VALIDATED_COMPLETE
+LOCKED = BLOCKED / prerequisite locked
 ```
 
-Current:
+## S2 Tasks
+
+### S2-1 Normalize backend gate statuses
+
+Current risk:
 
 ```text
-DRAFT_COMPLETE exists.
-COMPLETED is used instead of VALIDATED_COMPLETE.
-LOCKED is used instead of BLOCKED.
-STALE exists for deliverables/evidence UI but not as gate state.
+Some FE/tests still expect COMPLETED.
+Some code says VALIDATED_COMPLETE.
+LOCKED/BLOCKED are mixed.
 ```
 
-Decision needed:
+Tasks:
 
 ```text
-Option A: implement full CEO status model now.
-Option B: officially keep current compact model:
-  COMPLETED
-  DRAFT_COMPLETE
-  IN_PROGRESS
-  NOT_STARTED
-  LOCKED
-
-Do not stay ambiguous.
+Make status canonical.
+Keep compat_status for old UI/tests.
+Update tests to assert canonical status where appropriate.
 ```
 
-Recommended:
+### S2-2 Harden per-phase rules
+
+Current rough rules exist, but must become CEO-grade.
+
+Required:
 
 ```text
-Backend should expose:
-status: VALIDATED_COMPLETE | DRAFT_COMPLETE | IN_PROGRESS | NOT_STARTED | BLOCKED | STALE
-compat_status: COMPLETED | DRAFT_COMPLETE | IN_PROGRESS | NOT_STARTED | LOCKED
-```
-
-This avoids breaking old UI while moving to CEO model.
-
-### S1-2 PhaseGateEvaluator per-phase rules P1-P7
-
-Status:
-
-```text
-Partially implemented.
-```
-
-Current rules:
-
-```text
-P1: mostly open/form completion.
-P2: mostly open/form completion.
-P3: market segment + competitor + >=2 evidence + >=1 DIRECT/BEHAVIORAL.
-P4: direct/behavioral evidence requirement.
-P5: Phase 4 blueprint approved.
-P6: adoption_signal != NONE.
-P7: environment approved.
-```
-
-Need stronger CEO rules:
-
-```text
-P1: readiness blockers and stabilization logic.
-P2: problem/customer hypothesis and ethical blocker.
-P3: evidence-driven validation.
-P4: approved pillars blueprint based on validated market.
-P5: actual concept test result with evidence.
-P6: operating environment readiness, legal/financial/ops blockers.
-P7: prototype/traction/conversion/learning verdict.
+P1 readiness/stabilization blockers
+P2 clear problem/customer/value proposition and ethical blockers
+P3 target segment + competitor + >=2 evidence + >=1 DIRECT/BEHAVIORAL
+P4 business pillars only after validated market evidence
+P5 concept test output and evidence
+P6 adoption/environment readiness
+P7 prototype / operating verdict / graduation implications
 ```
 
 Acceptance:
 
 ```text
-Every phase gate has explicit rule function.
-Every rule returns validated, missing, blockers, stale flag.
-No gate silently opens because form is 100%.
+No phase becomes VALIDATED_COMPLETE only because form progress is 100%.
+Each phase returns validation_missing when draft is complete but evidence/content is missing.
 ```
 
-### S1-3 Phase 3 gate
+### S2-3 Add stale gate semantics
 
-Status:
+If key source evidence/deliverable is stale:
 
 ```text
-Implemented.
+gate.status = STALE
+or gate.warning includes stale dependency
 ```
 
-Rule:
-
-```text
-target segment exists
-competitor/alternative exists
->=2 EvidenceLedgerEntry items
->=1 DIRECT or BEHAVIORAL EvidenceLedgerEntry
-```
-
-Need:
-
-```text
-Make phase-specific evidence count strict if not already.
-Ensure old evidence from other phases does not validate Phase 3 by accident.
-Add stale evidence case.
-```
-
-Acceptance:
-
-```text
-100% form + 0 evidence -> DRAFT_COMPLETE
-100% form + weak evidence only -> DRAFT_COMPLETE
-100% form + direct evidence but no competitor -> DRAFT_COMPLETE
-all requirements met -> VALIDATED_COMPLETE / compat COMPLETED
-```
-
-### S1-4 FE phaseGates shape update
-
-Status:
-
-```text
-Partial.
-```
-
-Current:
-
-```text
-FE handles COMPLETED.
-FE handles DRAFT_COMPLETE.
-FE handles LOCKED.
-Some FE components know STALE for deliverables, not gates.
-```
-
-Need:
-
-```text
-Update phase picker.
-Update sidebar.
-Update dashboard/cockpit.
-Update Venture Profile.
-Update GlobalPlatformAlerts.
-Update PostJourneyPanel.
-```
-
-UI rules:
-
-```text
-VALIDATED_COMPLETE -> green / can proceed
-DRAFT_COMPLETE -> amber / form done, evidence missing
-STALE -> orange / was valid, input/evidence changed
-BLOCKED -> red / cannot proceed
-IN_PROGRESS -> blue/cyan
-NOT_STARTED -> neutral
-```
-
-Acceptance:
-
-```text
-No component assumes COMPLETED is the only done state.
-No component treats DRAFT_COMPLETE as fully validated.
-No component ignores validation_missing.
-```
-
-### S1-5 Playwright: 100% form + 0 evidence
-
-Status:
-
-```text
-Implemented and focused test passes.
-```
-
-Test:
-
-```text
-@s1-gates phase 3 form-only user gets DRAFT_COMPLETE
-```
-
-Need:
-
-```text
-Keep seed for draft_phase3 stable.
-Ensure this test runs in full suite, not only focused suite.
-```
-
-### S1-6 Playwright: DIRECT evidence moves gate to validated
-
-Status:
-
-```text
-Implemented as COMPLETED alias.
-```
-
-Current:
-
-```text
-Test expects COMPLETED, not VALIDATED_COMPLETE.
-```
-
-Need:
-
-```text
-If status model changes, update test:
-  status = VALIDATED_COMPLETE
-  compat_status = COMPLETED
-```
-
-Acceptance:
-
-```text
-DIRECT evidence plus all other required conditions validates phase.
-Evidence addition refreshes VentureState.
-```
-
-## S1 DoD
-
-```text
-COMPLETED is only compatibility alias.
-Gates are evidence-driven.
-DRAFT_COMPLETE cannot unlock as validated.
-STALE is represented when evidence/deliverable/input is stale.
-BLOCKED or LOCKED semantics are explicit.
-Full Playwright suite passes.
-```
+Do not silently show green.
 
 ---
 
-# S2 - Full Test Reliability and QA Discipline
+# S3 - Value Zone Completion
 
-Priority: P0
-Status: not done
+Priority: P1  
+Status: foundation implemented, not full spec
 
-## Problem
-
-Focused tests pass, full suite still fails.
-
-Latest known full result:
+## Current Good
 
 ```text
-33 passed
-19 failed
+ValueZonePage calls /v1/value-zone.
+ValueZoneService reads VentureStateService.
+ValueZoneService reads EvidenceLedgerEntry.
+DRAFT_COMPLETE alone does not produce ACTIVE_VALIDATED.
+Phase 3 must be VALIDATED_COMPLETE for active validated.
+No canonical FE call to legacy /api/value-zone.
 ```
 
-Failure groups:
+## Current Gaps
 
 ```text
-sidebar nav locator timeouts
-auth/session isolation problems
-Value Zone contradiction
-Evidence Ledger page sometimes not visible in full run
-actions/graduation/deliverables endpoint flow failures
-visual snapshots out of date
+ACTIVE_VALIDATED is still too easy.
+Evidence basis currently focuses on DIRECT/BEHAVIORAL only.
+Weak founder-market fit does not strongly cap status.
+Missing source data can still become neutral-ish confidence in some dimensions.
+Full E2E not verified due auth setup failure.
 ```
 
-## Target
+## S3 Tasks
+
+### S3-1 Tighten ACTIVE_VALIDATED
+
+ACTIVE_VALIDATED requires all:
 
 ```text
-Full suite is the truth.
-Focused tests are only diagnostics.
-No feature is accepted until full suite is green or failures are documented as intentionally unrelated.
+P1 done
+P2 done
+target customer exists
+P3 status = VALIDATED_COMPLETE
+>=1 DIRECT or BEHAVIORAL evidence
+founder_idea_fit_score >= 60
+founder_market_fit_score >= 60
+market_evidence_score >= 60
+no hard blocker
+no Phase 7 STOP/PIVOT/PAUSE
+no critical stale evidence
 ```
 
-## Tasks
-
-1. Stabilize Playwright auth:
+If direct evidence exists but founder-market fit is weak:
 
 ```text
-Use global setup token consistently.
-Do not rely on sessionStorage in API tests.
-Reset browser context per test where needed.
-Do not let sign-out test poison later tests.
+status = MAPPED_UNVALIDATED or CONFLICTED
+recommended action = improve market access / mentor / customer access
 ```
 
-2. Stabilize navigation tests:
+### S3-2 Split evidence basis
 
-```text
-Ensure sidebar links are accessible by role/name.
-Ensure collapsed sidebar still exposes labels or test ids.
-Avoid hidden duplicate nav confusing selectors.
-```
-
-3. Stabilize visual tests:
-
-```text
-Review actual diffs.
-If UI intentionally changed, update snapshots.
-If UI is broken, fix layout.
-```
-
-4. Stabilize API contract tests:
-
-```text
-All required demo data seeded.
-No endpoint relies on stale session.
-No endpoint imports missing modules.
-```
-
-## S2 DoD
-
-```text
-Full Playwright 50+ tests pass.
-Visual tests pass.
-No flaky auth/token failures.
-No order-dependent failures.
-```
-
----
-
-# S3 - Venture State Only Everywhere
-
-Priority: P0
-Depends on: S0
-
-## Problem
-
-Venture State exists but is not the only business truth.
-
-## Target
-
-Every major surface reads:
-
-```text
-useVentureState()
-```
-
-for:
-
-```text
-phase status
-locks
-blockers
-evidence gaps
-stale evidence
-deliverables
-next action
-operating mode
-graduation readiness
-```
-
-## Rewrite Targets
-
-Frontend:
-
-```text
-App.jsx
-AppSidebar.jsx
-SideNav.jsx
-UnifiedDashboard.jsx
-UserDashboard.jsx
-GlobalPlatformAlerts.jsx
-PostJourneyPanel.jsx
-VentureProfilePage.jsx
-OperatingModePage.jsx
-ActionCenterPage.jsx
-StrategyEnginePage.jsx
-ValueZonePage.jsx
-MindMappingPage.jsx
-```
-
-Backend:
-
-```text
-progress.py
-phase1.py
-assessment.py
-progress_dashboard_service.py
-venture_state_service.py
-```
-
-## Acceptance
-
-```text
-AssessmentContext cannot change global phase status.
-EnhancedAssessmentContext cannot change global phase status.
-/assessment/phases cannot change global phase status.
-/progress/phases proxies VentureState or is unused by FE.
-```
-
----
-
-# S4 - Impact and Invalidation Layer
-
-Priority: P1
-Status: mostly missing
-
-## Problem
-
-CEO wants the system to explain downstream impact when input changes.
-
-Current app does not reliably say:
-
-```text
-You changed target customer.
-This affects Market Report, Business Pillars, Concept Test, and next action.
-These deliverables are now stale.
-Do this next.
-```
-
-## Target Flow
-
-```text
-user changes key answer/evidence/action outcome
-backend compares old VentureState vs new VentureState
-ChangeImpactAnalyzer creates event
-PhaseInvalidationLog records affected outputs
-deliverables/evidence/gates marked STALE when needed
-dashboard shows notification
-Action Center gets follow-up action
-```
-
-## Data Shape
+Return:
 
 ```json
 {
-  "trigger": "TARGET_SEGMENT_CHANGED",
-  "severity": "WARNING",
-  "message": "Target segment changed. Phase 3 and Phase 4 outputs may be stale.",
-  "affected_deliverables": ["phase_3_report", "phase_4_blueprint"],
-  "affected_gates": ["market_research", "business_pillars"],
-  "recommended_actions": [
-    {"type": "ADD_EVIDENCE", "phase": 3},
-    {"type": "REFRESH_DELIVERABLE", "phase": 4}
-  ]
+  "evidence_basis_details": [],
+  "validating_evidence": [],
+  "informing_evidence": []
 }
 ```
 
-## Acceptance
+Rules:
 
 ```text
-Changing target customer creates impact event.
-Affected deliverable becomes STALE.
-Dashboard shows notification.
-Action Center can create follow-up action.
-VentureState refresh includes impact summary.
+DIRECT and BEHAVIORAL can validate.
+AI_RESEARCH, DESK_RESEARCH, INDIRECT can inform.
+AI_RESEARCH must never validate.
+Stale evidence must be visible.
 ```
 
-## Tests
+### S3-3 No fake confidence
+
+Audit default scores:
 
 ```text
-@impact change target segment -> notification visible
-@impact changed segment -> Phase 4 deliverable stale
-@impact create action from notification
-@impact stale deliverable blocks clean export
+missing profile -> not 50 as if neutral
+missing market access -> weak/missing
+missing evidence -> 0/UNVALIDATED
+```
+
+Acceptance:
+
+```text
+Every dimension has source, why, gaps, and no invented confidence.
+```
+
+### S3-4 Value Zone tests
+
+Add/pass:
+
+```text
+AI_RESEARCH only -> not ACTIVE_VALIDATED
+DIRECT evidence + weak founder-market fit -> not ACTIVE_VALIDATED
+DIRECT evidence + strong fit + P3 validated -> ACTIVE_VALIDATED
+Phase 7 STOP/PIVOT/PAUSE -> CONFLICTED
+stale critical evidence -> STALE or warning
 ```
 
 ---
 
-# S5 - Action Center as Execution Spine
+# S4 - Mind Map Completion
 
-Priority: P1
+Priority: P1  
+Status: foundation implemented, not full spec
+
+## Current Good
+
+```text
+MindMappingPage calls /v1/mind-map.
+MindMapService reads VentureStateService.
+MindMapService reads EvidenceLedgerEntry.
+Core nodes exist: founder, concept, problem, target customer, value prop, evidence, competitors, assumptions, market verdict, business pillars, blockers.
+VALIDATED_BY edges exist for evidence.
+Recent changes array exists.
+```
+
+## Current Gaps
+
+```text
+Missing required node types: DELIVERABLE, ACTION, CHANGE_EVENT.
+Missing required edge types: CONTRADICTS, REFRESHES.
+Evidence list is capped without explicit product-level truncation metadata.
+Impact panel is partial.
+No full visual proof yet.
+```
+
+## S4 Tasks
+
+### S4-1 Add missing node types
+
+Add:
+
+```text
+DELIVERABLE
+ACTION
+CHANGE_EVENT
+```
+
+Sources:
+
+```text
+VentureState deliverables
+UserAction / Action Center
+PhaseInvalidationLog
+stale evidence
+invalidated deliverables
+```
+
+### S4-2 Add missing edge types
+
+Add:
+
+```text
+CONTRADICTS
+REFRESHES
+```
+
+Examples:
+
+```text
+changed target customer REFRESHES market verdict
+changed target customer REFRESHES business pillars
+new contradictory evidence CONTRADICTS assumption
+stale evidence REFRESHES market verdict
+```
+
+### S4-3 Add truncation metadata
+
+If graph shows only top N evidence/competitors:
+
+```json
+{
+  "truncated": true,
+  "total_evidence_count": 25,
+  "shown_evidence_count": 10
+}
+```
+
+User must not think hidden records do not exist.
+
+### S4-4 Mind Map tests
+
+Add/pass:
+
+```text
+no venture -> empty/start state
+target customer without direct evidence -> ASSUMED
+target customer with direct evidence -> VALIDATED + VALIDATED_BY edge
+business pillars blocked -> BLOCKER node and BLOCKS edge
+stale evidence -> stale evidence node and recent change
+deliverable exists -> DELIVERABLE node
+pending action exists -> ACTION node
+change log exists -> CHANGE_EVENT node
+```
+
+---
+
+# S5 - Impact And Invalidation Layer
+
+Priority: P1  
+Status: partial / mostly missing
+
+## Target
+
+When key input changes:
+
+```text
+compare old VentureState vs new VentureState
+create impact event
+write PhaseInvalidationLog
+mark affected deliverables stale
+update Mind Map recent changes
+update dashboard alert
+create recommended action
+```
+
+Key triggers:
+
+```text
+target customer changed
+problem changed
+value proposition changed
+pricing/funding changed
+new contradictory evidence
+evidence becomes stale
+deliverable rejected
+action outcome fails
+```
+
+Acceptance:
+
+```text
+Changing target customer marks Phase 3/4 outputs stale or needing review.
+User sees what changed and what is affected.
+Action Center proposes the repair action.
+```
+
+---
+
+# S6 - Action Center As Execution Spine
+
+Priority: P1  
 Status: partial
 
 ## Current Good
 
 ```text
-/api/v1/actions/pending exists.
-/api/v1/actions/recommended exists.
-/api/v1/actions/<id>/approve exists.
-/api/v1/actions/mentors exists.
+UserAction model exists.
+UserActionService exists.
+Action routes exist.
 Action Center page exists.
-Recommended actions read VentureStateSnapshot.
-Action outcome can create EvidenceLedgerEntry in some paths.
+Some action outcomes can create EvidenceLedgerEntry.
+Audit trail service exists.
 ```
 
-## Still Missing
+## Missing
 
 ```text
-Actions are not yet full execution units.
-Audit trail is partial.
-Outcome tracking is partial.
-External execution is mostly draft/fail-closed.
-Action completion does not consistently update whole ecosystem.
+Action completion does not consistently update all ecosystem surfaces.
+Action outcomes are not always evidence/audit linked.
+External execution is mostly shell/fail-closed.
+Dashboard next action is not guaranteed to equal Action Center truth.
 ```
 
-## Target Action Model
-
-Every action needs:
+## Target Action Object
 
 ```text
-id
 type
 why_now
 linked_phase
@@ -1001,7 +730,6 @@ linked_blocker
 linked_evidence_gap
 linked_deliverable
 risk_level
-requires_approval
 approval_status
 execution_status
 expected_outcome
@@ -1012,151 +740,79 @@ venture_state_after
 audit_trail
 ```
 
-## Action Types
+Acceptance:
 
 ```text
-ADD_EVIDENCE
-INTERVIEW_CUSTOMER
-VALIDATE_SEGMENT
-REFRESH_DELIVERABLE
-APPROVE_DELIVERABLE
-REVIEW_BLOCKER
-FIND_MENTOR
-DRAFT_MENTOR_OUTREACH
-SCHEDULE_INTERVIEW
-CHECK_IN
-INTEGRATION_ACTION
-```
-
-## Acceptance
-
-```text
-Dashboard next action equals Action Center recommendation.
-Completing action can create evidence.
 Completing action refreshes VentureState.
-Rejected action records reason.
-Approved external action is never sent without user approval.
+Completing qualifying action creates evidence.
+Rejecting action records reason.
+External action cannot execute without approval.
 ```
 
 ---
 
-# S6 - Deliverable Lifecycle
+# S7 - Deliverable Lifecycle And AI Trust
 
-Priority: P1
+Priority: P1  
 Status: partial
 
 ## Current Good
 
 ```text
-Deliverable models have some status fields.
-VentureProfile shows phase deliverables.
+deliverable_status fields exist on multiple models.
+deliverables routes exist.
+VentureProfile shows some deliverable health.
 Approve/export routes exist.
-Deliverable health row exists.
 ```
 
-## Still Missing
+## Missing
 
 ```text
 No universal deliverable abstraction.
-Not every phase output has consistent version/status/source evidence.
-Invalidation is incomplete.
-Trust metadata is incomplete.
-Export/share is incomplete.
+Not all outputs expose source evidence/answers/actions.
+Stale/invalidated status is incomplete.
+Exports do not consistently include trust metadata.
+AI outputs can still look more final than evidence allows.
 ```
 
-## Target Deliverable Schema
+## Required Trust Metadata
+
+Every generated output must show:
 
 ```text
-id
-phase
-type
+status
 version
-status: DRAFT | APPROVED | VALIDATED | STALE | INVALIDATED | EXPORTED
+confidence_score
 source_answer_ids
 source_evidence_ids
 source_action_ids
-confidence_score
-assumptions
 missing_evidence
+assumptions
 safe_to_share
-generated_at
-approved_at
 stale_at
 invalidated_by
-export_count
+approved_at
 ```
 
-## Acceptance
+Acceptance:
 
 ```text
-Phase 3-7 outputs expose status and version.
-User can approve/reject/revise deliverable.
-Input/evidence change can mark downstream deliverable STALE.
-Export includes trust/evidence metadata.
-VentureProfile shows lifecycle clearly.
-```
-
----
-
-# S7 - AI Trust Layer
-
-Priority: P1
-Status: partial
-
-## Problem
-
-CEO is explicit: polished AI output without evidence is dangerous.
-
-## Target
-
-Every generated output shows:
-
-```text
-confidence
-evidence basis
-missing evidence
-assumptions
-staleness
-human review recommendation
-safe-to-share status
-estimated AI cost
-```
-
-## Acceptance
-
-```text
-No generated report without trust metadata.
-Weak evidence warning is visible.
-AI research cannot count as direct validation.
-Low-confidence output cannot appear as validated truth.
+Weak evidence warning visible.
+AI_RESEARCH cannot count as validation.
+Stale output cannot be exported as clean validated truth.
+Export includes evidence appendix or warning.
 ```
 
 ---
 
 # S8 - Operating Cockpit
 
-Priority: P1
+Priority: P1  
 Status: partial
-
-## Current Good
-
-```text
-UnifiedDashboard exists.
-Uses VentureStateContext in important places.
-Shows next action, blockers, evidence gaps, deliverables, stale evidence.
-```
-
-## Still Missing
-
-```text
-Some panels still act like summary/report UI.
-Some legacy dashboard components still read AssessmentContext.
-Some failed full-suite tests hit dashboard/nav/action center surfaces.
-```
 
 ## Target First Screen
 
-After login, user should immediately know:
+After login, user must immediately know:
 
 ```text
 where am I?
@@ -1169,7 +825,7 @@ what is the next required action?
 can I move forward?
 ```
 
-## Required Panels
+Required panels:
 
 ```text
 Current Venture State
@@ -1185,289 +841,181 @@ Recent Impact Events
 Graduation Readiness
 ```
 
+Rule:
+
+```text
+Dashboard may summarize.
+Dashboard may not invent state.
+Dashboard must read VentureState/Action Center/Deliverables.
+```
+
 ---
 
-# S9 - Real Integration Loop
+# S9 - Legacy Route Retirement
 
-Priority: P2
-Status: shell only
+Priority: P2  
+Status: marked legacy, not retired
 
-## Current
+Legacy routes still registered:
 
 ```text
-MicroMentor integration shell exists.
-Fails closed when not configured.
-Mentor draft outreach exists.
-No real end-to-end external execution loop yet.
+/api/value-zone/*
+/api/mind-mapping/*
 ```
 
-## Target First Real Loop
-
-Choose one:
+Current stance:
 
 ```text
-MicroMentor
-Google Calendar
-Gmail/Workspace
+Allowed only for backward compatibility.
+Canonical FE must never call them.
+Canonical product logic must never depend on Flask session in those routes.
 ```
 
-Flow:
+Next:
 
 ```text
-connect account
-prepare action
-show risk/permission
-user approves
-execute or draft
-record audit
-record outcome
-create evidence if outcome qualifies
-refresh VentureState
-allow revoke/delete
+Add deprecation response field/header.
+Add guard that new canonical code does not import old validators/tools.
+Plan deletion after tests prove no usage.
+```
+
+---
+
+# S10 - Full E2E And Visual QA
+
+Priority: P0  
+Status: blocked by auth setup
+
+## Required Commands
+
+After fixing seed/auth:
+
+```text
+docker compose --profile e2e run --rm playwright npx playwright test --project=chromium
+docker compose --profile e2e run --rm playwright npm run test:visual
+```
+
+Required targeted suites:
+
+```text
+tests/guard.spec.js
+tests/smoke.spec.js
+tests/data-contract.spec.js
+tests/mindmap-valuezone.spec.js
+tests/nav-contract.spec.js
+tests/visual.spec.js
 ```
 
 ## Acceptance
 
 ```text
-No fake external data.
-Unconfigured provider fails closed.
-Configured provider has full connect/use/revoke path.
-User approval required before external action.
+Full suite green.
+No skipped core ecosystem tests.
+Visual snapshots updated only for intentional UI changes.
+Failures documented with root cause, not ignored.
 ```
 
 ---
 
-# S10 - Adaptive Journey Hardening
+# Immediate Claude Delegation
 
-Priority: P2
-Status: partial
-
-## Current
+## Claude Task A - Fix Playwright auth/seed
 
 ```text
-Adaptive contexts and engines exist.
-User type detection endpoint exists.
-But adaptive logic is not fully tied to VentureState.
-```
-
-## Target User Types
-
-```text
-career switcher
-side-hustler with traction
-local service builder
-impact / non-profit founder
-deep-tech / academic founder
-failed founder restarting
-digital product / SaaS founder
-community / civic initiative builder
-```
-
-## Rule
-
-Adaptive journey may change:
-
-```text
-language
-depth
-recommended actions
-examples
-warnings
-route emphasis
-```
-
-Adaptive journey must not bypass:
-
-```text
-evidence gates
-hard blockers
-approval checkpoints
-real-world validation
-```
-
----
-
-# S11 - Export / Share / External Review
-
-Priority: P2
-Status: weak / partial
-
-## Target
-
-```text
-PDF export
-HTML export
-share link
-mentor view
-investor/funder view
-DRAFT watermark
-STALE warning
-VALIDATED badge
-evidence appendix
-audit log
-```
-
-## Rules
-
-```text
-DRAFT -> export allowed with watermark.
-STALE -> export warning.
-VALIDATED -> clean export.
-UNSAFE -> export blocked or requires explicit warning.
-```
-
----
-
-# S12 - Commercial / Credits
-
-Priority: later
-
-Do not prioritize before core ecosystem value is stable.
-
-Target later:
-
-```text
-plans
-credits
-AI cost estimates
-export limits
-integration action costs
-no surprise spend
-```
-
----
-
-# Immediate Delegation Plan For Claude
-
-## Claude Task 1 - Stabilize Full Playwright
-
-Goal:
-
-```text
-Full suite green before new features.
-```
-
-Tasks:
-
-```text
-Fix auth/session isolation.
-Fix sidebar locator/nav failures.
-Fix Value Zone contradiction.
-Fix Evidence Ledger full-run visibility.
-Fix actions/graduation/deliverables endpoint failures.
-Review/update visual snapshots only if UI is intentionally changed.
+Fix demo_full/draft_phase3 seed.
+Fix global-setup.js token creation.
+Make mindmap-valuezone.spec.js run actual tests.
 ```
 
 DoD:
 
 ```text
-npx playwright test -> 52/52 pass or current full count pass.
+No global setup timeout.
+No invalid demo credentials.
 ```
 
-## Claude Task 2 - Add Truth Purge Guards
-
-Add tests:
+## Claude Task B - Tighten Value Zone
 
 ```text
-@guard no usePhaseGates import
-@guard no EvidenceItem.query outside migration
-@guard no FE gate from AssessmentContext
-@guard no /assessment/phases for product state
-@guard no src.models.evidence bad import
+ACTIVE_VALIDATED requires strong founder-market fit, market evidence score, P3 validated, direct/behavioral evidence, no stale critical evidence, no hard blocker.
+Split validating_evidence from informing_evidence.
+AI_RESEARCH informs but never validates.
+Remove neutral confidence for missing sources.
 ```
 
 DoD:
 
 ```text
-Guard tests fail before cleanup and pass after cleanup.
+Weak fit + direct evidence is not ACTIVE_VALIDATED.
+AI_RESEARCH-only never active.
+Tests prove both.
 ```
 
-## Claude Task 3 - Clean Evidence Imports
-
-Fix:
+## Claude Task C - Complete Mind Map Graph
 
 ```text
-changepreneurship-backend/src/routes/deliverables.py
-changepreneurship-backend/src/routes/graduation.py
-changepreneurship-backend/src/routes/phase2.py
-changepreneurship-backend/src/services/phase3_market_service.py
-```
-
-Expected:
-
-```text
-Use src.models.ecosystem import EvidenceLedgerEntry.
-Remove unused EvidenceItem imports.
-```
-
-## Claude Task 4 - Decide Status Contract
-
-Implement one clean contract.
-
-Recommended:
-
-```text
-status = CEO status
-compat_status = old status
-```
-
-Example:
-
-```json
-{
-  "status": "VALIDATED_COMPLETE",
-  "compat_status": "COMPLETED",
-  "locked": false,
-  "validation_missing": []
-}
+Add DELIVERABLE, ACTION, CHANGE_EVENT nodes.
+Add CONTRADICTS and REFRESHES edges.
+Add truncation metadata.
+Show impact/change events from real logs.
 ```
 
 DoD:
 
 ```text
-No ambiguous "COMPLETED means validated except when..." logic.
-FE handles CEO statuses.
-Old tests use compat_status where needed.
+Mind Map is a real dependency graph, not just summary cards.
 ```
 
-## Claude Task 5 - Remove Parallel Truth
-
-Target:
+## Claude Task D - Clean FE status semantics
 
 ```text
-AssessmentContext only handles form data.
-EnhancedAssessmentContext only handles adaptive question behavior.
-VentureState handles product state.
+Audit App.jsx, dashboard, sidebar, PostJourneyPanel, VentureProfilePage.
+DRAFT_COMPLETE must display as draft/evidence missing.
+VALIDATED_COMPLETE is only true completed phase.
+COMPLETED is compat only.
 ```
 
 DoD:
 
 ```text
-Phase picker, dashboard, sidebar, action center, venture profile all use VentureState.
+No UI says venture/phase/output is complete when it is only draft.
+```
+
+## Claude Task E - Full QA run
+
+```text
+Run full Playwright.
+Run visual.
+Fix failures.
+Do not claim done from focused green only.
+```
+
+DoD:
+
+```text
+Full suite green or every remaining failure is explicitly unrelated and documented.
 ```
 
 ---
 
-# Final Definition Of Ecosystem
+# Final Ecosystem Definition
 
-The app becomes a real CEO-level ecosystem when this loop works end-to-end:
+The app becomes a true CEO-level ecosystem only when this is true:
 
 ```text
-User changes answer/evidence/action outcome
--> VentureState refreshes
--> PhaseGate changes
--> Evidence gaps update
--> Deliverables become stale or validated
--> Action Center proposes next action
--> User approves/completes action
--> Outcome creates evidence/audit
--> Dashboard explains what changed and what to do next
+Every major user-visible claim is traceable to VentureState, EvidenceLedger,
+Deliverables, Actions, or explicit user input.
+
+Every blocker has an unlock condition.
+Every draft says it is draft.
+Every validation has evidence.
+Every change shows impact.
+Every next step is executable.
 ```
 
 Until then:
 
 ```text
-Not input-output only.
-Not full ecosystem.
-Early ecosystem OS with hardening still required.
+The app is an early venture OS with real backbone.
+The next work is semantic hardening, not more decorative UI.
 ```

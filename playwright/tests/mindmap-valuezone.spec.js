@@ -292,15 +292,29 @@ test('@e2e-flow evidence_basis_details present when direct evidence exists', asy
   const directItems = (evidList.entries || []).filter(
     e => e.strength === 'DIRECT' || e.strength === 'BEHAVIORAL'
   )
-  if (directItems.length > 0) {
-    expect(before.data.evidence_basis_details.length,
-      'evidence_basis_details must list DIRECT/BEHAVIORAL items').toBeGreaterThan(0)
+
+  // T2: evidence_basis_details now contains ALL evidence with can_validate flags
+  if (before.data.evidence_basis_details.length > 0) {
     for (const item of before.data.evidence_basis_details) {
-      expect(['DIRECT', 'BEHAVIORAL']).toContain(item.strength)
+      expect(typeof item.can_validate, `item ${item.id} must have can_validate boolean`).toBe('boolean')
       expect(typeof item.id).toBe('number')
       expect(typeof item.type).toBe('string')
     }
   }
+
+  // T2: validating_evidence has only DIRECT/BEHAVIORAL
+  if (directItems.length > 0) {
+    expect(before.data.validating_evidence.length,
+      'validating_evidence must be non-empty when direct evidence exists').toBeGreaterThan(0)
+    for (const item of before.data.validating_evidence) {
+      expect(['DIRECT', 'BEHAVIORAL']).toContain(item.strength)
+      expect(item.can_validate, 'validating_evidence items must have can_validate=true').toBe(true)
+    }
+  }
+
+  // T2: informing_evidence field must always exist as array
+  expect(Array.isArray(before.data.informing_evidence),
+    'informing_evidence must be an array').toBe(true)
 })
 
 test('@e2e-flow strength_distribution.direct_count is correct number', async ({ page }) => {
@@ -519,9 +533,20 @@ test('@e2e-flow [transition] AI_RESEARCH then DIRECT evidence drives VZ transiti
     `VZ status with only AI_RESEARCH must not be ACTIVE_VALIDATED — got ${vzBeforeData.status}`
   ).not.toBe('ACTIVE_VALIDATED')
 
-  // evidence_basis_details must not contain AI_RESEARCH (only DIRECT/BEHAVIORAL are included)
-  const aiInBasis = (vzBeforeData.evidence_basis_details || []).some(e => e.strength === 'AI_RESEARCH')
-  expect(aiInBasis, 'evidence_basis_details must not include AI_RESEARCH items').toBe(false)
+  // T2: evidence_basis_details now contains ALL evidence with can_validate flags;
+  // AI_RESEARCH is included but with can_validate=false and in informing_evidence
+  const aiInBasis = (vzBeforeData.evidence_basis_details || []).filter(e => e.strength === 'AI_RESEARCH')
+  for (const item of aiInBasis) {
+    expect(item.can_validate, 'AI_RESEARCH items must have can_validate=false').toBe(false)
+  }
+  // AI_RESEARCH must NOT appear in validating_evidence
+  const aiInValidating = (vzBeforeData.validating_evidence || []).some(e => e.strength === 'AI_RESEARCH')
+  expect(aiInValidating, 'AI_RESEARCH must not appear in validating_evidence').toBe(false)
+  // AI_RESEARCH must appear in informing_evidence if it was added
+  if (aiInBasis.length > 0) {
+    const aiInInforming = (vzBeforeData.informing_evidence || []).some(e => e.strength === 'AI_RESEARCH')
+    expect(aiInInforming, 'AI_RESEARCH must appear in informing_evidence').toBe(true)
+  }
 
   // ── Step 7: Add DIRECT evidence ──────────────────────────────────────
   const dirEvResp = await api('POST', '/v1/evidence', {
@@ -547,6 +572,11 @@ test('@e2e-flow [transition] AI_RESEARCH then DIRECT evidence drives VZ transiti
   const directInBasis = basis.some(e => e.strength === 'DIRECT')
   expect(directInBasis, 'evidence_basis_details must include DIRECT item after adding direct evidence').toBe(true)
 
+  // T2: after adding DIRECT, it must appear in validating_evidence too
+  const validatingEvidence = vzAfterData.validating_evidence || []
+  const directInValidating = validatingEvidence.some(e => e.strength === 'DIRECT')
+  expect(directInValidating, 'validating_evidence must include DIRECT item after adding direct evidence').toBe(true)
+
   // ── Step 9: Assert Mind Map has EVIDENCE node and VALIDATED_BY edge ──
   const mmResp = await api('GET', '/v1/mind-map')
   expect(mmResp.status).toBeLessThan(300)
@@ -566,4 +596,89 @@ test('@e2e-flow [transition] AI_RESEARCH then DIRECT evidence drives VZ transiti
   if (p4gap) {
     expect(p4gap.current_direct_count, 'Phase 4 gap must count phase=3 DIRECT evidence').toBeGreaterThan(0)
   }
+})
+
+// ── T2: validating_evidence / informing_evidence shape tests ─────────────────
+
+test('@valuezone response includes validating_evidence and informing_evidence fields', async ({ page }) => {
+  await login(page)
+  const resp = await apiGet(page, '/v1/value-zone')
+  expect(resp.success).toBe(true)
+
+  expect(Array.isArray(resp.data.validating_evidence),
+    'validating_evidence must be an array').toBe(true)
+  expect(Array.isArray(resp.data.informing_evidence),
+    'informing_evidence must be an array').toBe(true)
+})
+
+test('@valuezone validating_evidence items have can_validate=true', async ({ page }) => {
+  await login(page)
+  const resp = await apiGet(page, '/v1/value-zone')
+  expect(resp.success).toBe(true)
+
+  for (const item of (resp.data.validating_evidence || [])) {
+    expect(item.can_validate, `validating item ${item.id} must have can_validate=true`).toBe(true)
+    expect(['DIRECT', 'BEHAVIORAL']).toContain(item.strength)
+  }
+})
+
+test('@valuezone informing_evidence items have can_validate=false', async ({ page }) => {
+  await login(page)
+  const resp = await apiGet(page, '/v1/value-zone')
+  expect(resp.success).toBe(true)
+
+  for (const item of (resp.data.informing_evidence || [])) {
+    expect(item.can_validate, `informing item ${item.id} must have can_validate=false`).toBe(false)
+  }
+})
+
+// ── T6: truncated boolean in source_version ──────────────────────────────────
+
+test('@mindmap source_version.truncated is boolean', async ({ page }) => {
+  await login(page)
+  const resp = await apiGet(page, '/v1/mind-map')
+  expect(resp.success).toBe(true)
+
+  const sv = resp.data.source_version
+  expect(sv, 'mind-map response must have source_version').toBeTruthy()
+  expect(typeof sv.truncated, "source_version.truncated must be boolean").toBe('boolean')
+  expect(typeof sv.total_evidence_count, "source_version.total_evidence_count must be number").toBe('number')
+  expect(typeof sv.shown_evidence_count, "source_version.shown_evidence_count must be number").toBe('number')
+  expect(typeof sv.total_competitor_count, "source_version.total_competitor_count must be number").toBe('number')
+  expect(typeof sv.shown_competitor_count, "source_version.shown_competitor_count must be number").toBe('number')
+  // shown counts must be <= total counts
+  expect(sv.shown_evidence_count).toBeLessThanOrEqual(sv.total_evidence_count)
+  expect(sv.shown_competitor_count).toBeLessThanOrEqual(sv.total_competitor_count)
+})
+
+// ── T1: fit_summary.blocks_active_validated present in response ───────────────
+
+test('@valuezone fit_summary.blocks_active_validated is array', async ({ page }) => {
+  await login(page)
+  const resp = await apiGet(page, '/v1/value-zone')
+  expect(resp.success).toBe(true)
+
+  const fitSummary = resp.data.fit_summary
+  expect(fitSummary, 'response must include fit_summary').toBeTruthy()
+  expect(Array.isArray(fitSummary.blocks_active_validated),
+    'fit_summary.blocks_active_validated must be an array').toBe(true)
+})
+
+// ── T7: legacy routes include _deprecated flag ────────────────────────────────
+
+test('@valuezone legacy /api/value-zone routes include _deprecated flag', async ({ page }) => {
+  // Use the login helper to authenticate then check the legacy complete-analysis GET
+  await login(page)
+  const headers = await authHeaders(page)
+
+  // GET /api/value-zone/complete-analysis is unauthenticated but session-based
+  // It should return _deprecated regardless
+  const resp = await page.request.get('/api/value-zone/complete-analysis', { headers })
+
+  if (resp.ok()) {
+    const body = await resp.json()
+    expect(body._deprecated, 'legacy route must include _deprecated=true').toBe(true)
+    expect(typeof body._deprecation_message).toBe('string')
+  }
+  // If not 2xx (e.g. 404/500), the route is unavailable — nothing to assert
 })

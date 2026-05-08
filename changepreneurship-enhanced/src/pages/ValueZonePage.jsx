@@ -260,11 +260,23 @@ export default function ValueZonePage() {
         )}
 
         {/* Fit summary */}
-        {data?.fit_summary && Object.keys(data.fit_summary).length > 0 && (
+        {data?.fit_summary && Object.keys(data.fit_summary).filter(k => k !== 'blocks_active_validated').length > 0 && (
           <div className="mb-6 p-4 rounded-xl border border-white/[0.06] bg-white/[0.02]">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Fit Summary</p>
+            {data.fit_summary.blocks_active_validated?.length > 0 && (
+              <div className="mb-3 p-3 rounded-lg border border-amber-500/20 bg-amber-500/5">
+                <p className="text-[10px] font-semibold text-amber-400 uppercase tracking-wide mb-1">
+                  Blocking Value Zone Activation
+                </p>
+                {data.fit_summary.blocks_active_validated.map((reason, i) => (
+                  <p key={i} className="text-[11px] text-amber-300/80 leading-relaxed">– {reason}</p>
+                ))}
+              </div>
+            )}
             <div className="space-y-3">
-              {Object.entries(data.fit_summary).map(([key, fit]) => (
+              {Object.entries(data.fit_summary)
+                .filter(([key]) => key !== 'blocks_active_validated')
+                .map(([key, fit]) => (
                 <div key={key}>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-xs font-medium text-white">
@@ -286,12 +298,16 @@ export default function ValueZonePage() {
           </div>
         )}
 
-        {/* Evidence basis */}
-        {data?.evidence_basis_details?.length > 0 && (
+        {/* Validating evidence (DIRECT / BEHAVIORAL) */}
+        {(() => {
+          const validating = data?.validating_evidence?.length > 0
+            ? data.validating_evidence
+            : (data?.evidence_basis_details || []).filter(e => e.can_validate)
+          return validating.length > 0 && (
           <div className="mb-6 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
             <div className="flex items-center justify-between mb-3">
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-                Market Evidence Basis ({data.evidence_basis_details.length})
+                Validating Evidence ({validating.length})
               </p>
               <Link
                 to="/evidence-ledger"
@@ -301,7 +317,7 @@ export default function ValueZonePage() {
               </Link>
             </div>
             <div className="space-y-2">
-              {data.evidence_basis_details.map(ev => (
+              {validating.map(ev => (
                 <div
                   key={ev.id}
                   className={`flex items-start gap-2 p-2.5 rounded-lg border ${
@@ -341,6 +357,47 @@ export default function ValueZonePage() {
                     </div>
                     {ev.description && (
                       <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2">
+                        {ev.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          )
+        })()}
+
+        {/* Informing evidence (AI_RESEARCH / DESK_RESEARCH / INDIRECT) */}
+        {data?.informing_evidence?.length > 0 && (
+          <div className="mb-6 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                Informing Evidence ({data.informing_evidence.length})
+              </p>
+            </div>
+            <p className="text-[10px] text-slate-600 mb-3">
+              Informs analysis but cannot directly validate your value zone.
+            </p>
+            <div className="space-y-2">
+              {data.informing_evidence.map(ev => (
+                <div
+                  key={ev.id}
+                  className="flex items-start gap-2 p-2.5 rounded-lg border border-white/[0.05] bg-white/[0.01]"
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        {ev.strength?.replace(/_/g, ' ')}
+                      </span>
+                      {ev.type && (
+                        <span className="text-[10px] text-slate-600 capitalize">
+                          {ev.type.replace(/_/g, ' ')}
+                        </span>
+                      )}
+                    </div>
+                    {ev.description && (
+                      <p className="text-[11px] text-slate-600 leading-relaxed line-clamp-2">
                         {ev.description}
                       </p>
                     )}

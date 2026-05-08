@@ -472,7 +472,12 @@ def create_mind_map():
 
         session['current_mind_map'] = mind_map
 
-        return jsonify({"success": True, "data": mind_map})
+        return jsonify({
+            "success": True,
+            "data": mind_map,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -489,7 +494,12 @@ def update_node():
         tool = MindMappingTool()
         result = tool.update_node(mind_map_id, node_id, node_data)
 
-        return jsonify({"success": True, "data": result})
+        return jsonify({
+            "success": True,
+            "data": result,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -510,7 +520,12 @@ def create_connection():
             mind_map_id, source_node, target_node, connection_type, description
         )
 
-        return jsonify({"success": True, "data": connection})
+        return jsonify({
+            "success": True,
+            "data": connection,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -527,7 +542,12 @@ def create_scenario():
         tool = MindMappingTool()
         scenario = tool.create_scenario(mind_map_id, scenario_name, scenario_type)
 
-        return jsonify({"success": True, "data": scenario})
+        return jsonify({
+            "success": True,
+            "data": scenario,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -542,6 +562,11 @@ def export_business_plan():
         tool = MindMappingTool()
         business_plan = tool.export_business_plan(mind_map_id)
 
-        return jsonify({"success": True, "data": business_plan})
+        return jsonify({
+            "success": True,
+            "data": business_plan,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400

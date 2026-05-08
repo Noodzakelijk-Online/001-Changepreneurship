@@ -4,7 +4,10 @@ Unit tests for ValueZoneService and EvidenceAnalysisService.
 Tests cover:
   - Phase 4 direct-evidence gate counts ALL DIRECT/BEHAVIORAL (not just phase=4 tagged)
   - DRAFT_COMPLETE alone does NOT produce ACTIVE_VALIDATED
-  - evidence_basis_details only contains DIRECT/BEHAVIORAL entries
+  - T1: weak fit score blocks ACTIVE_VALIDATED even with direct evidence
+  - T2: evidence_basis_details contains ALL evidence with can_validate flag;
+        validating_evidence = DIRECT/BEHAVIORAL; informing_evidence = AI/DESK/INDIRECT
+  - T3: missing level gives score 0 (not 50)
   - EvidenceAnalysisService.strength_distribution returns correct structure
 """
 import pytest
@@ -257,8 +260,8 @@ class TestValueZoneStatusDerivation:
 
         assert result['status'] == 'MAPPED_UNVALIDATED'
 
-    def test_evidence_basis_details_only_direct_behavioral(self, app):
-        """evidence_basis_details must contain only DIRECT/BEHAVIORAL items."""
+    def test_evidence_basis_contains_all_with_can_validate_flags(self, app):
+        """T2: evidence_basis_details must contain ALL evidence with can_validate flags."""
         venture = _make_venture()
         items = [
             _make_ledger_entry(id=1, strength='DIRECT', phase=3),
@@ -270,18 +273,64 @@ class TestValueZoneStatusDerivation:
         result = self._run_build(app, state, venture, evidence_items=items)
 
         basis = result.get('evidence_basis_details', [])
-        assert len(basis) == 2, f"Only DIRECT+BEHAVIORAL should be in basis; got {len(basis)}"
-        strengths = {b['strength'] for b in basis}
-        assert strengths == {'DIRECT', 'BEHAVIORAL'}
+        assert len(basis) == 4, f"evidence_basis_details should contain ALL 4 items; got {len(basis)}"
+        for item in basis:
+            assert 'can_validate' in item, f"item {item.get('id')} missing can_validate field"
+
+        # Only DIRECT/BEHAVIORAL have can_validate=True
+        validating = [b for b in basis if b['can_validate']]
+        assert len(validating) == 2, f"Only DIRECT+BEHAVIORAL can_validate=True; got {len(validating)}"
+        assert all(b['strength'] in ('DIRECT', 'BEHAVIORAL') for b in validating)
+
+    def test_validating_evidence_only_direct_behavioral(self, app):
+        """T2: validating_evidence field must contain only DIRECT/BEHAVIORAL."""
+        venture = _make_venture()
+        items = [
+            _make_ledger_entry(id=1, strength='DIRECT', phase=3),
+            _make_ledger_entry(id=2, strength='BEHAVIORAL', phase=3),
+            _make_ledger_entry(id=3, strength='BELIEF', phase=3),
+            _make_ledger_entry(id=4, strength='AI_RESEARCH', phase=3),
+        ]
+        state = _make_state_with_gates(p3_status='VALIDATED_COMPLETE', has_direct=True)
+        result = self._run_build(app, state, venture, evidence_items=items)
+
+        assert 'validating_evidence' in result, "response must have validating_evidence"
+        ve = result['validating_evidence']
+        assert len(ve) == 2, f"validating_evidence must have only DIRECT+BEHAVIORAL; got {len(ve)}"
+        assert {e['strength'] for e in ve} == {'DIRECT', 'BEHAVIORAL'}
+
+    def test_informing_evidence_contains_ai_research(self, app):
+        """T2: informing_evidence must contain AI_RESEARCH items."""
+        venture = _make_venture()
+        items = [
+            _make_ledger_entry(id=1, strength='DIRECT', phase=3),
+            _make_ledger_entry(id=2, strength='AI_RESEARCH', phase=3),
+            _make_ledger_entry(id=3, strength='DESK_RESEARCH', phase=3),
+        ]
+        state = _make_state_with_gates(p3_status='VALIDATED_COMPLETE', has_direct=True)
+        result = self._run_build(app, state, venture, evidence_items=items)
+
+        assert 'informing_evidence' in result, "response must have informing_evidence"
+        ie = result['informing_evidence']
+        assert len(ie) == 2, f"informing_evidence must have AI_RESEARCH + DESK_RESEARCH; got {len(ie)}"
+        assert all(e['strength'] in ('AI_RESEARCH', 'DESK_RESEARCH') for e in ie)
+        # AI_RESEARCH must NOT be in validating_evidence
+        ve = result.get('validating_evidence', [])
+        assert not any(e['strength'] == 'AI_RESEARCH' for e in ve), \
+            "AI_RESEARCH must not appear in validating_evidence"
 
     def test_evidence_basis_details_in_response(self, app):
-        """evidence_basis_details must be a key in the VZ response."""
+        """evidence_basis_details, validating_evidence, informing_evidence all present in response."""
         venture = _make_venture()
         state = _make_state_with_gates()
         result = self._run_build(app, state, venture)
 
         assert 'evidence_basis_details' in result
         assert isinstance(result['evidence_basis_details'], list)
+        assert 'validating_evidence' in result
+        assert isinstance(result['validating_evidence'], list)
+        assert 'informing_evidence' in result
+        assert isinstance(result['informing_evidence'], list)
 
     def test_conflicted_when_phase7_stop(self, app):
         """Phase 7 STOP → CONFLICTED regardless of other gates."""
@@ -300,6 +349,94 @@ class TestValueZoneStatusDerivation:
         result = self._run_build(app, state, venture)
 
         assert result['status'] == 'NOT_MAPPED'
+
+    def test_weak_market_fit_blocks_active_validated(self, app):
+        """T1: direct evidence exists but founder-market fit is weak → MAPPED_UNVALIDATED."""
+        venture = _make_venture()
+        direct_entry = _make_ledger_entry(id=1, strength='DIRECT', phase=3)
+
+        # founder_market_fit_level=4 → _level_to_score(4) = max(0, 100-80) = 20 < 60
+        weak_profile = MagicMock(
+            skills_experience_score=70,
+            motivation_quality_score=70,
+            is_latest=True,
+            skills_experience_level=0,
+            time_capacity_level=0,
+            personal_stability_level=0,
+            financial_readiness_level=0,
+            motivation_quality_level=0,
+            founder_idea_fit_level=0,
+            idea_clarity_level=0,
+            founder_market_fit_level=4,  # HardBlock level → score=20
+        )
+        state = _make_state_with_gates(p3_status='VALIDATED_COMPLETE', has_direct=True)
+        result = self._run_build(
+            app, state, venture,
+            founder_profile=weak_profile,
+            evidence_items=[direct_entry],
+        )
+
+        assert result['status'] == 'MAPPED_UNVALIDATED', (
+            f"Weak market fit must not produce ACTIVE_VALIDATED; got {result['status']}"
+        )
+        # The reason must be surfaced in fit_summary.blocks_active_validated
+        blocks = result.get('fit_summary', {}).get('blocks_active_validated', [])
+        assert any('market fit' in b.lower() for b in blocks), \
+            f"fit_summary.blocks_active_validated must explain market fit gap; got {blocks}"
+
+    def test_weak_idea_fit_blocks_active_validated(self, app):
+        """T1: direct evidence exists but founder-idea fit is weak → MAPPED_UNVALIDATED."""
+        venture = _make_venture()
+        direct_entry = _make_ledger_entry(id=1, strength='DIRECT', phase=3)
+
+        weak_profile = MagicMock(
+            skills_experience_score=70,
+            motivation_quality_score=70,
+            is_latest=True,
+            skills_experience_level=0,
+            time_capacity_level=0,
+            personal_stability_level=0,
+            financial_readiness_level=0,
+            motivation_quality_level=0,
+            founder_idea_fit_level=4,   # weak → score=20
+            idea_clarity_level=4,       # weak → score=20
+            founder_market_fit_level=0, # strong
+        )
+        state = _make_state_with_gates(p3_status='VALIDATED_COMPLETE', has_direct=True)
+        result = self._run_build(
+            app, state, venture,
+            founder_profile=weak_profile,
+            evidence_items=[direct_entry],
+        )
+
+        assert result['status'] == 'MAPPED_UNVALIDATED', (
+            f"Weak idea fit must not produce ACTIVE_VALIDATED; got {result['status']}"
+        )
+
+    def test_missing_level_gives_zero_not_fifty(self, app):
+        """T3: _level_to_score(None) must return 0, not 50."""
+        from src.services.value_zone_service import _level_to_score
+        assert _level_to_score(None) == 0, "_level_to_score(None) must return 0 (T3 fix)"
+        assert _level_to_score(0) == 100
+        assert _level_to_score(5) == 0
+        assert _level_to_score(3) == 40
+
+    def test_stale_evidence_gives_stale_status(self, app):
+        """T8: stale evidence + all other conditions met → STALE status."""
+        venture = _make_venture()
+        direct_entry = _make_ledger_entry(id=1, strength='DIRECT', phase=3)
+
+        state = _make_state_with_gates(
+            p3_status='VALIDATED_COMPLETE',
+            has_direct=True,
+            stale_evidence=[{'id': 1}],  # entry id=1 is stale
+        )
+        result = self._run_build(app, state, venture, evidence_items=[direct_entry])
+
+        # STALE takes priority over fit score check
+        assert result['status'] == 'STALE', (
+            f"Stale evidence must produce STALE status; got {result['status']}"
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -382,3 +382,94 @@ test('@guard mind_map_service recent_changes items include source field', () => 
   )
 })
 
+// ── 18. T2: validating_evidence key in VZ service response ───────────────────
+test('@guard ValueZoneService returns validating_evidence in response', () => {
+  const f = path.join(BE_SRC, 'services/value_zone_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'value_zone_service must include validating_evidence in return dict').toMatch(
+    /'validating_evidence'/
+  )
+})
+
+// ── 19. T2: informing_evidence key in VZ service response ────────────────────
+test('@guard ValueZoneService returns informing_evidence in response', () => {
+  const f = path.join(BE_SRC, 'services/value_zone_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'value_zone_service must include informing_evidence in return dict').toMatch(
+    /'informing_evidence'/
+  )
+})
+
+// ── 20. T6: truncated boolean in MM source_version ───────────────────────────
+test('@guard mind_map_service source_version includes truncated field', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, "mind_map_service source_version must include 'truncated'").toMatch(
+    /'truncated'/
+  )
+  expect(content, "mind_map_service source_version must include 'total_evidence_count'").toMatch(
+    /'total_evidence_count'/
+  )
+})
+
+// ── 21. T4: DELIVERABLE node type defined in mind_map_service ────────────────
+test('@guard mind_map_service defines DELIVERABLE node type', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, "mind_map_service must use 'DELIVERABLE' node type (T4)").toMatch(
+    /'DELIVERABLE'/
+  )
+})
+
+// ── 22. T5: REFRESHES edge type defined in mind_map_service ──────────────────
+test('@guard mind_map_service defines REFRESHES edge type', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, "mind_map_service must use 'REFRESHES' edge type (T5)").toMatch(
+    /'REFRESHES'/
+  )
+})
+
+// ── 23. T3: _level_to_score returns 0 for None, not 50 ───────────────────────
+test('@guard value_zone_service _level_to_score returns 0 for None (not 50)', () => {
+  const f = path.join(BE_SRC, 'services/value_zone_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  const lines = content.split('\n')
+  const fnStart = lines.findIndex(l => /def _level_to_score/.test(l))
+  expect(fnStart, 'value_zone_service must define _level_to_score').toBeGreaterThan(-1)
+
+  // Scan up to 10 lines after function def for the None-guard
+  const fnBody = lines.slice(fnStart + 1, fnStart + 11).join('\n')
+
+  // Must return 0 for None — not 50
+  const returns50 = /if level is None.*return 50|return 50.*level is None/.test(fnBody)
+  expect(returns50, '_level_to_score must not return 50 for None (T3 fix)').toBe(false)
+
+  const returns0 = /if level is None.*return 0|return 0.*level is None/.test(fnBody.replace(/\n/g, ' '))
+    || /level is None[\s\S]{0,40}return 0/.test(fnBody)
+  expect(returns0, '_level_to_score must return 0 when level is None (T3 fix)').toBe(true)
+})
+
+// ── 24. T1: blocks_active_validated in fit_summary ───────────────────────────
+test('@guard value_zone_service fit_summary includes blocks_active_validated', () => {
+  const f = path.join(BE_SRC, 'services/value_zone_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, "value_zone_service fit_summary must include 'blocks_active_validated' (T1)").toMatch(
+    /blocks_active_validated/
+  )
+})
+

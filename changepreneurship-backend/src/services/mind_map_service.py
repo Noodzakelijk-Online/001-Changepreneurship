@@ -6,10 +6,11 @@ Builds a deterministic node/edge graph from the current venture state.
 Nodes represent key venture entities:
   FOUNDER_PROFILE, VENTURE_CONCEPT, PROBLEM, TARGET_CUSTOMER,
   VALUE_PROPOSITION, MARKET_VERDICT, BUSINESS_PILLAR,
-  EVIDENCE, COMPETITOR, ASSUMPTION, BLOCKER
+  EVIDENCE, COMPETITOR, ASSUMPTION, BLOCKER,
+  DELIVERABLE, ACTION, CHANGE_EVENT
 
 Edges represent relationships:
-  DEPENDS_ON, VALIDATED_BY, AFFECTS, GENERATED, BLOCKS, UNLOCKS
+  DEPENDS_ON, VALIDATED_BY, CONTRADICTS, AFFECTS, GENERATED, BLOCKS, UNLOCKS, REFRESHES
 
 All node statuses are derived from authoritative sources (VentureState,
 EvidenceLedger, deliverables). No invented confidence.
@@ -90,14 +91,20 @@ class MindMapService:
         ).first()
         market_ctx = MarketContext.query.filter_by(user_id=user_id).first()
 
+        # T6: count totals before capping, for truncation transparency
+        total_evidence_count = EvidenceLedgerEntry.query.filter_by(user_id=user_id).count()
+        total_competitor_count = CompetitorEntry.query.filter_by(user_id=user_id).count()
+        _EVIDENCE_LIMIT = 10
+        _COMPETITOR_LIMIT = 5
+
         # Cap lists to avoid enormous payloads
         evidence_items = (
             EvidenceLedgerEntry.query.filter_by(user_id=user_id)
             .order_by(EvidenceLedgerEntry.id.desc())
-            .limit(10)
+            .limit(_EVIDENCE_LIMIT)
             .all()
         )
-        competitors = CompetitorEntry.query.filter_by(user_id=user_id).limit(5).all()
+        competitors = CompetitorEntry.query.filter_by(user_id=user_id).limit(_COMPETITOR_LIMIT).all()
 
         blueprint: Optional[Any] = None
         if venture_id:
@@ -467,6 +474,128 @@ class MindMapService:
                 'cta': None,
             })
 
+        # ── 12. Market Validity Report (DELIVERABLE) ──────────────────────
+        from src.models.market_research import MarketValidityReport
+        mvr = None
+        if venture_id:
+            try:
+                mvr = (
+                    MarketValidityReport.query
+                    .filter_by(user_id=user_id, venture_id=venture_id)
+                    .first()
+                )
+            except Exception:
+                pass
+        if mvr:
+            mvr_status = (
+                'APPROVED' if getattr(mvr, 'deliverable_status', '') == 'APPROVED'
+                else ('STALE' if getattr(mvr, 'invalidated_at', None) else 'DRAFT')
+            )
+            nodes.append({
+                'id': 'market_validity_report',
+                'type': 'DELIVERABLE',
+                'label': 'Market Validity Report',
+                'value': (
+                    f'Generated {mvr.generated_at.date()}'
+                    if mvr.generated_at else 'Generated'
+                ),
+                'status': mvr_status,
+                'phase': 3,
+                'source': {'kind': 'MarketValidityReport', 'id': mvr.id},
+                'confidence': mvr.confidence_score or 0,
+                'evidence_ids': [],
+                'missing': [],
+                'stale': bool(getattr(mvr, 'invalidated_at', None)),
+                'cta': None,
+            })
+            edges.append({
+                'id': 'market_verdict__generates__market_validity_report',
+                'from': 'market_verdict',
+                'to': 'market_validity_report',
+                'type': 'GENERATED',
+            })
+
+        # ── 13. Pending Actions (ACTION nodes) ────────────────────────────
+        from src.models.user_action import UserAction
+        try:
+            pending_actions = (
+                UserAction.query
+                .filter_by(user_id=user_id)
+                .filter(UserAction.approval_status.in_(['PROPOSED', 'APPROVED', 'QUEUED']))
+                .order_by(UserAction.proposed_at.desc())
+                .limit(3)
+                .all()
+            )
+            for action in pending_actions:
+                nodes.append({
+                    'id': f'action_{action.id}',
+                    'type': 'ACTION',
+                    'label': action.action_type or 'Pending Action',
+                    'value': (action.rationale[:100] if action.rationale else None),
+                    'status': action.approval_status,
+                    'phase': None,
+                    'source': {'kind': 'UserAction', 'id': action.id},
+                    'confidence': None,
+                    'evidence_ids': [],
+                    'missing': [],
+                    'stale': False,
+                    'cta': None,
+                })
+        except Exception:
+            pass  # UserAction not available
+
+        # ── 14. Change Events (CHANGE_EVENT nodes from PhaseInvalidationLog) ──
+        try:
+            from src.models.ecosystem import PhaseInvalidationLog as PIL
+            inv_logs = (
+                PIL.query
+                .filter_by(user_id=user_id)
+                .order_by(PIL.invalidated_at.desc())
+                .limit(3)
+                .all()
+            )
+            for log in inv_logs:
+                nodes.append({
+                    'id': f'change_event_{log.id}',
+                    'type': 'CHANGE_EVENT',
+                    'label': f'Phase {log.source_phase}→{log.target_phase} Change',
+                    'value': (log.reason[:120] if log.reason else None),
+                    'status': 'RESOLVED',
+                    'phase': log.target_phase,
+                    'source': {'kind': 'PhaseInvalidationLog', 'id': log.id},
+                    'confidence': None,
+                    'evidence_ids': [],
+                    'missing': [],
+                    'stale': False,
+                    'cta': None,
+                })
+        except Exception:
+            pass  # PhaseInvalidationLog not available
+
+        # ── 15. REFRESHES edges (T5) ─────────────────────────────────────
+        # Fresh evidence refreshes a stale/draft market verdict
+        if mv_status in ('DRAFT', 'STALE', 'MISSING') and evidence_items:
+            recent_non_stale = next(
+                (e for e in evidence_items if e.id not in stale_ids), None
+            )
+            if recent_non_stale:
+                edges.append({
+                    'id': f'market_verdict__refreshed_by__e{recent_non_stale.id}',
+                    'from': 'market_verdict',
+                    'to': f'evidence_{recent_non_stale.id}',
+                    'type': 'REFRESHES',
+                    'note': 'Most recent evidence refreshes the market verdict.',
+                })
+        # Venture concept change refreshes business pillars
+        if venture and getattr(venture, 'invalidated_at', None) and blueprint:
+            edges.append({
+                'id': 'business_pillars__refreshed_by__venture_concept',
+                'from': 'business_pillars',
+                'to': 'venture_concept',
+                'type': 'REFRESHES',
+                'note': 'Venture concept was updated — business pillars need regeneration.',
+            })
+
         # ── Summary ───────────────────────────────────────────────────────
         validated_count = sum(1 for n in nodes if n['status'] in ('VALIDATED', 'APPROVED'))
         blocked_count = sum(1 for n in nodes if n['status'] == 'BLOCKED')
@@ -487,6 +616,15 @@ class MindMapService:
                 'venture_state_computed_at': state.get('computed_at'),
                 'evidence_count': len(evidence_items),
                 'competitor_count': len(competitors),
+                # T6: truncation transparency
+                'truncated': (
+                    total_evidence_count > _EVIDENCE_LIMIT
+                    or total_competitor_count > _COMPETITOR_LIMIT
+                ),
+                'total_evidence_count': total_evidence_count,
+                'shown_evidence_count': len(evidence_items),
+                'total_competitor_count': total_competitor_count,
+                'shown_competitor_count': len(competitors),
             },
             'summary': {
                 'total_nodes': len(nodes),
