@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Optional
 
 from src.models.venture_record import (
-    VentureRecord, EvidenceItem,
+    VentureRecord,
     VENTURE_STATUS_VALIDATED,
     EVIDENCE_STRENGTH_ORDER, EVIDENCE_TYPE_CHOICES,
 )
@@ -198,16 +198,20 @@ class Phase3MarketService:
         pain = market_data.get('pain_intensity', 'MEDIUM')
         wtp  = market_data.get('willingness_to_pay', False)
 
-        # Overall market validity
-        validity_factors = [
-            evidence_score['score'] >= MIN_PROCEED_SCORE,
+        # Overall market validity — 50% actual evidence quality + 50% market signals
+        evidence_weight = evidence_score['score'] * 0.50
+        market_signals = [
             evidence_score['has_direct'] or evidence_score['has_behavioral'],
             pain in ('HIGH', 'CRITICAL'),
-            wtp,
-            assumption_eval['rejected'] < assumption_eval['total'] * 0.5 if assumption_eval['total'] else True,
-            len(competitors) > 0,  # competitor awareness = good
+            bool(wtp),
+            len(competitors) > 0,
         ]
-        validity_score = int(sum(validity_factors) / len(validity_factors) * 100)
+        if assumption_eval['total'] > 0:
+            market_signals.append(
+                assumption_eval['rejected'] < assumption_eval['total'] * 0.5
+            )
+        market_weight = int(sum(market_signals) / len(market_signals) * 50)
+        validity_score = int(evidence_weight + market_weight)
 
         # Final recommendation
         if validity_score >= 70:

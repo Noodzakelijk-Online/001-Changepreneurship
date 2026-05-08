@@ -5,6 +5,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import apiService from '../services/api'
+import { useVentureState } from '../contexts/VentureStateContext'
 import { BarChart3, Loader2, RefreshCw, ArrowRight, TrendingUp, AlertTriangle, CheckCircle2, XCircle, Info } from 'lucide-react'
 
 // Evidence strength hierarchy (weakest → strongest, per CEO doc)
@@ -102,6 +103,11 @@ function EvidenceQualityPanel({ evidenceScore }) {
 export default function StrategyEnginePage() {
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
+  const { phaseGates } = useVentureState()
+  const phase3Gate = phaseGates?.market_research
+  const phase3Done = phase3Gate?.status === 'VALIDATED_COMPLETE' ||
+    phase3Gate?.compat_status === 'COMPLETED' ||
+    phase3Gate?.status === 'DRAFT_COMPLETE'
 
   useEffect(() => {
     apiService.request('/v1/phase3/report').then(res => {
@@ -124,7 +130,7 @@ export default function StrategyEnginePage() {
 
         {loading ? (
           <div className="flex items-center gap-2 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" /> Loading...</div>
-        ) : !report ? (
+        ) : !report && !phase3Done ? (
           <div className="rounded-xl border border-white/8 bg-white/[0.03] p-8 text-center">
             <BarChart3 className="h-10 w-10 text-slate-700 mx-auto mb-3" />
             <p className="text-sm text-slate-500 mb-4">Complete Phase 3 to generate your Market Validity Report</p>
@@ -132,6 +138,23 @@ export default function StrategyEnginePage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-500/15 border border-blue-500/30 text-sm text-blue-300 hover:bg-blue-500/25">
               Go to Market Research <ArrowRight className="h-4 w-4" />
             </Link>
+          </div>
+        ) : !report && phase3Done ? (
+          <div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-8 text-center">
+            <Loader2 className="h-10 w-10 text-yellow-600 mx-auto mb-3 animate-spin" />
+            <p className="text-sm text-yellow-400 font-medium mb-1">Generating your Market Validity Report…</p>
+            <p className="text-xs text-slate-500 mb-4">Phase 3 is complete. Your report is being assembled from your assessment responses.</p>
+            <button
+              onClick={() => {
+                setLoading(true)
+                apiService.request('/v1/phase3/report').then(res => {
+                  if (res.success) setReport(res.data?.report || null)
+                }).catch(() => {}).finally(() => setLoading(false))
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-yellow-500/15 border border-yellow-500/30 text-sm text-yellow-300 hover:bg-yellow-500/25"
+            >
+              <RefreshCw className="h-4 w-4" /> Retry
+            </button>
           </div>
         ) : (
           <div className="space-y-6">

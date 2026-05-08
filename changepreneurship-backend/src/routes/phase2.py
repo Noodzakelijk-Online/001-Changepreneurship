@@ -15,9 +15,10 @@ from flask import Blueprint, request, jsonify
 
 from src.models.assessment import db
 from src.models.venture_record import (
-    VentureRecord, EvidenceItem,
+    VentureRecord,
     VENTURE_STATUS_CLARIFIED, VENTURE_STATUS_DRAFT,
 )
+from src.models.ecosystem import EvidenceLedgerEntry
 from src.services.phase2_idea_service import Phase2IdeaService
 from src.services.assumption_tracker import AssumptionTracker
 from src.utils.auth import verify_session_token
@@ -68,6 +69,19 @@ def submit_phase2():
     except Exception as exc:
         logger.exception("Failed to persist VentureRecord for user %s: %s", user.id, exc)
         return jsonify({'error': 'Failed to save venture record'}), 500
+
+    # --- Action Loop: auto-create follow-on action for Phase 2 ---
+    try:
+        from src.utils.action_loop import create_phase_action
+        is_blocked = bool(result.idea_block_level and result.idea_block_level >= 3)
+        create_phase_action(
+            user_id=user.id, phase_num=2,
+            is_blocked=is_blocked,
+            score=result.clarity_score,
+            db=db,
+        )
+    except Exception as exc:
+        logger.warning("Phase 2 action loop failed for user %s: %s — skipping", user.id, exc)
 
     return jsonify({
         'venture_id': venture_id,
@@ -225,7 +239,7 @@ def mark_assumption_tested():
 @phase2_bp.route('/phase2/evidence', methods=['POST'])
 @limiter.limit('30 per hour')
 def submit_evidence():
-    """Submit a new EvidenceItem linked to a venture."""
+    """Submit evidence (writes to EvidenceLedgerEntry — authoritative store)."""
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
@@ -246,20 +260,20 @@ def submit_evidence():
         if not venture:
             return jsonify({'error': 'Venture not found'}), 404
 
-    item = EvidenceItem(
+    # Write only to EvidenceLedgerEntry (authoritative store — EvidenceItem deprecated)
+    entry = EvidenceLedgerEntry(
         user_id=user.id,
         venture_id=venture_id,
+        phase=2,
         evidence_type=evidence_type,
         strength=strength,
         description=description,
-        source=data.get('source', ''),
-        affects_dimensions=data.get('affects_dimensions', []),
-        is_validated=False,
+        source_url=data.get('source', '')[:255],
     )
-    db.session.add(item)
+    db.session.add(entry)
     db.session.commit()
 
-    return jsonify({'evidence_id': item.id, 'evidence': item.to_dict()}), 201
+    return jsonify({'evidence_id': entry.id, 'evidence': {'id': entry.id, 'evidence_type': entry.evidence_type, 'strength': entry.strength, 'description': entry.description}}), 201
 
 
 # ---------------------------------------------------------------------------
