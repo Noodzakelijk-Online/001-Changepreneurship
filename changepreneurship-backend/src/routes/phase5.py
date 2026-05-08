@@ -159,7 +159,21 @@ def submit_concept_test():
     record.updated_at = datetime.utcnow()
     db.session.commit()
 
-    return jsonify(result_row.to_dict()), 201
+    # --- Action Loop: auto-create follow-on action for Phase 5 ---
+    try:
+        from src.utils.action_loop import create_phase_action
+        is_blocked = not result_dict.get('ready_for_business_dev', False)
+        create_phase_action(
+            user_id=user.id, phase_num=5,
+            is_blocked=is_blocked,
+            db=db,
+        )
+    except Exception as exc:
+        logger.warning("Phase 5 action loop failed for user %s: %s \u2014 skipping", user.id, exc)
+
+    payload = result_row.to_dict()
+    payload['result'] = result_row.result_data or {}
+    return jsonify(payload), 201
 
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase5/result ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -171,12 +185,58 @@ def get_result():
     if error:
         return jsonify(error), code
 
+    # 1. Return existing result
     row = (
         ConceptTestResult.query
         .filter_by(user_id=user.id)
         .order_by(ConceptTestResult.generated_at.desc())
         .first()
     )
-    if not row:
+    if row:
+        payload = row.to_dict()
+        payload['result'] = row.result_data or {}
+        return jsonify(payload), 200
+
+    # 2. Auto-generate from saved ConceptTestData responses
+    venture = _active_venture(user.id)
+    data_record = ConceptTestData.query.filter_by(user_id=user.id).first()
+    responses = {}
+
+    if data_record and data_record.responses:
+        responses = data_record.responses
+    else:
+        # Fallback: build from AssessmentResponse table
+        from src.models.assessment import Assessment, AssessmentResponse
+        assessment = (
+            Assessment.query
+            .filter_by(user_id=user.id, phase_id='product_concept_testing', is_completed=True)
+            .order_by(Assessment.started_at.desc())
+            .first()
+        )
+        if assessment:
+            resp_rows = AssessmentResponse.query.filter_by(assessment_id=assessment.id).all()
+            responses = {r.question_id: r.get_response_value() for r in resp_rows if r.get_response_value()}
+
+    if not responses:
         return jsonify({'result': None}), 200
-    return jsonify(row.to_dict()), 200
+
+    try:
+        result_dict = _svc.generate_result(venture, responses)
+        result_row = ConceptTestResult(
+            user_id=user.id,
+            venture_id=venture.id if venture else None,
+            result_data=result_dict,
+            adoption_signal=result_dict['adoption_signal'],
+            decision=result_dict['decision'],
+            ready_for_business_dev=result_dict['ready_for_business_dev'],
+        )
+        db.session.add(result_row)
+        if data_record:
+            data_record.completed = True
+        db.session.commit()
+        payload = result_row.to_dict()
+        payload['result'] = result_row.result_data or {}
+        return jsonify(payload), 200
+    except Exception as exc:
+        logger.warning("Phase 5 result auto-gen failed for user %s: %s", user.id, exc)
+        return jsonify({'result': None}), 200

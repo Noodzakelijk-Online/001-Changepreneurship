@@ -17,6 +17,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, X, ChevronRight, Clock, ClipboardList, Zap } from 'lucide-react';
 import apiService from '../../services/api.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { useVentureState } from '../../contexts/VentureStateContext.jsx';
 
 // Pages that suppress the alert bar (onboarding / public)
 const SUPPRESS_PATHS = ['/', '/login', '/onboarding'];
@@ -66,7 +67,7 @@ function buildAlerts(phases, pendingCount, stalePhases) {
       priority: 3,
       message: `You have ${pendingCount} pending platform action${pendingCount > 1 ? 's' : ''} waiting for your review.`,
       action: 'View actions',
-      path: '/actions',
+      path: '/action-center',
       dismissKey: `pending_dismissed_${pendingCount}`,
     });
   }
@@ -90,6 +91,7 @@ export default function GlobalPlatformAlerts() {
   const location = useLocation();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
+  const { phaseGates } = useVentureState();
 
   const [alerts, setAlerts]       = useState([]);
   const [dismissed, setDismissed] = useState(new Set());
@@ -100,17 +102,21 @@ export default function GlobalPlatformAlerts() {
   const fetchAlerts = useCallback(async () => {
     if (!isAuthenticated) return;
     try {
-      const [phasesRes, actionsRes] = await Promise.allSettled([
-        apiService.request('/v1/progress/phases'),
+      const [actionsRes] = await Promise.allSettled([
         apiService.request('/v1/actions/pending'),
       ]);
 
-      let phases = [];
+      // Use phaseGates from VentureStateContext (single source of truth)
+      const phases = Object.values(phaseGates).map(g => ({
+        id: g.id,
+        order: g.order,
+        name: g.name || '',
+        status: g.status,
+        response_count: g.response_count ?? 0,
+        progress_percentage: g.progress_percentage ?? 0,
+      }));
       let pendingCount = 0;
 
-      if (phasesRes.status === 'fulfilled' && phasesRes.value.success) {
-        phases = phasesRes.value.data?.phases || [];
-      }
       if (actionsRes.status === 'fulfilled' && actionsRes.value.success) {
         pendingCount = actionsRes.value.data?.count || 0;
       }
@@ -126,7 +132,7 @@ export default function GlobalPlatformAlerts() {
     } catch (_) {
       // Silently fail — alerts are non-critical
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, phaseGates]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (suppress) return;

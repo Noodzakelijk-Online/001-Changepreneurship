@@ -1,0 +1,17 @@
+{
+  "name": "changepreneurship-e2e",
+  "version": "1.0.0",
+  "description": "Playwright E2E + visual regression tests for Changepreneurship",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:contract": "playwright test --grep @contract",
+    "test:guard": "playwright test --grep @guard",
+    "test:visual": "playwright test --grep @visual",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59.1"
+  }
+}

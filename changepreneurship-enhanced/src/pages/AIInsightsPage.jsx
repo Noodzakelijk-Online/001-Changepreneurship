@@ -39,7 +39,7 @@ import "./AIInsightsPage.css";
 Chart.register(RadarController, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
 
 // ---------------------------------------------------------------------------
-// Static reference data (labels + benchmark lines only — no mock scores)
+// Static reference data (labels + benchmark lines only; runtime scores come from backend)
 // ---------------------------------------------------------------------------
 const ENT_LABELS = [
   "Motivation", "Personality", "Values", "Self-Awareness",

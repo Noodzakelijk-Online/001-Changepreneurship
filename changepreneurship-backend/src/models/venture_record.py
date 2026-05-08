@@ -75,6 +75,13 @@ class VentureRecord(db.Model):
     # Status
     status = db.Column(db.String(20), nullable=False, default=VENTURE_STATUS_DRAFT)
 
+    # Sprint E1: deliverable lifecycle
+    deliverable_status = db.Column(db.String(20), nullable=False, default='DRAFT')
+    confidence_score = db.Column(db.Integer, nullable=True)
+    evidence_count_at_generation = db.Column(db.Integer, nullable=True)
+    invalidated_at = db.Column(db.DateTime, nullable=True)
+    invalidated_reason = db.Column(db.String(500), nullable=True)
+
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -119,6 +126,11 @@ class VentureRecord(db.Model):
             'assumptions': self.assumptions or [],
             'open_questions': self.open_questions or [],
             'status': self.status,
+            'deliverable_status': self.deliverable_status,
+            'confidence_score': self.confidence_score,
+            'evidence_count_at_generation': self.evidence_count_at_generation,
+            'invalidated_at': self.invalidated_at.isoformat() if self.invalidated_at else None,
+            'invalidated_reason': self.invalidated_reason,
             'is_clarified': self.is_clarified(),
             'pending_assumptions': len(self.get_pending_assumptions()),
             'created_at': self.created_at.isoformat() if self.created_at else None,
@@ -141,6 +153,12 @@ class EvidenceItem(db.Model):
     description = db.Column(db.Text, nullable=False)
     source = db.Column(db.String(255))
     evidence_date = db.Column(db.Date)
+
+    # Sprint E1: freshness tracking
+    collected_at = db.Column(db.Date, nullable=True)
+    expires_after_days = db.Column(db.Integer, nullable=False, default=180)
+    stale_at = db.Column(db.DateTime, nullable=True)
+    stale_reason = db.Column(db.String(200), nullable=True)
 
     is_validated = db.Column(db.Boolean, nullable=False, default=False)
     validation_notes = db.Column(db.Text)

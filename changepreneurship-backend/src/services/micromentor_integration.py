@@ -13,10 +13,12 @@ Supported operations:
   DRAFT_FOLLOWUP     ΓÇö AUTO_APPROVE
   SEND_FOLLOWUP      ΓÇö REQUIRES_APPROVAL
 
-This is an MVP stub ΓÇö actual OAuth + MicroMentor API calls to be implemented
-when OAuth credentials are available. The interface is complete.
+Mentor search is enabled only when a real MicroMentor-compatible API endpoint
+is configured. The service must not invent mentor profiles.
 """
+import os
 import logging
+import requests
 from dataclasses import dataclass
 from typing import List, Optional
 
@@ -48,8 +50,9 @@ class OutreachDraft:
 
 class MicroMentorIntegration:
     """
-    MVP stub ΓÇö interface complete, API calls are mocked.
-    Replace _search_api / _send_api with real HTTP calls when ready.
+    Thin integration boundary for MicroMentor-compatible endpoints.
+    If no endpoint/token is configured, methods fail closed instead of
+    returning generated profiles or assumed send receipts.
     """
 
     def search_mentors(
@@ -63,7 +66,6 @@ class MicroMentorIntegration:
         AUTO_APPROVE ΓÇö read-only, no external send.
         Returns structured mentor list for UI display.
         """
-        # MVP: return mock data
         results = self._search_api(expertise_tags, location, max_results)
         logger.info(
             "MicroMentor search: %s tags, location=%s ΓåÆ %d results",
@@ -112,37 +114,51 @@ class MicroMentorIntegration:
             'scopes': ['read:mentors', 'send:messages'] if oauth_token else [],
         }
 
-    # ------------------------------------------------------------------
-    # Stub API calls ΓÇö replace with real HTTP + OAuth in v2
-    # ------------------------------------------------------------------
-
     def _search_api(
         self,
         expertise_tags: List[str],
         location: Optional[str],
         max_results: int,
     ) -> List[MentorProfile]:
-        """MVP stub ΓÇö returns mock mentors."""
-        tags_str = ', '.join(expertise_tags)
-        return [
-            MentorProfile(
-                id=f'mentor_{i}',
-                name=f'Mentor {i}',
-                expertise=expertise_tags[:2],
-                location=location or 'Remote',
-                bio=f'Experienced in {tags_str}.',
-                availability='Available',
-                match_score=round(0.9 - i * 0.1, 2),
-            )
-            for i in range(min(3, max_results))
-        ]
+        """Search real mentor endpoint and normalize the response."""
+        api_url = os.environ.get('MICROMENTOR_API_URL')
+        api_token = os.environ.get('MICROMENTOR_API_TOKEN')
+        if not api_url or not api_token:
+            raise RuntimeError('MicroMentor integration is not configured')
+
+        payload = {
+            'expertise': expertise_tags,
+            'location': location,
+            'max_results': max_results,
+        }
+        headers = {
+            'Authorization': f'Bearer {api_token}',
+            'Content-Type': 'application/json',
+        }
+        resp = requests.post(api_url.rstrip('/') + '/mentors/search', json=payload, headers=headers, timeout=15)
+        resp.raise_for_status()
+
+        raw = resp.json()
+        raw_list = raw.get('mentors', raw if isinstance(raw, list) else [])
+        results = []
+        for i, item in enumerate(raw_list[:max_results]):
+            results.append(MentorProfile(
+                id=str(item.get('id') or f'mentor_{i}'),
+                name=item.get('name') or 'Unnamed mentor',
+                expertise=item.get('expertise', expertise_tags[:2]),
+                location=item.get('location', location or 'Remote'),
+                bio=item.get('bio', ''),
+                availability=item.get('availability', 'Open to mentoring'),
+                match_score=float(item.get('match_score', 0.75)),
+            ))
+        return results
 
     def _compose_outreach(
         self,
         mentor: MentorProfile,
         founder_context: dict,
     ) -> OutreachDraft:
-        """MVP stub ΓÇö template-based outreach draft."""
+        """Create a draft message. Drafting does not send anything externally."""
         name = founder_context.get('founder_name', 'Founder')
         ask = founder_context.get('specific_ask', 'discuss my venture idea')
         venture = founder_context.get('venture_summary', 'an early-stage venture')
@@ -166,9 +182,20 @@ class MicroMentorIntegration:
         )
 
     def _send_api(self, draft: OutreachDraft, oauth_token: str) -> dict:
-        """MVP stub ΓÇö simulates a successful send."""
-        return {
-            'status': 'sent',
-            'message_id': f'msg_{draft.mentor_id}_{id(draft)}',
-            'platform': PLATFORM_MICROMENTOR,
+        """Send through the configured MicroMentor-compatible endpoint."""
+        api_url = os.environ.get('MICROMENTOR_API_URL')
+        if not api_url:
+            raise RuntimeError('MicroMentor integration is not configured')
+
+        payload = {
+            'mentor_id': draft.mentor_id,
+            'subject': draft.subject,
+            'body': draft.body,
         }
+        headers = {
+            'Authorization': f'Bearer {oauth_token}',
+            'Content-Type': 'application/json',
+        }
+        resp = requests.post(api_url.rstrip('/') + '/messages', json=payload, headers=headers, timeout=15)
+        resp.raise_for_status()
+        return resp.json()

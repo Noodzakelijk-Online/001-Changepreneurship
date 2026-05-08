@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
-import { useAssessment } from '../../contexts/AssessmentContext'
+import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P1
 import useDashboardData from '../../hooks/useDashboardData'
 import { phaseIdToSlug } from '../../lib/assessmentPhases'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
@@ -13,6 +13,7 @@ import PostJourneyPanel from './PostJourneyPanel'
 import StaleDataBanner from './StaleDataBanner'
 import PendingActionsWidget from './PendingActionsWidget'
 import ContradictionBanner from './ContradictionBanner'
+import apiService from '../../services/api'
 import { 
   User, 
   TrendingUp, 
@@ -30,13 +31,331 @@ import {
   Lightbulb,
   ArrowRight,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  DollarSign,
+  Edit3,
+  Save,
+  X,
+  Zap,
+  ShieldAlert,
+  Lock,
+  AlertTriangle,
+  Layers,
+  CheckCheck,
+  FileText,
+  BookOpen,
 } from 'lucide-react'
+
+// ── Runway Widget ──────────────────────────────────────────────────────────────
+function RunwayWidget() {
+  const [runway, setRunway] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [form, setForm] = useState({ current_savings: '', monthly_expenses: '', has_income: false })
+
+  useEffect(() => {
+    apiService.get('/v1/user/runway').then(res => {
+      setRunway(res.data)
+    }).catch(() => setRunway(null)).finally(() => setLoading(false))
+  }, [])
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      const res = await apiService.patch('/v1/user/runway', {
+        current_savings: parseFloat(form.current_savings) || 0,
+        monthly_expenses: parseFloat(form.monthly_expenses) || 0,
+        has_income: form.has_income,
+      })
+      setRunway(prev => ({ ...prev, runway_months: res.data.runway_months, stale: false, financial_readiness_score: res.data.financial_readiness_score, financial_readiness_level: res.data.financial_readiness_level }))
+      setEditing(false)
+    } catch (e) {
+      // silently fail
+    } finally { setSaving(false) }
+  }
+
+  if (loading) return null
+
+  const months = runway?.runway_months
+  const stale = runway?.stale
+  const color = months == null ? 'border-gray-700' : months < 3 ? 'border-red-500/60' : months < 6 ? 'border-amber-500/60' : 'border-green-500/60'
+  const textColor = months == null ? 'text-gray-400' : months < 3 ? 'text-red-400' : months < 6 ? 'text-amber-400' : 'text-green-400'
+
+  return (
+    <Card className={`bg-gradient-to-br from-gray-900 to-black ${color} hover:opacity-90 transition-all`}>
+      <CardContent className="pt-4 pb-4">
+        <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center gap-2">
+            <DollarSign className="h-4 w-4 text-cyan-400" />
+            <p className="text-sm text-gray-400">Financial Runway</p>
+            {stale && <span className="text-[10px] px-1.5 py-0.5 bg-amber-500/20 text-amber-400 rounded-full">Stale</span>}
+          </div>
+          <button onClick={() => setEditing(e => !e)} className="text-gray-500 hover:text-gray-300 transition-colors">
+            {editing ? <X className="h-4 w-4" /> : <Edit3 className="h-4 w-4" />}
+          </button>
+        </div>
+
+        {!editing ? (
+          <div>
+            <p className={`text-3xl font-bold ${textColor}`}>
+              {months != null ? `${months}m` : '—'}
+            </p>
+            <p className="text-xs text-gray-500 mt-1">
+              {months == null ? 'Update to track' : months < 3 ? 'Critical — address immediately' : months < 6 ? 'Low — conserve runway' : 'Healthy runway'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2 mt-2">
+            <input
+              type="number"
+              placeholder="Savings (€)"
+              value={form.current_savings}
+              onChange={e => setForm(f => ({ ...f, current_savings: e.target.value }))}
+              className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+            />
+            <input
+              type="number"
+              placeholder="Monthly expenses (€)"
+              value={form.monthly_expenses}
+              onChange={e => setForm(f => ({ ...f, monthly_expenses: e.target.value }))}
+              className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+            />
+            <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
+              <input type="checkbox" checked={form.has_income} onChange={e => setForm(f => ({ ...f, has_income: e.target.checked }))} className="accent-cyan-500" />
+              Has stable income
+            </label>
+            <button
+              onClick={handleSave}
+              disabled={saving || !form.monthly_expenses}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-xs font-medium rounded transition-colors"
+            >
+              <Save className="h-3 w-3" />
+              {saving ? 'Saving…' : 'Update Runway'}
+            </button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+// ── Sprint P1: Cockpit Hero (next required action) ───────────────────────────
+function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
+  if (!nextAction && !blockers?.length) return null
+  const hasHardBlock = blockers?.some(b => b.type === 'HARD_BLOCK')
+  return (
+    <div className={`rounded-xl border p-5 mb-2 ${
+      hasHardBlock
+        ? 'border-red-500/30 bg-red-500/5'
+        : 'border-emerald-500/25 bg-emerald-500/5'
+    }`}>
+      <div className="flex items-center gap-2 mb-3">
+        <Zap className={`h-4 w-4 ${hasHardBlock ? 'text-red-400' : 'text-emerald-400'}`} />
+        <span className={`text-xs font-bold uppercase tracking-wide ${
+          hasHardBlock ? 'text-red-400' : 'text-emerald-400'
+        }`}>
+          {hasHardBlock ? 'Blocked — Action Required' : 'Your Next Move'}
+        </span>
+        {ventureMode && (
+          <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-slate-400 border border-white/10 uppercase font-bold">
+            {ventureMode}
+          </span>
+        )}
+      </div>
+      {nextAction ? (
+        <>
+          <p className="text-sm font-semibold text-white mb-1">{nextAction.message}</p>
+          {nextAction.type && (
+            <p className="text-xs text-slate-400 mb-3">
+              <span className="text-slate-300">Type: </span>{nextAction.type.replace(/_/g, ' ')}
+            </p>
+          )}
+          {nextAction.url && (
+            <Link
+              to={nextAction.url}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
+                hasHardBlock
+                  ? 'bg-red-500/20 border border-red-500/30 text-red-300 hover:bg-red-500/30'
+                  : 'bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/30'
+              }`}
+            >
+              Start <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
+        </>
+      ) : hasHardBlock ? (
+        <p className="text-sm text-red-300">{blockers[0]?.message}</p>
+      ) : null}
+    </div>
+  )
+}
+
+// ── Sprint P1: Blockers Panel ─────────────────────────────────────────────────
+function BlockersPanel({ blockers }) {
+  if (!blockers?.length) return null
+  return (
+    <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <ShieldAlert className="h-4 w-4 text-red-400" />
+        <span className="text-xs font-bold text-red-400 uppercase tracking-wide">Active Blockers</span>
+        <span className="ml-auto text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">
+          {blockers.length}
+        </span>
+      </div>
+      <div className="space-y-2">
+        {blockers.map((b, i) => (
+          <div key={i} className={`flex items-start gap-3 p-3 rounded-lg border ${
+            b.type === 'HARD_BLOCK'
+              ? 'bg-red-500/10 border-red-500/20'
+              : 'bg-amber-500/5 border-amber-500/15'
+          }`}>
+            <AlertTriangle className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${
+              b.type === 'HARD_BLOCK' ? 'text-red-400' : 'text-amber-400'
+            }`} />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 mb-0.5">
+                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                  b.type === 'HARD_BLOCK'
+                    ? 'bg-red-500/20 text-red-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}>{b.type?.replace('_', ' ')}</span>
+                {b.dimension && (
+                  <span className="text-[10px] text-slate-500">{b.dimension.replace(/_/g, ' ')}</span>
+                )}
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">{b.message}</p>
+              {b.unlock_condition && (
+                <p className="text-[11px] text-slate-500 mt-1">
+                  <span className="text-slate-400">Unlock: </span>{b.unlock_condition}
+                </p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ── Sprint P1: Deliverable Health Row ────────────────────────────────────────
+const DELIVERABLE_PHASES = [
+  { key: 'phase_1', label: 'Ph1', name: 'Readiness Profile' },
+  { key: 'phase_2', label: 'Ph2', name: 'Venture Record' },
+  { key: 'phase_3', label: 'Ph3', name: 'Market Report' },
+  { key: 'phase_4', label: 'Ph4', name: 'Pillars Blueprint' },
+  { key: 'phase_5', label: 'Ph5', name: 'Concept Test' },
+  { key: 'phase_6', label: 'Ph6', name: 'Venture Env.' },
+  { key: 'phase_7', label: 'Ph7', name: 'Prototype Report' },
+]
+const STATUS_STYLE = {
+  APPROVED:    { bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', text: 'text-emerald-300' },
+  DRAFT:       { bg: 'bg-amber-500/10',   border: 'border-amber-500/25',   text: 'text-amber-300' },
+  STALE:       { bg: 'bg-orange-500/10',  border: 'border-orange-500/25',  text: 'text-orange-300' },
+  INVALIDATED: { bg: 'bg-red-500/10',     border: 'border-red-500/25',     text: 'text-red-300' },
+  MISSING:     { bg: 'bg-white/5',        border: 'border-white/8',        text: 'text-slate-600' },
+}
+function DeliverableHealthRow({ deliverables }) {
+  const hasAny = Object.keys(deliverables || {}).length > 0
+  if (!hasAny) return null
+  return (
+    <div className="rounded-xl border border-white/8 bg-white/[0.02] p-4 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <Layers className="h-4 w-4 text-indigo-400" />
+        <span className="text-xs font-bold text-slate-300 uppercase tracking-wide">Deliverable Health</span>
+        <Link to="/venture-profile" className="ml-auto text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5">
+          View all <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+      <div className="grid grid-cols-7 gap-1.5">
+        {DELIVERABLE_PHASES.map(({ key, label, name }) => {
+          const d = deliverables?.[key]
+          const status = d?.status || 'MISSING'
+          const style = STATUS_STYLE[status] || STATUS_STYLE.MISSING
+          return (
+            <div key={key} title={`${name}: ${status}`}
+              className={`flex flex-col items-center p-2 rounded-lg border text-center ${style.bg} ${style.border}`}>
+              {status === 'APPROVED'
+                ? <CheckCheck className={`h-3 w-3 mb-1 ${style.text}`} />
+                : status === 'STALE' || status === 'INVALIDATED'
+                ? <AlertTriangle className={`h-3 w-3 mb-1 ${style.text}`} />
+                : <FileText className={`h-3 w-3 mb-1 ${style.text}`} />}
+              <span className={`text-[9px] font-bold ${style.text}`}>{label}</span>
+              <span className={`text-[8px] mt-0.5 ${style.text} opacity-70`}>{status}</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// ── Area 2: Stale Evidence Panel ────────────────────────────────────────────
+function StaleEvidencePanel({ staleEvidence }) {
+  if (!staleEvidence?.length) return null
+  return (
+    <div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <Clock className="h-4 w-4 text-yellow-400" />
+        <span className="text-xs font-bold text-yellow-400 uppercase tracking-wide">Stale Evidence</span>
+        <Link to="/evidence-ledger" className="ml-auto text-[11px] text-yellow-400 hover:text-yellow-300 flex items-center gap-0.5">
+          Review <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+      <div className="space-y-1.5">
+        {staleEvidence.slice(0, 3).map((item, i) => (
+          <div key={i} className="flex items-start gap-2 text-xs">
+            <AlertCircle className="h-3.5 w-3.5 text-yellow-400 mt-0.5 shrink-0" />
+            <span className="text-slate-400 line-clamp-1">{item.description || item.evidence_type?.replace(/_/g, ' ')}</span>
+          </div>
+        ))}
+      </div>
+      {staleEvidence.length > 3 && (
+        <p className="text-[11px] text-slate-500 mt-2">+{staleEvidence.length - 3} more stale items</p>
+      )}
+    </div>
+  )
+}
+
+// ── Sprint P1: Evidence Freshness & Weak Evidence Panel ──────────────────────
+function EvidenceFreshnessPanel({ missingEvidence }) {
+  if (!missingEvidence?.length) return null
+  const critical = missingEvidence.filter(e => e.required === 'DIRECT' || e.required === 'BEHAVIORAL')
+  if (!critical.length) return null
+  return (
+    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <BookOpen className="h-4 w-4 text-amber-400" />
+        <span className="text-xs font-bold text-amber-400 uppercase tracking-wide">Weak Evidence Detected</span>
+        <Link to="/evidence-ledger" className="ml-auto text-[11px] text-amber-400 hover:text-amber-300 flex items-center gap-0.5">
+          Ledger <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+      <div className="space-y-2">
+        {critical.slice(0, 3).map((item, i) => (
+          <div key={i} className="flex items-start gap-2 text-xs">
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-400 mt-0.5 shrink-0" />
+            <div>
+              <span className="text-slate-300">{item.message}</span>
+              {item.current_best && (
+                <span className="text-slate-500 ml-1">(current: {item.current_best.replace(/_/g, ' ')})</span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+      {critical.length > 3 && (
+        <p className="text-[11px] text-slate-500 mt-2">+{critical.length - 3} more gaps</p>
+      )}
+    </div>
+  )
+}
 
 const UnifiedDashboard = () => {
   const { user, isAuthenticated } = useAuth()
-  const { getOverallProgress } = useAssessment()
   const { metrics, profile, responses, insights, loading, error, refresh, hasData } = useDashboardData()
+  // Sprint P1: single source of truth from VentureStateContext
+  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, evidenceSummary, deliverables, ventureMode } = useVentureState()
   const [showAllResponses, setShowAllResponses] = useState(false)
   const [pendingActionsCount, setPendingActionsCount] = useState(0)
 
@@ -74,7 +393,10 @@ const UnifiedDashboard = () => {
   // Calculate metrics from available data
   // Get total responses first
   const totalResponses = responses?.total_responses || 0
-  const overallProgress = metrics?.overall_progress ?? getOverallProgress() ?? 0
+  // Overall progress from phaseGates (VSA single source) or metrics fallback
+  const _gateCount = Object.keys(phaseGates).length
+  const _completedGates = Object.values(phaseGates).filter(g => g.status === 'COMPLETED' || g.status === 'DRAFT_COMPLETE').length
+  const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_completedGates / _gateCount) * 100) : 0)
   
   // Estimate time: ~2 minutes per response
   const estimatedTime = totalResponses * 2
@@ -97,6 +419,11 @@ const UnifiedDashboard = () => {
     responsesById: Object.keys(responses?.by_phase || {})
   })
 
+  // Sprint P1: Phase progress uses phaseGates from context (authoritative)
+  // Fall back to local phaseProgressMap only if context not yet loaded
+  const phaseGateKeys = Object.keys(phaseGates)
+  const useContextGates = phaseGateKeys.length > 0
+
   // Build a map of authoritative phase completion from backend
   // metrics.phase_progress is [{phase_id, is_completed, progress}] from analytics overview
   const phaseProgressMap = {}
@@ -106,9 +433,20 @@ const UnifiedDashboard = () => {
     })
   }
 
-  // Get next steps
+  // Get next steps — Sprint P1: use backend nextAction first
   const getNextSteps = () => {
     const steps = []
+
+    // If backend says what to do next, show it prominently
+    if (nextAction?.url) {
+      steps.push({
+        type: nextAction.type || 'action',
+        icon: '⚡',
+        text: nextAction.message || 'Take recommended action',
+        link: nextAction.url,
+        priority: 0,
+      })
+    }
     
     // Check incomplete phases using authoritative backend data
     phases.forEach(phase => {
@@ -221,7 +559,13 @@ const UnifiedDashboard = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
-        {/* Post-journey panel — only visible when all 7 phases complete */}
+        {/* Sprint P1: Cockpit Hero */}
+        <CockpitHeroPanel nextAction={nextAction} ventureMode={ventureMode} blockers={blockers} />
+
+        {/* Sprint P1: Active Blockers */}
+        <BlockersPanel blockers={blockers} />
+
+        {/* Post-journey panel — only visible when all 7 phases complete */}}
         <PostJourneyPanel />
 
         {/* Stale-data / re-entry banner — only visible when user has been away 7+ days */}
@@ -233,8 +577,17 @@ const UnifiedDashboard = () => {
         {/* Contradiction detection — cross-phase logical conflict detection */}
         <ContradictionBanner />
 
+        {/* Sprint P1: Deliverable Health Row */}
+        <DeliverableHealthRow deliverables={deliverables} />
+
+        {/* Sprint P1: Weak Evidence Alert */}
+        <EvidenceFreshnessPanel missingEvidence={missingEvidence} />
+
+        {/* Area 2: Stale Evidence Alert */}
+        <StaleEvidencePanel staleEvidence={staleEvidence} />
+
         {/* Compact Metrics Row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
           <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800 hover:border-cyan-500/50 transition-colors">
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
@@ -286,6 +639,9 @@ const UnifiedDashboard = () => {
               <p className="text-xs text-gray-400 mt-3">success probability</p>
             </CardContent>
           </Card>
+
+          {/* Financial Runway Widget */}
+          <RunwayWidget />
         </div>
 
         {/* Next Steps Section */}
@@ -351,23 +707,31 @@ const UnifiedDashboard = () => {
             </CardHeader>
             <CardContent className="space-y-3">
               {phases.map((phase) => {
-                const authoritative = phaseProgressMap[phase.id]
-                const phaseProgress = authoritative
-                  ? authoritative.progress
-                  : Math.min(100, ((responses?.by_phase?.[phase.id]?.length || 0) / 10) * 100)
-                const isCompleted = authoritative
-                  ? authoritative.isCompleted
-                  : phaseProgress === 100
+                // Sprint P1: prefer phaseGates from VentureStateContext (authoritative backend)
+                const gate = phaseGates[phase.id]
+                const phaseProgress = useContextGates && gate
+                  ? (gate.progress_percentage ?? 0)
+                  : (() => {
+                      const authoritative = phaseProgressMap[phase.id]
+                      return authoritative
+                        ? authoritative.progress
+                        : Math.min(100, ((responses?.by_phase?.[phase.id]?.length || 0) / 10) * 100)
+                    })()
+                const isCompleted = useContextGates && gate
+                  ? (gate.status === 'COMPLETED' || gate.status === 'DRAFT_COMPLETE')
+                  : phaseProgressMap[phase.id]?.isCompleted ?? phaseProgress === 100
+                const isLocked = useContextGates && gate ? gate.locked : false
 
                 return (
                   <div key={phase.id} className="space-y-2">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-2">
                         <span className="text-xl">{phase.emoji}</span>
-                        <span className={`text-sm ${isCompleted ? 'text-green-400' : 'text-white'}`}>
+                        <span className={`text-sm ${isCompleted ? 'text-green-400' : isLocked ? 'text-slate-500' : 'text-white'}`}>
                           {phase.name}
                         </span>
                         {isCompleted && <CheckCircle className="h-4 w-4 text-green-600" />}
+                        {isLocked && !isCompleted && <Lock className="h-3.5 w-3.5 text-slate-500" />}
                       </div>
                       <span className="text-sm text-gray-400">{Math.round(phaseProgress)}%</span>
                     </div>

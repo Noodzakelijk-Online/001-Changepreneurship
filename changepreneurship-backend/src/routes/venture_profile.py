@@ -13,20 +13,34 @@ import logging
 
 from flask import Blueprint, jsonify
 
-from src.models.assessment import db
-from src.models.business_development import VentureEnvironment
-from src.models.business_pillars import BusinessPillarsBlueprint
-from src.models.concept_testing import ConceptTestResult
-from src.models.founder_profile import FounderReadinessProfile, PhaseGate
+from src.models.assessment import db, Assessment, AssessmentResponse
+from src.models.business_development import BusinessDevData, VentureEnvironment
+from src.models.business_pillars import BusinessPillarsData, BusinessPillarsBlueprint
+from src.models.concept_testing import ConceptTestData, ConceptTestResult
+from src.models.founder_profile import FounderReadinessProfile
 from src.models.market_research import MarketContext, MarketValidityReport
-from src.models.prototype_testing import PrototypeTestResult
-from src.models.venture_record import EvidenceItem, VentureRecord
+from src.models.prototype_testing import PrototypeTestData, PrototypeTestResult
+from src.services.phase4_pillars_service import Phase4PillarsService, PILLAR_KEYS
+from src.services.phase5_concept_service import Phase5ConceptService
+from src.services.phase6_business_dev_service import Phase6BusinessDevService
+from src.services.phase7_prototype_service import assess_scale_readiness, generate_report
+from src.models.venture_record import (
+    VentureRecord,
+    VENTURE_STATUS_ARCHIVED, VENTURE_STATUS_DRAFT,
+    VENTURE_STATUS_CLARIFIED, VENTURE_STATUS_VALIDATED,
+    VENTURE_STATUS_TESTING, VENTURE_STATUS_OPERATIONAL,
+    VENTURE_STATUS_PAUSED,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
 
 venture_profile_bp = Blueprint('venture_profile', __name__)
+
+_ph4_svc = Phase4PillarsService()
+_ph5_svc = Phase5ConceptService()
+_ph6_svc = Phase6BusinessDevService()
 
 # All 13 dimension names (includes legal_employment + health_energy added in Sprint 16)
 _ALL_DIMENSIONS = [
@@ -297,8 +311,9 @@ def get_venture_profile():
 
     mkt_ctx = MarketContext.query.filter_by(user_id=uid).first()
 
-    # Evidence breakdown by strength
-    evidence_items = EvidenceItem.query.filter_by(user_id=uid).all()
+    # Evidence breakdown by strength — read from EvidenceLedgerEntry (authoritative)
+    from src.models.ecosystem import EvidenceLedgerEntry
+    evidence_items = EvidenceLedgerEntry.query.filter_by(user_id=uid).all()
     evidence_count = len(evidence_items)
     evidence_by_strength = {}
     for item in evidence_items:
@@ -333,10 +348,67 @@ def get_venture_profile():
         'evidence_quality_score': evidence_quality_score,
     }
 
-    # ΓöÇΓöÇ Phase 4 deliverable ΓÇö Business Pillars Blueprint ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    # ── Phase 4: Business Pillars Blueprint ────────────────────────────
     bpb = BusinessPillarsBlueprint.query.filter_by(user_id=uid).order_by(
         BusinessPillarsBlueprint.id.desc()
     ).first()
+
+    if not bpb and venture:
+        pillars_record = BusinessPillarsData.query.filter_by(user_id=uid).first()
+        pillars = {}
+        if pillars_record and pillars_record.pillars:
+            pillars = {k: v for k, v in pillars_record.pillars.items() if k in PILLAR_KEYS}
+        else:
+            bp_assessment = (
+                Assessment.query
+                .filter_by(user_id=uid, phase_id='business_pillars', is_completed=True)
+                .order_by(Assessment.started_at.desc())
+                .first()
+            )
+            if bp_assessment:
+                _Q_TO_PILLAR = {
+                    'value-proposition-canvas':  'value_proposition',
+                    'unique-selling-proposition': 'market_positioning',
+                    'target-segments':           'customer_structure',
+                    'segment-priority':          'customer_structure',
+                    'business-model-canvas':     'operations',
+                    'revenue-model':             'revenue_model',
+                    'financial-projections':     'cost_structure',
+                    'funding-strategy':          'cost_structure',
+                    'key-resources':             'operations',
+                    'key-partnerships':          'operations',
+                    'customer-acquisition':      'delivery_model',
+                    'marketing-channels':        'delivery_model',
+                    'launch-timeline':           'success_metrics',
+                }
+                for r in AssessmentResponse.query.filter_by(assessment_id=bp_assessment.id).all():
+                    pkey = _Q_TO_PILLAR.get(r.question_id)
+                    if pkey and pkey not in pillars:
+                        val = r.get_response_value()
+                        if val:
+                            pillars[pkey] = str(val)
+        if pillars:
+            try:
+                coherence = _ph4_svc.assess_coherence(pillars)
+                mkt_ctx4 = MarketContext.query.filter_by(user_id=uid).first()
+                mvr_r4 = MarketValidityReport.query.filter_by(user_id=uid, venture_id=venture.id).first()
+                bp_data = _ph4_svc.generate_blueprint(
+                    venture_record=venture,
+                    pillars=pillars,
+                    market_data=mkt_ctx4.to_dict() if mkt_ctx4 else None,
+                    mvr=mvr_r4.report_data if mvr_r4 else None,
+                )
+                bpb = BusinessPillarsBlueprint(
+                    user_id=uid, venture_id=venture.id,
+                    blueprint_data=bp_data,
+                    coherence_score=coherence['coherence_score'],
+                    ready_for_concept_testing=bp_data.get('ready_for_concept_testing', False),
+                )
+                db.session.add(bpb)
+                db.session.commit()
+            except Exception as _exc:
+                logger.warning('[venture_profile] Phase 4 auto-gen failed uid=%d: %s', uid, _exc)
+                bpb = None
 
     phase4 = None
     if bpb:
@@ -346,10 +418,45 @@ def get_venture_profile():
             'generated_at':              bpb.generated_at.isoformat() if bpb.generated_at else None,
         }
 
-    # ΓöÇΓöÇ Phase 5 deliverable ΓÇö Concept Test Result ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    # ── Phase 5: Concept Test Result ───────────────────────────────────
     ctr = ConceptTestResult.query.filter_by(user_id=uid).order_by(
         ConceptTestResult.id.desc()
     ).first()
+
+    if not ctr:
+        p5_data_record = ConceptTestData.query.filter_by(user_id=uid).first()
+        p5_responses = {}
+        if p5_data_record and p5_data_record.responses:
+            p5_responses = p5_data_record.responses
+        else:
+            p5_assessment = (
+                Assessment.query
+                .filter_by(user_id=uid, phase_id='product_concept_testing', is_completed=True)
+                .order_by(Assessment.started_at.desc())
+                .first()
+            )
+            if p5_assessment:
+                p5_responses = {
+                    r.question_id: r.get_response_value()
+                    for r in AssessmentResponse.query.filter_by(assessment_id=p5_assessment.id).all()
+                    if r.get_response_value()
+                }
+        if p5_responses:
+            try:
+                result_dict = _ph5_svc.generate_result(venture, p5_responses)
+                ctr = ConceptTestResult(
+                    user_id=uid,
+                    venture_id=venture.id if venture else None,
+                    result_data=result_dict,
+                    adoption_signal=result_dict['adoption_signal'],
+                    decision=result_dict['decision'],
+                    ready_for_business_dev=result_dict['ready_for_business_dev'],
+                )
+                db.session.add(ctr)
+                db.session.commit()
+            except Exception as _exc:
+                logger.warning('[venture_profile] Phase 5 auto-gen failed uid=%d: %s', uid, _exc)
+                ctr = None
 
     phase5 = None
     if ctr:
@@ -360,10 +467,45 @@ def get_venture_profile():
             'generated_at':           ctr.generated_at.isoformat() if ctr.generated_at else None,
         }
 
-    # ΓöÇΓöÇ Phase 6 deliverable ΓÇö Venture Environment ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    # ── Phase 6: Venture Environment ───────────────────────────────────
     ve = VentureEnvironment.query.filter_by(user_id=uid).order_by(
         VentureEnvironment.id.desc()
     ).first()
+
+    if not ve:
+        p6_data_record = BusinessDevData.query.filter_by(user_id=uid).first()
+        p6_responses = {}
+        if p6_data_record and p6_data_record.responses:
+            p6_responses = p6_data_record.responses
+        else:
+            p6_assessment = (
+                Assessment.query
+                .filter_by(user_id=uid, phase_id='business_development', is_completed=True)
+                .order_by(Assessment.started_at.desc())
+                .first()
+            )
+            if p6_assessment:
+                p6_responses = {
+                    r.question_id: r.get_response_value()
+                    for r in AssessmentResponse.query.filter_by(assessment_id=p6_assessment.id).all()
+                    if r.get_response_value()
+                }
+        if p6_responses:
+            try:
+                env_dict = _ph6_svc.generate_environment(venture, p6_responses)
+                ve = VentureEnvironment(
+                    user_id=uid,
+                    venture_id=venture.id if venture else None,
+                    environment_data=env_dict,
+                    readiness_score=env_dict['readiness_score'],
+                    operational_ready=env_dict['operational_ready'],
+                    decision=env_dict['decision'],
+                )
+                db.session.add(ve)
+                db.session.commit()
+            except Exception as _exc:
+                logger.warning('[venture_profile] Phase 6 auto-gen failed uid=%d: %s', uid, _exc)
+                ve = None
 
     phase6 = None
     if ve:
@@ -374,10 +516,48 @@ def get_venture_profile():
             'generated_at':      ve.generated_at.isoformat() if ve.generated_at else None,
         }
 
-    # ΓöÇΓöÇ Phase 7 deliverable ΓÇö Prototype Test Result ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    # ── Phase 7: Prototype Test Result ─────────────────────────────────
     ptr = PrototypeTestResult.query.filter_by(user_id=uid).order_by(
         PrototypeTestResult.id.desc()
     ).first()
+
+    if not ptr:
+        p7_data_record = PrototypeTestData.query.filter_by(user_id=uid).first()
+        p7_responses = {}
+        if p7_data_record and p7_data_record.responses:
+            p7_responses = p7_data_record.responses
+        else:
+            p7_assessment = (
+                Assessment.query
+                .filter_by(user_id=uid, phase_id='business_prototype_testing', is_completed=True)
+                .order_by(Assessment.started_at.desc())
+                .first()
+            )
+            if p7_assessment:
+                p7_responses = {
+                    r.question_id: r.get_response_value()
+                    for r in AssessmentResponse.query.filter_by(assessment_id=p7_assessment.id).all()
+                    if r.get_response_value()
+                }
+        if p7_responses:
+            try:
+                venture_dict = {'venture_name': venture.idea_raw or 'Your Venture'} if venture else {}
+                report_data = generate_report(venture_dict, p7_responses)
+                assessment_result = assess_scale_readiness(p7_responses)
+                ptr = PrototypeTestResult(
+                    user_id=uid,
+                    venture_id=venture.id if venture else None,
+                    result_data=report_data,
+                    scale_readiness=assessment_result['signal'],
+                    scale_score=assessment_result['score'],
+                    decision=report_data['decision'],
+                    ready_to_scale=report_data.get('ready_to_scale', False),
+                )
+                db.session.add(ptr)
+                db.session.commit()
+            except Exception as _exc:
+                logger.warning('[venture_profile] Phase 7 auto-gen failed uid=%d: %s', uid, _exc)
+                ptr = None
 
     phase7 = None
     if ptr:
@@ -389,17 +569,6 @@ def get_venture_profile():
             'generated_at':    ptr.generated_at.isoformat() if ptr.generated_at else None,
         }
 
-    # ΓöÇΓöÇ Phase gates ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
-    gates_raw = PhaseGate.query.filter_by(user_id=uid).all()
-    phase_gates = {
-        g.phase_number: {
-            'status':          g.status,
-            'blocking_reason': g.blocking_reason,
-            'blockers':        g.blockers or [],
-            'completed_at':    g.completed_at.isoformat() if g.completed_at else None,
-        }
-        for g in gates_raw
-    }
 
     # ΓöÇΓöÇ Deliverables count ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     deliverables = {
@@ -419,7 +588,123 @@ def get_venture_profile():
         'founder_matrix':   founder_matrix,
         'deliverables':     deliverables,
         'market':           market,
-        'phase_gates':      phase_gates,
         'completed_phases': completed_count,
         'total_phases':     7,
+    })
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/ventures/new  ΓÇö Start New Venture (post-completion)
+# CEO doc ¬ß2.4: "New Venture Mode ΓÇö reuse founder profile, start fresh venture"
+# ---------------------------------------------------------------------------
+@venture_profile_bp.post('/ventures/new')
+@limiter.limit('5 per hour')
+def start_new_venture():
+    """
+    Archive the current active venture and create a new draft.
+    Founder profile (FounderReadinessProfile) is preserved and reused.
+    """
+    from flask import request as _req
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    data = _req.get_json(silent=True) or {}
+    initial_idea = data.get('idea_raw', '').strip()
+
+    # Archive current active venture
+    existing = VentureRecord.query.filter_by(user_id=user.id, is_active=True).first()
+    if existing:
+        existing.is_active = False
+        existing.status = VENTURE_STATUS_ARCHIVED
+
+    # Create new draft venture
+    new_venture = VentureRecord(
+        user_id=user.id,
+        version=(existing.version + 1) if existing else 1,
+        is_active=True,
+        status=VENTURE_STATUS_DRAFT,
+        idea_raw=initial_idea or None,
+    )
+    db.session.add(new_venture)
+
+    # Archive old phase assessments so new journey starts clean
+    from src.models.assessment import Assessment
+    Assessment.query.filter_by(user_id=user.id).update({'is_active': False})
+
+    db.session.commit()
+
+    logger.info('[ventures/new] user=%d archived venture=%s created venture=%d',
+                user.id, existing.id if existing else None, new_venture.id)
+
+    return jsonify({
+        'success': True,
+        'venture_id': new_venture.id,
+        'version': new_venture.version,
+        'message': 'New venture started. Your founder profile has been preserved.',
+    }), 201
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/ventures/checkin  ΓÇö Accountability Check-in
+# CEO doc ¬ß2.4 "Accountability Mode ΓÇö periodic structured check-ins"
+# ---------------------------------------------------------------------------
+@venture_profile_bp.post('/ventures/checkin')
+@limiter.limit('10 per hour')
+def checkin():
+    """
+    Record a post-journey accountability check-in.
+    Stores a snapshot of current status + blockers + notes.
+    Updates the active VentureRecord with latest status.
+    """
+    from flask import request as _req
+    from datetime import datetime as _dt
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    data = _req.get_json(silent=True) or {}
+    venture = VentureRecord.query.filter_by(user_id=user.id, is_active=True).first()
+
+    if not venture:
+        return jsonify({'error': 'No active venture found'}), 404
+
+    new_status = data.get('status')
+    notes = data.get('notes', '').strip()
+    blockers = data.get('blockers', [])
+
+    if new_status and new_status in [
+        VENTURE_STATUS_DRAFT, VENTURE_STATUS_CLARIFIED,
+        VENTURE_STATUS_VALIDATED, VENTURE_STATUS_TESTING,
+        VENTURE_STATUS_OPERATIONAL, VENTURE_STATUS_PAUSED,
+        VENTURE_STATUS_ARCHIVED,
+    ]:
+        venture.status = new_status
+
+    # Persist check-in snapshot into assumptions (reuse JSON field as event log)
+    checkin_entry = {
+        'type': 'CHECKIN',
+        'timestamp': _dt.utcnow().isoformat(),
+        'notes': notes,
+        'blockers': blockers,
+        'status': venture.status,
+    }
+    if not isinstance(venture.assumptions, list):
+        venture.assumptions = []
+    # Keep max 20 check-in entries
+    checkins = [e for e in venture.assumptions if isinstance(e, dict) and e.get('type') == 'CHECKIN']
+    other = [e for e in venture.assumptions if not (isinstance(e, dict) and e.get('type') == 'CHECKIN')]
+    checkins = (checkins + [checkin_entry])[-20:]
+    venture.assumptions = other + checkins
+
+    db.session.commit()
+
+    logger.info('[ventures/checkin] user=%d venture=%d status=%s',
+                user.id, venture.id, venture.status)
+
+    return jsonify({
+        'success': True,
+        'checkin_saved': True,
+        'venture_status': venture.status,
+        'total_checkins': len(checkins),
     })

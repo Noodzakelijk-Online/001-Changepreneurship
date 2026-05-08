@@ -473,6 +473,13 @@ class MindMapService:
         stale_count = sum(1 for n in nodes if n.get('stale'))
         critical_gap = self._critical_gap(phase_gates, has_direct, customer_val, vp_val)
 
+        recent_changes = self._build_recent_changes(
+            evidence_items=evidence_items,
+            stale_ids=stale_ids,
+            blueprint=blueprint,
+            venture=venture,
+        )
+
         return {
             'venture_id': venture_id,
             'computed_at': datetime.utcnow().isoformat(),
@@ -490,8 +497,7 @@ class MindMapService:
             },
             'nodes': nodes,
             'edges': edges,
-            # recent_changes: PhaseInvalidationLog integration planned for S4
-            'recent_changes': [],
+            'recent_changes': recent_changes,
             'recommended_action': self._recommended_action(
                 phase_gates, has_direct, p4_gate
             ),
@@ -500,6 +506,61 @@ class MindMapService:
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    def _build_recent_changes(
+        self,
+        evidence_items: list,
+        stale_ids: set,
+        blueprint,
+        venture,
+    ) -> List[Dict[str, Any]]:
+        """
+        Derive impact warnings from stale evidence, invalidated deliverables,
+        and venture-level flags. Returns at most ~5 items.
+        """
+        changes: List[Dict[str, Any]] = []
+
+        # Stale evidence → market verdict warning
+        stale_evidence = [e for e in evidence_items if e.id in stale_ids]
+        if stale_evidence:
+            changes.append({
+                'type': 'STALE_EVIDENCE',
+                'severity': 'WARNING',
+                'affected_node': 'market_verdict',
+                'message': f'{len(stale_evidence)} evidence item(s) have gone stale.',
+                'detail': (
+                    'Stale evidence may no longer reflect current market conditions. '
+                    'Re-validate or replace to keep your Market Verdict trustworthy.'
+                ),
+            })
+
+        # Invalidated blueprint → business pillars warning
+        if blueprint and getattr(blueprint, 'invalidated_at', None):
+            changes.append({
+                'type': 'BLUEPRINT_INVALIDATED',
+                'severity': 'WARNING',
+                'affected_node': 'business_pillars',
+                'message': 'Business Pillars blueprint was invalidated.',
+                'detail': (
+                    f'Invalidated at {blueprint.invalidated_at.strftime("%Y-%m-%d") if hasattr(blueprint.invalidated_at, "strftime") else blueprint.invalidated_at}. '
+                    'Regenerate the blueprint after updating your market research.'
+                ),
+            })
+
+        # Venture concept changed after idea validation
+        if venture and getattr(venture, 'invalidated_at', None):
+            changes.append({
+                'type': 'VENTURE_CONCEPT_CHANGED',
+                'severity': 'NOTICE',
+                'affected_node': 'venture_concept',
+                'message': 'Venture concept was updated after previous validation.',
+                'detail': (
+                    'Downstream nodes (Problem, Target Customer, Value Proposition) '
+                    'may need re-validation.'
+                ),
+            })
+
+        return changes[:5]
 
     def _critical_gap(
         self,

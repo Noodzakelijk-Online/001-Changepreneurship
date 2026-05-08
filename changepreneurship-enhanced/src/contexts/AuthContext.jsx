@@ -152,11 +152,7 @@ export const AuthProvider = ({ children }) => {
 
   const apiCall = async (endpoint, options = {}) => {
     if (BYPASS_AUTH) {
-      // In bypass mode, return mock successful responses
-      return new Response(JSON.stringify({ success: true, data: {} }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      throw new Error("Auth bypass mode cannot call protected APIs.");
     }
 
     if (!apiService.isAuthenticated()) {

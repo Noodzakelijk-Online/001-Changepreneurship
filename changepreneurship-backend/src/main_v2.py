@@ -56,6 +56,7 @@ if not _secret_key:
     _secret_key = "dev-only-insecure-key-do-not-use-in-production"
     print("[WARNING] SECRET_KEY not set ΓÇö using insecure dev key. Set SECRET_KEY in production!")
 app.config["SECRET_KEY"] = _secret_key
+app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
 
 # CORS Configuration
 _flask_env = os.getenv("FLASK_ENV", "development")
@@ -75,7 +76,7 @@ CORS(
     resources={
         r"/api/*": {
             "origins": origins,
-            "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             "allow_headers": ["Content-Type", "Authorization"],
             "supports_credentials": True,
         }

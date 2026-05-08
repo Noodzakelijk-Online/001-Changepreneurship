@@ -133,6 +133,11 @@ class ValueZoneService:
         has_target = bool(venture and venture.target_user_hypothesis)
         has_p1 = phase_gates.get('self_discovery', {}).get('status') in _DONE
         has_p2 = phase_gates.get('idea_discovery', {}).get('status') in _DONE
+        # Phase 3 must reach VALIDATED_COMPLETE (not just DRAFT_COMPLETE) before
+        # the venture can be treated as ACTIVE_VALIDATED.
+        has_p3_validated = (
+            phase_gates.get('market_research', {}).get('status') == 'VALIDATED_COMPLETE'
+        )
 
         hard_blocker = any(b.get('level', 0) >= 4 for b in blockers)
         stale_evidence = state.get('stale_evidence', [])
@@ -145,7 +150,8 @@ class ValueZoneService:
             status = 'NOT_MAPPED'
         elif not has_p1 or not has_p2 or not has_target:
             status = 'PARTIALLY_MAPPED'
-        elif not has_direct:
+        elif not has_direct or not has_p3_validated:
+            # DRAFT_COMPLETE alone (no VALIDATED_COMPLETE) → cannot claim market validation
             status = 'MAPPED_UNVALIDATED'
         elif stale_evidence:
             status = 'STALE'
@@ -174,6 +180,21 @@ class ValueZoneService:
             },
         }
 
+        stale_ids = {s['id'] for s in stale_evidence}
+        evidence_basis_details = [
+            {
+                'id': e.id,
+                'strength': e.strength,
+                'type': e.evidence_type,
+                'description': (e.description[:200] if e.description else None),
+                'externally_validated': bool(getattr(e, 'externally_validated', False)),
+                'stale': e.id in stale_ids,
+                'phase': e.phase,
+            }
+            for e in evidence_items
+            if e.strength in ('DIRECT', 'BEHAVIORAL')
+        ]
+
         return {
             'venture_id': venture_id,
             'computed_at': datetime.utcnow().isoformat(),
@@ -185,6 +206,7 @@ class ValueZoneService:
             'hard_limits': self._hard_limits(status, has_direct, hard_blocker, phase7_decision),
             'recommended_action': self._recommended_action(status, phase_gates, has_direct, has_target),
             'do_not_claim': self._do_not_claim(status),
+            'evidence_basis_details': evidence_basis_details,
         }
 
     # ------------------------------------------------------------------

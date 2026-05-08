@@ -21,7 +21,7 @@
  */
 
 import React, { useState, useEffect } from 'react'
-import { CheckCircle, ArrowRight, ArrowLeft, PenLine, Info } from 'lucide-react'
+import { CheckCircle, ArrowRight, ArrowLeft, PenLine, Info, Sparkles } from 'lucide-react'
 import { Slider } from '@/components/ui/slider.jsx'
 import { Textarea } from '@/components/ui/textarea.jsx'
 import DragDropRanking from '@/components/ui/drag-drop-ranking.jsx'
@@ -339,24 +339,43 @@ const AssessmentShell = ({
   nextLabel = 'Next Phase',
   children,
   isCompletedPhase = false,
+  skippedQuestions = [],    // A-3: array of question IDs to skip
+  headerExtra = null,       // A-2: e.g. ProfileDetectionBadge
+  processedSections = null, // A-4: pre-processed sections with reordered + pre-populated questions
 }) => {
   const [questionIndex, setQuestionIndex] = useState(0)
+  const [prePopApplied, setPrePopApplied] = useState({})
 
   // Reset question index when section changes
   useEffect(() => {
     setQuestionIndex(0)
   }, [currentSection])
 
-  const section = sections.find(s => s.id === currentSection)
-  const questions = section?.questions || []
-  const isResultsSection = !questions.length
+  // Use processedSections if provided (A-4), else fall back to raw sections with skip filter (A-3)
+  const effectiveSections = processedSections || sections
+
+  const section = effectiveSections.find(s => s.id === currentSection)
+  // A-3: filter out skipped questions (no-op if processedSections already handles this)
+  const questions = (section?.questions || []).filter(q => !skippedQuestions.includes(q.id))
+  const isResultsSection = !questions.length && !(section?.questions?.length)
   const currentQ = questions[questionIndex]
   const sectionResponse = responses[currentSection] || {}
-  const totalSections = sections.filter(s => s.questions?.length > 0).length
-  const sectionIdx = sections.findIndex(s => s.id === currentSection)
+  const totalSections = effectiveSections.filter(s => s.questions?.length > 0).length
+  const sectionIdx = effectiveSections.findIndex(s => s.id === currentSection)
+
+  // A-5: auto-apply pre-populated values once per question
+  useEffect(() => {
+    if (!currentQ || !currentQ.prePopulated) return
+    const key = `${currentSection}.${currentQ.id}`
+    if (prePopApplied[key]) return
+    const existing = sectionResponse[currentQ.id]
+    if (existing !== undefined && existing !== '' && !(Array.isArray(existing) && !existing.length)) return
+    setPrePopApplied(prev => ({ ...prev, [key]: true }))
+    onResponse(currentSection, currentQ.id, currentQ.prePopulated)
+  }, [currentQ, currentSection]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const isLastQuestion = questionIndex === questions.length - 1
-  const isLastSection = sectionIdx === sections.length - 1 || (sectionIdx === sections.length - 2 && isResultsSection)
+  const isLastSection = sectionIdx === effectiveSections.length - 1 || (sectionIdx === effectiveSections.length - 2 && isResultsSection)
 
   const handleNext = () => {
     if (!isResultsSection && !isLastQuestion) {
@@ -364,8 +383,8 @@ const AssessmentShell = ({
     } else {
       // Move to next section or fire onNext
       const nextSectionIdx = sectionIdx + 1
-      if (nextSectionIdx < sections.length) {
-        onSectionChange(sections[nextSectionIdx].id)
+      if (nextSectionIdx < effectiveSections.length) {
+        onSectionChange(effectiveSections[nextSectionIdx].id)
       } else {
         onNext?.()
       }
@@ -378,7 +397,7 @@ const AssessmentShell = ({
     } else {
       const prevSectionIdx = sectionIdx - 1
       if (prevSectionIdx >= 0) {
-        const prevSection = sections[prevSectionIdx]
+        const prevSection = effectiveSections[prevSectionIdx]
         onSectionChange(prevSection.id)
         const prevQCount = prevSection.questions?.length || 0
         setQuestionIndex(Math.max(0, prevQCount - 1))
@@ -405,10 +424,17 @@ const AssessmentShell = ({
         </div>
       )}
 
+      {/* ── Header extra (e.g. profile detection badge) ── */}
+      {headerExtra && (
+        <div className="px-5 py-2 border-b border-gray-800/60 flex items-center gap-3">
+          {headerExtra}
+        </div>
+      )}
+
       {/* ── Section sub-track ── */}
       <div className="bg-black/40 border-b border-gray-800/50 px-4 py-0">
         <div className="max-w-5xl mx-auto flex items-stretch overflow-x-auto">
-          {sections.filter(s => s.questions?.length > 0).map((s, i) => {
+          {effectiveSections.filter(s => s.questions?.length > 0).map((s, i) => {
             const isActive = s.id === currentSection
             const progress = sectionProgress[s.id] || 0
             const isComplete = progress >= 100
@@ -491,11 +517,34 @@ const AssessmentShell = ({
 
       {/* ── Content ── */}
       <div className="flex-1 flex flex-col max-w-3xl mx-auto w-full px-6 py-10">
-        {children && isResultsSection ? (
-          // Results panel
-          <div className="flex-1">
-            {children}
-            <div className="mt-8 flex justify-end">
+        {isResultsSection ? (
+          // Results / completion panel
+          <div className="flex-1 flex flex-col">
+            {children ? (
+              <div className="flex-1">{children}</div>
+            ) : (
+              // No custom results — show phase-complete summary
+              <div className="flex-1 flex flex-col items-center justify-center gap-6 py-16">
+                <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center">
+                  <CheckCircle className="h-8 w-8 text-emerald-400" />
+                </div>
+                <div className="text-center">
+                  <h2 className="text-xl font-bold text-white mb-2">Phase {phaseNumber} Complete</h2>
+                  <p className="text-gray-500 text-sm max-w-xs">
+                    All {totalSections} section{totalSections !== 1 ? 's' : ''} of <span className="text-white">{phaseName}</span> have been answered and saved.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-3 justify-center">
+                  {effectiveSections.filter(s => s.questions?.length > 0).map(s => (
+                    <div key={s.id} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/5 border border-emerald-500/15 text-emerald-400 text-xs font-medium">
+                      <CheckCircle className="h-3 w-3" />
+                      {s.title}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="mt-8 flex justify-end pb-4">
               <button
                 type="button"
                 onClick={onNext}
@@ -505,10 +554,6 @@ const AssessmentShell = ({
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
-          </div>
-        ) : isResultsSection ? (
-          <div className="flex-1 flex items-center justify-center text-gray-500 text-sm">
-            Complete all sections to see results.
           </div>
         ) : currentQ ? (
           <>
@@ -522,6 +567,11 @@ const AssessmentShell = ({
                 <span className="text-gray-600 text-xs">
                   {questionIndex + 1} / {questions.length}
                 </span>
+                {skippedQuestions.length > 0 && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                    {skippedQuestions.length} skipped by profile
+                  </span>
+                )}
                 <div className="flex-1 h-px bg-gray-800/60" />
                 <span className="text-xs text-gray-600">
                   {Math.round(((questionIndex + (hasResponse ? 1 : 0)) / questions.length) * 100)}% complete
@@ -588,13 +638,22 @@ const AssessmentShell = ({
               <h2 className="text-2xl font-bold text-white mb-2 leading-snug">
                 {currentQ.question}
               </h2>
+              {currentQ.prePopulated && (
+                <div className="flex items-center gap-1.5 mb-2 text-[11px] text-indigo-400/80">
+                  <Sparkles className="h-3 w-3" />
+                  <span>Pre-filled from your profile — review and adjust if needed</span>
+                </div>
+              )}
               {(currentQ.description || currentQ.helpText) && (
                 <p className="text-gray-500 text-sm mb-8">
                   {currentQ.description || currentQ.helpText}
                 </p>
               )}
-              {!currentQ.description && !currentQ.helpText && (
+              {!currentQ.description && !currentQ.helpText && !currentQ.prePopulated && (
                 <div className="mb-8" />
+              )}
+              {currentQ.prePopulated && !currentQ.description && !currentQ.helpText && (
+                <div className="mb-6" />
               )}
 
               <QuestionInput

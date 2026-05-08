@@ -83,6 +83,13 @@ class MarketValidityReport(db.Model):
     report_data  = db.Column(db.JSON, nullable=False)
     generated_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
+    # Sprint E1: deliverable lifecycle
+    deliverable_status = db.Column(db.String(20), nullable=False, default='DRAFT')
+    confidence_score = db.Column(db.Integer, nullable=True)
+    evidence_count_at_generation = db.Column(db.Integer, nullable=True)
+    invalidated_at = db.Column(db.DateTime, nullable=True)
+    invalidated_reason = db.Column(db.String(500), nullable=True)
+
     __table_args__ = (
         db.UniqueConstraint('user_id', 'venture_id', name='uq_mvr_user_venture'),
     )

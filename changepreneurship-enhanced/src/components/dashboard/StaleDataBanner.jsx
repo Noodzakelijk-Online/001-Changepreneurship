@@ -17,12 +17,12 @@ import { Clock, RefreshCw, AlertCircle, ChevronDown, ChevronUp, X } from 'lucide
 
 // Map output types → readable labels and paths
 const OUTPUT_META = {
-  FOUNDER_READINESS_PROFILE:  { label: 'Founder Readiness Profile', path: '/assessment/entrepreneur-discovery' },
-  FINANCIAL_RUNWAY:           { label: 'Financial Runway',          path: '/assessment/entrepreneur-discovery' },
+  FOUNDER_READINESS_PROFILE:  { label: 'Founder Readiness Profile', path: '/assessment/self-discovery-assessment' },
+  FINANCIAL_RUNWAY:           { label: 'Financial Runway',          path: '/assessment/self-discovery-assessment' },
   MARKET_RESEARCH:            { label: 'Market Research',           path: '/assessment/market-research' },
   COMPETITOR_ANALYSIS:        { label: 'Competitor Analysis',       path: '/assessment/market-research' },
   PITCH_DECK:                 { label: 'Pitch Deck',                path: '/venture-profile' },
-  TASK_ROADMAP:               { label: 'Task Roadmap',              path: '/actions' },
+  TASK_ROADMAP:               { label: 'Task Roadmap',              path: '/action-center' },
   CLARIFIED_VENTURE_CONCEPT:  { label: 'Venture Concept',          path: '/assessment/idea-discovery' },
   VALUE_PROPOSITION:          { label: 'Value Proposition',        path: '/assessment/business-pillars-planning' },
   TARGET_USER_HYPOTHESIS:     { label: 'Target User Hypothesis',   path: '/assessment/market-research' },

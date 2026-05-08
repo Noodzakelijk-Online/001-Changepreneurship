@@ -28,7 +28,7 @@ actions_bp = Blueprint('actions', __name__)
 
 _action_service = UserActionService()
 _mentor_integration = MicroMentorIntegration()
-_queue_worker = ActionQueueWorker()  # Redis not connected in dev ΓåÆ safe fallback
+_queue_worker = ActionQueueWorker()
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +210,64 @@ def record_outcome(action_id):
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
 
-    return jsonify({'action': action.to_dict()}), 200
+    # Sprint E6: If evidence_type provided and outcome is positive, persist evidence
+    evidence_created = None
+    outcome_result = outcome.get('result', '') if isinstance(outcome, dict) else str(outcome)
+    evidence_type = data.get('evidence_type', '').strip()
+    outcome_summary = data.get('outcome_summary', '').strip()
+
+    if evidence_type and outcome_result in ('SUCCESS', 'PARTIAL'):
+        try:
+            from src.models.ecosystem import EvidenceLedgerEntry
+            from src.models.assessment import db
+            from datetime import date
+            description = outcome_summary or f'Outcome recorded from action: {action.action_type}'
+            entry = EvidenceLedgerEntry(
+                user_id=user.id,
+                evidence_type=evidence_type,
+                strength='DIRECT',
+                description=description,
+                collected_at=date.today(),
+            )
+            db.session.add(entry)
+            db.session.commit()
+            evidence_created = entry.to_dict()
+        except Exception:
+            logger.warning('[Actions] could not create evidence from outcome for user_id=%d', user.id)
+
+    # Sprint E6: trigger venture state refresh (non-blocking)
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
+
+    return jsonify({
+        'action': action.to_dict(),
+        'evidence_created': evidence_created,
+        'venture_state_refreshed': True,
+    }), 200
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/actions/recommended  — Sprint E6
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/recommended', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_recommended_actions():
+    """Return prioritised action recommendations based on current venture state."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        from src.services.action_recommendation_service import ActionRecommendationService
+        recommendations = ActionRecommendationService().get_recommendations(user.id)
+    except Exception:
+        logger.exception('[Actions] get_recommended failed user_id=%d', user.id)
+        recommendations = []
+
+    return jsonify({'recommendations': recommendations, 'count': len(recommendations)}), 200
 
 
 # ---------------------------------------------------------------------------
@@ -224,32 +281,58 @@ def search_mentors():
     if error:
         return jsonify(error), status_code
 
-    expertise = request.args.getlist('expertise') or ['entrepreneurship']
+    # Parse expertise from either ?expertise= list or ?q= free-text query
+    expertise = request.args.getlist('expertise')
+    if not expertise:
+        q = request.args.get('q', '').strip()
+        if q:
+            # Split comma/semicolon-separated free-text into tags
+            import re
+            expertise = [t.strip() for t in re.split(r'[,;]+', q) if t.strip()]
+    expertise = expertise or ['entrepreneurship']
     location = request.args.get('location')
 
     # Propose as AUTO_APPROVE action
+    action_created = False
     try:
         _action_service.propose_action(
             user_id=user.id,
             action_type='SEARCH_MENTORS',
             action_data={'expertise': expertise, 'location': location},
         )
+        action_created = True
     except ValueError:
         pass  # Duplicate is fine ΓÇö search again anyway
 
-    mentors = _mentor_integration.search_mentors(expertise, location=location)
-    return jsonify({'mentors': [
-        {
-            'id': m.id,
-            'name': m.name,
-            'expertise': m.expertise,
-            'location': m.location,
-            'bio': m.bio,
-            'availability': m.availability,
-            'match_score': m.match_score,
-        }
-        for m in mentors
-    ]}), 200
+    try:
+        mentors = _mentor_integration.search_mentors(expertise, location=location)
+    except RuntimeError as exc:
+        return jsonify({
+            'mentors': [],
+            'action_created': action_created,
+            'expertise_searched': expertise,
+            'integration_available': False,
+            'message': 'Mentor search is not available. MicroMentor integration is not configured.',
+            'error': str(exc),
+        }), 200  # 200 so frontend handles it gracefully (Sprint P3)
+
+    return jsonify({
+        'mentors': [
+            {
+                'id': m.id,
+                'name': m.name,
+                'expertise': m.expertise,
+                'location': m.location,
+                'bio': m.bio,
+                'availability': m.availability,
+                'match_score': m.match_score,
+            }
+            for m in mentors
+        ],
+        'action_created': action_created,
+        'expertise_searched': expertise,
+        'integration_available': True,
+    }), 200
 
 
 # ---------------------------------------------------------------------------

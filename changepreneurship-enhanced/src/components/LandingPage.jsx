@@ -251,7 +251,7 @@ const LandingPage = () => {
               Three steps to clarity
             </h2>
             <p className="text-lg text-gray-500 max-w-xl mx-auto">
-              From your first answer to a personalized AI strategy — in under an hour.
+              From your first answer to a personalized AI strategy ΓÇö in under an hour.
             </p>
           </div>
 
@@ -298,7 +298,7 @@ const LandingPage = () => {
                 <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 group-hover:border-purple-500/40 rounded-2xl p-8 w-full transition-all duration-500 group-hover:shadow-2xl group-hover:shadow-purple-500/10">
                   <h3 className="text-xl font-bold text-white mb-3">Validate Your Idea</h3>
                   <p className="text-gray-400 leading-relaxed">
-                    Work through 6 additional stages — from market research and customer validation to business modeling and prototype testing. Each phase builds on the last.
+                    Work through 6 additional stages ΓÇö from market research and customer validation to business modeling and prototype testing. Each phase builds on the last.
                   </p>
                   <div className="mt-5 flex flex-wrap gap-2 justify-center">
                     <span className="px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400 text-xs">Market Research</span>
@@ -321,7 +321,7 @@ const LandingPage = () => {
                 <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 group-hover:border-pink-500/40 rounded-2xl p-8 w-full transition-all duration-500 group-hover:shadow-2xl group-hover:shadow-pink-500/10">
                   <h3 className="text-xl font-bold text-white mb-3">Get Your AI Report</h3>
                   <p className="text-gray-400 leading-relaxed">
-                    Receive a personalized AI-generated insights report — your founder profile, idea viability score, identified risks, and concrete next steps tailored to your data.
+                    Receive a personalized AI-generated insights report ΓÇö your founder profile, idea viability score, identified risks, and concrete next steps tailored to your data.
                   </p>
                   <div className="mt-5 flex flex-wrap gap-2 justify-center">
                     <span className="px-3 py-1 rounded-full bg-pink-500/10 border border-pink-500/20 text-pink-400 text-xs">AI Insights</span>
@@ -387,7 +387,7 @@ const LandingPage = () => {
                 {/* Stage badge */}
                 <div className="flex items-center gap-3 mb-6">
                   <div className="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 text-xs uppercase tracking-wide font-medium">
-                    Stage 1 — Self Discovery
+                    Stage 1 ΓÇö Self Discovery
                   </div>
                   <div className="text-gray-600 text-xs">Question 3 of 7</div>
                 </div>
@@ -429,7 +429,7 @@ const LandingPage = () => {
                     Progress saved automatically
                   </div>
                   <div className="bg-gradient-to-r from-cyan-500 to-purple-500 text-white text-sm px-6 py-2 rounded-lg font-medium">
-                    Next Question →
+                    Next Question ΓåÆ
                   </div>
                 </div>
               </div>
@@ -437,7 +437,7 @@ const LandingPage = () => {
 
             {/* Caption below mockup */}
             <p className="text-center text-gray-600 text-sm mt-6">
-              Your answers are saved after every question — come back anytime.
+              Your answers are saved after every question ΓÇö come back anytime.
             </p>
           </div>
         </div>
@@ -458,14 +458,14 @@ const LandingPage = () => {
             </div>
             <h2 className="text-5xl font-bold mb-4 text-white">What you actually get</h2>
             <p className="text-lg text-gray-500 max-w-xl mx-auto">
-              After completing all 7 stages, the platform generates a personalized report — here's a sample.
+              After completing all 7 stages, the platform generates a personalized report ΓÇö here's a sample.
             </p>
           </div>
 
           {/* 3 sample report cards */}
           <div className="grid lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
 
-            {/* Card 1 — Founder Archetype */}
+            {/* Card 1 ΓÇö Founder Archetype */}
             <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 rounded-2xl p-7 flex flex-col gap-5 hover:border-cyan-500/40 transition-all duration-500 group relative overflow-hidden">
               <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl"></div>
               <div className="relative">
@@ -490,13 +490,13 @@ const LandingPage = () => {
                 <div className="mt-5 pt-5 border-t border-gray-800">
                   <div className="flex items-start gap-2.5">
                     <Star className="h-4 w-4 text-yellow-400 mt-0.5 flex-shrink-0" />
-                    <p className="text-xs text-gray-400">Best suited for B2C SaaS, EdTech, or HealthTech — sectors where direct user pain translates to clear product decisions.</p>
+                    <p className="text-xs text-gray-400">Best suited for B2C SaaS, EdTech, or HealthTech ΓÇö sectors where direct user pain translates to clear product decisions.</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Card 2 — Idea Viability Score */}
+            {/* Card 2 ΓÇö Idea Viability Score */}
             <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 rounded-2xl p-7 flex flex-col gap-5 hover:border-purple-500/40 transition-all duration-500 group relative overflow-hidden">
               <div className="absolute inset-0 bg-gradient-to-br from-purple-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl"></div>
               <div className="relative">
@@ -515,7 +515,7 @@ const LandingPage = () => {
 
                 <div className="space-y-3">
                   {[
-                    { label: 'Founder–Market Fit', value: 86, color: 'bg-cyan-500' },
+                    { label: 'FounderΓÇôMarket Fit', value: 86, color: 'bg-cyan-500' },
                     { label: 'Market Demand', value: 81, color: 'bg-purple-500' },
                     { label: 'Competitive Position', value: 70, color: 'bg-blue-500' },
                     { label: 'Market Timing', value: 64, color: 'bg-indigo-400' },
@@ -534,7 +534,7 @@ const LandingPage = () => {
               </div>
             </div>
 
-            {/* Card 3 — Action Plan */}
+            {/* Card 3 ΓÇö Action Plan */}
             <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 rounded-2xl p-7 flex flex-col gap-5 hover:border-pink-500/40 transition-all duration-500 group relative overflow-hidden">
               <div className="absolute inset-0 bg-gradient-to-br from-pink-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl"></div>
               <div className="relative">
@@ -564,7 +564,7 @@ const LandingPage = () => {
                     {
                       num: '03',
                       title: 'Build a no-code prototype',
-                      desc: 'Your founder–market fit is strong. Validate with a Figma or Webflow prototype in 2 weeks.',
+                      desc: 'Your founderΓÇômarket fit is strong. Validate with a Figma or Webflow prototype in 2 weeks.',
                       color: 'text-pink-400',
                       border: 'border-pink-500/20'
                     },
@@ -584,7 +584,7 @@ const LandingPage = () => {
 
           {/* Sample disclaimer */}
           <p className="text-center text-gray-700 text-xs mt-10">
-            Sample output — generated from real assessment responses. Your report reflects your actual data.
+            Sample output ΓÇö generated from real assessment responses. Your report reflects your actual data.
           </p>
         </div>
       </section>
@@ -657,7 +657,7 @@ const LandingPage = () => {
                     <div className="flex items-center justify-between">
                       <Badge variant="secondary" className="text-xs bg-gray-800 text-gray-300">{feature.duration}</Badge>
                       <span className="text-xs text-gray-500 group-hover:text-cyan-400 transition-colors">
-                        {isAuthenticated ? 'Launch →' : 'Authenticate'}
+                        {isAuthenticated ? 'Launch ΓåÆ' : 'Authenticate'}
                       </span>
                     </div>
                   </CardContent>
@@ -799,10 +799,10 @@ const LandingPage = () => {
               </span>
             </div>
             <p className="text-gray-500 text-sm">
-              © 2026 Changepreneurship. All rights reserved.
+              ┬⌐ 2026 Changepreneurship. All rights reserved.
             </p>
             <div className="flex gap-6 text-sm text-gray-500">
-              <span className="cursor-default">v1.0 — Early Access</span>
+              <span className="cursor-default">v1.0 ΓÇö Early Access</span>
             </div>
           </div>
         </div>

@@ -8,11 +8,13 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import apiService from '../services/api'
+import { useVentureState } from '../contexts/VentureStateContext'
 import {
   Loader2, RefreshCw, ArrowLeft, Brain, Lightbulb, Search,
   Building2, TestTube, Briefcase, Rocket,
   CheckCircle2, Lock, ChevronRight, Target, TrendingUp,
   AlertTriangle, Zap, Tag, BarChart3, ShieldAlert,
+  ThumbsUp, RotateCcw, Download, FlaskConical,
 } from 'lucide-react'
 
 const STATUS_COLORS = {
@@ -26,7 +28,7 @@ const STATUS_COLORS = {
 }
 
 const PHASE_CONFIG = [
-  { num: 1, key: 'phase1', icon: Brain,     color: 'indigo',  label: 'Self Discovery',       deliverable: 'Founder Readiness Profile',    path: '/assessment/entrepreneur-discovery' },
+  { num: 1, key: 'phase1', icon: Brain,     color: 'indigo',  label: 'Self Discovery',       deliverable: 'Founder Readiness Profile',    path: '/assessment/self-discovery-assessment' },
   { num: 2, key: 'phase2', icon: Lightbulb, color: 'yellow',  label: 'Idea Discovery',        deliverable: 'Clarified Venture Concept',    path: '/assessment/idea-discovery' },
   { num: 3, key: 'phase3', icon: Search,    color: 'blue',    label: 'Market Research',       deliverable: 'Market Validity Report',       path: '/assessment/market-research' },
   { num: 4, key: 'phase4', icon: Building2, color: 'purple',  label: 'Business Pillars',      deliverable: 'Business Pillars Blueprint',   path: '/assessment/business-pillars-planning' },
@@ -45,6 +47,24 @@ const ICON_COLOR = {
   cyan:    'text-cyan-400   bg-cyan-500/10',
 }
 
+const DELIVERABLE_STATUS_BADGE = {
+  APPROVED:    'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
+  DRAFT:       'bg-slate-500/10 border-slate-500/20 text-slate-400',
+  STALE:       'bg-amber-500/10 border-amber-500/20 text-amber-400',
+  INVALIDATED: 'bg-red-500/10 border-red-500/20 text-red-400',
+}
+
+// Map PHASE_CONFIG.key → backend phase key used in deliverables API
+const PHASE_KEY_MAP = {
+  phase1: 'phase_1',
+  phase2: 'phase_2',
+  phase3: 'phase_3',
+  phase4: 'phase_4',
+  phase5: 'phase_5',
+  phase6: 'phase_6',
+  phase7: 'phase_7',
+}
+
 function StatusBadge({ label }) {
   const cls = STATUS_COLORS[label] || STATUS_COLORS.Unknown
   return (
@@ -54,33 +74,120 @@ function StatusBadge({ label }) {
   )
 }
 
-function PhaseDeliverableCard({ phase, data }) {
+// phaseProgress: { [phase_id]: { is_completed, progress_percentage } }
+// PHASE_CONFIG.num → phase_id map for the progress API
+const PHASE_NUM_TO_ID = {
+  1: 'self_discovery',
+  2: 'idea_discovery',
+  3: 'market_research',
+  4: 'business_pillars',
+  5: 'product_concept_testing',
+  6: 'business_development',
+  7: 'business_prototype_testing',
+}
+
+function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables, onDeliverableAction }) {
   const IconComp = phase.icon
   const iconCls = ICON_COLOR[phase.color] || ICON_COLOR.cyan
   const hasData = data && Object.keys(data).length > 0
+  const phaseId = PHASE_NUM_TO_ID[phase.num]
+  const progressInfo = phaseProgress?.[phaseId]
+  const assessmentDone = ['COMPLETED', 'DRAFT_COMPLETE'].includes(progressInfo?.status) || progressInfo?.is_completed || (progressInfo?.progress_percentage >= 100)
+
+  // Sprint P2: deliverable status from venture state
+  const backendKey = PHASE_KEY_MAP[phase.key]
+  const dlvInfo = ventureDeliverables?.[backendKey] || {}
+  const dlvStatus = dlvInfo.status  // APPROVED | DRAFT | STALE | INVALIDATED
+  const [actioning, setActioning] = useState(null)
+
+  async function handleApprove() {
+    setActioning('approve')
+    const res = await apiService.request(`/v1/deliverables/${backendKey}/approve`, { method: 'POST' })
+    setActioning(null)
+    if (res.success) onDeliverableAction?.()
+  }
+
+  async function handleRegenerate() {
+    setActioning('regen')
+    const res = await apiService.request(`/v1/deliverables/${backendKey}/regenerate`, { method: 'POST' })
+    setActioning(null)
+    if (res.success) onDeliverableAction?.()
+  }
+
+  const exportUrl = `${apiService.getApiBaseUrl()}/v1/export/${backendKey}`
 
   return (
-    <div className={`rounded-xl border p-4 ${hasData ? 'border-white/8 bg-white/[0.03]' : 'border-white/5 bg-transparent opacity-50'}`}>
+    <div className={`rounded-xl border p-4 ${hasData || assessmentDone ? 'border-white/8 bg-white/[0.03]' : 'border-white/5 bg-transparent opacity-50'}`}>
       <div className="flex items-start gap-3">
         <div className={`rounded-lg p-2 shrink-0 ${iconCls}`}>
           <IconComp className="h-4 w-4" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
             <span className="text-xs font-semibold text-slate-400">Phase {phase.num}</span>
             <span className="text-sm font-medium text-white">{phase.deliverable}</span>
-            {hasData
-              ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 ml-auto shrink-0" />
-              : <Lock className="h-3.5 w-3.5 text-slate-700 ml-auto shrink-0" />}
+            {dlvStatus && (
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border uppercase ml-auto ${DELIVERABLE_STATUS_BADGE[dlvStatus] || DELIVERABLE_STATUS_BADGE.DRAFT}`}>
+                {dlvStatus}
+              </span>
+            )}
+            {!dlvStatus && (
+              hasData
+                ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 ml-auto shrink-0" />
+                : assessmentDone
+                ? <CheckCircle2 className="h-3.5 w-3.5 text-cyan-500/70 ml-auto shrink-0" />
+                : <Lock className="h-3.5 w-3.5 text-slate-700 ml-auto shrink-0" />
+            )}
           </div>
           {hasData ? (
             <PhaseDataPreview phase={phase} data={data} />
+          ) : assessmentDone ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-cyan-400/70">Assessment complete</span>
+              <span className="text-xs text-slate-600">·</span>
+              <Link to={phase.path} className="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2">
+                Review <ChevronRight className="h-3 w-3 inline" />
+              </Link>
+            </div>
           ) : (
             <div className="flex items-center gap-2">
               <p className="text-xs text-slate-600">Not completed yet.</p>
               <Link to={phase.path} className="text-xs text-indigo-400 hover:text-indigo-300 underline underline-offset-2">
                 Start <ChevronRight className="h-3 w-3 inline" />
               </Link>
+            </div>
+          )}
+
+          {/* Sprint P2: Approve / Regenerate / Export buttons */}
+          {(hasData || assessmentDone) && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {dlvStatus !== 'APPROVED' && (
+                <button onClick={handleApprove} disabled={actioning === 'approve'}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-40 transition-colors">
+                  {actioning === 'approve' ? <Loader2 className="h-3 w-3 animate-spin" /> : <ThumbsUp className="h-3 w-3" />}
+                  Approve
+                </button>
+              )}
+              {(dlvStatus === 'STALE' || dlvStatus === 'INVALIDATED') && (
+                <button onClick={handleRegenerate} disabled={actioning === 'regen'}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-400 hover:bg-amber-500/20 disabled:opacity-40 transition-colors">
+                  {actioning === 'regen' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
+                  Regenerate
+                </button>
+              )}
+              <a href={exportUrl} target="_blank" rel="noreferrer"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-400 hover:bg-white/10 transition-colors">
+                <Download className="h-3 w-3" />
+                Export
+              </a>
+              {/* Area 2: evidence basis link for phases 3+ */}
+              {phase.num >= 3 && (
+                <Link to={`/evidence-ledger?phase=${phase.num}`}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/5 border border-cyan-500/10 text-xs text-cyan-600 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors">
+                  <FlaskConical className="h-3 w-3" />
+                  Evidence basis
+                </Link>
+              )}
             </div>
           )}
         </div>
@@ -164,11 +271,12 @@ function PhaseDataPreview({ phase, data }) {
 }
 
 export default function VentureProfilePage() {
-  const [profile, setProfile]   = useState(null)
-  const [venture, setVenture]   = useState(null)
-  const [loading, setLoading]   = useState(true)
-  const [err, setErr]           = useState('')
-  const [refreshing, setRefreshing] = useState(false)
+  const [profile, setProfile]             = useState(null)
+  const [venture, setVenture]             = useState(null)
+  const [loading, setLoading]             = useState(true)
+  const [err, setErr]                     = useState('')
+  const [refreshing, setRefreshing]       = useState(false)
+  const { deliverables: ventureDeliverables, phaseGates, refresh: refreshVentureState } = useVentureState()
 
   async function load(refresh = false) {
     if (refresh) setRefreshing(true)
@@ -203,11 +311,16 @@ export default function VentureProfilePage() {
   }
 
   const matrix    = profile?.founder_matrix || {}
-  const phases    = profile?.phases || {}
+  const phases    = profile?.deliverables || {}
   const patternTags   = matrix.pattern_tags || []
   const operatingRec  = matrix.operating_recommendation || ''
   const route         = matrix.recommended_route || ''
   const dimensions    = matrix.dimensions || {}
+  // Build a map: dimension_key → blocker for quick lookup
+  const blockersByDim = {}
+  ;(matrix.active_blockers || []).forEach(b => {
+    if (b.dimension) blockersByDim[b.dimension] = b
+  })
 
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-white">
@@ -237,7 +350,7 @@ export default function VentureProfilePage() {
           <div className="mb-6 p-4 rounded-xl bg-white/[0.03] border border-white/8 text-sm text-slate-400">
             {err}
             <div className="mt-3">
-              <Link to="/assessment/entrepreneur-discovery" className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2 text-sm">
+              <Link to="/assessment/self-discovery-assessment" className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2 text-sm">
                 Start Phase 1 →
               </Link>
             </div>
@@ -281,12 +394,26 @@ export default function VentureProfilePage() {
               Founder Operating Matrix
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {Object.entries(dimensions).map(([key, dim]) => (
-                <div key={key} className="flex items-center justify-between px-3 py-2 rounded-lg bg-white/[0.03] border border-white/5">
-                  <span className="text-xs text-slate-400 capitalize">{key.replace(/_/g, ' ')}</span>
-                  <StatusBadge label={dim?.status_label || dim?.level} />
-                </div>
-              ))}
+              {Object.entries(dimensions).map(([key, dim]) => {
+                const blocker = blockersByDim[key]
+                const isBlocked = dim?.level >= 3
+                return (
+                  <div key={key} className={`rounded-lg border px-3 py-2 ${isBlocked ? 'bg-red-500/[0.03] border-red-500/15' : 'bg-white/[0.03] border-white/5'}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-slate-400 capitalize">{key.replace(/_/g, ' ')}</span>
+                      <StatusBadge label={dim?.status_label || dim?.level} />
+                    </div>
+                    {blocker?.reason && (
+                      <p className="text-[11px] text-slate-500 mt-1 leading-snug">{blocker.reason}</p>
+                    )}
+                    {blocker?.unlock_condition && (
+                      <p className="text-[11px] text-orange-400/60 mt-0.5 leading-snug">
+                        Unlock: {blocker.unlock_condition}
+                      </p>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </div>
         )}
@@ -318,6 +445,9 @@ export default function VentureProfilePage() {
                 key={phase.key}
                 phase={phase}
                 data={phases[phase.key] || {}}
+                phaseProgress={phaseGates}
+                ventureDeliverables={ventureDeliverables}
+                onDeliverableAction={() => { load(true); refreshVentureState(); }}
               />
             ))}
           </div>

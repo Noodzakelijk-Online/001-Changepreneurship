@@ -78,6 +78,11 @@ class UserAction(db.Model):
     queued_at = db.Column(db.DateTime, nullable=True)
     executed_at = db.Column(db.DateTime, nullable=True)
     outcome_recorded_at = db.Column(db.DateTime, nullable=True)
+
+    # Sprint E1: outcome capture — flows back into venture state
+    outcome_data = db.Column(db.JSON, nullable=True)
+    outcome_summary = db.Column(db.Text, nullable=True)
+    venture_state_impact = db.Column(db.String(100), nullable=True)
     rejected_at = db.Column(db.DateTime, nullable=True)
     expires_at = db.Column(db.DateTime, nullable=True)
 
@@ -151,7 +156,11 @@ class UserAction(db.Model):
             'proposed_at': self.proposed_at.isoformat() if self.proposed_at else None,
             'approved_at': self.approved_at.isoformat() if self.approved_at else None,
             'executed_at': self.executed_at.isoformat() if self.executed_at else None,
+            'outcome_recorded_at': self.outcome_recorded_at.isoformat() if self.outcome_recorded_at else None,
             'result_data': self.result_data,
+            'outcome_data': self.outcome_data,
+            'outcome_summary': self.outcome_summary,
+            'venture_state_impact': self.venture_state_impact,
             'requires_approval': self.requires_approval(),
             'audit_trail': self.audit_trail,
         }

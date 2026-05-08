@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, ArrowRight, Sparkles, Loader2 } from 'lucide-react';
+import { CheckCircle, ArrowRight, Sparkles, Loader2, Route, AlertTriangle, Zap } from 'lucide-react';
 import { useAssessment } from '../../contexts/AssessmentContext';
 import { scoreColorClass } from '@/lib/utils.js';
 
@@ -20,12 +20,107 @@ function scoreBg(score) {
   return 'bg-orange-500/15 border-orange-500/30';
 }
 
+// Map routing category to a user-readable label + colour
+const ROUTING_CATEGORY_LABELS = {
+  ACCELERATE:              { label: 'Accelerate',          color: 'emerald' },
+  CONTINUE:                { label: 'Continue',            color: 'sky' },
+  LOW_CAPITAL:             { label: 'Low-capital path',    color: 'sky' },
+  DEEP_TECH:               { label: 'Deep-tech path',      color: 'purple' },
+  OPERATIONS_CLEANUP:      { label: 'Operations cleanup',  color: 'yellow' },
+  CORPORATE_TRANSITION:    { label: 'Corporate transition', color: 'yellow' },
+  IMPACT_SOCIAL:           { label: 'Social impact path',  color: 'teal' },
+  DEBT_CONSCIOUS:          { label: 'Debt-conscious path', color: 'orange' },
+  STABILIZE:               { label: 'Stabilise first',     color: 'orange' },
+  HARD_STOP:               { label: 'Hard Stop',           color: 'red' },
+};
+
+function RoutingBadge({ category }) {
+  if (!category) return null;
+  const info = ROUTING_CATEGORY_LABELS[category] || { label: category, color: 'slate' };
+  const COLOR_MAP = {
+    emerald: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
+    sky:     'bg-sky-500/10 border-sky-500/20 text-sky-400',
+    purple:  'bg-purple-500/10 border-purple-500/20 text-purple-400',
+    teal:    'bg-teal-500/10 border-teal-500/20 text-teal-400',
+    yellow:  'bg-yellow-500/10 border-yellow-500/20 text-yellow-400',
+    orange:  'bg-orange-500/10 border-orange-500/20 text-orange-400',
+    red:     'bg-red-500/10 border-red-500/20 text-red-400',
+    slate:   'bg-slate-500/10 border-slate-500/20 text-slate-400',
+  };
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border ${COLOR_MAP[info.color]}`}>
+      <Route className="h-3 w-3" />
+      {info.label}
+    </span>
+  );
+}
+
+function RoutingPanel({ routing }) {
+  if (!routing) return null;
+  const { category, next_action, reroute_message, blocked_actions = [] } = routing;
+  const hasReroute = reroute_message?.detected;
+  const hasBlocked = blocked_actions.length > 0;
+
+  return (
+    <div className="mt-4 rounded-xl border border-white/8 bg-white/[0.02] overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/5">
+        <Zap className="h-3.5 w-3.5 text-indigo-400" />
+        <span className="text-xs font-semibold text-indigo-300 uppercase tracking-wider">Platform Routing</span>
+        <RoutingBadge category={category} />
+      </div>
+
+      <div className="px-4 py-3 space-y-3">
+        {/* Reroute warning */}
+        {hasReroute && (
+          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-orange-500/8 border border-orange-500/20">
+            <AlertTriangle className="h-3.5 w-3.5 text-orange-400 mt-0.5 shrink-0" />
+            <div>
+              <p className="text-xs font-semibold text-orange-300">Reroute Detected</p>
+              <p className="text-xs text-orange-200/70 leading-relaxed mt-0.5">{reroute_message.why}</p>
+              {reroute_message.unlock_condition && (
+                <p className="text-xs text-slate-500 mt-1">Unlock: {reroute_message.unlock_condition}</p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Next action */}
+        {next_action && (
+          <div>
+            <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-widest mb-1">Next Action</p>
+            <p className="text-xs text-slate-300 leading-relaxed">{next_action.description}</p>
+            {next_action.success_criteria && (
+              <p className="text-xs text-slate-600 mt-1 italic">{next_action.success_criteria}</p>
+            )}
+          </div>
+        )}
+
+        {/* Blocked actions */}
+        {hasBlocked && (
+          <div>
+            <p className="text-[10px] font-semibold text-red-500/60 uppercase tracking-widest mb-1">Blocked Actions</p>
+            <ul className="space-y-1">
+              {blocked_actions.slice(0, 3).map((b, i) => (
+                <li key={i} className="text-xs text-red-400/70 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500/40 shrink-0" />
+                  {b.what_is_blocked?.[0] || b.action || JSON.stringify(b)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function PhaseCompletionPanel() {
   const { phaseSummary, dismissPhaseSummary } = useAssessment();
 
   if (!phaseSummary) return null;
 
-  const { phaseId, data } = phaseSummary;
+  const { phaseId, data, routing } = phaseSummary;
   const phaseName = PHASE_NAMES[phaseId] || phaseId.replace(/_/g, ' ');
   const isLoading = !data;
 
@@ -109,13 +204,16 @@ export default function PhaseCompletionPanel() {
 
               {/* Next focus */}
               {data.next_focus && (
-                <div className="px-4 py-3 rounded-xl bg-yellow-500/5 border border-yellow-500/15 mb-6">
+                <div className="px-4 py-3 rounded-xl bg-yellow-500/5 border border-yellow-500/15 mb-4">
                   <p className="text-xs font-semibold text-yellow-500/70 uppercase tracking-wide mb-1">
                     Next Focus
                   </p>
                   <p className="text-sm text-yellow-200/80">{data.next_focus}</p>
                 </div>
               )}
+
+              {/* Routing decision panel */}
+              <RoutingPanel routing={routing} />
             </>
           )}
 
@@ -124,7 +222,7 @@ export default function PhaseCompletionPanel() {
             type="button"
             onClick={dismissPhaseSummary}
             disabled={isLoading}
-            className="w-full flex items-center justify-center gap-2 px-6 py-3 rounded-xl
+            className="w-full mt-6 flex items-center justify-center gap-2 px-6 py-3 rounded-xl
                        bg-gradient-to-r from-cyan-500 to-purple-500
                        hover:from-cyan-400 hover:to-purple-400
                        disabled:opacity-50 disabled:cursor-not-allowed
@@ -148,3 +246,5 @@ export default function PhaseCompletionPanel() {
     </div>
   );
 }
+
+

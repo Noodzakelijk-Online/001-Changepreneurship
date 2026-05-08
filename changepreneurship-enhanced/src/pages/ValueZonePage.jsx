@@ -286,6 +286,58 @@ export default function ValueZonePage() {
           </div>
         )}
 
+        {/* Evidence basis */}
+        {data?.evidence_basis_details?.length > 0 && (
+          <div className="mb-6 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">
+              Market Evidence Basis ({data.evidence_basis_details.length})
+            </p>
+            <div className="space-y-2">
+              {data.evidence_basis_details.map(ev => (
+                <div
+                  key={ev.id}
+                  className={`flex items-start gap-2 p-2.5 rounded-lg border ${
+                    ev.stale
+                      ? 'border-orange-500/20 bg-orange-500/5'
+                      : ev.externally_validated
+                      ? 'border-emerald-500/20 bg-emerald-500/5'
+                      : 'border-white/[0.05] bg-white/[0.01]'
+                  }`}
+                >
+                  {ev.stale ? (
+                    <AlertTriangle className="h-3.5 w-3.5 text-orange-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                      <span className={`text-[10px] font-bold uppercase tracking-wide ${
+                        ev.strength === 'BEHAVIORAL' ? 'text-emerald-400' : 'text-blue-400'
+                      }`}>
+                        {ev.strength}
+                      </span>
+                      {ev.phase && (
+                        <span className="text-[10px] text-slate-600">Phase {ev.phase}</span>
+                      )}
+                      {ev.stale && (
+                        <span className="text-[10px] text-orange-400">stale</span>
+                      )}
+                      {ev.externally_validated && (
+                        <span className="text-[10px] text-emerald-400">validated</span>
+                      )}
+                    </div>
+                    {ev.description && (
+                      <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2">
+                        {ev.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Platform notice (do-not-claim) */}
         {data?.do_not_claim?.length > 0 && (
           <div className="mb-6 p-3 rounded-xl border border-slate-700/50 bg-white/[0.01]">

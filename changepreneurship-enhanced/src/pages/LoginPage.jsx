@@ -51,11 +51,14 @@ const LoginPage = () => {
           return;
         }
         // Check backend: returning user who has any phase progress skips onboarding
+        // Single source of truth: /v1/venture/state (VSA — Area 1)
         let hasExistingProgress = false;
         try {
-          const progressRes = await apiService.request('/v1/progress/phases');
-          const phases = progressRes.data?.phases || [];
-          hasExistingProgress = phases.some(p => p.status && p.status !== 'NOT_STARTED');
+          const stateRes = await apiService.request('/v1/venture/state');
+          const gates = stateRes.data?.phase_gates || {};
+          hasExistingProgress = Object.values(gates).some(
+            g => g.status && g.status !== 'NOT_STARTED'
+          );
           if (hasExistingProgress) markOnboardingDone(); // cache decision
         } catch (_) {
           // ignore — fall through to onboarding for safety
@@ -105,8 +108,9 @@ const LoginPage = () => {
 
           <form onSubmit={handleSubmit} className="login-form" noValidate>
             <div className="login-field">
-              <label className="login-label">Username or Email</label>
+              <label htmlFor="login-username" className="login-label">Username or Email</label>
               <input
+                id="login-username"
                 className={`login-input ${error ? "login-input-err" : ""}`}
                 type="text"
                 name="username"
@@ -119,9 +123,10 @@ const LoginPage = () => {
             </div>
 
             <div className="login-field">
-              <label className="login-label">Password</label>
+              <label htmlFor="login-password" className="login-label">Password</label>
               <div className="login-pass-wrap">
                 <input
+                  id="login-password"
                   className={`login-input ${error ? "login-input-err" : ""}`}
                   type={showPass ? "text" : "password"}
                   name="password"

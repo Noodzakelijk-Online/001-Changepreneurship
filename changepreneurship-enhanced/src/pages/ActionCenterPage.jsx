@@ -15,6 +15,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import apiService from '../services/api'
+import { useVentureState } from '../contexts/VentureStateContext' // Sprint E6
 import {
   ClipboardList, CheckCircle2, XCircle, Clock, Zap, Send,
   Search, FileText, Users, ChevronDown, ChevronUp, RefreshCw,
@@ -131,22 +132,63 @@ function RejectModal({ actionId, onDone, onCancel }) {
   )
 }
 
-// ─── Outcome modal ────────────────────────────────────────────────────────────
+// ─── Outcome modal (Sprint E6: evidence capture) ─────────────────────────────
 function OutcomeModal({ actionId, onDone, onCancel }) {
   const [notes, setNotes] = useState('')
   const [outcome, setOutcome] = useState('SUCCESS')
+  const [evidenceType, setEvidenceType] = useState('')
+  const [outcomeSummary, setOutcomeSummary] = useState('')
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
+  const [evidenceCreated, setEvidenceCreated] = useState(null)
+
+  const EVIDENCE_TYPES = [
+    { value: '', label: 'No evidence to capture' },
+    { value: 'customer_interview', label: 'Customer interview' },
+    { value: 'market_signal', label: 'Market signal' },
+    { value: 'survey', label: 'Survey result' },
+    { value: 'revenue_signal', label: 'Revenue / payment signal' },
+    { value: 'pilot_result', label: 'Pilot result' },
+    { value: 'letter_of_intent', label: 'Letter of Intent (LOI)' },
+    { value: 'mentor_feedback', label: 'Mentor feedback' },
+    { value: 'prototype_test', label: 'Prototype test result' },
+  ]
 
   async function submit() {
     setLoading(true)
+    const body = {
+      outcome: { result: outcome },
+      notes,
+      outcome_summary: outcomeSummary || notes,
+    }
+    if (evidenceType) body.evidence_type = evidenceType
     const res = await apiService.request(`/v1/actions/${actionId}/outcome`, {
       method: 'POST',
-      body: JSON.stringify({ outcome: { result: outcome }, notes }),
+      body: JSON.stringify(body),
     })
     setLoading(false)
-    if (res.success) onDone()
-    else setErr(res.data?.error || 'Could not record outcome.')
+    if (res.success) {
+      if (res.data?.evidence_created) setEvidenceCreated(res.data.evidence_created)
+      else onDone()
+    } else {
+      setErr(res.data?.error || 'Could not record outcome.')
+    }
+  }
+
+  if (evidenceCreated) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+        <div className="bg-[#13131a] border border-emerald-500/30 rounded-2xl p-6 w-full max-w-sm shadow-2xl text-center">
+          <CheckCheck className="h-8 w-8 text-emerald-400 mx-auto mb-3" />
+          <h3 className="text-sm font-semibold text-white mb-1">Outcome & Evidence Saved</h3>
+          <p className="text-xs text-emerald-400/80 mb-1">Evidence added to your ledger as <strong>DIRECT</strong>.</p>
+          <p className="text-xs text-slate-500 mb-4">Venture state has been refreshed — check if a new phase is unlocked.</p>
+          <button onClick={onDone} className="w-full py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-sm text-emerald-300">
+            Done
+          </button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -167,6 +209,28 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
             >{v}</button>
           ))}
         </div>
+        {/* Evidence capture (Sprint E6) */}
+        {['SUCCESS', 'PARTIAL'].includes(outcome) && (
+          <div className="mb-3">
+            <label className="text-[11px] text-slate-400 mb-1 block">Capture as evidence (optional)</label>
+            <select
+              value={evidenceType}
+              onChange={e => setEvidenceType(e.target.value)}
+              className="w-full bg-white/5 border border-white/10 rounded-xl text-xs text-slate-300 px-3 py-2 focus:outline-none focus:border-indigo-500/40"
+            >
+              {EVIDENCE_TYPES.map(et => <option key={et.value} value={et.value}>{et.label}</option>)}
+            </select>
+            {evidenceType && (
+              <textarea
+                className="w-full mt-2 bg-white/5 border border-white/10 rounded-xl text-xs text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/40"
+                rows={2}
+                placeholder="Brief description of what you learned..."
+                value={outcomeSummary}
+                onChange={e => setOutcomeSummary(e.target.value)}
+              />
+            )}
+          </div>
+        )}
         <textarea
           className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/50"
           rows={2}
@@ -343,7 +407,7 @@ function MentorSearchPanel({ onRefresh }) {
       setResults(res.data)
       onRefresh() // SEARCH_MENTORS action is auto-created by the endpoint
     } else {
-      setErr(res.data?.error || 'Mentor search failed.')
+      setErr(res.error || res.data?.error || 'Mentor integration is not configured.')
     }
   }
 
@@ -374,18 +438,44 @@ function MentorSearchPanel({ onRefresh }) {
       {err && <p className="text-xs text-red-400 mt-2">{err}</p>}
       {results?.mentors?.length > 0 && (
         <div className="mt-3 space-y-2">
-          {results.mentors.slice(0, 4).map((m, i) => (
-            <div key={i} className="flex items-start gap-3 p-3 rounded-lg bg-white/5 border border-white/8">
-              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-cyan-500/30 to-indigo-500/30 flex items-center justify-center text-xs font-bold text-white shrink-0">
+          {results.mentors.slice(0, 5).map((m, i) => (
+            <div key={m.id || i} className="flex items-start gap-3 p-3 rounded-lg bg-white/5 border border-white/8">
+              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-500/30 to-indigo-500/30 flex items-center justify-center text-xs font-bold text-white shrink-0">
                 {(m.name || '?')[0].toUpperCase()}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-white truncate">{m.name}</p>
-                <p className="text-[11px] text-slate-500 truncate">{m.expertise || m.bio?.slice(0, 60)}</p>
+                <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                  <p className="text-xs font-semibold text-white truncate">{m.name}</p>
+                  {m.match_score >= 0.85 && (
+                    <span className="text-[9px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full">
+                      Strong match
+                    </span>
+                  )}
+                </div>
+                {Array.isArray(m.expertise) && m.expertise.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-1">
+                    {m.expertise.slice(0, 3).map((tag, ti) => (
+                      <span key={ti} className="text-[9px] text-cyan-400/80 bg-cyan-500/8 border border-cyan-500/15 px-1.5 py-0.5 rounded-full">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {m.bio && (
+                  <p className="text-[11px] text-slate-500 leading-snug line-clamp-2">{m.bio}</p>
+                )}
+                <div className="flex items-center gap-3 mt-1">
+                  {m.location && (
+                    <span className="text-[10px] text-slate-600">{m.location}</span>
+                  )}
+                  {m.availability && (
+                    <span className="text-[10px] text-slate-500">{m.availability}</span>
+                  )}
+                </div>
               </div>
               {m.profile_url && (
                 <a href={m.profile_url} target="_blank" rel="noopener noreferrer"
-                  className="text-cyan-500 hover:text-cyan-400">
+                  className="text-cyan-500 hover:text-cyan-400 mt-1">
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
@@ -407,19 +497,59 @@ function MentorSearchPanel({ onRefresh }) {
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
+function RecommendedActionHero({ recommendation }) {
+  if (!recommendation) return null
+  const action = recommendation.action || {}
+  return (
+    <div className="mb-6 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-5">
+      <div className="flex items-center gap-2 mb-2">
+        <Zap className="h-4 w-4 text-emerald-400" />
+        <span className="text-xs font-bold text-emerald-400 uppercase tracking-wide">Recommended Next Action</span>
+      </div>
+      <p className="text-sm font-semibold text-white mb-1">{action.message || recommendation.type}</p>
+      <p className="text-xs text-slate-400 mb-3 leading-relaxed">
+        <strong className="text-slate-300">Why now: </strong>{recommendation.why_now}
+      </p>
+      {recommendation.evidence_it_addresses && (
+        <p className="text-xs text-slate-500 mb-3">
+          <strong className="text-slate-400">Addresses: </strong>{recommendation.evidence_it_addresses}
+        </p>
+      )}
+      <div className="flex items-center gap-4 text-[11px] text-slate-500 mb-3">
+        <span>Effort: <strong className="text-slate-400">{recommendation.estimated_effort}</strong></span>
+        <span>Risk: <strong className="text-slate-400">{recommendation.risk_level}</strong></span>
+        <span>Expected: <strong className="text-slate-400">{recommendation.expected_outcome}</strong></span>
+      </div>
+      {action.url && (
+        <Link
+          to={action.url}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-sm text-emerald-300 hover:bg-emerald-500/30 transition-colors"
+        >
+          Start <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      )}
+    </div>
+  )
+}
+
 export default function ActionCenterPage() {
   const [pending, setPending]             = useState([])
   const [history, setHistory]             = useState([])
+  const [recommendations, setRecs]        = useState([]) // Sprint E6
   const [loading, setLoading]             = useState(true)
   const [showHistory, setShowHistory]     = useState(false)
   const [err, setErr]                     = useState('')
   const [updatedRoute, setUpdatedRoute]   = useState(null)  // routing update after outcome
 
+  // Sprint E6: refresh venture state after outcome
+  const { refresh: refreshVentureState } = useVentureState()
+
   const load = useCallback(async () => {
     setLoading(true)
-    const [pendRes, histRes] = await Promise.allSettled([
+    const [pendRes, histRes, recRes] = await Promise.allSettled([
       apiService.request('/v1/actions/pending'),
       apiService.request('/v1/actions/history'),
+      apiService.request('/v1/actions/recommended'), // Sprint E6
     ])
     setLoading(false)
 
@@ -428,6 +558,9 @@ export default function ActionCenterPage() {
     }
     if (histRes.status === 'fulfilled' && histRes.value.success) {
       setHistory(histRes.value.data?.history || [])
+    }
+    if (recRes.status === 'fulfilled' && recRes.value.success) {
+      setRecs(recRes.value.data?.recommendations || [])
     }
     if (
       (pendRes.status === 'rejected' || !pendRes.value?.success) &&
@@ -439,15 +572,15 @@ export default function ActionCenterPage() {
 
   useEffect(() => { load() }, [load])
 
-  // After an outcome is recorded, re-fetch the platform's routing recommendation
-  // This is the "outcome → platform learns → new routing" loop (CEO doc §2 core loop)
+  // After an outcome is recorded, re-fetch + refresh venture state
   const handleOutcomeRecorded = useCallback(async () => {
     load()  // refresh lists
+    refreshVentureState() // Sprint E6 — potential phase unlock
     const res = await apiService.request('/v1/progress/next-action')
     if (res.success && res.data?.next_action) {
       setUpdatedRoute(res.data.next_action)
     }
-  }, [load])
+  }, [load, refreshVentureState])
 
   // Active = pending or approved/queued
   const activeHistory = history.filter(a =>
@@ -494,6 +627,9 @@ export default function ActionCenterPage() {
             {err}
           </div>
         )}
+
+        {/* Sprint E6: Recommended Action Hero */}
+        <RecommendedActionHero recommendation={recommendations[0]} />
 
         {/* Routing update — shown after outcome recorded */}
         {updatedRoute && (

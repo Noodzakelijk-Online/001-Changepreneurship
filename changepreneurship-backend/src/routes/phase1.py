@@ -122,6 +122,22 @@ def submit_phase1():
     except Exception:
         pass  # Non-fatal
 
+    # --- Sprint E2: refresh venture state snapshot (non-blocking) ---
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user_id)
+    except Exception:
+        pass  # State refresh failure must never break phase submit
+
+    # --- Sprint P4: detect and persist user type from Phase 1 responses ---
+    try:
+        from src.services.user_type_detection_service import UserTypeDetectionService
+        combined_text = ' '.join(str(v) for v in data.values() if isinstance(v, (str, int, float)))
+        flags = UserTypeDetectionService().get_adaptive_flags(combined_text)
+        UserTypeDetectionService().update_user_type(user, flags['user_type'])
+    except Exception:
+        pass  # Non-fatal
+
     return jsonify(_build_response(profile, result, narrative, gates, first_action)), 200
 
 
@@ -329,7 +345,6 @@ def _build_response(profile: FounderReadinessProfile, result, narrative: dict,
         'compensation_rules': result.compensation_rules,
         'burnout_signal': result.burnout_signal,
         'overload_signal': result.overload_signal,
-        'phase_gates': gates,
         'dimensions': {
             'financial': {'score': result.financial.score, 'level': result.financial.level},
             'time_capacity': {'score': result.time_capacity.score, 'level': result.time_capacity.level},

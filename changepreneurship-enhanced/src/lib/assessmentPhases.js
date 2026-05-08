@@ -56,6 +56,11 @@ export const PHASES = [
 ];
 
 const slugMap = PHASES.reduce((acc, p) => { acc[p.slug] = p.id; return acc; }, {});
+Object.assign(slugMap, {
+  'self-discovery': 'self_discovery',
+  'entrepreneur-discovery': 'self_discovery',
+  'business-pillars': 'business_pillars'
+});
 const idToSlug = PHASES.reduce((acc, p) => { acc[p.id] = p.slug; return acc; }, {});
 
 export const slugToPhaseId = (slug) => slugMap[slug] || null;

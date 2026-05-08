@@ -15,6 +15,7 @@ import logging
 from flask import Blueprint, request, jsonify
 
 from src.services.progress_dashboard_service import ProgressDashboardService
+from src.services.venture_state_service import VentureStateService
 from src.services.benchmark_intelligence_service import (
     BenchmarkIntelligenceService, ALL_METRIC_TYPES,
 )
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 progress_bp = Blueprint('progress', __name__)
 
 _dashboard_svc  = ProgressDashboardService()
+_venture_state  = VentureStateService()
 _benchmark_svc  = BenchmarkIntelligenceService()
 
 
@@ -54,15 +56,27 @@ def get_dashboard():
 @progress_bp.route('/progress/phases', methods=['GET'])
 @limiter.limit('600 per hour')
 def get_phases():
-    """7-phase status list (LOCKED / NOT_STARTED / IN_PROGRESS / COMPLETED)."""
+    """7-phase status list — proxies /venture/state (single source of truth)."""
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
 
     try:
-        phases = _dashboard_svc._get_phase_statuses(user.id)
-        stats  = _dashboard_svc._compute_stats(phases)
-        return jsonify({'phases': phases, 'stats': stats}), 200
+        state = _venture_state.get_or_compute(user.id)
+        gates = state.get('phase_gates', {})
+        # Reshape to legacy {phases: [...]} format for backward compat
+        phases = []
+        for phase_id, gate in gates.items():
+            phases.append({
+                'id': phase_id,
+                'status': gate.get('status', 'NOT_STARTED'),
+                'progress_percentage': gate.get('progress_percentage', 0),
+                'locked': gate.get('locked', False),
+                'completed_at': gate.get('completed_at'),
+            })
+        phases.sort(key=lambda p: gate.get('order', 99) if (gate := gates.get(p['id'])) else 99)
+        completed = sum(1 for p in phases if p['status'] == 'COMPLETED')
+        return jsonify({'phases': phases, 'stats': {'completed': completed, 'total': len(phases)}}), 200
     except Exception:
         logger.exception('[Progress] get_phases user_id=%d', user.id)
         return jsonify({'error': 'Failed to load phases'}), 500

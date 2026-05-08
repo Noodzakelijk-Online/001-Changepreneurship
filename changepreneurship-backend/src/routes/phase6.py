@@ -158,7 +158,22 @@ def submit_business_dev():
     record.updated_at = datetime.utcnow()
     db.session.commit()
 
-    return jsonify(env_row.to_dict()), 201
+    # --- Action Loop: auto-create follow-on action for Phase 6 ---
+    try:
+        from src.utils.action_loop import create_phase_action
+        is_blocked = not env_dict.get('operational_ready', False)
+        create_phase_action(
+            user_id=user.id, phase_num=6,
+            is_blocked=is_blocked,
+            score=env_dict.get('readiness_score'),
+            db=db,
+        )
+    except Exception as exc:
+        logger.warning("Phase 6 action loop failed for user %s: %s \u2014 skipping", user.id, exc)
+
+    payload = env_row.to_dict()
+    payload['environment'] = env_row.environment_data or {}
+    return jsonify(payload), 201
 
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase6/environment ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -170,12 +185,58 @@ def get_environment():
     if error:
         return jsonify(error), code
 
+    # 1. Return existing environment
     row = (
         VentureEnvironment.query
         .filter_by(user_id=user.id)
         .order_by(VentureEnvironment.generated_at.desc())
         .first()
     )
-    if not row:
+    if row:
+        payload = row.to_dict()
+        payload['environment'] = row.environment_data or {}
+        return jsonify(payload), 200
+
+    # 2. Auto-generate from saved BusinessDevData responses
+    venture = _active_venture(user.id)
+    data_record = BusinessDevData.query.filter_by(user_id=user.id).first()
+    responses = {}
+
+    if data_record and data_record.responses:
+        responses = data_record.responses
+    else:
+        # Fallback: build from AssessmentResponse table
+        from src.models.assessment import Assessment, AssessmentResponse
+        assessment = (
+            Assessment.query
+            .filter_by(user_id=user.id, phase_id='business_development', is_completed=True)
+            .order_by(Assessment.started_at.desc())
+            .first()
+        )
+        if assessment:
+            resp_rows = AssessmentResponse.query.filter_by(assessment_id=assessment.id).all()
+            responses = {r.question_id: r.get_response_value() for r in resp_rows if r.get_response_value()}
+
+    if not responses:
         return jsonify({'environment': None}), 200
-    return jsonify(row.to_dict()), 200
+
+    try:
+        env_dict = _svc.generate_environment(venture, responses)
+        env_row = VentureEnvironment(
+            user_id=user.id,
+            venture_id=venture.id if venture else None,
+            environment_data=env_dict,
+            readiness_score=env_dict['readiness_score'],
+            operational_ready=env_dict['operational_ready'],
+            decision=env_dict['decision'],
+        )
+        db.session.add(env_row)
+        if data_record:
+            data_record.completed = True
+        db.session.commit()
+        payload = env_row.to_dict()
+        payload['environment'] = env_row.environment_data or {}
+        return jsonify(payload), 200
+    except Exception as exc:
+        logger.warning("Phase 6 environment auto-gen failed for user %s: %s", user.id, exc)
+        return jsonify({'environment': None}), 200

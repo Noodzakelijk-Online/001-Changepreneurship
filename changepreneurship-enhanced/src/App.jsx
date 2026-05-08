@@ -4,20 +4,11 @@ import {
   Routes,
   Route,
   Navigate,
+  Outlet,
   useParams,
-  useLocation,
 } from "react-router-dom";
 import { slugToPhaseId } from './lib/assessmentPhases.js';
-import { Button } from "@/components/ui/button.jsx";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card.jsx";
-import { Progress } from "@/components/ui/progress.jsx";
-import { Badge } from "@/components/ui/badge.jsx";
+
 import {
   User,
   Lightbulb,
@@ -35,7 +26,6 @@ import {
   TestTube,
   Settings,
   Rocket,
-  Menu,
 } from "lucide-react";
 import "./App.css";
 
@@ -43,18 +33,15 @@ import "./App.css";
 import { NavigationProvider } from "./contexts/NavigationContext.jsx";
 
 // Contexts
-import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { AuthProvider } from "./contexts/AuthContext";
+import { VentureStateProvider } from "./contexts/VentureStateContext.jsx"; // Sprint E5
 import {
   AssessmentProvider,
   useAssessment,
 } from "./contexts/AssessmentContext";
+import { useVentureState } from "./contexts/VentureStateContext"; // Sprint E5 (phase card locks)
 
 // Components
-import AppSidebar from "./components/layout/AppSidebar.jsx";
-import PhaseGate from "./components/assessment/PhaseGate.jsx";
-import usePhaseGates from "./hooks/usePhaseGates.js";
-import OnboardingPage, { isOnboardingDone } from "./pages/OnboardingPage.jsx";
-import GlobalPlatformAlerts from "./components/layout/GlobalPlatformAlerts.jsx";
 const SelfDiscoveryAssessment = React.lazy(() => import('./components/assessment/SelfDiscoveryAssessment'));
 const IdeaDiscoveryAssessment = React.lazy(() => import('./components/assessment/IdeaDiscoveryAssessment'));
 const MarketResearchTools = React.lazy(() => import('./components/assessment/MarketResearchTools'));
@@ -62,103 +49,38 @@ const BusinessPillarsPlanning = React.lazy(() => import('./components/assessment
 const ProductConceptTesting = React.lazy(() => import('./components/assessment/ProductConceptTesting'));
 const BusinessDevelopmentDecisionMaking = React.lazy(() => import('./components/assessment/BusinessDevelopmentDecisionMaking'));
 const BusinessPrototypeTesting = React.lazy(() => import('./components/assessment/BusinessPrototypeTesting'));
-const VentureProfilePage = React.lazy(() => import('./pages/VentureProfilePage.jsx'));
-const StrategyEnginePage = React.lazy(() => import('./pages/StrategyEnginePage.jsx'));
-const ConnectedAccountsPage = React.lazy(() => import('./pages/ConnectedAccountsPage.jsx'));
-const AccountSettingsPage = React.lazy(() => import('./pages/AccountSettingsPage.jsx'));
-const ConsentSettingsPage = React.lazy(() => import('./pages/ConsentSettingsPage.jsx'));
-const ValueZonePage = React.lazy(() => import('./pages/ValueZonePage.jsx'));
-const MindMappingPage = React.lazy(() => import('./pages/MindMappingPage.jsx'));
-const ActionCenterPage = React.lazy(() => import('./pages/ActionCenterPage.jsx'));
 import LandingPage from "./components/LandingPage";
 import UnifiedDashboard from "./components/dashboard/UnifiedDashboard";
-import ExecutiveSummaryDashboard from "./components/ExecutiveSummaryDashboard";
 import ProfileSettings from "./components/ProfileSettings";
 import AssessmentHistory from "./components/AssessmentHistory";
+import SideNav from "./components/layout/SideNav.jsx";
 import PhasePage from "./pages/PhasePage.jsx";
 import AIInsightsPage from "./pages/AIInsightsPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import PhaseCompletionPanel from "./components/assessment/PhaseCompletionPanel.jsx";
+import VentureProfilePage from "./pages/VentureProfilePage.jsx";
+import ActionCenterPage from "./pages/ActionCenterPage.jsx";
+import StrategyEnginePage from "./pages/StrategyEnginePage.jsx";
+import EvidenceLedgerPage from "./pages/EvidenceLedgerPage.jsx"; // Sprint E3
+import GraduationPage from "./pages/GraduationPage.jsx"; // Sprint P5
+import OperatingModePage from "./pages/OperatingModePage.jsx"; // Sprint P5
+import AccountSettingsPage from "./pages/AccountSettingsPage.jsx";
+import ConnectedAccountsPage from "./pages/ConnectedAccountsPage.jsx";
+import ConsentSettingsPage from "./pages/ConsentSettingsPage.jsx";
+import ValueZonePage from "./pages/ValueZonePage.jsx";
+import MindMappingPage from "./pages/MindMappingPage.jsx";
+import OnboardingPage from "./pages/OnboardingPage.jsx";
+import { useAuth } from "./contexts/AuthContext";
 
 // slugToPhaseId now imported from central mapping
 
-// ── AppShell: sidebar layout for authenticated pages ─────────────────────────
-const NO_SIDEBAR_PATHS = ['/', '/login', '/onboarding'];
-
-function AppShell({ children }) {
-  const location = useLocation();
-  const { isAuthenticated } = useAuth();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  const showSidebar = isAuthenticated && !NO_SIDEBAR_PATHS.includes(location.pathname);
-
-  // Close mobile sidebar on route change
-  useEffect(() => { setSidebarOpen(false); }, [location.pathname]);
-
-  if (!showSidebar) {
-    return (
-      <>
-        <PhaseCompletionPanel />
-        <GlobalPlatformAlerts />
-        {children}
-      </>
-    );
-  }
-
-  return (
-    <div className="flex h-screen overflow-hidden bg-[#0a0a0f]">
-      {/* Desktop sidebar */}
-      <div className="hidden lg:flex h-full">
-        <AppSidebar />
-      </div>
-
-      {/* Mobile sidebar overlay */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="absolute inset-0 bg-black/60"
-            onClick={() => setSidebarOpen(false)}
-          />
-          <div className="relative z-10 h-full">
-            <AppSidebar onClose={() => setSidebarOpen(false)} />
-          </div>
-        </div>
-      )}
-
-      {/* Main content column */}
-      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-        {/* Mobile top bar */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-white/5 lg:hidden shrink-0">
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="text-slate-400 hover:text-white transition-colors"
-            aria-label="Open navigation"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <span className="text-sm font-semibold text-white">Changepreneurship</span>
-        </div>
-
-        {/* Scrollable content */}
-        <main className="flex-1 overflow-y-auto">
-          <PhaseCompletionPanel />
-          <GlobalPlatformAlerts />
-          {children}
-        </main>
-      </div>
-    </div>
-  );
-}
-
 const AssessmentPage = () => {
-  const { assessmentData, updatePhase, currentPhase } = useAssessment();
+  const { updatePhase, currentPhase } = useAssessment();
+  const { phaseGates } = useVentureState(); // Sprint E5 / VSA: single source of truth
   const [selectedPhase, setSelectedPhase] = useState(null);
   const params = typeof useParams === 'function' ? useParams() : {};
   const slugPhaseId = slugToPhaseId(params?.slug);
   const unknownSlug = params?.slug && !slugPhaseId;
-
-  // ── Phase gate enforcement ────────────────────────────────────────────────
-  const { isAccessible, getStatus, getProgress, loading: gatesLoading } = usePhaseGates();
 
   const initRef = useRef(false);
   useEffect(() => {
@@ -284,7 +206,6 @@ const AssessmentPage = () => {
   const phaseHeadingRef = useRef(null);
 
   const handlePhaseSelect = (phaseId) => {
-    // Always allow selection — gate is shown as a screen, not silent block
     setSelectedPhase(phaseId);
     updatePhase(phaseId);
     localStorage.setItem('cp_selected_phase', phaseId);
@@ -304,33 +225,20 @@ const AssessmentPage = () => {
   }, [CurrentComponent, selectedPhase]);
 
   const calculateProgress = () => {
-    const completedPhases = phases.filter(
-      (phase) => assessmentData[phase.id]?.completed || getStatus(phase.id) === 'COMPLETED'
-    ).length;
-    return Math.round((completedPhases / phases.length) * 100);
+    // VSA: use phaseGates from backend as single source of truth
+    // COMPLETED = fully validated; DRAFT_COMPLETE = form done, evidence pending
+    const DONE_STATUSES = new Set(['COMPLETED', 'DRAFT_COMPLETE']);
+    const completed = phases.filter(p => DONE_STATUSES.has(phaseGates[p.id]?.status)).length;
+    return Math.round((completed / phases.length) * 100);
   };
 
   // Phase selected — render AssessmentShell directly, no outer wrappers
-  if (CurrentComponent || (selectedPhase && !isAccessible(selectedPhase))) {
-    // ── Phase gate check ────────────────────────────────────────────────────
-    // If the selected phase is locked, show the gate blocker instead of the assessment.
-    if (selectedPhase && !isAccessible(selectedPhase)) {
-      return (
-        <div className="flex flex-col min-h-screen bg-gray-950">
-          <PhaseGate
-            phaseId={selectedPhase}
-            getProgress={getProgress}
-            onBack={handleBackToPhases}
-          />
-        </div>
-      );
-    }
-
+  if (CurrentComponent) {
     const Icon = currentPhaseData.icon;
     return (
       <div className="flex flex-col min-h-screen bg-gray-950">
         {/* ── Unified phase progress track ── */}
-        <div className="sticky top-16 z-30 bg-black/80 backdrop-blur-md border-b border-gray-800/40 px-4 py-3">
+        <div className="sticky top-0 z-30 bg-black/80 backdrop-blur-md border-b border-gray-800/40 px-4 py-3">
           <div className="max-w-5xl mx-auto flex items-center gap-0">
             {/* Back */}
             <button
@@ -346,9 +254,10 @@ const AssessmentPage = () => {
             <div className="flex items-center flex-1 overflow-x-auto min-w-0 gap-0">
               {phases.map((p, i) => {
                 const isActive = p.id === selectedPhase;
-                const isDone = assessmentData[p.id]?.completed;
+                // VSA: read from phaseGates (backend) not local assessmentData
+                const isDone = ['COMPLETED', 'DRAFT_COMPLETE'].includes(phaseGates[p.id]?.status);
                 const PhaseIcon = p.icon;
-                const phaseProgress = assessmentData[p.id]?.progress || 0;
+                const phaseProgress = phaseGates[p.id]?.progress_percentage || 0;
                 return (
                   <React.Fragment key={p.id}>
                     {i > 0 && (
@@ -426,7 +335,7 @@ const AssessmentPage = () => {
         </div>
       </div>
     );
-  } // end if (CurrentComponent || locked gate)
+  }
 
   // No phase selected — dark phase picker
   return (
@@ -468,61 +377,57 @@ const AssessmentPage = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {phases.map((phase, index) => {
             const Icon = phase.icon;
-            const isCompleted = assessmentData[phase.id]?.completed || gateStatusVal === 'COMPLETED';
-            const gateStatusVal = getStatus(phase.id);
-            const isLocked = gateStatusVal === 'LOCKED';
-            const phasePct = getProgress(phase.id);
+            // VSA: completed and locked both come from phaseGates (backend state)
+            const gateInfo = phaseGates[phase.id] || {};
+            const isDraftComplete = gateInfo.status === 'DRAFT_COMPLETE';
+            const isCompleted = gateInfo.status === 'COMPLETED' || isDraftComplete;
+            const isLocked = gateInfo.locked === true && !isCompleted;
 
             return (
               <button
                 key={phase.id}
                 type="button"
                 onClick={() => handlePhaseSelect(phase.id)}
-                disabled={false} // gate is shown as a screen, never silent-blocked
-                className={`relative overflow-hidden group text-left rounded-2xl border p-6 transition-all duration-300 ${
-                  isLocked
-                    ? 'border-slate-800/60 bg-slate-900/40 cursor-pointer opacity-60'
-                    : isCompleted
-                    ? 'border-emerald-500/30 bg-gradient-to-br from-emerald-500/5 to-gray-900 hover:scale-[1.02]'
-                    : 'border-gray-800 bg-gradient-to-br from-gray-900 to-black hover:border-cyan-500/40 hover:scale-[1.02]'
+                className={`relative overflow-hidden group text-left rounded-2xl border p-6 transition-all duration-300 hover:scale-[1.02] ${
+                  gateInfo.status === 'COMPLETED'
+                    ? 'border-emerald-500/30 bg-gradient-to-br from-emerald-500/5 to-gray-900'
+                    : isDraftComplete
+                    ? 'border-amber-500/30 bg-gradient-to-br from-amber-500/5 to-gray-900'
+                    : isLocked
+                    ? 'border-red-500/20 bg-gradient-to-br from-red-500/5 to-gray-900 opacity-70'
+                    : 'border-gray-800 bg-gradient-to-br from-gray-900 to-black hover:border-cyan-500/40'
                 }`}
               >
-                {!isLocked && <div className={`absolute inset-0 bg-gradient-to-br ${phase.color} opacity-0 group-hover:opacity-5 transition-opacity rounded-2xl`} />}
+                <div className={`absolute inset-0 bg-gradient-to-br ${phase.color} opacity-0 group-hover:opacity-5 transition-opacity rounded-2xl`} />
                 <div className="relative">
                   <div className="flex items-start justify-between mb-4">
-                    <div className={`p-2.5 rounded-xl shadow-lg ${isLocked ? 'bg-slate-700' : `bg-gradient-to-br ${phase.color}`}`}>
-                      {isLocked
-                        ? <svg className="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
-                        : <Icon className="h-5 w-5 text-white" />
-                      }
+                    <div className={`p-2.5 rounded-xl bg-gradient-to-br ${phase.color} shadow-lg`}>
+                      <Icon className="h-5 w-5 text-white" />
                     </div>
                     <div className="flex items-center gap-2">
-                      {isCompleted && <CheckCircle className="h-4 w-4 text-emerald-400" />}
-                      {isLocked && <span className="text-[10px] font-bold text-slate-500 bg-slate-800 px-1.5 py-0.5 rounded-full uppercase tracking-wide">Locked</span>}
+                      {gateInfo.status === 'COMPLETED' && <CheckCircle className="h-4 w-4 text-emerald-400" />}
+                      {isDraftComplete && <CheckCircle className="h-4 w-4 text-amber-400" />}
+                      {isLocked && <span className="text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">Locked</span>}
                       <span className="text-xs text-gray-600 font-medium">Stage {index + 1}</span>
                     </div>
                   </div>
-                  <h3 className={`font-semibold mb-1.5 text-sm ${isLocked ? 'text-slate-500' : 'text-white'}`}>{phase.title}</h3>
-                  <p className={`text-xs leading-relaxed mb-4 ${isLocked ? 'text-slate-600' : 'text-gray-500'}`}>
-                    {isLocked ? `Complete Stage ${index} to unlock this phase` : phase.description}
-                  </p>
-                  {/* Mini progress bar for in-progress phases */}
-                  {!isLocked && phasePct > 0 && phasePct < 100 && (
-                    <div className="w-full h-1 bg-gray-800 rounded-full overflow-hidden mb-3">
-                      <div
-                        className={`h-full rounded-full bg-gradient-to-r ${phase.color}`}
-                        style={{ width: `${phasePct}%` }}
-                      />
-                    </div>
+                  <h3 className="font-semibold text-white mb-1.5 text-sm">{phase.title}</h3>
+                  <p className="text-xs text-gray-500 leading-relaxed mb-4">{phase.description}</p>
+                  {isLocked && gateInfo.lock_reason && (
+                    <p className="text-[11px] text-red-400/80 mb-2 leading-relaxed">{gateInfo.lock_reason.slice(0, 90)}{gateInfo.lock_reason.length > 90 ? '…' : ''}</p>
+                  )}
+                  {isDraftComplete && gateInfo.validation_missing?.length > 0 && (
+                    <p className="text-[11px] text-amber-400/80 mb-2 leading-relaxed">⚠ {gateInfo.validation_missing[0]}</p>
                   )}
                   <div className="flex items-center justify-between">
-                    <span className={`text-xs ${isLocked ? 'text-slate-600' : 'text-gray-600'}`}>{phase.duration}</span>
+                    <span className="text-xs text-gray-600">{phase.duration}</span>
                     <span className={`text-xs font-medium ${
-                      isLocked ? 'text-slate-600' :
-                      isCompleted ? 'text-emerald-400' :
-                      'text-cyan-400 group-hover:text-cyan-300'
+                      gateInfo.status === 'COMPLETED' ? 'text-emerald-400'
+                      : isDraftComplete ? 'text-amber-400'
+                      : isLocked ? 'text-red-400'
+                      : 'text-cyan-400 group-hover:text-cyan-300'
                     }`}>
-                      {isLocked ? 'Locked' : isCompleted ? 'Completed ✓' : phasePct > 0 ? `${Math.round(phasePct)}% done` : 'Start →'}
+                      {gateInfo.status === 'COMPLETED' ? 'Completed ✓' : isDraftComplete ? 'Draft — add evidence' : isLocked ? 'Locked 🔒' : 'Start →'}
                     </span>
                   </div>
                 </div>
@@ -535,98 +440,82 @@ const AssessmentPage = () => {
   );
 };
 
-// ── Simple page loading fallback ──────────────────────────────────────────────
-function PageLoader() {
+// Redirect authenticated users away from public routes
+function PublicRoute({ children }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) return null;
+  if (isAuthenticated) return <Navigate to="/dashboard" replace />;
+  return children;
+}
+
+// Layout wrapper for all authenticated routes — sidebar + outlet
+function AuthenticatedLayout() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
+        <div className="text-slate-500 text-sm animate-pulse">Loading…</div>
+      </div>
+    );
+  }
+  if (!isAuthenticated) return <Navigate to="/" replace />;
   return (
-    <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
-      <div className="animate-pulse text-sm text-slate-600">Loading...</div>
-    </div>
+    <VentureStateProvider>
+      <div className="flex min-h-screen bg-[#0a0a0f]">
+        <SideNav />
+        <main className="flex-1 min-w-0 overflow-auto">
+          <PhaseCompletionPanel />
+          <Outlet />
+        </main>
+      </div>
+    </VentureStateProvider>
   );
 }
 
 function App() {
-  // Simple error boundary wrapper (hook-based fallback)
-  const [routeError, setRouteError] = useState(null);
-  const ErrorBoundary = ({ children }) => {
-    if (routeError) {
-      return (
-        <div className="p-8 text-center">
-          <h2 className="text-xl font-semibold mb-4">Something went wrong</h2>
-          <p className="text-muted-foreground mb-4">{routeError.message}</p>
-          <button
-            className="px-4 py-2 rounded bg-primary text-primary-foreground"
-            onClick={() => { setRouteError(null); window.location.hash = '#/assessment'; }}
-          >
-            Back to Assessments
-          </button>
-        </div>
-      );
-    }
-    return children;
-  };
-
   return (
     <AuthProvider>
       <AssessmentProvider>
         <NavigationProvider>
           <Router>
-            <AppShell>
-              <ErrorBoundary>
-                <Routes>
-                  <Route path="/" element={<LandingPage />} />
-                  <Route path="/login" element={<LoginPage />} />
-                  <Route path="/onboarding" element={<OnboardingPage />} />
-                  <Route path="/assessment" element={<AssessmentPage />} />
-                  <Route path="/assessment/:slug" element={<AssessmentPage />} />
+            <Routes>
+              {/* Public routes */}
+              <Route path="/" element={<PublicRoute><LandingPage /></PublicRoute>} />
+              <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
 
-                  {/* Main Dashboard */}
-                  <Route path="/dashboard" element={<UnifiedDashboard />} />
-                  <Route path="/dashboard/executive-summary" element={<Navigate to="/ai-insights" replace />} />
+              {/* Authenticated routes — sidebar layout */}
+              <Route element={<AuthenticatedLayout />}>
+                <Route path="/dashboard" element={<UnifiedDashboard />} />
+                <Route path="/assessment" element={<AssessmentPage />} />
+                <Route path="/assessment/:slug" element={<AssessmentPage />} />
+                <Route path="/venture-profile" element={<VentureProfilePage />} />
+                <Route path="/action-center" element={<ActionCenterPage />} />
+                <Route path="/ai-insights" element={<AIInsightsPage />} />
+                <Route path="/ai-insights/recommendations" element={<AIInsightsPage />} />
+                <Route path="/strategy-engine" element={<StrategyEnginePage />} />
+                <Route path="/evidence-ledger" element={<EvidenceLedgerPage />} />{/* Sprint E3 */}
+              <Route path="/graduation" element={<GraduationPage />} />{/* Sprint P5 */}
+              <Route path="/mode/:mode" element={<OperatingModePage />} />{/* Sprint P5 */}
+                <Route path="/account-settings" element={<AccountSettingsPage />} />
+                <Route path="/connected-accounts" element={<ConnectedAccountsPage />} />
+                <Route path="/consent-settings" element={<ConsentSettingsPage />} />
+                <Route path="/value-zone" element={<ValueZonePage />} />
+                <Route path="/mind-mapping" element={<MindMappingPage />} />
+                <Route path="/onboarding" element={<OnboardingPage />} />
+                <Route path="/profile" element={<ProfileSettings />} />
+                <Route path="/assessment-history" element={<AssessmentHistory />} />
+                {/* Legacy redirects */}
+                <Route path="/actions" element={<Navigate to="/action-center" replace />} />
+                <Route path="/routing" element={<Navigate to="/strategy-engine" replace />} />
+                <Route path="/profile/connections" element={<Navigate to="/connected-accounts" replace />} />
+                <Route path="/settings/account" element={<Navigate to="/account-settings" replace />} />
+                <Route path="/dashboard/executive-summary" element={<Navigate to="/ai-insights" replace />} />
+                <Route path="/user-dashboard" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/ai-recommendations" element={<Navigate to="/ai-insights" replace />} />
+              </Route>
 
-                  {/* AI / Insights */}
-                  <Route path="/ai-insights" element={<AIInsightsPage />} />
-                  <Route path="/ai-insights/recommendations" element={<AIInsightsPage />} />
-
-                  {/* Ecosystem pages */}
-                  <Route path="/venture-profile" element={
-                    <React.Suspense fallback={<PageLoader />}><VentureProfilePage /></React.Suspense>
-                  } />
-                  <Route path="/actions" element={
-                    <React.Suspense fallback={<PageLoader />}><ActionCenterPage /></React.Suspense>
-                  } />
-                  <Route path="/routing" element={
-                    <React.Suspense fallback={<PageLoader />}><StrategyEnginePage /></React.Suspense>
-                  } />
-
-                  {/* Settings / profile */}
-                  <Route path="/profile" element={<ProfileSettings />} />
-                  <Route path="/profile/connections" element={
-                    <React.Suspense fallback={<PageLoader />}><ConnectedAccountsPage /></React.Suspense>
-                  } />
-                  <Route path="/settings/account" element={
-                    <React.Suspense fallback={<PageLoader />}><AccountSettingsPage /></React.Suspense>
-                  } />
-                  <Route path="/settings/consent" element={
-                    <React.Suspense fallback={<PageLoader />}><ConsentSettingsPage /></React.Suspense>
-                  } />
-
-                  {/* Legacy redirect aliases */}
-                  <Route path="/value-zone"        element={<React.Suspense fallback={null}><ValueZonePage /></React.Suspense>} />
-                  <Route path="/mind-mapping"      element={<React.Suspense fallback={null}><MindMappingPage /></React.Suspense>} />
-                  <Route path="/strategic-roadmap" element={<Navigate to="/assessment/market-research" replace />} />
-                  <Route path="/ventures"          element={<Navigate to="/venture-profile" replace />} />
-                  <Route path="/structure-entity"  element={<Navigate to="/assessment/business-pillars-planning" replace />} />
-                  <Route path="/user-dashboard"    element={<Navigate to="/dashboard" replace />} />
-                  <Route path="/ai-recommendations" element={<Navigate to="/ai-insights" replace />} />
-
-                  {/* History */}
-                  <Route path="/assessment-history" element={<AssessmentHistory />} />
-
-                  {/* Catch-all → login or landing */}
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
-                </ErrorBoundary>
-            </AppShell>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
           </Router>
         </NavigationProvider>
       </AssessmentProvider>

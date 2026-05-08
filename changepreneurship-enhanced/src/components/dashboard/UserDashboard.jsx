@@ -90,9 +90,8 @@ const UserDashboard = () => {
   }
 
   const calculateTimeSpent = () => {
-    // Mock calculation - in real implementation, track actual time
     const completedCount = Object.values(assessmentData).filter(data => data?.completed).length
-    return completedCount * 45 // Average 45 minutes per completed phase
+    return completedCount * 45
   }
 
   const calculateAchievements = () => {
@@ -257,12 +256,12 @@ const UserDashboard = () => {
 
               <Card className="bg-gray-800 border-gray-700">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-gray-400">Time Invested</CardTitle>
+                  <CardTitle className="text-sm font-medium text-gray-400">Estimated Time</CardTitle>
                   <Clock className="h-4 w-4 text-blue-600" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-white">{dashboardData?.timeSpent || 0}m</div>
-                  <p className="text-xs text-gray-400 mt-1">minutes spent</p>
+                  <p className="text-xs text-gray-400 mt-1">minutes estimated from completed phases</p>
                 </CardContent>
               </Card>
 

@@ -34,6 +34,7 @@ import {
   Activity, ClipboardList,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useVentureState } from '../../contexts/VentureStateContext';
 import apiService from '../../services/api.js';
 
 // ─── Phase / nav structure ───────────────────────────────────────────────────
@@ -45,7 +46,7 @@ const NAV_STRUCTURE = [
     items: [
       { label: 'Journey Map',     icon: Map,           path: '/dashboard',       id: 'journey-map' },
       { label: 'Venture Profile', icon: Target,         path: '/venture-profile', id: 'venture-profile' },
-      { label: 'Action Center',   icon: ClipboardList,  path: '/actions',         id: 'actions' },
+      { label: 'Action Center',   icon: ClipboardList,  path: '/action-center',   id: 'actions' },
       { label: 'AI Insights',     icon: Brain,          path: '/ai-insights',     id: 'ai-insights' },
     ],
   },
@@ -65,7 +66,7 @@ const NAV_STRUCTURE = [
     label: 'PHASE 2: IDEA DISCOVERY',
     items: [
       { label: 'Idea Discovery',  icon: Lightbulb, path: '/assessment/idea-discovery', id: 'idea-discovery' },
-      { label: 'Strategy Engine', icon: Zap,       path: '/routing',                   id: 'strategy' },
+      { label: 'Strategy Engine', icon: Zap,       path: '/strategy-engine',           id: 'strategy' },
     ],
   },
   {
@@ -116,11 +117,13 @@ const NAV_STRUCTURE = [
 ];
 
 // ─── Helper: is a phase locked? ──────────────────────────────────────────────
-// Phase 1 always unlocked. Others unlocked if previous phase completed.
+// Phase 1 always unlocked. Others unlocked if previous phase completed or draft-complete.
+const DONE_STATUSES = new Set(['COMPLETED', 'DRAFT_COMPLETE']);
+
 function isPhaseAccessible(phaseNumber, gateStatus) {
   if (phaseNumber <= 1) return true;
   const prevGate = gateStatus[String(phaseNumber - 1)];
-  return prevGate === 'COMPLETED';
+  return DONE_STATUSES.has(prevGate);
 }
 
 function phaseGateHint(phaseNumber, gateStatus) {
@@ -149,22 +152,26 @@ export default function AppSidebar({ onClose }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const { phaseGates, gatesLoading } = useVentureState();
 
-  const [gateStatus, setGateStatus]       = useState({});   // { "1": "IN_PROGRESS", "2": "LOCKED", ... }
-  const [phaseProgress, setPhaseProgress] = useState({});   // { "1": 45, "2": 0, ... }
-  const [gatesLoading, setGatesLoading]   = useState(true); // true until first load completes
+  // Build numeric-keyed gate/progress maps from VentureStateContext
+  const gateStatus = Object.fromEntries(
+    Object.values(phaseGates).map(g => [String(g.order), g.status])
+  );
+  const phaseProgress = Object.fromEntries(
+    Object.values(phaseGates).map(g => [String(g.order), g.progress_percentage ?? 0])
+  );
+
   const [collapsed, setCollapsed]         = useState({});   // which phase sections are collapsed
   const [venture, setVenture]             = useState(null); // active venture for context strip
   const [matrix, setMatrix]               = useState(null); // founder matrix for route badge
   const [pendingCount, setPendingCount]   = useState(0);    // action badge
 
-  // Load phase gate + progress + venture context from backend
-  // Re-fetch on every route change so phase unlocks are reflected immediately
+  // Load venture context + actions from backend (no longer fetches phase gates)
   useEffect(() => {
     async function load() {
       try {
-        const [phasesRes, activeRes, profileRes, actionsRes] = await Promise.allSettled([
-          apiService.request('/v1/progress/phases'),
+        const [activeRes, profileRes, actionsRes] = await Promise.allSettled([
           apiService.request('/v1/ventures/active'),
           apiService.request('/v1/ventures/profile'),
           apiService.request('/v1/actions/pending'),
@@ -175,20 +182,6 @@ export default function AppSidebar({ onClose }) {
           setPendingCount(actionsRes.value.data?.count || 0);
         }
 
-        // Phase progress — use p.order (1-7) as key
-          if (phasesRes.status === 'fulfilled' && phasesRes.value.success) {
-          const gates = {};
-          const pcts  = {};
-          (phasesRes.value.data?.phases || []).forEach(p => {
-            const key = String(p.order ?? p.phase_number);
-            gates[key] = p.status;
-            pcts[key]  = p.progress_percentage ?? 0;
-          });
-          setGateStatus(gates);
-          setPhaseProgress(pcts);
-        }
-        // On error or rate-limit: keep previous gateStatus (don't reset to locked)
-        setGatesLoading(false);
         if (activeRes.status === 'fulfilled' && activeRes.value.success) {
           setVenture(activeRes.value.data?.venture || null);
         }
@@ -198,8 +191,7 @@ export default function AppSidebar({ onClose }) {
           setMatrix(profileRes.value.data?.founder_matrix || null);
         }
       } catch {
-        // On network/auth error: leave gateStatus unchanged (all phases stay accessible)
-        setGatesLoading(false);
+        // On network/auth error: leave state unchanged
       }
     }
     load();
@@ -353,13 +345,13 @@ export default function AppSidebar({ onClose }) {
           onClick={onClose}
         />
         <NavItem
-          item={{ label: 'Connected Accounts', icon: Link2, path: '/profile/connections' }}
-          active={isActive('/profile/connections')}
+          item={{ label: 'Connected Accounts', icon: Link2, path: '/connected-accounts' }}
+          active={isActive('/connected-accounts')}
           onClick={onClose}
         />
         <NavItem
-          item={{ label: 'Account Settings', icon: KeyRound, path: '/settings/account' }}
-          active={isActive('/settings/account')}
+          item={{ label: 'Account Settings', icon: KeyRound, path: '/account-settings' }}
+          active={isActive('/account-settings')}
           onClick={onClose}
         />
         <button
@@ -418,6 +410,10 @@ function PhaseStatusBadge({ status, accessible, pct }) {
   }
   if (status === 'COMPLETED') {
     return <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />;
+  }
+  if (status === 'DRAFT_COMPLETE') {
+    // Form done but missing evidence — show a yellow partial-check indicator
+    return <CheckCircle2 className="h-3 w-3 text-amber-400 shrink-0" />;
   }
   if (status === 'IN_PROGRESS' && pct > 0) {
     return <span className="text-[10px] text-indigo-400 font-medium shrink-0">{Math.round(pct)}%</span>;

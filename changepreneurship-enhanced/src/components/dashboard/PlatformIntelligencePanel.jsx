@@ -23,7 +23,7 @@ import {
 
 // ── Phase → frontend path ─────────────────────────────────────────────────────
 const PHASE_PATHS = {
-  self_discovery:           '/assessment/entrepreneur-discovery',
+  self_discovery:           '/assessment/self-discovery-assessment',
   idea_discovery:           '/assessment/idea-discovery',
   market_research:          '/assessment/market-research',
   business_pillars:         '/assessment/business-pillars-planning',

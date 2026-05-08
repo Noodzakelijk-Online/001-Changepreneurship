@@ -234,3 +234,72 @@ test('@guard ValueZonePage does not treat DRAFT_COMPLETE as fully validated', ()
   expect(violations, `DRAFT_COMPLETE treated as active in ValueZonePage:\n${violations.join('\n')}`).toHaveLength(0)
 })
 
+// ── 11. No legacy /api/value-zone/* or /api/mind-mapping/* in FE canonical pages ──
+test('@guard canonical FE pages never call legacy /api/value-zone/* routes', () => {
+  const CANONICAL_PAGES = [
+    path.join(FE_SRC, 'pages/ValueZonePage.jsx'),
+    path.join(FE_SRC, 'pages/MindMappingPage.jsx'),
+    path.join(FE_SRC, 'pages/EvidenceLedgerPage.jsx'),
+    path.join(FE_SRC, 'pages/DashboardPage.jsx'),
+    path.join(FE_SRC, 'contexts/VentureStateContext.jsx'),
+  ]
+
+  const violations = []
+  for (const f of CANONICAL_PAGES) {
+    if (!fs.existsSync(f)) continue
+    const lines = readFile(f).split('\n')
+    lines.forEach((line, i) => {
+      // Detect calls to /api/value-zone/* (legacy, not /api/v1/value-zone)
+      if (/\/api\/value-zone(?!\/)/.test(line) || /['"`]\/api\/value-zone/.test(line)) {
+        violations.push(`${f}:${i + 1}: ${line.trim()}`)
+      }
+    })
+  }
+  expect(violations, `Legacy /api/value-zone/* call in canonical page:\n${violations.join('\n')}`).toHaveLength(0)
+})
+
+test('@guard canonical FE pages never call legacy /api/mind-mapping/* routes', () => {
+  const CANONICAL_PAGES = [
+    path.join(FE_SRC, 'pages/ValueZonePage.jsx'),
+    path.join(FE_SRC, 'pages/MindMappingPage.jsx'),
+    path.join(FE_SRC, 'pages/EvidenceLedgerPage.jsx'),
+    path.join(FE_SRC, 'pages/DashboardPage.jsx'),
+    path.join(FE_SRC, 'contexts/VentureStateContext.jsx'),
+  ]
+
+  const violations = []
+  for (const f of CANONICAL_PAGES) {
+    if (!fs.existsSync(f)) continue
+    const lines = readFile(f).split('\n')
+    lines.forEach((line, i) => {
+      if (/\/api\/mind-mapping(?!\/)/.test(line) || /['"`]\/api\/mind-mapping/.test(line)) {
+        violations.push(`${f}:${i + 1}: ${line.trim()}`)
+      }
+    })
+  }
+  expect(violations, `Legacy /api/mind-mapping/* call in canonical page:\n${violations.join('\n')}`).toHaveLength(0)
+})
+
+// ── 12. ValueZoneService status logic requires P3 VALIDATED_COMPLETE ──────────
+test('@guard ValueZoneService checks VALIDATED_COMPLETE for P3 gate (not just DRAFT_COMPLETE)', () => {
+  const f = path.join(BE_SRC, 'services/value_zone_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Must have explicit VALIDATED_COMPLETE check for market_research gate
+  expect(content, 'value_zone_service must check market_research for VALIDATED_COMPLETE').toMatch(
+    /market_research.*VALIDATED_COMPLETE|VALIDATED_COMPLETE.*market_research/
+  )
+})
+
+// ── 13. evidence_basis_details present in ValueZoneService return ─────────────
+test('@guard ValueZoneService returns evidence_basis_details in response', () => {
+  const f = path.join(BE_SRC, 'services/value_zone_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'value_zone_service must include evidence_basis_details in return dict').toMatch(
+    /evidence_basis_details/
+  )
+})
+

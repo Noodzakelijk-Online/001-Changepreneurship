@@ -166,7 +166,7 @@ export default function PendingActionsWidget({ onCountChange }) {
           </div>
         </div>
         <Link
-          to="/actions"
+          to="/action-center"
           className="flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
         >
           View all <ArrowRight className="h-3 w-3" />
@@ -189,7 +189,7 @@ export default function PendingActionsWidget({ onCountChange }) {
       {/* Overflow indicator */}
       {overflow > 0 && (
         <Link
-          to="/actions"
+          to="/action-center"
           className="mt-3 flex items-center justify-center gap-1.5 w-full py-2 rounded-lg border border-gray-700/50 text-gray-400 hover:text-white hover:border-gray-600 text-xs transition-colors"
         >
           <ClipboardList className="h-3.5 w-3.5" />

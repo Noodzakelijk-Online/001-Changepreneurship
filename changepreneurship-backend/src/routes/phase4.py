@@ -163,6 +163,7 @@ def submit_phase4():
     """
     Assess coherence and generate the Business Pillars Blueprint.
     Returns the blueprint JSON and saves it.
+    Requires: completed Phase 3 Market Research with a Market Validity Report.
     """
     user, _s, error, code = verify_session_token()
     if error:
@@ -171,6 +172,14 @@ def submit_phase4():
     venture = _active_venture(user.id)
     if not venture:
         return jsonify({'error': 'No active venture. Complete Phase 2 first.'}), 400
+
+    # Evidence gate: Phase 3 must be complete before Phase 4 can be submitted
+    mvr_check = MarketValidityReport.query.filter_by(user_id=user.id, venture_id=venture.id).first()
+    if not mvr_check:
+        return jsonify({
+            'error': 'Market Research (Phase 3) must be completed before submitting Business Pillars.',
+            'gate': 'phase3_required',
+        }), 403
 
     record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
     if not record:
@@ -224,6 +233,20 @@ def submit_phase4():
 
     db.session.commit()
 
+    # --- Action Loop: auto-create follow-on action for Phase 4 ---
+    try:
+        from src.utils.action_loop import create_phase_action
+        coherence_score = coherence.get('coherence_score', 0)
+        is_blocked = not blueprint_data.get('ready_for_concept_testing', False)
+        create_phase_action(
+            user_id=user.id, phase_num=4,
+            is_blocked=is_blocked,
+            score=coherence_score,
+            db=db,
+        )
+    except Exception as exc:
+        logger.warning("Phase 4 action loop failed for user %s: %s — skipping", user.id, exc)
+
     return jsonify({
         'blueprint': blueprint_data,
         'blueprint_id': blueprint.id,
@@ -236,7 +259,7 @@ def submit_phase4():
 @phase4_bp.route('/phase4/blueprint', methods=['GET'])
 @limiter.limit('60 per hour')
 def get_blueprint():
-    """Return the latest saved Business Pillars Blueprint."""
+    """Return the latest saved Business Pillars Blueprint, auto-generating if needed."""
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify(error), code
@@ -245,17 +268,88 @@ def get_blueprint():
     if not venture:
         return jsonify({'blueprint': None}), 200
 
+    # 1. Return existing blueprint immediately
     blueprint = (
         BusinessPillarsBlueprint.query
         .filter_by(user_id=user.id, venture_id=venture.id)
         .first()
     )
-    if not blueprint:
+    if blueprint:
+        return jsonify({
+            'blueprint': blueprint.blueprint_data,
+            'coherence_score': blueprint.coherence_score,
+            'ready_for_concept_testing': blueprint.ready_for_concept_testing,
+            'generated_at': blueprint.generated_at.isoformat(),
+        }), 200
+
+    # 2. No blueprint yet — try to auto-generate from saved pillar data
+    pillars_record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
+    pillars = {}
+
+    if pillars_record and pillars_record.pillars:
+        # Use existing pillar data (saved via PATCH /phase4/pillars)
+        pillars = {k: v for k, v in pillars_record.pillars.items() if k in PILLAR_KEYS}
+    else:
+        # Fallback: build pillars from AssessmentResponse table
+        from src.models.assessment import Assessment, AssessmentResponse
+        assessment = (
+            Assessment.query
+            .filter_by(user_id=user.id, phase_id='business_pillars', is_completed=True)
+            .order_by(Assessment.started_at.desc())
+            .first()
+        )
+        if assessment:
+            Q_TO_PILLAR = {
+                'value-proposition-canvas':  'value_proposition',
+                'unique-selling-proposition': 'market_positioning',
+                'target-segments':           'customer_structure',
+                'segment-priority':          'customer_structure',
+                'business-model-canvas':     'operations',
+                'revenue-model':             'revenue_model',
+                'financial-projections':     'cost_structure',
+                'funding-strategy':          'cost_structure',
+                'key-resources':             'operations',
+                'key-partnerships':          'operations',
+                'customer-acquisition':      'delivery_model',
+                'marketing-channels':        'delivery_model',
+                'launch-timeline':           'success_metrics',
+            }
+            responses = AssessmentResponse.query.filter_by(assessment_id=assessment.id).all()
+            for r in responses:
+                pkey = Q_TO_PILLAR.get(r.question_id)
+                if pkey and pkey not in pillars:
+                    val = r.get_response_value()
+                    if val:
+                        pillars[pkey] = str(val)
+
+    if not pillars:
         return jsonify({'blueprint': None}), 200
 
-    return jsonify({
-        'blueprint': blueprint.blueprint_data,
-        'coherence_score': blueprint.coherence_score,
-        'ready_for_concept_testing': blueprint.ready_for_concept_testing,
-        'generated_at': blueprint.generated_at.isoformat(),
-    }), 200
+    try:
+        coherence = _svc.assess_coherence(pillars)
+        market_ctx = MarketContext.query.filter_by(user_id=user.id).first()
+        mvr_record = MarketValidityReport.query.filter_by(user_id=user.id, venture_id=venture.id).first()
+        blueprint_data = _svc.generate_blueprint(
+            venture_record=venture,
+            pillars=pillars,
+            market_data=market_ctx.to_dict() if market_ctx else None,
+            mvr=mvr_record.report_data if mvr_record else None,
+        )
+        new_bp = BusinessPillarsBlueprint(
+            user_id=user.id,
+            venture_id=venture.id,
+            blueprint_data=blueprint_data,
+            coherence_score=coherence['coherence_score'],
+            ready_for_concept_testing=blueprint_data.get('ready_for_concept_testing', False),
+        )
+        db.session.add(new_bp)
+        db.session.commit()
+        return jsonify({
+            'blueprint': blueprint_data,
+            'coherence_score': coherence['coherence_score'],
+            'ready_for_concept_testing': blueprint_data.get('ready_for_concept_testing', False),
+            'generated_at': new_bp.generated_at.isoformat(),
+        }), 200
+    except Exception as exc:
+        logger.warning("Phase 4 blueprint auto-gen failed for user %s: %s", user.id, exc)
+        return jsonify({'blueprint': None}), 200

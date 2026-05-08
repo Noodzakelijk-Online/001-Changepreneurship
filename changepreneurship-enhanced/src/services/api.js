@@ -418,6 +418,21 @@ class ApiService {
   }
 
   /**
+   * Evaluate routing decision for the current user (PathDecisionEngine Layer 1).
+   * Called after each phase completes so the user sees where the platform routes them next.
+   *
+   * @param {Object} responses  - flat key→value map of all current responses
+   * @param {number} currentPhase - current phase number (1-7)
+   * @returns {Promise<Object>} RoutingDecision with category, next_action, reroute_message, etc.
+   */
+  async evaluateRouting(responses = {}, currentPhase = 1) {
+    return this.request('/routing/evaluate', {
+      method: 'POST',
+      body: JSON.stringify({ responses, current_phase: currentPhase }),
+    });
+  }
+
+  /**
    * Check if API is available
    * @returns {Promise<boolean>} True if API is available
    */
@@ -432,6 +447,27 @@ class ApiService {
       console.warn("API health check failed:", error.message);
       return false;
     }
+  }
+
+  // ── Shorthand HTTP helpers ──────────────────────────────────────────────────
+  async get(endpoint) {
+    return this.request(endpoint, { method: 'GET' });
+  }
+
+  async post(endpoint, body) {
+    return this.request(endpoint, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async patch(endpoint, body) {
+    return this.request(endpoint, { method: 'PATCH', body: JSON.stringify(body) });
+  }
+
+  async put(endpoint, body) {
+    return this.request(endpoint, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async delete(endpoint) {
+    return this.request(endpoint, { method: 'DELETE' });
   }
 }
 

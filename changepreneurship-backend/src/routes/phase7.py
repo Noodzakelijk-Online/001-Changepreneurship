@@ -171,6 +171,19 @@ def submit_prototype_test():
     record.updated_at = datetime.utcnow()
     db.session.commit()
 
+    # --- Action Loop: auto-create follow-on action for Phase 7 ---
+    try:
+        from src.utils.action_loop import create_phase_action
+        is_blocked = not report_data.get('ready_to_scale', False)
+        create_phase_action(
+            user_id=user.id, phase_num=7,
+            is_blocked=is_blocked,
+            score=assessment.get('score'),
+            db=db,
+        )
+    except Exception as exc:
+        logger.warning("Phase 7 action loop failed for user %s: %s — skipping", user.id, exc)
+
     logger.info('Phase7 submit user=%s decision=%s score=%s', user.id, decision, assessment['score'])
     return jsonify({'success': True, 'report': result.to_dict()}), 201
 
@@ -184,13 +197,57 @@ def get_report():
     if error:
         return jsonify(error), code
 
+    # 1. Return existing report
     result = (
         PrototypeTestResult.query
         .filter_by(user_id=user.id)
         .order_by(PrototypeTestResult.generated_at.desc())
         .first()
     )
-    if not result:
+    if result:
+        return jsonify({'report': result.to_dict()}), 200
+
+    # 2. Auto-generate from saved PrototypeTestData responses
+    venture = _active_venture(user.id)
+    data_record = PrototypeTestData.query.filter_by(user_id=user.id).first()
+    responses = {}
+
+    if data_record and data_record.responses:
+        responses = data_record.responses
+    else:
+        # Fallback: build from AssessmentResponse table
+        from src.models.assessment import Assessment, AssessmentResponse
+        assessment = (
+            Assessment.query
+            .filter_by(user_id=user.id, phase_id='business_prototype_testing', is_completed=True)
+            .order_by(Assessment.started_at.desc())
+            .first()
+        )
+        if assessment:
+            resp_rows = AssessmentResponse.query.filter_by(assessment_id=assessment.id).all()
+            responses = {r.question_id: r.get_response_value() for r in resp_rows if r.get_response_value()}
+
+    if not responses:
         return jsonify({'report': None}), 200
 
-    return jsonify({'report': result.to_dict()}), 200
+    try:
+        venture_dict = {'venture_name': venture.idea_raw or 'Your Venture'} if venture else {}
+        report_data = generate_report(venture_dict, responses)
+        assessment_result = assess_scale_readiness(responses)
+        new_result = PrototypeTestResult(
+            user_id=user.id,
+            venture_id=venture.id if venture else None,
+            result_data=report_data,
+            scale_readiness=assessment_result['signal'],
+            scale_score=assessment_result['score'],
+            decision=report_data['decision'],
+            ready_to_scale=report_data.get('ready_to_scale', False),
+        )
+        db.session.add(new_result)
+        if data_record:
+            data_record.completed = True
+        db.session.commit()
+        return jsonify({'report': new_result.to_dict()}), 200
+    except Exception as exc:
+        logger.warning("Phase 7 report auto-gen failed for user %s: %s", user.id, exc)
+        return jsonify({'report': None}), 200

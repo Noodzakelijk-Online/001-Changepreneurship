@@ -51,6 +51,13 @@ class PrototypeTestResult(db.Model):
     ready_to_scale      = db.Column(db.Boolean, nullable=False, default=False)
     generated_at        = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
+    # Sprint E1: deliverable lifecycle
+    deliverable_status = db.Column(db.String(20), nullable=False, default='DRAFT')
+    confidence_score = db.Column(db.Integer, nullable=True)
+    evidence_count_at_generation = db.Column(db.Integer, nullable=True)
+    invalidated_at = db.Column(db.DateTime, nullable=True)
+    invalidated_reason = db.Column(db.String(500), nullable=True)
+
     def to_dict(self):
         return {
             'id':               self.id,

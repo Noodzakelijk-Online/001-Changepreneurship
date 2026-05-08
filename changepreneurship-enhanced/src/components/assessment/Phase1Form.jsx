@@ -275,7 +275,7 @@ function ResultScreen({ result, onContinue }) {
             </div>
           </div>
           <Link
-            to="/actions"
+            to="/action-center"
             className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
           >
             <ClipboardList className="h-3 w-3" />

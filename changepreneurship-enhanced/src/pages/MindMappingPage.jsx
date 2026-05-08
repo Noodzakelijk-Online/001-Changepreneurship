@@ -11,7 +11,7 @@ import apiService from '../services/api'
 import {
   Compass, ArrowRight, Loader2, Lock, AlertTriangle, RefreshCw,
   CheckCircle2, Circle, Target, Users, Lightbulb, Zap, TrendingUp,
-  Brain, GitBranch, Info,
+  Brain, GitBranch, Info, X, ChevronRight,
 } from 'lucide-react'
 
 // ── Node type → icon + color ──────────────────────────────────────────────────
@@ -56,14 +56,19 @@ const CORE_TYPES = new Set([
   'TARGET_CUSTOMER', 'VALUE_PROPOSITION', 'MARKET_VERDICT', 'BUSINESS_PILLAR',
 ])
 
-function NodeCard({ node }) {
+function NodeCard({ node, selected, onSelect }) {
   const typeCfg = NODE_TYPE_CONFIG[node.type] || { icon: Circle, color: 'indigo' }
   const c = COLOR_CLASSES[typeCfg.color] || COLOR_CLASSES.indigo
   const Icon = typeCfg.icon
   const badgeClass = STATUS_BADGE[node.status] || STATUS_BADGE.MISSING
 
   return (
-    <div className={`rounded-xl border ${c.border} ${c.bg} p-4`}>
+    <button
+      onClick={() => onSelect(node)}
+      className={`text-left w-full rounded-xl border ${c.border} ${c.bg} p-4 transition-all ${
+        selected ? 'ring-2 ring-indigo-500/50' : 'hover:brightness-110'
+      }`}
+    >
       <div className="flex items-start gap-3">
         <div className={`p-1.5 rounded-lg shrink-0 ${c.icon}`}>
           <Icon className="h-3.5 w-3.5" />
@@ -82,26 +87,28 @@ function NodeCard({ node }) {
               {node.missing?.[0] || 'Not yet defined.'}
             </p>
           )}
-          {node.cta && (
-            <Link to={node.cta.path}
-              className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white transition-colors">
-              {node.cta.label} <ArrowRight className="h-3 w-3" />
-            </Link>
-          )}
         </div>
+        <ChevronRight className="h-3.5 w-3.5 text-slate-600 shrink-0 mt-0.5" />
       </div>
-    </div>
+    </button>
   )
 }
 
-function CompactNode({ node }) {
+function CompactNode({ node, selected, onSelect }) {
   const typeCfg = NODE_TYPE_CONFIG[node.type] || { icon: Circle, color: 'indigo' }
   const c = COLOR_CLASSES[typeCfg.color] || COLOR_CLASSES.indigo
   const Icon = typeCfg.icon
   const badgeClass = STATUS_BADGE[node.status] || STATUS_BADGE.MISSING
 
   return (
-    <div className="flex items-center gap-2 py-2 px-3 rounded-lg border border-white/[0.05] bg-white/[0.01]">
+    <button
+      onClick={() => onSelect(node)}
+      className={`w-full text-left flex items-center gap-2 py-2 px-3 rounded-lg border transition-all ${
+        selected
+          ? 'border-indigo-500/30 bg-indigo-500/8'
+          : 'border-white/[0.05] bg-white/[0.01] hover:bg-white/[0.03]'
+      }`}
+    >
       <Icon className={`h-3.5 w-3.5 shrink-0 ${c.icon}`} />
       <p className="text-xs text-slate-300 flex-1 min-w-0 truncate">
         {node.value ? node.value.slice(0, 80) : node.label}
@@ -109,6 +116,200 @@ function CompactNode({ node }) {
       <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${badgeClass}`}>
         {node.status}
       </span>
+    </button>
+  )
+}
+
+// Edge relation labels
+const EDGE_LABELS = {
+  DEPENDS_ON:   { label: 'Depends on',   color: 'text-slate-400' },
+  VALIDATED_BY: { label: 'Validated by', color: 'text-emerald-400' },
+  GENERATED:    { label: 'Generates',    color: 'text-blue-400' },
+  UNLOCKS:      { label: 'Unlocks',      color: 'text-cyan-400' },
+  BLOCKS:       { label: 'Blocks',       color: 'text-red-400' },
+  AFFECTS:      { label: 'Affects',      color: 'text-amber-400' },
+}
+
+function NodeInspector({ node, edges, nodes, onClose }) {
+  const typeCfg = NODE_TYPE_CONFIG[node.type] || { icon: Circle, color: 'indigo' }
+  const c = COLOR_CLASSES[typeCfg.color] || COLOR_CLASSES.indigo
+  const Icon = typeCfg.icon
+  const badgeClass = STATUS_BADGE[node.status] || STATUS_BADGE.MISSING
+
+  // Build relation list: edges where this node is 'from' (outgoing) or 'to' (incoming)
+  const outgoing = edges.filter(e => e.from === node.id)
+  const incoming = edges.filter(e => e.to === node.id)
+
+  // Downstream nodes affected by this node
+  const downstreamIds = new Set(outgoing.map(e => e.to))
+  const nodeMap = Object.fromEntries(nodes.map(n => [n.id, n]))
+
+  return (
+    <div className="fixed inset-y-0 right-0 w-80 max-w-full bg-[#0d0d14] border-l border-white/[0.08] z-50 flex flex-col shadow-2xl">
+      {/* Header */}
+      <div className={`flex items-start gap-3 p-4 border-b border-white/[0.06] ${c.bg}`}>
+        <div className={`p-1.5 rounded-lg shrink-0 ${c.icon}`}>
+          <Icon className="h-4 w-4" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-bold text-white">{node.label}</p>
+          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${badgeClass}`}>
+            {node.status}
+          </span>
+        </div>
+        <button
+          onClick={onClose}
+          className="text-slate-600 hover:text-slate-400 shrink-0"
+          aria-label="Close inspector"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Source */}
+        {node.source && (
+          <div>
+            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">Source</p>
+            <p className="text-xs text-slate-400">
+              {node.source.kind}
+              {node.source.field ? ` · ${node.source.field}` : ''}
+              {node.source.id ? ` #${node.source.id}` : ''}
+            </p>
+          </div>
+        )}
+
+        {/* Confidence */}
+        {node.confidence != null && (
+          <div>
+            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">Confidence</p>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    node.confidence >= 70 ? 'bg-emerald-500' :
+                    node.confidence >= 40 ? 'bg-yellow-500' : 'bg-red-500/60'
+                  }`}
+                  style={{ width: `${node.confidence}%` }}
+                />
+              </div>
+              <span className="text-xs text-slate-500 tabular-nums w-8">{node.confidence}%</span>
+            </div>
+          </div>
+        )}
+
+        {/* Value */}
+        {node.value && (
+          <div>
+            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">Detail</p>
+            <p className="text-xs text-slate-300 leading-relaxed">{node.value}</p>
+          </div>
+        )}
+
+        {/* Evidence backing */}
+        {node.evidence_ids?.length > 0 && (
+          <div>
+            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+              Evidence Backing ({node.evidence_ids.length})
+            </p>
+            <div className="space-y-1">
+              {node.evidence_ids.map(eid => {
+                const evNode = nodeMap[`evidence_${eid}`]
+                return (
+                  <p key={eid} className="text-[11px] text-slate-400 flex items-start gap-1">
+                    <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0 mt-0.5" />
+                    {evNode?.value ? evNode.value.slice(0, 100) : `Evidence #${eid}`}
+                  </p>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Missing items */}
+        {node.missing?.length > 0 && (
+          <div>
+            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">Missing</p>
+            <ul className="space-y-1">
+              {node.missing.map((m, i) => (
+                <li key={i} className="text-[11px] text-amber-400 flex items-start gap-1.5">
+                  <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
+                  {m}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Relations */}
+        {(outgoing.length > 0 || incoming.length > 0) && (
+          <div>
+            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-2">Relations</p>
+            <div className="space-y-1.5">
+              {outgoing.map(e => {
+                const rel = EDGE_LABELS[e.type] || { label: e.type, color: 'text-slate-400' }
+                const target = nodeMap[e.to]
+                return (
+                  <div key={e.id} className="flex items-center gap-1.5 text-[11px]">
+                    <span className="text-slate-600">→</span>
+                    <span className={rel.color}>{rel.label}</span>
+                    <span className="text-slate-400 truncate">{target?.label || e.to}</span>
+                    {e.strength && (
+                      <span className="text-slate-600 text-[9px]">({e.strength})</span>
+                    )}
+                  </div>
+                )
+              })}
+              {incoming.map(e => {
+                const rel = EDGE_LABELS[e.type] || { label: e.type, color: 'text-slate-400' }
+                const src = nodeMap[e.from]
+                return (
+                  <div key={e.id} className="flex items-center gap-1.5 text-[11px]">
+                    <span className="text-slate-600">←</span>
+                    <span className="text-slate-500">{rel.label}</span>
+                    <span className="text-slate-400 truncate">{src?.label || e.from}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Downstream affected */}
+        {downstreamIds.size > 0 && (
+          <div>
+            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+              Affects downstream
+            </p>
+            <div className="space-y-1">
+              {[...downstreamIds].map(did => {
+                const dn = nodeMap[did]
+                if (!dn) return null
+                return (
+                  <p key={did} className="text-[11px] text-slate-500 flex items-center gap-1">
+                    <ArrowRight className="h-3 w-3 shrink-0" />
+                    {dn.label}
+                    <span className={`text-[9px] px-1 rounded ${STATUS_BADGE[dn.status] || STATUS_BADGE.MISSING}`}>
+                      {dn.status}
+                    </span>
+                  </p>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* CTA */}
+        {node.cta && (
+          <Link
+            to={node.cta.path}
+            className="flex items-center justify-between p-3 rounded-lg border border-indigo-500/20 bg-indigo-500/8 hover:bg-indigo-500/12 transition-colors"
+          >
+            <span className="text-xs font-semibold text-indigo-300">{node.cta.label}</span>
+            <ArrowRight className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+          </Link>
+        )}
+      </div>
     </div>
   )
 }
@@ -118,6 +319,7 @@ export default function MindMappingPage() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(null)
+  const [selectedNode, setSelectedNode] = useState(null)
 
   const fetchMindMap = useCallback(async (force = false) => {
     if (force) setRefreshing(true)
@@ -150,16 +352,32 @@ export default function MindMappingPage() {
   }
 
   const nodes = data?.nodes || []
+  const edges = data?.edges || []
   const summary = data?.summary || {}
   const recommendedAction = data?.recommended_action
+  const recentChanges = data?.recent_changes || []
   const coreNodes = nodes.filter(n => CORE_TYPES.has(n.type))
   const evidenceNodes = nodes.filter(n => n.type === 'EVIDENCE')
   const competitorNodes = nodes.filter(n => n.type === 'COMPETITOR')
   const assumptionNodes = nodes.filter(n => n.type === 'ASSUMPTION')
   const blockerNodes = nodes.filter(n => n.type === 'BLOCKER')
 
+  function handleSelectNode(node) {
+    setSelectedNode(prev => (prev?.id === node.id ? null : node))
+  }
+
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-white">
+      {/* Node inspector overlay */}
+      {selectedNode && (
+        <NodeInspector
+          node={selectedNode}
+          edges={edges}
+          nodes={nodes}
+          onClose={() => setSelectedNode(null)}
+        />
+      )}
+
       <div className="max-w-3xl mx-auto px-4 py-10">
 
         {/* Header */}
@@ -221,6 +439,32 @@ export default function MindMappingPage() {
           </div>
         )}
 
+        {/* Recent changes / impact warnings */}
+        {recentChanges.length > 0 && (
+          <div className="mb-6">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Recent Changes</p>
+            <div className="space-y-2">
+              {recentChanges.map((change, i) => (
+                <div key={i} className={`flex items-start gap-2 p-3 rounded-lg border ${
+                  change.severity === 'WARNING'
+                    ? 'border-orange-500/20 bg-orange-500/5'
+                    : 'border-amber-500/20 bg-amber-500/5'
+                }`}>
+                  <AlertTriangle className={`h-3.5 w-3.5 shrink-0 mt-0.5 ${
+                    change.severity === 'WARNING' ? 'text-orange-400' : 'text-amber-400'
+                  }`} />
+                  <div>
+                    <p className="text-xs font-semibold text-slate-200">{change.message}</p>
+                    {change.detail && (
+                      <p className="text-[11px] text-slate-500 mt-0.5">{change.detail}</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Active blockers */}
         {blockerNodes.length > 0 && (
           <div className="mb-6">
@@ -245,9 +489,19 @@ export default function MindMappingPage() {
         {/* Core nodes */}
         {coreNodes.length > 0 && (
           <div className="mb-6">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Venture Nodes</p>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">
+              Venture Nodes
+              <span className="ml-2 font-normal text-slate-700">click to inspect</span>
+            </p>
             <div className="grid sm:grid-cols-2 gap-3">
-              {coreNodes.map(node => <NodeCard key={node.id} node={node} />)}
+              {coreNodes.map(node => (
+                <NodeCard
+                  key={node.id}
+                  node={node}
+                  selected={selectedNode?.id === node.id}
+                  onSelect={handleSelectNode}
+                />
+              ))}
             </div>
           </div>
         )}
@@ -259,7 +513,41 @@ export default function MindMappingPage() {
               Evidence ({evidenceNodes.length})
             </p>
             <div className="space-y-1">
-              {evidenceNodes.map(n => <CompactNode key={n.id} node={n} />)}
+              {evidenceNodes.map(n => (
+                <CompactNode
+                  key={n.id}
+                  node={n}
+                  selected={selectedNode?.id === n.id}
+                  onSelect={handleSelectNode}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Edge relations */}
+        {edges.length > 0 && (
+          <div className="mb-6">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+              Relations ({edges.length})
+            </p>
+            <div className="rounded-xl border border-white/[0.05] bg-white/[0.01] p-3 space-y-1.5">
+              {edges.slice(0, 20).map(edge => {
+                const rel = EDGE_LABELS[edge.type] || { label: edge.type, color: 'text-slate-400' }
+                return (
+                  <div key={edge.id} className="flex items-center gap-2 text-[11px]">
+                    <span className="text-slate-600 w-28 truncate">{edge.from.replace(/_\d+$/, '')}</span>
+                    <span className={`font-medium ${rel.color}`}>{rel.label}</span>
+                    <span className="text-slate-500 flex-1 truncate">{edge.to.replace(/_\d+$/, '')}</span>
+                    {edge.strength && (
+                      <span className="text-slate-700 text-[9px]">{edge.strength}</span>
+                    )}
+                  </div>
+                )
+              })}
+              {edges.length > 20 && (
+                <p className="text-[10px] text-slate-700 mt-1">+{edges.length - 20} more relations</p>
+              )}
             </div>
           </div>
         )}
@@ -271,7 +559,14 @@ export default function MindMappingPage() {
               Competitors ({competitorNodes.length})
             </p>
             <div className="space-y-1">
-              {competitorNodes.map(n => <CompactNode key={n.id} node={n} />)}
+              {competitorNodes.map(n => (
+                <CompactNode
+                  key={n.id}
+                  node={n}
+                  selected={selectedNode?.id === n.id}
+                  onSelect={handleSelectNode}
+                />
+              ))}
             </div>
           </div>
         )}
@@ -283,7 +578,14 @@ export default function MindMappingPage() {
               Assumptions ({assumptionNodes.length})
             </p>
             <div className="space-y-1">
-              {assumptionNodes.map(n => <CompactNode key={n.id} node={n} />)}
+              {assumptionNodes.map(n => (
+                <CompactNode
+                  key={n.id}
+                  node={n}
+                  selected={selectedNode?.id === n.id}
+                  onSelect={handleSelectNode}
+                />
+              ))}
             </div>
           </div>
         )}

@@ -203,51 +203,15 @@ INSIGHT TEXT RULES:
 
 Be specific, honest, and actionable. Scores must be internally consistent.
 
-PHASE CARD GUIDANCE — You MUST generate ALL of these cards for each completed or in-progress phase:
-
-ENTREPRENEUR PHASES:
-  Phase 1 (Self-Discovery & Purpose) — Generate ALL 6 cards:
-    1. "Motivation & Drive" — subs: ["Core Drivers", "Failure Resilience", "Entrepreneurial Readiness"]
-    2. "Personality & Work Style" — subs: ["Risk Tolerance", "Stress Management", "Decision Making"]
-    3. "Values & Ethics" — subs: ["Ethical Standards", "Value Alignment"]
-    4. "Self-Awareness" — subs: ["Strengths Clarity", "Growth Awareness"]
-    5. "Life Impact & Support" — subs: ["Family Support", "Time Commitment", "Work-Life Balance"]
-    6. "Resources & Background" — subs: ["Financial Runway", "Industry Experience", "Professional Network", "Prior Entrepreneurship"]
-
-  Phase 2 (Passion, Skills & Vision) — Generate ALL 3 cards:
-    1. "Passion Intensity" — subs: ["Domain Passion", "Problem Empathy"]
-    2. "Skill Alignment" — subs: ["Technical Skills", "Leadership Skills", "Sales & Communication"]
-    3. "Vision Clarity" — subs: ["Long-term Direction", "Articulation"]
-
-  Phase 5 (Leadership & Culture) — Generate ALL 3 cards:
-    1. "Leadership Style" — subs: ["Delegation", "Inspiration", "Adaptability"]
-    2. "Team Building" — subs: ["Hiring Strategy", "Team Structure"]
-    3. "Culture & Communication" — subs: ["Culture Definition", "Communication Style"]
-
-  Phase 6 & Phase 7 — Generate 2-3 cards per phase relevant to the phase topic.
-
-VENTURE PHASES:
-  Phase 2 (Market Opportunity) — Generate 2 cards:
-    1. "Market Demand Signals" — subs: ["Timing", "Evidence"]
-    2. "Problem-Solution Fit" — subs: ["Problem Clarity", "Solution Uniqueness"]
-
-  Phase 3 (Strategy Development) — Generate ALL 3 cards:
-    1. "Business Model Design" — subs: ["Revenue Model", "Pricing Strategy", "Key Activities"]
-    2. "Strategic Thinking" — subs: ["Scenario Planning", "Adaptability"]
-    3. "Competitive Positioning" — subs: ["Differentiation", "Barriers to Entry"]
-
-  Phase 4 (Market Intelligence) — Generate ALL 3 cards:
-    1. "Customer Validation" — subs: ["Interviews Completed", "Feedback Quality", "Payment Intent"]
-    2. "Competitive Analysis" — subs: ["Direct Competitors", "Indirect Competitors"]
-    3. "Market Sizing & Trends" — subs: ["TAM", "SAM", "SAM/SOM Ratio"]
-
-  Phase 5, Phase 6, Phase 7 — Generate 2-3 relevant cards per completed phase.
-
-CRITICAL RULES FOR CARDS:
-  - Every card MUST have a 'subs' array with 2-4 entries (NEVER empty or missing)
-  - Sub scores must be consistent with the parent card score (±15 range)
-  - Card descriptions must be 1-2 specific sentences — NOT generic filler
-  - For unlocked/not-started phases: set cards=[] and score=null and completed=false
+CARD RULES:
+  - Completed phases: generate 2-4 cards, each with 'subs' array (2-4 items). Sub scores within ±15 of card score.
+  - Not-started phases: cards=[], score=null, completed=false.
+  - Phase 1 entrepreneur cards: Motivation & Drive, Personality & Work Style, Values & Ethics, Self-Awareness, Life Support, Resources & Background.
+  - Phase 2 entrepreneur cards: Passion Intensity, Skill Alignment, Vision Clarity. Venture cards: Market Demand Signals, Problem-Solution Fit.
+  - Phase 3 venture cards: Business Model Design, Strategic Thinking, Competitive Positioning.
+  - Phase 4 venture cards: Customer Validation, Competitive Analysis, Market Sizing & Trends.
+  - Phase 5-7: generate 2-3 topically relevant cards per completed phase.
+  - Card descriptions: 1-2 specific sentences, not generic filler.
 """ + REPORT_SCHEMA
 
 
@@ -345,16 +309,16 @@ class InsightsReportService:
       phase_responses = responses.get(pid, [])
       if phase_responses:
         lines.append(f"  Responses ({len(phase_responses)} answers):")
-        for resp in phase_responses[:30]:  # cap per phase
+        for resp in phase_responses[:8]:  # cap per phase to stay under token limit
           section = resp.get("section_id", "")
           q_text = resp.get("question_text", resp.get("question_id", ""))
           value = resp.get("response_value", "")
           if value is None:
             continue
           val_str = str(value)
-          if len(val_str) > 300:
-            val_str = val_str[:300] + "…"
-          lines.append(f"    [{section}] Q: {q_text[:120]} → A: {val_str}")
+          if len(val_str) > 80:
+            val_str = val_str[:80] + "…"
+          lines.append(f"    [{section}] Q: {q_text[:60]} → A: {val_str}")
       else:
         lines.append("  No responses yet for this phase.")
       lines.append("")

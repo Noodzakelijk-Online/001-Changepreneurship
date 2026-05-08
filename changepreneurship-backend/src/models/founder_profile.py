@@ -79,6 +79,13 @@ class FounderReadinessProfile(db.Model):
     def evidence_quality_score(self, v):
         self.health_energy_score = v
 
+    # Sprint E1: deliverable lifecycle
+    deliverable_status = db.Column(db.String(20), nullable=False, default='DRAFT')
+    confidence_score = db.Column(db.Integer, nullable=True)
+    evidence_count_at_generation = db.Column(db.Integer, nullable=True)
+    invalidated_at = db.Column(db.DateTime, nullable=True)
+    invalidated_reason = db.Column(db.String(500), nullable=True)
+
     @property
     def evidence_quality_level(self):
         return self.health_energy_level

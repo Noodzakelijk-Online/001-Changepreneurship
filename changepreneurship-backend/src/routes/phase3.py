@@ -22,12 +22,15 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify
 
 from src.models.assessment import db
+from src.models.assessment import Assessment
 from src.models.market_research import CompetitorEntry, MarketContext, MarketValidityReport
 from src.models.venture_record import (
-    VentureRecord, EvidenceItem,
-    VENTURE_STATUS_VALIDATED,
+    VentureRecord,
+    VENTURE_STATUS_VALIDATED, VENTURE_STATUS_CLARIFIED,
+    VENTURE_TYPE_FORPROFIT,
     EVIDENCE_STRENGTH_ORDER, EVIDENCE_TYPE_CHOICES,
 )
+from src.models.ecosystem import EvidenceLedgerEntry
 from src.services.phase3_market_service import Phase3MarketService
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
@@ -102,20 +105,20 @@ def add_evidence():
         except ValueError:
             pass
 
-    item = EvidenceItem(
+    # Write only to EvidenceLedgerEntry (authoritative store — EvidenceItem deprecated)
+    entry = EvidenceLedgerEntry(
         user_id=user.id,
         venture_id=venture.id if venture else None,
+        phase=3,
         evidence_type=evidence_type,
         strength=strength,
         description=description,
-        source=data.get('source', '')[:255],
-        evidence_date=evidence_date,
-        affects_dimensions=data.get('affects_dimensions', []),
+        source_url=data.get('source', '')[:255],
     )
-    db.session.add(item)
+    db.session.add(entry)
     db.session.commit()
 
-    return jsonify({'evidence': item.to_dict()}), 201
+    return jsonify({'evidence': {'id': entry.id, 'evidence_type': entry.evidence_type, 'strength': entry.strength, 'description': entry.description}}), 201
 
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase3/evidence ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -132,8 +135,8 @@ def list_evidence():
     if not venture:
         return jsonify({'evidence': []}), 200
 
-    items = EvidenceItem.query.filter_by(user_id=user.id).order_by(EvidenceItem.created_at.desc()).all()
-    return jsonify({'evidence': [i.to_dict() for i in items], 'count': len(items)}), 200
+    items = EvidenceLedgerEntry.query.filter_by(user_id=user.id).order_by(EvidenceLedgerEntry.created_at.desc()).all()
+    return jsonify({'evidence': [{'id': i.id, 'evidence_type': i.evidence_type, 'strength': i.strength, 'description': i.description, 'source_url': i.source_url, 'phase': i.phase, 'created_at': i.created_at.isoformat() if i.created_at else None} for i in items], 'count': len(items)}), 200
 
 
 # ΓöÇΓöÇΓöÇ DELETE /api/v1/phase3/evidence/<id> ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -145,7 +148,7 @@ def delete_evidence(item_id):
     if error:
         return jsonify(error), code
 
-    item = EvidenceItem.query.filter_by(id=item_id, user_id=user.id).first()
+    item = EvidenceLedgerEntry.query.filter_by(id=item_id, user_id=user.id).first()
     if not item:
         return jsonify({'error': 'Not found'}), 404
 
@@ -294,7 +297,7 @@ def submit_phase3():
     if not venture:
         return jsonify({'error': 'No active venture. Complete Phase 2 first.'}), 400
 
-    evidence_items = EvidenceItem.query.filter_by(user_id=user.id).all()
+    evidence_items = EvidenceLedgerEntry.query.filter_by(user_id=user.id).all()
     competitors    = CompetitorEntry.query.filter_by(user_id=user.id).all()
     ctx            = MarketContext.query.filter_by(user_id=user.id).first()
 
@@ -331,6 +334,27 @@ def submit_phase3():
 
     db.session.commit()
 
+    # --- Action Loop: auto-create follow-on action for Phase 3 ---
+    try:
+        from src.utils.action_loop import create_phase_action
+        validity_score = mvr_data.get('validity_score', 0)
+        is_blocked = not mvr_data.get('ready_for_business_pillars', False)
+        create_phase_action(
+            user_id=user.id, phase_num=3,
+            is_blocked=is_blocked,
+            score=validity_score,
+            db=db,
+        )
+    except Exception as exc:
+        logger.warning("Phase 3 action loop failed for user %s: %s — skipping", user.id, exc)
+
+    # Sprint E2: refresh venture state snapshot (non-blocking)
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
+
     return jsonify({'report': mvr_data, 'report_id': report.id}), 200
 
 
@@ -339,24 +363,164 @@ def submit_phase3():
 @phase3_bp.route('/phase3/report', methods=['GET'])
 @limiter.limit('60 per hour')
 def get_report():
-    """Return the latest Market Validity Report."""
+    """Return the latest Market Validity Report.
+    If none exists but the market_research assessment is completed,
+    auto-generates and persists one from the assessment responses.
+    """
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify(error), code
 
     venture = _active_venture(user.id)
     if not venture:
-        return jsonify({'report': None}), 200
+        # No VentureRecord yet — only proceed if market_research is completed
+        mkt_done = (
+            Assessment.query
+            .filter_by(user_id=user.id, phase_id='market_research')
+            .filter((Assessment.is_completed == True) | (Assessment.progress_percentage >= 100))
+            .first()
+        )
+        if not mkt_done:
+            return jsonify({'report': None}), 200
+        # Auto-create a minimal VentureRecord so the report can be generated
+        venture = VentureRecord(
+            user_id=user.id,
+            version=1,
+            is_active=True,
+            venture_type=VENTURE_TYPE_FORPROFIT,
+            assumptions=[],
+            open_questions=[],
+            status=VENTURE_STATUS_CLARIFIED,
+        )
+        db.session.add(venture)
+        try:
+            db.session.flush()  # assign an ID without committing yet
+        except Exception as exc:
+            db.session.rollback()
+            logger.warning("Could not auto-create VentureRecord for user %s: %s", user.id, exc)
+            return jsonify({'report': None}), 200
 
     report = (
         MarketValidityReport.query
         .filter_by(user_id=user.id, venture_id=venture.id)
         .first()
     )
-    if not report:
+    if report:
+        return jsonify({'report': report.report_data, 'generated_at': report.generated_at.isoformat()}), 200
+
+    # ── No saved MVR — try to auto-generate from assessment responses ──────────
+    from src.models.assessment import AssessmentResponse  # avoid circular at top
+    assessment = (
+        Assessment.query
+        .filter_by(user_id=user.id, phase_id='market_research')
+        .filter((Assessment.is_completed == True) | (Assessment.progress_percentage >= 100))
+        .order_by(Assessment.id.desc())
+        .first()
+    )
+    if not assessment:
         return jsonify({'report': None}), 200
 
-    return jsonify({'report': report.report_data, 'generated_at': report.generated_at.isoformat()}), 200
+    # Build a response dict keyed by question_id
+    resp_map = {r.question_id: r.get_response_value() for r in assessment.responses}
+
+    # ── Build evidence items ───────────────────────────────────────────────────
+    evidence_items = []
+
+    # Customer validation method → evidence strength
+    validation_method = str(resp_map.get('customer-validation') or '')
+    validation_text   = str(resp_map.get('validation-methods') or '')
+    if validation_method or validation_text:
+        if validation_method in ('interviews', 'yes_multiple', 'yes_briefly', 'pays'):
+            strength = 'DIRECT'
+        elif validation_method in ('surveys', 'prototype'):
+            strength = 'INDIRECT'
+        else:
+            strength = 'OPINION'
+        evidence_items.append({
+            'strength': strength,
+            'evidence_type': 'CUSTOMER_INTERVIEW',
+            'description': (validation_text or f'Customer validation via {validation_method}')[:500],
+            'source': 'assessment',
+        })
+
+    # Success metrics answer → DESK_RESEARCH
+    metrics = str(resp_map.get('success-metrics') or '')
+    if metrics:
+        evidence_items.append({
+            'strength': 'DESK_RESEARCH',
+            'evidence_type': 'MARKET_RESEARCH',
+            'description': metrics[:500],
+            'source': 'assessment',
+        })
+
+    # Problem urgency (scale 1-10) → OPINION
+    try:
+        urgency_int = int(resp_map.get('problem-urgency') or 5)
+    except (ValueError, TypeError):
+        urgency_int = 5
+    evidence_items.append({
+        'strength': 'OPINION',
+        'evidence_type': 'PROBLEM_VALIDATION',
+        'description': f'Problem urgency rated {urgency_int}/10',
+        'source': 'assessment',
+    })
+
+    # Customer journey → DESK_RESEARCH
+    journey = str(resp_map.get('customer-journey') or '')
+    if journey:
+        evidence_items.append({
+            'strength': 'DESK_RESEARCH',
+            'evidence_type': 'CUSTOMER_JOURNEY',
+            'description': journey[:500],
+            'source': 'assessment',
+        })
+
+    # ── Build competitor list ──────────────────────────────────────────────────
+    competitor_raw = resp_map.get('competitor-identification', [])
+    if isinstance(competitor_raw, list):
+        competitors = [
+            {'name': c.get('title', ''), 'description': c.get('description', '')}
+            for c in competitor_raw if isinstance(c, dict)
+        ]
+    else:
+        competitors = []
+
+    # ── Build market context ───────────────────────────────────────────────────
+    persona = str(resp_map.get('primary-persona') or '')
+    _pain_map = {10: 'CRITICAL', 9: 'CRITICAL', 8: 'HIGH', 7: 'HIGH', 6: 'MEDIUM', 5: 'MEDIUM'}
+    pain_intensity = _pain_map.get(urgency_int, 'LOW' if urgency_int < 4 else 'MEDIUM')
+    market_data = {
+        'pain_intensity': pain_intensity,
+        'willingness_to_pay': (
+            validation_method in ('interviews', 'yes_multiple', 'pays')
+            or 'pay' in validation_text.lower()
+        ),
+        'target_segment': persona[:300],
+    }
+
+    # ── Generate report ────────────────────────────────────────────────────────
+    mvr_data = _svc.generate_market_validity_report(
+        venture_record=venture,
+        evidence_items=evidence_items,
+        competitors=competitors,
+        market_data=market_data,
+    )
+
+    # Save for future requests
+    try:
+        new_report = MarketValidityReport(
+            user_id=user.id,
+            venture_id=venture.id,
+            report_data=mvr_data,
+        )
+        db.session.add(new_report)
+        db.session.commit()
+        generated_at = new_report.generated_at.isoformat() if new_report.generated_at else datetime.utcnow().isoformat()
+    except Exception:
+        db.session.rollback()
+        generated_at = datetime.utcnow().isoformat()
+
+    return jsonify({'report': mvr_data, 'generated_at': generated_at}), 200
 
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase3/interview-script ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ

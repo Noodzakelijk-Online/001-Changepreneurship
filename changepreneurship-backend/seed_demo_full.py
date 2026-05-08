@@ -15,6 +15,12 @@ from datetime import datetime
 from src.main import app
 from src.models.assessment import db, Assessment, AssessmentResponse, User, UserSession
 from src.models.founder_profile import FounderReadinessProfile, PhaseGate
+from src.models.market_research import MarketContext, CompetitorEntry
+from src.models.ecosystem import EvidenceLedgerEntry
+from src.models.business_pillars import BusinessPillarsBlueprint
+from src.models.concept_testing import ConceptTestResult
+from src.models.business_development import VentureEnvironment
+from src.models.prototype_testing import PrototypeTestResult
 from werkzeug.security import generate_password_hash
 
 USERNAME = 'demo_full'
@@ -448,6 +454,98 @@ def run():
 
         db.session.commit()
 
+        # ── S1: Seed MarketContext + CompetitorEntry for Phase 3 gate ────────
+        # Required for Phase 3 VALIDATED_COMPLETE (COMPLETED) status.
+        ctx = MarketContext(
+            user_id=uid,
+            target_segment='Early-stage entrepreneurs in CEE markets, 25-45 years old',
+            pain_intensity='HIGH',
+            willingness_to_pay=True,
+            estimated_price_range='50-200 USD/month',
+        )
+        db.session.add(ctx)
+        comp = CompetitorEntry(
+            user_id=uid,
+            name='Traditional Business School Programs',
+            description='MBA programs and executive education',
+            strengths='Brand recognition, credentials',
+            weaknesses='High cost, slow, theory-heavy',
+            is_direct=False,
+        )
+        db.session.add(comp)
+
+        # ── S1: Seed EvidenceLedgerEntry (Phase 3) for Phase 3+4 gates ───────
+        EVIDENCE_ITEMS = [
+            ('customer_interview', 'DIRECT',    'Interviewed 12 founders in Serbia and Croatia — all confirmed pain with fragmented advice'),
+            ('customer_interview', 'DIRECT',    'Video call with 3 Romanian startup founders: confirmed WTP of ~100 EUR/month'),
+            ('survey',             'INDIRECT',  'Online survey, 47 responses: 89% said they struggle to prioritize next step'),
+            ('survey',             'BEHAVIORAL','Pre-order form: 8 paid €49 deposit to reserve early access'),
+            ('loi',                'DIRECT',    'Signed LOI from Startup Grind Bucharest chapter to pilot with 20 founders'),
+        ]
+        for ev_type, strength, desc in EVIDENCE_ITEMS:
+            db.session.add(EvidenceLedgerEntry(
+                user_id=uid,
+                phase=3,
+                evidence_type=ev_type,
+                strength=strength,
+                description=desc,
+                source_url=None,
+            ))
+        print(f'  Phase 3 gate: MarketContext + 1 competitor + {len(EVIDENCE_ITEMS)} evidence items seeded')
+
+        # ── S1: Seed Phase 4/5/6 deliverables so Phase 5/6/7 gates pass ──────
+        # Phase 5 gate: requires BusinessPillarsBlueprint.deliverable_status = 'APPROVED'
+        db.session.add(BusinessPillarsBlueprint(
+            user_id=uid,
+            blueprint_data={'pillars': ['problem-solution fit', 'revenue model', 'team', 'go-to-market']},
+            coherence_score=88,
+            ready_for_concept_testing=True,
+            generated_at=now,
+            deliverable_status='APPROVED',
+            confidence_score=85,
+            evidence_count_at_generation=5,
+        ))
+        # Phase 6 gate: requires ConceptTestResult.adoption_signal != 'NONE'
+        db.session.add(ConceptTestResult(
+            user_id=uid,
+            result_data={'signal': 'STRONG', 'nps': 62, 'sample_size': 47},
+            adoption_signal='STRONG',
+            decision='PROCEED',
+            ready_for_business_dev=True,
+            generated_at=now,
+            deliverable_status='APPROVED',
+            confidence_score=90,
+            evidence_count_at_generation=5,
+        ))
+        # Phase 7 gate: requires VentureEnvironment.deliverable_status = 'APPROVED'
+        db.session.add(VentureEnvironment(
+            user_id=uid,
+            environment_data={'legal': 'LLC registered', 'banking': 'done', 'tools': 'configured'},
+            readiness_score=82,
+            operational_ready=True,
+            decision='APPROVED',
+            generated_at=now,
+            deliverable_status='APPROVED',
+            confidence_score=80,
+            evidence_count_at_generation=5,
+        ))
+        # Phase 7 gate needs PrototypeTestResult to validate Phase 7
+        db.session.add(PrototypeTestResult(
+            user_id=uid,
+            result_data={'decision': 'SCALE_CAREFULLY', 'insights': ['Strong retention signals', 'Revenue growing'], 'ready_to_scale': True},
+            scale_readiness='STRONG',
+            scale_score=78,
+            decision='SCALE_CAREFULLY',
+            ready_to_scale=True,
+            generated_at=now,
+            deliverable_status='APPROVED',
+            confidence_score=78,
+            evidence_count_at_generation=5,
+        ))
+        print('  Phase 4/5/6/7 deliverables seeded (APPROVED) — all phase gates will pass')
+
+        db.session.commit()
+
         print()
         print('=' * 60)
         print('  DEMO USER CREATED — 100% complete')
@@ -459,6 +557,61 @@ def run():
         print(f'  Responses: {total_r}')
         print('=' * 60)
 
+        # ── S1: Seed draft_phase3 test user (Phase 3 form complete, 0 evidence) ──
+        _seed_draft_phase3_user(db, now)
+
+
+def _seed_draft_phase3_user(db, now):
+    """
+    Creates a test user with Phase 3 assessment at 100% but no evidence.
+    This produces a DRAFT_COMPLETE gate — used by @s1-gates PW tests.
+    Credentials: draft_phase3 / DraftPhase32024!
+    """
+    from src.models.assessment import User, UserSession, Assessment
+    import secrets
+
+    DRAFT_EMAIL = 'draft_phase3@changepreneurship.test'
+    DRAFT_PASS  = 'DraftPhase32024!'
+    DRAFT_USER  = 'draft_phase3'
+
+    existing = User.query.filter_by(email=DRAFT_EMAIL).first()
+    if existing:
+        UserSession.query.filter_by(user_id=existing.id).delete()
+        db.session.delete(existing)
+        db.session.flush()
+
+    u = User(username=DRAFT_USER, email=DRAFT_EMAIL, password_hash=generate_password_hash(DRAFT_PASS))
+    db.session.add(u)
+    db.session.flush()
+
+    PHASE_NAMES = {
+        'self_discovery': 'Self Discovery Assessment',
+        'idea_discovery': 'Idea Discovery Assessment',
+        'market_research': 'Market Research',
+    }
+    for pid, pname in PHASE_NAMES.items():
+        db.session.add(Assessment(user_id=u.id, phase_id=pid, phase_name=pname,
+                                  progress_percentage=100.0, is_completed=True,
+                                  started_at=now, completed_at=now))
+
+    # No EvidenceLedgerEntry — Phase 3 gate = DRAFT_COMPLETE
+
+    tok = secrets.token_urlsafe(32)
+    db.session.add(UserSession(user_id=u.id, session_token=tok,
+                               expires_at=now.replace(year=now.year + 1)))
+    db.session.flush()
+
+    # Write token to file for PW tests
+    try:
+        with open('/tmp/playwright-draft-token.txt', 'w') as f:
+            f.write(tok)
+        print(f'  draft_phase3 user created (id={u.id}), token saved')
+    except Exception:
+        print(f'  draft_phase3 user created (id={u.id}), token: {tok}')
+
+    db.session.commit()
+
 
 if __name__ == '__main__':
     run()
+

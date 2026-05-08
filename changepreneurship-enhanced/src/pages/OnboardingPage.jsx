@@ -20,18 +20,19 @@ import {
   Lightbulb, TrendingUp, Users, DollarSign, Clock,
   Target, Shield, Rocket, ChevronRight,
 } from 'lucide-react';
+import { useAssessment } from '../contexts/AssessmentContext.jsx';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const ONBOARDING_KEY = 'cp_onboarding_v1_done';
 
 const STARTING_POINTS = [
-  { id: 'vague_idea',  icon: Lightbulb,  label: 'I have a rough idea',          desc: 'Something I want to explore but haven\'t fully defined yet' },
-  { id: 'clear_idea',  icon: Target,     label: 'I have a clear concept',        desc: 'I know the problem and have a solution in mind' },
-  { id: 'side_hustle', icon: TrendingUp, label: 'I already have something going', desc: 'Early traction, a few customers, or revenue' },
-  { id: 'no_idea',     icon: Brain,      label: 'No specific idea yet',           desc: 'I want to be entrepreneurial but don\'t know what to build' },
-  { id: 'impact',      icon: Users,      label: 'Social / civic / mission',       desc: 'Non-profit, cooperative, community project, or social enterprise' },
-  { id: 'returning',   icon: Shield,     label: 'I\'ve tried before',             desc: 'Returning from a previous failed or paused venture' },
+  { id: 'vague_idea',  icon: Lightbulb,  label: 'I have a rough idea',           desc: 'Something I want to explore but haven\'t fully defined yet',       targetSlug: 'self-discovery-assessment' },
+  { id: 'clear_idea',  icon: Target,     label: 'I have a clear concept',         desc: 'I know the problem and have a solution in mind',                   targetSlug: 'idea-discovery-assessment' },
+  { id: 'side_hustle', icon: TrendingUp, label: 'I already have something going', desc: 'Early traction, a few customers, or revenue',                      targetSlug: 'market-research' },
+  { id: 'no_idea',     icon: Brain,      label: 'No specific idea yet',           desc: 'I want to be entrepreneurial but don\'t know what to build',       targetSlug: 'self-discovery-assessment' },
+  { id: 'impact',      icon: Users,      label: 'Social / civic / mission',       desc: 'Non-profit, cooperative, community project, or social enterprise', targetSlug: 'self-discovery-assessment' },
+  { id: 'returning',   icon: Shield,     label: 'I\'ve tried before',             desc: 'Returning from a previous failed or paused venture',               targetSlug: 'self-discovery-assessment' },
 ];
 
 const FOUNDATION_QUESTIONS = [
@@ -401,13 +402,20 @@ export function isOnboardingDone() {
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
+  const { setStartingPoint } = useAssessment();
   const [step, setStep]                   = useState(0); // 0 welcome, 1 start, 2 questions, 3 snapshot
-  const [startingPoint, setStartingPoint] = useState(null);
+  const [startingPoint, setLocalStartingPoint] = useState(null);
   const [answers, setAnswers]             = useState({});
 
   function handleFinish() {
     markOnboardingDone();
-    navigate('/assessment/self-discovery-assessment', { replace: true });
+    // Persist starting point in AssessmentContext for adaptive routing
+    if (startingPoint) {
+      setStartingPoint(startingPoint);
+    }
+    const sp = STARTING_POINTS.find(s => s.id === startingPoint);
+    const slug = sp?.targetSlug || 'self-discovery-assessment';
+    navigate(`/assessment/${slug}`, { replace: true });
   }
 
   return (
@@ -427,7 +435,7 @@ export default function OnboardingPage() {
           <StepWelcome onNext={() => setStep(1)} />
         )}
         {step === 1 && (
-          <StepStartingPoint onNext={sp => { setStartingPoint(sp); setStep(2); }} />
+          <StepStartingPoint onNext={sp => { setLocalStartingPoint(sp); setStep(2); }} />
         )}
         {step === 2 && (
           <StepFoundationQuestions
