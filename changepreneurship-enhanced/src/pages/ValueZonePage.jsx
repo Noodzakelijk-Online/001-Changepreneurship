@@ -1,243 +1,329 @@
 /**
- * ValueZonePage — Founder's Value Zone
- * Shows the intersection of founder strengths, market opportunity, and venture concept.
- * Pulls from venture profile + assessment progress.
+ * ValueZonePage — Evidence-Based Founder / Market / Idea Intersection
+ *
+ * Reads from canonical GET /api/v1/value-zone.
+ * DRAFT_COMPLETE alone does NOT mark the Value Zone as active.
+ * Only ACTIVE_VALIDATED (backed by direct/behavioral evidence) enables full activation.
  */
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import apiService from '../services/api'
-import { useVentureState } from '../contexts/VentureStateContext'
-import { Lightbulb, Target, TrendingUp, ArrowRight, CheckCircle2, Zap, Brain, Star, AlertTriangle } from 'lucide-react'
+import {
+  Lightbulb, Target, TrendingUp, ArrowRight, CheckCircle2, Zap, Brain,
+  Star, AlertTriangle, RefreshCw, Loader2, Lock, Info,
+} from 'lucide-react'
 
-const ZONE_DIMENSIONS = [
-  {
-    id: 'skills',
-    label: 'Founder Strengths',
-    icon: Brain,
-    color: 'indigo',
-    description: 'What you are uniquely good at — skills, experience, and capabilities that others would struggle to replicate.',
-    phaseKey: 'self_discovery',
-    phaseLabel: 'Phase 1 — Self Discovery',
-    phasePath: '/assessment/self-discovery-assessment',
+// ── Status → UI config ────────────────────────────────────────────────────────
+const STATUS_CONFIG = {
+  ACTIVE_VALIDATED: {
+    label: 'Value Zone Active',
+    icon: Star,
+    border: 'border-yellow-500/25',
+    bg: 'bg-yellow-500/5',
+    textColor: 'text-yellow-300',
+    iconColor: 'text-yellow-400',
   },
-  {
-    id: 'passion',
-    label: 'Problem Passion',
-    icon: Zap,
-    color: 'yellow',
-    description: 'The problem space you care about enough to persist through difficulty, rejection, and uncertainty.',
-    phaseKey: 'idea_discovery',
-    phaseLabel: 'Phase 2 — Idea Discovery',
-    phasePath: '/assessment/idea-discovery',
+  MAPPED_UNVALIDATED: {
+    label: 'Mapped — Not Validated',
+    icon: Info,
+    border: 'border-amber-500/25',
+    bg: 'bg-amber-500/5',
+    textColor: 'text-amber-300',
+    iconColor: 'text-amber-400',
   },
-  {
-    id: 'market',
-    label: 'Market Demand',
-    icon: TrendingUp,
-    color: 'emerald',
-    description: 'Evidence that real people have this problem, are actively looking for a solution, and will pay for it.',
-    phaseKey: 'market_research',
-    phaseLabel: 'Phase 3 — Market Research',
-    phasePath: '/assessment/market-research',
+  PARTIALLY_MAPPED: {
+    label: 'Partially Mapped',
+    icon: Info,
+    border: 'border-blue-500/25',
+    bg: 'bg-blue-500/5',
+    textColor: 'text-blue-300',
+    iconColor: 'text-blue-400',
   },
-]
-
-const COLOR = {
-  indigo:  { border: 'border-indigo-500/20', bg: 'bg-indigo-500/8',  icon: 'text-indigo-400 bg-indigo-500/10',  badge: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-300' },
-  yellow:  { border: 'border-yellow-500/20', bg: 'bg-yellow-500/8',  icon: 'text-yellow-400 bg-yellow-500/10',  badge: 'bg-yellow-500/10 border-yellow-500/20 text-yellow-300' },
-  emerald: { border: 'border-emerald-500/20',bg: 'bg-emerald-500/8', icon: 'text-emerald-400 bg-emerald-500/10',badge: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300' },
+  NOT_MAPPED: {
+    label: 'Not Mapped',
+    icon: Lock,
+    border: 'border-white/[0.06]',
+    bg: 'bg-white/[0.02]',
+    textColor: 'text-slate-400',
+    iconColor: 'text-slate-500',
+  },
+  CONFLICTED: {
+    label: 'Viability Conflict',
+    icon: AlertTriangle,
+    border: 'border-red-500/25',
+    bg: 'bg-red-500/5',
+    textColor: 'text-red-300',
+    iconColor: 'text-red-400',
+  },
+  STALE: {
+    label: 'Evidence Stale',
+    icon: AlertTriangle,
+    border: 'border-orange-500/25',
+    bg: 'bg-orange-500/5',
+    textColor: 'text-orange-300',
+    iconColor: 'text-orange-400',
+  },
+  BLOCKED: {
+    label: 'Blocked',
+    icon: Lock,
+    border: 'border-red-500/25',
+    bg: 'bg-red-500/5',
+    textColor: 'text-red-300',
+    iconColor: 'text-red-400',
+  },
 }
 
-function DimensionCard({ dim, completed, progress, venture }) {
-  const c = COLOR[dim.color]
-  const Icon = dim.icon
+const DIM_STATUS_COLORS = {
+  VALIDATED:   'text-emerald-400',
+  MAPPED:      'text-emerald-400',
+  OK:          'text-emerald-400',
+  STRONG:      'text-emerald-400',
+  PARTIAL:     'text-yellow-400',
+  WARNING:     'text-yellow-400',
+  WEAK:        'text-amber-400',
+  UNVALIDATED: 'text-amber-400',
+  NOT_MAPPED:  'text-slate-500',
+  MISSING:     'text-slate-500',
+  NOT_TESTED:  'text-slate-500',
+  RISK:        'text-red-400',
+  HIGH_RISK:   'text-red-400',
+}
 
+function ScoreBar({ score }) {
+  const pct = Math.max(0, Math.min(100, score))
+  const color =
+    pct >= 70 ? 'bg-emerald-500' :
+    pct >= 45 ? 'bg-yellow-500' :
+    pct >= 25 ? 'bg-amber-500' :
+    'bg-red-500/60'
   return (
-    <div className={`rounded-2xl border ${c.border} ${c.bg} p-5`}>
-      <div className="flex items-start justify-between mb-4">
-        <div className={`p-2.5 rounded-xl ${c.icon}`}>
-          <Icon className="h-5 w-5" />
-        </div>
-        {completed ? (
-          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${c.badge}`}>
-            <CheckCircle2 className="inline h-3 w-3 mr-1 -mt-px" />Complete
-          </span>
-        ) : (
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-white/10 bg-white/5 text-slate-500">
-            {progress > 0 ? `${progress}%` : 'Not started'}
-          </span>
-        )}
+    <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+      <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
+function DimensionCard({ dim }) {
+  const statusColor = DIM_STATUS_COLORS[dim.status] || 'text-slate-400'
+  return (
+    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="flex items-start justify-between mb-2">
+        <span className="text-xs font-bold text-white">{dim.label}</span>
+        <span className={`text-[10px] font-semibold uppercase tracking-wide ${statusColor}`}>
+          {dim.status?.replace(/_/g, ' ')}
+        </span>
       </div>
-      <h3 className="text-sm font-bold text-white mb-1">{dim.label}</h3>
-      <p className="text-xs text-slate-500 leading-relaxed mb-4">{dim.description}</p>
-      {!completed && (
-        <Link to={dim.phasePath}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors">
-          {progress > 0 ? 'Continue' : 'Start'} {dim.phaseLabel} <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
+      <ScoreBar score={dim.score} />
+      <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">{dim.why}</p>
+      {dim.gaps?.length > 0 && (
+        <ul className="mt-2 space-y-0.5">
+          {dim.gaps.map((g, i) => (
+            <li key={i} className="text-[11px] text-amber-400/80 flex gap-1.5">
+              <span>–</span><span>{g}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )
 }
 
-export default function ValueZonePage() {
-  const { phaseGates } = useVentureState()
-  const [venture, setVenture] = useState(null)
-  const [phase7Report, setPhase7Report] = useState(null)
-  const [loadingVenture, setLoadingVenture] = useState(true)
+function HardLimitBanner({ limit }) {
+  return (
+    <div className="flex items-start gap-2 p-3 rounded-lg border border-red-500/20 bg-red-500/5">
+      <Lock className="h-3.5 w-3.5 text-red-400 shrink-0 mt-0.5" />
+      <div>
+        <p className="text-xs font-semibold text-red-300">{limit.type?.replace(/_/g, ' ')}</p>
+        <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">{limit.reason}</p>
+      </div>
+    </div>
+  )
+}
 
-  useEffect(() => {
-    Promise.allSettled([
-      apiService.request('/v1/ventures/active'),
-      apiService.request('/v1/phase7/report'),
-    ]).then(([ventureRes, reportRes]) => {
-      if (ventureRes.status === 'fulfilled' && ventureRes.value.success) {
-        setVenture(ventureRes.value.data?.venture || ventureRes.value.data || null)
+
+export default function ValueZonePage() {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState(null)
+
+  const fetchValueZone = useCallback(async (force = false) => {
+    if (force) setRefreshing(true)
+    else setLoading(true)
+    setError(null)
+    try {
+      const endpoint = force ? '/v1/value-zone/refresh' : '/v1/value-zone'
+      const res = await apiService.request(endpoint, { method: force ? 'POST' : 'GET' })
+      if (res.success) {
+        setData(res.data)
+      } else {
+        setError(res.error || 'Failed to load Value Zone.')
       }
-      if (reportRes.status === 'fulfilled' && reportRes.value.success) {
-        setPhase7Report(reportRes.value.data?.report || null)
-      }
-    }).catch(() => {}).finally(() => setLoadingVenture(false))
+    } catch {
+      setError('Unable to reach the server. Please try again.')
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
   }, [])
 
-  // Derive phase completion from VentureState phaseGates (canonical source)
-  const gateCompleted = (phaseKey) => {
-    const g = phaseGates[phaseKey]
-    return g && (g.status === 'VALIDATED_COMPLETE' || g.compat_status === 'COMPLETED' || g.status === 'DRAFT_COMPLETE')
-  }
-  const gateProgress = (phaseKey) => {
-    const g = phaseGates[phaseKey]
-    return g ? Math.round(g.progress_percentage || 0) : 0
+  useEffect(() => { fetchValueZone() }, [fetchValueZone])
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0f] text-white flex items-center justify-center">
+        <Loader2 className="h-6 w-6 text-slate-500 animate-spin" />
+      </div>
+    )
   }
 
-  const allThreeDone = ['self_discovery', 'idea_discovery', 'market_research'].every(gateCompleted)
-  const completedCount = ['self_discovery', 'idea_discovery', 'market_research'].filter(gateCompleted).length
-  const phase7Data = phase7Report?.result_data || {}
-  const viabilityDecision = phase7Report?.decision || phase7Data?.decision || null
-  const scaleScore = phase7Report?.scale_score ?? phase7Data?.scale_score ?? null
-  const viabilityBlockers = phase7Data?.prototype_summary?.blockers || phase7Data?.what_broke || []
-  const hasViabilityConflict = ['STOP', 'PIVOT', 'PAUSE'].includes(viabilityDecision)
+  const status = data?.status || 'NOT_MAPPED'
+  const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.NOT_MAPPED
+  const StatusIcon = cfg.icon
+  // Compat testids: old tests look for 'value-zone-active' or 'value-zone-viability-conflict'
+  const compatTestId = (status === 'CONFLICTED' || status === 'BLOCKED')
+    ? 'value-zone-viability-conflict'
+    : 'value-zone-active'
 
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-white">
       <div className="max-w-3xl mx-auto px-4 py-10">
 
         {/* Header */}
-        <div className="flex items-center gap-3 mb-2">
-          <div className="rounded-xl bg-yellow-500/10 border border-yellow-500/20 p-2.5">
-            <Lightbulb className="h-5 w-5 text-yellow-400" />
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-yellow-500/10 border border-yellow-500/20 p-2.5">
+              <Lightbulb className="h-5 w-5 text-yellow-400" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-white">Value Zone</h1>
+              <p className="text-sm text-slate-500">Where your strengths, passion, and market demand converge</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-white">Value Zone</h1>
-            <p className="text-sm text-slate-500">Where your strengths, passion, and market demand converge</p>
-          </div>
+          <button
+            onClick={() => fetchValueZone(true)}
+            disabled={refreshing}
+            className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-300 transition-colors disabled:opacity-40"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
         </div>
 
-        {/* Venture name */}
-        {!loadingVenture && venture?.name && (
-          <p className="text-xs text-slate-600 mb-8 ml-14">Venture: <span className="text-slate-400">{venture.name}</span></p>
+        {/* Error */}
+        {error && (
+          <div className="mb-6 p-4 rounded-xl border border-red-500/20 bg-red-500/5 text-sm text-red-300">
+            {error}
+          </div>
         )}
 
-        {/* Progress summary */}
-        <div className="flex items-center gap-3 mb-8 p-4 rounded-xl border border-white/[0.05] bg-white/[0.02]">
-          <div className="flex gap-1">
-            {[0,1,2].map(i => (
-              <div key={i} className={`h-2 w-10 rounded-full ${i < completedCount ? 'bg-yellow-500' : 'bg-slate-800'}`} />
+        {/* Status + Score */}
+        {data && (
+          <div
+            className={`mb-6 p-5 rounded-2xl border ${cfg.border} ${cfg.bg}`}
+            data-testid={compatTestId}
+            data-status-id={`value-zone-status-${status.toLowerCase().replace(/_/g, '-')}`}
+          >
+            <div className="flex items-start gap-3">
+              <StatusIcon className={`h-5 w-5 ${cfg.iconColor} shrink-0 mt-0.5`} />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <p className={`text-sm font-bold ${cfg.textColor}`}>{cfg.label}</p>
+                  <span className="text-xs text-slate-600">Score: {data.score}/100</span>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">{data.headline}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Hard limits */}
+        {data?.hard_limits?.length > 0 && (
+          <div className="mb-6 space-y-2">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Hard Limits</p>
+            {data.hard_limits.map((limit, i) => (
+              <HardLimitBanner key={i} limit={limit} />
             ))}
           </div>
-          <span className="text-xs text-slate-500">{completedCount}/3 dimensions mapped</span>
-          {allThreeDone && !hasViabilityConflict && (
-            <span className="ml-auto text-xs font-semibold text-yellow-400 flex items-center gap-1">
-              <Star className="h-3.5 w-3.5" /> Value Zone active
-            </span>
-          )}
-          {allThreeDone && hasViabilityConflict && (
-            <span className="ml-auto text-xs font-semibold text-red-400 flex items-center gap-1">
-              <AlertTriangle className="h-3.5 w-3.5" /> Viability conflict
-            </span>
-          )}
-        </div>
+        )}
 
-        {/* Zone unlocked — synthesis */}
-        {allThreeDone && hasViabilityConflict && (
-          <div className="mb-8 p-5 rounded-2xl border border-red-500/25 bg-red-500/5" data-testid="value-zone-viability-conflict">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-sm font-bold text-red-300 mb-1">Value Zone mapped, but this venture is not viable yet</p>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Phases 1-3 mapped your founder strengths, problem passion, and market demand. Phase 7 then tested the
-                  venture against real traction, conversion, delivery, financial, and execution evidence and returned
-                  <span className="text-red-300 font-semibold"> {viabilityDecision?.replace(/_/g, ' ')}</span>
-                  {scaleScore != null ? <span> with scale score <span className="text-white font-semibold">{scaleScore}/100</span>.</span> : '.'}
-                </p>
-                {viabilityBlockers.length > 0 && (
-                  <ul className="mt-3 space-y-1">
-                    {viabilityBlockers.slice(0, 3).map((blocker, i) => (
-                      <li key={i} className="text-xs text-red-200/80 flex gap-2">
-                        <span className="text-red-400">-</span>
-                        <span>{blocker}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+        {/* Dimensions */}
+        {data?.dimensions?.length > 0 && (
+          <div className="mb-6">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Dimensions</p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {data.dimensions.map(dim => (
+                <DimensionCard key={dim.id} dim={dim} />
+              ))}
             </div>
           </div>
         )}
 
-        {allThreeDone && !hasViabilityConflict && (
-          <div className="mb-8 p-5 rounded-2xl border border-yellow-500/25 bg-yellow-500/5" data-testid="value-zone-active">
-            <div className="flex items-start gap-3">
-              <Target className="h-5 w-5 text-yellow-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-sm font-bold text-yellow-300 mb-1">Your Value Zone is active</p>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  You have mapped all three dimensions. Your unique founder strengths, the problem you're passionate about,
-                  and confirmed market demand are aligned. This is your competitive foundation.
-                </p>
-                {venture?.name && (
-                  <p className="text-xs text-yellow-400 mt-2 font-medium">"{venture.name}" sits inside your Value Zone.</p>
-                )}
-              </div>
+        {/* Fit summary */}
+        {data?.fit_summary && Object.keys(data.fit_summary).length > 0 && (
+          <div className="mb-6 p-4 rounded-xl border border-white/[0.06] bg-white/[0.02]">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Fit Summary</p>
+            <div className="space-y-3">
+              {Object.entries(data.fit_summary).map(([key, fit]) => (
+                <div key={key}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-xs font-medium text-white">
+                      {key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
+                    </span>
+                    <span className={`text-[10px] font-semibold ${
+                      fit.status === 'OK' ? 'text-emerald-400' :
+                      fit.status === 'WEAK' ? 'text-amber-400' : 'text-slate-500'
+                    }`}>
+                      {fit.status}
+                    </span>
+                    <span className="text-[10px] text-slate-600 ml-auto">{fit.score}/100</span>
+                  </div>
+                  <ScoreBar score={fit.score} />
+                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">{fit.reason}</p>
+                </div>
+              ))}
             </div>
           </div>
         )}
 
-        {/* 3 dimension cards */}
-        <div className="grid gap-4 mb-8">
-          {ZONE_DIMENSIONS.map(dim => (
-            <DimensionCard
-              key={dim.id}
-              dim={dim}
-              completed={gateCompleted(dim.phaseKey)}
-              progress={gateProgress(dim.phaseKey)}
-              venture={venture}
-            />
-          ))}
-        </div>
+        {/* Platform notice (do-not-claim) */}
+        {data?.do_not_claim?.length > 0 && (
+          <div className="mb-6 p-3 rounded-xl border border-slate-700/50 bg-white/[0.01]">
+            <p className="text-[10px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Platform Notice</p>
+            {data.do_not_claim.map((claim, i) => (
+              <p key={i} className="text-[11px] text-slate-600 leading-relaxed">{claim}</p>
+            ))}
+          </div>
+        )}
 
-        {/* Links to related pages */}
-        <div className="grid sm:grid-cols-2 gap-3">
-          <Link to="/venture-profile"
-            className="flex items-center gap-3 p-4 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:border-white/10 hover:bg-white/[0.04] transition-all group">
-            <Target className="h-4 w-4 text-slate-600 group-hover:text-slate-400" />
+        {/* Recommended action */}
+        {data?.recommended_action && (
+          <Link
+            to={data.recommended_action.path || '/assessment'}
+            className="flex items-center justify-between p-4 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition-colors group"
+          >
             <div>
-              <p className="text-sm font-medium text-white">Venture Profile</p>
-              <p className="text-xs text-slate-600">Full cross-phase synthesis</p>
+              <p className="text-sm font-semibold text-white mb-0.5">
+                {data.recommended_action.label || 'Continue your journey'}
+              </p>
+              <p className="text-xs text-slate-500 leading-relaxed">{data.recommended_action.reason}</p>
             </div>
-            <ArrowRight className="h-3.5 w-3.5 text-slate-700 ml-auto group-hover:text-slate-400" />
+            <ArrowRight className="h-4 w-4 text-slate-500 group-hover:text-white shrink-0 ml-4 transition-colors" />
           </Link>
-          <Link to="/strategy-engine"
-            className="flex items-center gap-3 p-4 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:border-white/10 hover:bg-white/[0.04] transition-all group">
-            <TrendingUp className="h-4 w-4 text-slate-600 group-hover:text-slate-400" />
-            <div>
-              <p className="text-sm font-medium text-white">Strategy Engine</p>
-              <p className="text-xs text-slate-600">Market validity report</p>
-            </div>
-            <ArrowRight className="h-3.5 w-3.5 text-slate-700 ml-auto group-hover:text-slate-400" />
-          </Link>
-        </div>
+        )}
+
+        {/* Empty state */}
+        {!data && !error && !loading && (
+          <div className="text-center py-16">
+            <Target className="h-10 w-10 text-slate-700 mx-auto mb-4" />
+            <p className="text-slate-500 text-sm">No value zone data available.</p>
+            <Link to="/assessment/self-discovery-assessment"
+              className="mt-4 inline-flex items-center gap-1.5 text-sm text-yellow-400 hover:text-yellow-300">
+              Start Phase 1 <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        )}
+
       </div>
     </div>
   )

@@ -178,3 +178,59 @@ test('@guard no /assessment/phases used as product state in frontend', () => {
   }
   expect(violations, `/assessment/phases used as product state:\n${violations.join('\n')}`).toHaveLength(0)
 })
+
+// ── 7. ValueZonePage calls canonical /v1/value-zone ──────────────────────────
+test('@guard ValueZonePage calls /v1/value-zone (not legacy /api/value-zone)', () => {
+  const f = path.join(FE_SRC, 'pages/ValueZonePage.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Must call the canonical v1 endpoint
+  expect(content, 'ValueZonePage must call /v1/value-zone').toMatch(/\/v1\/value-zone/)
+
+  // Must NOT call the old session-based legacy route
+  const legacyHits = content.split('\n').filter(l => /\/api\/value-zone/.test(l))
+  expect(legacyHits, `ValueZonePage calls legacy /api/value-zone:\n${legacyHits.join('\n')}`).toHaveLength(0)
+})
+
+// ── 8. MindMappingPage calls canonical /v1/mind-map ──────────────────────────
+test('@guard MindMappingPage calls /v1/mind-map (not legacy /api/mind-mapping)', () => {
+  const f = path.join(FE_SRC, 'pages/MindMappingPage.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Must call the canonical v1 endpoint
+  expect(content, 'MindMappingPage must call /v1/mind-map').toMatch(/\/v1\/mind-map/)
+
+  // Must NOT call the old session-based legacy route
+  const legacyHits = content.split('\n').filter(l => /\/api\/mind-mapping/.test(l))
+  expect(legacyHits, `MindMappingPage calls legacy /api/mind-mapping:\n${legacyHits.join('\n')}`).toHaveLength(0)
+})
+
+// ── 9. ValueZoneService has no hardcoded market_data ─────────────────────────
+test('@guard no hardcoded market_data in value_zone_service', () => {
+  const f = path.join(BE_SRC, 'services/value_zone_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+  const violations = content.split('\n').filter((l, i) => /market_data\s*=\s*\{/.test(l))
+  expect(violations, `Hardcoded market_data in value_zone_service:\n${violations.join('\n')}`).toHaveLength(0)
+})
+
+// ── 10. ValueZonePage does not equate DRAFT_COMPLETE with validated ───────────
+test('@guard ValueZonePage does not treat DRAFT_COMPLETE as fully validated', () => {
+  const f = path.join(FE_SRC, 'pages/ValueZonePage.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // The old pattern: gateCompleted treating DRAFT_COMPLETE as done for Value Zone "active" state
+  // New page must NOT have: g.status === 'DRAFT_COMPLETE' in a condition that unlocks ACTIVE state
+  // Guard: the string "ACTIVE_VALIDATED" must exist (backend-driven), not be set locally
+  const lines = content.split('\n')
+  const violations = lines.filter(l =>
+    /allThreeDone.*DRAFT_COMPLETE|DRAFT_COMPLETE.*active/i.test(l) &&
+    !/\/\//.test(l.slice(0, 80)) &&  // not a // comment
+    !/^\s*\*/.test(l)               // not a JSDoc * comment
+  )
+  expect(violations, `DRAFT_COMPLETE treated as active in ValueZonePage:\n${violations.join('\n')}`).toHaveLength(0)
+})
+

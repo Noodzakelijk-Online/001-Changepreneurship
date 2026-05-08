@@ -15,6 +15,7 @@ from src.models.external_connection import ExternalConnection  # noqa: F401
 from src.models.data_consent_log import DataConsentLog  # noqa: F401
 from src.models.venture import Venture  # noqa: F401
 from src.models.market_research import CompetitorEntry, MarketContext, MarketValidityReport  # noqa: F401
+from src.models.ecosystem import VentureStateSnapshot, PhaseInvalidationLog, EvidenceLedgerEntry  # noqa: F401 Sprint E1
 from src.utils.limiter import limiter
 from src.routes.user import user_bp
 from src.routes.auth import auth_bp
@@ -43,6 +44,12 @@ from src.routes.routing import routing_bp
 from src.routes.actions import actions_bp
 from src.routes.progress import progress_bp
 from src.routes.safety import safety_bp
+from src.routes.venture_state import venture_state_bp  # Sprint E2
+from src.routes.evidence import evidence_bp  # Sprint E3
+from src.routes.deliverables import deliverables_bp  # Sprint P2
+from src.routes.graduation import graduation_bp  # Sprint P5
+from src.routes.value_zone_v1 import value_zone_v1_bp  # Sprint S2
+from src.routes.mind_map_v1 import mind_map_v1_bp  # Sprint S2
 
 app = Flask(__name__, static_folder=os.path.join(os.path.dirname(__file__), "static"))
 # Trust exactly 1 proxy (Caddy) so get_remote_address returns the real client IP
@@ -56,6 +63,7 @@ if not _secret_key:
     _secret_key = "dev-only-insecure-key-do-not-use-in-production"
     print("[WARNING] SECRET_KEY not set ΓÇö using insecure dev key. Set SECRET_KEY in production!")
 app.config["SECRET_KEY"] = _secret_key
+app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
 
 # CORS Configuration
 _flask_env = os.getenv("FLASK_ENV", "development")
@@ -75,7 +83,7 @@ CORS(
     resources={
         r"/api/*": {
             "origins": origins,
-            "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             "allow_headers": ["Content-Type", "Authorization"],
             "supports_credentials": True,
         }
@@ -149,6 +157,12 @@ app.register_blueprint(routing_bp, url_prefix="/api/v1")
 app.register_blueprint(actions_bp, url_prefix="/api/v1")
 app.register_blueprint(progress_bp, url_prefix="/api/v1")
 app.register_blueprint(safety_bp, url_prefix="/api/v1")
+app.register_blueprint(venture_state_bp, url_prefix="/api/v1")  # Sprint E2
+app.register_blueprint(evidence_bp, url_prefix="/api/v1")  # Sprint E3
+app.register_blueprint(deliverables_bp, url_prefix="/api/v1")  # Sprint P2
+app.register_blueprint(graduation_bp, url_prefix="/api/v1")  # Sprint P5
+app.register_blueprint(value_zone_v1_bp, url_prefix="/api/v1")  # Sprint S2
+app.register_blueprint(mind_map_v1_bp, url_prefix="/api/v1")  # Sprint S2
 
 # Database configuration
 database_url = os.getenv("DATABASE_URL")

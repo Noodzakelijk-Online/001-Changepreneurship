@@ -1,0 +1,579 @@
+"""
+MindMapService — S2 Venture Dependency Graph
+=============================================
+Builds a deterministic node/edge graph from the current venture state.
+
+Nodes represent key venture entities:
+  FOUNDER_PROFILE, VENTURE_CONCEPT, PROBLEM, TARGET_CUSTOMER,
+  VALUE_PROPOSITION, MARKET_VERDICT, BUSINESS_PILLAR,
+  EVIDENCE, COMPETITOR, ASSUMPTION, BLOCKER
+
+Edges represent relationships:
+  DEPENDS_ON, VALIDATED_BY, AFFECTS, GENERATED, BLOCKS, UNLOCKS
+
+All node statuses are derived from authoritative sources (VentureState,
+EvidenceLedger, deliverables). No invented confidence.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+_DONE = ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
+
+
+def _gate_to_node_status(gate: dict) -> str:
+    status = gate.get('status', 'NOT_STARTED')
+    if status == 'VALIDATED_COMPLETE':
+        return 'VALIDATED'
+    if status == 'DRAFT_COMPLETE':
+        return 'DRAFT'
+    if status == 'IN_PROGRESS':
+        return 'DRAFT'
+    if status == 'BLOCKED':
+        return 'BLOCKED'
+    return 'MISSING'
+
+
+def _evidence_confidence(strength: str) -> int:
+    return {
+        'BELIEF': 10,
+        'OPINION': 20,
+        'DESK_RESEARCH': 35,
+        'AI_RESEARCH': 35,
+        'INDIRECT': 55,
+        'DIRECT': 75,
+        'BEHAVIORAL': 90,
+    }.get(strength, 20)
+
+
+class MindMapService:
+    """Builds a venture dependency graph from all available data sources."""
+
+    def compute(self, user_id: int) -> Dict[str, Any]:
+        try:
+            return self._build(user_id)
+        except Exception:
+            logger.exception('[MindMap] compute failed user_id=%d', user_id)
+            return self._empty(user_id)
+
+    # ------------------------------------------------------------------
+    # Internal build
+    # ------------------------------------------------------------------
+
+    def _build(self, user_id: int) -> Dict[str, Any]:
+        from src.services.venture_state_service import VentureStateService
+        from src.models.venture_record import VentureRecord
+        from src.models.ecosystem import EvidenceLedgerEntry
+        from src.models.market_research import MarketContext, CompetitorEntry
+        from src.models.founder_profile import FounderReadinessProfile
+        from src.models.business_pillars import BusinessPillarsBlueprint
+
+        state = VentureStateService().get_or_compute(user_id)
+        phase_gates = state.get('phase_gates', {})
+        blockers = state.get('blockers', [])
+        evidence_summary = state.get('evidence_summary', {})
+        stale_evidence = state.get('stale_evidence', [])
+        venture_id = state.get('venture_id')
+
+        venture = (
+            VentureRecord.query
+            .filter_by(user_id=user_id, is_active=True)
+            .order_by(VentureRecord.version.desc())
+            .first()
+        )
+        founder_profile = FounderReadinessProfile.query.filter_by(
+            user_id=user_id, is_latest=True
+        ).first()
+        market_ctx = MarketContext.query.filter_by(user_id=user_id).first()
+
+        # Cap lists to avoid enormous payloads
+        evidence_items = (
+            EvidenceLedgerEntry.query.filter_by(user_id=user_id)
+            .order_by(EvidenceLedgerEntry.id.desc())
+            .limit(10)
+            .all()
+        )
+        competitors = CompetitorEntry.query.filter_by(user_id=user_id).limit(5).all()
+
+        blueprint: Optional[Any] = None
+        if venture_id:
+            blueprint = (
+                BusinessPillarsBlueprint.query
+                .filter_by(user_id=user_id, venture_id=venture_id)
+                .order_by(BusinessPillarsBlueprint.generated_at.desc())
+                .first()
+            )
+
+        nodes: List[Dict[str, Any]] = []
+        edges: List[Dict[str, Any]] = []
+        stale_ids = {s['id'] for s in stale_evidence}
+
+        # ── 1. Founder Profile ────────────────────────────────────────────
+        p1_gate = phase_gates.get('self_discovery', {})
+        fp_status = _gate_to_node_status(p1_gate)
+        nodes.append({
+            'id': 'founder_profile',
+            'type': 'FOUNDER_PROFILE',
+            'label': 'Founder Profile',
+            'value': 'Phase 1 complete' if fp_status in ('VALIDATED', 'DRAFT') else None,
+            'status': fp_status,
+            'phase': 1,
+            'source': {'kind': 'FounderReadinessProfile', 'exists': founder_profile is not None},
+            'confidence': (
+                round(
+                    ((founder_profile.skills_experience_score or 50)
+                     + (founder_profile.motivation_quality_score or 50)) / 2
+                )
+                if founder_profile and founder_profile.skills_experience_score is not None
+                else 50
+            ),
+            'evidence_ids': [],
+            'missing': [] if fp_status in ('VALIDATED', 'DRAFT') else [
+                'Complete Phase 1 Self Discovery Assessment.'
+            ],
+            'stale': False,
+            'cta': (
+                None if fp_status in ('VALIDATED', 'DRAFT')
+                else {'label': 'Start Phase 1', 'path': '/assessment/self-discovery-assessment'}
+            ),
+        })
+
+        # ── 2. Venture Concept ────────────────────────────────────────────
+        p2_gate = phase_gates.get('idea_discovery', {})
+        vc_status = _gate_to_node_status(p2_gate)
+        nodes.append({
+            'id': 'venture_concept',
+            'type': 'VENTURE_CONCEPT',
+            'label': 'Venture Concept',
+            'value': (
+                (venture.idea_clarified or venture.idea_raw or None)
+                if venture else None
+            ),
+            'status': vc_status,
+            'phase': 2,
+            'source': {'kind': 'VentureRecord', 'id': venture.id if venture else None},
+            'confidence': venture.confidence_score if (venture and venture.confidence_score) else (
+                50 if vc_status in ('VALIDATED', 'DRAFT') else 0
+            ),
+            'evidence_ids': [],
+            'missing': [] if vc_status in ('VALIDATED', 'DRAFT') else [
+                'Complete Phase 2 Idea Discovery.'
+            ],
+            'stale': bool(venture and getattr(venture, 'invalidated_at', None)),
+            'cta': (
+                None if vc_status in ('VALIDATED', 'DRAFT')
+                else {'label': 'Start Phase 2', 'path': '/assessment/idea-discovery'}
+            ),
+        })
+        edges.append({
+            'id': 'founder_profile__unlocks__venture_concept',
+            'from': 'founder_profile',
+            'to': 'venture_concept',
+            'type': 'UNLOCKS',
+        })
+
+        # ── 3. Problem ────────────────────────────────────────────────────
+        problem_val = venture.problem_statement if venture else None
+        nodes.append({
+            'id': 'problem',
+            'type': 'PROBLEM',
+            'label': 'Core Problem',
+            'value': problem_val,
+            'status': 'DRAFT' if problem_val else 'MISSING',
+            'phase': 2,
+            'source': {'kind': 'VentureRecord', 'field': 'problem_statement'},
+            'confidence': 60 if problem_val else 0,
+            'evidence_ids': [],
+            'missing': [] if problem_val else ['Define your problem statement in Phase 2.'],
+            'stale': False,
+            'cta': (
+                None if problem_val
+                else {'label': 'Define Problem', 'path': '/assessment/idea-discovery'}
+            ),
+        })
+        edges.append({
+            'id': 'venture_concept__generates__problem',
+            'from': 'venture_concept',
+            'to': 'problem',
+            'type': 'GENERATED',
+        })
+
+        # ── 4. Target Customer ────────────────────────────────────────────
+        customer_val = venture.target_user_hypothesis if venture else None
+        direct_evidence = [e for e in evidence_items if e.strength in ('DIRECT', 'BEHAVIORAL')]
+        customer_status = (
+            'VALIDATED' if direct_evidence
+            else ('ASSUMED' if customer_val else 'MISSING')
+        )
+        nodes.append({
+            'id': 'target_customer',
+            'type': 'TARGET_CUSTOMER',
+            'label': 'Target Customer',
+            'value': customer_val,
+            'status': customer_status,
+            'phase': 2,
+            'source': {'kind': 'VentureRecord', 'field': 'target_user_hypothesis'},
+            'confidence': 75 if direct_evidence else (50 if customer_val else 0),
+            'evidence_ids': [e.id for e in direct_evidence],
+            'missing': (
+                [] if direct_evidence
+                else (
+                    ['Add direct customer evidence to validate hypothesis.']
+                    if customer_val
+                    else ['Define target customer in Phase 2.']
+                )
+            ),
+            'stale': False,
+            'cta': (
+                {'label': 'Add Evidence', 'path': '/evidence-ledger'}
+                if customer_val and not direct_evidence
+                else None
+            ),
+        })
+        edges.append({
+            'id': 'problem__depends_on__target_customer',
+            'from': 'problem',
+            'to': 'target_customer',
+            'type': 'DEPENDS_ON',
+        })
+        for ev in direct_evidence:
+            edges.append({
+                'id': f'target_customer__validated_by__e{ev.id}',
+                'from': 'target_customer',
+                'to': f'evidence_{ev.id}',
+                'type': 'VALIDATED_BY',
+                'strength': ev.strength,
+            })
+
+        # ── 5. Value Proposition ─────────────────────────────────────────
+        vp_val = venture.value_proposition if venture else None
+        nodes.append({
+            'id': 'value_proposition',
+            'type': 'VALUE_PROPOSITION',
+            'label': 'Value Proposition',
+            'value': vp_val,
+            'status': 'DRAFT' if vp_val else 'MISSING',
+            'phase': 2,
+            'source': {'kind': 'VentureRecord', 'field': 'value_proposition'},
+            'confidence': 55 if vp_val else 0,
+            'evidence_ids': [],
+            'missing': [] if vp_val else ['Define value proposition in Phase 2.'],
+            'stale': False,
+            'cta': (
+                None if vp_val
+                else {'label': 'Define Value Prop', 'path': '/assessment/idea-discovery'}
+            ),
+        })
+        edges.append({
+            'id': 'value_proposition__depends_on__problem',
+            'from': 'value_proposition',
+            'to': 'problem',
+            'type': 'DEPENDS_ON',
+        })
+        edges.append({
+            'id': 'value_proposition__depends_on__target_customer',
+            'from': 'value_proposition',
+            'to': 'target_customer',
+            'type': 'DEPENDS_ON',
+        })
+
+        # ── 6. Evidence items ─────────────────────────────────────────────
+        for ev in evidence_items:
+            nodes.append({
+                'id': f'evidence_{ev.id}',
+                'type': 'EVIDENCE',
+                'label': f'{ev.strength} — {ev.evidence_type}',
+                'value': (ev.description[:120] if ev.description else None),
+                'status': 'STALE' if ev.id in stale_ids else 'VALIDATED',
+                'phase': ev.phase,
+                'source': {'kind': 'EvidenceLedgerEntry', 'id': ev.id},
+                'confidence': _evidence_confidence(ev.strength),
+                'evidence_ids': [],
+                'missing': [],
+                'stale': ev.id in stale_ids,
+                'cta': None,
+            })
+
+        # ── 7. Competitors ────────────────────────────────────────────────
+        for comp in competitors:
+            nodes.append({
+                'id': f'competitor_{comp.id}',
+                'type': 'COMPETITOR',
+                'label': comp.name or 'Unnamed Competitor',
+                'value': comp.description,
+                'status': 'VALIDATED',
+                'phase': 3,
+                'source': {'kind': 'CompetitorEntry', 'id': comp.id},
+                'confidence': 70,
+                'evidence_ids': [],
+                'missing': [],
+                'stale': False,
+                'cta': None,
+            })
+
+        # ── 8. Assumptions (first 5) ──────────────────────────────────────
+        for i, assumption in enumerate((venture.assumptions or [])[:5] if venture else []):
+            a_text = (
+                assumption if isinstance(assumption, str)
+                else assumption.get('text', str(assumption))
+            )
+            tested = (
+                assumption.get('tested', False)
+                if isinstance(assumption, dict)
+                else False
+            )
+            nodes.append({
+                'id': f'assumption_{i}',
+                'type': 'ASSUMPTION',
+                'label': f'Assumption {i + 1}',
+                'value': a_text[:200],
+                'status': 'VALIDATED' if tested else 'ASSUMED',
+                'phase': 2,
+                'source': {'kind': 'VentureRecord', 'field': 'assumptions'},
+                'confidence': 65 if tested else 25,
+                'evidence_ids': [],
+                'missing': [] if tested else ['Test this assumption with direct evidence.'],
+                'stale': False,
+                'cta': (
+                    {'label': 'Add Evidence', 'path': '/evidence-ledger'}
+                    if not tested else None
+                ),
+            })
+
+        # ── 9. Market Verdict ─────────────────────────────────────────────
+        p3_gate = phase_gates.get('market_research', {})
+        mv_status = _gate_to_node_status(p3_gate)
+        has_direct = evidence_summary.get('has_direct_evidence', False)
+        if mv_status == 'VALIDATED' and not has_direct:
+            mv_status = 'DRAFT'  # form complete but evidence weak
+        nodes.append({
+            'id': 'market_verdict',
+            'type': 'MARKET_VERDICT',
+            'label': 'Market Verdict',
+            'value': (
+                market_ctx.target_segment
+                if market_ctx and market_ctx.target_segment
+                else None
+            ),
+            'status': mv_status,
+            'phase': 3,
+            'source': {'kind': 'PhaseGate', 'phase_id': 'market_research'},
+            'confidence': (
+                80 if mv_status == 'VALIDATED'
+                else (50 if mv_status == 'DRAFT' else 0)
+            ),
+            'evidence_ids': [e.id for e in evidence_items],
+            'missing': p3_gate.get('validation_missing', []),
+            'stale': False,
+            'cta': (
+                {'label': 'Phase 3 — Market Research', 'path': '/assessment/market-research'}
+                if mv_status not in ('VALIDATED',)
+                else None
+            ),
+        })
+        for ev in evidence_items:
+            edges.append({
+                'id': f'market_verdict__validated_by__e{ev.id}',
+                'from': 'market_verdict',
+                'to': f'evidence_{ev.id}',
+                'type': 'VALIDATED_BY',
+                'strength': ev.strength,
+            })
+
+        # ── 10. Business Pillars ──────────────────────────────────────────
+        p4_gate = phase_gates.get('business_pillars', {})
+        if p4_gate.get('locked'):
+            bp_status = 'BLOCKED'
+        elif blueprint:
+            bp_status = (
+                'APPROVED' if getattr(blueprint, 'deliverable_status', '') == 'APPROVED'
+                else ('STALE' if getattr(blueprint, 'invalidated_at', None) else 'DRAFT')
+            )
+        else:
+            bp_status = _gate_to_node_status(p4_gate)
+
+        nodes.append({
+            'id': 'business_pillars',
+            'type': 'BUSINESS_PILLAR',
+            'label': 'Business Pillars',
+            'value': (
+                f'Blueprint generated (coherence {blueprint.coherence_score}/100)'
+                if blueprint and blueprint.coherence_score
+                else ('Blueprint generated' if blueprint else None)
+            ),
+            'status': bp_status,
+            'phase': 4,
+            'source': {
+                'kind': 'BusinessPillarsBlueprint',
+                'id': blueprint.id if blueprint else None,
+            },
+            'confidence': (blueprint.coherence_score if blueprint and blueprint.coherence_score else 0),
+            'evidence_ids': [],
+            'missing': (
+                p4_gate.get('validation_missing', [])
+                or ([] if blueprint else ['Generate Business Pillars Blueprint in Phase 4.'])
+            ),
+            'stale': bool(blueprint and getattr(blueprint, 'invalidated_at', None)),
+            'cta': (
+                {'label': 'Phase 4 — Business Pillars', 'path': '/assessment/business-pillars-planning'}
+                if bp_status in ('MISSING', 'BLOCKED')
+                else None
+            ),
+        })
+        edges.append({
+            'id': 'business_pillars__depends_on__market_verdict',
+            'from': 'business_pillars',
+            'to': 'market_verdict',
+            'type': 'DEPENDS_ON',
+        })
+        edges.append({
+            'id': 'business_pillars__depends_on__value_proposition',
+            'from': 'business_pillars',
+            'to': 'value_proposition',
+            'type': 'DEPENDS_ON',
+        })
+        if not has_direct:
+            edges.append({
+                'id': 'business_pillars__needs__direct_evidence',
+                'from': 'business_pillars',
+                'to': 'target_customer',
+                'type': 'BLOCKS',
+                'note': 'Business Pillars cannot be fully validated without direct/behavioral evidence.',
+            })
+
+        # ── 11. Active Blockers ───────────────────────────────────────────
+        for blocker in blockers[:3]:
+            bid = f'blocker_{blocker["id"]}'
+            nodes.append({
+                'id': bid,
+                'type': 'BLOCKER',
+                'label': f'{blocker["severity"]} — {blocker["type"]}',
+                'value': blocker.get('what_is_blocked'),
+                'status': 'BLOCKED',
+                'phase': None,
+                'source': {'kind': 'BlockerEvent', 'id': blocker['id']},
+                'confidence': None,
+                'evidence_ids': [],
+                'missing': (
+                    [blocker['unlock_condition']]
+                    if blocker.get('unlock_condition')
+                    else []
+                ),
+                'stale': False,
+                'cta': None,
+            })
+
+        # ── Summary ───────────────────────────────────────────────────────
+        validated_count = sum(1 for n in nodes if n['status'] in ('VALIDATED', 'APPROVED'))
+        blocked_count = sum(1 for n in nodes if n['status'] == 'BLOCKED')
+        stale_count = sum(1 for n in nodes if n.get('stale'))
+        critical_gap = self._critical_gap(phase_gates, has_direct, customer_val, vp_val)
+
+        return {
+            'venture_id': venture_id,
+            'computed_at': datetime.utcnow().isoformat(),
+            'source_version': {
+                'venture_state_computed_at': state.get('computed_at'),
+                'evidence_count': len(evidence_items),
+                'competitor_count': len(competitors),
+            },
+            'summary': {
+                'total_nodes': len(nodes),
+                'validated_nodes': validated_count,
+                'blocked_nodes': blocked_count,
+                'stale_nodes': stale_count,
+                'critical_gap': critical_gap,
+            },
+            'nodes': nodes,
+            'edges': edges,
+            # recent_changes: PhaseInvalidationLog integration planned for S4
+            'recent_changes': [],
+            'recommended_action': self._recommended_action(
+                phase_gates, has_direct, p4_gate
+            ),
+        }
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    def _critical_gap(
+        self,
+        phase_gates: dict,
+        has_direct: bool,
+        customer_val: Optional[str],
+        vp_val: Optional[str],
+    ) -> Optional[str]:
+        if phase_gates.get('self_discovery', {}).get('status') not in _DONE:
+            return 'Phase 1 not complete — founder profile missing'
+        if phase_gates.get('idea_discovery', {}).get('status') not in _DONE:
+            return 'Phase 2 not complete — idea concept missing'
+        if not customer_val:
+            return 'Target customer not defined — Phase 2 incomplete'
+        if not has_direct:
+            return 'No direct/behavioral evidence — target customer is assumed, not validated'
+        if phase_gates.get('business_pillars', {}).get('locked'):
+            return 'Business Pillars blocked — direct evidence required to unlock'
+        return None
+
+    def _recommended_action(
+        self, phase_gates: dict, has_direct: bool, p4_gate: dict
+    ) -> Dict[str, Any]:
+        if phase_gates.get('self_discovery', {}).get('status') not in _DONE:
+            return {
+                'type': 'START_PHASE_1',
+                'reason': 'Phase 1 is the foundation of the venture map.',
+                'path': '/assessment/self-discovery-assessment',
+            }
+        if phase_gates.get('idea_discovery', {}).get('status') not in _DONE:
+            return {
+                'type': 'COMPLETE_PHASE_2',
+                'reason': 'Phase 2 defines the core venture concept, problem, and target customer.',
+                'path': '/assessment/idea-discovery',
+            }
+        if not has_direct:
+            return {
+                'type': 'ADD_DIRECT_EVIDENCE',
+                'reason': (
+                    'Target customer and market verdict remain assumed '
+                    'until direct/behavioral evidence exists.'
+                ),
+                'path': '/evidence-ledger',
+            }
+        if p4_gate.get('locked'):
+            return {
+                'type': 'UNLOCK_PHASE_4',
+                'reason': p4_gate.get('lock_reason', 'Phase 4 is locked.'),
+                'path': '/evidence-ledger',
+            }
+        return {
+            'type': 'CONTINUE_JOURNEY',
+            'reason': 'Keep progressing through the remaining phases.',
+            'path': '/assessment',
+        }
+
+    def _empty(self, user_id: int) -> Dict[str, Any]:
+        return {
+            'venture_id': None,
+            'computed_at': datetime.utcnow().isoformat(),
+            'source_version': {},
+            'summary': {
+                'total_nodes': 0,
+                'validated_nodes': 0,
+                'blocked_nodes': 0,
+                'stale_nodes': 0,
+                'critical_gap': 'Unable to compute mind map.',
+            },
+            'nodes': [],
+            'edges': [],
+            'recent_changes': [],
+            'recommended_action': {
+                'type': 'START_PHASE_1',
+                'reason': 'Start Phase 1 to begin mapping your venture.',
+                'path': '/assessment/self-discovery-assessment',
+            },
+        }
