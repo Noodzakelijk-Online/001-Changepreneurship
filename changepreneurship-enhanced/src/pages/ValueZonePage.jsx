@@ -289,9 +289,17 @@ export default function ValueZonePage() {
         {/* Evidence basis */}
         {data?.evidence_basis_details?.length > 0 && (
           <div className="mb-6 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">
-              Market Evidence Basis ({data.evidence_basis_details.length})
-            </p>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                Market Evidence Basis ({data.evidence_basis_details.length})
+              </p>
+              <Link
+                to="/evidence-ledger"
+                className="text-[10px] text-blue-400 hover:text-blue-300 transition-colors flex items-center gap-1"
+              >
+                View all <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
             <div className="space-y-2">
               {data.evidence_basis_details.map(ev => (
                 <div
@@ -316,14 +324,19 @@ export default function ValueZonePage() {
                       }`}>
                         {ev.strength}
                       </span>
+                      {ev.type && (
+                        <span className="text-[10px] text-slate-500 capitalize">
+                          {ev.type.replace(/_/g, ' ')}
+                        </span>
+                      )}
                       {ev.phase && (
-                        <span className="text-[10px] text-slate-600">Phase {ev.phase}</span>
+                        <span className="text-[10px] text-slate-600">· Phase {ev.phase}</span>
                       )}
                       {ev.stale && (
-                        <span className="text-[10px] text-orange-400">stale</span>
+                        <span className="text-[10px] font-semibold text-orange-400 bg-orange-500/10 px-1 rounded">stale</span>
                       )}
-                      {ev.externally_validated && (
-                        <span className="text-[10px] text-emerald-400">validated</span>
+                      {ev.externally_validated && !ev.stale && (
+                        <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-1 rounded">validated</span>
                       )}
                     </div>
                     {ev.description && (

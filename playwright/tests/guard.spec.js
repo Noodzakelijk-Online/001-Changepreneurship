@@ -303,3 +303,82 @@ test('@guard ValueZoneService returns evidence_basis_details in response', () =>
   )
 })
 
+// ── 15. Phase 4 regression guard ─────────────────────────────────────────────
+// The Phase 4 direct evidence gate must count ALL DIRECT/BEHAVIORAL evidence,
+// NOT only evidence tagged with phase=4. This guard ensures the logic is never
+// regressed back to the naive phase==4 filter.
+test('@guard Phase 4 direct count does NOT filter by phase==4', () => {
+  const f = path.join(BE_SRC, 'services/evidence_analysis_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // The _direct_count_for_phase method must exist
+  expect(content, 'evidence_analysis_service must define _direct_count_for_phase').toMatch(
+    /_direct_count_for_phase/
+  )
+
+  // Within the phase_num == 4 branch there must NOT be a ".phase == 4" or ".phase=4" filter
+  // Strategy: extract the lines around "if phase_num == 4" and assert no `phase == 4` filter
+  const lines = content.split('\n')
+  const p4BranchStart = lines.findIndex(l => /if phase_num == 4/.test(l))
+  if (p4BranchStart === -1) {
+    // Method exists but uses different approach — just verify no hard phase==4 ORM filter
+    const hasHardPhase4Filter = /\.filter\([^)]*phase\s*==\s*4/.test(content) ||
+                                /filter_by\([^)]*phase\s*=\s*4/.test(content)
+    expect(hasHardPhase4Filter, 'Phase 4 gate must not filter EvidenceLedgerEntry by phase==4').toBe(false)
+    return
+  }
+
+  // Scan the branch: lines between p4BranchStart and the next `else` or dedent
+  const branchLines = []
+  for (let i = p4BranchStart + 1; i < Math.min(lines.length, p4BranchStart + 15); i++) {
+    const line = lines[i]
+    // Stop at else/elif at the same indentation level
+    if (/^\s*(else|elif)\s/.test(line) && !/^\s{8,}/.test(line)) break
+    branchLines.push(line)
+  }
+  const branchText = branchLines.join('\n')
+
+  // The phase==4 branch must NOT add a phase filter to the query
+  const hasBadPhaseFilter = /\.phase\s*==\s*4/.test(branchText) ||
+                            /phase\s*=\s*4/.test(branchText) ||
+                            /filter\([^)]*EvidenceLedgerEntry\.phase/.test(branchText)
+
+  expect(hasBadPhaseFilter,
+    'Phase 4 direct count branch must NOT filter by phase==4 — it must count evidence from ALL phases'
+  ).toBe(false)
+})
+
+// ── 16. Phase 4 regression guard — unit test coverage exists ─────────────────
+test('@guard phase4 regression unit test exists', () => {
+  const f = path.join('/workspace/changepreneurship-backend/tests', 'test_value_zone_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'test_value_zone_service.py must include test_phase4_counts_phase3_evidence').toMatch(
+    /test_phase4_counts_phase3_evidence/
+  )
+})
+
+// ── 17. recent_changes items have required schema fields ─────────────────────
+test('@guard mind_map_service recent_changes items include source field', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // _build_recent_changes must include 'source' key in change dicts
+  expect(content, 'mind_map_service._build_recent_changes must emit source field').toMatch(
+    /'source'/
+  )
+
+  // Must include 'impact' (not just 'detail') per new schema
+  expect(content, 'mind_map_service._build_recent_changes must emit impact field').toMatch(
+    /'impact'/
+  )
+
+  // Must include created_at field
+  expect(content, 'mind_map_service._build_recent_changes must emit created_at field').toMatch(
+    /'created_at'/
+  )
+})
+

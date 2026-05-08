@@ -397,10 +397,173 @@ test('@e2e-flow mind-map recent_changes is array (may be empty)', async ({ page 
   const json = await apiGet(page, '/v1/mind-map')
   expect(Array.isArray(json.data.recent_changes), 'recent_changes must be an array').toBe(true)
 
-  // If non-empty, each item must have required shape
+  // If non-empty, each item must have required schema fields
   for (const change of json.data.recent_changes) {
-    expect(typeof change.type).toBe('string')
-    expect(typeof change.severity).toBe('string')
-    expect(typeof change.message).toBe('string')
+    expect(typeof change.type, 'change.type must be string').toBe('string')
+    expect(typeof change.severity, 'change.severity must be string').toBe('string')
+    // New schema: 'changed' + 'impact' (not 'message')
+    expect(typeof change.changed, 'change.changed must be string').toBe('string')
+    expect(typeof change.impact, 'change.impact must be string').toBe('string')
+    expect(typeof change.source, 'change.source must be string').toBe('string')
+    // created_at is allowed to be null (for DERIVED sources)
+    expect(change.created_at === null || typeof change.created_at === 'string',
+      'change.created_at must be null or ISO string').toBe(true)
+  }
+})
+
+// ── T1: Real Transition E2E ───────────────────────────────────────────────────
+// Creates an isolated test user, sets up P1+P2 state, adds AI_RESEARCH evidence
+// (not strong enough to activate Value Zone), then adds DIRECT evidence and
+// verifies the Value Zone transitions to include evidence_basis_details with
+// the DIRECT item, and the Mind Map gains VALIDATED_BY edges.
+//
+// This test has no dependency on demo_full or draft_phase3 users.
+// It is not conditional (no skip). If register/login fails the test fails.
+
+test('@e2e-flow [transition] AI_RESEARCH then DIRECT evidence drives VZ transition', async ({ page }) => {
+  const ts = Date.now()
+  const email = `e2e-transition-${ts}@test.local`
+  const username = `e2e_trans_${ts}`
+  const password = 'E2eTransition2024!'
+
+  // ── Step 1: Register isolated user ───────────────────────────────────
+  const registerResp = await page.request.post('/api/auth/register', {
+    headers: { 'Content-Type': 'application/json' },
+    data: JSON.stringify({ username, email, password }),
+  })
+  expect(registerResp.status(), `Register must return 201, got ${registerResp.status()}`).toBe(201)
+  const registerBody = await registerResp.json()
+  const token = registerBody.session_token
+  expect(token, 'session_token must be present').toBeTruthy()
+
+  // Inject token so subsequent apiGet/apiPost helpers work
+  await page.addInitScript((t) => {
+    sessionStorage.setItem('changepreneurship_session_token', t)
+  }, token)
+
+  // Helper using explicit token (avoids relying on page navigation state)
+  const authHeader = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+  async function api(method, path, body) {
+    const opts = { headers: authHeader }
+    if (body) opts.data = JSON.stringify(body)
+    const res = method === 'POST'
+      ? await page.request.post(`/api${path}`, opts)
+      : await page.request.get(`/api${path}`, opts)
+    return { status: res.status(), body: await res.json() }
+  }
+
+  // ── Step 2: Submit Phase 1 (minimal safe responses — all have defaults) ──
+  const p1 = await api('POST', '/v1/phase1/submit', {
+    financial_runway_months: 12,
+    income_stable: true,
+    debt_pressure_level: 0,
+    weekly_available_hours: 20,
+    schedule_flexibility: 3,
+    stress_level: 1,
+    burnout_signals: [],
+    life_chaos_signals: [],
+    motivation_type: 'MISSION',
+    mission_clarity: 3,
+    urgency_type: 'NORMAL',
+    domain_skill_level: 3,
+    relevant_experience_years: 2,
+    execution_history: true,
+    problem_defined: true,
+    target_user_specific: true,
+    value_prop_clear: true,
+    idea_is_just_features: false,
+    user_customer_payer_same: true,
+    risk_tolerance: 2,
+    venture_risk_level: 2,
+    lifestyle_fit: 3,
+    values_alignment: 3,
+    energy_level: 3,
+  })
+  expect(p1.status, `Phase1 submit must succeed, got ${p1.status}`).toBeLessThan(300)
+
+  // ── Step 3: Submit Phase 2 ────────────────────────────────────────────
+  const p2 = await api('POST', '/v1/phase2/submit', {
+    responses: {
+      idea_description: 'A SaaS tool helping freelance designers manage client projects',
+      problem_description: 'Freelancers lose 4h/week chasing payments and juggling tools',
+      target_user_description: 'Independent UX designers with 2-10 active clients',
+      value_prop: 'Save 4 hours per week on project admin',
+      first_use_case: 'Designer creates a project, sends invoice, gets paid in one flow',
+    },
+  })
+  expect(p2.status, `Phase2 submit must succeed, got ${p2.status}`).toBeLessThan(300)
+
+  // ── Step 4: Refresh venture state ────────────────────────────────────
+  await api('POST', '/v1/venture/state/refresh')
+
+  // ── Step 5: Add AI_RESEARCH evidence (should NOT activate VZ) ────────
+  const aiEvResp = await api('POST', '/v1/evidence', {
+    evidence_type: 'market_signal',
+    strength: 'AI_RESEARCH',
+    description: `AI-generated market analysis for freelance design tools (${ts})`,
+    phase: 3,
+  })
+  expect(aiEvResp.status, `AI_RESEARCH evidence add must succeed, got ${aiEvResp.status}`).toBeLessThan(300)
+
+  // Refresh state after evidence
+  await api('POST', '/v1/venture/state/refresh')
+
+  // ── Step 6: Check VZ — must NOT be ACTIVE_VALIDATED with only AI_RESEARCH ──
+  const vzBefore = await api('GET', '/v1/value-zone')
+  expect(vzBefore.status, `VZ GET must succeed`).toBeLessThan(300)
+  const vzBeforeData = vzBefore.body.data
+
+  expect(
+    vzBeforeData.status,
+    `VZ status with only AI_RESEARCH must not be ACTIVE_VALIDATED — got ${vzBeforeData.status}`
+  ).not.toBe('ACTIVE_VALIDATED')
+
+  // evidence_basis_details must not contain AI_RESEARCH (only DIRECT/BEHAVIORAL are included)
+  const aiInBasis = (vzBeforeData.evidence_basis_details || []).some(e => e.strength === 'AI_RESEARCH')
+  expect(aiInBasis, 'evidence_basis_details must not include AI_RESEARCH items').toBe(false)
+
+  // ── Step 7: Add DIRECT evidence ──────────────────────────────────────
+  const dirEvResp = await api('POST', '/v1/evidence', {
+    evidence_type: 'customer_interview',
+    strength: 'DIRECT',
+    description: `Direct interview with 3 freelance designers confirmed pain point (${ts})`,
+    phase: 3,
+  })
+  expect(dirEvResp.status, `DIRECT evidence add must succeed, got ${dirEvResp.status}`).toBeLessThan(300)
+  const dirEvId = dirEvResp.body.entry?.id
+
+  // Refresh state
+  await api('POST', '/v1/venture/state/refresh')
+
+  // ── Step 8: Assert VZ now includes DIRECT in evidence_basis_details ──
+  const vzAfter = await api('GET', '/v1/value-zone')
+  expect(vzAfter.status).toBeLessThan(300)
+  const vzAfterData = vzAfter.body.data
+
+  const basis = vzAfterData.evidence_basis_details || []
+  expect(basis.length, 'evidence_basis_details must be non-empty after DIRECT evidence').toBeGreaterThan(0)
+
+  const directInBasis = basis.some(e => e.strength === 'DIRECT')
+  expect(directInBasis, 'evidence_basis_details must include DIRECT item after adding direct evidence').toBe(true)
+
+  // ── Step 9: Assert Mind Map has EVIDENCE node and VALIDATED_BY edge ──
+  const mmResp = await api('GET', '/v1/mind-map')
+  expect(mmResp.status).toBeLessThan(300)
+  const mmData = mmResp.body.data
+
+  const evidenceNodes = (mmData.nodes || []).filter(n => n.type === 'EVIDENCE')
+  expect(evidenceNodes.length, 'mind-map must have at least one EVIDENCE node after adding evidence').toBeGreaterThan(0)
+
+  const validatedByEdges = (mmData.edges || []).filter(e => e.type === 'VALIDATED_BY')
+  expect(validatedByEdges.length, 'mind-map must have VALIDATED_BY edges after direct evidence').toBeGreaterThan(0)
+
+  // ── Step 10: Assert Phase 4 gap counts the phase=3 DIRECT evidence ───
+  const gapsResp = await api('GET', '/v1/evidence/gaps')
+  expect(gapsResp.status).toBeLessThan(300)
+  const gapsData = gapsResp.body
+  const p4gap = (gapsData.per_phase || []).find(p => p.phase === 4)
+  if (p4gap) {
+    expect(p4gap.current_direct_count, 'Phase 4 gap must count phase=3 DIRECT evidence').toBeGreaterThan(0)
   }
 })

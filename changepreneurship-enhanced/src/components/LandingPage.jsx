@@ -1,822 +1,700 @@
-import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
-import { useAuth } from '../contexts/AuthContext'
-import AuthModal from './auth/AuthModal'
-import UserProfile from './UserProfile'
-import { Button } from '@/components/ui/button.jsx'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.jsx'
-import { Badge } from '@/components/ui/badge.jsx'
+import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  User,
-  Lightbulb,
-  Search,
-  Building,
+  Activity,
+  AlertTriangle,
   ArrowRight,
-  CheckCircle,
-  Star,
+  Bell,
+  Brain,
+  CheckCircle2,
+  ClipboardCheck,
+  Compass,
+  Database,
+  FileText,
+  GitBranch,
+  Layers,
+  Lock,
+  Map,
+  Network,
+  RefreshCw,
+  Rocket,
+  Route,
+  Search,
+  Shield,
+  Sparkles,
+  Target,
   TrendingUp,
   Users,
-  Target,
   Zap,
-  Shield,
-  Brain,
-  Sparkles,
-  BarChart3,
-  ChevronRight,
-  AlertTriangle
-} from 'lucide-react'
-import { PHASES, phaseIdToSlug } from '@/lib/assessmentPhases.js'
+} from 'lucide-react';
+import { Button } from '@/components/ui/button.jsx';
+import { useAuth } from '../contexts/AuthContext';
+import AuthModal from './auth/AuthModal';
+import UserProfile from './UserProfile';
 
-const LandingPage = () => {
-  const { isAuthenticated } = useAuth()
-  const [authModalOpen, setAuthModalOpen] = useState(false)
-  const [authMode, setAuthMode] = useState('login')
+const heroSignals = [
+  { icon: Database, label: 'Evidence Ledger', value: 'Proof before progress', tone: 'text-cyan-300' },
+  { icon: Activity, label: 'Venture State', value: 'One source of truth', tone: 'text-emerald-300' },
+  { icon: Route, label: 'Action Center', value: 'Next moves, not noise', tone: 'text-amber-300' },
+  { icon: Shield, label: 'Phase Gates', value: 'Evidence-driven unlocks', tone: 'text-rose-300' },
+];
 
-  const handleAuthAction = (mode) => {
-    if (isAuthenticated) {
-      // User is already authenticated, navigate directly
-      return
-    }
-    setAuthMode(mode)
-    setAuthModalOpen(true)
-  }
-  // Merge static icon/color styling with central PHASES metadata
-  const phaseVisual = {
-    self_discovery: { icon: User, color: 'from-orange-500 to-red-600', landingTitle: 'Self-Discovery Assessment', landingDescription: 'Understand your strengths, values, and entrepreneurial motivation before committing to a venture' },
-    idea_discovery: { icon: Lightbulb, color: 'from-blue-500 to-purple-600', landingDescription: 'Evaluate your business idea against real-world criteria and identify your target customer' },
-    market_research: { icon: Search, color: 'from-green-500 to-teal-600', landingDescription: 'Validate demand through customer research and competitive landscape analysis' },
-    business_pillars: { icon: Building, color: 'from-purple-500 to-pink-600', landingTitle: 'Business Pillars Planning', landingDescription: 'Define your revenue model, pricing strategy, and key operational elements' },
-    product_concept_testing: { icon: Target, color: 'from-indigo-500 to-purple-600', landingDescription: 'Test your product concept with potential customers to refine your offering' },
-    business_development: { icon: TrendingUp, color: 'from-emerald-500 to-teal-600', landingDescription: 'Build your go-to-market strategy and growth framework' },
-    business_prototype_testing: { icon: Zap, color: 'from-rose-500 to-pink-600', landingDescription: 'Validate your prototype and gather actionable feedback before full launch' }
-  }
+const ecosystemLoop = [
+  {
+    icon: Users,
+    title: 'Founder Input',
+    copy: 'The founder captures goals, constraints, assumptions, and market signals.',
+    accent: 'from-cyan-400 to-blue-400',
+  },
+  {
+    icon: Database,
+    title: 'Evidence Ledger',
+    copy: 'Every claim is backed by source type, strength, date, phase, and validation state.',
+    accent: 'from-emerald-400 to-teal-300',
+  },
+  {
+    icon: Activity,
+    title: 'Venture State',
+    copy: 'The platform recalculates risks, readiness, gate status, and recommended mode.',
+    accent: 'from-amber-300 to-orange-300',
+  },
+  {
+    icon: Map,
+    title: 'Mind Map',
+    copy: 'Assumptions, evidence, blockers, actions, and outputs stay connected in one view.',
+    accent: 'from-fuchsia-400 to-rose-300',
+  },
+  {
+    icon: Target,
+    title: 'Value Zone',
+    copy: 'Best-fit customers, painful jobs, willingness to pay, and differentiation converge.',
+    accent: 'from-lime-300 to-emerald-300',
+  },
+  {
+    icon: Rocket,
+    title: 'Operating Outputs',
+    copy: 'The system produces action plans, deliverables, alerts, and investor-ready narratives.',
+    accent: 'from-sky-300 to-indigo-300',
+  },
+];
 
-  const features = PHASES.map((p) => {
-    const visual = phaseVisual[p.id] || {}
-    return {
-      id: p.id,
-      slug: p.slug,
-      icon: visual.icon || User,
-      title: visual.landingTitle || p.title,
-      description: visual.landingDescription || '',
-      duration: p.duration,
-      color: visual.color || 'from-primary to-accent',
-      phase: p.category
-    }
-  })
+const previewPanels = [
+  {
+    icon: Activity,
+    label: 'Venture State',
+    title: 'Mode: Validate & Narrow',
+    detail: 'Confidence increased after two direct signals, but pricing proof is still thin.',
+    status: 'Live',
+    tone: 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200',
+  },
+  {
+    icon: Database,
+    label: 'Evidence Ledger',
+    title: 'Direct signal detected',
+    detail: 'Customer interview and signed LOI now affect Phase 4 gate and Value Zone fit.',
+    status: 'Validated',
+    tone: 'border-cyan-400/30 bg-cyan-400/10 text-cyan-200',
+  },
+  {
+    icon: Map,
+    label: 'Mind Map',
+    title: 'Assumption chain updated',
+    detail: 'Segment pain -> buying trigger -> pilot offer -> onboarding risk are connected.',
+    status: 'Mapped',
+    tone: 'border-fuchsia-400/30 bg-fuchsia-400/10 text-fuchsia-200',
+  },
+  {
+    icon: Target,
+    label: 'Value Zone',
+    title: 'Best-fit cluster found',
+    detail: 'Founder-led B2B teams with urgent prioritization pain show strongest pull.',
+    status: 'Focused',
+    tone: 'border-amber-300/30 bg-amber-300/10 text-amber-100',
+  },
+];
 
-  const benefits = [
-    {
-      icon: Target,
-      title: 'Personalized Roadmap',
-      description: 'Get a customized path based on your unique profile and goals'
-    },
-    {
-      icon: TrendingUp,
-      title: 'AI-Powered Insights',
-      description: 'Leverage advanced AI to optimize your business strategy'
-    },
-    {
-      icon: Users,
-      title: 'Structured Progress',
-      description: 'Track your journey across all 7 phases with clear milestones and completion metrics'
-    },
-    {
-      icon: Zap,
-      title: 'Rapid Validation',
-      description: 'Quickly test and validate your business ideas'
-    },
-    {
-      icon: Shield,
-      title: 'Risk Assessment',
-      description: 'Understand and mitigate potential business risks'
-    },
-    {
-      icon: Star,
-      title: 'Expert Guidance',
-      description: 'Access proven frameworks and best practices'
-    }
-  ]
+const impactChain = [
+  { icon: RefreshCw, text: 'You edit a customer segment or evidence record.' },
+  { icon: GitBranch, text: 'Dependent assumptions and gate rules recalculate.' },
+  { icon: Bell, text: 'The system explains which phase, value zone, or action changed.' },
+  { icon: ClipboardCheck, text: 'Action Center promotes the next verified task.' },
+];
+
+const proofRules = [
+  'Direct and behavioral evidence unlocks stronger gates',
+  'Desk research informs, but does not validate customer demand',
+  'Stale evidence reduces confidence until refreshed',
+  'Every output shows the signals that shaped it',
+];
+
+function LandingPage() {
+  const { isAuthenticated } = useAuth();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState('login');
+
+  const animatedNodes = useMemo(
+    () =>
+      Array.from({ length: 18 }, (_, index) => ({
+        id: index,
+        left: `${8 + ((index * 17) % 84)}%`,
+        top: `${12 + ((index * 23) % 72)}%`,
+        delay: `${(index % 6) * 0.55}s`,
+        duration: `${6 + (index % 5)}s`,
+      })),
+    []
+  );
+
+  const openAuth = (mode) => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  };
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      {/* Navigation Header */}
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-black/60 backdrop-blur-lg border-b border-cyan-500/20">
-        <div className="container mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <div className="absolute inset-0 bg-cyan-500 blur-lg opacity-50"></div>
-                <TrendingUp className="h-8 w-8 text-cyan-400 relative" />
+    <div className="min-h-screen bg-[#04070f] text-white">
+      <LandingAnimationStyles />
+
+      <section className="relative min-h-[92vh] overflow-hidden">
+        <HeroBackdrop nodes={animatedNodes} />
+
+        <nav className="relative z-20 border-b border-white/10 bg-[#04070f]/45 backdrop-blur-xl">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
+            <Link to="/" className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-cyan-300/40 bg-cyan-300/10">
+                <Sparkles className="h-5 w-5 text-cyan-200" />
               </div>
-              <span className="text-2xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-                Changepreneurship
-              </span>
-            </div>
-            
-            <div className="flex items-center gap-4">
+              <div>
+                <div className="text-lg font-semibold tracking-normal">Changepreneurship</div>
+                <div className="text-xs text-slate-300">Venture operating system</div>
+              </div>
+            </Link>
+
+            <div className="flex items-center gap-3">
               {isAuthenticated ? (
-                <UserProfile />
+                <>
+                  <Link to="/dashboard" className="hidden sm:block">
+                    <Button className="gap-2 bg-cyan-500 text-slate-950 hover:bg-cyan-300">
+                      <Activity className="h-4 w-4" />
+                      Dashboard
+                    </Button>
+                  </Link>
+                  <UserProfile />
+                </>
               ) : (
-                <div className="flex items-center gap-3">
-                  <Button 
-                    variant="ghost" 
-                    onClick={() => handleAuthAction('login')}
-                    className="text-gray-300 hover:text-white hover:bg-white/10"
+                <>
+                  <Button
+                    variant="ghost"
+                    onClick={() => openAuth('login')}
+                    className="text-slate-200 hover:bg-white/10 hover:text-white"
                   >
-                    Log In
+                    Log in
                   </Button>
-                  <Button 
-                    onClick={() => handleAuthAction('register')}
-                    className="bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white border-0 shadow-lg shadow-cyan-500/50"
-                  >
-                    Start Building
+                  <Button onClick={() => openAuth('register')} className="gap-2 bg-cyan-500 text-slate-950 hover:bg-cyan-300">
+                    <Rocket className="h-4 w-4" />
+                    Start
                   </Button>
-                </div>
+                </>
               )}
             </div>
           </div>
-        </div>
-      </nav>
+        </nav>
 
-      {/* Hero Section with Background */}
-      <section className="relative min-h-screen flex items-center justify-center overflow-hidden">
-        {/* Background Image - Sharp, Only Darkened */}
-        <div 
-          className="absolute inset-0 z-0"
-          style={{
-            backgroundImage: 'url(/bg.jpg)',
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            backgroundRepeat: 'no-repeat'
-          }}
-        >
-          {/* Dark overlay - NO BLUR, just darkening */}
-          <div className="absolute inset-0 bg-black/80"></div>
-          {/* Inner stroke effect */}
-          <div className="absolute inset-0 shadow-[inset_0_0_100px_rgba(0,0,0,0.5)]"></div>
-          {/* Gradient fade to black at bottom for smooth blending */}
-          <div className="absolute bottom-0 left-0 right-0 h-64 bg-gradient-to-b from-transparent to-black"></div>
-        </div>
-        
-        {/* Animated overlay effects - more subtle */}
-        <div className="absolute inset-0 z-0">
-          <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl animate-pulse"></div>
-          <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl animate-pulse delay-1000"></div>
-        </div>
+        <div className="relative z-10 mx-auto flex max-w-7xl flex-col items-center px-4 pb-24 pt-20 text-center sm:px-6 lg:px-8 lg:pt-28">
+          <div className="mb-7 inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-sm text-cyan-100">
+            <Network className="h-4 w-4" />
+            Living ecosystem for evidence-led ventures
+          </div>
 
-        {/* Content */}
-        <div className="container mx-auto px-6 text-center relative z-10 pt-20">
-          <h1 className="text-5xl md:text-7xl lg:text-8xl font-bold mb-6 leading-tight">
-            <span className="block text-white drop-shadow-2xl">Know Yourself.</span>
-            <span className="block bg-gradient-to-r from-cyan-400 via-blue-400 to-purple-400 bg-clip-text text-transparent drop-shadow-2xl">
-              Validate Your Idea.
-            </span>
+          <h1 className="max-w-5xl text-5xl font-black tracking-normal text-white sm:text-6xl lg:text-7xl">
+            Changepreneurship
           </h1>
-          
-          <p className="text-xl md:text-2xl text-gray-300 mb-12 max-w-3xl mx-auto leading-relaxed">
-            A structured 7-stage assessment that evaluates your entrepreneurial mindset,
-            <br />validates your business idea, and delivers AI-powered insights to guide your next move.
+          <p className="mt-6 max-w-3xl text-lg leading-8 text-slate-200 sm:text-xl">
+            A venture operating system that turns founder input, real evidence, risks, gates, and outputs into one
+            connected model, so your next move is shaped by proof instead of guesswork.
           </p>
-          
-          <div className="flex flex-col sm:flex-row gap-6 justify-center items-center">
+
+          <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
             {isAuthenticated ? (
               <>
-                <Link to="/assessment">
-                  <Button 
-                    size="lg" 
-                    className="text-lg px-10 py-7 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white border-0 shadow-2xl shadow-cyan-500/50 rounded-full font-semibold"
-                  >
-                    Continue Assessment
-                    <ArrowRight className="ml-2 h-5 w-5" />
+                <Link to="/action-center">
+                  <Button size="lg" className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
+                    <Zap className="h-5 w-5" />
+                    Open Action Center
+                    <ArrowRight className="h-5 w-5" />
                   </Button>
                 </Link>
-                <Link to="/dashboard">
-                  <Button 
-                    variant="outline" 
-                    size="lg" 
-                    className="text-lg px-10 py-7 bg-white/5 hover:bg-white/10 text-white border-white/20 backdrop-blur-sm rounded-full"
+                <Link to="/venture-profile">
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="gap-2 border-white/25 bg-white/5 px-8 text-white hover:bg-white/10"
                   >
-                    <Brain className="mr-2 h-5 w-5" />
-                    Dashboard
+                    <Compass className="h-5 w-5" />
+                    View Venture State
                   </Button>
                 </Link>
               </>
             ) : (
               <>
-                <Button 
-                  size="lg" 
-                  className="text-lg px-10 py-7 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white border-0 shadow-2xl shadow-cyan-500/50 rounded-full font-semibold transform hover:scale-105 transition-transform"
-                  onClick={() => handleAuthAction('register')}
+                <Button size="lg" onClick={() => openAuth('register')} className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
+                  <Zap className="h-5 w-5" />
+                  Build my venture system
+                  <ArrowRight className="h-5 w-5" />
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => openAuth('login')}
+                  className="gap-2 border-white/25 bg-white/5 px-8 text-white hover:bg-white/10"
                 >
-                  Start Building
-                  <ArrowRight className="ml-3 h-5 w-5" />
+                  <Lock className="h-5 w-5" />
+                  Founder login
                 </Button>
               </>
             )}
           </div>
 
-          {/* Tech badge */}
-          <div className="mt-16 flex flex-col sm:flex-row items-center justify-center gap-6 text-sm">
-            <div className="flex items-center gap-2 text-gray-500">
-              <CheckCircle className="h-4 w-4 text-cyan-500" />
-              <span>500+ assessment questions</span>
-            </div>
-            <div className="flex items-center gap-2 text-gray-500">
-              <CheckCircle className="h-4 w-4 text-cyan-500" />
-              <span>AI insights report</span>
-            </div>
-            <div className="flex items-center gap-2 text-gray-500">
-              <CheckCircle className="h-4 w-4 text-cyan-500" />
-              <span>Free to start</span>
-            </div>
+          <div className="mt-14 grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {heroSignals.map((signal) => (
+              <SignalTile key={signal.label} {...signal} />
+            ))}
           </div>
         </div>
+
+        <div className="absolute inset-x-0 bottom-0 z-10 h-24 bg-gradient-to-t from-[#04070f] to-transparent" />
       </section>
 
-      {/* How It Works Section */}
-      <section className="py-28 px-6 bg-black relative overflow-hidden">
-        {/* Subtle background glow */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute left-1/4 top-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-cyan-500/5 rounded-full blur-3xl"></div>
-          <div className="absolute right-1/4 top-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-purple-500/5 rounded-full blur-3xl"></div>
-        </div>
-
-        <div className="container mx-auto relative z-10">
-          <div className="text-center mb-20">
-            <div className="inline-block px-4 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 mb-6">
-              <span className="text-cyan-400 text-sm uppercase tracking-widest">How It Works</span>
+      <main>
+        <section className="relative border-y border-white/10 bg-[#04070f] py-18">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[0.85fr_1.15fr] lg:px-8">
+            <div>
+              <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-emerald-300/25 bg-emerald-300/10 px-3 py-2 text-sm text-emerald-100">
+                <Activity className="h-4 w-4" />
+                From idea to operating model
+              </div>
+              <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
+                See your venture as one connected operating system.
+              </h2>
+              <p className="mt-5 text-base leading-7 text-slate-300">
+                Every important signal stays connected: evidence changes gates, gates change actions, actions change
+                outputs, and outputs point back to the proof that shaped them.
+              </p>
+              <div className="mt-8 space-y-3">
+                {proofRules.map((rule) => (
+                  <div key={rule} className="flex items-start gap-3 text-sm text-slate-200">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
+                    <span>{rule}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-            <h2 className="text-5xl font-bold mb-4 text-white">
-              Three steps to clarity
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {previewPanels.map((panel) => (
+                <PreviewPanel key={panel.label} {...panel} />
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="relative overflow-hidden bg-[#060a13] py-20">
+          <div className="absolute inset-0 cp-grid opacity-30" aria-hidden="true" />
+          <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="mb-12 max-w-3xl">
+              <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-sm text-amber-100">
+                <Route className="h-4 w-4" />
+                Scroll flow
+              </div>
+              <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
+                One venture loop, many connected surfaces.
+              </h2>
+              <p className="mt-4 text-base leading-7 text-slate-300">
+                Inside the platform, the same operating rhythm keeps every decision connected to evidence, blockers,
+                and next actions.
+              </p>
+            </div>
+
+            <div className="relative">
+              <div className="absolute left-6 top-8 hidden h-[calc(100%-4rem)] w-px bg-slate-700 md:block">
+                <div className="cp-line absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-cyan-300 via-emerald-300 to-transparent" />
+              </div>
+              <div className="grid gap-5">
+                {ecosystemLoop.map((step, index) => (
+                  <FlowStep key={step.title} step={step} index={index} />
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-[#04070f] py-20">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="mx-auto mb-12 max-w-3xl text-center">
+              <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-sm text-cyan-100">
+                <Search className="h-4 w-4" />
+                Product preview
+              </div>
+              <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
+                A preview of the cockpit users expect to enter.
+              </h2>
+              <p className="mt-4 text-base leading-7 text-slate-300">
+                A guided look at how venture state, evidence, blockers, and next actions work together before you
+                commit time, money, or team attention.
+              </p>
+            </div>
+
+            <EcosystemCockpit />
+          </div>
+        </section>
+
+        <section className="border-y border-white/10 bg-[#071019] py-20">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:px-8">
+            <div>
+              <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-rose-300/25 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
+                <Bell className="h-4 w-4" />
+                Impact awareness
+              </div>
+              <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
+                When the founder changes one input, the system shows the ripple.
+              </h2>
+              <p className="mt-5 text-base leading-7 text-slate-300">
+                This is the emotional hook: the user feels the app thinking with them. Every update should explain
+                what changed, what became stronger, and what is still blocked.
+              </p>
+            </div>
+
+            <div className="grid gap-4">
+              {impactChain.map((item, index) => {
+                const Icon = item.icon;
+                return (
+                  <div key={item.text} className="flex items-center gap-4 rounded-lg border border-white/10 bg-white/[0.04] p-5">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-cyan-300/25 bg-cyan-300/10 text-cyan-200">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs uppercase tracking-[0.18em] text-slate-500">Step {index + 1}</div>
+                      <div className="mt-1 text-sm font-medium text-slate-100">{item.text}</div>
+                    </div>
+                    <ArrowRight className="ml-auto hidden h-4 w-4 text-slate-500 sm:block" />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section className="relative overflow-hidden bg-[#04070f] py-20">
+          <div className="absolute inset-0 cp-scan opacity-20" aria-hidden="true" />
+          <div className="relative mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
+            <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-lg border border-cyan-300/30 bg-cyan-300/10">
+              <Rocket className="h-7 w-7 text-cyan-200" />
+            </div>
+            <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
+              Build a venture that can prove itself.
             </h2>
-            <p className="text-lg text-gray-500 max-w-xl mx-auto">
-              From your first answer to a personalized AI strategy ΓÇö in under an hour.
+            <p className="mt-5 text-base leading-7 text-slate-300">
+              Start with your current idea, then let evidence, gates, actions, and outputs converge into one
+              operating system.
             </p>
-          </div>
-
-          {/* Steps */}
-          <div className="relative">
-            {/* Connecting line */}
-            <div className="hidden lg:block absolute top-[52px] left-[calc(16.66%+32px)] right-[calc(16.66%+32px)] h-px bg-gradient-to-r from-cyan-500/40 via-purple-500/40 to-pink-500/40"></div>
-
-            <div className="grid lg:grid-cols-3 gap-8 lg:gap-12">
-              {/* Step 1 */}
-              <div className="group flex flex-col items-center text-center">
-                <div className="relative mb-8">
-                  <div className="absolute inset-0 bg-cyan-500/20 rounded-full blur-xl group-hover:bg-cyan-500/40 transition-all duration-500"></div>
-                  <div className="relative w-16 h-16 rounded-full bg-gradient-to-br from-cyan-500 to-cyan-700 flex items-center justify-center shadow-lg shadow-cyan-500/30 group-hover:scale-110 transition-transform duration-300">
-                    <User className="h-7 w-7 text-white" />
-                  </div>
-                  <div className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-black border border-cyan-500/50 flex items-center justify-center">
-                    <span className="text-xs font-bold text-cyan-400">1</span>
-                  </div>
-                </div>
-                <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 group-hover:border-cyan-500/40 rounded-2xl p-8 w-full transition-all duration-500 group-hover:shadow-2xl group-hover:shadow-cyan-500/10">
-                  <h3 className="text-xl font-bold text-white mb-3">Assess Yourself</h3>
-                  <p className="text-gray-400 leading-relaxed">
-                    Answer structured questions about your mindset, values, risk tolerance, and entrepreneurial motivation. Understand who you are as a founder before choosing an idea.
-                  </p>
-                  <div className="mt-5 flex flex-wrap gap-2 justify-center">
-                    <span className="px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs">Self-Discovery</span>
-                    <span className="px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs">Values & Strengths</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 2 */}
-              <div className="group flex flex-col items-center text-center lg:mt-8">
-                <div className="relative mb-8">
-                  <div className="absolute inset-0 bg-purple-500/20 rounded-full blur-xl group-hover:bg-purple-500/40 transition-all duration-500"></div>
-                  <div className="relative w-16 h-16 rounded-full bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center shadow-lg shadow-purple-500/30 group-hover:scale-110 transition-transform duration-300">
-                    <Lightbulb className="h-7 w-7 text-white" />
-                  </div>
-                  <div className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-black border border-purple-500/50 flex items-center justify-center">
-                    <span className="text-xs font-bold text-purple-400">2</span>
-                  </div>
-                </div>
-                <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 group-hover:border-purple-500/40 rounded-2xl p-8 w-full transition-all duration-500 group-hover:shadow-2xl group-hover:shadow-purple-500/10">
-                  <h3 className="text-xl font-bold text-white mb-3">Validate Your Idea</h3>
-                  <p className="text-gray-400 leading-relaxed">
-                    Work through 6 additional stages ΓÇö from market research and customer validation to business modeling and prototype testing. Each phase builds on the last.
-                  </p>
-                  <div className="mt-5 flex flex-wrap gap-2 justify-center">
-                    <span className="px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400 text-xs">Market Research</span>
-                    <span className="px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400 text-xs">Customer Validation</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 3 */}
-              <div className="group flex flex-col items-center text-center">
-                <div className="relative mb-8">
-                  <div className="absolute inset-0 bg-pink-500/20 rounded-full blur-xl group-hover:bg-pink-500/40 transition-all duration-500"></div>
-                  <div className="relative w-16 h-16 rounded-full bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center shadow-lg shadow-pink-500/30 group-hover:scale-110 transition-transform duration-300">
-                    <Brain className="h-7 w-7 text-white" />
-                  </div>
-                  <div className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-black border border-pink-500/50 flex items-center justify-center">
-                    <span className="text-xs font-bold text-pink-400">3</span>
-                  </div>
-                </div>
-                <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 group-hover:border-pink-500/40 rounded-2xl p-8 w-full transition-all duration-500 group-hover:shadow-2xl group-hover:shadow-pink-500/10">
-                  <h3 className="text-xl font-bold text-white mb-3">Get Your AI Report</h3>
-                  <p className="text-gray-400 leading-relaxed">
-                    Receive a personalized AI-generated insights report ΓÇö your founder profile, idea viability score, identified risks, and concrete next steps tailored to your data.
-                  </p>
-                  <div className="mt-5 flex flex-wrap gap-2 justify-center">
-                    <span className="px-3 py-1 rounded-full bg-pink-500/10 border border-pink-500/20 text-pink-400 text-xs">AI Insights</span>
-                    <span className="px-3 py-1 rounded-full bg-pink-500/10 border border-pink-500/20 text-pink-400 text-xs">Action Plan</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Demo Preview Section */}
-      <section className="py-28 px-6 bg-gradient-to-b from-black via-gray-950 to-black relative overflow-hidden">
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[900px] h-[400px] bg-purple-500/5 rounded-full blur-3xl"></div>
-        </div>
-
-        <div className="container mx-auto relative z-10">
-          <div className="text-center mb-16">
-            <div className="inline-block px-4 py-1 rounded-full bg-purple-500/10 border border-purple-500/30 mb-6">
-              <span className="text-purple-400 text-sm uppercase tracking-widest">Inside the App</span>
-            </div>
-            <h2 className="text-5xl font-bold mb-4 text-white">See it in action</h2>
-            <p className="text-lg text-gray-500 max-w-xl mx-auto">
-              A focused, distraction-free experience that guides you through every question.
-            </p>
-          </div>
-
-          {/* Browser mockup */}
-          <div className="max-w-4xl mx-auto">
-            <div className="bg-gray-900 rounded-2xl border border-gray-700/50 shadow-2xl shadow-black overflow-hidden">
-              {/* Browser chrome */}
-              <div className="bg-gray-800/80 px-4 py-3 flex items-center gap-3 border-b border-gray-700/50">
-                <div className="flex gap-1.5 flex-shrink-0">
-                  <div className="w-3 h-3 rounded-full bg-red-500/50"></div>
-                  <div className="w-3 h-3 rounded-full bg-yellow-500/50"></div>
-                  <div className="w-3 h-3 rounded-full bg-green-500/50"></div>
-                </div>
-                <div className="flex-1 flex justify-center">
-                  <div className="bg-gray-700/50 rounded-md px-4 py-1 text-xs text-gray-400 max-w-xs w-full text-center">
-                    changepreneurship.duckdns.org/assessment
-                  </div>
-                </div>
-                <div className="w-16 flex-shrink-0"></div>
-              </div>
-
-              {/* App content mockup */}
-              <div className="bg-gray-950 p-6 md:p-10">
-                {/* Stage progress bar */}
-                <div className="flex items-center gap-1.5 mb-8">
-                  {['Self Discovery', 'Idea Discovery', 'Market Research', 'Business Pillars', '...'].map((stage, i) => (
-                    <React.Fragment key={i}>
-                      <div className="flex flex-col items-center gap-1">
-                        <div className={`h-1.5 w-14 md:w-20 rounded-full ${i === 0 ? 'bg-gradient-to-r from-cyan-500 to-cyan-400' : i === 1 ? 'bg-cyan-500/25' : 'bg-gray-800'}`}></div>
-                        <span className="hidden md:block text-xs text-gray-600 whitespace-nowrap">{stage}</span>
-                      </div>
-                      {i < 4 && <div className="w-2 h-px bg-gray-800 flex-shrink-0 mb-3 md:mb-0"></div>}
-                    </React.Fragment>
-                  ))}
-                </div>
-
-                {/* Stage badge */}
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 text-xs uppercase tracking-wide font-medium">
-                    Stage 1 ΓÇö Self Discovery
-                  </div>
-                  <div className="text-gray-600 text-xs">Question 3 of 7</div>
-                </div>
-
-                {/* Question */}
-                <h3 className="text-xl font-semibold text-white mb-2">What primarily motivates you to start a business?</h3>
-                <p className="text-gray-500 text-sm mb-6">Select the option that best reflects your core motivation as a founder.</p>
-
-                {/* Answer options */}
-                <div className="space-y-3">
-                  {[
-                    { label: 'Financial freedom and wealth creation', selected: false },
-                    { label: 'Solving a problem I personally experienced', selected: true },
-                    { label: 'Building something that outlasts me', selected: false },
-                    { label: 'Escaping traditional employment', selected: false },
-                  ].map((opt, i) => (
-                    <div
-                      key={i}
-                      className={`flex items-center gap-4 p-4 rounded-xl border transition-all ${
-                        opt.selected
-                          ? 'border-cyan-500/50 bg-cyan-500/8 text-white'
-                          : 'border-gray-800 bg-black/30 text-gray-500'
-                      }`}
-                    >
-                      <div className={`w-4 h-4 rounded-full flex-shrink-0 border-2 flex items-center justify-center ${
-                        opt.selected ? 'border-cyan-500 bg-cyan-500' : 'border-gray-700'
-                      }`}>
-                        {opt.selected && <div className="w-1.5 h-1.5 rounded-full bg-white"></div>}
-                      </div>
-                      <span className="text-sm">{opt.label}</span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Bottom row */}
-                <div className="flex items-center justify-between mt-8 pt-6 border-t border-gray-800/50">
-                  <div className="flex items-center gap-2 text-gray-600 text-xs">
-                    <CheckCircle className="h-3.5 w-3.5 text-emerald-500/60" />
-                    Progress saved automatically
-                  </div>
-                  <div className="bg-gradient-to-r from-cyan-500 to-purple-500 text-white text-sm px-6 py-2 rounded-lg font-medium">
-                    Next Question ΓåÆ
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Caption below mockup */}
-            <p className="text-center text-gray-600 text-sm mt-6">
-              Your answers are saved after every question ΓÇö come back anytime.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* AI Insights Preview Section */}
-      <section className="py-28 px-6 bg-black relative overflow-hidden">
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-cyan-500/5 rounded-full blur-3xl"></div>
-          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-purple-500/5 rounded-full blur-3xl"></div>
-        </div>
-
-        <div className="container mx-auto relative z-10">
-          <div className="text-center mb-16">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-cyan-500/10 to-purple-500/10 border border-cyan-500/20 mb-6">
-              <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-              <span className="text-cyan-400 text-sm uppercase tracking-widest">AI Report</span>
-            </div>
-            <h2 className="text-5xl font-bold mb-4 text-white">What you actually get</h2>
-            <p className="text-lg text-gray-500 max-w-xl mx-auto">
-              After completing all 7 stages, the platform generates a personalized report ΓÇö here's a sample.
-            </p>
-          </div>
-
-          {/* 3 sample report cards */}
-          <div className="grid lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
-
-            {/* Card 1 ΓÇö Founder Archetype */}
-            <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 rounded-2xl p-7 flex flex-col gap-5 hover:border-cyan-500/40 transition-all duration-500 group relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl"></div>
-              <div className="relative">
-                <div className="flex items-center gap-2 mb-5">
-                  <div className="p-2 rounded-lg bg-cyan-500/10 border border-cyan-500/20">
-                    <Brain className="h-4 w-4 text-cyan-400" />
-                  </div>
-                  <span className="text-xs uppercase tracking-widest text-cyan-400 font-medium">Founder Archetype</span>
-                </div>
-
-                <div className="mb-4">
-                  <div className="text-2xl font-bold text-white mb-1">The Problem Solver</div>
-                  <p className="text-sm text-gray-500">You build because something frustrated you deeply. Execution-focused with high empathy for end users.</p>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {['Empathy-Driven', 'Systems Thinker', 'User-Focused', 'Resilient'].map(t => (
-                    <span key={t} className="px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs">{t}</span>
-                  ))}
-                </div>
-
-                <div className="mt-5 pt-5 border-t border-gray-800">
-                  <div className="flex items-start gap-2.5">
-                    <Star className="h-4 w-4 text-yellow-400 mt-0.5 flex-shrink-0" />
-                    <p className="text-xs text-gray-400">Best suited for B2C SaaS, EdTech, or HealthTech ΓÇö sectors where direct user pain translates to clear product decisions.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Card 2 ΓÇö Idea Viability Score */}
-            <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 rounded-2xl p-7 flex flex-col gap-5 hover:border-purple-500/40 transition-all duration-500 group relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-br from-purple-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl"></div>
-              <div className="relative">
-                <div className="flex items-center gap-2 mb-5">
-                  <div className="p-2 rounded-lg bg-purple-500/10 border border-purple-500/20">
-                    <BarChart3 className="h-4 w-4 text-purple-400" />
-                  </div>
-                  <span className="text-xs uppercase tracking-widest text-purple-400 font-medium">Idea Viability Score</span>
-                </div>
-
-                <div className="flex items-end gap-3 mb-6">
-                  <span className="text-5xl font-bold text-white">73</span>
-                  <span className="text-2xl text-gray-600 pb-1">/100</span>
-                  <span className="ml-auto px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-medium">Strong</span>
-                </div>
-
-                <div className="space-y-3">
-                  {[
-                    { label: 'FounderΓÇôMarket Fit', value: 86, color: 'bg-cyan-500' },
-                    { label: 'Market Demand', value: 81, color: 'bg-purple-500' },
-                    { label: 'Competitive Position', value: 70, color: 'bg-blue-500' },
-                    { label: 'Market Timing', value: 64, color: 'bg-indigo-400' },
-                  ].map(({ label, value, color }) => (
-                    <div key={label}>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs text-gray-400">{label}</span>
-                        <span className="text-xs text-gray-500">{value}%</span>
-                      </div>
-                      <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
-                        <div className={`h-full ${color} rounded-full`} style={{ width: `${value}%` }}></div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3 ΓÇö Action Plan */}
-            <div className="bg-gradient-to-b from-gray-900 to-black border border-gray-800 rounded-2xl p-7 flex flex-col gap-5 hover:border-pink-500/40 transition-all duration-500 group relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-br from-pink-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl"></div>
-              <div className="relative">
-                <div className="flex items-center gap-2 mb-5">
-                  <div className="p-2 rounded-lg bg-pink-500/10 border border-pink-500/20">
-                    <Target className="h-4 w-4 text-pink-400" />
-                  </div>
-                  <span className="text-xs uppercase tracking-widest text-pink-400 font-medium">Priority Actions</span>
-                </div>
-
-                <div className="space-y-4">
-                  {[
-                    {
-                      num: '01',
-                      title: 'Run 10 discovery interviews',
-                      desc: 'Your market timing score needs real customer signal. Conduct 10 structured interviews within 3 weeks.',
-                      color: 'text-cyan-400',
-                      border: 'border-cyan-500/20'
-                    },
-                    {
-                      num: '02',
-                      title: 'Define your pricing model',
-                      desc: 'Revenue model ambiguity is your top risk. Choose between subscription or transactional before building.',
-                      color: 'text-purple-400',
-                      border: 'border-purple-500/20'
-                    },
-                    {
-                      num: '03',
-                      title: 'Build a no-code prototype',
-                      desc: 'Your founderΓÇômarket fit is strong. Validate with a Figma or Webflow prototype in 2 weeks.',
-                      color: 'text-pink-400',
-                      border: 'border-pink-500/20'
-                    },
-                  ].map(({ num, title, desc, color, border }) => (
-                    <div key={num} className={`flex gap-3 p-3 rounded-xl border ${border} bg-white/[0.02]`}>
-                      <span className={`text-sm font-bold ${color} flex-shrink-0 w-6`}>{num}</span>
-                      <div>
-                        <div className="text-sm font-semibold text-white mb-0.5">{title}</div>
-                        <div className="text-xs text-gray-500 leading-relaxed">{desc}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Sample disclaimer */}
-          <p className="text-center text-gray-700 text-xs mt-10">
-            Sample output ΓÇö generated from real assessment responses. Your report reflects your actual data.
-          </p>
-        </div>
-      </section>
-
-      {/* 7-Stage Architecture Section */}
-      <section className="py-20 px-6 bg-black">
-        <div className="container mx-auto">
-          <div className="text-center mb-16">
-            <div className="inline-block px-4 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 mb-6">
-              <span className="text-cyan-400 text-sm uppercase tracking-wider">Our Framework</span>
-            </div>
-            <h2 className="text-5xl font-bold mb-6 bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">
-              7-Stage Architecture
-            </h2>
-            <p className="text-xl text-gray-400 max-w-2xl mx-auto">
-              Navigate every phase of your entrepreneurial journey with precision
-            </p>
-          </div>
-          
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {features.map((feature, index) => {
-              const Icon = feature.icon
-              const targetPath = `/assessment/${feature.slug}`
-              const card = (
-                <Card
-                  key={index}
-                  className="relative overflow-hidden group hover:shadow-2xl hover:shadow-cyan-500/20 transition-all duration-500 cursor-pointer bg-gradient-to-br from-gray-900 to-black border-gray-800 hover:border-cyan-500/50"
-                  onClick={(e) => {
-                    if (!isAuthenticated) {
-                      setAuthMode('register')
-                      setAuthModalOpen(true)
-                    }
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      if (!isAuthenticated) {
-                        setAuthMode('register')
-                        setAuthModalOpen(true)
-                      }
-                    }
-                  }}
-                  aria-label={`Open ${feature.title} assessment`}
-                >
-                  <div className={`absolute inset-0 bg-gradient-to-br ${feature.color} opacity-0 group-hover:opacity-10 transition-opacity duration-500`} />
-                  
-                  {/* Glow effect */}
-                  <div className="absolute -inset-1 bg-gradient-to-r from-cyan-500/0 via-cyan-500/20 to-purple-500/0 opacity-0 group-hover:opacity-100 blur transition-opacity duration-500"></div>
-                  
-                  <CardHeader className="relative">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className={`p-3 rounded-lg bg-gradient-to-br ${feature.color} shadow-lg`}>
-                        <Icon className="h-6 w-6 text-white" />
-                      </div>
-                      <div className="flex flex-col items-end gap-1">
-                        <Badge variant="outline" className="text-xs bg-cyan-500/10 border-cyan-500/30 text-cyan-400">
-                          Stage {index + 1}
-                        </Badge>
-                      </div>
-                    </div>
-                    <CardTitle className="text-lg flex items-center justify-between gap-2 text-white">
-                      <span>{feature.title}</span>
-                      <ArrowRight className="h-4 w-4 text-gray-500 group-hover:text-cyan-400 transition-colors transform group-hover:translate-x-1" />
-                    </CardTitle>
-                    <CardDescription className="text-sm text-gray-400">{feature.description}</CardDescription>
-                  </CardHeader>
-                  <CardContent className="relative">
-                    <div className="flex items-center justify-between">
-                      <Badge variant="secondary" className="text-xs bg-gray-800 text-gray-300">{feature.duration}</Badge>
-                      <span className="text-xs text-gray-500 group-hover:text-cyan-400 transition-colors">
-                        {isAuthenticated ? 'Launch ΓåÆ' : 'Authenticate'}
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
-              )
-              // If authenticated, wrap in Link for SPA navigation; otherwise clickable card opens modal
-              return isAuthenticated ? (
-                <Link key={index} to={targetPath} className="block focus:outline-none focus:ring-2 focus:ring-primary rounded-lg">
-                  {card}
+            <div className="mt-8">
+              {isAuthenticated ? (
+                <Link to="/dashboard">
+                  <Button size="lg" className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
+                    <Activity className="h-5 w-5" />
+                    Continue in dashboard
+                    <ArrowRight className="h-5 w-5" />
+                  </Button>
                 </Link>
-              ) : card
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Benefits Section */}
-      <section className="py-20 px-6 bg-gradient-to-b from-black via-gray-900 to-black">
-        <div className="container mx-auto">
-          <div className="text-center mb-16">
-            <div className="inline-block px-4 py-1 rounded-full bg-purple-500/10 border border-purple-500/30 mb-6">
-              <span className="text-purple-400 text-sm uppercase tracking-wider">Advantages</span>
-            </div>
-            <h2 className="text-5xl font-bold mb-6 bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">
-              Built for Serious Founders
-            </h2>
-            <p className="text-xl text-gray-400 max-w-2xl mx-auto">
-              Evidence-based frameworks and AI analysis so you build the right thing from day one
-            </p>
-          </div>
-          
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {benefits.map((benefit, index) => {
-              const Icon = benefit.icon
-              return (
-                <Card 
-                  key={index} 
-                  className="bg-gradient-to-br from-gray-900 to-black border-gray-800 hover:border-purple-500/50 hover:shadow-2xl hover:shadow-purple-500/20 transition-all duration-500 group"
-                >
-                  <CardContent className="p-6">
-                    <div className="flex items-start gap-4">
-                      <div className="p-3 rounded-lg bg-purple-500/10 border border-purple-500/30 group-hover:bg-purple-500/20 transition-colors">
-                        <Icon className="h-6 w-6 text-purple-400" />
-                      </div>
-                      <div>
-                        <h3 className="font-semibold mb-2 text-white">{benefit.title}</h3>
-                        <p className="text-sm text-gray-400">{benefit.description}</p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Stats Section */}
-      <section className="py-20 px-6 bg-black border-y border-cyan-500/20">
-        <div className="container mx-auto">
-          <div className="grid md:grid-cols-4 gap-8 text-center">
-            <div className="group">
-              <div className="text-5xl font-bold bg-gradient-to-r from-cyan-400 to-blue-400 bg-clip-text text-transparent mb-3 group-hover:scale-110 transition-transform">
-                500+
-              </div>
-              <div className="text-gray-400 text-sm uppercase tracking-wider">Assessment Vectors</div>
-            </div>
-            <div className="group">
-              <div className="text-5xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent mb-3 group-hover:scale-110 transition-transform">
-                6
-              </div>
-              <div className="text-gray-400 text-sm uppercase tracking-wider">Entrepreneur Profiles</div>
-            </div>
-            <div className="group">
-              <div className="text-5xl font-bold bg-gradient-to-r from-emerald-400 to-teal-400 bg-clip-text text-transparent mb-3 group-hover:scale-110 transition-transform">
-                45+
-              </div>
-              <div className="text-gray-400 text-sm uppercase tracking-wider">Strategic Assets</div>
-            </div>
-            <div className="group">
-              <div className="text-5xl font-bold bg-gradient-to-r from-orange-400 to-red-400 bg-clip-text text-transparent mb-3 group-hover:scale-110 transition-transform">
-                7
-              </div>
-              <div className="text-gray-400 text-sm uppercase tracking-wider">Assessment Stages</div>
+              ) : (
+                <Button size="lg" onClick={() => openAuth('register')} className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
+                  <Sparkles className="h-5 w-5" />
+                  Start building
+                  <ArrowRight className="h-5 w-5" />
+                </Button>
+              )}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </main>
 
-      {/* CTA Section */}
-      <section className="py-32 px-6 bg-gradient-to-br from-cyan-900/20 via-black to-purple-900/20 relative overflow-hidden">
-        {/* Animated background */}
-        <div className="absolute inset-0">
-          <div className="absolute top-0 left-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl animate-pulse"></div>
-          <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl animate-pulse delay-1000"></div>
-        </div>
-        
-        <div className="container mx-auto text-center relative z-10">
-          <h2 className="text-5xl md:text-6xl font-bold mb-6 bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">
-            Ready to Find Out If You're Built for This?
-          </h2>
-          <p className="text-xl text-gray-400 mb-12 max-w-2xl mx-auto">
-            Most founders skip self-assessment and waste months on the wrong idea. Don't.
-          </p>
-          {isAuthenticated ? (
-            <Link to="/assessment">
-              <Button 
-                size="lg" 
-                className="text-lg px-12 py-8 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white border-0 shadow-2xl shadow-cyan-500/50 rounded-full font-semibold transform hover:scale-105 transition-transform"
-              >
-                Continue Your Assessment
-                <ArrowRight className="ml-3 h-6 w-6" />
-              </Button>
-            </Link>
-          ) : (
-            <Button 
-              size="lg" 
-              className="text-lg px-12 py-8 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white border-0 shadow-2xl shadow-cyan-500/50 rounded-full font-semibold transform hover:scale-105 transition-transform"
-              onClick={() => handleAuthAction('register')}
-            >
-              Start Your Assessment
-              <ArrowRight className="ml-3 h-6 w-6" />
-            </Button>
-          )}
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="py-12 px-6 border-t border-gray-800 bg-black">
-        <div className="container mx-auto">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <div className="absolute inset-0 bg-cyan-500 blur-lg opacity-30"></div>
-                <TrendingUp className="h-6 w-6 text-cyan-400 relative" />
-              </div>
-              <span className="text-xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-                Changepreneurship
-              </span>
-            </div>
-            <p className="text-gray-500 text-sm">
-              ┬⌐ 2026 Changepreneurship. All rights reserved.
-            </p>
-            <div className="flex gap-6 text-sm text-gray-500">
-              <span className="cursor-default">v1.0 ΓÇö Early Access</span>
-            </div>
-          </div>
-        </div>
-      </footer>
-
-      {/* Authentication Modal */}
-      <AuthModal 
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        initialMode={authMode}
-      />
+      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} defaultMode={authModalMode} />
     </div>
-  )
+  );
 }
 
-export default LandingPage
+function HeroBackdrop({ nodes }) {
+  return (
+    <div className="absolute inset-0" aria-hidden="true">
+      <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: 'url(/bg.jpg)' }} />
+      <div className="absolute inset-0 bg-[#030711]/75" />
+      <div className="absolute inset-0 cp-grid opacity-40" />
+      <div className="absolute inset-0 cp-scan opacity-25" />
+      <div className="absolute inset-x-0 top-1/4 h-px bg-gradient-to-r from-transparent via-cyan-300/40 to-transparent cp-pulse-line" />
+      <div className="absolute inset-x-0 top-[58%] h-px bg-gradient-to-r from-transparent via-emerald-300/30 to-transparent cp-pulse-line-delayed" />
+      {nodes.map((node) => (
+        <span
+          key={node.id}
+          className="cp-node absolute h-1.5 w-1.5 rounded-full bg-cyan-200/70"
+          style={{
+            left: node.left,
+            top: node.top,
+            animationDelay: node.delay,
+            animationDuration: node.duration,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
 
+function SignalTile({ icon, label, value, tone }) {
+  const Icon = icon;
+
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.055] p-5 text-left shadow-2xl shadow-black/30 backdrop-blur-md">
+      <div className={`mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5 ${tone}`}>
+        <Icon className="h-5 w-5" />
+      </div>
+      <div className="text-sm font-semibold text-white">{label}</div>
+      <div className="mt-1 text-xs text-slate-400">{value}</div>
+    </div>
+  );
+}
+
+function PreviewPanel({ icon, label, title, detail, status, tone }) {
+  const Icon = icon;
+
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.04] p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5">
+            <Icon className="h-5 w-5 text-cyan-200" />
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-[0.18em] text-slate-500">{label}</div>
+            <div className="mt-1 font-semibold text-white">{title}</div>
+          </div>
+        </div>
+        <span className={`rounded-md border px-2 py-1 text-xs ${tone}`}>{status}</span>
+      </div>
+      <p className="mt-4 text-sm leading-6 text-slate-300">{detail}</p>
+    </div>
+  );
+}
+
+function FlowStep({ step, index }) {
+  const Icon = step.icon;
+  return (
+    <div className="group relative grid gap-4 rounded-lg border border-white/10 bg-[#08111d]/85 p-5 backdrop-blur-md transition duration-300 hover:border-cyan-300/35 hover:bg-[#0a1624] md:grid-cols-[4rem_1fr_auto] md:items-center">
+      <div className={`flex h-12 w-12 items-center justify-center rounded-lg bg-gradient-to-br ${step.accent} text-slate-950 shadow-lg shadow-black/30`}>
+        <Icon className="h-6 w-6" />
+      </div>
+      <div>
+        <div className="text-xs uppercase tracking-[0.18em] text-slate-500">Loop {String(index + 1).padStart(2, '0')}</div>
+        <h3 className="mt-1 text-lg font-semibold text-white">{step.title}</h3>
+        <p className="mt-2 text-sm leading-6 text-slate-300">{step.copy}</p>
+      </div>
+      <div className="hidden items-center gap-2 text-xs text-slate-500 md:flex">
+        <span className="h-px w-12 bg-gradient-to-r from-cyan-300/70 to-transparent" />
+        Connected
+      </div>
+    </div>
+  );
+}
+
+function EcosystemCockpit() {
+  return (
+    <div className="overflow-hidden rounded-lg border border-white/10 bg-[#070d18] shadow-2xl shadow-black/40">
+      <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.035] px-5 py-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-300/25 bg-cyan-300/10">
+            <Layers className="h-4 w-4 text-cyan-200" />
+          </div>
+          <div>
+            <div className="text-sm font-semibold text-white">Venture ecosystem preview</div>
+            <div className="text-xs text-slate-500">Preview of the connected operating cockpit</div>
+          </div>
+        </div>
+        <div className="hidden items-center gap-2 text-xs text-emerald-200 sm:flex">
+          <span className="h-2 w-2 rounded-full bg-emerald-300 cp-dot" />
+          State recalculating
+        </div>
+      </div>
+
+      <div className="grid gap-px bg-white/10 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="bg-[#070d18] p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <div className="text-xs uppercase tracking-[0.18em] text-slate-500">Mind Map</div>
+              <div className="mt-1 text-lg font-semibold text-white">Signals connect to decisions</div>
+            </div>
+            <Map className="h-5 w-5 text-fuchsia-200" />
+          </div>
+
+          <div className="relative min-h-[330px] overflow-hidden rounded-lg border border-white/10 bg-[#050a13] p-5">
+            <div className="absolute inset-0 cp-grid opacity-25" aria-hidden="true" />
+            <MapNode className="left-[39%] top-[12%]" icon={Users} title="Segment" detail="Founder-led B2B teams" tone="cyan" />
+            <MapNode className="left-[8%] top-[42%]" icon={AlertTriangle} title="Pain" detail="Prioritization chaos" tone="rose" />
+            <MapNode className="left-[58%] top-[43%]" icon={Database} title="Evidence" detail="2 direct signals" tone="emerald" />
+            <MapNode className="left-[32%] top-[72%]" icon={Target} title="Value Zone" detail="Pilot offer focus" tone="amber" />
+            <div className="absolute left-[26%] top-[33%] h-px w-[34%] rotate-[18deg] bg-cyan-300/35" />
+            <div className="absolute left-[45%] top-[32%] h-px w-[26%] rotate-[118deg] bg-emerald-300/35" />
+            <div className="absolute left-[26%] top-[58%] h-px w-[28%] rotate-[32deg] bg-amber-300/35" />
+          </div>
+        </div>
+
+        <div className="grid gap-px bg-white/10">
+          <CockpitPanel
+            icon={Activity}
+            title="Venture State"
+            meta="Confidence 68%"
+            body="Phase 4 is not just unlocked by form progress. It waits for enough validated market evidence."
+            tone="text-emerald-200"
+          />
+          <CockpitPanel
+            icon={Target}
+            title="Value Zone"
+            meta="Narrowing"
+            body="Best customer cluster, urgent pain, WTP signal, and differentiation are scored together."
+            tone="text-amber-100"
+          />
+          <CockpitPanel
+            icon={FileText}
+            title="Outputs"
+            meta="Evidence-linked"
+            body="Pitch, action plan, and recommendations must cite the venture state that produced them."
+            tone="text-cyan-200"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MapNode({ className, icon, title, detail, tone }) {
+  const Icon = icon;
+  const tones = {
+    cyan: 'border-cyan-300/35 bg-cyan-300/10 text-cyan-100',
+    rose: 'border-rose-300/35 bg-rose-300/10 text-rose-100',
+    emerald: 'border-emerald-300/35 bg-emerald-300/10 text-emerald-100',
+    amber: 'border-amber-300/35 bg-amber-300/10 text-amber-100',
+  };
+
+  return (
+    <div className={`absolute w-44 rounded-lg border p-3 shadow-xl shadow-black/30 backdrop-blur-sm ${tones[tone]} ${className}`}>
+      <div className="flex items-center gap-2">
+        <Icon className="h-4 w-4" />
+        <div className="text-sm font-semibold">{title}</div>
+      </div>
+      <div className="mt-2 text-xs leading-5 text-slate-300">{detail}</div>
+    </div>
+  );
+}
+
+function CockpitPanel({ icon, title, meta, body, tone }) {
+  const Icon = icon;
+
+  return (
+    <div className="bg-[#070d18] p-5">
+      <div className="flex items-start gap-4">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5">
+          <Icon className={`h-5 w-5 ${tone}`} />
+        </div>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold text-white">{title}</h3>
+            <span className="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-xs text-slate-300">{meta}</span>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-slate-300">{body}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LandingAnimationStyles() {
+  return (
+    <style>{`
+      @keyframes cp-grid-drift {
+        from { background-position: 0 0, 0 0; }
+        to { background-position: 80px 80px, 80px 80px; }
+      }
+
+      @keyframes cp-scan-move {
+        0% { transform: translateY(-100%); opacity: 0; }
+        20% { opacity: 0.7; }
+        80% { opacity: 0.35; }
+        100% { transform: translateY(100%); opacity: 0; }
+      }
+
+      @keyframes cp-node-float {
+        0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.22; }
+        45% { transform: translate3d(14px, -18px, 0) scale(1.2); opacity: 0.75; }
+      }
+
+      @keyframes cp-line-pass {
+        0% { transform: translateY(0); opacity: 0; }
+        15% { opacity: 1; }
+        100% { transform: translateY(520px); opacity: 0; }
+      }
+
+      @keyframes cp-pulse-wide {
+        0%, 100% { opacity: 0.08; transform: scaleX(0.9); }
+        50% { opacity: 0.65; transform: scaleX(1); }
+      }
+
+      @keyframes cp-dot-pulse {
+        0%, 100% { opacity: 0.35; box-shadow: 0 0 0 0 rgba(110, 231, 183, 0.25); }
+        50% { opacity: 1; box-shadow: 0 0 0 6px rgba(110, 231, 183, 0); }
+      }
+
+      .cp-grid {
+        background-image:
+          linear-gradient(rgba(125, 211, 252, 0.08) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(125, 211, 252, 0.08) 1px, transparent 1px);
+        background-size: 40px 40px;
+        animation: cp-grid-drift 28s linear infinite;
+      }
+
+      .cp-scan {
+        background: linear-gradient(180deg, transparent 0%, rgba(125, 211, 252, 0.18) 48%, transparent 100%);
+        animation: cp-scan-move 8s ease-in-out infinite;
+      }
+
+      .cp-node {
+        animation: cp-node-float 7s ease-in-out infinite;
+      }
+
+      .cp-line {
+        animation: cp-line-pass 5s linear infinite;
+      }
+
+      .cp-pulse-line {
+        animation: cp-pulse-wide 4.5s ease-in-out infinite;
+      }
+
+      .cp-pulse-line-delayed {
+        animation: cp-pulse-wide 5.5s ease-in-out infinite;
+        animation-delay: 1.4s;
+      }
+
+      .cp-dot {
+        animation: cp-dot-pulse 1.8s ease-in-out infinite;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .cp-grid,
+        .cp-scan,
+        .cp-node,
+        .cp-line,
+        .cp-pulse-line,
+        .cp-pulse-line-delayed,
+        .cp-dot {
+          animation: none !important;
+        }
+      }
+    `}</style>
+  );
+}
+
+export default LandingPage;

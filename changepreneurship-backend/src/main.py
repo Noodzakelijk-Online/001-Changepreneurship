@@ -23,8 +23,8 @@ from src.routes.assessment import assessment_bp
 from src.routes.analytics import analytics_bp
 from src.routes.principles import principles_bp
 from src.routes.purpose_discovery import purpose_discovery_bp
-from src.routes.mind_mapping import mind_mapping_bp
-from src.routes.value_zone_validator import value_zone_bp
+from src.routes.mind_mapping import mind_mapping_bp  # LEGACY — /api/mind-mapping/* kept for backward compat only; canonical is /api/v1/mind-map
+from src.routes.value_zone_validator import value_zone_bp  # LEGACY — /api/value-zone/* kept for backward compat only; canonical is /api/v1/value-zone
 from src.routes.ai_adoption_roadmap import ai_adoption_bp
 from src.routes.enhanced_assessment import enhanced_assessment_bp
 from src.routes.dashboard import dashboard_bp
@@ -136,8 +136,8 @@ app.register_blueprint(assessment_bp, url_prefix="/api/assessment")
 app.register_blueprint(analytics_bp, url_prefix="/api/analytics")
 app.register_blueprint(principles_bp, url_prefix="/api")
 app.register_blueprint(purpose_discovery_bp, url_prefix="/api/purpose-discovery")
-app.register_blueprint(mind_mapping_bp, url_prefix="/api/mind-mapping")
-app.register_blueprint(value_zone_bp, url_prefix="/api/value-zone")
+app.register_blueprint(mind_mapping_bp, url_prefix="/api/mind-mapping")  # LEGACY — not called by canonical FE pages
+app.register_blueprint(value_zone_bp, url_prefix="/api/value-zone")  # LEGACY — not called by canonical FE pages
 app.register_blueprint(ai_adoption_bp, url_prefix="/api/ai-adoption")
 app.register_blueprint(enhanced_assessment_bp, url_prefix="/api/enhanced-assessment")
 app.register_blueprint(dashboard_bp)

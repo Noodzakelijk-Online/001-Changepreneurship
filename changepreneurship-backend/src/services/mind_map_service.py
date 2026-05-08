@@ -515,48 +515,113 @@ class MindMapService:
         venture,
     ) -> List[Dict[str, Any]]:
         """
-        Derive impact warnings from stale evidence, invalidated deliverables,
-        and venture-level flags. Returns at most ~5 items.
+        Derive impact items from real audit sources:
+          1. PhaseInvalidationLog — immutable cross-phase invalidation records (real history)
+          2. Stale evidence — derived from freshness calculation (source: DERIVED)
+          3. Invalidated blueprint — real invalidated_at timestamp
+          4. Venture concept change — real invalidated_at on VentureRecord
+
+        Each item schema:
+          source      — 'PhaseInvalidationLog' | 'EvidenceLedgerEntry' | 'BusinessPillarsBlueprint'
+                        | 'VentureRecord' | 'DERIVED'
+          type        — e.g. 'PHASE_INVALIDATION', 'STALE_EVIDENCE', 'BLUEPRINT_INVALIDATED'
+          severity    — 'WARNING' | 'NOTICE' | 'INFO'
+          affected_node — node id in this graph
+          changed     — human-readable what changed
+          impact      — consequence for the venture map
+          created_at  — ISO timestamp (real when available, None when derived)
         """
+        try:
+            from src.models.ecosystem import PhaseInvalidationLog
+        except ImportError:
+            PhaseInvalidationLog = None
+
         changes: List[Dict[str, Any]] = []
 
-        # Stale evidence → market verdict warning
+        # 1. Real cross-phase invalidation events (last 5, most recent first)
+        if PhaseInvalidationLog is not None and venture:
+            try:
+                logs = (
+                    PhaseInvalidationLog.query
+                    .filter_by(user_id=venture.user_id)
+                    .order_by(PhaseInvalidationLog.invalidated_at.desc())
+                    .limit(5)
+                    .all()
+                )
+                _PHASE_NODE_MAP = {
+                    3: 'market_verdict',
+                    4: 'business_pillars',
+                    2: 'venture_concept',
+                    1: 'founder_profile',
+                }
+                for log in logs:
+                    affected = _PHASE_NODE_MAP.get(log.target_phase, f'phase{log.target_phase}')
+                    changes.append({
+                        'source': 'PhaseInvalidationLog',
+                        'type': 'PHASE_INVALIDATION',
+                        'severity': 'WARNING',
+                        'affected_node': affected,
+                        'changed': (
+                            f'Phase {log.source_phase} change invalidated Phase {log.target_phase}'
+                            + (f' ({log.target_table})' if log.target_table else '')
+                        ),
+                        'impact': log.reason,
+                        'created_at': (
+                            log.invalidated_at.isoformat()
+                            if log.invalidated_at else None
+                        ),
+                    })
+            except Exception:
+                pass  # DB query failed — skip silently
+
+        # 2. Stale evidence (derived — no real timestamp, source is the ledger entry itself)
         stale_evidence = [e for e in evidence_items if e.id in stale_ids]
         if stale_evidence:
             changes.append({
+                'source': 'EvidenceLedgerEntry',
                 'type': 'STALE_EVIDENCE',
                 'severity': 'WARNING',
                 'affected_node': 'market_verdict',
-                'message': f'{len(stale_evidence)} evidence item(s) have gone stale.',
-                'detail': (
+                'changed': f'{len(stale_evidence)} evidence item(s) have gone stale',
+                'impact': (
                     'Stale evidence may no longer reflect current market conditions. '
                     'Re-validate or replace to keep your Market Verdict trustworthy.'
                 ),
+                'created_at': None,  # derived — no single timestamp
             })
 
-        # Invalidated blueprint → business pillars warning
+        # 3. Invalidated blueprint (real invalidated_at)
         if blueprint and getattr(blueprint, 'invalidated_at', None):
+            inv_at = blueprint.invalidated_at
             changes.append({
+                'source': 'BusinessPillarsBlueprint',
                 'type': 'BLUEPRINT_INVALIDATED',
                 'severity': 'WARNING',
                 'affected_node': 'business_pillars',
-                'message': 'Business Pillars blueprint was invalidated.',
-                'detail': (
-                    f'Invalidated at {blueprint.invalidated_at.strftime("%Y-%m-%d") if hasattr(blueprint.invalidated_at, "strftime") else blueprint.invalidated_at}. '
-                    'Regenerate the blueprint after updating your market research.'
+                'changed': 'Business Pillars blueprint was invalidated',
+                'impact': 'Regenerate the blueprint after updating your market research.',
+                'created_at': (
+                    inv_at.isoformat()
+                    if hasattr(inv_at, 'isoformat') else str(inv_at)
                 ),
             })
 
-        # Venture concept changed after idea validation
+        # 4. Venture concept changed after validation (real invalidated_at)
         if venture and getattr(venture, 'invalidated_at', None):
+            inv_at = venture.invalidated_at
             changes.append({
+                'source': 'VentureRecord',
                 'type': 'VENTURE_CONCEPT_CHANGED',
                 'severity': 'NOTICE',
                 'affected_node': 'venture_concept',
-                'message': 'Venture concept was updated after previous validation.',
-                'detail': (
+                'changed': 'Venture concept was updated after previous validation',
+                'impact': (
                     'Downstream nodes (Problem, Target Customer, Value Proposition) '
                     'may need re-validation.'
+                ),
+                'created_at': (
+                    inv_at.isoformat()
+                    if hasattr(inv_at, 'isoformat') else str(inv_at)
                 ),
             })
 

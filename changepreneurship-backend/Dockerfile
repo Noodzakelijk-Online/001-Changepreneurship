@@ -37,4 +37,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import requests; requests.get('http://localhost:5000/health', timeout=5)" || exit 1
 
 # Run migrations and start server
-CMD ["sh", "-c", "flask db upgrade && gunicorn --bind 0.0.0.0:5000 --workers 4 --timeout 120 wsgi:app"]
+CMD ["sh", "-c", "python migrate_upgrade.py && gunicorn --bind 0.0.0.0:5000 --workers 4 --timeout 120 wsgi:app"]

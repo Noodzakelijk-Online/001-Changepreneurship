@@ -1,3 +1,11 @@
+"""
+LEGACY — /api/mind-mapping/* routes.
+
+These routes are kept for backward compatibility only.
+The canonical implementation is at /api/v1/mind-map (mind_map_v1.py).
+Canonical frontend pages (MindMappingPage.jsx, DashboardPage.jsx, etc.)
+must NOT call /api/mind-mapping/*.
+"""
 from flask import Blueprint, request, jsonify, session
 from datetime import datetime
 import json

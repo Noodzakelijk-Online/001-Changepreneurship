@@ -1,3 +1,11 @@
+"""
+LEGACY — /api/value-zone/* routes.
+
+These routes are kept for backward compatibility only.
+The canonical implementation is at /api/v1/value-zone (value_zone_v1.py).
+Canonical frontend pages (ValueZonePage.jsx, DashboardPage.jsx, etc.)
+must NOT call /api/value-zone/*.
+"""
 import flask
 from flask import Blueprint, request, jsonify
 from datetime import datetime
