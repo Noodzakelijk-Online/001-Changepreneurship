@@ -590,3 +590,134 @@ test('@guard App.jsx calculateProgress must NOT count DRAFT_COMPLETE as complete
   )
 })
 
+// ─── T11: Deep source-of-truth guards — these FAIL before the fixes, PASS after ──
+
+// ── 32. App.jsx must NOT use array-includes pattern mixing COMPLETED+DRAFT_COMPLETE ─
+test('@guard App.jsx must NOT use COMPLETED/DRAFT_COMPLETE array-includes for phase segment isDone', () => {
+  const f = path.join(FE_SRC, 'App.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: ['COMPLETED', 'DRAFT_COMPLETE'].includes(...)
+  expect(content, "App.jsx must NOT use ['COMPLETED', 'DRAFT_COMPLETE'].includes for phase done status").not.toMatch(
+    /\[['"]COMPLETED['"],\s*['"]DRAFT_COMPLETE['"]\]\.includes/
+  )
+  // Must use canonical split: isValidated + isDraft
+  expect(content, 'App.jsx phase segments must use VALIDATED_COMPLETE for isValidated').toMatch(
+    /isValidated.*VALIDATED_COMPLETE|VALIDATED_COMPLETE.*isValidated/
+  )
+})
+
+// ── 33. App.jsx phase cards must NOT alias isCompleted to include DRAFT_COMPLETE ─
+test('@guard App.jsx phase cards must NOT alias DRAFT_COMPLETE into isCompleted', () => {
+  const f = path.join(FE_SRC, 'App.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: const isCompleted = gateInfo.status === 'COMPLETED' || isDraftComplete
+  expect(content, "App.jsx must NOT assign isDraftComplete to isCompleted").not.toMatch(
+    /isCompleted\s*=\s*.*\|\|\s*isDraftComplete|isCompleted\s*=.*COMPLETED.*\|\|.*DRAFT/
+  )
+  // Must use isValidatedComplete
+  expect(content, 'App.jsx phase cards must define isValidatedComplete').toMatch(
+    /isValidatedComplete/
+  )
+})
+
+// ── 34. VentureProfilePage must NOT use is_completed or progress_percentage as validated ─
+test('@guard VentureProfilePage assessmentDone must use VALIDATED_COMPLETE only', () => {
+  const f = path.join(FE_SRC, 'pages/VentureProfilePage.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Find the assessmentDone line(s)
+  const lines = content.split('\n')
+  const doneLine = lines.find(l => /assessmentDone\s*=/.test(l))
+
+  // Bad patterns: is_completed or progress_percentage used as done signal
+  expect(doneLine, 'assessmentDone must NOT use is_completed as validated signal').not.toMatch(
+    /is_completed/
+  )
+  expect(doneLine, 'assessmentDone must NOT use progress_percentage >= 100 as validated signal').not.toMatch(
+    /progress_percentage\s*>=\s*100/
+  )
+  // Must only check VALIDATED_COMPLETE
+  expect(content, 'assessmentDone must check VALIDATED_COMPLETE').toMatch(
+    /assessmentDone\s*=\s*progressInfo\?\.status\s*===\s*['"]VALIDATED_COMPLETE['"]/
+  )
+})
+
+// ── 35. AppSidebar DONE_STATUSES must NOT contain DRAFT_COMPLETE ─────────────
+test('@guard AppSidebar DONE_STATUSES must NOT contain DRAFT_COMPLETE', () => {
+  const f = path.join(FE_SRC, 'components/layout/AppSidebar.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: new Set(['COMPLETED', 'DRAFT_COMPLETE'])
+  expect(content, "AppSidebar DONE_STATUSES must NOT include 'DRAFT_COMPLETE'").not.toMatch(
+    /DONE_STATUSES\s*=\s*new Set\(\[.*['"]DRAFT_COMPLETE['"]/
+  )
+  // Must use VALIDATED_COMPLETE
+  expect(content, "AppSidebar DONE_STATUSES must include 'VALIDATED_COMPLETE'").toMatch(
+    /DONE_STATUSES\s*=\s*new Set\(\[['"]VALIDATED_COMPLETE['"]/
+  )
+  // PhaseStatusBadge must NOT check for legacy 'COMPLETED' status
+  expect(content, "AppSidebar PhaseStatusBadge must NOT use status === 'COMPLETED' (legacy)").not.toMatch(
+    /status\s*===\s*['"]COMPLETED['"]/
+  )
+})
+
+// ── 36. venture_state_service prev_completed must be VALIDATED_COMPLETE only ─
+test('@guard venture_state_service prev_completed must NOT include DRAFT_COMPLETE', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: status in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
+  expect(content, "venture_state_service prev_completed must NOT use 'DRAFT_COMPLETE' for sequential unlock").not.toMatch(
+    /prev_completed\s*=\s*\(status\s+in\s+\(.*DRAFT_COMPLETE/
+  )
+  // Must use strict equality
+  expect(content, "venture_state_service prev_completed must use status == 'VALIDATED_COMPLETE'").toMatch(
+    /prev_completed\s*=\s*\(status\s*==\s*['"]VALIDATED_COMPLETE['"]\)/
+  )
+})
+
+// ── 37. evidence_summary.missing_required must NOT be hardcoded empty ────────
+test('@guard venture_state_service evidence_summary.missing_required must not be hardcoded []', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: 'missing_required': [] as a final assignment in _get_evidence_summary
+  // (it's OK for _empty_state or _get_evidence_summary to init it as [] temporarily,
+  //  but _build_state must populate it from missing_evidence)
+  expect(content, 'venture_state_service must populate missing_required from missing_evidence in _build_state').toMatch(
+    /evidence_summary\[.missing_required.\]\s*=\s*\[/
+  )
+  // Must NOT have any comment/note saying it's "hardcoded" or "populated by callers if needed"
+  expect(content, 'evidence_summary.missing_required must not say "populated by callers if needed"').not.toMatch(
+    /missing_required.*populated by callers if needed/
+  )
+})
+
+// ── 38. state/actions endpoint — every action must have source field ──────────
+test('@guard venture_state route _derive_actions_from_state must set source on all actions', () => {
+  const f = path.join(BE_SRC, 'routes/venture_state.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Must set action['source'] = 'venture_state' somewhere in _derive_actions_from_state
+  expect(content, "_derive_actions_from_state must set action['source'] = 'venture_state'").toMatch(
+    /\[['"]source['"]\]\s*=\s*['"]venture_state['"]/
+  )
+  // Must set derived_from_state_version on actions
+  expect(content, '_derive_actions_from_state must set derived_from_state_version on actions').toMatch(
+    /derived_from_state_version/
+  )
+  // Must set related_phase on actions
+  expect(content, '_derive_actions_from_state must set related_phase on actions').toMatch(
+    /related_phase/
+  )
+})
+

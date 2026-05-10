@@ -257,15 +257,16 @@ const AssessmentPage = () => {
             <div className="flex items-center flex-1 overflow-x-auto min-w-0 gap-0">
               {phases.map((p, i) => {
                 const isActive = p.id === selectedPhase;
-                // VSA: read from phaseGates (backend) not local assessmentData
-                const isDone = ['COMPLETED', 'DRAFT_COMPLETE'].includes(phaseGates[p.id]?.status);
+                // T1-fix: canonical split — VALIDATED_COMPLETE = green done, DRAFT_COMPLETE = amber needs evidence
+                const isValidated = phaseGates[p.id]?.status === 'VALIDATED_COMPLETE';
+                const isDraft = phaseGates[p.id]?.status === 'DRAFT_COMPLETE';
                 const PhaseIcon = p.icon;
                 const phaseProgress = phaseGates[p.id]?.progress_percentage || 0;
                 return (
                   <React.Fragment key={p.id}>
                     {i > 0 && (
                       <div className={`h-px w-4 flex-shrink-0 transition-colors ${
-                        isDone ? 'bg-emerald-500/40' : 'bg-gray-800'
+                        isValidated ? 'bg-emerald-500/40' : isDraft ? 'bg-amber-500/30' : 'bg-gray-800'
                       }`} />
                     )}
                     <button
@@ -275,15 +276,19 @@ const AssessmentPage = () => {
                       className={`group flex-shrink-0 flex flex-col items-start px-2.5 py-1.5 rounded-xl transition-all duration-200 ${
                         isActive
                           ? 'bg-cyan-500/10 border border-cyan-500/25'
-                          : isDone
+                          : isValidated
                           ? 'hover:bg-emerald-500/5 border border-transparent'
+                          : isDraft
+                          ? 'hover:bg-amber-500/5 border border-transparent'
                           : 'hover:bg-gray-900 border border-transparent'
                       }`}
                     >
                       {/* Icon + label row */}
                       <div className="flex items-center gap-1.5 mb-1.5">
-                        {isDone ? (
+                        {isValidated ? (
                           <CheckCircle className="h-3 w-3 text-emerald-400 flex-shrink-0" />
+                        ) : isDraft ? (
+                          <CheckCircle className="h-3 w-3 text-amber-400 flex-shrink-0" />
                         ) : isActive ? (
                           <div className="h-3 w-3 rounded-full bg-cyan-500/30 border border-cyan-500 flex items-center justify-center flex-shrink-0">
                             <div className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
@@ -293,7 +298,8 @@ const AssessmentPage = () => {
                         )}
                         <span className={`text-[11px] font-medium whitespace-nowrap transition-colors ${
                           isActive ? 'text-cyan-400' :
-                          isDone ? 'text-emerald-400/70' :
+                          isValidated ? 'text-emerald-400/70' :
+                          isDraft ? 'text-amber-400/70' :
                           'text-gray-600 group-hover:text-gray-400'
                         }`}>
                           {p.title}
@@ -303,13 +309,15 @@ const AssessmentPage = () => {
                       <div className="w-full h-0.5 bg-gray-800 rounded-full overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-500 ${
-                            isDone
+                            isValidated
                               ? 'bg-emerald-500/70'
+                              : isDraft
+                              ? 'bg-amber-500/50'
                               : isActive
                               ? 'bg-gradient-to-r from-cyan-500 to-purple-500'
                               : 'bg-transparent'
                           }`}
-                          style={{ width: isDone ? '100%' : isActive ? `${Math.max(phaseProgress, 4)}%` : '0%' }}
+                          style={{ width: (isValidated || isDraft) ? '100%' : isActive ? `${Math.max(phaseProgress, 4)}%` : '0%' }}
                         />
                       </div>
                     </button>
@@ -380,11 +388,12 @@ const AssessmentPage = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {phases.map((phase, index) => {
             const Icon = phase.icon;
-            // VSA: completed and locked both come from phaseGates (backend state)
+            // T1-fix: canonical split — VALIDATED_COMPLETE = green done, DRAFT_COMPLETE = amber, BLOCKED = red locked
             const gateInfo = phaseGates[phase.id] || {};
             const isDraftComplete = gateInfo.status === 'DRAFT_COMPLETE';
-            const isCompleted = gateInfo.status === 'COMPLETED' || isDraftComplete;
-            const isLocked = gateInfo.locked === true && !isCompleted;
+            const isValidatedComplete = gateInfo.status === 'VALIDATED_COMPLETE';
+            const isCompatCompleted = gateInfo.compat_status === 'COMPLETED';
+            const isLocked = gateInfo.locked === true;
 
             return (
               <button
@@ -392,7 +401,7 @@ const AssessmentPage = () => {
                 type="button"
                 onClick={() => handlePhaseSelect(phase.id)}
                 className={`relative overflow-hidden group text-left rounded-2xl border p-6 transition-all duration-300 hover:scale-[1.02] ${
-                  gateInfo.status === 'COMPLETED'
+                  isValidatedComplete
                     ? 'border-emerald-500/30 bg-gradient-to-br from-emerald-500/5 to-gray-900'
                     : isDraftComplete
                     ? 'border-amber-500/30 bg-gradient-to-br from-amber-500/5 to-gray-900'
@@ -408,7 +417,7 @@ const AssessmentPage = () => {
                       <Icon className="h-5 w-5 text-white" />
                     </div>
                     <div className="flex items-center gap-2">
-                      {gateInfo.status === 'COMPLETED' && <CheckCircle className="h-4 w-4 text-emerald-400" />}
+                      {isValidatedComplete && <CheckCircle className="h-4 w-4 text-emerald-400" />}
                       {isDraftComplete && <CheckCircle className="h-4 w-4 text-amber-400" />}
                       {isLocked && <span className="text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">Locked</span>}
                       <span className="text-xs text-gray-600 font-medium">Stage {index + 1}</span>
@@ -425,12 +434,12 @@ const AssessmentPage = () => {
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-gray-600">{phase.duration}</span>
                     <span className={`text-xs font-medium ${
-                      gateInfo.status === 'COMPLETED' ? 'text-emerald-400'
+                      isValidatedComplete ? 'text-emerald-400'
                       : isDraftComplete ? 'text-amber-400'
                       : isLocked ? 'text-red-400'
                       : 'text-cyan-400 group-hover:text-cyan-300'
                     }`}>
-                      {gateInfo.status === 'COMPLETED' ? 'Completed ✓' : isDraftComplete ? 'Draft — add evidence' : isLocked ? 'Locked 🔒' : 'Start →'}
+                      {isValidatedComplete ? 'Completed ✓' : isDraftComplete ? 'Draft — add evidence' : isLocked ? 'Locked 🔒' : 'Start →'}
                     </span>
                   </div>
                 </div>

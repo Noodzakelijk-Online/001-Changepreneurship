@@ -249,6 +249,7 @@ def _derive_actions_from_state(state: dict) -> list:
                     'description': reason,
                     'url': f'/venture-profile#{dk}',
                     'reason': reason,
+                    'related_deliverable': dk,
                 })
                 break  # one action per deliverable
 
@@ -295,9 +296,10 @@ def _derive_actions_from_state(state: dict) -> list:
             phase_num = miss.get('phase')
             gate_id = _phase_order_to_gate_id(phase_num)
             _, label = _PHASE_LABELS.get(gate_id, (phase_num, f'Phase {phase_num}'))
+            needs_direct = (miss.get('required_direct', 0) > miss.get('current_direct_count', 0))
             actions.append({
                 'id': f"add-evidence-phase-{phase_num}",
-                'type': 'ADD_EVIDENCE',
+                'type': 'ADD_DIRECT_EVIDENCE' if needs_direct else 'ADD_EVIDENCE',
                 'priority': 'MEDIUM',
                 'phase_id': gate_id,
                 'phase_order': phase_num,
@@ -305,6 +307,7 @@ def _derive_actions_from_state(state: dict) -> list:
                 'description': miss.get('message', 'Direct evidence needed to validate this phase.'),
                 'url': '/evidence-ledger',
                 'reason': 'Phase cannot be validated without direct evidence.',
+                'related_evidence': 'DIRECT' if needs_direct else 'ANY',
             })
 
     # 6. LOW — backend's computed next action (general guidance)
@@ -336,6 +339,17 @@ def _derive_actions_from_state(state: dict) -> list:
     # Sort: CRITICAL > HIGH > MEDIUM > LOW
     _order = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'LOW': 3}
     unique.sort(key=lambda a: _order.get(a['priority'], 99))
+
+    # T4: enrich every action with canonical source metadata
+    _state_hash = (state.get('source_version') or {}).get('inputs_hash', '')
+    for action in unique:
+        action['source'] = 'venture_state'
+        action['derived_from_state_version'] = _state_hash
+        # related_* fields — use phase_id already set per action type
+        action.setdefault('related_phase', action.get('phase_id'))
+        action.setdefault('related_deliverable', None)
+        action.setdefault('related_evidence', None)
+
     return unique
 
 

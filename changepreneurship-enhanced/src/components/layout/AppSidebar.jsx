@@ -117,8 +117,11 @@ const NAV_STRUCTURE = [
 ];
 
 // ─── Helper: is a phase locked? ──────────────────────────────────────────────
-// Phase 1 always unlocked. Others unlocked if previous phase completed or draft-complete.
-const DONE_STATUSES = new Set(['COMPLETED', 'DRAFT_COMPLETE']);
+// T1-fix: ONLY VALIDATED_COMPLETE counts as done for sequential unlock.
+// DRAFT_COMPLETE is a separate amber state — form done but evidence pending.
+// The backend's `locked` field (via phaseGates) is the authoritative source;
+// this helper is a fast UI pre-check using the phase-order status map.
+const DONE_STATUSES = new Set(['VALIDATED_COMPLETE']);
 
 function isPhaseAccessible(phaseNumber, gateStatus) {
   if (phaseNumber <= 1) return true;
@@ -129,7 +132,8 @@ function isPhaseAccessible(phaseNumber, gateStatus) {
 function phaseGateHint(phaseNumber, gateStatus) {
   if (phaseNumber <= 1) return null;
   const prevStatus = gateStatus[String(phaseNumber - 1)];
-  if (prevStatus === 'IN_PROGRESS') return `Phase ${phaseNumber - 1} in progress`;
+  if (prevStatus === 'IN_PROGRESS') return `Phase ${phaseNumber - 1} in progress — finish it first`;
+  if (prevStatus === 'DRAFT_COMPLETE') return `Phase ${phaseNumber - 1} needs validation evidence`;
   if (!prevStatus || prevStatus === 'NOT_STARTED') return `Complete Phase ${phaseNumber - 1} first`;
   return null;
 }
@@ -408,11 +412,12 @@ function PhaseStatusBadge({ status, accessible, pct }) {
   if (!accessible) {
     return <Lock className="h-3 w-3 text-slate-600 shrink-0" />;
   }
-  if (status === 'COMPLETED') {
+  // T1-fix: canonical status — VALIDATED_COMPLETE = green, DRAFT_COMPLETE = amber
+  if (status === 'VALIDATED_COMPLETE') {
     return <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />;
   }
   if (status === 'DRAFT_COMPLETE') {
-    // Form done but missing evidence — show a yellow partial-check indicator
+    // Form done but missing evidence — amber partial-check, NOT green done
     return <CheckCircle2 className="h-3 w-3 text-amber-400 shrink-0" />;
   }
   if (status === 'IN_PROGRESS' && pct > 0) {

@@ -92,9 +92,10 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
   const hasData = data && Object.keys(data).length > 0
   const phaseId = PHASE_NUM_TO_ID[phase.num]
   const progressInfo = phaseProgress?.[phaseId]
-  // T4: assessmentDone = phase is VALIDATED_COMPLETE (not just DRAFT_COMPLETE).
-  // DRAFT_COMPLETE = form submitted but evidence/validation still pending.
-  const assessmentDone = progressInfo?.status === 'VALIDATED_COMPLETE' || progressInfo?.is_completed || (progressInfo?.progress_percentage >= 100 && progressInfo?.status !== 'DRAFT_COMPLETE')
+  // T1-fix: ONLY VALIDATED_COMPLETE unlocks trusted deliverable UI.
+  // DRAFT_COMPLETE = form done but evidence still pending → not treated as done.
+  // is_completed / progress_percentage are form-completion signals, NOT validation signals.
+  const assessmentDone = progressInfo?.status === 'VALIDATED_COMPLETE'
 
   // Sprint P2: deliverable status from venture state
   const backendKey = PHASE_KEY_MAP[phase.key]

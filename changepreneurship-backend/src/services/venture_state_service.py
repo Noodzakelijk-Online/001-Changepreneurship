@@ -147,6 +147,29 @@ class VentureStateService:
         except Exception:
             missing_evidence = self._compute_missing_evidence(user_id, venture_id, phase_gates)
 
+        # T3-fix: populate evidence_summary.missing_required from computed gaps.
+        # Shape: {phase, phase_id, required, current_count, reason, action_type}
+        _PHASE_ORDER_TO_ID = {
+            p['order']: p['id'] for p in PHASES
+        }
+        evidence_summary['missing_required'] = [
+            {
+                'phase': m.get('phase'),
+                'phase_id': m.get('phase_id') or _PHASE_ORDER_TO_ID.get(m.get('phase'), f"phase_{m.get('phase')}"),
+                'required': (
+                    f"min_direct={m.get('required_direct', 0)} min_any={m.get('required_any', m.get('required', 0))}"
+                ),
+                'current_count': m.get('current_evidence_count', m.get('current_count', 0)),
+                'direct_count': m.get('current_direct_count', 0),
+                'gap_any': m.get('any_gap', 0),
+                'gap_direct': m.get('direct_gap', 0),
+                'reason': m.get('phase_label', m.get('message', f"Phase {m.get('phase')} gap")),
+                'action_type': 'ADD_DIRECT_EVIDENCE' if (m.get('required_direct', 0) > m.get('current_direct_count', 0)) else 'ADD_EVIDENCE',
+                'block_level': m.get('block_level', 'SOFT'),
+            }
+            for m in (missing_evidence or [])
+        ]
+
         # T2: ONLY VALIDATED_COMPLETE counts as truly completed.
         # DRAFT_COMPLETE = form done but evidence/validation missing — separate field.
         validated_complete_phases = [
@@ -361,10 +384,10 @@ class VentureStateService:
                 'validation_missing': validation_missing,
             }
 
-# T2: DRAFT_COMPLETE still unlocks the next phase sequentially
-        # (so founder can work in parallel) but does NOT count as validated completion.
-        # The next phase's gate verdict will still block if evidence is missing.
-            prev_completed = (status in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE'))
+# T2-fix (CEO strict rule): ONLY VALIDATED_COMPLETE satisfies sequential prerequisite.
+        # DRAFT_COMPLETE = form done but missing validation evidence → next phase stays BLOCKED.
+        # Founders must add direct evidence to fully validate a phase before the next unlocks.
+            prev_completed = (status == 'VALIDATED_COMPLETE')
 
         return gates, venture_id
 
@@ -491,7 +514,8 @@ class VentureStateService:
             'behavioral_count': by_strength.get('BEHAVIORAL', 0),
             'ai_research_count': by_strength.get('AI_RESEARCH', 0),
             'stale_count': stale_count,
-            'missing_required': [],  # populated by callers if needed
+            # T3-fix: populated in _build_state after missing_evidence is computed
+            'missing_required': [],
         }
 
     def _get_stale_evidence(
