@@ -1,1021 +1,806 @@
-# Next To Do: From Early Ecosystem To CEO-Grade Venture OS
+# NEXT TO DO - CLAUDE HANDOFF
 
-Last audit: 2026-05-08  
-Branch: `eco-system-wiring`  
-Mode: no mock, no parallel truth, no green success without evidence
+## Current Verdict
 
----
+The app is no longer just an input-output chatbot/app.
 
-## 0. Current Verdict
+The canonical venture ecosystem spine is now alive:
 
-The product is no longer only an input-output assessment app.
+- VentureStateService is the main source of truth.
+- VALIDATED_COMPLETE is the only real phase completion state.
+- DRAFT_COMPLETE is not completion.
+- Dashboard, progress, analytics overview, and Action Center now mostly read canonical VentureState.
+- Evidence, blockers, missing required fields, next required action, draft phases, validated phases, and source_version exist.
+- Value Zone and Mind Map are connected to the ecosystem, not just isolated outputs.
 
-It is now:
+But this is not yet the full CEO-doc ecosystem.
 
-```text
-early ecosystem OS backbone + legacy assessment-app leftovers
-```
+The next major missing layer is:
 
-Backend now has real ecosystem primitives:
+> System proposes. User approves. Agents execute. System records. Venture moves forward.
 
-```text
-VentureStateService
-EvidenceLedgerEntry
-PhaseGateEvaluator
-Action Center / UserAction state machine
-Deliverable lifecycle fields
-ValueZoneService
-MindMapService
-PhaseInvalidationLog
-VentureStateSnapshot
-```
+Right now we mostly have:
 
-But it is not yet the full CEO ecosystem because:
+> System diagnoses. System gates. System proposes internally. System records internal state.
 
-```text
-Some FE surfaces still treat DRAFT_COMPLETE as "done enough".
-Some dashboard/sidebar/post-journey logic still has legacy completion semantics.
-Value Zone activation is still too easy.
-Mind Map is a dependency graph foundation, not yet the full living graph.
-Legacy value-zone and mind-mapping routes still exist.
-Full Playwright suite is not currently trustworthy because global login setup fails.
-```
-
-Current product state:
-
-```text
-Not static mock.
-Not plain questionnaire.
-Not full venture ecosystem yet.
-Hybrid: ecosystem spine is present, semantic hardening is next.
-```
-
-Target CEO loop:
-
-```text
-User changes answer/evidence/action outcome
--> VentureState refreshes
--> PhaseGate changes
--> evidence gaps update
--> deliverables become draft/stale/validated
--> Mind Map shows dependency impact
--> Value Zone recalculates fit
--> Action Center proposes next action
--> user approves/completes action
--> outcome creates evidence/audit
--> dashboard explains what changed and why
-```
+Claude must now build the execution spine.
 
 ---
 
-## 1. Current Verified State
+## Non-Negotiable Product Rule
 
-### 1.1 Confirmed Good
+Do not build another decorative dashboard layer.
 
-```text
-GET  /api/v1/venture/state exists.
-POST /api/v1/venture/state/refresh exists.
-Evidence API uses EvidenceLedgerEntry.
-Phase 3 evidence writes/read/deletes use EvidenceLedgerEntry.
-EvidenceAnalysisService reads ledger only.
-PhaseGateEvaluator uses ledger/evidence analysis.
-ValueZonePage calls /v1/value-zone.
-MindMappingPage calls /v1/mind-map.
-ValueZoneService reads VentureStateService + EvidenceLedgerEntry.
-MindMapService reads VentureStateService + EvidenceLedgerEntry.
-Legacy /api/value-zone and /api/mind-mapping are marked as legacy.
-Landing page messaging has been updated toward ecosystem positioning.
-```
+Do not add another disconnected AI output.
 
-### 1.2 Verified With Tests / Commands
+Do not reintroduce legacy completion logic.
 
-Static guard subset passed:
+Everything below must use VentureState as the canonical source of truth.
 
-```text
-7 passed:
-- ValueZonePage calls /v1/value-zone
-- MindMappingPage calls /v1/mind-map
-- ValueZonePage does not treat DRAFT_COMPLETE as fully validated
-- canonical FE pages do not call legacy /api/value-zone
-- canonical FE pages do not call legacy /api/mind-mapping
-- ValueZoneService checks VALIDATED_COMPLETE for P3 gate
-- ValueZoneService returns evidence_basis_details
-```
-
-Direct API smoke with isolated user passed:
-
-```text
-/api/v1/value-zone:
-  success true
-  status NOT_MAPPED
-  7 dimensions
-  recommended_action START_PHASE_1
-
-/api/v1/mind-map:
-  success true
-  nodes returned
-  edges returned
-  recommended_action START_PHASE_1
-```
-
-### 1.3 Current QA Problem
-
-Full Mind/Value Playwright suite did not reach actual tests because global setup failed:
-
-```text
-global-setup.js waits for sessionStorage token
-demo_full login failed / token was never created
-```
-
-This is a test harness / seed problem that blocks trust in full E2E.
-
-Do not claim full delivery until:
-
-```text
-docker compose --profile e2e run --rm playwright npx playwright test tests/mindmap-valuezone.spec.js --project=chromium
-```
-
-actually runs and passes.
+If any old code uses Assessment.is_completed, progress percentage, response count, or raw form completion as product truth, that code must either be migrated, wrapped, or explicitly marked as legacy/non-canonical.
 
 ---
 
-## 2. Product Law
+## Docker Rule
 
-The app must not become:
+All work must be verified through Docker.
 
-```text
-static business-plan generator
-generic AI advice chatbot
-course platform
-template site
-mocked dashboard
-pretty phase checklist
-```
+Use the existing Docker setup. Do not assume local node/python environment.
 
-It must become:
-
-```text
-stateful venture decision system
-evidence-based guided execution journey
-living venture memory
-blocker-aware operating cockpit
-deliverable lifecycle engine
-approval and audit system
-mentor/integration/action bridge
-```
-
-Rule:
-
-```text
-Draft is not validation.
-AI research is not validation.
-Form completion is not phase completion.
-Evidence is the system currency.
-VentureState is the source of truth.
-```
+Run tests serially when they touch the same Docker services, especially backend/e2e flows. Avoid parallel compose runs that recreate the backend at the same time.
 
 ---
 
-# S0 - QA Harness First
+## Sprint 1 Goal: Execution Spine
 
-Priority: P0  
-Status: not done  
-Reason: if tests cannot run, implementation claims cannot be trusted.
+Build the first end-to-end action lifecycle:
 
-## S0 Tasks
+1. VentureState identifies the next required action.
+2. Backend creates a proposed action from that state.
+3. User can approve the action.
+4. System executes the action through a controlled executor.
+5. Execution creates an audit trail.
+6. User/system records the outcome.
+7. Outcome updates evidence/progress.
+8. VentureState refreshes and produces the next action.
 
-### S0-1 Fix Playwright global setup
-
-Problem:
-
-```text
-global-setup.js times out waiting for sessionStorage token.
-demo_full login currently fails in current DB.
-```
-
-Tasks:
-
-```text
-Make demo users deterministic.
-Ensure demo_full exists with password DemoFull2024!.
-Ensure draft_phase3 exists with password DraftPhase32024!.
-Ensure global-setup.js can auth via API if UI login is flaky.
-Write /tmp/playwright-token.txt and /tmp/playwright-draft-token.txt reliably.
-```
-
-Acceptance:
-
-```text
-docker compose --profile e2e run --rm playwright npx playwright test tests/mindmap-valuezone.spec.js --project=chromium
-```
-
-starts real tests and does not fail in global setup.
-
-### S0-2 Separate auth setup from public tests
-
-Keep a no-auth config for public pages:
-
-```text
-playwright/landing.config.js
-```
-
-But full app suites must use reliable auth.
-
-Acceptance:
-
-```text
-Landing tests can run without backend auth.
-Authenticated suites can run with seeded/API auth.
-```
-
-### S0-3 Clean generated report artifacts before commit
-
-Current dirty files may include:
-
-```text
-playwright/playwright-report/index.html
-playwright/playwright-report/landing/index.html
-```
-
-These should not be committed unless intentionally updating reports.
+This can start with one narrow real or mocked executor, but the lifecycle must be real.
 
 ---
 
-# S1 - Truth Purge Completion
+## Task 1 - Add Canonical Action Lifecycle Model
 
-Priority: P0  
-Status: mostly done, not complete
+Create a canonical action model/service for state-driven execution.
 
-## Desired End State
+Suggested backend concept:
 
-Only VentureState decides product state:
+- ProposedAction
+- ActionExecution
+- ActionOutcome
 
-```text
-phase status
-locks
-blockers
-evidence gaps
-stale evidence
-deliverable state
-next action
-operating mode
-graduation readiness
-```
+Required fields for ProposedAction:
 
-Allowed AssessmentContext role:
+- id
+- user_id
+- venture_id or assessment_id, depending on current schema naming
+- source = "venture_state"
+- source_version
+- phase_id
+- action_type
+- title
+- description
+- rationale
+- required_evidence_keys
+- status
+- created_at
+- updated_at
 
-```text
-active form answers
-draft input state
-current assessment UI
-autosave
-adaptive question flow inside active phase
-```
+Required statuses:
 
-Forbidden AssessmentContext role:
+- PROPOSED
+- APPROVED
+- EXECUTING
+- COMPLETED
+- FAILED
+- OUTCOME_RECORDED
+- CANCELLED
 
-```text
-global progress
-phase complete/locked
-dashboard status
-sidebar status
-next action
-deliverable status
-value zone status
-mind map status
-graduation readiness
-```
+Required fields for execution/audit:
 
-## S1 Tasks
+- proposed_action_id
+- executor_type
+- executor_payload
+- execution_status
+- execution_started_at
+- execution_finished_at
+- error_message
+- raw_result or result_summary
 
-### S1-1 Audit FE completion semantics
+Required fields for outcome:
 
-Known risk patterns:
+- proposed_action_id
+- outcome_type
+- outcome_status
+- outcome_summary
+- evidence_created
+- user_notes
+- recorded_at
 
-```text
-DRAFT_COMPLETE treated as "done"
-COMPLETED treated as only validated status
-LOCKED used instead of BLOCKED
-progress percentage used as product truth
-```
+Acceptance criteria:
 
-Files to review:
-
-```text
-changepreneurship-enhanced/src/App.jsx
-changepreneurship-enhanced/src/components/dashboard/UnifiedDashboard.jsx
-changepreneurship-enhanced/src/components/dashboard/PostJourneyPanel.jsx
-changepreneurship-enhanced/src/components/layout/AppSidebar.jsx
-changepreneurship-enhanced/src/pages/VentureProfilePage.jsx
-changepreneurship-enhanced/src/pages/StrategyEnginePage.jsx
-```
-
-Acceptance:
-
-```text
-DRAFT_COMPLETE is shown as draft/evidence missing, not as validated.
-VALIDATED_COMPLETE is the canonical validated status.
-COMPLETED is compat only.
-```
-
-### S1-2 Add/keep guard tests
-
-Required guards:
-
-```text
-no usePhaseGates import anywhere
-no EvidenceItem.query in live backend src
-no EvidenceItem import in backend routes/services
-no FE gate decision from AssessmentContext
-ValueZonePage calls /v1/value-zone
-MindMappingPage calls /v1/mind-map
-canonical FE pages never call legacy /api/value-zone
-canonical FE pages never call legacy /api/mind-mapping
-ValueZoneService has no hardcoded market_data
-```
-
-Acceptance:
-
-```text
-docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/guard.spec.js --config=landing.config.js --project=chromium
-```
-
-passes.
-
-### S1-3 Remove bad live legacy evidence usage
-
-Target:
-
-```text
-EvidenceLedgerEntry is authoritative.
-EvidenceItem may exist only for migration/backward compatibility model history.
-```
-
-Acceptance:
-
-```text
-rg "EvidenceItem.query" changepreneurship-backend/src -> 0
-rg "from src.models.venture_record import .*EvidenceItem" changepreneurship-backend/src/routes changepreneurship-backend/src/services -> 0
-```
+- Action lifecycle is persisted.
+- Each action is traceable to VentureState source_version.
+- A stale action can be detected if VentureState source_version changes before approval/execution.
+- No action should be treated as complete without either execution result or explicit user-recorded outcome.
 
 ---
 
-# S2 - Phase Gate Semantics
+## Task 2 - Convert VentureState Next Action Into ProposedAction
 
-Priority: P0/P1  
-Status: partial
-
-## Target Contract
-
-Backend should expose:
-
-```json
-{
-  "status": "VALIDATED_COMPLETE",
-  "compat_status": "COMPLETED",
-  "locked": false,
-  "validation_missing": []
-}
-```
-
-Canonical statuses:
-
-```text
-NOT_STARTED
-IN_PROGRESS
-DRAFT_COMPLETE
-VALIDATED_COMPLETE
-STALE
-BLOCKED
-```
-
-Compat aliases:
-
-```text
-COMPLETED = VALIDATED_COMPLETE
-LOCKED = BLOCKED / prerequisite locked
-```
-
-## S2 Tasks
-
-### S2-1 Normalize backend gate statuses
-
-Current risk:
-
-```text
-Some FE/tests still expect COMPLETED.
-Some code says VALIDATED_COMPLETE.
-LOCKED/BLOCKED are mixed.
-```
-
-Tasks:
-
-```text
-Make status canonical.
-Keep compat_status for old UI/tests.
-Update tests to assert canonical status where appropriate.
-```
-
-### S2-2 Harden per-phase rules
-
-Current rough rules exist, but must become CEO-grade.
-
-Required:
-
-```text
-P1 readiness/stabilization blockers
-P2 clear problem/customer/value proposition and ethical blockers
-P3 target segment + competitor + >=2 evidence + >=1 DIRECT/BEHAVIORAL
-P4 business pillars only after validated market evidence
-P5 concept test output and evidence
-P6 adoption/environment readiness
-P7 prototype / operating verdict / graduation implications
-```
-
-Acceptance:
-
-```text
-No phase becomes VALIDATED_COMPLETE only because form progress is 100%.
-Each phase returns validation_missing when draft is complete but evidence/content is missing.
-```
-
-### S2-3 Add stale gate semantics
-
-If key source evidence/deliverable is stale:
-
-```text
-gate.status = STALE
-or gate.warning includes stale dependency
-```
-
-Do not silently show green.
-
----
-
-# S3 - Value Zone Completion
-
-Priority: P1  
-Status: foundation implemented, not full spec
-
-## Current Good
-
-```text
-ValueZonePage calls /v1/value-zone.
-ValueZoneService reads VentureStateService.
-ValueZoneService reads EvidenceLedgerEntry.
-DRAFT_COMPLETE alone does not produce ACTIVE_VALIDATED.
-Phase 3 must be VALIDATED_COMPLETE for active validated.
-No canonical FE call to legacy /api/value-zone.
-```
-
-## Current Gaps
-
-```text
-ACTIVE_VALIDATED is still too easy.
-Evidence basis currently focuses on DIRECT/BEHAVIORAL only.
-Weak founder-market fit does not strongly cap status.
-Missing source data can still become neutral-ish confidence in some dimensions.
-Full E2E not verified due auth setup failure.
-```
-
-## S3 Tasks
-
-### S3-1 Tighten ACTIVE_VALIDATED
-
-ACTIVE_VALIDATED requires all:
-
-```text
-P1 done
-P2 done
-target customer exists
-P3 status = VALIDATED_COMPLETE
->=1 DIRECT or BEHAVIORAL evidence
-founder_idea_fit_score >= 60
-founder_market_fit_score >= 60
-market_evidence_score >= 60
-no hard blocker
-no Phase 7 STOP/PIVOT/PAUSE
-no critical stale evidence
-```
-
-If direct evidence exists but founder-market fit is weak:
-
-```text
-status = MAPPED_UNVALIDATED or CONFLICTED
-recommended action = improve market access / mentor / customer access
-```
-
-### S3-2 Split evidence basis
-
-Return:
-
-```json
-{
-  "evidence_basis_details": [],
-  "validating_evidence": [],
-  "informing_evidence": []
-}
-```
+Add backend logic that creates/reuses a ProposedAction from VentureState.next_required_action.
 
 Rules:
 
-```text
-DIRECT and BEHAVIORAL can validate.
-AI_RESEARCH, DESK_RESEARCH, INDIRECT can inform.
-AI_RESEARCH must never validate.
-Stale evidence must be visible.
-```
+- Do not create duplicate open actions for the same user + phase + action_type + source_version.
+- If the current VentureState source_version changes, old PROPOSED actions should become stale or no longer primary.
+- If phase status is DRAFT_COMPLETE, proposed action should usually be VALIDATE_PHASE.
+- If phase status is IN_PROGRESS, proposed action should usually be CONTINUE_PHASE or COMPLETE_REQUIRED_EVIDENCE.
+- If blockers exist, proposed action should be RESOLVE_BLOCKER.
 
-### S3-3 No fake confidence
+Required API behavior:
 
-Audit default scores:
+- GET current proposed actions for current user/venture.
+- POST create/sync actions from current VentureState.
+- POST approve action.
+- POST cancel action.
 
-```text
-missing profile -> not 50 as if neutral
-missing market access -> weak/missing
-missing evidence -> 0/UNVALIDATED
-```
+Acceptance criteria:
 
-Acceptance:
-
-```text
-Every dimension has source, why, gaps, and no invented confidence.
-```
-
-### S3-4 Value Zone tests
-
-Add/pass:
-
-```text
-AI_RESEARCH only -> not ACTIVE_VALIDATED
-DIRECT evidence + weak founder-market fit -> not ACTIVE_VALIDATED
-DIRECT evidence + strong fit + P3 validated -> ACTIVE_VALIDATED
-Phase 7 STOP/PIVOT/PAUSE -> CONFLICTED
-stale critical evidence -> STALE or warning
-```
+- Action Center can request current canonical proposed actions.
+- Proposed actions include phase_id, source_version, rationale, status, and evidence requirements.
+- The endpoint response clearly says whether the action is fresh or stale.
 
 ---
 
-# S4 - Mind Map Completion
+## Task 3 - Build First Executor: Mentor/Validation Outreach
 
-Priority: P1  
-Status: foundation implemented, not full spec
+Implement one narrow executor that proves the ecosystem can act.
 
-## Current Good
+Pick one of these:
 
-```text
-MindMappingPage calls /v1/mind-map.
-MindMapService reads VentureStateService.
-MindMapService reads EvidenceLedgerEntry.
-Core nodes exist: founder, concept, problem, target customer, value prop, evidence, competitors, assumptions, market verdict, business pillars, blockers.
-VALIDATED_BY edges exist for evidence.
-Recent changes array exists.
+Option A:
+
+- Mentor outreach request
+- Generates a structured mentor request message from VentureState, Value Zone, and current phase evidence.
+
+Option B:
+
+- Validation interview request
+- Generates a message asking a target customer/mentor for feedback.
+
+Option C:
+
+- MicroMentor profile/action stub
+- Creates a ready-to-submit payload/checklist for MicroMentor, with mocked execution if real external integration is not available.
+
+Recommended for this sprint:
+
+- Use Option B first: validation interview request.
+
+Executor requirements:
+
+- Input must come from VentureState and canonical venture artifacts, not ad hoc frontend state.
+- Executor must produce a concrete artifact, not generic advice.
+- Save generated message/payload as execution result.
+- Mark action COMPLETED only after executor completes.
+- Do not pretend that an external message was sent unless the integration actually sends it.
+- If execution is mocked, status/result must clearly say MOCK_EXECUTION.
+
+Acceptance criteria:
+
+- User can approve a validation outreach action.
+- Backend executes it.
+- Backend stores generated outreach artifact.
+- Action status changes through APPROVED -> EXECUTING -> COMPLETED.
+- Audit trail is visible through API.
+
+---
+
+## Task 4 - Add Outcome Recording
+
+After execution, user must be able to record what happened.
+
+Required outcome examples:
+
+- SENT
+- REPLIED_POSITIVE
+- REPLIED_NEGATIVE
+- NO_RESPONSE
+- MEETING_BOOKED
+- INSIGHT_COLLECTED
+- INVALIDATED_ASSUMPTION
+
+Outcome recording must:
+
+- attach to ProposedAction
+- create or update EvidenceLedgerEntry when appropriate
+- trigger VentureState refresh/recompute
+- affect next_required_action where possible
+
+Acceptance criteria:
+
+- User records outcome for completed action.
+- Outcome is stored.
+- Evidence ledger is updated if outcome contains validation evidence.
+- VentureState after outcome is different when evidence changes.
+- Action status becomes OUTCOME_RECORDED.
+
+---
+
+## Task 5 - Action Center UI Integration
+
+Update Action Center to use the canonical action lifecycle.
+
+Required UI states:
+
+- proposed action waiting for approval
+- stale proposed action
+- approved action
+- executing action
+- completed action awaiting outcome
+- outcome recorded
+- failed action with retry/cancel path
+
+Required controls:
+
+- approve
+- cancel
+- execute after approval, or approve-and-execute if that matches existing UX
+- record outcome
+- retry failed execution
+
+Rules:
+
+- Do not show fake ecosystem activity.
+- Do not mark action as done just because it was generated.
+- Do not use frontend-only state as product truth.
+
+Acceptance criteria:
+
+- Refresh page after each action status change and UI still shows correct state from backend.
+- User can complete the first action lifecycle without relying on browser memory.
+- UI clearly distinguishes "generated artifact" from "external action actually sent/executed".
+
+---
+
+## Task 6 - Backend Guards Against Regression
+
+Add tests/guards that prevent returning to input-output behavior.
+
+Required guards:
+
+- DRAFT_COMPLETE never counts as completed phase.
+- Proposed actions must include source = venture_state.
+- Proposed actions must include source_version.
+- Approving stale action must fail or require explicit refresh.
+- Completed action without outcome must not count as venture progress evidence unless execution itself created evidence.
+- Dashboard/progress cannot count raw form completion as validated phase completion.
+
+Acceptance criteria:
+
+- Existing guard suite still passes.
+- New action lifecycle guards pass.
+- Tests run through Docker.
+
+---
+
+## Task 7 - Retire or Fence Legacy Completion Surfaces
+
+Search the codebase for legacy completion truth.
+
+Search terms:
+
+- Assessment.is_completed
+- is_completed
+- completed_phases
+- progress_percentage
+- DRAFT_COMPLETE
+- VALIDATED_COMPLETE
+- responses.by_phase
+- phase_progress
+
+For every product-facing route/component:
+
+- If it affects user-visible progress, next step, dashboard, action recommendation, analytics overview, or phase unlock: migrate it to VentureState.
+- If it is only historical/admin/debug: label it as legacy or keep it clearly non-canonical.
+
+Acceptance criteria:
+
+- No primary product surface uses raw is_completed as phase truth.
+- No primary product surface treats DRAFT_COMPLETE as validated completion.
+- Legacy endpoints are documented or wrapped.
+
+---
+
+## Task 8 - Add Ecosystem Source-of-Truth Tests For Action Loop
+
+Create or extend Playwright/API tests that prove this flow:
+
+1. Seed or create a venture with an incomplete/draft phase.
+2. Fetch VentureState.
+3. Sync proposed action from VentureState.
+4. Approve action.
+5. Execute action.
+6. Verify action completed.
+7. Record outcome.
+8. Verify evidence/progress/state refresh.
+9. Verify next action changes or remains logically consistent.
+
+Acceptance criteria:
+
+- Test proves the app is not just answer generation.
+- Test proves system state changes after action outcome.
+- Test runs in Docker.
+
+---
+
+## Definition Of Done For This Sprint
+
+This sprint is done only when all of the following are true:
+
+- There is a persisted canonical action lifecycle.
+- At least one state-derived proposed action can be approved.
+- At least one executor runs and creates an audit trail.
+- At least one outcome can be recorded.
+- Outcome can create/update evidence.
+- VentureState refreshes after outcome.
+- Action Center reads canonical backend action state.
+- Docker tests pass.
+- Existing VentureState guards still pass.
+
+Minimum commands to run:
+
+```bash
+docker compose up -d --build backend frontend
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/guard.spec.js --config=landing.config.js --project=chromium
+docker compose --profile e2e run --rm playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium
 ```
 
-## Current Gaps
+Add and run the new action lifecycle test command once created.
 
-```text
-Missing required node types: DELIVERABLE, ACTION, CHANGE_EVENT.
-Missing required edge types: CONTRADICTS, REFRESHES.
-Evidence list is capped without explicit product-level truncation metadata.
-Impact panel is partial.
-No full visual proof yet.
-```
+---
 
-## S4 Tasks
+## Sprint 2 Goal: Outcome And Benchmark Intelligence
 
-### S4-1 Add missing node types
+After the execution spine works, build the intelligence loop that learns from real outcomes.
 
-Add:
+The system must stop treating "generated output" as success.
 
-```text
-DELIVERABLE
-ACTION
-CHANGE_EVENT
-```
+Success must come from evidence and outcomes:
 
-Sources:
+- Did the user send the outreach?
+- Did anyone reply?
+- Did the user get a validation insight?
+- Did an assumption become stronger or weaker?
+- Is this venture moving faster or slower than similar ventures?
+- What should change because of the result?
 
-```text
-VentureState deliverables
-UserAction / Action Center
-PhaseInvalidationLog
-stale evidence
-invalidated deliverables
-```
+### Task 2.1 - Normalize Outcome Data
 
-### S4-2 Add missing edge types
+Create a canonical outcome taxonomy.
 
-Add:
+Required outcome categories:
 
-```text
-CONTRADICTS
-REFRESHES
-```
+- outreach_sent
+- reply_received
+- positive_signal
+- negative_signal
+- no_response
+- meeting_booked
+- interview_completed
+- insight_collected
+- assumption_validated
+- assumption_invalidated
+- evidence_uploaded
+- revenue_signal
+- partnership_signal
+- mentor_feedback_received
+
+Each outcome must include:
+
+- outcome_type
+- strength
+- confidence
+- phase_id
+- related_assumption_ids where available
+- related_evidence_ids
+- source_action_id
+- created_at
+
+Acceptance criteria:
+
+- Outcomes are queryable by phase, venture, action, and assumption.
+- Outcomes can be used by VentureState.
+- Outcomes are not stored only as free text.
+
+### Task 2.2 - Feed Outcomes Back Into VentureState
+
+Update VentureStateService so outcomes affect:
+
+- next_required_action
+- blockers
+- evidence_summary
+- phase readiness
+- risk flags
+- validation confidence
 
 Examples:
 
-```text
-changed target customer REFRESHES market verdict
-changed target customer REFRESHES business pillars
-new contradictory evidence CONTRADICTS assumption
-stale evidence REFRESHES market verdict
-```
+- no_response after outreach should suggest follow-up or alternate segment.
+- negative signal should trigger assumption review.
+- interview_completed with strong evidence should improve readiness.
+- invalidated assumption should create blocker/regeneration action.
 
-### S4-3 Add truncation metadata
+Acceptance criteria:
 
-If graph shows only top N evidence/competitors:
+- Recording different outcomes produces different VentureState recommendations.
+- VentureState explains why the next action changed.
+- Tests prove at least three different outcome paths.
 
-```json
-{
-  "truncated": true,
-  "total_evidence_count": 25,
-  "shown_evidence_count": 10
-}
-```
+### Task 2.3 - Add Benchmark Model
 
-User must not think hidden records do not exist.
+Create a lightweight benchmark system.
 
-### S4-4 Mind Map tests
+Start simple.
 
-Add/pass:
+Benchmark dimensions:
 
-```text
-no venture -> empty/start state
-target customer without direct evidence -> ASSUMED
-target customer with direct evidence -> VALIDATED + VALIDATED_BY edge
-business pillars blocked -> BLOCKER node and BLOCKS edge
-stale evidence -> stale evidence node and recent change
-deliverable exists -> DELIVERABLE node
-pending action exists -> ACTION node
-change log exists -> CHANGE_EVENT node
-```
+- current phase
+- venture type
+- days since start
+- validated evidence count
+- outreach attempts
+- replies
+- interviews
+- mentor feedback
+- completed actions
+- unresolved blockers
 
----
+Required outputs:
 
-# S5 - Impact And Invalidation Layer
+- velocity_status: slow / normal / fast
+- evidence_status: weak / developing / strong
+- risk_status: low / medium / high
+- benchmark_notes
+- recommended_intervention
 
-Priority: P1  
-Status: partial / mostly missing
+Acceptance criteria:
 
-## Target
+- Benchmark data is generated from canonical state/outcomes/actions.
+- Dashboard can show benchmark status without custom frontend calculation.
+- No fake precision. Use broad labels and explainable notes.
 
-When key input changes:
+### Task 2.4 - Add Outcome Dashboard Surface
 
-```text
-compare old VentureState vs new VentureState
-create impact event
-write PhaseInvalidationLog
-mark affected deliverables stale
-update Mind Map recent changes
-update dashboard alert
-create recommended action
-```
+Add a compact product-facing surface that shows:
 
-Key triggers:
+- recent actions
+- recorded outcomes
+- evidence gained
+- current benchmark status
+- what changed in the venture path
 
-```text
-target customer changed
-problem changed
-value proposition changed
-pricing/funding changed
-new contradictory evidence
-evidence becomes stale
-deliverable rejected
-action outcome fails
-```
+Rules:
 
-Acceptance:
+- This is not a marketing dashboard.
+- This is not decorative analytics.
+- It must help the user decide what to do next.
 
-```text
-Changing target customer marks Phase 3/4 outputs stale or needing review.
-User sees what changed and what is affected.
-Action Center proposes the repair action.
-```
+Acceptance criteria:
+
+- User can see how actions changed state.
+- User can see weak/strong evidence areas.
+- User can see why the next action is recommended.
 
 ---
 
-# S6 - Action Center As Execution Spine
+## Sprint 3 Goal: Real External Integrations
 
-Priority: P1  
-Status: partial
+After mocked/controlled execution works, connect real external tools.
 
-## Current Good
+Start with one or two high-leverage integrations.
 
-```text
-UserAction model exists.
-UserActionService exists.
-Action routes exist.
-Action Center page exists.
-Some action outcomes can create EvidenceLedgerEntry.
-Audit trail service exists.
-```
+Recommended order:
 
-## Missing
+1. Email/outreach sending
+2. Calendar/meeting tracking
+3. MicroMentor or mentor platform workflow
+4. CRM-style contact tracking
 
-```text
-Action completion does not consistently update all ecosystem surfaces.
-Action outcomes are not always evidence/audit linked.
-External execution is mostly shell/fail-closed.
-Dashboard next action is not guaranteed to equal Action Center truth.
-```
+### Task 3.1 - Add External Integration Boundary
 
-## Target Action Object
+Create a clean integration boundary.
 
-```text
-type
-why_now
-linked_phase
-linked_blocker
-linked_evidence_gap
-linked_deliverable
-risk_level
-approval_status
-execution_status
-expected_outcome
-actual_outcome
-created_evidence_id
-venture_state_before
-venture_state_after
-audit_trail
-```
+Each integration must have:
 
-Acceptance:
+- provider name
+- capability list
+- auth status
+- action types supported
+- dry-run mode
+- real execution mode
+- execution audit trail
+- error handling
 
-```text
-Completing action refreshes VentureState.
-Completing qualifying action creates evidence.
-Rejecting action records reason.
-External action cannot execute without approval.
-```
+Acceptance criteria:
 
----
+- Executors do not directly call provider APIs from random services/components.
+- Provider-specific code is isolated.
+- Dry-run and real execution are clearly separated.
 
-# S7 - Deliverable Lifecycle And AI Trust
+### Task 3.2 - Email/Outreach Integration
 
-Priority: P1  
-Status: partial
+Implement the first real external sending flow.
 
-## Current Good
+Required:
 
-```text
-deliverable_status fields exist on multiple models.
-deliverables routes exist.
-VentureProfile shows some deliverable health.
-Approve/export routes exist.
-```
+- user approval before sending
+- generated message preview
+- recipient/contact selection
+- send action
+- delivery result saved
+- follow-up action created if no reply after configured time
 
-## Missing
+Acceptance criteria:
 
-```text
-No universal deliverable abstraction.
-Not all outputs expose source evidence/answers/actions.
-Stale/invalidated status is incomplete.
-Exports do not consistently include trust metadata.
-AI outputs can still look more final than evidence allows.
-```
+- System never sends without explicit user approval.
+- Sent message is stored.
+- Send result is stored.
+- Follow-up path exists.
 
-## Required Trust Metadata
+### Task 3.3 - Contact And Conversation Memory
 
-Every generated output must show:
+Add contact/conversation memory.
 
-```text
-status
-version
-confidence_score
-source_answer_ids
-source_evidence_ids
-source_action_ids
-missing_evidence
-assumptions
-safe_to_share
-stale_at
-invalidated_by
-approved_at
-```
+Required fields:
 
-Acceptance:
+- contact name
+- contact role
+- organization
+- source
+- related venture/phase
+- messages/actions
+- replies/outcomes
+- sentiment/signal
+- next follow-up date
 
-```text
-Weak evidence warning visible.
-AI_RESEARCH cannot count as validation.
-Stale output cannot be exported as clean validated truth.
-Export includes evidence appendix or warning.
-```
+Acceptance criteria:
+
+- Same person is not treated as a new random entity every time.
+- Outcomes can be tied to people/conversations.
+- VentureState can recommend follow-up or alternate contact.
 
 ---
 
-# S8 - Operating Cockpit
+## Sprint 4 Goal: Graduation And Readiness Engine
 
-Priority: P1  
-Status: partial
+CEO doc requires that the app knows when a venture is operationally usable, not merely when forms are filled.
 
-## Target First Screen
+Build readiness criteria.
 
-After login, user must immediately know:
+### Task 4.1 - Define Venture Readiness Levels
 
-```text
-where am I?
-what is my operating mode?
-what blocks me?
-what evidence is missing?
-what changed?
-what is stale?
-what is the next required action?
-can I move forward?
-```
+Create canonical readiness levels:
 
-Required panels:
+- IDEA_CAPTURED
+- PROBLEM_FRAMED
+- MARKET_HYPOTHESIS_READY
+- VALIDATION_READY
+- VALIDATION_IN_PROGRESS
+- EVIDENCE_BACKED
+- MENTOR_READY
+- PILOT_READY
+- LAUNCH_READY
+- SCALE_READY
 
-```text
-Current Venture State
-Operating Mode
-Next Required Action
-Active Blockers
-Evidence Gaps
-Stale Evidence
-Stale Deliverables
-Pending Actions
-Phase Gates
-Recent Impact Events
-Graduation Readiness
-```
+Acceptance criteria:
 
-Rule:
+- Readiness is calculated from VentureState, evidence, outcomes, and phase gates.
+- Readiness is not manually assigned by frontend.
+- Each readiness level has explicit criteria.
 
-```text
-Dashboard may summarize.
-Dashboard may not invent state.
-Dashboard must read VentureState/Action Center/Deliverables.
-```
+### Task 4.2 - Venture-Type Specific Graduation Criteria
 
----
+Different venture types need different criteria.
 
-# S9 - Legacy Route Retirement
+Examples:
 
-Priority: P2  
-Status: marked legacy, not retired
+- service business
+- SaaS/product
+- community/social venture
+- education/coaching
+- marketplace
+- local business
 
-Legacy routes still registered:
+For each type, define:
 
-```text
-/api/value-zone/*
-/api/mind-mapping/*
-```
+- required evidence
+- minimum validation signals
+- required assets
+- key risks
+- graduation blockers
 
-Current stance:
+Acceptance criteria:
 
-```text
-Allowed only for backward compatibility.
-Canonical FE must never call them.
-Canonical product logic must never depend on Flask session in those routes.
-```
+- VentureState can explain what is missing for the next readiness level.
+- Dashboard shows concrete missing criteria.
+- Action Center proposes actions to close gaps.
 
-Next:
+### Task 4.3 - Staleness And Invalidation Lifecycle
 
-```text
-Add deprecation response field/header.
-Add guard that new canonical code does not import old validators/tools.
-Plan deletion after tests prove no usage.
-```
+Strengthen invalidation logic.
+
+If user changes key answers/evidence:
+
+- affected generated assets become stale
+- related assumptions are rechecked
+- related proposed actions become stale
+- VentureState recomputes
+- user gets regeneration/revalidation actions
+
+Acceptance criteria:
+
+- Changing a core answer invalidates dependent artifacts.
+- Stale assets are not shown as fresh truth.
+- User has a clear path to regenerate or revalidate.
 
 ---
 
-# S10 - Full E2E And Visual QA
+## Sprint 5 Goal: Agent Swarm Layer
 
-Priority: P0  
-Status: blocked by auth setup
+Once execution, outcomes, integrations, and readiness are stable, add specialized agents.
 
-## Required Commands
+Do not build this before Sprint 1 and Sprint 2 foundations are stable.
 
-After fixing seed/auth:
+### Task 5.1 - Define Agent Roles
 
-```text
-docker compose --profile e2e run --rm playwright npx playwright test --project=chromium
-docker compose --profile e2e run --rm playwright npm run test:visual
-```
+Create specialized agents/services:
 
-Required targeted suites:
+- Research Agent
+- Validation Agent
+- Outreach Agent
+- Mentor Matching Agent
+- Evidence Agent
+- Benchmark Agent
+- Venture Coach Agent
+- Regeneration Agent
 
-```text
-tests/guard.spec.js
-tests/smoke.spec.js
-tests/data-contract.spec.js
-tests/mindmap-valuezone.spec.js
-tests/nav-contract.spec.js
-tests/visual.spec.js
-```
+Each agent must:
 
-## Acceptance
+- read canonical state
+- propose actions
+- execute only through approved action lifecycle
+- write outcomes/evidence/audit trail
 
-```text
-Full suite green.
-No skipped core ecosystem tests.
-Visual snapshots updated only for intentional UI changes.
-Failures documented with root cause, not ignored.
-```
+Acceptance criteria:
 
----
+- Agents do not bypass VentureState.
+- Agents do not write unstructured hidden truth.
+- Agents produce traceable proposals/actions.
 
-# Immediate Claude Delegation
+### Task 5.2 - Agent Orchestration
 
-## Claude Task A - Fix Playwright auth/seed
+Add orchestration rules.
 
-```text
-Fix demo_full/draft_phase3 seed.
-Fix global-setup.js token creation.
-Make mindmap-valuezone.spec.js run actual tests.
-```
+Required:
 
-DoD:
+- which agent acts when
+- priority rules
+- conflict handling
+- blocked action handling
+- stale state handling
+- user approval boundaries
 
-```text
-No global setup timeout.
-No invalid demo credentials.
-```
+Acceptance criteria:
 
-## Claude Task B - Tighten Value Zone
-
-```text
-ACTIVE_VALIDATED requires strong founder-market fit, market evidence score, P3 validated, direct/behavioral evidence, no stale critical evidence, no hard blocker.
-Split validating_evidence from informing_evidence.
-AI_RESEARCH informs but never validates.
-Remove neutral confidence for missing sources.
-```
-
-DoD:
-
-```text
-Weak fit + direct evidence is not ACTIVE_VALIDATED.
-AI_RESEARCH-only never active.
-Tests prove both.
-```
-
-## Claude Task C - Complete Mind Map Graph
-
-```text
-Add DELIVERABLE, ACTION, CHANGE_EVENT nodes.
-Add CONTRADICTS and REFRESHES edges.
-Add truncation metadata.
-Show impact/change events from real logs.
-```
-
-DoD:
-
-```text
-Mind Map is a real dependency graph, not just summary cards.
-```
-
-## Claude Task D - Clean FE status semantics
-
-```text
-Audit App.jsx, dashboard, sidebar, PostJourneyPanel, VentureProfilePage.
-DRAFT_COMPLETE must display as draft/evidence missing.
-VALIDATED_COMPLETE is only true completed phase.
-COMPLETED is compat only.
-```
-
-DoD:
-
-```text
-No UI says venture/phase/output is complete when it is only draft.
-```
-
-## Claude Task E - Full QA run
-
-```text
-Run full Playwright.
-Run visual.
-Fix failures.
-Do not claim done from focused green only.
-```
-
-DoD:
-
-```text
-Full suite green or every remaining failure is explicitly unrelated and documented.
-```
+- Multiple agents can propose actions without duplicate/conflicting noise.
+- System chooses one clear next best action when needed.
+- User remains in control of external execution.
 
 ---
 
-# Final Ecosystem Definition
+## Sprint 6 Goal: Human Mentor And Support Loop
 
-The app becomes a true CEO-level ecosystem only when this is true:
+CEO doc ecosystem includes external people, not only software.
 
-```text
-Every major user-visible claim is traceable to VentureState, EvidenceLedger,
-Deliverables, Actions, or explicit user input.
+Add mentor/human feedback as first-class input.
 
-Every blocker has an unlock condition.
-Every draft says it is draft.
-Every validation has evidence.
-Every change shows impact.
-Every next step is executable.
-```
+### Task 6.1 - Mentor Feedback Model
 
-Until then:
+Create structured mentor feedback:
 
-```text
-The app is an early venture OS with real backbone.
-The next work is semantic hardening, not more decorative UI.
-```
+- mentor/contact id
+- phase_id
+- feedback_type
+- summary
+- recommendations
+- risks flagged
+- evidence strength
+- suggested next action
+- confidence
+
+Acceptance criteria:
+
+- Mentor feedback can update evidence and blockers.
+- Mentor feedback can change VentureState next action.
+- Feedback is tied to venture memory.
+
+### Task 6.2 - Mentor Review Flow
+
+Add flow for sharing venture snapshot with mentor.
+
+Required:
+
+- generated venture snapshot
+- evidence summary
+- current blockers
+- specific questions for mentor
+- feedback capture
+
+Acceptance criteria:
+
+- User can create a mentor-ready snapshot.
+- Mentor response can be entered/imported.
+- System converts feedback into structured state changes.
+
+---
+
+## Long-Term Definition Of CEO-Doc Complete
+
+The app approaches CEO-doc complete only when all of this is true:
+
+- VentureState is the one canonical source of truth.
+- User journey is evidence-based, not answer-count-based.
+- Every phase has clear validated completion criteria.
+- The system proposes real next actions.
+- User approves external execution.
+- Agents or integrations execute actions.
+- Outcomes are recorded.
+- Evidence and assumptions update from outcomes.
+- Benchmarks detect slow/fast/risky ventures.
+- Generated assets become stale when source truth changes.
+- Mentor/human feedback enters the same state system.
+- Dashboard explains what changed and why.
+- Action Center drives real venture movement, not just content generation.
+
+Until then, treat the product as an evolving venture operating system, not a finished ecosystem.
+
+---
+
+## Do Not Do
+
+Do not build a new landing page.
+
+Do not spend this sprint on visual polish.
+
+Do not add a generic AI chat answer as the "executor".
+
+Do not mark mocked external sending as real sending.
+
+Do not bypass VentureState.
+
+Do not count DRAFT_COMPLETE as complete.
+
+Do not use frontend memory as source of truth.
+
+Do not create duplicate action concepts if an existing action model can be safely extended.
+
+---
+
+## Product North Star
+
+The user should feel:
+
+> The platform knows where my venture is, proposes the next real move, helps me execute it, records what happened, and updates the venture path.
+
+That is the next step from app to ecosystem.

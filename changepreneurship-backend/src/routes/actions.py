@@ -1,11 +1,13 @@
 """
-Actions API ΓÇö Sprint 4 (S4-03)
+Actions API — Sprint 4 (S4-03) + Sprint 1 Execution Spine
 ==================================
 Endpoints:
-  GET  /api/v1/actions/pending          ΓÇö list pending actions requiring approval
-  GET  /api/v1/actions/history          ΓÇö user's action history
-  POST /api/v1/actions/propose          ΓÇö propose a new action
-  POST /api/v1/actions/<id>/approve     ΓÇö user approves an action
+  GET  /api/v1/actions/pending          — list pending actions requiring approval
+  GET  /api/v1/actions/history          — user's action history
+  POST /api/v1/actions/propose          — propose a new action
+  POST /api/v1/actions/sync-from-state  — Sprint 1: sync ProposedAction from VentureState
+  POST /api/v1/actions/<id>/approve     — user approves an action
+  POST /api/v1/actions/<id>/execute     — Sprint 1: execute an approved action
   POST /api/v1/actions/<id>/reject      ΓÇö user rejects an action
   POST /api/v1/actions/<id>/cancel      ΓÇö user cancels an action
   POST /api/v1/actions/<id>/outcome     ΓÇö record outcome of executed action
@@ -195,6 +197,24 @@ def record_outcome(action_id):
     if not outcome:
         return jsonify({'error': 'outcome is required'}), 400
 
+    # Sprint 1: canonical outcome_type vocabulary
+    CANONICAL_OUTCOME_TYPES = {
+        'SENT', 'REPLIED_POSITIVE', 'REPLIED_NEGATIVE', 'NO_RESPONSE',
+        'MEETING_BOOKED', 'INSIGHT_COLLECTED', 'INVALIDATED_ASSUMPTION',
+        'SUCCESS', 'PARTIAL', 'FAILED',   # legacy types also accepted
+    }
+    outcome_type = data.get('outcome_type', '').upper().strip() or None
+    if outcome_type and outcome_type not in CANONICAL_OUTCOME_TYPES:
+        return jsonify({'error': f'Invalid outcome_type: {outcome_type}'}), 400
+
+    # Derive evidence-worthiness from canonical outcome_type
+    POSITIVE_OUTCOME_TYPES = {'REPLIED_POSITIVE', 'MEETING_BOOKED', 'INSIGHT_COLLECTED', 'SUCCESS', 'PARTIAL'}
+    is_positive_outcome = outcome_type in POSITIVE_OUTCOME_TYPES if outcome_type else False
+    if not is_positive_outcome:
+        # Fallback: check legacy result string
+        outcome_result = outcome.get('result', '') if isinstance(outcome, dict) else str(outcome)
+        is_positive_outcome = outcome_result in ('SUCCESS', 'PARTIAL')
+
     # Verify ownership
     from src.models.user_action import UserAction
     action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
@@ -210,13 +230,18 @@ def record_outcome(action_id):
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
 
-    # Sprint E6: If evidence_type provided and outcome is positive, persist evidence
+    # Sprint 1: persist canonical outcome_type on the action
+    if outcome_type:
+        from src.models.assessment import db
+        action.outcome_type = outcome_type
+        db.session.commit()
+
+    # Sprint E6 / Sprint 1: If evidence_type provided and outcome is positive, persist evidence
     evidence_created = None
-    outcome_result = outcome.get('result', '') if isinstance(outcome, dict) else str(outcome)
     evidence_type = data.get('evidence_type', '').strip()
     outcome_summary = data.get('outcome_summary', '').strip()
 
-    if evidence_type and outcome_result in ('SUCCESS', 'PARTIAL'):
+    if evidence_type and is_positive_outcome:
         try:
             from src.models.ecosystem import EvidenceLedgerEntry
             from src.models.assessment import db
@@ -247,6 +272,220 @@ def record_outcome(action_id):
         'evidence_created': evidence_created,
         'venture_state_refreshed': True,
     }), 200
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/sync-from-state  — Sprint 1
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/sync-from-state', methods=['POST'])
+@limiter.limit('30 per hour')
+def sync_from_venture_state():
+    """
+    Create (or reuse) a ProposedAction from the current VentureState.next_required_action.
+
+    If an open action exists for the same (user, phase_id, action_type) with the
+    same source_version → return it (idempotent, no duplicate).
+    If source_version changed → mark old action STALE, create fresh one.
+    If none exists → create new.
+
+    Returns: { action: {...}, created: bool, stale_replaced: bool }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        from src.services.venture_state_service import VentureStateService
+        from src.models.user_action import UserAction, VALID_TRANSITIONS
+        from src.models.assessment import db
+
+        vs_svc = VentureStateService()
+        state = vs_svc.get_or_compute(user.id)
+        if not state:
+            return jsonify({'error': 'Venture state not available yet'}), 422
+
+        nra = state.get('next_required_action')
+        if not nra:
+            return jsonify({'error': 'No next required action found in venture state'}), 404
+
+        action_type = nra.get('type', 'VALIDATE_PHASE')
+        phase_id = nra.get('phase_id') or nra.get('phase')
+        source_version = (state.get('source_version') or {}).get('inputs_hash')
+        title = f"Validate phase: {phase_id.replace('_', ' ').title()}" if phase_id else 'Validate current phase'
+        rationale = nra.get('message', 'Action required by your venture state.')
+
+        # Map VS action types → canonical action types
+        _TYPE_MAP = {
+            'CONTINUE_PHASE': 'SEND_VALIDATION_OUTREACH',
+            'START_PHASE':    'VALIDATE_PHASE',
+            'ADD_EVIDENCE':   'SEND_VALIDATION_OUTREACH',
+            'SUBMIT':         'VALIDATE_PHASE',
+            'RESOLVE_BLOCKER': 'RESOLVE_BLOCKER',
+        }
+        canonical_type = _TYPE_MAP.get(action_type, 'SEND_VALIDATION_OUTREACH')
+
+        # Check for existing open action with same phase_id + canonical_type
+        open_statuses = ('PROPOSED', 'REVIEWED', 'APPROVED', 'EXECUTING', 'QUEUED', 'STALE')
+        existing = UserAction.query.filter(
+            UserAction.user_id == user.id,
+            UserAction.phase_id == phase_id,
+            UserAction.action_type == canonical_type,
+            UserAction.approval_status.in_(open_statuses),
+        ).order_by(UserAction.proposed_at.desc()).first()
+
+        stale_replaced = False
+        created = True
+
+        if existing:
+            if existing.source_version == source_version and not existing.is_stale:
+                # Idempotent: same venture state version, return as-is
+                return jsonify({'action': existing.to_dict(), 'created': False, 'stale_replaced': False}), 200
+            else:
+                # Source version changed — mark old one stale
+                if existing.approval_status not in ('STALE',):
+                    existing.is_stale = True
+                    existing.approval_status = 'STALE'
+                    existing.audit_trail = (existing.audit_trail or []) + [{
+                        'event': 'STALE',
+                        'reason': 'venture_state_version_changed',
+                        'old_source_version': existing.source_version,
+                        'new_source_version': source_version,
+                    }]
+                    db.session.commit()
+                stale_replaced = True
+                created = True
+
+        # Create the new canonical action
+        from src.models.user_action import REQUIRES_APPROVAL, AUTO_APPROVE
+        action_data = {
+            'phase_id': phase_id,
+            'derived_from_venture_state': True,
+            'vs_action_type': action_type,
+        }
+        new_action = UserAction(
+            user_id=user.id,
+            action_type=canonical_type,
+            title=title,
+            rationale=rationale,
+            action_data=action_data,
+            phase_id=phase_id,
+            source='venture_state',
+            source_version=source_version,
+            is_stale=False,
+            approval_status='PROPOSED',
+            audit_trail=[{
+                'event': 'PROPOSED',
+                'source': 'venture_state',
+                'source_version': source_version,
+                'phase_id': phase_id,
+            }],
+        )
+        db.session.add(new_action)
+        db.session.commit()
+
+        return jsonify({
+            'action': new_action.to_dict(),
+            'created': created,
+            'stale_replaced': stale_replaced,
+        }), 201 if created else 200
+
+    except Exception:
+        logger.exception('[Actions] sync_from_venture_state failed for user_id=%d', user.id)
+        return jsonify({'error': 'Could not sync action from venture state'}), 500
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/execute  — Sprint 1
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/execute', methods=['POST'])
+@limiter.limit('20 per hour')
+def execute_action(action_id):
+    """
+    Execute an approved action (APPROVED → EXECUTING → EXECUTED).
+
+    Dispatches to the appropriate executor based on action.action_type.
+    Currently supported executors:
+      SEND_VALIDATION_OUTREACH → ValidationInterviewExecutor (MOCK)
+      VALIDATE_PHASE           → ValidationInterviewExecutor (MOCK)
+
+    For unsupported action types, transitions directly to EXECUTED
+    with an empty result_data placeholder.
+
+    Returns: { action: {...}, artifact: {...} }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.models.user_action import UserAction, EXECUTABLE_TYPES
+    from src.models.assessment import db
+    from datetime import datetime
+
+    action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+    if not action:
+        return jsonify({'error': 'Action not found'}), 404
+
+    if action.approval_status != 'APPROVED':
+        return jsonify({
+            'error': f'Action must be APPROVED to execute (currently {action.approval_status})'
+        }), 422
+
+    try:
+        # Transition to EXECUTING
+        action.approval_status = 'EXECUTING'
+        action.execution_started_at = datetime.utcnow()
+        action.audit_trail = (action.audit_trail or []) + [{'event': 'EXECUTING', 'at': datetime.utcnow().isoformat()}]
+        db.session.commit()
+
+        # Run the appropriate executor
+        artifact = None
+        if action.action_type in ('SEND_VALIDATION_OUTREACH', 'VALIDATE_PHASE'):
+            from src.services.validation_interview_executor import ValidationInterviewExecutor
+            vs_state = None
+            try:
+                from src.services.venture_state_service import VentureStateService
+                vs_state = VentureStateService().get_or_compute(user.id)
+            except Exception:
+                pass
+            executor = ValidationInterviewExecutor()
+            artifact = executor.execute(action, venture_state=vs_state)
+            action.executor_type = executor.EXECUTOR_TYPE
+            action.execution_is_mock = True
+        else:
+            # Generic placeholder execution for non-executor action types
+            artifact = {
+                'artifact_type': 'GENERIC_EXECUTION',
+                'message': f'Action {action.action_type} recorded as executed.',
+                'execution_mode': 'PLACEHOLDER',
+            }
+            action.executor_type = 'GENERIC'
+            action.execution_is_mock = False
+
+        # Transition to EXECUTED
+        action.approval_status = 'EXECUTED'
+        action.executed_at = datetime.utcnow()
+        action.execution_finished_at = datetime.utcnow()
+        action.result_data = artifact
+        action.audit_trail = (action.audit_trail or []) + [{
+            'event': 'EXECUTED',
+            'at': datetime.utcnow().isoformat(),
+            'executor_type': action.executor_type,
+            'execution_is_mock': action.execution_is_mock,
+        }]
+        db.session.commit()
+
+        return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
+
+    except Exception:
+        logger.exception('[Actions] execute_action failed action_id=%d', action_id)
+        # Roll back to APPROVED on failure
+        try:
+            action.approval_status = 'FAILED'
+            action.failure_reason = 'Executor raised an exception'
+            db.session.commit()
+        except Exception:
+            pass
+        return jsonify({'error': 'Execution failed'}), 500
 
 
 # ---------------------------------------------------------------------------

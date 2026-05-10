@@ -904,3 +904,139 @@ test('@guard progress.py current-phase and next-action must use VentureStateServ
   )
 })
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// Sprint 1 — Execution Spine guards (48–58)
+// Enforce canonical action lifecycle architecture.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ── 48. UserAction model has Sprint 1 fields ──────────────────────────────────
+test('@guard UserAction model has Sprint 1 source/phase_id/is_stale/outcome_type fields', () => {
+  const f = path.join(BE_SRC, 'models/user_action.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'UserAction must have source column').toMatch(/source\s*=\s*db\.Column/)
+  expect(content, 'UserAction must have phase_id column').toMatch(/phase_id\s*=\s*db\.Column/)
+  expect(content, 'UserAction must have is_stale column').toMatch(/is_stale\s*=\s*db\.Column/)
+  expect(content, 'UserAction must have source_version column').toMatch(/source_version\s*=\s*db\.Column/)
+})
+
+// ── 49. UserAction VALID_TRANSITIONS includes EXECUTING and STALE ─────────────
+test('@guard UserAction VALID_TRANSITIONS includes EXECUTING and STALE statuses', () => {
+  const f = path.join(BE_SRC, 'models/user_action.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'VALID_TRANSITIONS must include EXECUTING').toMatch(/'EXECUTING'/)
+  expect(content, 'VALID_TRANSITIONS must include STALE').toMatch(/'STALE'/)
+})
+
+// ── 50. sync-from-state endpoint exists in actions.py ───────────────────────────
+test('@guard actions.py has sync-from-state endpoint', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'actions.py must define sync-from-state route').toMatch(
+    /['"]\/actions\/sync-from-state['"]/
+  )
+})
+
+// ── 51. execute endpoint exists in actions.py ─────────────────────────────────
+test('@guard actions.py has execute endpoint', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'actions.py must define execute route').toMatch(
+    /['"]\/actions\/<int:action_id>\/execute['"]/
+  )
+})
+
+// ── 52. ValidationInterviewExecutor service exists ────────────────────────────
+test('@guard ValidationInterviewExecutor service exists and has execute method', () => {
+  const f = path.join(BE_SRC, 'services/validation_interview_executor.py')
+  expect(fs.existsSync(f), 'validation_interview_executor.py must exist').toBe(true)
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'ValidationInterviewExecutor must define execute()').toMatch(/def execute\s*\(/)
+  expect(content, 'ValidationInterviewExecutor must set artifact_type').toMatch(/artifact_type/)
+})
+
+// ── 53. Sprint 1 migration file exists ───────────────────────────────────────
+test('@guard Sprint 1 migration file exists', () => {
+  const migrationsDir = '/workspace/changepreneurship-backend/migrations/versions'
+  if (!fs.existsSync(migrationsDir)) return
+  const files = fs.readdirSync(migrationsDir)
+  const sprint1Migration = files.find(f =>
+    f.includes('sprint1_execution_spine') || f.includes('sprint1_action_lifecycle')
+  )
+  expect(sprint1Migration, 'Sprint 1 execution spine migration file must exist').toBeTruthy()
+})
+
+// ── 54. Outcome endpoint accepts outcome_type (not only outcome.result) ────────
+test('@guard actions.py outcome endpoint accepts canonical outcome_type', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Must validate against CANONICAL_OUTCOME_TYPES set
+  expect(content, 'actions.py outcome must validate outcome_type').toMatch(/CANONICAL_OUTCOME_TYPES/)
+  // Must include Sprint 1 canonical values
+  expect(content, 'actions.py must include REPLIED_POSITIVE in outcome types').toMatch(/REPLIED_POSITIVE/)
+  expect(content, 'actions.py must include MEETING_BOOKED in outcome types').toMatch(/MEETING_BOOKED/)
+})
+
+// ── 55. ActionCenterPage has Execute button for APPROVED actions ──────────────
+test('@guard ActionCenterPage has execute button and EXECUTING status handling', () => {
+  const f = path.join(FE_SRC, 'pages/ActionCenterPage.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'ActionCenterPage must have execute handler').toMatch(/handleExecute/)
+  expect(content, 'ActionCenterPage must check isApproved state').toMatch(/isApproved/)
+  expect(content, 'ActionCenterPage must handle EXECUTING status').toMatch(/EXECUTING/)
+  expect(content, 'ActionCenterPage must have sync-from-state handler').toMatch(/handleSyncFromState/)
+})
+
+// ── 56. ActionCenterPage shows staleness badge ────────────────────────────────
+test('@guard ActionCenterPage renders staleness badge for stale actions', () => {
+  const f = path.join(FE_SRC, 'pages/ActionCenterPage.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'ActionCenterPage must reference is_stale field').toMatch(/is_stale/)
+  expect(content, 'ActionCenterPage must have STALE status in STATUS_META').toMatch(/STALE.*Stale/)
+})
+
+// ── 57. Outcome modal uses canonical outcome types (not legacy SUCCESS/PARTIAL) ─
+test('@guard ActionCenterPage OutcomeModal uses CANONICAL_OUTCOME_TYPES not legacy SUCCESS/PARTIAL buttons', () => {
+  const f = path.join(FE_SRC, 'pages/ActionCenterPage.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Must define CANONICAL_OUTCOME_TYPES
+  expect(content, 'ActionCenterPage must define CANONICAL_OUTCOME_TYPES').toMatch(/CANONICAL_OUTCOME_TYPES/)
+  // Must include SENT and MEETING_BOOKED
+  expect(content, 'CANONICAL_OUTCOME_TYPES must include SENT').toMatch(/'SENT'/)
+  expect(content, 'CANONICAL_OUTCOME_TYPES must include MEETING_BOOKED').toMatch(/'MEETING_BOOKED'/)
+})
+
+// ── 58. actions.py does not execute without APPROVED status check ─────────────
+test('@guard actions.py execute endpoint guards against non-APPROVED status', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // The execute function must check approval_status == APPROVED
+  const lines = content.split('\n')
+  const execFnStart = lines.findIndex(l => /def execute_action/.test(l))
+  if (execFnStart === -1) return
+
+  const execBlock = lines.slice(execFnStart, execFnStart + 40).join('\n')
+  expect(execBlock, 'execute_action must guard against non-APPROVED status').toMatch(
+    /approval_status.*!=.*'APPROVED'|approval_status.*not.*APPROVED/
+  )
+})
+

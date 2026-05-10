@@ -22,11 +22,13 @@ from src.models.assessment import db
 # ---------------------------------------------------------------------------
 # Valid state transitions ΓÇö enforced in service layer
 VALID_TRANSITIONS = {
-    'PROPOSED':          {'REVIEWED', 'REJECTED', 'EXPIRED', 'CANCELLED'},
-    'REVIEWED':          {'APPROVED', 'REJECTED', 'EXPIRED'},
-    'APPROVED':          {'QUEUED', 'CANCELLED'},
-    'QUEUED':            {'EXECUTED', 'FAILED', 'CANCELLED'},
+    'PROPOSED':          {'REVIEWED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'STALE'},
+    'REVIEWED':          {'APPROVED', 'REJECTED', 'EXPIRED', 'STALE'},
+    'APPROVED':          {'EXECUTING', 'QUEUED', 'CANCELLED', 'STALE'},
+    'EXECUTING':         {'EXECUTED', 'FAILED'},
+    'QUEUED':            {'EXECUTING', 'EXECUTED', 'FAILED', 'CANCELLED'},
     'EXECUTED':          {'OUTCOME_RECORDED', 'FAILED'},
+    'STALE':             {'CANCELLED'},      # must refresh venture state first
     'OUTCOME_RECORDED':  set(),   # terminal
     'REJECTED':          set(),   # terminal
     'EXPIRED':           set(),   # terminal
@@ -42,6 +44,10 @@ REQUIRES_APPROVAL = {
     'SEND_OUTREACH',
     'POST_CONTENT',
     'HIGH_IMPACT_ACTION',
+    # Sprint 1: execution spine actions
+    'SEND_VALIDATION_OUTREACH',
+    'VALIDATE_PHASE',
+    'RESOLVE_BLOCKER',
 }
 
 # Actions that are always automatic (drafts, reads, searches)
@@ -51,6 +57,18 @@ AUTO_APPROVE = {
     'DRAFT_OUTREACH',
     'DRAFT_FOLLOWUP',
     'IMPROVE_PROFILE_SUGGESTION',
+    # Sprint 1: generated content (no external sending)
+    'CONTINUE_PHASE',
+    'START_PHASE',
+    'ADD_EVIDENCE',
+    'ADD_DIRECT_EVIDENCE',
+}
+
+# Sprint 1: action types that have a real executor
+EXECUTABLE_TYPES = {
+    'SEND_VALIDATION_OUTREACH',
+    'VALIDATE_PHASE',
+    'DRAFT_OUTREACH',
 }
 
 
@@ -68,6 +86,13 @@ class UserAction(db.Model):
     external_account_id = db.Column(db.String(255), nullable=True)
     content_hash = db.Column(db.String(64), nullable=True)  # SHA-256 for dedup
 
+    # Sprint 1: canonical venture-state provenance
+    title = db.Column(db.String(200), nullable=True)          # human label
+    phase_id = db.Column(db.String(80), nullable=True)        # e.g. 'market_research'
+    source = db.Column(db.String(40), nullable=False, default='venture_state')
+    source_version = db.Column(db.String(64), nullable=True)  # VentureState inputs_hash
+    is_stale = db.Column(db.Boolean, nullable=False, default=False)  # source_version changed
+
     # State machine
     approval_status = db.Column(db.String(30), nullable=False, default='PROPOSED')
 
@@ -82,9 +107,16 @@ class UserAction(db.Model):
     # Sprint E1: outcome capture — flows back into venture state
     outcome_data = db.Column(db.JSON, nullable=True)
     outcome_summary = db.Column(db.Text, nullable=True)
+    outcome_type = db.Column(db.String(60), nullable=True)   # Sprint 1: SENT/REPLIED_POSITIVE/etc.
     venture_state_impact = db.Column(db.String(100), nullable=True)
     rejected_at = db.Column(db.DateTime, nullable=True)
     expires_at = db.Column(db.DateTime, nullable=True)
+
+    # Execution audit
+    execution_started_at = db.Column(db.DateTime, nullable=True)
+    execution_finished_at = db.Column(db.DateTime, nullable=True)
+    executor_type = db.Column(db.String(80), nullable=True)   # e.g. 'VALIDATION_INTERVIEW'
+    execution_is_mock = db.Column(db.Boolean, nullable=False, default=False)
 
     # Outputs
     result_data = db.Column(db.JSON, nullable=True)
@@ -120,12 +152,13 @@ class UserAction(db.Model):
 
         # Set individual timestamp columns
         ts_map = {
-            'REVIEWED': 'reviewed_at',
-            'APPROVED': 'approved_at',
-            'QUEUED':   'queued_at',
-            'EXECUTED': 'executed_at',
+            'REVIEWED':  'reviewed_at',
+            'APPROVED':  'approved_at',
+            'EXECUTING': 'execution_started_at',
+            'QUEUED':    'queued_at',
+            'EXECUTED':  'executed_at',
             'OUTCOME_RECORDED': 'outcome_recorded_at',
-            'REJECTED': 'rejected_at',
+            'REJECTED':  'rejected_at',
         }
         col = ts_map.get(new_status)
         if col:
@@ -151,14 +184,24 @@ class UserAction(db.Model):
             'user_id': self.user_id,
             'action_type': self.action_type,
             'approval_status': self.approval_status,
+            'title': self.title,
+            'phase_id': self.phase_id,
+            'source': self.source,
+            'source_version': self.source_version,
+            'is_stale': self.is_stale,
             'rationale': self.rationale,
             'external_platform': self.external_platform,
             'proposed_at': self.proposed_at.isoformat() if self.proposed_at else None,
             'approved_at': self.approved_at.isoformat() if self.approved_at else None,
             'executed_at': self.executed_at.isoformat() if self.executed_at else None,
             'outcome_recorded_at': self.outcome_recorded_at.isoformat() if self.outcome_recorded_at else None,
+            'execution_started_at': self.execution_started_at.isoformat() if self.execution_started_at else None,
+            'execution_finished_at': self.execution_finished_at.isoformat() if self.execution_finished_at else None,
+            'executor_type': self.executor_type,
+            'execution_is_mock': self.execution_is_mock,
             'result_data': self.result_data,
             'outcome_data': self.outcome_data,
+            'outcome_type': self.outcome_type,
             'outcome_summary': self.outcome_summary,
             'venture_state_impact': self.venture_state_impact,
             'requires_approval': self.requires_approval(),

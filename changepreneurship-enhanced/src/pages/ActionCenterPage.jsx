@@ -39,16 +39,18 @@ const ACTION_META = {
 }
 
 const STATUS_META = {
-  PROPOSED:         { label: 'Awaiting Review',  cls: 'bg-amber-500/10  border-amber-500/20  text-amber-400'  },
-  REVIEWED:         { label: 'Reviewed',         cls: 'bg-sky-500/10    border-sky-500/20    text-sky-400'    },
-  APPROVED:         { label: 'Approved',         cls: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400' },
-  QUEUED:           { label: 'Queued',           cls: 'bg-purple-500/10 border-purple-500/20 text-purple-400' },
-  EXECUTED:         { label: 'Executed',         cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
-  OUTCOME_RECORDED: { label: 'Done ✓',           cls: 'bg-green-500/10  border-green-500/20  text-green-400'  },
-  REJECTED:         { label: 'Rejected',         cls: 'bg-red-500/10    border-red-500/20    text-red-400'    },
-  EXPIRED:          { label: 'Expired',          cls: 'bg-slate-500/10  border-slate-500/20  text-slate-500'  },
-  FAILED:           { label: 'Failed',           cls: 'bg-red-500/10    border-red-500/20    text-red-400'    },
-  CANCELLED:        { label: 'Cancelled',        cls: 'bg-slate-500/10  border-slate-500/20  text-slate-500'  },
+  PROPOSED:         { label: 'Awaiting Approval', cls: 'bg-amber-500/10  border-amber-500/20  text-amber-400'  },
+  REVIEWED:         { label: 'Reviewed',          cls: 'bg-sky-500/10    border-sky-500/20    text-sky-400'    },
+  APPROVED:         { label: 'Ready to Execute',  cls: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400' },
+  EXECUTING:        { label: 'Executing…',        cls: 'bg-violet-500/10 border-violet-500/20 text-violet-300' },
+  QUEUED:           { label: 'Queued',            cls: 'bg-purple-500/10 border-purple-500/20 text-purple-400' },
+  EXECUTED:         { label: 'Awaiting Outcome',  cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
+  STALE:            { label: 'Stale — Refresh VS', cls: 'bg-orange-500/10 border-orange-500/20 text-orange-400' },
+  OUTCOME_RECORDED: { label: 'Done ✓',            cls: 'bg-green-500/10  border-green-500/20  text-green-400'  },
+  REJECTED:         { label: 'Rejected',          cls: 'bg-red-500/10    border-red-500/20    text-red-400'    },
+  EXPIRED:          { label: 'Expired',           cls: 'bg-slate-500/10  border-slate-500/20  text-slate-500'  },
+  FAILED:           { label: 'Failed',            cls: 'bg-red-500/10    border-red-500/20    text-red-400'    },
+  CANCELLED:        { label: 'Cancelled',         cls: 'bg-slate-500/10  border-slate-500/20  text-slate-500'  },
 }
 
 const ICON_COLORS = {
@@ -132,10 +134,20 @@ function RejectModal({ actionId, onDone, onCancel }) {
   )
 }
 
-// ─── Outcome modal (Sprint E6: evidence capture) ─────────────────────────────
+// ─── Outcome modal (Sprint 1: canonical types + evidence capture) ──────────────────
+const CANONICAL_OUTCOME_TYPES = [
+  { value: 'SENT',                   label: 'Sent — awaiting reply',         positive: false },
+  { value: 'REPLIED_POSITIVE',       label: 'Got a positive reply',          positive: true  },
+  { value: 'REPLIED_NEGATIVE',       label: 'Got a negative reply',          positive: false },
+  { value: 'NO_RESPONSE',            label: 'No response',                   positive: false },
+  { value: 'MEETING_BOOKED',         label: 'Meeting booked ✓',              positive: true  },
+  { value: 'INSIGHT_COLLECTED',      label: 'Key insight collected',         positive: true  },
+  { value: 'INVALIDATED_ASSUMPTION', label: 'Assumption invalidated',        positive: false },
+]
+
 function OutcomeModal({ actionId, onDone, onCancel }) {
   const [notes, setNotes] = useState('')
-  const [outcome, setOutcome] = useState('SUCCESS')
+  const [outcomeType, setOutcomeType] = useState('SENT')
   const [evidenceType, setEvidenceType] = useState('')
   const [outcomeSummary, setOutcomeSummary] = useState('')
   const [loading, setLoading] = useState(false)
@@ -154,10 +166,14 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
     { value: 'prototype_test', label: 'Prototype test result' },
   ]
 
+  const selectedType = CANONICAL_OUTCOME_TYPES.find(o => o.value === outcomeType)
+  const isPositive = selectedType?.positive ?? false
+
   async function submit() {
     setLoading(true)
     const body = {
-      outcome: { result: outcome },
+      outcome: { result: isPositive ? 'SUCCESS' : 'FAILED' },
+      outcome_type: outcomeType,
       notes,
       outcome_summary: outcomeSummary || notes,
     }
@@ -196,21 +212,22 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
       <div className="bg-[#13131a] border border-white/10 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
         <h3 className="text-sm font-semibold text-white mb-1">Record Outcome</h3>
         <p className="text-xs text-slate-500 mb-4">How did this action go? The platform uses this to learn.</p>
-        <div className="flex gap-2 mb-3">
-          {['SUCCESS', 'PARTIAL', 'FAILED'].map(v => (
-            <button key={v} onClick={() => setOutcome(v)}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                outcome === v
-                  ? v === 'SUCCESS' ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                  : v === 'PARTIAL' ? 'bg-yellow-500/20 border-yellow-500/40 text-yellow-300'
-                  : 'bg-red-500/20 border-red-500/40 text-red-300'
+        {/* Canonical outcome type selector (Sprint 1) */}
+        <div className="mb-3 grid grid-cols-2 gap-1.5">
+          {CANONICAL_OUTCOME_TYPES.map(o => (
+            <button key={o.value} onClick={() => setOutcomeType(o.value)}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border text-left transition-colors ${
+                outcomeType === o.value
+                  ? o.positive
+                    ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                    : 'bg-slate-500/20 border-slate-500/40 text-slate-300'
                   : 'bg-white/5 border-white/10 text-slate-500 hover:bg-white/8'
               }`}
-            >{v}</button>
+            >{o.label}</button>
           ))}
         </div>
-        {/* Evidence capture (Sprint E6) */}
-        {['SUCCESS', 'PARTIAL'].includes(outcome) && (
+        {/* Evidence capture (Sprint E6 / Sprint 1) */}
+        {isPositive && (
           <div className="mb-3">
             <label className="text-[11px] text-slate-400 mb-1 block">Capture as evidence (optional)</label>
             <select
@@ -262,13 +279,25 @@ function ActionCard({ action, onRefresh }) {
   const [expanded, setExpanded]       = useState(false)
 
   const isPending  = ['PROPOSED', 'REVIEWED'].includes(action.approval_status)
-  const isExecuted = action.approval_status === 'EXECUTED'
-  const isTerminal = ['OUTCOME_RECORDED', 'REJECTED', 'EXPIRED', 'FAILED', 'CANCELLED'].includes(action.approval_status)
+  const isApproved = action.approval_status === 'APPROVED'
+  const isExecuting = action.approval_status === 'EXECUTING'
+  const isExecuted = ['EXECUTED', 'QUEUED'].includes(action.approval_status)
+  const isStale    = action.is_stale || action.approval_status === 'STALE'
+  const isTerminal = ['OUTCOME_RECORDED', 'REJECTED', 'EXPIRED', 'FAILED', 'CANCELLED', 'STALE'].includes(action.approval_status)
+
+  const [executing, setExecuting] = useState(false)
 
   async function handleApprove() {
     setApproving(true)
     await apiService.request(`/v1/actions/${action.id}/approve`, { method: 'POST' })
     setApproving(false)
+    onRefresh()
+  }
+
+  async function handleExecute() {
+    setExecuting(true)
+    await apiService.request(`/v1/actions/${action.id}/execute`, { method: 'POST' })
+    setExecuting(false)
     onRefresh()
   }
 
@@ -290,8 +319,20 @@ function ActionCard({ action, onRefresh }) {
           {/* Body */}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
-              <span className="text-sm font-semibold text-white">{meta.label}</span>
+              <span className="text-sm font-semibold text-white">
+                {action.title || meta.label}
+              </span>
               <StatusBadge status={action.approval_status} />
+              {isStale && action.approval_status !== 'STALE' && (
+                <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
+                  Stale
+                </span>
+              )}
+              {action.phase_id && (
+                <span className="text-[10px] text-slate-500 bg-white/5 border border-white/8 px-1.5 py-0.5 rounded-full capitalize">
+                  {action.phase_id.replace(/_/g, ' ')}
+                </span>
+              )}
               {action.requires_approval && isPending && (
                 <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
                   Requires Approval
@@ -356,6 +397,24 @@ function ActionCard({ action, onRefresh }) {
                       Approve
                     </button>
                   </>
+                )}
+                {isApproved && (
+                  <button
+                    onClick={handleExecute}
+                    disabled={executing}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-violet-300 bg-violet-500/15 border border-violet-500/30 hover:bg-violet-500/25 transition-colors disabled:opacity-40"
+                  >
+                    {executing
+                      ? <Loader2 className="h-3 w-3 animate-spin" />
+                      : <Zap className="h-3 w-3" />}
+                    Execute
+                  </button>
+                )}
+                {isExecuting && (
+                  <span className="flex items-center gap-1 px-2.5 py-1 text-xs text-violet-300 bg-violet-500/10 border border-violet-500/20 rounded-lg">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Executing…
+                  </span>
                 )}
                 {isExecuted && (
                   <button
@@ -541,6 +600,8 @@ export default function ActionCenterPage() {
   const [err, setErr]                     = useState('')
   const [updatedRoute, setUpdatedRoute]   = useState(null)  // routing update after outcome
   const [stateActions, setStateActions]   = useState([])    // T6: canonical state-derived actions
+  const [syncing, setSyncing]             = useState(false) // Sprint 1: sync from venture state
+  const [syncResult, setSyncResult]       = useState(null)  // Sprint 1: result of sync
 
   // Sprint E6: refresh venture state after outcome
   const { refresh: refreshVentureState } = useVentureState()
@@ -587,6 +648,20 @@ export default function ActionCenterPage() {
     }
   }, [load, refreshVentureState])
 
+  // Sprint 1: sync the canonical next required action from VentureState
+  const handleSyncFromState = useCallback(async () => {
+    setSyncing(true)
+    setSyncResult(null)
+    const res = await apiService.request('/v1/actions/sync-from-state', { method: 'POST' })
+    setSyncing(false)
+    if (res.success) {
+      setSyncResult({ ok: true, created: res.data.created, stale_replaced: res.data.stale_replaced })
+      load() // refresh pending list
+    } else {
+      setSyncResult({ ok: false, error: res.data?.error || 'Could not sync from venture state' })
+    }
+  }, [load])
+
   // Active = pending or approved/queued
   const activeHistory = history.filter(a =>
     !['PROPOSED', 'REVIEWED'].includes(a.approval_status)
@@ -615,6 +690,16 @@ export default function ActionCenterPage() {
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
+            {/* Sprint 1: canonical sync */}
+            <button
+              onClick={handleSyncFromState}
+              disabled={syncing}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
+              title="Create a new action from your current Venture State"
+            >
+              {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
+              Sync from State
+            </button>
           </div>
 
           {/* Info strip */}
@@ -631,6 +716,28 @@ export default function ActionCenterPage() {
           <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-400">
             {err}
           </div>
+        )}
+
+        {/* Sprint 1: sync result banner */}
+        {syncResult && (
+          <div className={`mb-4 p-3 rounded-xl border text-xs flex items-center gap-2 ${
+            syncResult.ok
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
+              : 'bg-red-500/10 border-red-500/20 text-red-400'
+          }`}>
+            {syncResult.ok ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
+            {syncResult.ok
+              ? syncResult.created
+                ? syncResult.stale_replaced
+                  ? 'Venture state changed — stale action replaced with a fresh one.'
+                  : 'New action created from your venture state. Review it below.'
+                : 'Action already up-to-date with your current venture state.'
+              : syncResult.error}
+            <button onClick={() => setSyncResult(null)} className="ml-auto text-current opacity-60 hover:opacity-100">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         )}
 
         {/* Sprint E6: Recommended Action Hero */}
