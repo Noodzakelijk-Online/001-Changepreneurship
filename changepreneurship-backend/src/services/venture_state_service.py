@@ -140,7 +140,6 @@ class VentureStateService:
         # User type
         user_type = self._get_user_type(user_id)
 
-        # Missing evidence per phase
         # Missing evidence per phase (Sprint E3: use EvidenceAnalysisService)
         try:
             from src.services.evidence_analysis_service import EvidenceAnalysisService
@@ -148,11 +147,63 @@ class VentureStateService:
         except Exception:
             missing_evidence = self._compute_missing_evidence(user_id, venture_id, phase_gates)
 
-        # Completed phases (order numbers) — both COMPLETED and DRAFT_COMPLETE count
-        completed_phases = [
+        # T2: ONLY VALIDATED_COMPLETE counts as truly completed.
+        # DRAFT_COMPLETE = form done but evidence/validation missing — separate field.
+        validated_complete_phases = [
             p['order'] for p in PHASES
-            if phase_gates.get(p['id'], {}).get('status') in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
+            if phase_gates.get(p['id'], {}).get('status') == 'VALIDATED_COMPLETE'
         ]
+        draft_complete_phases = [
+            p['order'] for p in PHASES
+            if phase_gates.get(p['id'], {}).get('status') == 'DRAFT_COMPLETE'
+        ]
+        blocked_phases = [
+            p['order'] for p in PHASES
+            if phase_gates.get(p['id'], {}).get('status') == 'BLOCKED'
+        ]
+        stale_phases = [
+            p['order'] for p in PHASES
+            if phase_gates.get(p['id'], {}).get('status') == 'STALE'
+        ]
+
+        # T3: phase_summary — unambiguous counts for frontend
+        phase_summary = {
+            'validated_complete_count': len(validated_complete_phases),
+            'draft_complete_count': len(draft_complete_phases),
+            'blocked_count': len(blocked_phases),
+            'stale_count': len(stale_phases),
+            'in_progress_count': sum(
+                1 for p in PHASES
+                if phase_gates.get(p['id'], {}).get('status') == 'IN_PROGRESS'
+            ),
+            'not_started_count': sum(
+                1 for p in PHASES
+                if phase_gates.get(p['id'], {}).get('status') == 'NOT_STARTED'
+            ),
+            'current_phase': current_phase_num,
+            'current_phase_id': current_phase_id,
+            'next_recommended_phase': self._next_recommended_phase(phase_gates),
+        }
+
+        # T3: source_version — lets frontend know what state snapshot it is rendering
+        import hashlib, json as _json
+        _state_hash_data = _json.dumps({
+            'user_id': user_id,
+            'validated_phases': validated_complete_phases,
+            'draft_phases': draft_complete_phases,
+            'evidence_total': evidence_summary.get('total', 0),
+            'computed_at': datetime.utcnow().strftime('%Y-%m-%dT%H:%M'),
+        }, sort_keys=True)
+        source_version = {
+            'computed_at': datetime.utcnow().isoformat(),
+            'schema_version': 'v3-canonical',
+            'inputs_hash': hashlib.sha256(_state_hash_data.encode()).hexdigest()[:16],
+        }
+
+        # T7: Enrich deliverables with stale_reasons and state version
+        enriched_deliverables = self._enrich_deliverables(
+            deliverables, phase_gates, evidence_summary, source_version
+        )
 
         return {
             'user_id': user_id,
@@ -161,9 +212,14 @@ class VentureStateService:
             'current_phase_id': current_phase_id,
             'venture_mode': venture_mode,
             'user_type': user_type,
-            'completed_phases': completed_phases,
+            # T2: canonical split — never ambiguous
+            'validated_complete_phases': validated_complete_phases,
+            'draft_complete_phases': draft_complete_phases,
+            # Legacy compat: completed_phases now means ONLY validated (T2 fix)
+            'completed_phases': validated_complete_phases,
+            'phase_summary': phase_summary,    # T3
             'phase_gates': phase_gates,
-            'deliverables': deliverables,
+            'deliverables': enriched_deliverables,  # T7
             'blockers': blockers,
             'stale_evidence': stale_evidence,
             'missing_evidence': missing_evidence,
@@ -171,6 +227,7 @@ class VentureStateService:
             'next_required_action': next_action,
             'routing_decision': routing_decision,
             'venture_summary': venture_summary,
+            'source_version': source_version,  # T3
             'computed_at': datetime.utcnow().isoformat(),
         }
 
@@ -304,8 +361,9 @@ class VentureStateService:
                 'validation_missing': validation_missing,
             }
 
-            # DRAFT_COMPLETE counts as unlocked for sequential purposes so next phase
-            # can be opened (but the phase-specific gate for the next phase may still block).
+# T2: DRAFT_COMPLETE still unlocks the next phase sequentially
+        # (so founder can work in parallel) but does NOT count as validated completion.
+        # The next phase's gate verdict will still block if evidence is missing.
             prev_completed = (status in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE'))
 
         return gates, venture_id
@@ -409,9 +467,14 @@ class VentureStateService:
         items = q.all()
 
         by_strength = {s: 0 for s in EVIDENCE_STRENGTH_ORDER}
+        stale_count = 0
+        now = datetime.utcnow()
         for item in items:
             if item.strength in by_strength:
                 by_strength[item.strength] += 1
+            stale_at = getattr(item, 'stale_at', None)
+            if stale_at and stale_at <= now:
+                stale_count += 1
 
         total = len(items)
         strong = sum(
@@ -423,6 +486,12 @@ class VentureStateService:
             'strong_count': strong,
             'by_strength': by_strength,
             'has_direct_evidence': strong > 0,
+            # T3: explicit named fields for canonical summary
+            'direct_count': by_strength.get('DIRECT', 0),
+            'behavioral_count': by_strength.get('BEHAVIORAL', 0),
+            'ai_research_count': by_strength.get('AI_RESEARCH', 0),
+            'stale_count': stale_count,
+            'missing_required': [],  # populated by callers if needed
         }
 
     def _get_stale_evidence(
@@ -605,6 +674,62 @@ class VentureStateService:
     def _no_deliverable() -> Dict[str, Any]:
         return {'exists': False, 'status': None, 'confidence_score': None}
 
+    def _enrich_deliverables(
+        self,
+        deliverables: Dict[str, Any],
+        phase_gates: Dict[str, Any],
+        evidence_summary: Dict[str, Any],
+        source_version: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        T7: Enrich each deliverable with stale metadata so the frontend
+        can show trust/freshness state without local calculation.
+        Rules:
+          - APPROVED deliverable becomes STALE if related phase gate regressed
+            from VALIDATED_COMPLETE back to DRAFT_COMPLETE or BLOCKED.
+          - stale_reasons lists human-readable explanations.
+          - current_state_version lets frontend detect mismatch.
+        """
+        phase_key_map = {
+            'phase_1': 'self_discovery',
+            'phase_2': 'idea_discovery',
+            'phase_3': 'market_research',
+            'phase_4': 'business_pillars',
+            'phase_5': 'product_concept_testing',
+            'phase_6': 'business_development',
+            'phase_7': 'business_prototype_testing',
+        }
+        enriched = {}
+        for dk, dv in deliverables.items():
+            entry = dict(dv)
+            gate_id = phase_key_map.get(dk)
+            gate = phase_gates.get(gate_id, {})
+            gate_status = gate.get('status')
+
+            stale_reasons = []
+            if dv.get('exists'):
+                # If phase regressed from VALIDATED_COMPLETE, deliverable is stale
+                if dv.get('status') == 'APPROVED' and gate_status == 'DRAFT_COMPLETE':
+                    stale_reasons.append(
+                        f'Phase gate regressed to DRAFT_COMPLETE — deliverable generated from older validated state.'
+                    )
+                    entry['status'] = 'STALE'
+                if dv.get('invalidated_at'):
+                    stale_reasons.append(
+                        f"Explicitly invalidated at {dv['invalidated_at']}: {dv.get('invalidated_reason', 'reason unknown')}"
+                    )
+                    entry['status'] = 'STALE'
+                # Phase 3 specifically: if no direct evidence and deliverable is APPROVED, flag
+                if dk == 'phase_3' and not evidence_summary.get('has_direct_evidence'):
+                    stale_reasons.append(
+                        'No direct customer evidence in Evidence Ledger — market report may not reflect real validation.'
+                    )
+            entry['stale_reasons'] = stale_reasons
+            entry['current_state_version'] = source_version.get('inputs_hash')
+            entry['effective_status'] = entry.get('status') or 'MISSING'
+            enriched[dk] = entry
+        return enriched
+
     # ------------------------------------------------------------------
     # Venture mode
     # ------------------------------------------------------------------
@@ -741,6 +866,30 @@ class VentureStateService:
         return None
 
     # ------------------------------------------------------------------
+    # Next recommended phase helper (T3)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _next_recommended_phase(phase_gates: Dict[str, Any]) -> Optional[int]:
+        """Return the order number of the next phase the founder should focus on."""
+        # First DRAFT_COMPLETE that needs validation
+        for pid in PHASE_IDS:
+            g = phase_gates.get(pid, {})
+            if g.get('status') == 'DRAFT_COMPLETE' and g.get('validation_missing'):
+                return g['order']
+        # First IN_PROGRESS
+        for pid in PHASE_IDS:
+            g = phase_gates.get(pid, {})
+            if g.get('status') == 'IN_PROGRESS':
+                return g['order']
+        # First NOT_STARTED (unlocked)
+        for pid in PHASE_IDS:
+            g = phase_gates.get(pid, {})
+            if g.get('status') == 'NOT_STARTED' and not g.get('locked'):
+                return g['order']
+        return None
+
+    # ------------------------------------------------------------------
     # Routing decision
     # ------------------------------------------------------------------
 
@@ -848,16 +997,39 @@ class VentureStateService:
             'current_phase_id': 'self_discovery',
             'venture_mode': 'CONTINUE',
             'user_type': None,
-            'completed_phases': [],
+            'validated_complete_phases': [],
+            'draft_complete_phases': [],
+            'completed_phases': [],  # legacy compat — only VALIDATED
+            'phase_summary': {
+                'validated_complete_count': 0,
+                'draft_complete_count': 0,
+                'blocked_count': 0,
+                'stale_count': 0,
+                'in_progress_count': 0,
+                'not_started_count': 7,
+                'current_phase': 1,
+                'current_phase_id': 'self_discovery',
+                'next_recommended_phase': 1,
+            },
             'phase_gates': {},
             'deliverables': {},
             'blockers': [],
             'stale_evidence': [],
             'missing_evidence': [],
-            'evidence_summary': {'total': 0, 'strong_count': 0, 'by_strength': {}, 'has_direct_evidence': False},
+            'evidence_summary': {
+                'total': 0, 'strong_count': 0, 'by_strength': {},
+                'has_direct_evidence': False,
+                'direct_count': 0, 'behavioral_count': 0,
+                'ai_research_count': 0, 'stale_count': 0, 'missing_required': [],
+            },
             'next_required_action': None,
             'routing_decision': 'CONTINUE',
             'venture_summary': None,
+            'source_version': {
+                'computed_at': datetime.utcnow().isoformat(),
+                'schema_version': 'v3-canonical',
+                'inputs_hash': 'empty',
+            },
             'computed_at': datetime.utcnow().isoformat(),
             '_error': 'State computation failed — using fallback',
         }

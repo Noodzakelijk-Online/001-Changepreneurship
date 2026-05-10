@@ -92,6 +92,11 @@ export function VentureStateProvider({ children }) {
   const ventureMode     = ventureState?.venture_mode        ?? null
   const currentPhase    = ventureState?.current_phase       ?? null
   const evidenceSummary = ventureState?.evidence_summary    ?? null
+  // T2/T3: unambiguous completion fields — never mix DRAFT_COMPLETE with validated
+  const phaseSummary             = ventureState?.phase_summary             ?? {}
+  const sourceVersion            = ventureState?.source_version            ?? null
+  const validatedCompletePhases  = ventureState?.validated_complete_phases ?? []
+  const draftCompletePhases      = ventureState?.draft_complete_phases     ?? []
 
   return (
     <VentureStateContext.Provider value={{
@@ -107,6 +112,11 @@ export function VentureStateProvider({ children }) {
       deliverables,
       ventureMode,
       currentPhase,
+      // T2/T3: canonical phase completion — use these, not completed_phases
+      phaseSummary,
+      sourceVersion,
+      validatedCompletePhases,
+      draftCompletePhases,
       // VSA: convenience helper — true while initial gates fetch is in progress
       gatesLoading: isLoading && Object.keys(phaseGates).length === 0,
     }}>
@@ -136,6 +146,11 @@ export function useVentureState() {
       deliverables: {},
       ventureMode: null,
       currentPhase: null,
+      // T2/T3 safe defaults
+      phaseSummary: {},
+      sourceVersion: null,
+      validatedCompletePhases: [],
+      draftCompletePhases: [],
       gatesLoading: false,
     }
   }

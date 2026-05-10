@@ -540,16 +540,18 @@ export default function ActionCenterPage() {
   const [showHistory, setShowHistory]     = useState(false)
   const [err, setErr]                     = useState('')
   const [updatedRoute, setUpdatedRoute]   = useState(null)  // routing update after outcome
+  const [stateActions, setStateActions]   = useState([])    // T6: canonical state-derived actions
 
   // Sprint E6: refresh venture state after outcome
   const { refresh: refreshVentureState } = useVentureState()
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [pendRes, histRes, recRes] = await Promise.allSettled([
+    const [pendRes, histRes, recRes, stateRes] = await Promise.allSettled([
       apiService.request('/v1/actions/pending'),
       apiService.request('/v1/actions/history'),
       apiService.request('/v1/actions/recommended'), // Sprint E6
+      apiService.request('/v1/venture/state/actions'), // T6: canonical state actions
     ])
     setLoading(false)
 
@@ -561,6 +563,9 @@ export default function ActionCenterPage() {
     }
     if (recRes.status === 'fulfilled' && recRes.value.success) {
       setRecs(recRes.value.data?.recommendations || [])
+    }
+    if (stateRes.status === 'fulfilled' && stateRes.value.success) {
+      setStateActions(stateRes.value.data?.actions || [])
     }
     if (
       (pendRes.status === 'rejected' || !pendRes.value?.success) &&
@@ -647,6 +652,60 @@ export default function ActionCenterPage() {
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
+        )}
+
+        {/* T6: Canonical State Actions — derived from venture state engine */}
+        {stateActions.length > 0 && (
+          <section className="mb-8">
+            <div className="flex items-center gap-2 mb-3">
+              <Zap className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-sm font-semibold text-white">From Your Venture State</h2>
+              <span className="text-[11px] text-slate-500 ml-auto">Auto-derived · no approval needed</span>
+            </div>
+            <div className="space-y-2">
+              {stateActions.map(action => {
+                const priorityStyle = {
+                  CRITICAL: 'border-red-500/25 bg-red-500/5',
+                  HIGH:     'border-amber-500/20 bg-amber-500/5',
+                  MEDIUM:   'border-indigo-500/15 bg-indigo-500/5',
+                  LOW:      'border-white/8 bg-white/[0.02]',
+                }[action.priority] || 'border-white/8 bg-white/[0.02]'
+                const priorityTextStyle = {
+                  CRITICAL: 'text-red-400',
+                  HIGH:     'text-amber-400',
+                  MEDIUM:   'text-indigo-400',
+                  LOW:      'text-slate-500',
+                }[action.priority] || 'text-slate-500'
+                return (
+                  <div key={action.id} className={`rounded-xl border p-4 flex items-start gap-3 ${priorityStyle}`}>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className={`text-[10px] font-bold uppercase tracking-wide ${priorityTextStyle}`}>
+                          {action.priority}
+                        </span>
+                        <span className="text-[10px] text-slate-600">{action.type?.replace(/_/g, ' ')}</span>
+                        {action.phase_order && (
+                          <span className="text-[10px] text-slate-600 ml-auto">Phase {action.phase_order}</span>
+                        )}
+                      </div>
+                      <p className="text-sm font-semibold text-white mb-0.5">{action.title}</p>
+                      {action.description && (
+                        <p className="text-xs text-slate-400 leading-relaxed">{action.description}</p>
+                      )}
+                    </div>
+                    {action.url && (
+                      <Link
+                        to={action.url}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 transition-colors flex items-center gap-1"
+                      >
+                        Go <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
         )}
 
         {/* Pending actions */}

@@ -473,3 +473,120 @@ test('@guard value_zone_service fit_summary includes blocks_active_validated', (
   )
 })
 
+// ─── T10: Canonical source-of-truth architecture guards ─────────────────────
+// Guards 25-31 enforce the v3-canonical VentureState contract introduced in
+// the eco-system-wiring sprint T2/T3/T4/T6.
+
+// ── 25. T2: venture_state_service only counts VALIDATED_COMPLETE in completed_phases ─
+test('@guard venture_state_service completed_phases must NOT include DRAFT_COMPLETE', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // The list that feeds completed_phases must be VALIDATED_COMPLETE only
+  expect(content, 'completed_phases must reference validated_complete_phases (VALIDATED_COMPLETE only)').toMatch(
+    /validated_complete_phases/
+  )
+  // The old ambiguous pattern must be gone — mixing DRAFT_COMPLETE into completed_phases
+  expect(content, 'completed_phases must NOT count DRAFT_COMPLETE as completed').not.toMatch(
+    /completed_phases\s*=\s*\[[\s\S]{0,200}DRAFT_COMPLETE[\s\S]{0,50}\]/
+  )
+})
+
+// ── 26. T3: venture_state_service returns phase_summary block ────────────────
+test('@guard venture_state_service must return phase_summary with validated_complete_count', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'venture_state_service must include phase_summary key in return dict').toMatch(
+    /'phase_summary'/
+  )
+  expect(content, 'phase_summary must include validated_complete_count').toMatch(
+    /validated_complete_count/
+  )
+  expect(content, 'phase_summary must include draft_complete_count').toMatch(
+    /draft_complete_count/
+  )
+})
+
+// ── 27. T3: venture_state_service returns source_version block ───────────────
+test('@guard venture_state_service must return source_version with schema_version', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'venture_state_service must include source_version key').toMatch(
+    /'source_version'/
+  )
+  expect(content, "source_version must include 'schema_version'").toMatch(
+    /'schema_version'/
+  )
+  expect(content, "source_version must include 'inputs_hash'").toMatch(
+    /'inputs_hash'/
+  )
+})
+
+// ── 28. T4: VentureStateContext exposes phaseSummary ────────────────────────
+test('@guard VentureStateContext must expose phaseSummary derived value', () => {
+  const f = path.join(FE_SRC, 'contexts/VentureStateContext.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'VentureStateContext must expose phaseSummary').toMatch(
+    /phaseSummary/
+  )
+  expect(content, 'VentureStateContext must expose validatedCompletePhases').toMatch(
+    /validatedCompletePhases/
+  )
+  expect(content, 'VentureStateContext must expose draftCompletePhases').toMatch(
+    /draftCompletePhases/
+  )
+})
+
+// ── 29. T4: UnifiedDashboard must NOT use _completedGates with DRAFT_COMPLETE ─
+test('@guard UnifiedDashboard progress must use validated_complete_count not DRAFT_COMPLETE mix', () => {
+  const f = path.join(FE_SRC, 'components/dashboard/UnifiedDashboard.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bug: _completedGates counting DRAFT_COMPLETE as complete
+  expect(content, 'UnifiedDashboard must NOT mix DRAFT_COMPLETE into _completedGates').not.toMatch(
+    /_completedGates.*DRAFT_COMPLETE|DRAFT_COMPLETE.*_completedGates/
+  )
+  // New canonical pattern
+  expect(content, 'UnifiedDashboard must use phaseSummary.validated_complete_count').toMatch(
+    /validated_complete_count/
+  )
+})
+
+// ── 30. T6: venture_state route must have state/actions endpoint ─────────────
+test('@guard venture_state route must expose /venture/state/actions endpoint', () => {
+  const f = path.join(BE_SRC, 'routes/venture_state.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  expect(content, 'venture_state route must have /venture/state/actions endpoint').toMatch(
+    /\/venture\/state\/actions/
+  )
+  expect(content, 'state/actions must call _derive_actions_from_state').toMatch(
+    /_derive_actions_from_state/
+  )
+})
+
+// ── 31. T4: App.jsx calculateProgress must NOT use DRAFT_COMPLETE as done ────
+test('@guard App.jsx calculateProgress must NOT count DRAFT_COMPLETE as completed', () => {
+  const f = path.join(FE_SRC, 'App.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old pattern: DONE_STATUSES including DRAFT_COMPLETE used for progress
+  expect(content, 'App.jsx calculateProgress must use validated_complete_count not DRAFT_COMPLETE mix').not.toMatch(
+    /DONE_STATUSES.*DRAFT_COMPLETE[\s\S]{0,300}calculateProgress|calculateProgress[\s\S]{0,300}DONE_STATUSES.*DRAFT_COMPLETE/
+  )
+  // Must use validated count from canonical source
+  expect(content, 'App.jsx must use phaseSummary or VALIDATED_COMPLETE in calculateProgress').toMatch(
+    /VALIDATED_COMPLETE|validated_complete_count/
+  )
+})
+

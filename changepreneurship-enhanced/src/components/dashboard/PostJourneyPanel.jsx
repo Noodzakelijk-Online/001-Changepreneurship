@@ -173,9 +173,10 @@ export default function PostJourneyPanel() {
   useEffect(() => {
     if (gatesLoading) return // wait for venture state to load
     async function load() {
-      // Check all 7 phases completed (COMPLETED or DRAFT_COMPLETE) via VentureStateContext
+      // T4: All 7 phases must be VALIDATED_COMPLETE (not just DRAFT_COMPLETE) to show post-journey.
+      // DRAFT_COMPLETE = form done but evidence pending — journey not yet fully validated.
       const gates = Object.values(phaseGates)
-      const allDone = gates.length === 7 && gates.every(g => g.status === 'COMPLETED' || g.status === 'DRAFT_COMPLETE')
+      const allDone = gates.length === 7 && gates.every(g => g.status === 'VALIDATED_COMPLETE')
       if (!allDone) { setLoading(false); return }
       setShow(true)
 

@@ -355,7 +355,7 @@ const UnifiedDashboard = () => {
   const { user, isAuthenticated } = useAuth()
   const { metrics, profile, responses, insights, loading, error, refresh, hasData } = useDashboardData()
   // Sprint P1: single source of truth from VentureStateContext
-  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, evidenceSummary, deliverables, ventureMode } = useVentureState()
+  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, evidenceSummary, deliverables, ventureMode, phaseSummary, draftCompletePhases } = useVentureState()
   const [showAllResponses, setShowAllResponses] = useState(false)
   const [pendingActionsCount, setPendingActionsCount] = useState(0)
 
@@ -393,10 +393,11 @@ const UnifiedDashboard = () => {
   // Calculate metrics from available data
   // Get total responses first
   const totalResponses = responses?.total_responses || 0
-  // Overall progress from phaseGates (VSA single source) or metrics fallback
-  const _gateCount = Object.keys(phaseGates).length
-  const _completedGates = Object.values(phaseGates).filter(g => g.status === 'COMPLETED' || g.status === 'DRAFT_COMPLETE').length
-  const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_completedGates / _gateCount) * 100) : 0)
+  // T4/T8: Overall progress from canonical phaseSummary (backend single source of truth).
+  // DRAFT_COMPLETE is NOT counted as completed — only VALIDATED_COMPLETE.
+  const _gateCount = Object.keys(phaseGates).length || 7
+  const _validatedCount = phaseSummary?.validated_complete_count ?? 0
+  const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_validatedCount / _gateCount) * 100) : 0)
   
   // Estimate time: ~2 minutes per response
   const estimatedTime = totalResponses * 2
@@ -404,8 +405,8 @@ const UnifiedDashboard = () => {
   
   const aiScore = insights?.overall_score || profile?.success_probability || 0
   
-  // Calculate completed phases from responses data
-  const completedPhasesCount = metrics?.completed_phases ?? 0
+  // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
+  const completedPhasesCount = phaseSummary?.validated_complete_count ?? metrics?.completed_phases ?? 0
 
   // Debug logging
   console.log('[UnifiedDashboard] Data:', {
@@ -718,8 +719,9 @@ const UnifiedDashboard = () => {
                         : Math.min(100, ((responses?.by_phase?.[phase.id]?.length || 0) / 10) * 100)
                     })()
                 const isCompleted = useContextGates && gate
-                  ? (gate.status === 'COMPLETED' || gate.status === 'DRAFT_COMPLETE')
+                  ? gate.status === 'VALIDATED_COMPLETE'
                   : phaseProgressMap[phase.id]?.isCompleted ?? phaseProgress === 100
+                const isDraft = useContextGates && gate ? gate.status === 'DRAFT_COMPLETE' : false
                 const isLocked = useContextGates && gate ? gate.locked : false
 
                 return (
@@ -727,11 +729,12 @@ const UnifiedDashboard = () => {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-2">
                         <span className="text-xl">{phase.emoji}</span>
-                        <span className={`text-sm ${isCompleted ? 'text-green-400' : isLocked ? 'text-slate-500' : 'text-white'}`}>
+                        <span className={`text-sm ${isCompleted ? 'text-green-400' : isDraft ? 'text-amber-400' : isLocked ? 'text-slate-500' : 'text-white'}`}>
                           {phase.name}
                         </span>
                         {isCompleted && <CheckCircle className="h-4 w-4 text-green-600" />}
-                        {isLocked && !isCompleted && <Lock className="h-3.5 w-3.5 text-slate-500" />}
+                        {isDraft && !isCompleted && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/20">DRAFT</span>}
+                        {isLocked && !isCompleted && !isDraft && <Lock className="h-3.5 w-3.5 text-slate-500" />}
                       </div>
                       <span className="text-sm text-gray-400">{Math.round(phaseProgress)}%</span>
                     </div>

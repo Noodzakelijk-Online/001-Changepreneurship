@@ -76,7 +76,7 @@ import { useAuth } from "./contexts/AuthContext";
 
 const AssessmentPage = () => {
   const { updatePhase, currentPhase } = useAssessment();
-  const { phaseGates } = useVentureState(); // Sprint E5 / VSA: single source of truth
+  const { phaseGates, phaseSummary } = useVentureState(); // Sprint E5 / VSA: single source of truth
   const [selectedPhase, setSelectedPhase] = useState(null);
   const params = typeof useParams === 'function' ? useParams() : {};
   const slugPhaseId = slugToPhaseId(params?.slug);
@@ -225,10 +225,13 @@ const AssessmentPage = () => {
   }, [CurrentComponent, selectedPhase]);
 
   const calculateProgress = () => {
-    // VSA: use phaseGates from backend as single source of truth
-    // COMPLETED = fully validated; DRAFT_COMPLETE = form done, evidence pending
-    const DONE_STATUSES = new Set(['COMPLETED', 'DRAFT_COMPLETE']);
-    const completed = phases.filter(p => DONE_STATUSES.has(phaseGates[p.id]?.status)).length;
+    // T4: Only VALIDATED_COMPLETE counts as completed progress.
+    // DRAFT_COMPLETE = form done, evidence pending — shown as draft (amber), not completed (green).
+    // Use canonical phaseSummary from backend if available.
+    if (phaseSummary?.validated_complete_count !== undefined) {
+      return Math.round((phaseSummary.validated_complete_count / (phases.length || 7)) * 100);
+    }
+    const completed = phases.filter(p => phaseGates[p.id]?.status === 'VALIDATED_COMPLETE').length;
     return Math.round((completed / phases.length) * 100);
   };
 

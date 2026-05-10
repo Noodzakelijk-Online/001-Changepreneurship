@@ -44,36 +44,67 @@ def trigger_state_refresh(user_id: int) -> None:
 @limiter.limit('300 per hour')
 def get_venture_state():
     """
-    Returns the complete venture state.
+    Returns the complete canonical venture state (schema v3).
     Uses cached snapshot if fresh (<5 min), otherwise recomputes.
 
-    Response shape:
+    Response shape (T2+T3 canonical):
     {
-      "user_id": 5,
-      "venture_id": 3,
-      "current_phase": 4,
-      "current_phase_id": "business_pillars",
-      "venture_mode": "CONTINUE",
-      "user_type": null,
-      "completed_phases": [1, 2, 3],
-      "phase_gates": {
-        "self_discovery": { "order": 1, "status": "COMPLETED", "locked": false, ... },
-        ...
-      },
-      "deliverables": {
-        "phase_1": { "exists": true, "status": "APPROVED", "confidence_score": null },
-        ...
-      },
-      "blockers": [],
-      "stale_evidence": [],
-      "missing_evidence": [],
-      "evidence_summary": { "total": 2, "strong_count": 0, "has_direct_evidence": false },
-      "next_required_action": { "type": "CONTINUE_PHASE", "phase": 4, "message": "..." },
-      "routing_decision": "CONTINUE",
-      "venture_summary": { "id": 3, "name": "...", "status": "VALIDATED" },
-      "computed_at": "2026-05-14T10:00:00",
-      "_cache_hit": true
+      "venture_state": {
+        "user_id": 5,
+        "venture_id": 3,
+        "current_phase": 4,
+        "current_phase_id": "business_pillars",
+        "venture_mode": "CONTINUE",
+        "user_type": null,
+        // T2: VALIDATED_COMPLETE only — never ambiguous
+        "validated_complete_phases": [1, 2],
+        "draft_complete_phases": [3],
+        // legacy compat — also VALIDATED only (not DRAFT)
+        "completed_phases": [1, 2],
+        // T3: unambiguous summary block
+        "phase_summary": {
+          "validated_complete_count": 2,
+          "draft_complete_count": 1,
+          "blocked_count": 0,
+          "stale_count": 0,
+          "in_progress_count": 1,
+          "not_started_count": 3,
+          "current_phase": 4,
+          "current_phase_id": "business_pillars",
+          "next_recommended_phase": 3
+        },
+        "phase_gates": {
+          "market_research": { "order": 3, "status": "DRAFT_COMPLETE", "locked": false, ... },
+          ...
+        },
+        "deliverables": {
+          "phase_3": {
+            "exists": true, "status": "STALE", "effective_status": "STALE",
+            "stale_reasons": ["..."], "current_state_version": "abc123"
+          }
+        },
+        "blockers": [],
+        "stale_evidence": [],
+        "missing_evidence": [],
+        "evidence_summary": {
+          "total": 2, "direct_count": 1, "behavioral_count": 0,
+          "ai_research_count": 1, "stale_count": 0,
+          "has_direct_evidence": true, "missing_required": []
+        },
+        "next_required_action": { "type": "VALIDATE_PHASE", "phase": 3, "message": "..." },
+        "routing_decision": "CONTINUE",
+        "venture_summary": { "id": 3, "name": "...", "status": "VALIDATED" },
+        "source_version": {
+          "computed_at": "2026-05-14T10:00:00",
+          "schema_version": "v3-canonical",
+          "inputs_hash": "a1b2c3d4e5f6"
+        },
+        "computed_at": "2026-05-14T10:00:00",
+        "_cache_hit": true
+      }
     }
+    Note: completed_phases == validated_complete_phases. DRAFT_COMPLETE is NEVER
+    counted as completed. Use phase_summary.draft_complete_count for draft count.
     """
     user, session, error, code = verify_session_token()
     if error:
@@ -111,3 +142,220 @@ def refresh_venture_state():
     except Exception:
         logger.exception('[VentureState] refresh failed for user_id=%d', user.id)
         return jsonify({'error': 'Failed to refresh venture state'}), 500
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/venture/state/actions   — T6: canonical actions from state
+# ---------------------------------------------------------------------------
+@venture_state_bp.route('/venture/state/actions', methods=['GET'])
+@limiter.limit('300 per hour')
+def get_state_derived_actions():
+    """
+    T6: Returns a prioritized list of actions derived from the canonical state.
+    This is the single source of truth for what the founder should do next.
+
+    Unlike /api/v1/actions/pending (UserAction state machine, for executed actions),
+    this endpoint derives actions LIVE from venture state — no DB persistence needed.
+
+    Response:
+    {
+      "actions": [
+        {
+          "id": "regenerate-phase_3-deliverable",
+          "type": "REPAIR_DELIVERABLE",
+          "priority": "HIGH",
+          "phase_id": "market_research",
+          "phase_order": 3,
+          "title": "Regenerate Market Report",
+          "description": "...",
+          "url": "/venture-profile#phase_3",
+          "reason": "Deliverable is STALE because ..."
+        }
+      ],
+      "count": 1,
+      "derived_from_state_version": "a1b2c3d4"
+    }
+    """
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    try:
+        state = _state_svc.get_or_compute(user.id)
+        actions = _derive_actions_from_state(state)
+        return jsonify({
+            'actions': actions,
+            'count': len(actions),
+            'derived_from_state_version': state.get('source_version', {}).get('inputs_hash'),
+        }), 200
+    except Exception:
+        logger.exception('[VentureState] state/actions failed for user_id=%d', user.id)
+        return jsonify({'error': 'Failed to derive actions from state'}), 500
+
+
+def _derive_actions_from_state(state: dict) -> list:
+    """
+    T6: Pure function — derives action items from canonical venture state.
+    Priority: CRITICAL (hard blockers) > HIGH (stale/repair) > MEDIUM (progress) > LOW (improve).
+    """
+    actions = []
+    phase_gates = state.get('phase_gates', {})
+    deliverables = state.get('deliverables', {})
+    blockers = state.get('blockers', [])
+    stale_evidence = state.get('stale_evidence', [])
+    missing_evidence = state.get('missing_evidence', [])
+    next_action = state.get('next_required_action', {}) or {}
+    phase_summary = state.get('phase_summary', {})
+
+    _PHASE_LABELS = {
+        'self_discovery': (1, 'Readiness Profile'),
+        'idea_discovery': (2, 'Idea & Market Fit'),
+        'market_research': (3, 'Market Validity'),
+        'business_pillars': (4, 'Business Pillars'),
+        'product_concept_testing': (5, 'Product Testing'),
+        'business_development': (6, 'Business Development'),
+        'business_prototype_testing': (7, 'Prototype Testing'),
+    }
+
+    # 1. CRITICAL — hard blockers
+    for b in blockers:
+        if b.get('type') == 'HARD_BLOCK':
+            actions.append({
+                'id': f"hard-block-{b.get('dimension', 'unknown')}",
+                'type': 'RESOLVE_BLOCKER',
+                'priority': 'CRITICAL',
+                'phase_id': None,
+                'phase_order': None,
+                'title': f"Resolve blocker: {b.get('dimension', 'unknown').replace('_', ' ').title()}",
+                'description': b.get('message', ''),
+                'url': b.get('url') or '/evidence-ledger',
+                'reason': b.get('unlock_condition', ''),
+            })
+
+    # 2. HIGH — stale deliverables needing regeneration
+    for dk, dv in deliverables.items():
+        if dv.get('effective_status') == 'STALE' or (dv.get('exists') and dv.get('stale_reasons')):
+            phase_num = int(dk.split('_')[-1]) if '_' in dk else 0
+            gate_id = _phase_key_to_gate_id(dk)
+            _, label = _PHASE_LABELS.get(gate_id, (phase_num, f'Phase {phase_num}'))
+            for reason in (dv.get('stale_reasons') or ['Deliverable may be outdated.']):
+                actions.append({
+                    'id': f"repair-{dk}",
+                    'type': 'REPAIR_DELIVERABLE',
+                    'priority': 'HIGH',
+                    'phase_id': gate_id,
+                    'phase_order': phase_num,
+                    'title': f'Regenerate {label} Report',
+                    'description': reason,
+                    'url': f'/venture-profile#{dk}',
+                    'reason': reason,
+                })
+                break  # one action per deliverable
+
+    # 3. HIGH — phases in DRAFT_COMPLETE needing validation evidence
+    draft_count = phase_summary.get('draft_complete_count', 0)
+    if draft_count > 0:
+        for pid, gate in phase_gates.items():
+            if gate.get('status') == 'DRAFT_COMPLETE':
+                order, label = _PHASE_LABELS.get(pid, (gate.get('order', 0), pid))
+                missing = gate.get('missing_for_validation', [])
+                actions.append({
+                    'id': f"validate-{pid}",
+                    'type': 'VALIDATE_PHASE',
+                    'priority': 'HIGH',
+                    'phase_id': pid,
+                    'phase_order': order,
+                    'title': f'Validate Phase {order}: {label}',
+                    'description': (
+                        f"Phase {order} is in DRAFT state. "
+                        + (f"Missing: {', '.join(missing)}" if missing else
+                           'Add direct evidence to fully validate this phase.')
+                    ),
+                    'url': f'/evidence-ledger',
+                    'reason': 'Phase has answers but lacks validation evidence.',
+                })
+
+    # 4. MEDIUM — stale evidence needing refresh
+    if stale_evidence:
+        actions.append({
+            'id': 'refresh-stale-evidence',
+            'type': 'REFRESH_EVIDENCE',
+            'priority': 'MEDIUM',
+            'phase_id': None,
+            'phase_order': None,
+            'title': f'Refresh {len(stale_evidence)} stale evidence item(s)',
+            'description': 'Some evidence items have passed their freshness deadline and may no longer reflect current market reality.',
+            'url': '/evidence-ledger?filter=stale',
+            'reason': 'Stale evidence weakens validation scores.',
+        })
+
+    # 5. MEDIUM — missing required evidence
+    if missing_evidence:
+        for miss in missing_evidence[:3]:  # max 3 per-phase actions
+            phase_num = miss.get('phase')
+            gate_id = _phase_order_to_gate_id(phase_num)
+            _, label = _PHASE_LABELS.get(gate_id, (phase_num, f'Phase {phase_num}'))
+            actions.append({
+                'id': f"add-evidence-phase-{phase_num}",
+                'type': 'ADD_EVIDENCE',
+                'priority': 'MEDIUM',
+                'phase_id': gate_id,
+                'phase_order': phase_num,
+                'title': f'Add evidence for Phase {phase_num}: {label}',
+                'description': miss.get('message', 'Direct evidence needed to validate this phase.'),
+                'url': '/evidence-ledger',
+                'reason': 'Phase cannot be validated without direct evidence.',
+            })
+
+    # 6. LOW — backend's computed next action (general guidance)
+    if next_action and next_action.get('message'):
+        # Only add if not already covered above
+        existing_types = {a['type'] for a in actions}
+        na_type = next_action.get('type', 'CONTINUE_PHASE')
+        if na_type not in existing_types:
+            actions.append({
+                'id': f"next-{na_type.lower()}",
+                'type': na_type,
+                'priority': 'LOW',
+                'phase_id': None,
+                'phase_order': next_action.get('phase'),
+                'title': next_action.get('message', 'Continue your venture journey'),
+                'description': '',
+                'url': next_action.get('url', '/assessment'),
+                'reason': 'Recommended next step from venture state engine.',
+            })
+
+    # Deduplicate by id
+    seen = set()
+    unique = []
+    for a in actions:
+        if a['id'] not in seen:
+            seen.add(a['id'])
+            unique.append(a)
+
+    # Sort: CRITICAL > HIGH > MEDIUM > LOW
+    _order = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'LOW': 3}
+    unique.sort(key=lambda a: _order.get(a['priority'], 99))
+    return unique
+
+
+def _phase_key_to_gate_id(phase_key: str) -> str:
+    _MAP = {
+        'phase_1': 'self_discovery',
+        'phase_2': 'idea_discovery',
+        'phase_3': 'market_research',
+        'phase_4': 'business_pillars',
+        'phase_5': 'product_concept_testing',
+        'phase_6': 'business_development',
+        'phase_7': 'business_prototype_testing',
+    }
+    return _MAP.get(phase_key, phase_key)
+
+
+def _phase_order_to_gate_id(order) -> str:
+    _MAP = {
+        1: 'self_discovery', 2: 'idea_discovery', 3: 'market_research',
+        4: 'business_pillars', 5: 'product_concept_testing',
+        6: 'business_development', 7: 'business_prototype_testing',
+    }
+    return _MAP.get(order, f'phase_{order}')

@@ -106,8 +106,8 @@ export default function StrategyEnginePage() {
   const { phaseGates } = useVentureState()
   const phase3Gate = phaseGates?.market_research
   const phase3Done = phase3Gate?.status === 'VALIDATED_COMPLETE' ||
-    phase3Gate?.compat_status === 'COMPLETED' ||
-    phase3Gate?.status === 'DRAFT_COMPLETE'
+    phase3Gate?.compat_status === 'COMPLETED'
+  // Note: DRAFT_COMPLETE does NOT unlock full strategy report — evidence validation required.
 
   useEffect(() => {
     apiService.request('/v1/phase3/report').then(res => {
