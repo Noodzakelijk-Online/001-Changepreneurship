@@ -721,3 +721,104 @@ test('@guard venture_state route _derive_actions_from_state must set source on a
   )
 })
 
+// ─── T2-T5: App-wide source-of-truth guards ───────────────────────────────────
+
+// ── 39. UnifiedDashboard must NOT use pp.is_completed for phase completion ────
+test('@guard UnifiedDashboard must NOT use pp.is_completed for phase completion', () => {
+  const f = path.join(FE_SRC, 'components/dashboard/UnifiedDashboard.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: phaseProgressMap[pp.phase_id] = { isCompleted: pp.is_completed, ... }
+  // Only match code lines, not comments (comments would have // or * before the pattern)
+  const codeLines = content.split('\n').filter(l => !/^\s*(\/\/|\/\*|\*)/.test(l))
+  const codeStr = codeLines.join('\n')
+  expect(codeStr, 'UnifiedDashboard must NOT access pp.is_completed in live code').not.toMatch(
+    /pp\.is_completed/
+  )
+  // Must NOT build phaseProgressMap from analytics pp
+  expect(codeStr, 'UnifiedDashboard must NOT build phaseProgressMap from metrics.phase_progress with isCompleted').not.toMatch(
+    /phaseProgressMap\[.*\]\s*=.*isCompleted.*is_completed/
+  )
+})
+
+// ── 40. UnifiedDashboard must NOT use responses.by_phase for completion ───────
+test('@guard UnifiedDashboard must NOT use responses.by_phase heuristic for phase done', () => {
+  const f = path.join(FE_SRC, 'components/dashboard/UnifiedDashboard.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: responses?.by_phase?.[phase.id]?.length >= 10
+  expect(content, 'UnifiedDashboard must NOT use responses.by_phase.length >= N as phase completion').not.toMatch(
+    /responses\?\.by_phase.*\.length.*>=\s*\d+/
+  )
+  // Old bad pattern used in isPhaseCompleted fallback
+  expect(content, 'UnifiedDashboard must NOT have isPhaseCompleted using responses heuristic').not.toMatch(
+    /isPhaseCompleted.*responses.*by_phase/
+  )
+  // getNextSteps must use phaseGates exclusively
+  expect(content, 'UnifiedDashboard getNextSteps must use phaseGates').toMatch(
+    /getNextSteps[\s\S]{0,500}phaseGates/
+  )
+})
+
+// ── 41. progress_dashboard_service must NOT use Assessment.is_completed for status ─
+test('@guard progress_dashboard_service _get_phase_statuses must NOT use Assessment.is_completed', () => {
+  const f = path.join(BE_SRC, 'services/progress_dashboard_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern in _get_phase_statuses: assessment.is_completed or assessment.progress_percentage >= 100
+  // Find the _get_phase_statuses block and ensure it doesn't compute COMPLETED from Assessment
+  expect(content, '_get_phase_statuses must NOT compute status from assessment.is_completed').not.toMatch(
+    /assessment\.is_completed or assessment\.progress_percentage >= 100/
+  )
+  // Must use VentureStateService
+  expect(content, '_get_phase_statuses must call VentureStateService().get_or_compute').toMatch(
+    /VentureStateService\(\)\.get_or_compute/
+  )
+})
+
+// ── 42. analytics overview must NOT compute product completion from Assessment.is_completed ─
+test('@guard analytics overview must NOT compute completed_phases from Assessment.is_completed', () => {
+  const f = path.join(BE_SRC, 'routes/analytics.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: completed_phases = len([a for a in assessments if a.is_completed])
+  expect(content, 'analytics overview must NOT compute completed_phases from Assessment.is_completed').not.toMatch(
+    /completed_phases\s*=\s*len\(\[.*is_completed\]\)/
+  )
+  // Old bad pattern: current_phase determined by is_completed loop
+  expect(content, 'analytics overview must NOT determine current_phase from is_completed loop').not.toMatch(
+    /if not assessment or not assessment\.is_completed:\s*\n\s*current_phase = phase_id/
+  )
+  // Must use VentureStateService for canonical completion
+  expect(content, 'analytics overview must use VentureStateService for completed_phases').toMatch(
+    /VentureStateService\(\)\.get_or_compute/
+  )
+  expect(content, 'analytics completed_phases must use validated_complete_count').toMatch(
+    /validated_complete_count/
+  )
+})
+
+// ── 43. VentureStateService must NOT use DRAFT_COMPLETE for SCALE or all-complete ─
+test('@guard VentureStateService must NOT use DRAFT_COMPLETE for SCALE or all-complete decision', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bad pattern: phase7 in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE') → SCALE
+  expect(content, "_determine_venture_mode must NOT include DRAFT_COMPLETE in SCALE trigger").not.toMatch(
+    /status.*in\s*\(.*VALIDATED_COMPLETE.*DRAFT_COMPLETE.*\)[\s\S]{0,50}return\s+['"]SCALE['"]/
+  )
+  // SCALE must only follow VALIDATED_COMPLETE check
+  expect(content, "_determine_venture_mode must gate SCALE on VALIDATED_COMPLETE only").toMatch(
+    /status.*==.*['"]VALIDATED_COMPLETE['"][\s\S]{0,100}return\s+['"]SCALE['"]/
+  )
+  // Old bad pattern in _compute_next_action: g['status'] in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
+  expect(content, "_compute_next_action all-complete check must NOT count DRAFT_COMPLETE").not.toMatch(
+    /g\[.status.\]\s+in\s+\(.*VALIDATED_COMPLETE.*DRAFT_COMPLETE.*\)[\s\S]{0,100}REVIEW_INSIGHTS/
+  )
+})
+

@@ -75,8 +75,10 @@ def get_phases():
                 'completed_at': gate.get('completed_at'),
             })
         phases.sort(key=lambda p: gate.get('order', 99) if (gate := gates.get(p['id'])) else 99)
-        completed = sum(1 for p in phases if p['status'] == 'COMPLETED')
-        return jsonify({'phases': phases, 'stats': {'completed': completed, 'total': len(phases)}}), 200
+        # T2: canonical status — count only VALIDATED_COMPLETE (not DRAFT_COMPLETE) as completed
+        completed = sum(1 for p in phases if p['status'] == 'VALIDATED_COMPLETE')
+        draft = sum(1 for p in phases if p['status'] == 'DRAFT_COMPLETE')
+        return jsonify({'phases': phases, 'stats': {'completed': completed, 'draft': draft, 'total': len(phases)}}), 200
     except Exception:
         logger.exception('[Progress] get_phases user_id=%d', user.id)
         return jsonify({'error': 'Failed to load phases'}), 500
@@ -88,13 +90,29 @@ def get_phases():
 @progress_bp.route('/progress/current-phase', methods=['GET'])
 @limiter.limit('300 per hour')
 def get_current_phase():
-    """Returns the current/active phase summary."""
+    """Returns the current/active phase summary — proxies VentureState (single source of truth)."""
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
 
     try:
-        summary = _dashboard_svc.get_current_stage_summary(user.id)
+        # T2-fix: read from VentureStateService — no Assessment.is_completed logic here
+        state = _venture_state.get_or_compute(user.id)
+        gates = state.get('phase_gates', {})
+        current_phase_id = state.get('current_phase')
+        if current_phase_id and current_phase_id in gates:
+            gate = gates[current_phase_id]
+            summary = {
+                'id': current_phase_id,
+                'name': gate.get('name', current_phase_id),
+                'order': gate.get('order', state.get('current_phase_num')),
+                'status': gate.get('status', 'NOT_STARTED'),
+                'canonical_status': gate.get('status', 'NOT_STARTED'),
+                'progress_percentage': gate.get('progress_percentage', 0),
+                'locked': gate.get('locked', False),
+            }
+        else:
+            summary = {'id': None, 'status': 'UNKNOWN', 'canonical_status': 'UNKNOWN'}
         return jsonify({'current_phase': summary}), 200
     except Exception:
         logger.exception('[Progress] get_current_phase user_id=%d', user.id)
@@ -107,13 +125,24 @@ def get_current_phase():
 @progress_bp.route('/progress/next-action', methods=['GET'])
 @limiter.limit('30 per hour')
 def get_next_action():
-    """Recommended next step (always concrete, never vague)."""
+    """Recommended next step — proxies VentureState (single source of truth)."""
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
 
     try:
-        action = _dashboard_svc.get_next_recommended_action(user.id)
+        # T2-fix: read from VentureStateService — VentureState computes next_action canonically
+        state = _venture_state.get_or_compute(user.id)
+        vs_action = state.get('next_action') or {}
+        # Reshape to legacy {next_action: {phase_id, action, reason, priority}} shape
+        action = {
+            'phase_id': vs_action.get('phase_id', vs_action.get('phase')),
+            'action': vs_action.get('message', 'Review your progress and identify next steps'),
+            'reason': vs_action.get('type', ''),
+            'priority': vs_action.get('priority', 'NORMAL'),
+            'url': vs_action.get('url'),
+            'type': vs_action.get('type'),
+        }
         return jsonify({'next_action': action}), 200
     except Exception:
         logger.exception('[Progress] get_next_action user_id=%d', user.id)
@@ -126,13 +155,15 @@ def get_next_action():
 @progress_bp.route('/progress/blockers', methods=['GET'])
 @limiter.limit('60 per hour')
 def get_blockers():
-    """Active (unresolved) blockers for the user."""
+    """Active blockers — proxies VentureState (single source of truth)."""
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
 
     try:
-        blockers = _dashboard_svc._get_active_blockers(user.id)
+        # T2-fix: read from VentureStateService — canonical blockers list
+        state = _venture_state.get_or_compute(user.id)
+        blockers = state.get('blockers', [])
         return jsonify({'blockers': blockers, 'count': len(blockers)}), 200
     except Exception:
         logger.exception('[Progress] get_blockers user_id=%d', user.id)

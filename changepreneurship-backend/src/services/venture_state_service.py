@@ -418,7 +418,10 @@ class VentureStateService:
         self, phase_gates: Dict[str, Any]
     ) -> Tuple[int, str]:
         """Returns (phase_order_number, phase_id) for the active phase."""
-        DONE_STATUSES = ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
+        # NAVIGABLE_STATUSES: phases the founder has reached — used only to find
+        # the last phase for display when no IN_PROGRESS/NOT_STARTED exists.
+        # NOT used for completion or unlock logic.
+        NAVIGABLE_STATUSES = ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
 
         # IN_PROGRESS wins
         for pid in PHASE_IDS:
@@ -430,13 +433,13 @@ class VentureStateService:
             if phase_gates[pid]['status'] == 'NOT_STARTED':
                 return phase_gates[pid]['order'], pid
 
-        # Last COMPLETED or DRAFT_COMPLETE (all done)
-        completed = [
+        # Last navigable phase (VALIDATED_COMPLETE or DRAFT_COMPLETE)
+        navigable = [
             pid for pid in PHASE_IDS
-            if phase_gates[pid]['status'] in DONE_STATUSES
+            if phase_gates[pid]['status'] in NAVIGABLE_STATUSES
         ]
-        if completed:
-            last = completed[-1]
+        if navigable:
+            last = navigable[-1]
             return phase_gates[last]['order'], last
 
         # Default: Phase 1
@@ -772,7 +775,9 @@ class VentureStateService:
 
         # Phase 7 result
         phase7 = phase_gates.get('business_prototype_testing', {})
-        if phase7.get('status') in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE'):
+        # T4-fix: SCALE only after Phase 7 VALIDATED_COMPLETE.
+        # DRAFT_COMPLETE = form done but evidence/validation pending — still CONTINUE.
+        if phase7.get('status') == 'VALIDATED_COMPLETE':
             return 'SCALE'
 
         # Phase 5 pivot/stop signal (check ConceptTestResult.decision)
@@ -876,14 +881,15 @@ class VentureStateService:
                     'url': '/assessment',
                 }
 
-        # All phases complete
-        completed = sum(1 for g in phase_gates.values() if g['status'] in ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE'))
+        # All phases validated-complete (not just draft)
+        # T4-fix: DRAFT_COMPLETE does NOT count — founder still needs to add evidence.
+        completed = sum(1 for g in phase_gates.values() if g['status'] == 'VALIDATED_COMPLETE')
         if completed == len(PHASES):
             return {
                 'type': 'REVIEW_INSIGHTS',
                 'priority': 'INFO',
                 'phase': None,
-                'message': 'All phases complete. Review your AI Insights Report.',
+                'message': 'All phases validated. Review your AI Insights Report.',
                 'url': '/ai-insights',
             }
 

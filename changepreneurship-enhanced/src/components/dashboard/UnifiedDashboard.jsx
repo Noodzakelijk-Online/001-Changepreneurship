@@ -420,25 +420,18 @@ const UnifiedDashboard = () => {
     responsesById: Object.keys(responses?.by_phase || {})
   })
 
-  // Sprint P1: Phase progress uses phaseGates from context (authoritative)
-  // Fall back to local phaseProgressMap only if context not yet loaded
-  const phaseGateKeys = Object.keys(phaseGates)
-  const useContextGates = phaseGateKeys.length > 0
-
-  // Build a map of authoritative phase completion from backend
-  // metrics.phase_progress is [{phase_id, is_completed, progress}] from analytics overview
-  const phaseProgressMap = {}
-  if (metrics?.phase_progress) {
-    metrics.phase_progress.forEach(pp => {
-      phaseProgressMap[pp.phase_id] = { isCompleted: pp.is_completed, progress: pp.progress || 0 }
-    })
-  }
-
-  // Get next steps — Sprint P1: use backend nextAction first
+  // T1: getNextSteps uses VentureStateContext ONLY.
+  // NO pp.is_completed from analytics, NO responses.by_phase heuristic.
+  // Priority: 1) backend nextAction  2) DRAFT_COMPLETE → validate evidence
+  //           3) IN_PROGRESS → continue  4) NOT_STARTED (unlocked) → start
   const getNextSteps = () => {
+    const gatesLoaded = Object.keys(phaseGates).length > 0
+    // If ventureState not yet loaded, return empty (parent renders loading state)
+    if (!gatesLoaded) return []
+
     const steps = []
 
-    // If backend says what to do next, show it prominently
+    // 1. Backend nextAction (highest priority — derived from canonical venture state)
     if (nextAction?.url) {
       steps.push({
         type: nextAction.type || 'action',
@@ -448,42 +441,59 @@ const UnifiedDashboard = () => {
         priority: 0,
       })
     }
-    
-    // Check incomplete phases using authoritative backend data
-    phases.forEach(phase => {
-      const authoritative = phaseProgressMap[phase.id]
-      // Use authoritative is_completed if available; fall back to response heuristic
-      const isPhaseCompleted = authoritative
-        ? authoritative.isCompleted
-        : (responses?.by_phase?.[phase.id]?.length || 0) >= 10
 
-      if (!isPhaseCompleted) {
-        const slug = phaseIdToSlug(phase.id) || phase.id
-        const responseCount = responses?.by_phase?.[phase.id]?.length || 0
+    // 2. First DRAFT_COMPLETE phase → needs validation evidence (form done, evidence missing)
+    for (const phase of phases) {
+      const gate = phaseGates[phase.id]
+      if (!gate) continue
+      if (gate.status === 'DRAFT_COMPLETE') {
         steps.push({
-          type: 'assessment',
-          icon: '📝',
-          text: responseCount === 0 ? `Start ${phase.name}` : `Continue ${phase.name}`,
-          link: `/assessment/${slug}`,
-          priority: responseCount === 0 ? 1 : 2
+          type: 'VALIDATE_PHASE',
+          icon: '🔍',
+          text: `Validate ${phase.name} — add evidence to complete`,
+          link: '/evidence-ledger',
+          priority: 1,
         })
+        break
       }
-    })
-    
-    // Sort by priority (phases with 0 responses first)
-    steps.sort((a, b) => (a.priority || 0) - (b.priority || 0))
-
-    // AI recommendations
-    if (aiScore > 0 && totalResponses > 10) {
-      steps.push({
-        type: 'insights',
-        icon: '🧠',
-        text: 'Review your AI-powered business insights',
-        link: '#ai-insights'
-      })
     }
 
-    return steps.slice(0, 3) // Top 3 next steps
+    // 3. First IN_PROGRESS phase → continue
+    for (const phase of phases) {
+      const gate = phaseGates[phase.id]
+      if (!gate) continue
+      if (gate.status === 'IN_PROGRESS') {
+        const slug = phaseIdToSlug(phase.id) || phase.id
+        steps.push({
+          type: 'CONTINUE_PHASE',
+          icon: '▶️',
+          text: `Continue ${phase.name} (${Math.round(gate.progress_percentage || 0)}% done)`,
+          link: `/assessment/${slug}`,
+          priority: 2,
+        })
+        break
+      }
+    }
+
+    // 4. First unlocked NOT_STARTED → start
+    for (const phase of phases) {
+      const gate = phaseGates[phase.id]
+      if (!gate) continue
+      if (gate.status === 'NOT_STARTED' && !gate.locked) {
+        const slug = phaseIdToSlug(phase.id) || phase.id
+        steps.push({
+          type: 'START_PHASE',
+          icon: '🚀',
+          text: `Start ${phase.name}`,
+          link: `/assessment/${slug}`,
+          priority: 3,
+        })
+        break
+      }
+    }
+
+    steps.sort((a, b) => (a.priority || 0) - (b.priority || 0))
+    return steps.slice(0, 3)
   }
 
   const nextSteps = getNextSteps()
@@ -708,21 +718,12 @@ const UnifiedDashboard = () => {
             </CardHeader>
             <CardContent className="space-y-3">
               {phases.map((phase) => {
-                // Sprint P1: prefer phaseGates from VentureStateContext (authoritative backend)
+                // T1: phaseGates from VentureStateContext is the only source of truth
                 const gate = phaseGates[phase.id]
-                const phaseProgress = useContextGates && gate
-                  ? (gate.progress_percentage ?? 0)
-                  : (() => {
-                      const authoritative = phaseProgressMap[phase.id]
-                      return authoritative
-                        ? authoritative.progress
-                        : Math.min(100, ((responses?.by_phase?.[phase.id]?.length || 0) / 10) * 100)
-                    })()
-                const isCompleted = useContextGates && gate
-                  ? gate.status === 'VALIDATED_COMPLETE'
-                  : phaseProgressMap[phase.id]?.isCompleted ?? phaseProgress === 100
-                const isDraft = useContextGates && gate ? gate.status === 'DRAFT_COMPLETE' : false
-                const isLocked = useContextGates && gate ? gate.locked : false
+                const phaseProgress = gate ? (gate.progress_percentage ?? 0) : 0
+                const isCompleted = gate ? gate.status === 'VALIDATED_COMPLETE' : false
+                const isDraft = gate ? gate.status === 'DRAFT_COMPLETE' : false
+                const isLocked = gate ? gate.locked : false
 
                 return (
                   <div key={phase.id} className="space-y-2">

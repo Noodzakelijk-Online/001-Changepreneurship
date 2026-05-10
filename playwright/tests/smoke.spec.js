@@ -436,10 +436,13 @@ test('@state venture state endpoint returns valid shape', async ({ page, request
     expect(typeof vs.phase_gates[pid].locked).toBe('boolean')
   }
 
-  // demo_full has all phases completed (VALIDATED_COMPLETE = evidence-validated, DRAFT_COMPLETE = form-only)
+  // demo_full is seeded with all 7 phases VALIDATED_COMPLETE (not just form-complete).
+  // completed_phases = validated_complete_phases only — DRAFT_COMPLETE is NOT counted.
+  // If this fails, re-seed: docker exec changepreneurship-backend python /app/seed_demo_full.py
   expect(vs.completed_phases).toHaveLength(7)
   for (const pid of phaseIds) {
-    expect(['VALIDATED_COMPLETE', 'DRAFT_COMPLETE']).toContain(vs.phase_gates[pid].status)
+    // demo_full has direct evidence → all phases should be VALIDATED_COMPLETE
+    expect(vs.phase_gates[pid].status).toBe('VALIDATED_COMPLETE')
     expect(vs.phase_gates[pid].locked).toBe(false)
   }
 
@@ -1058,5 +1061,50 @@ test('@s1-gates [area1] COMPLETED is backward-compat alias for validated gate', 
     // COMPLETED must only appear in compat_status, never in status
     expect(gate.status).not.toBe('COMPLETED')
     expect(gate.status).not.toBe('LOCKED')
+  }
+})
+
+// ─── T5: draft_phase3 user canonical state assertions ─────────────────────────
+test('@s1-gates [area1] draft_phase3 — completed excludes draft phase, draft_complete_phases includes it', async ({ request }) => {
+  // draft_phase3 user: Phase 3 form done (100%), no evidence → DRAFT_COMPLETE.
+  // TASK 2 fix: DRAFT_COMPLETE does NOT unlock Phase 4 (sequential unlock requires VALIDATED_COMPLETE).
+  test.skip(!_draftToken, 'draft_phase3 token not available (seed not run?)')
+
+  const resp = await request.post(`${BASE}/api/v1/venture/state/refresh`, {
+    headers: { Authorization: `Bearer ${_draftToken}`, 'Content-Type': 'application/json' },
+    data: JSON.stringify({}),
+  })
+  expect(resp.ok()).toBeTruthy()
+  const body = await resp.json()
+  const vs = body.venture_state
+
+  // P3 = DRAFT_COMPLETE (form done, no evidence)
+  expect(vs.phase_gates.market_research.status).toBe('DRAFT_COMPLETE')
+
+  // P4 = BLOCKED (DRAFT_COMPLETE does NOT unlock next phase)
+  const p4Status = vs.phase_gates.business_pillars.status
+  expect(['BLOCKED', 'NOT_STARTED'], `P4 should be BLOCKED (got ${p4Status})`).toContain(p4Status)
+  expect(vs.phase_gates.business_pillars.locked).toBe(true)
+
+  // completed_phases (validated only) = [1, 2] — P3 is NOT in completed
+  const completedNums = vs.completed_phases
+  expect(Array.isArray(completedNums)).toBe(true)
+  expect(completedNums).not.toContain(3)
+  expect(completedNums.length).toBeGreaterThanOrEqual(2) // P1+P2 done
+
+  // draft_complete_phases includes P3
+  const draftPhases = vs.draft_complete_phases
+  expect(Array.isArray(draftPhases)).toBe(true)
+  expect(draftPhases).toContain(3)
+
+  // evidence_summary.missing_required is NOT empty (evidence is missing)
+  const missing = vs.evidence_summary?.missing_required
+  expect(Array.isArray(missing)).toBe(true)
+  expect(missing.length).toBeGreaterThan(0)
+
+  // next_recommended_phase should be 3 (or null — not 4+)
+  const nextPhase = vs.next_recommended_phase
+  if (nextPhase !== null) {
+    expect(nextPhase).toBeLessThanOrEqual(3)
   }
 })

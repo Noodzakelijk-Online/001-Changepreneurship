@@ -260,58 +260,44 @@ class ProgressDashboardService:
     def _get_phase_statuses(self, user_id: int) -> List[Dict[str, Any]]:
         """
         Returns ordered list of phase status dicts.
-        A phase is LOCKED if the previous phase is not completed.
-        Phase 1 is always unlocked.
+        T2-fix: reads from VentureStateService (single source of truth).
+        Maps canonical status to legacy shape for backward compat:
+          VALIDATED_COMPLETE → COMPLETED
+          DRAFT_COMPLETE     → IN_PROGRESS (form done, evidence pending — NOT truly completed)
+          BLOCKED            → LOCKED
         """
-        assessments = Assessment.query.filter_by(user_id=user_id).all()
-        assessment_map = {a.phase_id: a for a in assessments}
+        from src.services.venture_state_service import VentureStateService
+        state = VentureStateService().get_or_compute(user_id)
+        gates = state.get('phase_gates', {})
+
+        # Legacy status map for backward compat with existing /progress/dashboard consumers
+        _STATUS_MAP = {
+            'VALIDATED_COMPLETE': 'COMPLETED',
+            'DRAFT_COMPLETE': 'IN_PROGRESS',
+            'IN_PROGRESS': 'IN_PROGRESS',
+            'NOT_STARTED': 'NOT_STARTED',
+            'BLOCKED': 'LOCKED',
+        }
 
         statuses = []
-        prev_completed = True  # Phase 1 always unlocked
-
         for phase in PHASES:
             pid = phase['id']
-            assessment = assessment_map.get(pid)
-
-            if not prev_completed:
-                status = 'LOCKED'
-                progress = 0.0
-                response_count = 0
-                completed_at = None
-            elif assessment is None:
-                status = 'NOT_STARTED'
-                progress = 0.0
-                response_count = 0
-                completed_at = None
-            elif assessment.is_completed or assessment.progress_percentage >= 100:
-                status = 'COMPLETED'
-                progress = 100.0
-                response_count = AssessmentResponse.query.filter_by(
-                    assessment_id=assessment.id
-                ).count()
-                completed_at = assessment.completed_at.isoformat() if assessment.completed_at else None
-            else:
-                status = 'IN_PROGRESS'
-                progress = assessment.progress_percentage or 0.0
-                response_count = AssessmentResponse.query.filter_by(
-                    assessment_id=assessment.id
-                ).count()
-                completed_at = None
+            gate = gates.get(pid, {})
+            canonical_status = gate.get('status', 'NOT_STARTED')
+            legacy_status = _STATUS_MAP.get(canonical_status, canonical_status)
 
             statuses.append({
-                'id':                 pid,
-                'name':               phase['name'],
-                'order':              phase['order'],
-                'goal':               PHASE_GOALS.get(pid, ''),
-                'status':             status,
-                'progress_percentage': progress,
-                'response_count':     response_count,
-                'completed_at':       completed_at,
-                'assessment_id':      assessment.id if assessment else None,
+                'id': pid,
+                'name': phase['name'],
+                'order': phase['order'],
+                'goal': PHASE_GOALS.get(pid, ''),
+                'status': legacy_status,
+                'canonical_status': canonical_status,
+                'progress_percentage': gate.get('progress_percentage', 0),
+                'response_count': gate.get('response_count', 0),
+                'completed_at': gate.get('completed_at'),
+                'assessment_id': gate.get('assessment_id'),
             })
-
-            # Next phase is locked unless this one is completed
-            prev_completed = (status == 'COMPLETED')
 
         return statuses
 
