@@ -822,3 +822,85 @@ test('@guard VentureStateService must NOT use DRAFT_COMPLETE for SCALE or all-co
   )
 })
 
+// ─── T3-T4: Progress compatibility wrapper field correctness ──────────────────
+
+// ── 44. progress.py current-phase must use current_phase_id (string), NOT current_phase (int) ─
+test('@guard progress.py current-phase must use current_phase_id not current_phase', () => {
+  const f = path.join(BE_SRC, 'routes/progress.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bug: state.get('current_phase') reads the int order number, not the phase id string
+  // The fix scopes it to the current-phase endpoint block only
+  const lines = content.split('\n')
+  const cpStart = lines.findIndex(l => /def get_current_phase/.test(l))
+  const cpEnd = lines.findIndex((l, i) => i > cpStart && /^@progress_bp\.route|^def /.test(l))
+  const cpBlock = lines.slice(cpStart, cpEnd > cpStart ? cpEnd : cpStart + 40).join('\n')
+
+  expect(cpBlock, "current-phase endpoint must use state.get('current_phase_id')").toMatch(
+    /state\.get\(['"]current_phase_id['"]\)/
+  )
+  expect(cpBlock, "current-phase endpoint must NOT use state.get('current_phase') to get the phase id").not.toMatch(
+    /current_phase_id\s*=\s*state\.get\(['"]current_phase['"]\)/
+  )
+})
+
+// ── 45. progress.py next-action must use next_required_action, NOT next_action ─
+test('@guard progress.py next-action must use next_required_action not next_action', () => {
+  const f = path.join(BE_SRC, 'routes/progress.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Scope to get_next_action function
+  const lines = content.split('\n')
+  const naStart = lines.findIndex(l => /def get_next_action/.test(l))
+  const naEnd = lines.findIndex((l, i) => i > naStart && /^@progress_bp\.route|^def /.test(l))
+  const naBlock = lines.slice(naStart, naEnd > naStart ? naEnd : naStart + 30).join('\n')
+
+  expect(naBlock, "next-action endpoint must use state.get('next_required_action')").toMatch(
+    /state\.get\(['"]next_required_action['"]\)/
+  )
+  expect(naBlock, "next-action endpoint must NOT use state.get('next_action')").not.toMatch(
+    /state\.get\(['"]next_action['"]\)/
+  )
+})
+
+// ── 46. smoke test must use vs.phase_summary.next_recommended_phase (not vs.next_recommended_phase) ─
+test('@guard smoke.spec.js must use phase_summary.next_recommended_phase not top-level field', () => {
+  const f = '/app/tests/smoke.spec.js'
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // Old bug: vs.next_recommended_phase (top-level, doesn't exist — it's in phase_summary)
+  expect(content, 'smoke.spec.js must NOT read vs.next_recommended_phase at top level').not.toMatch(
+    /vs\.next_recommended_phase(?!\s*\?)/
+  )
+  // Correct path
+  expect(content, 'smoke.spec.js must use vs.phase_summary?.next_recommended_phase').toMatch(
+    /phase_summary\?\.next_recommended_phase/
+  )
+})
+
+// ── 47. progress.py current-phase and next-action must NOT use ProgressDashboardService ─
+test('@guard progress.py current-phase and next-action must use VentureStateService not ProgressDashboardService', () => {
+  const f = path.join(BE_SRC, 'routes/progress.py')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  const lines = content.split('\n')
+  const cpStart = lines.findIndex(l => /def get_current_phase/.test(l))
+  const naStart = lines.findIndex(l => /def get_next_action/.test(l))
+  const blockers = lines.findIndex(l => /def get_blockers/.test(l))
+  const endBound = blockers > 0 ? blockers : lines.length
+
+  // Both current-phase and next-action blocks must NOT call _dashboard_svc
+  const wrapperBlock = lines.slice(cpStart, endBound).join('\n')
+  expect(wrapperBlock, 'current-phase and next-action must not call _dashboard_svc').not.toMatch(
+    /_dashboard_svc\.(get_current_stage_summary|get_next_recommended_action)/
+  )
+  // Both must call _venture_state.get_or_compute
+  expect(wrapperBlock, 'current-phase and next-action must use _venture_state.get_or_compute').toMatch(
+    /_venture_state\.get_or_compute/
+  )
+})
+

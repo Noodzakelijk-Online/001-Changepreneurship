@@ -1102,8 +1102,8 @@ test('@s1-gates [area1] draft_phase3 — completed excludes draft phase, draft_c
   expect(Array.isArray(missing)).toBe(true)
   expect(missing.length).toBeGreaterThan(0)
 
-  // next_recommended_phase should be 3 (or null — not 4+)
-  const nextPhase = vs.next_recommended_phase
+  // next_recommended_phase lives inside phase_summary (not top-level vs)
+  const nextPhase = vs.phase_summary?.next_recommended_phase
   if (nextPhase !== null) {
     expect(nextPhase).toBeLessThanOrEqual(3)
   }

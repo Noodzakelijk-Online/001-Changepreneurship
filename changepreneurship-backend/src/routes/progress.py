@@ -96,10 +96,10 @@ def get_current_phase():
         return jsonify(error), code
 
     try:
-        # T2-fix: read from VentureStateService — no Assessment.is_completed logic here
+        # T1-fix: use current_phase_id (string phase id) not current_phase (int order number)
         state = _venture_state.get_or_compute(user.id)
         gates = state.get('phase_gates', {})
-        current_phase_id = state.get('current_phase')
+        current_phase_id = state.get('current_phase_id')
         if current_phase_id and current_phase_id in gates:
             gate = gates[current_phase_id]
             summary = {
@@ -131,9 +131,9 @@ def get_next_action():
         return jsonify(error), code
 
     try:
-        # T2-fix: read from VentureStateService — VentureState computes next_action canonically
+        # T2-fix: VentureState stores it as 'next_required_action' (not 'next_action')
         state = _venture_state.get_or_compute(user.id)
-        vs_action = state.get('next_action') or {}
+        vs_action = state.get('next_required_action') or {}
         # Reshape to legacy {next_action: {phase_id, action, reason, priority}} shape
         action = {
             'phase_id': vs_action.get('phase_id', vs_action.get('phase')),
