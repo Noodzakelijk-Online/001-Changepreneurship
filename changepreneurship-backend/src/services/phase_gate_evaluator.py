@@ -15,8 +15,8 @@ Verdict shape:
   }
 
 Phase gate rules:
-  Phase 1 — validated = form 100% complete (no evidence requirement)
-  Phase 2 — validated = form 100% + no hard ethical blocker
+  Phase 1 — validated = form 100% + FounderReadinessProfile exists
+  Phase 2 — validated = form 100% + VentureRecord exists + problem_statement + target_user_hypothesis + value_proposition
   Phase 3 — validated = form 100% + market segment + ≥1 competitor + ≥2 evidence + ≥1 DIRECT/BEHAVIORAL
   Phase 4 — blocked = no DIRECT/BEHAVIORAL evidence; validated = not blocked
   Phase 5 — blocked = Blueprint not APPROVED; validated = not blocked
@@ -115,16 +115,81 @@ class PhaseGateEvaluator:
     # ------------------------------------------------------------------
 
     def _gate_phase1(self, user_id: int) -> Dict[str, Any]:
-        """Phase 1: form completion is sufficient — no content gate beyond answers."""
-        return _open()
+        """
+        Phase 1 VALIDATED_COMPLETE requires:
+          1. Form is 100% complete (handled upstream in VentureStateService)
+          2. FounderReadinessProfile record exists (bridge must have created it)
+
+        If form complete but FounderReadinessProfile missing → DRAFT_COMPLETE.
+        Note: the FounderReadinessProfile is created by POST /phase1/submit, which
+        should be triggered when the assessment form is submitted.
+        """
+        missing: List[str] = []
+        try:
+            from src.models.founder_profile import FounderReadinessProfile
+            profile = FounderReadinessProfile.query.filter_by(
+                user_id=user_id, is_latest=True
+            ).first()
+            if not profile:
+                missing.append(
+                    'Founder Readiness Profile not generated — submit the Phase 1 assessment to create it'
+                )
+        except Exception:
+            logger.warning(
+                '[PhaseGateEvaluator] Phase 1 profile check failed for user_id=%d, failing open',
+                user_id,
+            )
+            return _open()
+
+        if missing:
+            return _draft(missing)
+        return _validated()
 
     # ------------------------------------------------------------------
     # Phase 2 — idea discovery
     # ------------------------------------------------------------------
 
     def _gate_phase2(self, user_id: int) -> Dict[str, Any]:
-        """Phase 2: form completion is sufficient — no content gate beyond answers."""
-        return _open()
+        """
+        Phase 2 VALIDATED_COMPLETE requires:
+          1. Form is 100% complete (handled upstream)
+          2. VentureRecord exists (bridge must have created it from the assessment)
+          3. problem_statement is filled in
+          4. target_user_hypothesis is filled in
+          5. value_proposition is filled in
+
+        If form complete but artifact/fields missing → DRAFT_COMPLETE with explanation.
+        The bridge in _auto_bridge_pipeline creates the VentureRecord on completion;
+        if it failed or QIDs didn't match, these fields may be empty.
+        """
+        missing: List[str] = []
+        try:
+            from src.models.venture_record import VentureRecord
+            venture = VentureRecord.query.filter_by(
+                user_id=user_id, is_active=True
+            ).order_by(VentureRecord.version.desc()).first()
+
+            if not venture:
+                missing.append(
+                    'Venture record not created — your idea discovery responses need to be synced'
+                )
+            else:
+                if not (venture.problem_statement or '').strip():
+                    missing.append('Problem statement not captured from assessment responses')
+                if not (venture.target_user_hypothesis or '').strip():
+                    missing.append('Target customer hypothesis not captured from assessment responses')
+                if not (venture.value_proposition or '').strip():
+                    missing.append('Value proposition not captured from assessment responses')
+        except Exception:
+            logger.warning(
+                '[PhaseGateEvaluator] Phase 2 venture check failed for user_id=%d, failing open',
+                user_id,
+            )
+            return _open()
+
+        if missing:
+            return _draft(missing)
+        return _validated()
 
     # ------------------------------------------------------------------
     # Phase 3 — market research (S1: evidence-based gate)

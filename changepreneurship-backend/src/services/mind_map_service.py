@@ -645,7 +645,8 @@ class MindMapService:
             'edges': edges,
             'recent_changes': recent_changes,
             'recommended_action': self._recommended_action(
-                phase_gates, has_direct, p4_gate
+                phase_gates, has_direct, p4_gate,
+                state_next_action=state.get('next_required_action') or {},
             ),
         }
 
@@ -780,9 +781,12 @@ class MindMapService:
         customer_val: Optional[str],
         vp_val: Optional[str],
     ) -> Optional[str]:
-        # T-SOT-7: Use _VALIDATED (VALIDATED_COMPLETE only) for gap detection.
-        # DRAFT_COMPLETE is NOT done — the form exists but validation is missing.
-        # We use _REACHED to check if the form was submitted at all.
+        # T-SOT-7 / T-SOT-2: VentureState.phase_gates is the AUTHORITY on phase completion.
+        # If phase_gates says VALIDATED_COMPLETE, this method must NEVER report that phase
+        # as incomplete — even if the associated artifact field (e.g. target_user_hypothesis)
+        # is empty. Empty fields on a validated phase are an ARTIFACT SYNC issue, not a
+        # phase completion gap. The AssessmentToCanonicalArtifactSyncService (T4) will
+        # backfill them; until then, mind map must not contradict VentureState.
         p1_status = phase_gates.get('self_discovery', {}).get('status', 'NOT_STARTED')
         p2_status = phase_gates.get('idea_discovery', {}).get('status', 'NOT_STARTED')
 
@@ -796,8 +800,13 @@ class MindMapService:
             missing = phase_gates.get('idea_discovery', {}).get('validation_missing', [])
             gap_detail = missing[0] if missing else 'validation criteria not met'
             return f'Phase 2 draft complete but not validated — {gap_detail}'
-        if not customer_val:
-            return 'Target customer not defined — Phase 2 incomplete'
+
+        # T-SOT-2: If p2 is VALIDATED_COMPLETE, do NOT report customer_val absence as
+        # "Phase 2 incomplete". VentureState already validated Phase 2. The missing field
+        # is an artifact sync gap — visible in the node's data but not a critical phase gap.
+        if p2_status not in _VALIDATED and not customer_val:
+            return 'Target customer not defined — complete Phase 2 to define your target customer'
+
         if not has_direct:
             return 'No direct/behavioral evidence — target customer is assumed, not validated'
         if phase_gates.get('business_pillars', {}).get('locked'):
@@ -805,11 +814,37 @@ class MindMapService:
         return None
 
     def _recommended_action(
-        self, phase_gates: dict, has_direct: bool, p4_gate: dict
+        self, phase_gates: dict, has_direct: bool, p4_gate: dict,
+        state_next_action: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        # T-SOT-7: Recommended actions must reflect canonical status.
-        # DRAFT_COMPLETE phases need VALIDATION, not completion.
-        # Only VALIDATED_COMPLETE phases are truly done.
+        # T-SOT-5: VentureState.next_required_action is the canonical next action.
+        # Use it as the primary source. Only override for graph-specific conditions
+        # that VentureState doesn't know about (e.g. p4 graph-lock logic).
+        #
+        # state_next_action shape: {type, message, phase, priority, url}
+        # Mind map shape:          {type, reason, path}
+
+        # T-SOT-7: Honour the canonical action from VentureState if it's meaningful.
+        if state_next_action and state_next_action.get('type') and state_next_action.get('message'):
+            # Special override: if p4 is graph-locked (which VentureState may not model),
+            # surface that graph-level blocker instead.
+            if p4_gate.get('locked') and phase_gates.get('market_research', {}).get('status') in _VALIDATED:
+                return {
+                    'type': 'UNLOCK_PHASE_4',
+                    'reason': p4_gate.get('lock_reason', 'Phase 4 is locked in the venture graph.'),
+                    'path': '/evidence-ledger',
+                }
+            # Primary: project VentureState action into mind-map action shape
+            action_type = state_next_action.get('type', 'CONTINUE_JOURNEY')
+            url = state_next_action.get('url', '/assessment')
+            message = state_next_action.get('message', 'Continue your venture journey.')
+            return {
+                'type': action_type,
+                'reason': message,
+                'path': url,
+            }
+
+        # Fallback: graph-derived action (only reached if VentureState has no action)
         p1_status = phase_gates.get('self_discovery', {}).get('status', 'NOT_STARTED')
         p2_status = phase_gates.get('idea_discovery', {}).get('status', 'NOT_STARTED')
         p3_status = phase_gates.get('market_research', {}).get('status', 'NOT_STARTED')

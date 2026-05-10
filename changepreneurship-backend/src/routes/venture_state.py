@@ -147,6 +147,48 @@ def refresh_venture_state():
 # ---------------------------------------------------------------------------
 # GET /api/v1/venture/state/actions   — T6: canonical actions from state
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/venture/state/sync  — T4: sync assessment→canonical artifacts
+# ---------------------------------------------------------------------------
+@venture_state_bp.route('/venture/state/sync', methods=['POST'])
+@limiter.limit('60 per hour')
+def sync_canonical_artifacts():
+    """
+    T4: AssessmentToCanonicalArtifactSyncService — sync all assessment responses
+    into canonical artifacts (FounderReadinessProfile, VentureRecord, etc.)
+    for any phase whose artifact is missing or has empty canonical fields.
+
+    This endpoint is idempotent and safe to call after any assessment completion.
+    It is especially needed for users who completed assessments with old frontend QIDs
+    that didn't match the bridge QID mapping (e.g. 'problem-experiences' vs 'problem-statement').
+
+    After sync, it force-recomputes venture state so the caller sees updated gate statuses.
+
+    Response: { "sync_results": {...}, "venture_state": {...} }
+    """
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    try:
+        from src.services.assessment_to_canonical_artifact_sync import AssessmentToCanonicalArtifactSyncService
+        sync_svc = AssessmentToCanonicalArtifactSyncService()
+        sync_results = sync_svc.sync_all(user.id)
+    except Exception:
+        logger.exception('[VentureState] sync_canonical_artifacts failed for user_id=%d', user.id)
+        sync_results = {'error': 'sync_failed'}
+
+    # Always refresh state after sync regardless of outcome
+    try:
+        state = _state_svc.compute(user.id)
+        return jsonify({'sync_results': sync_results, 'venture_state': state}), 200
+    except Exception:
+        logger.exception('[VentureState] state refresh after sync failed for user_id=%d', user.id)
+        return jsonify({'sync_results': sync_results, 'error': 'state_refresh_failed'}), 207
+
+
 @venture_state_bp.route('/venture/state/actions', methods=['GET'])
 @limiter.limit('300 per hour')
 def get_state_derived_actions():

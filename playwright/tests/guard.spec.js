@@ -1247,3 +1247,142 @@ test('@guard canonical_state_contract.md must exist at repo root', () => {
     /VALIDATING|SUPPORTING|INFORMING/
   )
 })
+
+// =============================================================================
+// Sprint 3 — Contradiction Elimination guards (73–80)
+// Enforce: VentureState is the authority; no surface may contradict it.
+// =============================================================================
+
+// ── 73. PhaseGateEvaluator Phase 1 must check FounderReadinessProfile ────────
+test('@guard PhaseGateEvaluator _gate_phase1 must check FounderReadinessProfile existence', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  expect(fs.existsSync(f), 'phase_gate_evaluator.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Phase 1 gate must NOT be a pass-through _open()
+  // It must check for FounderReadinessProfile
+  expect(content, '_gate_phase1 must import or reference FounderReadinessProfile').toMatch(
+    /FounderReadinessProfile/
+  )
+  expect(content, '_gate_phase1 must call _validated() when profile exists').toMatch(
+    /_validated\(\)/
+  )
+  // Verify that _gate_phase1 has real validation logic — it must import the model inside the function
+  expect(content, '_gate_phase1 must import FounderReadinessProfile inside the function body').toMatch(
+    /from src\.models\.founder_profile import FounderReadinessProfile/
+  )
+})
+
+// ── 74. PhaseGateEvaluator Phase 2 must check VentureRecord canonical fields ─
+test('@guard PhaseGateEvaluator _gate_phase2 must check VentureRecord with canonical field validation', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  expect(fs.existsSync(f), 'phase_gate_evaluator.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, '_gate_phase2 must import or reference VentureRecord').toMatch(/VentureRecord/)
+  expect(content, '_gate_phase2 must check problem_statement field').toMatch(/problem_statement/)
+  expect(content, '_gate_phase2 must check target_user_hypothesis field').toMatch(/target_user_hypothesis/)
+  expect(content, '_gate_phase2 must check value_proposition field').toMatch(/value_proposition/)
+
+  // Verify that _gate_phase2 has real validation logic — it must import VentureRecord inside function
+  expect(content, '_gate_phase2 must import VentureRecord inside the function body').toMatch(
+    /from src\.models\.venture_record import VentureRecord/
+  )
+})
+
+// ── 75. _bridge_phase2 must handle new frontend QIDs problem-experiences ──────
+test('@guard assessment.py _bridge_phase2 must handle new QID problem-experiences', () => {
+  const f = path.join(BE_SRC, 'routes/assessment.py')
+  expect(fs.existsSync(f), 'assessment.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Bridge must handle new QIDs from IdeaDiscoveryAssessment.jsx
+  expect(content, "_bridge_phase2 must handle 'problem-experiences' QID").toMatch(/problem-experiences/)
+  expect(content, "_bridge_phase2 must handle 'problem-observation' QID").toMatch(/problem-observation/)
+  expect(content, "_bridge_phase2 must handle 'target-customer' QID").toMatch(/target-customer/)
+  expect(content, "_bridge_phase2 must handle 'value-proposition' QID").toMatch(/value-proposition/)
+})
+
+// ── 76. _bridge_phase2 must UPSERT existing VentureRecords ───────────────────
+test('@guard assessment.py _bridge_phase2 must upsert existing VentureRecord (not skip it)', () => {
+  const f = path.join(BE_SRC, 'routes/assessment.py')
+  expect(fs.existsSync(f), 'assessment.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Old code just returned if venture exists — new code must update empty fields
+  expect(content, '_bridge_phase2 must have upsert logic (UPSERT / updated_fields)').toMatch(
+    /updated_fields|upsert/i
+  )
+  // Must NOT have the old "return bridged=False if venture exists" only pattern
+  expect(content, "_bridge_phase2 must NOT just return 'venture_already_exists' without upsert").not.toMatch(
+    /return.*venture_already_exists['"]\s*,\s*'venture_id'/
+  )
+})
+
+// ── 77. AssessmentToCanonicalArtifactSyncService must exist ──────────────────
+test('@guard AssessmentToCanonicalArtifactSyncService must exist with sync_phase2_venture_record', () => {
+  const f = path.join(BE_SRC, 'services/assessment_to_canonical_artifact_sync.py')
+  expect(fs.existsSync(f), 'assessment_to_canonical_artifact_sync.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'ArtifactSync must have sync_all method').toMatch(/def sync_all/)
+  expect(content, 'ArtifactSync must have sync_phase2_venture_record method').toMatch(
+    /def sync_phase2_venture_record/
+  )
+  expect(content, 'ArtifactSync must handle problem-experiences QID').toMatch(/problem-experiences/)
+  expect(content, 'ArtifactSync must handle target-customer QID').toMatch(/target-customer/)
+})
+
+// ── 78. venture_state.py must have /state/sync endpoint ──────────────────────
+test('@guard venture_state.py must expose POST /venture/state/sync endpoint', () => {
+  const f = path.join(BE_SRC, 'routes/venture_state.py')
+  expect(fs.existsSync(f), 'venture_state.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'venture_state.py must define /venture/state/sync route').toMatch(
+    /venture\/state\/sync/
+  )
+  expect(content, 'venture_state.py sync endpoint must use AssessmentToCanonicalArtifactSyncService').toMatch(
+    /AssessmentToCanonicalArtifactSyncService/
+  )
+})
+
+// ── 79. mind_map_service._critical_gap must NOT contradict VALIDATED_COMPLETE ─
+test('@guard mind_map_service _critical_gap must never report a VALIDATED_COMPLETE phase as incomplete', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must check _VALIDATED (VALIDATED_COMPLETE only) before checking artifact fields
+  expect(content, '_critical_gap must use _VALIDATED tuple for phase completion check').toMatch(
+    /_VALIDATED/
+  )
+  // The contradiction bug: returning "Phase 2 incomplete" when customer_val is empty
+  // regardless of phase status. This specific message must be gone.
+  expect(content, '_critical_gap must NOT have unconditional "Target customer not defined — Phase 2 incomplete"').not.toMatch(
+    /return\s+['"]Target customer not defined — Phase 2 incomplete['"]/
+  )
+  // T-SOT-2: The fix must guard the customer_val check with phase status
+  expect(content, '_critical_gap must check p2_status before checking customer_val').toMatch(
+    /p2_status.*not.*_VALIDATED|_VALIDATED.*p2_status/
+  )
+})
+
+// ── 80. mind_map_service._recommended_action must use state_next_action ───────
+test('@guard mind_map_service _recommended_action must accept state_next_action from VentureState', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, '_recommended_action must accept state_next_action parameter').toMatch(
+    /state_next_action/
+  )
+  // The _build method must call state.get('next_required_action') and pass it to _recommended_action
+  expect(content, '_build must read next_required_action from state').toMatch(
+    /state\.get\(['"]next_required_action/
+  )
+  // state_next_action must be used as keyword arg or positional in the _recommended_action call
+  expect(content, '_build must pass state_next_action to _recommended_action call').toMatch(
+    /state_next_action\s*=\s*state\.get/
+  )
+})

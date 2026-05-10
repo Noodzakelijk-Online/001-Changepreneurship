@@ -109,36 +109,80 @@ def _auto_bridge_pipeline(user_id: int, assessment, db):
 
 def _bridge_phase2(user_id: int, resp_map: dict, db):
     """
-    Create a VentureRecord from idea_discovery assessment responses if none exists.
+    Create or update a VentureRecord from idea_discovery assessment responses.
 
-    Question IDs used by IdeaDiscoveryAssessment.jsx:
+    Current frontend QIDs (IdeaDiscoveryAssessment.jsx, problem-identification section):
+      'problem-experiences'  → idea_raw + problem_statement
+      'problem-observation'  → idea_raw supplement (merged)
+      'value-proposition'    → value_proposition
+      'target-customer'      → target_user_hypothesis
+      'opportunity-criteria' → no VentureRecord field (scoring only)
+
+    Legacy QIDs (kept for backward compat with older assessments in DB):
       'idea-description'     → idea_raw
       'problem-statement'    → problem_statement
-      'target-customer'      → target_user_hypothesis
-      'value-proposition'    → value_proposition
       'venture-type'         → venture_type
       'motivation'           → founder_motivation_summary
+
+    T-SOT-4/T-SOT-2: UPSERT — if VentureRecord already exists, fill in any blank
+    canonical fields from the assessment. This handles the case where Phase 2 was
+    previously bridged with old QIDs that didn't match, leaving fields empty.
     """
     from src.models.venture_record import VentureRecord, VENTURE_STATUS_DRAFT
 
-    existing = VentureRecord.query.filter_by(user_id=user_id, is_active=True).first()
-    if existing:
-        return {'bridged': False, 'reason': 'venture_already_exists', 'venture_id': existing.id}
+    # Extract values from response map — try new QIDs first, then legacy aliases
+    problem_experiences   = str(resp_map.get('problem-experiences') or resp_map.get('problem_experiences') or '').strip()
+    problem_observation   = str(resp_map.get('problem-observation') or resp_map.get('problem_observation') or '').strip()
+    # legacy
+    idea_description      = str(resp_map.get('idea-description') or resp_map.get('idea_description') or '').strip()
+    problem_statement_leg = str(resp_map.get('problem-statement') or resp_map.get('problem_statement') or '').strip()
 
-    idea_raw          = str(resp_map.get('idea-description') or resp_map.get('idea_description') or '').strip()
-    problem_statement = str(resp_map.get('problem-statement') or resp_map.get('problem_statement') or '').strip()
-    target_user       = str(resp_map.get('target-customer') or resp_map.get('target_customer') or '').strip()
-    value_prop        = str(resp_map.get('value-proposition') or resp_map.get('value_proposition') or '').strip()
-    venture_type      = str(resp_map.get('venture-type') or resp_map.get('venture_type') or 'FOR_PROFIT').strip().upper()
-    motivation        = str(resp_map.get('motivation') or '').strip()
+    # Resolve canonical field values
+    # idea_raw: combine problem_experiences + problem_observation for richest description
+    idea_raw_parts = [p for p in [problem_experiences, problem_observation, idea_description] if p]
+    idea_raw = '\n\n'.join(idea_raw_parts) if idea_raw_parts else ''
+    # problem_statement: prefer new 'problem-experiences' over legacy 'problem-statement'
+    problem_statement = problem_experiences or problem_statement_leg or idea_raw
+    # target_user_hypothesis: 'target-customer' (both old and new same ID)
+    target_user = str(resp_map.get('target-customer') or resp_map.get('target_customer') or '').strip()
+    # value_proposition: 'value-proposition' (both old and new same ID)
+    value_prop = str(resp_map.get('value-proposition') or resp_map.get('value_proposition') or '').strip()
+    # venture_type, motivation (legacy)
+    venture_type = str(resp_map.get('venture-type') or resp_map.get('venture_type') or 'FOR_PROFIT').strip().upper()
+    motivation   = str(resp_map.get('motivation') or '').strip()
 
-    if not idea_raw and not problem_statement:
-        return {'bridged': False, 'reason': 'insufficient_data'}
-
-    # Normalise venture_type to known values
     _VALID_TYPES = {'FOR_PROFIT', 'NON_PROFIT', 'SOCIAL_ENTERPRISE', 'COOPERATIVE', 'HYBRID'}
     if venture_type not in _VALID_TYPES:
         venture_type = 'FOR_PROFIT'
+
+    existing = VentureRecord.query.filter_by(user_id=user_id, is_active=True).first()
+    if existing:
+        # UPSERT: fill in any blank canonical fields
+        updated_fields = []
+        if not (existing.idea_raw or '').strip() and idea_raw:
+            existing.idea_raw = idea_raw
+            updated_fields.append('idea_raw')
+        if not (existing.problem_statement or '').strip() and problem_statement:
+            existing.problem_statement = problem_statement
+            updated_fields.append('problem_statement')
+        if not (existing.target_user_hypothesis or '').strip() and target_user:
+            existing.target_user_hypothesis = target_user
+            updated_fields.append('target_user_hypothesis')
+        if not (existing.value_proposition or '').strip() and value_prop:
+            existing.value_proposition = value_prop
+            updated_fields.append('value_proposition')
+        if updated_fields:
+            db.session.commit()
+            current_app.logger.info(
+                'Pipeline bridge: updated VentureRecord %s fields %s for user %s',
+                existing.id, updated_fields, user_id,
+            )
+            return {'bridged': True, 'upserted': True, 'venture_id': existing.id, 'updated_fields': updated_fields}
+        return {'bridged': False, 'reason': 'venture_already_exists_and_complete', 'venture_id': existing.id}
+
+    # No VentureRecord yet — create one
+    if not idea_raw and not problem_statement:
+        return {'bridged': False, 'reason': 'insufficient_data'}
 
     venture = VentureRecord(
         user_id=user_id,
@@ -160,7 +204,7 @@ def _bridge_phase2(user_id: int, resp_map: dict, db):
         "Pipeline bridge: created VentureRecord %s for user %s from idea_discovery assessment",
         venture.id, user_id,
     )
-    return {'bridged': True, 'venture_id': venture.id}
+    return {'bridged': True, 'upserted': False, 'venture_id': venture.id}
 
 
 @assessment_bp.route('/phases', methods=['GET'])

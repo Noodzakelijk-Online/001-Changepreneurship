@@ -273,12 +273,20 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
       apiGet(page, '/v1/evidence'),
     ])
 
-    const evidenceNodes = (mindMapRes?.nodes ?? []).filter(n => n.type === 'EVIDENCE')
+    // T-SOT-1: Mind Map API returns {success: true, data: {nodes, ...}} — unwrap data layer
+    const mapData = mindMapRes?.data ?? mindMapRes
+    const evidenceNodes = (mapData?.nodes ?? []).filter(n => n.type === 'EVIDENCE')
     const beliefIds = new Set(
       (evidenceRes?.entries ?? [])
         .filter(e => e.strength === 'BELIEF' && !e.externally_validated && !e.is_stale)
         .map(e => e.id)
     )
+
+    // This test requires actual evidence nodes in the mind map — skip vacuously only if none exist
+    expect(
+      mapData?.nodes,
+      'Mind Map API must return a nodes array inside data wrapper'
+    ).toBeDefined()
 
     for (const node of evidenceNodes) {
       const nodeEvidenceId = parseInt(node.id.replace('evidence_', ''), 10)
@@ -291,6 +299,71 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
           node.status,
           `Mind Map node for BELIEF evidence ${nodeEvidenceId} must be WEAK or STALE`
         ).toMatch(/WEAK|STALE/)
+      }
+    }
+  })
+
+  test('mind-map critical_gap must NOT contradict VentureState VALIDATED_COMPLETE phases', async ({ page }) => {
+    /**
+     * T-SOT-1 / T-SOT-2: If VentureState says a phase is VALIDATED_COMPLETE,
+     * the Mind Map summary.critical_gap must NOT say that phase is incomplete.
+     *
+     * Live bug caught: demo_full user has idea_discovery=VALIDATED_COMPLETE but
+     * mind-map reported "Target customer not defined — Phase 2 incomplete".
+     * This contradicts VentureState and is an unacceptable cross-surface inconsistency.
+     */
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const [stateJson, mindMapRes] = await Promise.all([
+      apiGet(page, '/v1/venture/state'),
+      apiGet(page, '/v1/mind-map'),
+    ])
+
+    const stateRes = stateJson?.venture_state ?? stateJson
+    const mapData = mindMapRes?.data ?? mindMapRes
+    const gap = mapData?.summary?.critical_gap ?? ''
+    const gates = stateRes?.phase_gates ?? {}
+
+    // T-SOT-1: Verify the API wrapper is correctly unwrapped
+    expect(mapData?.nodes, 'Mind Map API must have nodes under data wrapper').toBeDefined()
+    expect(mapData?.summary, 'Mind Map API must have summary under data wrapper').toBeDefined()
+
+    // T-SOT-2: For each phase that is VALIDATED_COMPLETE in VentureState,
+    // the Mind Map critical_gap must NOT imply that phase is incomplete
+    const PHASE_PATTERNS = {
+      self_discovery: {
+        order: 1,
+        badPatterns: [/phase 1 incomplete/i, /complete phase 1/i, /phase 1 not started/i],
+      },
+      idea_discovery: {
+        order: 2,
+        badPatterns: [
+          /phase 2 incomplete/i,
+          /complete phase 2/i,
+          /target customer not defined.*phase 2/i,
+          /phase 2 not started/i,
+          /idea discovery.*not/i,
+        ],
+      },
+      market_research: {
+        order: 3,
+        badPatterns: [/phase 3 incomplete/i, /complete phase 3/i, /market research.*not/i],
+      },
+    }
+
+    for (const [phaseId, { order, badPatterns }] of Object.entries(PHASE_PATTERNS)) {
+      const status = gates[phaseId]?.status
+      if (status === 'VALIDATED_COMPLETE') {
+        for (const pattern of badPatterns) {
+          expect(
+            gap,
+            `Phase ${order} (${phaseId}) is VALIDATED_COMPLETE in VentureState — ` +
+            `mind-map critical_gap must NOT say it is incomplete. Got: "${gap}"`
+          ).not.toMatch(pattern)
+        }
       }
     }
   })
