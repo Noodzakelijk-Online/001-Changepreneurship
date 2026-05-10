@@ -579,16 +579,32 @@ def get_venture_profile():
         'phase6': phase6,
         'phase7': phase7,
     }
-    completed_count = sum(1 for v in deliverables.values() if v is not None)
-    if venture_data:
-        completed_count += 1  # Phase 2 counts as done when venture exists
+
+    # T-SOT-2: Use VentureState as canonical source for completed_phases.
+    # Deliverable dict above is DATA for the profile view; completed_phases
+    # must count VALIDATED_COMPLETE phases only (per canonical_state_contract.md).
+    try:
+        from src.services.canonical_phase_status_adapter import CanonicalPhaseStatusAdapter
+        _adapter = CanonicalPhaseStatusAdapter(uid)
+        _phase_summary = _adapter.get_phase_summary()
+        completed_count = _phase_summary.get('validated_complete_count', 0)
+        draft_count = _phase_summary.get('draft_complete_count', 0)
+    except Exception:
+        logger.warning(
+            '[venture_profile] CanonicalPhaseStatusAdapter failed uid=%d — deliverable fallback', uid
+        )
+        completed_count = sum(1 for v in deliverables.values() if v is not None)
+        if venture_data:
+            completed_count += 1
+        draft_count = 0
 
     return jsonify({
         'venture':          venture_data,
         'founder_matrix':   founder_matrix,
         'deliverables':     deliverables,
         'market':           market,
-        'completed_phases': completed_count,
+        'completed_phases': completed_count,  # VALIDATED_COMPLETE only
+        'draft_phases':     draft_count,       # DRAFT_COMPLETE — form done, not validated
         'total_phases':     7,
     })
 

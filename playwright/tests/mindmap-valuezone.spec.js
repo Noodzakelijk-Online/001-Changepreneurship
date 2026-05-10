@@ -682,3 +682,78 @@ test('@valuezone legacy /api/value-zone routes include _deprecated flag', async 
   }
   // If not 2xx (e.g. 404/500), the route is unavailable — nothing to assert
 })
+
+// =============================================================================
+// Sprint 2 — Mind Map Canonical Evidence Status guards (T-SOT-8)
+// Evidence nodes must use canonical vocabulary, not always 'VALIDATED'
+// =============================================================================
+
+test('@mindmap-sot evidence nodes must have canonical evidence_status vocabulary (not always VALIDATED)', async ({ page }) => {
+  await login(page)
+  await page.goto('/dashboard')
+
+  const json = await apiGet(page, '/v1/mind-map')
+  // mind-map may return {success: true, data: {...}} or flat {...}
+  const mapData = json.data ?? json
+  const evidenceNodes = (mapData?.nodes ?? []).filter(n => n.type === 'EVIDENCE')
+  const validStatuses = ['VALIDATED', 'VALIDATING', 'SUPPORTING', 'INFORMING', 'WEAK', 'STALE']
+
+  for (const node of evidenceNodes) {
+    expect(
+      validStatuses,
+      `Mind Map evidence node ${node.id} must have canonical evidence_status (got: ${node.status})`
+    ).toContain(node.status)
+  }
+})
+
+test('@mindmap-sot BELIEF evidence nodes must not have VALIDATED status in mind map', async ({ page }) => {
+  await login(page)
+  await page.goto('/dashboard')
+
+  const [mapJson, evidJson] = await Promise.all([
+    apiGet(page, '/v1/mind-map'),
+    apiGet(page, '/v1/evidence'),
+  ])
+  const mapData = mapJson.data ?? mapJson
+  const evidData = evidJson.data ?? evidJson
+
+  const beliefIds = new Set(
+    (evidData?.entries ?? [])
+      .filter(e => e.strength === 'BELIEF' && !e.externally_validated && !e.is_stale)
+      .map(e => e.id)
+  )
+  const evidenceNodes = (mapData?.nodes ?? []).filter(n => n.type === 'EVIDENCE')
+
+  for (const node of evidenceNodes) {
+    const nodeId = parseInt(node.id.replace('evidence_', ''), 10)
+    if (beliefIds.has(nodeId)) {
+      expect(node.status, `BELIEF evidence node ${nodeId} must NOT be VALIDATED in mind map`).not.toBe('VALIDATED')
+    }
+  }
+})
+
+test('@mindmap-sot _recommended_action must suggest VALIDATE (not START) for DRAFT_COMPLETE phase 1', async ({ page }) => {
+  let _draftToken = null
+  try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').trim() } catch (_) {}
+  if (!_draftToken) { test.skip(); return }
+
+  await page.addInitScript((t) => {
+    sessionStorage.setItem('changepreneurship_session_token', t)
+  }, _draftToken)
+  await page.goto('/dashboard')
+  await page.waitForLoadState('networkidle')
+
+  const [mapJson, stateJson] = await Promise.all([
+    apiGet(page, '/v1/mind-map'),
+    apiGet(page, '/v1/venture/state'),
+  ])
+  const mapData = mapJson.data ?? mapJson
+  const p1Status = stateJson?.phase_gates?.self_discovery?.status
+
+  if (p1Status === 'DRAFT_COMPLETE') {
+    const action = mapData?.recommended_action
+    expect(action?.type, 'DRAFT_COMPLETE phase 1 must recommend VALIDATE, not START_PHASE_1').not.toBe('START_PHASE_1')
+    expect(action?.type, 'DRAFT_COMPLETE phase 1 recommended action must reference VALIDATE').toMatch(/VALIDATE/)
+  }
+})
+

@@ -1,0 +1,316 @@
+// @ts-check
+/**
+ * Platform-Wide Source-of-Truth E2E Test — Sprint 2 T10
+ * =======================================================
+ * Validates cross-surface canonical state agreement:
+ *
+ *   VentureStateService (backend) is the ONLY truth.
+ *   Every API surface must agree on:
+ *     - phase status (VALIDATED_COMPLETE vs DRAFT_COMPLETE)
+ *     - completed_phases count (VALIDATED_COMPLETE only)
+ *     - evidence_status vocabulary (VALIDATING/SUPPORTING/INFORMING/WEAK/STALE/VALIDATED)
+ *     - canonical_status in assessment /phases response
+ *
+ * Tests run against:
+ *   - demo_full user (all phases seeded, some validated)
+ *   - draft_phase3 user (phases 1-2 validated, 3 in DRAFT_COMPLETE)
+ *
+ * Run:
+ *   docker exec changepreneurship-backend python /app/seed_demo_full.py
+ *   docker compose --profile e2e run --rm playwright \
+ *     npx playwright test tests/platform-source-of-truth.spec.js --project=chromium
+ */
+import { test, expect } from '@playwright/test'
+import { readFileSync } from 'fs'
+
+// ─── Token loading ────────────────────────────────────────────────────────────
+let _demoToken = null
+let _draftToken = null
+try { _demoToken = readFileSync('/tmp/playwright-token.txt', 'utf-8').trim() } catch (_) {}
+try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').trim() } catch (_) {}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+async function withToken(page, token) {
+  if (!token) throw new Error('No session token — run seed_demo_full.py and ensure global-setup ran')
+  await page.addInitScript((t) => {
+    sessionStorage.setItem('changepreneurship_session_token', t)
+  }, token)
+}
+
+async function authHeaders(page) {
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem('changepreneurship_session_token')
+  )
+  if (!token) throw new Error('No session token in sessionStorage')
+  return { Authorization: `Bearer ${token}` }
+}
+
+async function apiGet(page, path) {
+  const res = await page.request.get(`/api${path}`, { headers: await authHeaders(page) })
+  if (!res.ok()) throw new Error(`GET /api${path} returned ${res.status()}`)
+  return res.json()
+}
+
+// ─── Test Suite ───────────────────────────────────────────────────────────────
+
+test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
+
+  test('venture/state and venture/profile agree on completed_phases count', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const [stateJson, profileRes] = await Promise.all([
+      apiGet(page, '/v1/venture/state'),
+      apiGet(page, '/v1/ventures/profile'),
+    ])
+    // venture/state wraps state in {venture_state: {...}}
+    const stateRes = stateJson?.venture_state ?? stateJson
+
+    const stateCompleted = stateRes?.phase_summary?.validated_complete_count ?? -1
+    const profileCompleted = profileRes?.completed_phases ?? -2
+
+    expect(stateCompleted, 'venture/state validated_complete_count must be a number').toBeGreaterThanOrEqual(0)
+    expect(profileCompleted, 'venture/profile completed_phases must equal venture/state validated_complete_count').toBe(stateCompleted)
+  })
+
+  test('venture/profile must expose draft_phases as separate field', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const profileRes = await apiGet(page, '/v1/ventures/profile')
+
+    expect(profileRes, 'venture/profile must have completed_phases').toHaveProperty('completed_phases')
+    expect(profileRes, 'venture/profile must have draft_phases (separate from completed)').toHaveProperty('draft_phases')
+    expect(profileRes, 'venture/profile must have total_phases').toHaveProperty('total_phases')
+
+    // completed_phases + draft_phases must never exceed total_phases
+    const total = profileRes.total_phases ?? 7
+    expect(
+      (profileRes.completed_phases ?? 0) + (profileRes.draft_phases ?? 0),
+      'completed_phases + draft_phases must not exceed total_phases'
+    ).toBeLessThanOrEqual(total)
+  })
+
+  test('assessment /phases canonical_status must agree with venture/state phase_gates', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const [stateJson, phasesRes] = await Promise.all([
+      apiGet(page, '/v1/venture/state'),
+      apiGet(page, '/assessment/phases'),
+    ])
+    const stateRes = stateJson?.venture_state ?? stateJson
+
+    const gates = stateRes?.phase_gates ?? {}
+    const phases = phasesRes?.phases ?? []
+
+    expect(phases.length, 'assessment /phases must return 7 phases').toBe(7)
+
+    for (const phase of phases) {
+      expect(phase, `phase ${phase.id} must have canonical_status`).toHaveProperty('canonical_status')
+      expect(phase, `phase ${phase.id} must have validated_complete`).toHaveProperty('validated_complete')
+      expect(phase, `phase ${phase.id} must have draft_complete`).toHaveProperty('draft_complete')
+      expect(phase, `phase ${phase.id} must have locked`).toHaveProperty('locked')
+      expect(phase, `phase ${phase.id} must have validation_missing`).toHaveProperty('validation_missing')
+      expect(phase, `phase ${phase.id} must have form_completed`).toHaveProperty('form_completed')
+
+      const gate = gates[phase.id] ?? {}
+      const gateStatus = gate.status ?? 'NOT_STARTED'
+      if (gateStatus) {
+        expect(
+          phase.canonical_status,
+          `phase ${phase.id} canonical_status must match venture/state gate.status`
+        ).toBe(gateStatus)
+      }
+    }
+  })
+
+  test('assessment /phases validated_complete flag must only be true for VALIDATED_COMPLETE phases', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const phasesRes = await apiGet(page, '/assessment/phases')
+    const phases = phasesRes?.phases ?? []
+
+    for (const phase of phases) {
+      if (phase.canonical_status === 'VALIDATED_COMPLETE') {
+        expect(phase.validated_complete, `${phase.id} with VALIDATED_COMPLETE must have validated_complete=true`).toBe(true)
+        expect(phase.draft_complete, `${phase.id} with VALIDATED_COMPLETE must have draft_complete=false`).toBe(false)
+      } else if (phase.canonical_status === 'DRAFT_COMPLETE') {
+        expect(phase.draft_complete, `${phase.id} with DRAFT_COMPLETE must have draft_complete=true`).toBe(true)
+        expect(phase.validated_complete, `${phase.id} with DRAFT_COMPLETE must NOT have validated_complete=true`).toBe(false)
+      }
+    }
+  })
+
+  test('evidence entries must have canonical evidence_status field', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const evidenceRes = await apiGet(page, '/v1/evidence')
+    const entries = evidenceRes?.entries ?? []
+
+    if (entries.length === 0) {
+      test.skip() // No evidence to test
+    }
+
+    for (const entry of entries) {
+      expect(entry, `evidence ${entry.id} must have evidence_status`).toHaveProperty('evidence_status')
+      expect(entry, `evidence ${entry.id} must have counts_for_direct_gate`).toHaveProperty('counts_for_direct_gate')
+
+      const validStatuses = ['VALIDATED', 'VALIDATING', 'SUPPORTING', 'INFORMING', 'WEAK', 'STALE']
+      expect(
+        validStatuses,
+        `evidence ${entry.id} evidence_status must be one of the canonical values`
+      ).toContain(entry.evidence_status)
+    }
+  })
+
+  test('evidence DIRECT strength must get VALIDATING status (not VALIDATED)', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const evidenceRes = await apiGet(page, '/v1/evidence')
+    const directEntries = (evidenceRes?.entries ?? []).filter(
+      e => e.strength === 'DIRECT' && !e.externally_validated && !e.is_stale
+    )
+
+    for (const entry of directEntries) {
+      expect(
+        entry.evidence_status,
+        `DIRECT evidence ${entry.id} without externally_validated must be VALIDATING (not VALIDATED)`
+      ).toBe('VALIDATING')
+    }
+  })
+
+  test('evidence BELIEF strength must get WEAK status', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const evidenceRes = await apiGet(page, '/v1/evidence')
+    const beliefEntries = (evidenceRes?.entries ?? []).filter(
+      e => e.strength === 'BELIEF' && !e.externally_validated && !e.is_stale
+    )
+
+    for (const entry of beliefEntries) {
+      expect(
+        entry.evidence_status,
+        `BELIEF evidence ${entry.id} must be WEAK`
+      ).toBe('WEAK')
+    }
+  })
+
+  test('externally validated evidence must get VALIDATED status regardless of strength', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const evidenceRes = await apiGet(page, '/v1/evidence')
+    const extValidated = (evidenceRes?.entries ?? []).filter(
+      e => e.externally_validated === true && !e.is_stale
+    )
+
+    for (const entry of extValidated) {
+      expect(
+        entry.evidence_status,
+        `externally_validated evidence ${entry.id} must have VALIDATED status`
+      ).toBe('VALIDATED')
+    }
+  })
+
+  test('DRAFT_COMPLETE phases must NOT count in venture/state validated_complete_phases', async ({ page }) => {
+    if (!_draftToken) test.skip()
+    await withToken(page, _draftToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const stateJson = await apiGet(page, '/v1/venture/state')
+    const stateRes = stateJson?.venture_state ?? stateJson
+    const validatedPhases = stateRes?.validated_complete_phases ?? []
+    const draftPhases = stateRes?.draft_complete_phases ?? []
+    const completedPhases = stateRes?.completed_phases ?? []
+
+    // validated_complete_phases and draft_complete_phases must be disjoint
+    for (const phaseId of draftPhases) {
+      expect(
+        validatedPhases,
+        `phase ${phaseId} is in draft_complete_phases — must NOT also be in validated_complete_phases`
+      ).not.toContain(phaseId)
+    }
+
+    // completed_phases must equal validated_complete_phases (no drafts)
+    for (const phaseId of completedPhases) {
+      expect(
+        validatedPhases,
+        `phase ${phaseId} is in completed_phases — must be VALIDATED_COMPLETE`
+      ).toContain(phaseId)
+    }
+  })
+
+  test('mind-map API response must not have evidence nodes with VALIDATED status from BELIEF evidence', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const [mindMapRes, evidenceRes] = await Promise.all([
+      apiGet(page, '/v1/mind-map'),
+      apiGet(page, '/v1/evidence'),
+    ])
+
+    const evidenceNodes = (mindMapRes?.nodes ?? []).filter(n => n.type === 'EVIDENCE')
+    const beliefIds = new Set(
+      (evidenceRes?.entries ?? [])
+        .filter(e => e.strength === 'BELIEF' && !e.externally_validated && !e.is_stale)
+        .map(e => e.id)
+    )
+
+    for (const node of evidenceNodes) {
+      const nodeEvidenceId = parseInt(node.id.replace('evidence_', ''), 10)
+      if (beliefIds.has(nodeEvidenceId)) {
+        expect(
+          node.status,
+          `Mind Map node for BELIEF evidence ${nodeEvidenceId} must NOT be VALIDATED`
+        ).not.toBe('VALIDATED')
+        expect(
+          node.status,
+          `Mind Map node for BELIEF evidence ${nodeEvidenceId} must be WEAK or STALE`
+        ).toMatch(/WEAK|STALE/)
+      }
+    }
+  })
+
+  test('venture/state completed_phases count must agree with assessment /phases validated_complete count', async ({ page }) => {
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const [stateJson, phasesRes] = await Promise.all([
+      apiGet(page, '/v1/venture/state'),
+      apiGet(page, '/assessment/phases'),
+    ])
+    const stateRes = stateJson?.venture_state ?? stateJson
+
+    const stateCount = stateRes?.phase_summary?.validated_complete_count ?? -1
+    const phasesValidatedCount = (phasesRes?.phases ?? []).filter(p => p.validated_complete).length
+
+    expect(phasesValidatedCount, 'assessment /phases validated count must match venture/state count').toBe(stateCount)
+  })
+
+})

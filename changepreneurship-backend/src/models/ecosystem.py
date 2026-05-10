@@ -176,6 +176,39 @@ class EvidenceLedgerEntry(db.Model):
             return False
         return datetime.utcnow() >= self.stale_at
 
+    # T-SOT-8: Canonical evidence status mapping (per canonical_state_contract.md)
+    _EVIDENCE_STATUS_MAP = {
+        'BEHAVIORAL':    'VALIDATING',
+        'DIRECT':        'VALIDATING',
+        'INDIRECT':      'SUPPORTING',
+        'DESK_RESEARCH': 'INFORMING',
+        'AI_RESEARCH':   'INFORMING',
+        'OPINION':       'WEAK',
+        'BELIEF':        'WEAK',
+    }
+
+    @property
+    def evidence_status(self) -> str:
+        """
+        Canonical evidence status per canonical_state_contract.md §Evidence Status.
+        VALIDATED   — externally_validated=True (regardless of strength)
+        VALIDATING  — DIRECT or BEHAVIORAL (counts for direct evidence gate)
+        SUPPORTING  — INDIRECT
+        INFORMING   — DESK_RESEARCH or AI_RESEARCH
+        WEAK        — BELIEF or OPINION
+        STALE       — any, when is_stale=True (overrides all others)
+        """
+        if self.is_stale:
+            return 'STALE'
+        if self.externally_validated:
+            return 'VALIDATED'
+        return self._EVIDENCE_STATUS_MAP.get(self.strength or 'BELIEF', 'WEAK')
+
+    @property
+    def counts_for_direct_gate(self) -> bool:
+        """True if this evidence counts toward the DIRECT evidence gate."""
+        return self.evidence_status in ('VALIDATING', 'VALIDATED')
+
     def to_dict(self):
         return {
             'id': self.id,
@@ -185,6 +218,9 @@ class EvidenceLedgerEntry(db.Model):
             'evidence_type': self.evidence_type,
             'strength': self.strength,
             'strength_weight': self.strength_weight,
+            # T-SOT-8: canonical evidence status — use this for display/gating, not raw strength
+            'evidence_status': self.evidence_status,
+            'counts_for_direct_gate': self.counts_for_direct_gate,
             'description': self.description,
             'source_url': self.source_url,
             'collected_at': self.collected_at.isoformat() if self.collected_at else None,

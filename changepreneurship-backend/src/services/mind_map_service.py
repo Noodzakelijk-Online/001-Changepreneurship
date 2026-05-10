@@ -23,7 +23,13 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-_DONE = ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')
+# T-SOT-7: Canonical status constants — per canonical_state_contract.md
+# DRAFT_COMPLETE is intentionally NOT in _DONE: a DRAFT phase is not complete.
+# A phase is "done" ONLY when it is VALIDATED_COMPLETE.
+# A phase is "reached" when it is DRAFT_COMPLETE or VALIDATED_COMPLETE (form exists).
+_VALIDATED = ('VALIDATED_COMPLETE',)   # truly done — gates unlocked, evidence present
+_REACHED   = ('VALIDATED_COMPLETE', 'DRAFT_COMPLETE')  # form submitted (may need more evidence)
+_DONE      = _VALIDATED  # alias kept for backward-compatible internal use — means VALIDATED only
 
 
 def _gate_to_node_status(gate: dict) -> str:
@@ -289,13 +295,15 @@ class MindMapService:
         })
 
         # ── 6. Evidence items ─────────────────────────────────────────────
+        # T-SOT-8: Use canonical evidence_status from the model, not a hardcoded 'VALIDATED'.
+        # ev.evidence_status respects: STALE > externally_validated > strength mapping.
         for ev in evidence_items:
             nodes.append({
                 'id': f'evidence_{ev.id}',
                 'type': 'EVIDENCE',
                 'label': f'{ev.strength} — {ev.evidence_type}',
                 'value': (ev.description[:120] if ev.description else None),
-                'status': 'STALE' if ev.id in stale_ids else 'VALIDATED',
+                'status': ev.evidence_status,  # canonical: STALE/VALIDATED/VALIDATING/SUPPORTING/INFORMING/WEAK
                 'phase': ev.phase,
                 'source': {'kind': 'EvidenceLedgerEntry', 'id': ev.id},
                 'confidence': _evidence_confidence(ev.strength),
@@ -772,10 +780,22 @@ class MindMapService:
         customer_val: Optional[str],
         vp_val: Optional[str],
     ) -> Optional[str]:
-        if phase_gates.get('self_discovery', {}).get('status') not in _DONE:
-            return 'Phase 1 not complete — founder profile missing'
-        if phase_gates.get('idea_discovery', {}).get('status') not in _DONE:
-            return 'Phase 2 not complete — idea concept missing'
+        # T-SOT-7: Use _VALIDATED (VALIDATED_COMPLETE only) for gap detection.
+        # DRAFT_COMPLETE is NOT done — the form exists but validation is missing.
+        # We use _REACHED to check if the form was submitted at all.
+        p1_status = phase_gates.get('self_discovery', {}).get('status', 'NOT_STARTED')
+        p2_status = phase_gates.get('idea_discovery', {}).get('status', 'NOT_STARTED')
+
+        if p1_status not in _REACHED:
+            return 'Phase 1 not started — complete the Self Discovery assessment first'
+        if p1_status == 'DRAFT_COMPLETE':
+            return 'Phase 1 form complete but not validated — review your Founder Profile'
+        if p2_status not in _REACHED:
+            return 'Phase 2 not started — complete the Idea Discovery assessment'
+        if p2_status == 'DRAFT_COMPLETE':
+            missing = phase_gates.get('idea_discovery', {}).get('validation_missing', [])
+            gap_detail = missing[0] if missing else 'validation criteria not met'
+            return f'Phase 2 draft complete but not validated — {gap_detail}'
         if not customer_val:
             return 'Target customer not defined — Phase 2 incomplete'
         if not has_direct:
@@ -787,16 +807,37 @@ class MindMapService:
     def _recommended_action(
         self, phase_gates: dict, has_direct: bool, p4_gate: dict
     ) -> Dict[str, Any]:
-        if phase_gates.get('self_discovery', {}).get('status') not in _DONE:
+        # T-SOT-7: Recommended actions must reflect canonical status.
+        # DRAFT_COMPLETE phases need VALIDATION, not completion.
+        # Only VALIDATED_COMPLETE phases are truly done.
+        p1_status = phase_gates.get('self_discovery', {}).get('status', 'NOT_STARTED')
+        p2_status = phase_gates.get('idea_discovery', {}).get('status', 'NOT_STARTED')
+        p3_status = phase_gates.get('market_research', {}).get('status', 'NOT_STARTED')
+
+        if p1_status == 'NOT_STARTED':
             return {
                 'type': 'START_PHASE_1',
                 'reason': 'Phase 1 is the foundation of the venture map.',
                 'path': '/assessment/self-discovery-assessment',
             }
-        if phase_gates.get('idea_discovery', {}).get('status') not in _DONE:
+        if p1_status == 'DRAFT_COMPLETE':
+            p1_missing = phase_gates.get('self_discovery', {}).get('validation_missing', [])
+            return {
+                'type': 'VALIDATE_PHASE_1',
+                'reason': p1_missing[0] if p1_missing else 'Phase 1 form is done but needs validation.',
+                'path': '/assessment/self-discovery-assessment',
+            }
+        if p2_status in ('NOT_STARTED', 'IN_PROGRESS'):
             return {
                 'type': 'COMPLETE_PHASE_2',
                 'reason': 'Phase 2 defines the core venture concept, problem, and target customer.',
+                'path': '/assessment/idea-discovery',
+            }
+        if p2_status == 'DRAFT_COMPLETE':
+            p2_missing = phase_gates.get('idea_discovery', {}).get('validation_missing', [])
+            return {
+                'type': 'VALIDATE_PHASE_2',
+                'reason': p2_missing[0] if p2_missing else 'Phase 2 form is done but needs validation.',
                 'path': '/assessment/idea-discovery',
             }
         if not has_direct:
@@ -806,6 +847,13 @@ class MindMapService:
                     'Target customer and market verdict remain assumed '
                     'until direct/behavioral evidence exists.'
                 ),
+                'path': '/evidence-ledger',
+            }
+        if p3_status == 'DRAFT_COMPLETE':
+            p3_missing = phase_gates.get('market_research', {}).get('validation_missing', [])
+            return {
+                'type': 'VALIDATE_PHASE_3',
+                'reason': p3_missing[0] if p3_missing else 'Phase 3 form complete — add required evidence.',
                 'path': '/evidence-ledger',
             }
         if p4_gate.get('locked'):

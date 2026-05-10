@@ -15,6 +15,7 @@ import path from 'node:path'
 
 const FE_SRC = '/workspace/changepreneurship-enhanced/src'
 const BE_SRC = '/workspace/changepreneurship-backend/src'
+const BE_ROOT = '/workspace/changepreneurship-backend'
 
 /** Recursively collect all files under a directory, optionally filtered by extension */
 function collectFiles(dir, exts = null) {
@@ -1040,3 +1041,209 @@ test('@guard actions.py execute endpoint guards against non-APPROVED status', ()
   )
 })
 
+// =============================================================================
+// Sprint 2 — Platform-Wide Single Source of Truth guards (59–72)
+// Every surface must project from VentureStateService, not local heuristics.
+// =============================================================================
+
+// ── 59. mind_map_service._DONE must NOT include DRAFT_COMPLETE ───────────────
+test('@guard mind_map_service _DONE must only contain VALIDATED_COMPLETE (not DRAFT_COMPLETE)', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must have the canonical _VALIDATED constant
+  expect(content, 'mind_map_service must define _VALIDATED tuple').toMatch(/_VALIDATED/)
+  // Must NOT assign _DONE to include DRAFT_COMPLETE
+  const lines = content.split('\n')
+  const doneLine = lines.find(l => /^_DONE\s*=/.test(l.trim()))
+  expect(doneLine, '_DONE assignment must exist').toBeTruthy()
+  expect(doneLine, '_DONE must NOT include DRAFT_COMPLETE').not.toMatch(/DRAFT_COMPLETE/)
+})
+
+// ── 60. mind_map_service evidence nodes must use canonical evidence_status ───
+test('@guard mind_map_service evidence nodes must NOT default status to "VALIDATED"', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'mind_map_service must use ev.evidence_status for evidence nodes').toMatch(
+    /ev\.evidence_status/
+  )
+  expect(content, "mind_map_service must NOT hardcode 'VALIDATED' as default evidence status").not.toMatch(
+    /else\s*['"]\s*VALIDATED\s*['"]/
+  )
+})
+
+// ── 61. assessment /phases API must return canonical_status field ─────────────
+test('@guard assessment.py get_assessment_phases must add canonical_status from VentureState', () => {
+  const f = path.join(BE_SRC, 'routes/assessment.py')
+  expect(fs.existsSync(f), 'assessment.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'assessment.py must use CanonicalPhaseStatusAdapter').toMatch(
+    /CanonicalPhaseStatusAdapter/
+  )
+  expect(content, "assessment.py /phases must set phase['canonical_status']").toMatch(
+    /canonical_status/
+  )
+  expect(content, "assessment.py /phases must set validated_complete").toMatch(
+    /validated_complete/
+  )
+})
+
+// ── 62. assessment.py must label is_completed as form-level only ──────────────
+test('@guard assessment.py must label is_completed as form-level only, not product completion', () => {
+  const f = path.join(BE_SRC, 'routes/assessment.py')
+  expect(fs.existsSync(f), 'assessment.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'assessment.py must expose form_completed alias').toMatch(/form_completed/)
+  expect(content, 'assessment.py /phases must include validation_missing').toMatch(/validation_missing/)
+})
+
+// ── 63. venture_profile.py must use VentureState for completed_phases ─────────
+test('@guard venture_profile.py completed_phases must come from VentureStateService', () => {
+  const f = path.join(BE_SRC, 'routes/venture_profile.py')
+  expect(fs.existsSync(f), 'venture_profile.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'venture_profile.py must use CanonicalPhaseStatusAdapter for completed_phases').toMatch(
+    /CanonicalPhaseStatusAdapter/
+  )
+  expect(content, 'venture_profile.py must get validated_complete_count from phase_summary').toMatch(
+    /validated_complete_count/
+  )
+})
+
+// ── 64. venture_profile.py must expose draft_phases separately ───────────────
+test('@guard venture_profile.py response must include draft_phases (not conflated with completed_phases)', () => {
+  const f = path.join(BE_SRC, 'routes/venture_profile.py')
+  expect(fs.existsSync(f), 'venture_profile.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'venture_profile.py must return draft_phases field').toMatch(/draft_phases/)
+})
+
+// ── 65. CanonicalPhaseStatusAdapter must exist with required methods ──────────
+test('@guard CanonicalPhaseStatusAdapter must exist with required canonical methods', () => {
+  const f = path.join(BE_SRC, 'services/canonical_phase_status_adapter.py')
+  expect(fs.existsSync(f), 'canonical_phase_status_adapter.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  const requiredMethods = [
+    'get_phase_status',
+    'is_validated_complete',
+    'is_draft_complete',
+    'is_locked',
+    'get_validation_missing',
+    'get_phase_progress_display',
+    'get_current_phase',
+    'get_next_phase',
+    'get_evidence_status',
+    'get_phase_summary',
+  ]
+  for (const method of requiredMethods) {
+    expect(content, `CanonicalPhaseStatusAdapter must have ${method}()`).toMatch(
+      new RegExp(`def ${method}`)
+    )
+  }
+})
+
+// ── 66. CanonicalPhaseStatusAdapter must load from VentureStateService ────────
+test('@guard CanonicalPhaseStatusAdapter must delegate to VentureStateService, not Assessment.is_completed', () => {
+  const f = path.join(BE_SRC, 'services/canonical_phase_status_adapter.py')
+  expect(fs.existsSync(f), 'canonical_phase_status_adapter.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'CanonicalPhaseStatusAdapter must import VentureStateService').toMatch(
+    /VentureStateService/
+  )
+  expect(content, 'CanonicalPhaseStatusAdapter must not import Assessment model').not.toMatch(
+    /from src\.models.*import.*Assessment\b/
+  )
+})
+
+// ── 67. EVIDENCE_STATUS_MAP must have canonical vocabulary ───────────────────
+test('@guard CanonicalPhaseStatusAdapter EVIDENCE_STATUS_MAP must map all 7 strengths canonically', () => {
+  const f = path.join(BE_SRC, 'services/canonical_phase_status_adapter.py')
+  expect(fs.existsSync(f), 'canonical_phase_status_adapter.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  const strengths = ['BEHAVIORAL', 'DIRECT', 'INDIRECT', 'DESK_RESEARCH', 'AI_RESEARCH', 'OPINION', 'BELIEF']
+  for (const s of strengths) {
+    expect(content, `EVIDENCE_STATUS_MAP must include ${s}`).toMatch(new RegExp(`'${s}'`))
+  }
+  expect(content, 'BEHAVIORAL must map to VALIDATING').toMatch(/'BEHAVIORAL':\s*'VALIDATING'/)
+  expect(content, 'DIRECT must map to VALIDATING').toMatch(/'DIRECT':\s*'VALIDATING'/)
+  expect(content, 'BELIEF must map to WEAK').toMatch(/'BELIEF':\s*'WEAK'/)
+})
+
+// ── 68. EvidenceLedgerEntry.to_dict must include evidence_status ─────────────
+test('@guard EvidenceLedgerEntry.to_dict must include evidence_status canonical field', () => {
+  const f = path.join(BE_SRC, 'models/ecosystem.py')
+  expect(fs.existsSync(f), 'ecosystem.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'EvidenceLedgerEntry must have evidence_status property').toMatch(
+    /def evidence_status/
+  )
+  expect(content, 'EvidenceLedgerEntry.to_dict must include evidence_status').toMatch(
+    /'evidence_status':\s*self\.evidence_status/
+  )
+  expect(content, 'EvidenceLedgerEntry.to_dict must include counts_for_direct_gate').toMatch(
+    /counts_for_direct_gate/
+  )
+})
+
+// ── 69. EvidenceLedgerEntry.evidence_status must handle STALE, externally_validated ─
+test('@guard EvidenceLedgerEntry.evidence_status must respect STALE override and externally_validated', () => {
+  const f = path.join(BE_SRC, 'models/ecosystem.py')
+  expect(fs.existsSync(f), 'ecosystem.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'evidence_status must return STALE when is_stale').toMatch(/is_stale.*STALE|STALE.*is_stale/)
+  expect(content, 'evidence_status must return VALIDATED when externally_validated').toMatch(
+    /externally_validated.*VALIDATED|VALIDATED.*externally_validated/
+  )
+})
+
+// ── 70. mind_map_service._critical_gap must distinguish DRAFT_COMPLETE from VALIDATED ─
+test('@guard mind_map_service _critical_gap must treat DRAFT_COMPLETE phases as gaps', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, '_critical_gap must flag DRAFT_COMPLETE as needing validation').toMatch(
+    /DRAFT_COMPLETE.*valid|draft.*not.*validated|draft complete but not validated/i
+  )
+})
+
+// ── 71. mind_map_service._recommended_action must suggest VALIDATE for DRAFT_COMPLETE ─
+test('@guard mind_map_service _recommended_action must suggest validation for DRAFT_COMPLETE phases', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, '_recommended_action must include VALIDATE_PHASE_1 for draft p1').toMatch(
+    /VALIDATE_PHASE_1/
+  )
+  expect(content, '_recommended_action must include VALIDATE_PHASE_2 for draft p2').toMatch(
+    /VALIDATE_PHASE_2/
+  )
+})
+
+// ── 72. canonical_state_contract.md must exist ───────────────────────────────
+test('@guard canonical_state_contract.md must exist at repo root', () => {
+  const contractPath = path.join(BE_ROOT, 'canonical_state_contract.md')
+  expect(fs.existsSync(contractPath), 'canonical_state_contract.md must exist').toBeTruthy()
+  const content = readFile(contractPath)
+
+  expect(content, 'contract must define VALIDATED_COMPLETE as only completion').toMatch(
+    /VALIDATED_COMPLETE/
+  )
+  expect(content, 'contract must address DRAFT_COMPLETE treatment').toMatch(/DRAFT_COMPLETE/)
+  expect(content, 'contract must define evidence status vocabulary').toMatch(
+    /VALIDATING|SUPPORTING|INFORMING/
+  )
+})

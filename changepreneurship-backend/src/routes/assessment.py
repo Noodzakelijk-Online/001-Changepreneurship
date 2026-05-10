@@ -253,20 +253,51 @@ def get_assessment_phases():
             db.session.commit()
         
         # Add progress information to each phase
+        # T-SOT-4: Enrich with canonical status from VentureState (single source of truth)
+        # Legacy fields (is_completed, progress_percentage) kept for form-UI compat only.
+        # Frontend must NOT use is_completed for product gating — use canonical_status instead.
+        try:
+            from src.services.canonical_phase_status_adapter import CanonicalPhaseStatusAdapter
+            adapter = CanonicalPhaseStatusAdapter(user.id)
+            canonical_loaded = True
+        except Exception:
+            adapter = None
+            canonical_loaded = False
+
         for phase in phases:
             assessment = assessment_dict.get(phase['id'])
             if assessment:
                 phase['started_at'] = assessment.started_at.isoformat() if assessment.started_at else None
                 phase['completed_at'] = assessment.completed_at.isoformat() if assessment.completed_at else None
-                phase['is_completed'] = assessment.is_completed
-                phase['progress_percentage'] = assessment.progress_percentage
+                phase['is_completed'] = assessment.is_completed            # form-level only
+                phase['progress_percentage'] = assessment.progress_percentage  # form-level only
                 phase['assessment_id'] = assessment.id
+                phase['form_completed'] = assessment.is_completed          # explicit alias
+                phase['form_progress_percentage'] = assessment.progress_percentage
             else:
                 phase['started_at'] = None
                 phase['completed_at'] = None
-                phase['is_completed'] = False
-                phase['progress_percentage'] = 0.0
+                phase['is_completed'] = False          # form-level only
+                phase['progress_percentage'] = 0.0    # form-level only
                 phase['assessment_id'] = None
+                phase['form_completed'] = False
+                phase['form_progress_percentage'] = 0.0
+
+            # Canonical status from VentureState (the platform truth)
+            if canonical_loaded and adapter:
+                display = adapter.get_phase_progress_display(phase['id'])
+                phase['canonical_status'] = display['canonical_status']
+                phase['validated_complete'] = display['validated_complete']
+                phase['draft_complete'] = display['draft_complete']
+                phase['locked'] = display['locked']
+                phase['validation_missing'] = display['validation_missing']
+            else:
+                # Fallback: derive from form fields only (degraded, never use for gating)
+                phase['canonical_status'] = None
+                phase['validated_complete'] = False
+                phase['draft_complete'] = False
+                phase['locked'] = False
+                phase['validation_missing'] = []
         
         return jsonify({'phases': phases}), 200
         

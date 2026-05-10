@@ -155,6 +155,7 @@ services:
       - ./playwright/tests/__snapshots__:/app/tests/__snapshots__
       - ./changepreneurship-enhanced/src:/workspace/changepreneurship-enhanced/src:ro
       - ./changepreneurship-backend/src:/workspace/changepreneurship-backend/src:ro
+      - ./changepreneurship-backend:/workspace/changepreneurship-backend:ro
     depends_on:
       frontend:
         condition: service_healthy
