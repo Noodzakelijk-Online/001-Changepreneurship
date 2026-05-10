@@ -386,4 +386,82 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
     expect(phasesValidatedCount, 'assessment /phases validated count must match venture/state count').toBe(stateCount)
   })
 
+  test('POST /venture/state/sync must succeed and populate missing VentureRecord fields', async ({ page }) => {
+    /**
+     * T4/T-RUNTIME: The sync endpoint must:
+     *   1. Return HTTP 200 (or 207 on partial) with success:true
+     *   2. NOT return { error: "sync_failed" } — that means the service crashed at import
+     *   3. After sync, Phase 2 must not be stuck on "Venture record not created"
+     *   4. After sync, VentureState and Mind Map must agree (no "sync" message in critical_gap)
+     *
+     * This test catches the ModuleNotFoundError: No module named 'src.extensions' bug.
+     */
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const headers = await authHeaders(page)
+    const syncRes = await page.request.post('/api/v1/venture/state/sync', { headers })
+
+    // Must not crash — any 5xx means the service failed at import/runtime
+    expect(
+      syncRes.status(),
+      `POST /venture/state/sync must not return 5xx. Got ${syncRes.status()}`
+    ).toBeLessThan(500)
+
+    const syncJson = await syncRes.json()
+
+    // success:false is allowed only if partial phase failures, but the sync service itself must load
+    expect(
+      syncJson.error,
+      'sync response must not have top-level error (import crash indicator)'
+    ).toBeUndefined()
+
+    // sync_results must be present
+    expect(syncJson, 'sync response must have sync_results').toHaveProperty('sync_results')
+    expect(syncJson, 'sync response must have venture_state').toHaveProperty('venture_state')
+
+    // idea_discovery sync must not have {error: "exception"} — that means runtime crash
+    const p2Result = syncJson.sync_results?.idea_discovery ?? {}
+    expect(
+      p2Result.error,
+      `idea_discovery sync must not raise an exception. Got: ${JSON.stringify(p2Result)}`
+    ).toBeUndefined()
+
+    // After sync, Phase 2 gate should not be stuck on "Venture record not created"
+    const stateRes = syncJson.venture_state ?? {}
+    const p2Gate = stateRes?.phase_gates?.idea_discovery ?? {}
+    const p2Missing = p2Gate?.validation_missing ?? []
+    const hasCreateMsg = p2Missing.some(m => typeof m === 'string' && m.includes('not created'))
+    expect(
+      hasCreateMsg,
+      `After sync, Phase 2 must not still say "Venture record not created". ` +
+      `validation_missing: ${JSON.stringify(p2Missing)}`
+    ).toBe(false)
+  })
+
+  test('POST /venture/state/sync response must not contain sync_results.error', async ({ page }) => {
+    /**
+     * T4/T-RUNTIME: Guards against the pattern where the endpoint swallows
+     * an import exception and returns { sync_results: { error: "sync_failed" } }
+     * with HTTP 200 — making it impossible to detect the failure from the outside.
+     */
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const headers = await authHeaders(page)
+    const syncRes = await page.request.post('/api/v1/venture/state/sync', { headers })
+    const syncJson = await syncRes.json()
+
+    // The old broken pattern: sync_results is a flat dict with error key
+    // (happened when the service import crashed and the exception was swallowed)
+    expect(
+      (syncJson.sync_results ?? {}).error,
+      'sync_results must NOT have a flat error key — that indicates a service import crash'
+    ).toBeUndefined()
+  })
+
 })

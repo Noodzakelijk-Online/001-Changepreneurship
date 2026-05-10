@@ -576,7 +576,7 @@ const UnifiedDashboard = () => {
         {/* Sprint P1: Active Blockers */}
         <BlockersPanel blockers={blockers} />
 
-        {/* Post-journey panel — only visible when all 7 phases complete */}}
+        {/* Post-journey panel — only visible when all 7 phases complete */}
         <PostJourneyPanel />
 
         {/* Stale-data / re-entry banner — only visible when user has been away 7+ days */}

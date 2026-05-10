@@ -172,21 +172,46 @@ def sync_canonical_artifacts():
     if error:
         return jsonify(error), code
 
+    sync_results = None
+    sync_exception = False
     try:
         from src.services.assessment_to_canonical_artifact_sync import AssessmentToCanonicalArtifactSyncService
         sync_svc = AssessmentToCanonicalArtifactSyncService()
         sync_results = sync_svc.sync_all(user.id)
     except Exception:
         logger.exception('[VentureState] sync_canonical_artifacts failed for user_id=%d', user.id)
-        sync_results = {'error': 'sync_failed'}
+        sync_exception = True
 
-    # Always refresh state after sync regardless of outcome
+    if sync_exception:
+        # Hard failure — return 500 so tests and callers can detect it
+        return jsonify({
+            'success': False,
+            'error': 'sync_service_failed',
+            'message': 'Assessment artifact sync raised an unhandled exception. Check server logs.',
+        }), 500
+
+    # Check if any individual phase sync raised an exception (they return {'error': 'exception'})
+    has_phase_error = any(
+        isinstance(v, dict) and v.get('error') == 'exception'
+        for v in sync_results.values()
+    )
+
+    # Always refresh state after sync
     try:
         state = _state_svc.compute(user.id)
-        return jsonify({'sync_results': sync_results, 'venture_state': state}), 200
     except Exception:
         logger.exception('[VentureState] state refresh after sync failed for user_id=%d', user.id)
-        return jsonify({'sync_results': sync_results, 'error': 'state_refresh_failed'}), 207
+        return jsonify({
+            'success': False,
+            'error': 'state_refresh_failed',
+            'sync_results': sync_results,
+        }), 207
+
+    return jsonify({
+        'success': not has_phase_error,
+        'sync_results': sync_results,
+        'venture_state': state,
+    }), 200 if not has_phase_error else 207
 
 
 @venture_state_bp.route('/venture/state/actions', methods=['GET'])

@@ -738,7 +738,6 @@ export default function ActionCenterPage() {
             </button>
           </div>
         )}
-        )}
 
         {/* Sprint E6: Recommended Action Hero */}
         <RecommendedActionHero recommendation={recommendations[0]} />

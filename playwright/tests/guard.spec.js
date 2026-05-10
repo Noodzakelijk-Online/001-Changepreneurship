@@ -1386,3 +1386,48 @@ test('@guard mind_map_service _recommended_action must accept state_next_action 
     /state_next_action\s*=\s*state\.get/
   )
 })
+
+// =============================================================================
+// Sprint 3 — Runtime import safety guards (81–82)
+// These prevent the ModuleNotFoundError: No module named 'src.extensions' bug
+// from silently breaking the sync service at runtime.
+// =============================================================================
+
+// ── 81. assessment_to_canonical_artifact_sync.py must NOT import from src.extensions ─
+test('@guard assessment_to_canonical_artifact_sync must NOT import from src.extensions', () => {
+  const f = path.join(BE_SRC, 'services/assessment_to_canonical_artifact_sync.py')
+  expect(fs.existsSync(f), 'assessment_to_canonical_artifact_sync.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // The module src.extensions does not exist in this project — importing it crashes at runtime
+  expect(content, 'sync service must NOT import from src.extensions (module does not exist)').not.toMatch(
+    /from src\.extensions import/
+  )
+  // Must use the correct import: db comes from src.models.assessment
+  expect(content, 'sync service must import db from src.models.assessment').toMatch(
+    /from src\.models\.assessment import.*db/
+  )
+  // AssessmentResponse must NOT be imported from a non-existent src.models.assessment_response
+  expect(content, 'sync service must NOT import from src.models.assessment_response (does not exist)').not.toMatch(
+    /from src\.models\.assessment_response import/
+  )
+  // AssessmentResponse must be imported from src.models.assessment
+  expect(content, 'sync service must import AssessmentResponse from src.models.assessment').toMatch(
+    /from src\.models\.assessment import.*AssessmentResponse/
+  )
+})
+
+// ── 82. assessment_to_canonical_artifact_sync.py must use get_response_value(), not .answer ─
+test('@guard assessment_to_canonical_artifact_sync must use get_response_value() not .answer', () => {
+  const f = path.join(BE_SRC, 'services/assessment_to_canonical_artifact_sync.py')
+  expect(fs.existsSync(f), 'assessment_to_canonical_artifact_sync.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // AssessmentResponse model has get_response_value() / response_value, NOT .answer
+  expect(content, 'sync service must NOT access r.answer (field does not exist)').not.toMatch(
+    /\br\.answer\b/
+  )
+  expect(content, 'sync service must use get_response_value() to read response data').toMatch(
+    /get_response_value\(\)/
+  )
+})
