@@ -279,6 +279,16 @@ class VentureStateService:
           ...
         }
         """
+        # Self-heal legacy assessment completions before gate evaluation.
+        # Older frontend flows could mark Phase 1 as 100% complete without
+        # creating the canonical FounderReadinessProfile. Without this sync,
+        # Phase 1 remains DRAFT_COMPLETE and Phase 2 stays locked forever.
+        try:
+            from src.services.assessment_to_canonical_artifact_sync import AssessmentToCanonicalArtifactSyncService
+            AssessmentToCanonicalArtifactSyncService().sync_all(user_id)
+        except Exception:
+            logger.warning('[VentureState] canonical artifact sync failed before gate evaluation')
+
         assessments = Assessment.query.filter_by(user_id=user_id).all()
         assessment_map = {a.phase_id: a for a in assessments}
 

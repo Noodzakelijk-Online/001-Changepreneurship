@@ -231,6 +231,77 @@ test('@smoke [assessment] phase 1 — question renders and first answer is selec
   }
 })
 
+test('@smoke [gate] new user — Phase 1 submit unlocks Phase 2', async ({ request }) => {
+  const suffix = Date.now()
+  const username = `p1_unlock_${suffix}`
+  const password = 'Changepreneurship2024!'
+  const email = `${username}@changepreneurship.test`
+
+  const regResp = await request.post(`${BASE}/api/auth/register`, {
+    data: { username, email, password },
+  })
+  expect(regResp.ok(), `register failed: ${regResp.status()} ${await regResp.text()}`).toBeTruthy()
+  const regBody = await regResp.json()
+  const token = regBody.session_token
+  expect(token, 'register response must include session_token').toBeTruthy()
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+  const beforeResp = await request.post(`${BASE}/api/v1/venture/state/refresh`, { headers, data: {} })
+  expect(beforeResp.ok()).toBeTruthy()
+  const beforeState = await beforeResp.json()
+  expect(beforeState.venture_state.phase_gates.self_discovery.locked).toBe(false)
+  expect(beforeState.venture_state.phase_gates.idea_discovery.locked).toBe(true)
+
+  const phase1Resp = await request.post(`${BASE}/api/v1/phase1/submit`, {
+    headers,
+    data: {
+      financial_runway_months: 12,
+      income_stable: true,
+      debt_pressure_level: 0,
+      has_dependants: false,
+      high_debt: false,
+      weekly_available_hours: 20,
+      schedule_flexibility: 4,
+      paying_customers_exist: false,
+      stress_level: 2,
+      burnout_signals: [],
+      life_chaos_signals: [],
+      acute_personal_crisis: false,
+      motivation_type: 'MISSION',
+      mission_clarity: 4,
+      urgency_type: 'STRATEGIC',
+      domain_skill_level: 4,
+      relevant_experience_years: 3,
+      execution_history: true,
+      problem_defined: true,
+      target_user_specific: true,
+      value_prop_clear: true,
+      risk_tolerance: 3,
+      venture_risk_level: 2,
+      lifestyle_fit: 4,
+      values_alignment: 4,
+      has_non_compete: false,
+      employer_ip_risk: false,
+      immigration_restriction: false,
+      illegal_venture: false,
+      energy_level: 4,
+    },
+  })
+  expect(phase1Resp.ok(), `phase1 submit failed: ${phase1Resp.status()} ${await phase1Resp.text()}`).toBeTruthy()
+
+  const afterResp = await request.post(`${BASE}/api/v1/venture/state/refresh`, { headers, data: {} })
+  expect(afterResp.ok()).toBeTruthy()
+  const afterState = await afterResp.json()
+  const p1 = afterState.venture_state.phase_gates.self_discovery
+  const p2 = afterState.venture_state.phase_gates.idea_discovery
+
+  expect(p1.status).toBe('VALIDATED_COMPLETE')
+  expect(p1.validated).toBe(true)
+  expect(p1.locked).toBe(false)
+  expect(p2.locked).toBe(false)
+  expect(['NOT_STARTED', 'IN_PROGRESS']).toContain(p2.status)
+})
+
 // ─────────────────────────────────────────────────────────────────────────────
 // JOURNEY 7 — Phase 3 Market Research — last section shows completion panel
 // (NOT the old "Complete all sections to see results" dead-end)

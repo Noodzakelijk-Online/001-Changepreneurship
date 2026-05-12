@@ -52,9 +52,11 @@ export function VentureStateProvider({ children }) {
     setIsLoading(false)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Initial fetch on mount
+  // Initial fetch on mount.
+  // Force recompute so legacy/cached gate snapshots self-heal after canonical
+  // artifact syncs, instead of keeping a user locked behind stale state.
   useEffect(() => {
-    fetchState(false)
+    fetchState(true)
   }, [fetchState])
 
   // Refresh on window focus (stale-while-revalidate pattern)

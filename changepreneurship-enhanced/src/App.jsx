@@ -44,7 +44,7 @@ import {
 import { useVentureState } from "./contexts/VentureStateContext"; // Sprint E5 (phase card locks)
 
 // Components
-const SelfDiscoveryAssessment = React.lazy(() => import('./components/assessment/SelfDiscoveryAssessment'));
+const Phase1Form = React.lazy(() => import('./components/assessment/Phase1Form'));
 const IdeaDiscoveryAssessment = React.lazy(() => import('./components/assessment/IdeaDiscoveryAssessment'));
 const MarketResearchTools = React.lazy(() => import('./components/assessment/MarketResearchTools'));
 const BusinessPillarsPlanning = React.lazy(() => import('./components/assessment/BusinessPillarsPlanning'));
@@ -140,7 +140,7 @@ const AssessmentPage = () => {
       color: "from-orange-500 to-red-500",
       duration: "60-90 minutes",
       category: "Foundation & Strategy",
-      component: SelfDiscoveryAssessment,
+      component: Phase1Form,
     },
     {
       id: "idea_discovery",

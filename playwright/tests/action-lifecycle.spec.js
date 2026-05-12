@@ -499,3 +499,67 @@ test.describe('Suite 5 — S2-4: Outcome types → EvidenceLedgerEntry auto-crea
   })
 
 })
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 6 — P0-4: confirm-manual-execution lifecycle enforcement
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('Suite 6 — P0-4: confirm-manual-execution must reject APPROVED (no execute bypass)', () => {
+
+  test('confirm manual execution rejects APPROVED action before execute handoff', async ({ page }) => {
+    await setup(page)
+
+    // Seed a fresh action and approve it (leaves it in APPROVED, not yet executed)
+    const seed = await seedLifecycleFixture(page)
+    const proposedId = seed.proposed_action_id
+    expect(proposedId, 'P0-4: seed must provide a PROPOSED action id').toBeTruthy()
+
+    const { ok: approveOk } = await apiPost(page, `/v1/actions/${proposedId}/approve`)
+    expect(approveOk, 'approve must succeed').toBe(true)
+
+    // P0-4: try to confirm manual execution BEFORE calling /execute
+    // This must be rejected with 422 — APPROVED cannot skip the handoff step
+    const { status, body } = await apiPost(
+      page,
+      `/v1/actions/${proposedId}/confirm-manual-execution`,
+      {
+        confirmation: true,
+        result_summary: 'P0-4 test: attempting to skip manual handoff',
+      }
+    )
+    expect(
+      status,
+      `P0-4: confirm-manual-execution on APPROVED action must return 422, got ${status}: ${JSON.stringify(body)}`
+    ).toBe(422)
+  })
+
+  test('confirm manual execution succeeds after execute (MANUAL_SEND_REQUIRED)', async ({ page }) => {
+    await setup(page)
+
+    // Full proper flow: propose → approve → execute → confirm
+    const seed = await seedLifecycleFixture(page)
+    const proposedId = seed.proposed_action_id
+    expect(proposedId, 'P0-4: seed must provide a PROPOSED action id').toBeTruthy()
+
+    await apiPost(page, `/v1/actions/${proposedId}/approve`)
+    const { body: execBody } = await apiPost(page, `/v1/actions/${proposedId}/execute`)
+    const actionAfterExec = execBody.action
+
+    // Only test confirm if execute transitioned to MANUAL_SEND_REQUIRED
+    if (actionAfterExec?.approval_status !== 'MANUAL_SEND_REQUIRED') {
+      // Real executor went straight to EXECUTED — skip confirm step
+      return
+    }
+
+    const { ok, body } = await apiPost(
+      page,
+      `/v1/actions/${proposedId}/confirm-manual-execution`,
+      {
+        confirmation: true,
+        result_summary: 'P0-4 test: confirmed after execute handoff',
+      }
+    )
+    expect(ok, 'confirm-manual-execution must succeed from MANUAL_SEND_REQUIRED').toBe(true)
+    expect(body.action?.approval_status, 'action must be EXECUTED after confirm').toBe('EXECUTED')
+  })
+
+})

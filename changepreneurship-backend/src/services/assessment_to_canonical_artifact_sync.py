@@ -60,9 +60,45 @@ class AssessmentToCanonicalArtifactSyncService:
             if not assessment:
                 return {'synced': False, 'reason': 'assessment_not_complete'}
             profile = FounderReadinessProfile(
-                user_id=user_id, is_latest=True, assessment_id=assessment.id,
-                skills_experience_score=50, motivation_quality_score=50,
-                commitment_score=50, overall_readiness_score=50,
+                user_id=user_id,
+                version=1,
+                is_latest=True,
+                # Minimal but valid profile for legacy users who completed the
+                # old generic SelfDiscoveryAssessment flow before /phase1/submit
+                # existed. Do not pass non-model fields here; that was breaking
+                # recovery and keeping Phase 1 stuck in DRAFT_COMPLETE.
+                financial_readiness_score=50,
+                financial_readiness_level=1,
+                time_capacity_score=50,
+                time_capacity_level=1,
+                personal_stability_score=50,
+                personal_stability_level=1,
+                motivation_quality_score=50,
+                motivation_quality_level=1,
+                skills_experience_score=50,
+                skills_experience_level=1,
+                founder_idea_fit_score=50,
+                founder_idea_fit_level=1,
+                founder_market_fit_score=50,
+                founder_market_fit_level=1,
+                idea_clarity_score=50,
+                idea_clarity_level=1,
+                market_validity_score=50,
+                market_validity_level=1,
+                business_model_score=50,
+                business_model_level=1,
+                legal_employment_score=50,
+                legal_employment_level=1,
+                health_energy_score=50,
+                health_energy_level=1,
+                network_mentorship_score=50,
+                network_mentorship_level=1,
+                overall_readiness_level=1,
+                recommended_route='CONTINUE',
+                active_blockers=[],
+                compensation_rules_applied=[],
+                burnout_signal=False,
+                overload_signal=False,
             )
             db.session.add(profile)
             db.session.commit()

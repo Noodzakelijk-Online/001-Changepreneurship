@@ -426,19 +426,14 @@ class UserActionService:
 
         action = self._get_action_for_user(action_id, user_id)
 
-        if action.approval_status not in ('MANUAL_SEND_REQUIRED', 'APPROVED'):
+        # P0-4: only MANUAL_SEND_REQUIRED is valid here.
+        # Caller must call /execute first to generate the manual handoff artifact.
+        # Allowing APPROVED → skip is architecturally wrong and removed.
+        if action.approval_status != 'MANUAL_SEND_REQUIRED':
             raise ValueError(
                 f'Action must be MANUAL_SEND_REQUIRED to confirm manual execution '
                 f'(currently {action.approval_status})'
             )
-
-        # If still APPROVED (edge case — user skipped execute step), go through MANUAL_SEND_REQUIRED
-        if action.approval_status == 'APPROVED':
-            if not action.transition('MANUAL_SEND_REQUIRED', actor='system', data={
-                'reason': 'direct_confirm_from_approved',
-            }):
-                raise ValueError(f'Cannot transition to MANUAL_SEND_REQUIRED from {action.approval_status}')
-            db.session.commit()
 
         artifact = {
             'artifact_type': 'MANUAL_CONFIRMATION',

@@ -679,8 +679,12 @@ export function AssessmentProvider({ children }) {
 
     const assessmentId = state.assessmentData[phase]?.assessmentId;
     if (!assessmentId) {
-      // No assessment ID yet — mark complete locally so gates unblock, then navigate.
+      // No assessment ID yet — mark complete locally, then ask VentureState to
+      // recompute from canonical backend artifacts. This is important for
+      // phase-specific submit routes (e.g. /phase1/submit) that create the
+      // canonical artifact before AssessmentContext has hydrated the assessment.
       dispatch({ type: ACTIONS.COMPLETE_PHASE, payload: phase });
+      window.dispatchEvent(new CustomEvent('cp:phase-complete', { detail: { phase } }));
       afterClose?.();
       return;
     }

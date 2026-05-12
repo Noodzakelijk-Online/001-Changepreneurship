@@ -575,7 +575,7 @@ class MindMapService:
                         'kind': 'UserAction',
                         'id': action.id,
                         # lifecycle status preserved here for UI workflow detail
-                        'status': action.approval_status,
+                        'action_status': action.approval_status,
                         'execution_mode': (action.to_dict().get('execution_mode') if hasattr(action, 'to_dict') else None),
                     },
                     'confidence': None,

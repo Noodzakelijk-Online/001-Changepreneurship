@@ -2667,3 +2667,122 @@ test('@guard Guard-V: backend phase2-7 submit routes must call require_phase_unl
   ).toMatch(/def\s+require_phase_unlocked\s*\(/)
 })
 
+// ── 135. Guard-W: mind_map_service must map action lifecycle status to canonical node status ──
+test('@guard Guard-W: mind_map_service must use _action_to_node_status mapping (fixes.md P0-1)', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(
+    content,
+    'Guard-W: mind_map_service must define ACTION_STATUS_TO_NODE_STATUS mapping dict'
+  ).toMatch(/_ACTION_STATUS_TO_NODE_STATUS/)
+
+  expect(
+    content,
+    'Guard-W: mind_map_service must define _action_to_node_status helper function'
+  ).toMatch(/_action_to_node_status/)
+
+  expect(
+    content,
+    'Guard-W: MANUAL_SEND_REQUIRED must map to VALIDATING (not leaking as node status)'
+  ).toMatch(/['"]MANUAL_SEND_REQUIRED['"]\s*:\s*['"]VALIDATING['"]/)
+
+  expect(
+    content,
+    'Guard-W: OUTCOME_RECORDED must map to VALIDATED'
+  ).toMatch(/['"]OUTCOME_RECORDED['"]\s*:\s*['"]VALIDATED['"]/)
+})
+
+// ── 136. Guard-X: mind_map_service ACTION nodes must NOT use action.approval_status directly ──
+test('@guard Guard-X: mind_map_service ACTION nodes must NOT expose raw approval_status as node status (fixes.md P0-1)', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(
+    content,
+    'Guard-X: ACTION node status must NOT be set directly to action.approval_status'
+  ).not.toMatch(/'status'\s*:\s*action\.approval_status/)
+})
+
+// ── 137. Guard-Y: confirm_manual_execution must reject APPROVED (no bypass) ──────────────
+test('@guard Guard-Y: confirm_manual_execution must only accept MANUAL_SEND_REQUIRED (fixes.md P0-4)', () => {
+  const f = path.join(BE_SRC, 'services/user_action_service.py')
+  expect(fs.existsSync(f), 'user_action_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must NOT allow APPROVED in the guard check
+  expect(
+    content,
+    'Guard-Y: confirm_manual_execution must NOT accept APPROVED status'
+  ).not.toMatch(/['"]MANUAL_SEND_REQUIRED['"],\s*['"]APPROVED['"]|['"]APPROVED['"],\s*['"]MANUAL_SEND_REQUIRED['"]/)
+
+  // Must check for MANUAL_SEND_REQUIRED only
+  expect(
+    content,
+    'Guard-Y: confirm_manual_execution must guard with approval_status != MANUAL_SEND_REQUIRED'
+  ).toMatch(/approval_status\s*!=\s*['"]MANUAL_SEND_REQUIRED['"]/)
+})
+
+// ── 138. Guard-Z: Phase 1 active flow must use canonical /phase1/submit ─────
+test('@guard Guard-Z: App.jsx must render Phase1Form for active Phase 1 (lock.md regression)', () => {
+  const fe = path.join(FE_SRC, 'App.jsx')
+  expect(fs.existsSync(fe), 'App.jsx must exist').toBeTruthy()
+  const content = readFile(fe)
+
+  expect(
+    content,
+    'Guard-Z: App.jsx must lazy import Phase1Form so Phase 1 creates FounderReadinessProfile'
+  ).toMatch(/const\s+Phase1Form\s*=\s*React\.lazy\s*\(/)
+
+  const phase1Block = content.match(/id:\s*['"]self_discovery['"][\s\S]{0,500}/)
+  expect(phase1Block, 'Guard-Z: self_discovery phase config must be findable').toBeTruthy()
+
+  expect(
+    phase1Block ? phase1Block[0] : '',
+    'Guard-Z: self_discovery component must be Phase1Form, not legacy SelfDiscoveryAssessment'
+  ).toMatch(/component:\s*Phase1Form/)
+
+  expect(
+    content,
+    'Guard-Z: App.jsx must not lazy import legacy SelfDiscoveryAssessment as the live Phase 1 flow'
+  ).not.toMatch(/const\s+SelfDiscoveryAssessment\s*=\s*React\.lazy/)
+})
+
+// ── 139. Guard-AA: Legacy Phase 1 sync must create valid FounderReadinessProfile ──
+test('@guard Guard-AA: phase1 artifact sync must not pass non-model fields (lock.md regression)', () => {
+  const f = path.join(BE_SRC, 'services/assessment_to_canonical_artifact_sync.py')
+  expect(fs.existsSync(f), 'assessment_to_canonical_artifact_sync.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  const ctor = content.match(/profile\s*=\s*FounderReadinessProfile\s*\(([\s\S]*?)\n\s*\)/)
+  expect(ctor, 'Guard-AA: sync service must instantiate FounderReadinessProfile').toBeTruthy()
+  const ctorBody = ctor ? ctor[1] : ''
+
+  expect(
+    ctorBody,
+    'Guard-AA: FounderReadinessProfile constructor must not receive legacy Assessment field assessment_id'
+  ).not.toMatch(/\bassessment_id\s*=/)
+
+  expect(
+    ctorBody,
+    'Guard-AA: FounderReadinessProfile constructor must not receive non-model commitment_score'
+  ).not.toMatch(/\bcommitment_score\s*=/)
+
+  expect(
+    ctorBody,
+    'Guard-AA: FounderReadinessProfile constructor must not receive non-model overall_readiness_score'
+  ).not.toMatch(/\boverall_readiness_score\s*=/)
+
+  expect(
+    ctorBody,
+    'Guard-AA: sync profile must set model-backed overall_readiness_level'
+  ).toMatch(/\boverall_readiness_level\s*=/)
+
+  expect(
+    ctorBody,
+    'Guard-AA: sync profile must set model-backed recommended_route'
+  ).toMatch(/\brecommended_route\s*=/)
+})
+

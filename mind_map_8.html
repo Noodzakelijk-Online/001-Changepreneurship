@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship Mind Map 8 - Venture Genome</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #06080a;
+      --ink: #f4f7ef;
+      --muted: #aeb8ad;
+      --quiet: #647166;
+      --line: rgba(244,247,239,0.14);
+      --line-strong: rgba(244,247,239,0.32);
+      --bio: #b7ff5f;
+      --blue: #8ce8ff;
+      --pink: #ff7cc2;
+      --amber: #ffd36f;
+      --panel: rgba(8,13,13,0.74);
+      font-family: "Aptos", "Segoe UI", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        linear-gradient(180deg, rgba(6,8,10,0.68), rgba(6,8,10,0.98)),
+        url("changepreneurship-enhanced/public/bg.jpg") center / cover fixed;
+      overflow: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 50% 44%, rgba(183,255,95,0.12), transparent 34%),
+        repeating-radial-gradient(circle at 50% 44%, rgba(244,247,239,0.05) 0 1px, transparent 1px 22px);
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: 64px minmax(0, 1fr);
+    }
+
+    header {
+      display: grid;
+      grid-template-columns: 270px 1fr 320px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(6,8,10,0.8);
+      backdrop-filter: blur(18px);
+    }
+
+    header > * {
+      min-height: 64px;
+      display: flex;
+      align-items: center;
+      padding: 0 18px;
+      border-right: 1px solid var(--line);
+    }
+
+    header > *:last-child { border-right: 0; }
+
+    .brand {
+      gap: 10px;
+      font-size: 0.78rem;
+      font-weight: 860;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+    }
+
+    .brand span {
+      width: 29px;
+      height: 29px;
+      border: 1px solid var(--bio);
+      color: var(--bio);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 0.68rem;
+    }
+
+    .context {
+      justify-content: space-between;
+      gap: 18px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .context b { color: var(--ink); }
+
+    .chips {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .chip {
+      border: 1px solid var(--line);
+      background: rgba(8,13,13,0.68);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 9px;
+      font-size: 0.72rem;
+    }
+
+    .chip.active { background: var(--bio); color: #07100a; border-color: var(--bio); }
+
+    .status {
+      justify-content: space-between;
+      color: var(--quiet);
+      font-size: 0.76rem;
+    }
+
+    .status b { color: var(--amber); }
+
+    main {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr) 350px;
+    }
+
+    aside {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px;
+      background: rgba(6,8,10,0.74);
+      backdrop-filter: blur(14px);
+    }
+
+    .left { border-right: 1px solid var(--line); }
+    .right { border-left: 1px solid var(--line); }
+
+    .panel {
+      border: 1px solid var(--line);
+      background: rgba(8,13,13,0.74);
+      border-radius: 22px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .panel h2,
+    .panel h3 {
+      margin: 0 0 14px;
+      color: var(--quiet);
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(244,247,239,0.08);
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .row:last-child { border-bottom: 0; }
+    .row b { color: var(--ink); }
+
+    .lab {
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(6,8,10,0.58);
+    }
+
+    .lab-title {
+      position: absolute;
+      left: 24px;
+      top: 20px;
+      color: var(--quiet);
+      font-size: 0.72rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .sequence {
+      width: min(100%, 610px);
+      display: grid;
+      gap: 13px;
+    }
+
+    .gene-pair {
+      display: grid;
+      grid-template-columns: minmax(110px, 1fr) 64px minmax(110px, 1fr);
+      gap: 12px;
+      align-items: center;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      padding: 0;
+      text-align: left;
+    }
+
+    .gene-pair:hover .gene,
+    .gene-pair.active .gene {
+      border-color: var(--bio);
+      background: rgba(15,24,20,0.92);
+    }
+
+    .gene {
+      min-height: 70px;
+      border: 1px solid var(--line);
+      background: rgba(8,13,13,0.76);
+      border-radius: 22px;
+      padding: 12px;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    .gene span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.62rem;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .gene b {
+      display: block;
+      margin-top: 6px;
+      font-size: 0.86rem;
+      line-height: 1.15;
+    }
+
+    .bond {
+      height: 2px;
+      background: linear-gradient(90deg, transparent, currentColor, transparent);
+      color: var(--bio);
+      position: relative;
+    }
+
+    .bond::before,
+    .bond::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1px solid currentColor;
+      background: rgba(6,8,10,0.9);
+      transform: translateY(-50%);
+    }
+
+    .bond::before { left: -2px; }
+    .bond::after { right: -2px; }
+
+    .gene-pair:nth-child(2n) .bond { color: var(--blue); }
+    .gene-pair:nth-child(3n) .bond { color: var(--amber); }
+    .gene-pair:nth-child(4n) .bond { color: var(--pink); }
+
+    .inspect-title {
+      margin: 0;
+      font-size: 1.35rem;
+      line-height: 1.12;
+    }
+
+    .inspect-copy {
+      margin: 12px 0 0;
+      color: var(--muted);
+      line-height: 1.58;
+      font-size: 0.9rem;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .meta {
+      border: 1px solid rgba(244,247,239,0.1);
+      border-radius: 16px;
+      padding: 10px;
+      background: rgba(6,8,10,0.44);
+    }
+
+    .meta span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.62rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-weight: 850;
+      margin-bottom: 5px;
+    }
+
+    .meta b { color: var(--ink); font-size: 0.78rem; }
+
+    .reason {
+      margin-top: 16px;
+      border: 1px solid rgba(255,211,111,0.34);
+      border-radius: 16px;
+      padding: 13px;
+      background: rgba(255,211,111,0.08);
+      color: #f2dca0;
+      line-height: 1.48;
+      font-size: 0.86rem;
+    }
+
+    .trace {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .trace-row {
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(244,247,239,0.08);
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.4;
+    }
+
+    .trace-row:last-child { border-bottom: 0; }
+    .trace-row b {
+      display: block;
+      color: var(--bio);
+      font-size: 0.68rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+
+    @media (max-width: 1120px) {
+      body { overflow: auto; }
+      .app { height: auto; }
+      header,
+      main {
+        grid-template-columns: 1fr;
+      }
+      header > *,
+      .left,
+      .right {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .lab { min-height: 720px; }
+    }
+
+    @media (max-width: 720px) {
+      .context,
+      .status {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .lab {
+        min-height: auto;
+        display: block;
+        padding-top: 70px;
+      }
+      .gene-pair {
+        grid-template-columns: 1fr;
+      }
+      .bond {
+        width: 2px;
+        height: 24px;
+        justify-self: center;
+        background: linear-gradient(180deg, transparent, currentColor, transparent);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand"><span>CP</span> Venture Genome</div>
+      <div class="context">
+        <div>Concept 08 / <b>decision DNA sequencer</b></div>
+        <div class="chips">
+          <button class="chip active" type="button">all genes</button>
+          <button class="chip" type="button">mutations</button>
+          <button class="chip" type="button">blocked</button>
+        </div>
+      </div>
+      <div class="status">
+        <span>sequence <b>v18</b></span>
+        <span>mutation <b>P4 blocked</b></span>
+      </div>
+    </header>
+
+    <main>
+      <aside class="left" aria-label="Genome summary">
+        <section class="panel">
+          <h2>Genome readout</h2>
+          <div class="row"><span>Organism</span><b>VENTURE</b></div>
+          <div class="row"><span>Segment gene</span><b>PRE-SEED</b></div>
+          <div class="row"><span>Value gene</span><b>CLARITY</b></div>
+          <div class="row"><span>Mutation</span><b>WTP GAP</b></div>
+        </section>
+        <section class="panel">
+          <h3>Gene rules</h3>
+          <div class="row"><span>State</span><b>BASE</b></div>
+          <div class="row"><span>Evidence</span><b>MUTATES</b></div>
+          <div class="row"><span>Gate</span><b>EXPRESSES</b></div>
+          <div class="row"><span>Action</span><b>REPAIRS</b></div>
+        </section>
+      </aside>
+
+      <section class="lab" aria-label="Venture genome mind map">
+        <div class="lab-title">Decision DNA / click a gene pair</div>
+        <div class="sequence">
+          <button class="gene-pair active" type="button" data-id="state">
+            <div class="gene"><span>state gene</span><b>Pre-seed founders</b></div>
+            <div class="bond"></div>
+            <div class="gene"><span>system expression</span><b>Evidence must match segment</b></div>
+          </button>
+          <button class="gene-pair" type="button" data-id="pain">
+            <div class="gene"><span>pain gene</span><b>Clarity under pressure</b></div>
+            <div class="bond"></div>
+            <div class="gene"><span>system expression</span><b>Value Zone rises</b></div>
+          </button>
+          <button class="gene-pair" type="button" data-id="proof">
+            <div class="gene"><span>proof gene</span><b>Direct + behavioral evidence</b></div>
+            <div class="bond"></div>
+            <div class="gene"><span>system expression</span><b>Gate confidence improves</b></div>
+          </button>
+          <button class="gene-pair" type="button" data-id="blocker">
+            <div class="gene"><span>mutation</span><b>Pricing proof gap</b></div>
+            <div class="bond"></div>
+            <div class="gene"><span>system expression</span><b>Phase 4 remains blocked</b></div>
+          </button>
+          <button class="gene-pair" type="button" data-id="action">
+            <div class="gene"><span>repair gene</span><b>Pricing proof sprint</b></div>
+            <div class="bond"></div>
+            <div class="gene"><span>system expression</span><b>New evidence can unlock</b></div>
+          </button>
+        </div>
+      </section>
+
+      <aside class="right" aria-label="Gene inspector">
+        <section class="panel">
+          <h3>Gene inspector</h3>
+          <h1 class="inspect-title" id="title">State Gene</h1>
+          <p class="inspect-copy" id="copy">The segment gene defines which evidence can influence gates, value zones and next actions.</p>
+          <div class="meta-grid">
+            <div class="meta"><span>Status</span><b id="status">BASE</b></div>
+            <div class="meta"><span>Confidence</span><b id="confidence">71</b></div>
+            <div class="meta"><span>Source</span><b id="source">VENTURE_STATE</b></div>
+            <div class="meta"><span>Impact</span><b id="impact">GLOBAL</b></div>
+          </div>
+          <div class="reason" id="reason">When the segment gene changes, the whole sequence must be reinterpreted.</div>
+        </section>
+        <section class="panel">
+          <h3>Expression trace</h3>
+          <div class="trace" id="trace">
+            <div class="trace-row"><b>Reads</b>primary segment and offer</div>
+            <div class="trace-row"><b>Expresses</b>evidence relevance and gate rules</div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    const data = {
+      state: {
+        title: "State Gene",
+        copy: "The segment gene defines which evidence can influence gates, value zones and next actions.",
+        status: "BASE",
+        confidence: "71",
+        source: "VENTURE_STATE",
+        impact: "GLOBAL",
+        reason: "When the segment gene changes, the whole sequence must be reinterpreted.",
+        trace: [["Reads", "primary segment and offer"], ["Expresses", "evidence relevance and gate rules"]]
+      },
+      pain: {
+        title: "Pain Gene",
+        copy: "The strongest pain cluster expresses as the current Value Zone.",
+        status: "PROMISING",
+        confidence: "74",
+        source: "VALUE_ENGINE",
+        impact: "STRATEGY",
+        reason: "Pain without proof is only a partial expression. It needs willingness evidence to fully mature.",
+        trace: [["Reads", "interviews and survey clusters"], ["Expresses", "Value Zone score and messaging focus"]]
+      },
+      proof: {
+        title: "Proof Gene",
+        copy: "Direct and behavioral evidence mutate the venture toward validated confidence.",
+        status: "VALIDATING",
+        confidence: "72",
+        source: "LEDGER",
+        impact: "GATES",
+        reason: "The stronger the evidence gene, the more downstream decisions can safely express.",
+        trace: [["Reads", "validated ledger entries"], ["Expresses", "gate eligibility and risk reduction"]]
+      },
+      blocker: {
+        title: "Pricing Mutation",
+        copy: "The current mutation prevents Phase 4 from expressing as validated.",
+        status: "BLOCKED",
+        confidence: "39",
+        source: "GATE_EVALUATOR",
+        impact: "UNLOCK",
+        reason: "Draft completion cannot override a missing willingness-to-pay gene.",
+        trace: [["Reads", "P4 rule set"], ["Expresses", "blocked gate and required proof"]]
+      },
+      action: {
+        title: "Repair Gene",
+        copy: "The next action is a repair sequence designed to produce the missing proof.",
+        status: "READY",
+        confidence: "82",
+        source: "ACTION_ENGINE",
+        impact: "EXECUTION",
+        reason: "The action should mutate the evidence ledger, not just advise the founder.",
+        trace: [["Reads", "pricing blocker"], ["Expresses", "six-call proof sprint"]]
+      }
+    };
+
+    const pairs = document.querySelectorAll(".gene-pair");
+    const set = (id, value) => { document.getElementById(id).textContent = value; };
+
+    function selectPair(id) {
+      const item = data[id];
+      if (!item) return;
+      pairs.forEach((pair) => pair.classList.toggle("active", pair.dataset.id === id));
+      set("title", item.title);
+      set("copy", item.copy);
+      set("status", item.status);
+      set("confidence", item.confidence);
+      set("source", item.source);
+      set("impact", item.impact);
+      set("reason", item.reason);
+      document.getElementById("trace").innerHTML = item.trace
+        .map(([tag, text]) => `<div class="trace-row"><b>${tag}</b>${text}</div>`)
+        .join("");
+    }
+
+    pairs.forEach((pair) => {
+      pair.addEventListener("click", () => selectPair(pair.dataset.id));
+    });
+  </script>
+</body>
+</html>

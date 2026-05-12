@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship - Landing Concept 8</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #06080a;
+      --ink: #f4f7ef;
+      --muted: #aeb8ad;
+      --quiet: #647166;
+      --line: rgba(244,247,239,0.14);
+      --line-strong: rgba(244,247,239,0.32);
+      --bio: #b7ff5f;
+      --blue: #8ce8ff;
+      --pink: #ff7cc2;
+      --amber: #ffd36f;
+      --panel: rgba(8, 13, 13, 0.74);
+      --panel-strong: rgba(13, 20, 19, 0.92);
+      font-family: "Aptos", "Segoe UI", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 50% 18%, rgba(183,255,95,0.13), transparent 30%),
+        linear-gradient(180deg, rgba(6,8,10,0.48), rgba(6,8,10,0.98) 78%),
+        url("changepreneurship-enhanced/public/bg.jpg") center top / cover fixed;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        repeating-radial-gradient(circle at 50% 42%, rgba(244,247,239,0.06) 0 1px, transparent 1px 18px),
+        linear-gradient(90deg, transparent 0 53px, rgba(183,255,95,0.035) 54px, transparent 55px);
+      opacity: 0.48;
+      mask-image: radial-gradient(circle at center, black 0, black 66%, transparent 100%);
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 50% { opacity: 0.42; } }
+    @keyframes rise {
+      from { transform: translateY(34px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .shell {
+      position: relative;
+      z-index: 1;
+    }
+
+    .nav {
+      min-height: 64px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 clamp(16px, 4vw, 54px);
+      border-bottom: 1px solid var(--line);
+      background: rgba(6,8,10,0.76);
+      backdrop-filter: blur(18px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.78rem;
+      font-weight: 860;
+      text-transform: uppercase;
+      letter-spacing: 0.13em;
+    }
+
+    .brand i {
+      width: 29px;
+      height: 29px;
+      border: 1px solid var(--bio);
+      color: var(--bio);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-style: normal;
+      font-size: 0.68rem;
+    }
+
+    .navlinks {
+      display: flex;
+      gap: 22px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .navlinks a:hover { color: var(--ink); }
+
+    .nav-action {
+      justify-self: end;
+      padding: 9px 13px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: rgba(13,20,19,0.68);
+      font-weight: 760;
+      font-size: 0.8rem;
+    }
+
+    .hero {
+      min-height: calc(100vh - 64px);
+      display: grid;
+      align-content: center;
+      gap: 26px;
+      padding: clamp(34px, 5vw, 64px) clamp(16px, 5vw, 68px) 58px;
+    }
+
+    .intro {
+      max-width: 840px;
+      margin: 0 auto;
+      text-align: center;
+      animation: rise 700ms ease both;
+    }
+
+    .code {
+      color: var(--bio);
+      font-size: 0.72rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      font-weight: 880;
+    }
+
+    h1 {
+      margin: 16px auto 0;
+      max-width: 760px;
+      font-size: clamp(2.15rem, 5vw, 4.8rem);
+      line-height: 0.98;
+      letter-spacing: -0.02em;
+      font-weight: 820;
+    }
+
+    .lead {
+      max-width: 690px;
+      margin: 18px auto 0;
+      color: #dae2d8;
+      line-height: 1.68;
+      font-size: clamp(0.98rem, 1.3vw, 1.13rem);
+    }
+
+    .genome-stage {
+      width: min(100%, 1120px);
+      min-height: 520px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 260px minmax(320px, 1fr) 260px;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .capsules {
+      display: grid;
+      gap: 12px;
+    }
+
+    .capsule {
+      min-height: 116px;
+      padding: 15px;
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      background: linear-gradient(180deg, rgba(13,20,19,0.82), rgba(6,8,10,0.56));
+    }
+
+    .capsule span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.66rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .capsule b {
+      display: block;
+      margin-top: 13px;
+      font-size: 0.96rem;
+      line-height: 1.16;
+    }
+
+    .capsule p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 0.76rem;
+      line-height: 1.4;
+    }
+
+    .sequencer {
+      position: relative;
+      min-height: 560px;
+      border: 1px solid var(--line);
+      border-radius: 36px;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(183,255,95,0.12), transparent 36%),
+        rgba(8,13,13,0.62);
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+
+    .sequencer::before {
+      content: "";
+      position: absolute;
+      width: min(70vw, 520px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      border: 1px solid rgba(244,247,239,0.08);
+      background:
+        conic-gradient(from 0deg, transparent 0 16deg, rgba(183,255,95,0.22) 17deg 21deg, transparent 22deg 94deg, rgba(140,232,255,0.2) 95deg 99deg, transparent 100deg 186deg, rgba(255,124,194,0.2) 187deg 191deg, transparent 192deg 360deg);
+      animation: spin 28s linear infinite;
+    }
+
+    .helix {
+      position: relative;
+      width: 320px;
+      height: 470px;
+      z-index: 1;
+    }
+
+    .pair {
+      position: absolute;
+      left: 50%;
+      width: 250px;
+      margin-left: -125px;
+      height: 28px;
+      display: grid;
+      grid-template-columns: 44px 1fr 44px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .pair i {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: block;
+      border: 1px solid currentColor;
+      background: rgba(6,8,10,0.84);
+      box-shadow: 0 0 18px currentColor;
+    }
+
+    .pair .bar {
+      height: 2px;
+      background: linear-gradient(90deg, transparent, currentColor, transparent);
+      opacity: 0.7;
+    }
+
+    .pair .left-dot { justify-self: start; }
+    .pair .right-dot { justify-self: end; }
+
+    .p1 { top: 8%; color: var(--bio); transform: rotate(-18deg); }
+    .p2 { top: 18%; color: var(--blue); transform: rotate(14deg); }
+    .p3 { top: 28%; color: var(--amber); transform: rotate(-16deg); }
+    .p4 { top: 38%; color: var(--pink); transform: rotate(16deg); }
+    .p5 { top: 48%; color: var(--bio); transform: rotate(-15deg); }
+    .p6 { top: 58%; color: var(--blue); transform: rotate(15deg); }
+    .p7 { top: 68%; color: var(--amber); transform: rotate(-13deg); }
+    .p8 { top: 78%; color: var(--pink); transform: rotate(14deg); }
+
+    .genome-core {
+      position: absolute;
+      inset: 50% auto auto 50%;
+      width: 170px;
+      min-height: 104px;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      border: 1px solid rgba(183,255,95,0.48);
+      border-radius: 26px;
+      background: rgba(6,8,10,0.84);
+      padding: 18px;
+      z-index: 2;
+    }
+
+    .genome-core span {
+      color: var(--quiet);
+      font-size: 0.62rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .genome-core b {
+      display: block;
+      margin-top: 7px;
+      font-size: 1.02rem;
+      line-height: 1.12;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .button {
+      min-height: 43px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 15px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: rgba(13,20,19,0.7);
+      font-weight: 780;
+      font-size: 0.84rem;
+    }
+
+    .button.primary {
+      color: #08100c;
+      background: var(--bio);
+      border-color: var(--bio);
+    }
+
+    section {
+      padding: 78px clamp(16px, 5vw, 68px);
+      border-top: 1px solid var(--line);
+      background: rgba(6,8,10,0.92);
+    }
+
+    .section-head {
+      max-width: 820px;
+      margin: 0 auto 34px;
+      text-align: center;
+    }
+
+    h2 {
+      margin: 12px auto 0;
+      max-width: 760px;
+      font-size: clamp(2rem, 4.5vw, 4.2rem);
+      line-height: 1;
+      letter-spacing: -0.018em;
+    }
+
+    .section-head p {
+      max-width: 650px;
+      margin: 18px auto 0;
+      color: var(--muted);
+      line-height: 1.68;
+    }
+
+    .gene-grid {
+      width: min(100%, 1020px);
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .gene {
+      min-height: 210px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      background: rgba(13,20,19,0.72);
+    }
+
+    .gene span {
+      color: var(--quiet);
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .gene b {
+      display: block;
+      margin-top: 44px;
+      font-size: 1rem;
+    }
+
+    .gene p {
+      margin: 11px 0 0;
+      color: var(--muted);
+      line-height: 1.5;
+      font-size: 0.82rem;
+    }
+
+    .close {
+      background:
+        linear-gradient(180deg, rgba(6,8,10,0.82), rgba(6,8,10,0.96)),
+        url("changepreneurship-enhanced/public/bg.jpg") center bottom / cover fixed;
+    }
+
+    @media (max-width: 1080px) {
+      .genome-stage {
+        grid-template-columns: 1fr;
+      }
+      .capsules,
+      .gene-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        display: grid;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .nav { grid-template-columns: 1fr auto; }
+      .navlinks { display: none; }
+      .intro, .section-head { text-align: left; }
+      .actions { justify-content: flex-start; }
+      .capsules,
+      .gene-grid {
+        grid-template-columns: 1fr;
+      }
+      .sequencer { min-height: 500px; }
+      .helix { width: 280px; }
+      .pair { width: 220px; margin-left: -110px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="nav">
+      <a class="brand" href="#"><i>CP</i> Changepreneurship</a>
+      <nav class="navlinks" aria-label="Sections">
+        <a href="#genes">Genes</a>
+        <a href="#position">Position</a>
+      </nav>
+      <a class="nav-action" href="#genome">Sequence venture</a>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="intro">
+          <div class="code">Concept 08 / venture genome</div>
+          <h1>Every venture has a decision DNA.</h1>
+          <p class="lead">
+            Changepreneurship sequences the founder’s current reality into genes: state, proof, gates,
+            value and action. When evidence mutates, the whole venture genome updates.
+          </p>
+        </div>
+
+        <div id="genome" class="genome-stage">
+          <div class="capsules">
+            <article class="capsule"><span>gene 01</span><b>State Gene</b><p>Segment, offer and constraints define what truth means.</p></article>
+            <article class="capsule"><span>gene 02</span><b>Evidence Gene</b><p>Every claim carries proof strength, freshness and source quality.</p></article>
+          </div>
+
+          <div class="sequencer" aria-label="Venture genome sequencer">
+            <div class="helix">
+              <div class="pair p1"><i class="left-dot"></i><span class="bar"></span><i class="right-dot"></i></div>
+              <div class="pair p2"><i class="left-dot"></i><span class="bar"></span><i class="right-dot"></i></div>
+              <div class="pair p3"><i class="left-dot"></i><span class="bar"></span><i class="right-dot"></i></div>
+              <div class="pair p4"><i class="left-dot"></i><span class="bar"></span><i class="right-dot"></i></div>
+              <div class="pair p5"><i class="left-dot"></i><span class="bar"></span><i class="right-dot"></i></div>
+              <div class="pair p6"><i class="left-dot"></i><span class="bar"></span><i class="right-dot"></i></div>
+              <div class="pair p7"><i class="left-dot"></i><span class="bar"></span><i class="right-dot"></i></div>
+              <div class="pair p8"><i class="left-dot"></i><span class="bar"></span><i class="right-dot"></i></div>
+              <div class="genome-core"><span>current mutation</span><b>P4 blocked by WTP proof gap</b></div>
+            </div>
+          </div>
+
+          <div class="capsules">
+            <article class="capsule"><span>gene 03</span><b>Gate Gene</b><p>Rules decide whether progress is draft, validated or blocked.</p></article>
+            <article class="capsule"><span>gene 04</span><b>Action Gene</b><p>The next move exists to create the missing proof.</p></article>
+          </div>
+        </div>
+
+        <div class="actions">
+          <a class="button primary" href="#genes">Read the genes</a>
+          <a class="button" href="#position">Why it is different</a>
+        </div>
+      </section>
+
+      <section id="genes">
+        <div class="section-head">
+          <div class="code">Gene protocol</div>
+          <h2>A revolutionary metaphor that still maps to real product logic.</h2>
+          <p>
+            This direction makes the ecosystem feel alive without becoming random decoration.
+            Each gene is a real product responsibility, and each mutation is a traceable state change.
+          </p>
+        </div>
+        <div class="gene-grid">
+          <article class="gene"><span>state</span><b>Defines the venture organism.</b><p>Canonical state is the base sequence that every other gene reads.</p></article>
+          <article class="gene"><span>evidence</span><b>Mutates confidence.</b><p>Direct and behavioral proof change what the system can trust.</p></article>
+          <article class="gene"><span>gate</span><b>Controls expression.</b><p>Validated genes unlock new workflows; weak genes remain dormant.</p></article>
+          <article class="gene"><span>action</span><b>Produces new evidence.</b><p>Actions are designed to mutate the sequence toward stronger truth.</p></article>
+        </div>
+      </section>
+
+      <section id="position" class="close">
+        <div class="section-head">
+          <div class="code">Design position</div>
+          <h2>Not a dashboard. Not a map. A venture sequencer.</h2>
+          <p>
+            Version 8 treats Changepreneurship as a living intelligence system. It is high-tech,
+            but the visual concept comes from the app’s core promise: evidence changes the future shape of the venture.
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

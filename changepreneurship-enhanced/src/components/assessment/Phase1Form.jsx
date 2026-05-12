@@ -378,6 +378,12 @@ export default function Phase1Form({ onSubmitSuccess }) {
       } catch (_e) {
         // Non-blocking — FRP was created, assessment marking is secondary
       }
+      // Phase 1 submit creates the canonical FounderReadinessProfile. Force the
+      // VentureState provider to refetch gates even when AssessmentContext did
+      // not yet know the assessment_id and completePhase() only updated locally.
+      window.dispatchEvent(new CustomEvent('cp:phase-complete', {
+        detail: { phase: 'self_discovery' },
+      }))
 
       if (onSubmitSuccess) {
         onSubmitSuccess(data)
