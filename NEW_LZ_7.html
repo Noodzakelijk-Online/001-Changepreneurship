@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship - Landing Concept 7</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07070b;
+      --ink: #f6f3ea;
+      --muted: #a9aaa7;
+      --quiet: #656b70;
+      --line: rgba(246,243,234,0.15);
+      --line-strong: rgba(246,243,234,0.34);
+      --ice: #bff7ff;
+      --lime: #d4ff7a;
+      --rose: #ff8ca3;
+      --orange: #ffb36b;
+      --panel: rgba(12, 12, 18, 0.72);
+      --panel-2: rgba(18, 18, 26, 0.88);
+      font-family: "Satoshi", "Aptos", "Segoe UI", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        linear-gradient(180deg, rgba(7,7,11,0.48), rgba(7,7,11,0.96) 76%),
+        radial-gradient(circle at 50% 12%, rgba(191,247,255,0.14), transparent 28%),
+        url("changepreneurship-enhanced/public/bg.jpg") center top / cover fixed;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(110deg, transparent 0 44%, rgba(191,247,255,0.05) 45%, transparent 46% 100%),
+        repeating-linear-gradient(90deg, rgba(246,243,234,0.03) 0 1px, transparent 1px 72px);
+      mix-blend-mode: screen;
+    }
+
+    @keyframes layerFloat {
+      0%, 100% { transform: translateY(0) rotateX(54deg) rotateZ(-24deg); }
+      50% { transform: translateY(-14px) rotateX(54deg) rotateZ(-24deg); }
+    }
+
+    @keyframes scan {
+      0% { transform: translateY(-100%); opacity: 0; }
+      20%, 70% { opacity: 0.55; }
+      100% { transform: translateY(100%); opacity: 0; }
+    }
+
+    @keyframes blink {
+      50% { opacity: 0.38; }
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .shell {
+      position: relative;
+      z-index: 1;
+    }
+
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      min-height: 66px;
+      padding: 0 clamp(16px, 4vw, 54px);
+      background: rgba(7,7,11,0.72);
+      backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.78rem;
+      font-weight: 860;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+    }
+
+    .brand-mark {
+      width: 31px;
+      height: 31px;
+      display: grid;
+      place-items: center;
+      color: var(--ice);
+      border: 1px solid rgba(191,247,255,0.58);
+      transform: rotate(45deg);
+    }
+
+    .brand-mark span { transform: rotate(-45deg); font-size: 0.7rem; }
+
+    .links {
+      display: flex;
+      gap: 20px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .links a:hover { color: var(--ink); }
+
+    .nav-cta {
+      justify-self: end;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      padding: 9px 13px;
+      background: rgba(18,18,26,0.68);
+      font-size: 0.8rem;
+      font-weight: 760;
+    }
+
+    .briefing {
+      min-height: calc(100vh - 66px);
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 26px;
+      padding: clamp(34px, 6vw, 72px) clamp(16px, 5vw, 68px) 56px;
+    }
+
+    .brief-title {
+      max-width: 900px;
+      margin: 0 auto;
+      text-align: center;
+    }
+
+    .mission-code {
+      color: var(--lime);
+      font-size: 0.72rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      font-weight: 880;
+    }
+
+    h1 {
+      max-width: 820px;
+      margin: 16px auto 0;
+      font-size: clamp(2.4rem, 5.8vw, 5.7rem);
+      line-height: 0.95;
+      letter-spacing: -0.02em;
+      font-weight: 790;
+    }
+
+    .lead {
+      max-width: 680px;
+      margin: 18px auto 0;
+      color: #d9d8d2;
+      line-height: 1.66;
+      font-size: clamp(0.98rem, 1.3vw, 1.14rem);
+    }
+
+    .brief-grid {
+      width: min(100%, 1120px);
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 260px minmax(360px, 1fr) 260px;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .brief-column {
+      display: grid;
+      gap: 14px;
+    }
+
+    .brief-card {
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(18,18,26,0.8), rgba(10,10,15,0.62));
+      border-radius: 22px;
+      padding: 16px;
+      min-height: 132px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .brief-card::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(191,247,255,0.6), transparent);
+      animation: blink 3.2s ease-in-out infinite;
+    }
+
+    .brief-card span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.67rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .brief-card b {
+      display: block;
+      margin-top: 16px;
+      font-size: 1rem;
+      line-height: 1.18;
+    }
+
+    .brief-card p {
+      margin: 9px 0 0;
+      color: var(--muted);
+      font-size: 0.78rem;
+      line-height: 1.42;
+    }
+
+    .holo-wrap {
+      min-height: 540px;
+      display: grid;
+      place-items: center;
+      perspective: 980px;
+      border: 1px solid var(--line);
+      border-radius: 30px;
+      background:
+        radial-gradient(circle at center, rgba(191,247,255,0.12), transparent 36%),
+        rgba(10,10,15,0.52);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .holo-wrap::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, transparent, rgba(191,247,255,0.12), transparent);
+      animation: scan 6s linear infinite;
+    }
+
+    .holo-stack {
+      position: relative;
+      width: min(72vw, 420px);
+      height: 390px;
+      transform-style: preserve-3d;
+    }
+
+    .layer {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 330px;
+      height: 210px;
+      margin-left: -165px;
+      margin-top: -105px;
+      border: 1px solid rgba(191,247,255,0.42);
+      border-radius: 22px;
+      background:
+        linear-gradient(90deg, rgba(191,247,255,0.12) 1px, transparent 1px),
+        linear-gradient(0deg, rgba(191,247,255,0.1) 1px, transparent 1px),
+        rgba(12,12,18,0.58);
+      background-size: 26px 26px;
+      transform: rotateX(54deg) rotateZ(-24deg);
+      animation: layerFloat 7s ease-in-out infinite;
+      box-shadow: 0 28px 80px rgba(0,0,0,0.32);
+    }
+
+    .layer:nth-child(1) { translate: 0 -82px; border-color: rgba(212,255,122,0.58); }
+    .layer:nth-child(2) { translate: 0 -28px; animation-delay: -1.2s; border-color: rgba(191,247,255,0.5); }
+    .layer:nth-child(3) { translate: 0 28px; animation-delay: -2.4s; border-color: rgba(255,179,107,0.48); }
+    .layer:nth-child(4) { translate: 0 84px; animation-delay: -3.6s; border-color: rgba(255,140,163,0.48); }
+
+    .layer-content {
+      position: absolute;
+      left: 18px;
+      top: 18px;
+      transform: rotateZ(24deg) rotateX(-54deg);
+      transform-origin: left top;
+      width: 220px;
+    }
+
+    .layer-content span {
+      color: var(--quiet);
+      font-size: 0.62rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .layer-content b {
+      display: block;
+      margin-top: 7px;
+      line-height: 1.1;
+      font-size: 0.9rem;
+    }
+
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .button {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: rgba(18,18,26,0.7);
+      font-weight: 780;
+      font-size: 0.85rem;
+    }
+
+    .button.primary {
+      background: var(--ice);
+      color: #071013;
+      border-color: var(--ice);
+    }
+
+    section {
+      padding: 78px clamp(16px, 5vw, 68px);
+      border-top: 1px solid var(--line);
+      background: rgba(7,7,11,0.92);
+    }
+
+    .section-head {
+      max-width: 800px;
+      margin: 0 auto 34px;
+      text-align: center;
+    }
+
+    h2 {
+      margin: 12px 0 0;
+      font-size: clamp(2rem, 4.8vw, 4.5rem);
+      line-height: 1;
+      letter-spacing: -0.018em;
+    }
+
+    .section-head p {
+      max-width: 650px;
+      margin: 18px auto 0;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+
+    .briefing-list {
+      width: min(100%, 980px);
+      margin: 0 auto;
+      display: grid;
+      gap: 10px;
+    }
+
+    .briefing-line {
+      display: grid;
+      grid-template-columns: 110px 1fr 180px;
+      gap: 14px;
+      align-items: center;
+      min-height: 72px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(18,18,26,0.66);
+    }
+
+    .briefing-line span {
+      color: var(--quiet);
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .briefing-line b {
+      color: var(--ink);
+      font-size: 0.95rem;
+    }
+
+    .briefing-line p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.42;
+      font-size: 0.82rem;
+    }
+
+    .close {
+      background:
+        linear-gradient(180deg, rgba(7,7,11,0.82), rgba(7,7,11,0.96)),
+        url("changepreneurship-enhanced/public/bg.jpg") center bottom / cover fixed;
+    }
+
+    @media (max-width: 1080px) {
+      .brief-grid {
+        grid-template-columns: 1fr;
+      }
+      .brief-column {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 720px) {
+      .nav { grid-template-columns: 1fr auto; }
+      .links { display: none; }
+      .brief-title { text-align: left; }
+      .action-row { justify-content: flex-start; }
+      .brief-column {
+        grid-template-columns: 1fr;
+      }
+      .holo-wrap { min-height: 470px; }
+      .holo-stack { width: 310px; }
+      .layer { width: 280px; margin-left: -140px; }
+      .briefing-line {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="nav">
+      <a class="brand" href="#"><span class="brand-mark"><span>CP</span></span> Changepreneurship</a>
+      <nav class="links" aria-label="Sections">
+        <a href="#brief">Brief</a>
+        <a href="#protocol">Protocol</a>
+        <a href="#position">Position</a>
+      </nav>
+      <a class="nav-cta" href="#brief">Open briefing</a>
+    </header>
+
+    <main>
+      <section class="briefing">
+        <div class="brief-title">
+          <div class="mission-code">Concept 07 / mission briefing</div>
+          <h1>A venture briefing that updates as evidence changes.</h1>
+          <p class="lead">
+            Changepreneurship becomes a layered briefing system: each decision has a state layer, evidence layer,
+            gate layer and action layer that the founder can inspect without drowning in dashboards.
+          </p>
+        </div>
+
+        <div id="brief" class="brief-grid">
+          <div class="brief-column">
+            <article class="brief-card"><span>state layer</span><b>Current venture reality</b><p>Segment, offer, constraints and phase become the briefing baseline.</p></article>
+            <article class="brief-card"><span>proof layer</span><b>Evidence with authority</b><p>Direct and behavioral signals sit above opinion and research.</p></article>
+          </div>
+
+          <div class="holo-wrap" aria-label="Layered venture briefing">
+            <div class="holo-stack">
+              <div class="layer"><div class="layer-content"><span>layer 01</span><b>Venture State</b></div></div>
+              <div class="layer"><div class="layer-content"><span>layer 02</span><b>Evidence Ledger</b></div></div>
+              <div class="layer"><div class="layer-content"><span>layer 03</span><b>Phase Gates</b></div></div>
+              <div class="layer"><div class="layer-content"><span>layer 04</span><b>Next Action</b></div></div>
+            </div>
+          </div>
+
+          <div class="brief-column">
+            <article class="brief-card"><span>gate layer</span><b>Unlock rules explained</b><p>Draft, validated and blocked states stay visually separate.</p></article>
+            <article class="brief-card"><span>action layer</span><b>Move that changes reality</b><p>The next task exists to produce the missing proof.</p></article>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <a class="button primary" href="#protocol">Read protocol</a>
+          <a class="button" href="#position">Design position</a>
+        </div>
+      </section>
+
+      <section id="protocol">
+        <div class="section-head">
+          <div class="mission-code">Briefing protocol</div>
+          <h2>High-tech, but softer and more guided.</h2>
+          <p>
+            This direction avoids giant hero composition and dashboard sprawl. It feels like a mission briefing:
+            compact, layered, cinematic and tied to product logic.
+          </p>
+        </div>
+        <div class="briefing-list">
+          <div class="briefing-line"><span>01</span><b>State is the briefing baseline.</b><p>No screen invents its own version of truth.</p></div>
+          <div class="briefing-line"><span>02</span><b>Evidence changes layer opacity.</b><p>Weak proof stays visible but cannot dominate the decision.</p></div>
+          <div class="briefing-line"><span>03</span><b>Gates appear as mission constraints.</b><p>The founder sees what blocks progress and what unlocks it.</p></div>
+          <div class="briefing-line"><span>04</span><b>Next action is the exit path.</b><p>Every briefing ends with an evidence-producing move.</p></div>
+        </div>
+      </section>
+
+      <section id="position" class="close">
+        <div class="section-head">
+          <div class="mission-code">Visual position</div>
+          <h2>Less dashboard. More living briefing.</h2>
+          <p>
+            This can become a unique Changepreneurship language: layered holographic dossiers for founders,
+            where each layer represents a real system responsibility.
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

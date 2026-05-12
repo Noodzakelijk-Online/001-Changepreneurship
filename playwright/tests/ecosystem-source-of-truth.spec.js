@@ -451,6 +451,8 @@ test.describe('Suite 5 — S5-1: Mind Map canonical contract (no hardcoded story
     ]
     const VALID_STATUSES = [
       'VALIDATED', 'APPROVED', 'DRAFT', 'ASSUMED', 'BLOCKED', 'STALE', 'MISSING', 'VALIDATING',
+      // P0-2: action nodes may be in MANUAL_SEND_REQUIRED while awaiting user confirmation
+      'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'DRAFT_ONLY',
     ]
 
     for (const node of data.nodes) {
@@ -1046,12 +1048,20 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     if (!proposeRes.ok()) return
     const action = (await proposeRes.json()).action
 
-    // Approve + execute
+    // Approve + execute → MANUAL_SEND_REQUIRED (P0-2: no live executor)
     await page.request.post(`/api/v1/actions/${action.id}/approve`, {
       headers: await authHeaders(page),
     })
     await page.request.post(`/api/v1/actions/${action.id}/execute`, {
       headers: await authHeaders(page),
+    })
+    // P0-2: VALIDATION_OUTREACH requires manual confirmation → confirm before recording outcome
+    await page.request.post(`/api/v1/actions/${action.id}/confirm-manual-execution`, {
+      headers: await authHeaders(page),
+      data: {
+        confirmation: true,
+        result_summary: 'S4-3 E2E: manually confirmed outreach was sent',
+      },
     })
 
     // Record VALIDATED_ASSUMPTION outcome → should create AssumptionRecord + DecisionRecord
@@ -1102,6 +1112,11 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
 
     await page.request.post(`/api/v1/actions/${action.id}/approve`, { headers: await authHeaders(page) })
     await page.request.post(`/api/v1/actions/${action.id}/execute`, { headers: await authHeaders(page) })
+    // P0-2: confirm manual execution before recording outcome
+    await page.request.post(`/api/v1/actions/${action.id}/confirm-manual-execution`, {
+      headers: await authHeaders(page),
+      data: { confirmation: true, result_summary: 'S4-3 E2E: outreach sent' },
+    })
     await page.request.post(`/api/v1/actions/${action.id}/outcome`, {
       headers: await authHeaders(page),
       data: { outcome: 'Message sent to customer', outcome_type: 'SENT' },

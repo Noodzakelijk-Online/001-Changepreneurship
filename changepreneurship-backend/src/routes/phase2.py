@@ -23,6 +23,7 @@ from src.services.phase2_idea_service import Phase2IdeaService
 from src.services.assumption_tracker import AssumptionTracker
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.phase_access import require_phase_unlocked
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,10 @@ def submit_phase2():
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
+
+    locked = require_phase_unlocked(user.id, 'idea_discovery')
+    if locked:
+        return locked
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict):

@@ -45,6 +45,34 @@ def _gate_to_node_status(gate: dict) -> str:
     return 'MISSING'
 
 
+# P0-1 fix: map action lifecycle statuses to canonical Mind Map node statuses.
+# Action workflow states are internal process states, not graph semantic statuses.
+_ACTION_STATUS_TO_NODE_STATUS: Dict[str, str] = {
+    'PROPOSED':              'DRAFT',
+    'APPROVED':              'APPROVED',
+    'EXECUTING':             'VALIDATING',
+    'MANUAL_SEND_REQUIRED':  'VALIDATING',
+    'CONNECTION_REQUIRED':   'BLOCKED',
+    'DRAFT_ONLY':            'DRAFT',
+    'EXECUTED':              'VALIDATING',
+    'OUTCOME_RECORDED':      'VALIDATED',
+    'FAILED':                'BLOCKED',
+    'CANCELLED':             'STALE',
+    'STALE':                 'STALE',
+    # legacy compatibility — normalize rather than expose
+    'REVIEWED':              'DRAFT',
+    'QUEUED':                'VALIDATING',
+    'EXPIRED':               'STALE',
+    'REJECTED':              'STALE',
+}
+
+
+def _action_to_node_status(action) -> str:
+    """Return a canonical Mind Map node status for a UserAction."""
+    raw = getattr(action, 'approval_status', None) or ''
+    return _ACTION_STATUS_TO_NODE_STATUS.get(raw, 'DRAFT')
+
+
 def _evidence_confidence(strength: str) -> int:
     return {
         'BELIEF': 10,
@@ -540,9 +568,16 @@ class MindMapService:
                     'type': 'ACTION',
                     'label': action.action_type or 'Pending Action',
                     'value': (action.rationale[:100] if action.rationale else None),
-                    'status': action.approval_status,
+                    # P0-1: canonical graph status — never expose raw lifecycle status
+                    'status': _action_to_node_status(action),
                     'phase': None,
-                    'source': {'kind': 'UserAction', 'id': action.id},
+                    'source': {
+                        'kind': 'UserAction',
+                        'id': action.id,
+                        # lifecycle status preserved here for UI workflow detail
+                        'status': action.approval_status,
+                        'execution_mode': (action.to_dict().get('execution_mode') if hasattr(action, 'to_dict') else None),
+                    },
                     'confidence': None,
                     'evidence_ids': [],
                     'missing': [],

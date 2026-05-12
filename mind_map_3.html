@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship Mind Map 3 - Evidence Transit</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #050606;
+      --ink: #f2ead7;
+      --muted: #abb2a8;
+      --quiet: #6c766d;
+      --line: rgba(242,234,215,0.16);
+      --line-strong: rgba(242,234,215,0.34);
+      --green: #70e0a9;
+      --cyan: #53c4ca;
+      --amber: #d9b65f;
+      --red: #d56f5d;
+      --panel: rgba(8, 12, 12, 0.86);
+      --panel-2: rgba(14, 20, 20, 0.78);
+      font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        linear-gradient(180deg, rgba(5,6,6,0.5), rgba(5,6,6,0.96)),
+        url("changepreneurship-enhanced/public/bg.jpg") center / cover fixed;
+      overflow: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(90deg, transparent 0 47px, rgba(242,234,215,0.04) 48px, transparent 49px),
+        linear-gradient(0deg, transparent 0 47px, rgba(242,234,215,0.035) 48px, transparent 49px);
+      background-size: 49px 49px;
+      mask-image: radial-gradient(circle at 54% 48%, black 0, black 66%, transparent 100%);
+    }
+
+    @keyframes routeMove {
+      to { stroke-dashoffset: -180; }
+    }
+
+    @keyframes markerPulse {
+      0%, 100% { transform: scale(1) rotate(45deg); }
+      50% { transform: scale(1.16) rotate(45deg); }
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 290px minmax(0, 1fr) 360px;
+      grid-template-rows: 66px minmax(0, 1fr);
+      grid-template-areas:
+        "nav nav nav"
+        "left map right";
+    }
+
+    header {
+      grid-area: nav;
+      display: grid;
+      grid-template-columns: 290px minmax(0, 1fr) 360px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(5,7,7,0.82);
+      backdrop-filter: blur(18px);
+    }
+
+    .brand,
+    .nav-mid,
+    .nav-right {
+      min-height: 66px;
+      display: flex;
+      align-items: center;
+    }
+
+    .brand {
+      padding: 0 20px;
+      border-right: 1px solid var(--line);
+      gap: 12px;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-size: 0.76rem;
+    }
+
+    .brand i {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      color: var(--green);
+      border: 1px solid rgba(112,224,169,0.58);
+      font-style: normal;
+      clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+    }
+
+    .nav-mid {
+      justify-content: space-between;
+      padding: 0 20px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .nav-mid strong {
+      display: block;
+      color: var(--ink);
+      font-size: 1rem;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+    }
+
+    .tab {
+      padding: 7px 9px;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      background: rgba(10,14,14,0.64);
+      font-family: "Courier New", monospace;
+      font-size: 0.7rem;
+    }
+
+    .tab.active { color: var(--green); border-color: rgba(112,224,169,0.55); }
+
+    .nav-right {
+      border-left: 1px solid var(--line);
+      padding: 0 18px;
+      justify-content: space-between;
+      gap: 14px;
+      font-family: "Courier New", monospace;
+      font-size: 0.72rem;
+      color: var(--quiet);
+    }
+
+    .nav-right b { color: var(--ink); }
+
+    .left {
+      grid-area: left;
+      border-right: 1px solid var(--line);
+      background: rgba(5,7,7,0.74);
+      backdrop-filter: blur(16px);
+      overflow: auto;
+      padding: 16px;
+    }
+
+    .right {
+      grid-area: right;
+      border-left: 1px solid var(--line);
+      background: rgba(5,7,7,0.74);
+      backdrop-filter: blur(16px);
+      overflow: auto;
+      padding: 16px;
+    }
+
+    .map {
+      grid-area: map;
+      position: relative;
+      overflow: hidden;
+      background:
+        linear-gradient(90deg, rgba(242,234,215,0.035) 1px, transparent 1px),
+        linear-gradient(0deg, rgba(242,234,215,0.03) 1px, transparent 1px),
+        rgba(5, 8, 8, 0.72);
+      background-size: 38px 38px;
+    }
+
+    .panel {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 14px;
+      margin-bottom: 14px;
+      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+    }
+
+    .panel h2,
+    .panel h3 {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 0.7rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    .state-line,
+    .phase-line {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(242,234,215,0.1);
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .state-line:last-child,
+    .phase-line:last-child { border-bottom: 0; }
+
+    .state-line b,
+    .phase-line b {
+      color: var(--ink);
+      font-family: "Courier New", monospace;
+      font-size: 0.78rem;
+    }
+
+    .phase-line.good b { color: var(--green); }
+    .phase-line.warn b { color: var(--amber); }
+    .phase-line.block b { color: var(--red); }
+
+    .legend {
+      display: grid;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .legend span {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .line-sample {
+      width: 52px;
+      height: 3px;
+      background: var(--green);
+    }
+
+    .line-sample.cyan { background: var(--cyan); }
+    .line-sample.amber { background: var(--amber); }
+    .line-sample.red { background: var(--red); }
+
+    .map-title {
+      position: absolute;
+      left: 24px;
+      top: 20px;
+      z-index: 3;
+      color: var(--quiet);
+      font-family: "Courier New", monospace;
+      font-size: 0.72rem;
+      letter-spacing: 0.1em;
+    }
+
+    .transit {
+      position: absolute;
+      inset: 54px 30px 88px;
+    }
+
+    svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .route {
+      fill: none;
+      stroke-width: 10;
+      stroke-linecap: square;
+      stroke-linejoin: round;
+      opacity: 0.88;
+    }
+
+    .route.thin {
+      stroke-width: 5;
+      opacity: 0.46;
+      stroke-dasharray: 13 12;
+      animation: routeMove 12s linear infinite;
+    }
+
+    .station {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      background: #050606;
+      border: 2px solid var(--ink);
+      transform: rotate(45deg);
+      cursor: pointer;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    .station:hover,
+    .station.active {
+      border-color: var(--green);
+      background: rgba(112,224,169,0.16);
+      animation: markerPulse 1.8s ease-in-out infinite;
+    }
+
+    .station.good { border-color: var(--green); }
+    .station.warn { border-color: var(--amber); }
+    .station.block { border-color: var(--red); }
+    .station.info { border-color: var(--cyan); }
+
+    .station span {
+      position: absolute;
+      left: 20px;
+      top: -18px;
+      transform: rotate(-45deg);
+      min-width: 140px;
+      color: var(--muted);
+      font-family: "Courier New", monospace;
+      font-size: 0.67rem;
+      pointer-events: none;
+    }
+
+    .s-state { left: 46%; top: 46%; }
+    .s-assumption { left: 22%; top: 23%; }
+    .s-segment { left: 18%; top: 54%; }
+    .s-ledger { left: 68%; top: 22%; }
+    .s-gate { left: 70%; top: 49%; }
+    .s-value { left: 45%; top: 72%; }
+    .s-action { left: 74%; top: 74%; }
+    .s-risk { left: 35%; top: 35%; }
+
+    .evidence-dock {
+      position: absolute;
+      left: 24px;
+      right: 24px;
+      bottom: 20px;
+      display: grid;
+      grid-template-columns: 140px repeat(4, 1fr);
+      border: 1px solid var(--line);
+      background: rgba(5,7,7,0.82);
+      z-index: 3;
+    }
+
+    .dock-cell {
+      min-height: 62px;
+      padding: 12px;
+      border-right: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.74rem;
+      line-height: 1.35;
+    }
+
+    .dock-cell:last-child { border-right: 0; }
+
+    .dock-cell b {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--ink);
+      font-family: "Courier New", monospace;
+      font-size: 0.72rem;
+    }
+
+    .inspector-title {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.55rem;
+      line-height: 1.1;
+      font-weight: 500;
+    }
+
+    .inspector-copy {
+      margin: 12px 0 0;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 0.9rem;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .meta {
+      border: 1px solid rgba(242,234,215,0.12);
+      padding: 10px;
+      background: rgba(5,8,8,0.48);
+    }
+
+    .meta span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.64rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+
+    .meta b {
+      color: var(--ink);
+      font-family: "Courier New", monospace;
+      font-size: 0.78rem;
+    }
+
+    .why {
+      margin-top: 16px;
+      padding: 13px;
+      border: 1px solid rgba(217,182,95,0.34);
+      background: rgba(217,182,95,0.08);
+      color: #ead9aa;
+      line-height: 1.5;
+      font-size: 0.84rem;
+    }
+
+    .change-log {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .log-entry {
+      padding: 11px 0;
+      border-bottom: 1px solid rgba(242,234,215,0.1);
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+
+    .log-entry:last-child { border-bottom: 0; }
+
+    .log-entry b {
+      display: block;
+      color: var(--green);
+      font-family: "Courier New", monospace;
+      font-size: 0.68rem;
+      margin-bottom: 5px;
+    }
+
+    @media (max-width: 1120px) {
+      body { overflow: auto; }
+      .app {
+        height: auto;
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto auto auto;
+        grid-template-areas:
+          "nav"
+          "left"
+          "map"
+          "right";
+      }
+      header {
+        grid-template-columns: 1fr;
+      }
+      .brand,
+      .nav-mid,
+      .nav-right,
+      .left,
+      .right {
+        border: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .map {
+        min-height: 740px;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .nav-mid,
+      .nav-right {
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 14px 18px;
+      }
+      .transit {
+        inset: 70px 18px 240px;
+      }
+      .station span {
+        display: none;
+      }
+      .evidence-dock {
+        grid-template-columns: 1fr;
+      }
+      .dock-cell {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand"><i>CP</i> Evidence Transit</div>
+      <div class="nav-mid">
+        <div>
+          <span>Mind Map Concept 3</span>
+          <strong>Balkan Founder OS / live topology</strong>
+        </div>
+        <div class="tabs" aria-label="Map view filters">
+          <span class="tab active">truth map</span>
+          <span class="tab">phase routes</span>
+          <span class="tab">evidence flow</span>
+        </div>
+      </div>
+      <div class="nav-right">
+        <span>STATE <b>v18</b></span>
+        <span>GATE <b>P4 BLOCKED</b></span>
+        <span>CONF <b>64</b></span>
+      </div>
+    </header>
+
+    <aside class="left" aria-label="State sidebar">
+      <section class="panel">
+        <h2>Canonical state</h2>
+        <div class="state-line"><span>Mode</span><b>VALIDATE</b></div>
+        <div class="state-line"><span>Segment</span><b>PRE-SEED</b></div>
+        <div class="state-line"><span>Offer</span><b>FOCUS OS</b></div>
+        <div class="state-line"><span>Risk</span><b>FALSE DEMAND</b></div>
+        <div class="state-line"><span>Needed proof</span><b>PRICING</b></div>
+      </section>
+
+      <section class="panel">
+        <h3>Phase route status</h3>
+        <div class="phase-line good"><span>P1 Profile</span><b>VALIDATED</b></div>
+        <div class="phase-line good"><span>P2 Assessment</span><b>VALIDATED</b></div>
+        <div class="phase-line good"><span>P3 Market</span><b>VALIDATED</b></div>
+        <div class="phase-line block"><span>P4 Pillars</span><b>BLOCKED</b></div>
+        <div class="phase-line warn"><span>P5 Strategy</span><b>LOCKED</b></div>
+      </section>
+
+      <section class="panel">
+        <h3>Line legend</h3>
+        <div class="legend">
+          <span>Validated path <i class="line-sample"></i></span>
+          <span>Evidence relation <i class="line-sample cyan"></i></span>
+          <span>Draft-only path <i class="line-sample amber"></i></span>
+          <span>Blocked path <i class="line-sample red"></i></span>
+        </div>
+      </section>
+    </aside>
+
+    <main class="map" aria-label="Evidence transit map">
+      <div class="map-title">VENTURE MAP / click a station to inspect system reason</div>
+      <div class="transit">
+        <svg viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">
+          <path class="route" stroke="#70e0a9" d="M460 290 L240 145 L170 350 L450 470 L735 475" />
+          <path class="route" stroke="#53c4ca" d="M460 290 L690 145 L720 330 L735 475" />
+          <path class="route" stroke="#d9b65f" d="M240 145 L350 220 L460 290 L720 330" />
+          <path class="route" stroke="#d56f5d" d="M350 220 L720 330 L735 475" />
+          <path class="route thin" stroke="#f2ead7" d="M170 350 C300 300 390 345 460 290 S650 200 690 145" />
+          <path class="route thin" stroke="#f2ead7" d="M450 470 C515 384 614 330 720 330" />
+        </svg>
+
+        <button class="station good s-state active" data-id="state" type="button"><span>Venture State</span></button>
+        <button class="station warn s-assumption" data-id="assumption" type="button"><span>Assumption</span></button>
+        <button class="station good s-segment" data-id="segment" type="button"><span>Segment</span></button>
+        <button class="station info s-ledger" data-id="ledger" type="button"><span>Ledger</span></button>
+        <button class="station block s-gate" data-id="gate" type="button"><span>Gate P4</span></button>
+        <button class="station good s-value" data-id="value" type="button"><span>Value Zone</span></button>
+        <button class="station warn s-action" data-id="action" type="button"><span>Next Action</span></button>
+        <button class="station warn s-risk" data-id="risk" type="button"><span>Risk</span></button>
+      </div>
+
+      <div class="evidence-dock" aria-label="Evidence quality dock">
+        <div class="dock-cell"><b>QUALITY DOCK</b>Evidence is the currency that moves the venture.</div>
+        <div class="dock-cell"><b>OPINION</b>Visible, never enough for unlock.</div>
+        <div class="dock-cell"><b>INDIRECT</b>Supports direction and risk.</div>
+        <div class="dock-cell"><b>DIRECT</b>Validates assumptions and gates.</div>
+        <div class="dock-cell"><b>BEHAVIORAL</b>Strongest proof for willingness.</div>
+      </div>
+    </main>
+
+    <aside class="right" aria-label="Inspector">
+      <section class="panel">
+        <h3>Station inspector</h3>
+        <h1 class="inspector-title" id="title">Venture State</h1>
+        <p class="inspector-copy" id="copy">
+          This station is the source of truth for downstream maps, gate status, value zone score and next action generation.
+        </p>
+        <div class="meta-grid">
+          <div class="meta"><span>Status</span><b id="status">ACTIVE</b></div>
+          <div class="meta"><span>Confidence</span><b id="confidence">64</b></div>
+          <div class="meta"><span>Source</span><b id="source">CANONICAL</b></div>
+          <div class="meta"><span>Impact</span><b id="impact">GLOBAL</b></div>
+        </div>
+        <div class="why" id="why">
+          Changing segment, offer or evidence must visibly change connected stations so the founder understands consequences.
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>Change log</h3>
+        <div class="change-log" id="log">
+          <div class="log-entry"><b>STATE</b>Segment and offer define which evidence counts.</div>
+          <div class="log-entry"><b>GATES</b>Phase unlocks read from evaluator, not local UI.</div>
+          <div class="log-entry"><b>ACTIONS</b>Next move is generated from current blocker.</div>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <script>
+    const data = {
+      state: {
+        title: "Venture State",
+        copy: "This station is the source of truth for downstream maps, gate status, value zone score and next action generation.",
+        status: "ACTIVE",
+        confidence: "64",
+        source: "CANONICAL",
+        impact: "GLOBAL",
+        why: "Changing segment, offer or evidence must visibly change connected stations so the founder understands consequences.",
+        log: [["STATE", "Segment and offer define which evidence counts."], ["GATES", "Phase unlocks read from evaluator, not local UI."], ["ACTIONS", "Next move is generated from current blocker."]]
+      },
+      assumption: {
+        title: "Payment Assumption",
+        copy: "Pain is validated, but willingness to pay is not strong enough for a business pillar unlock.",
+        status: "NEEDS PROOF",
+        confidence: "52",
+        source: "ASSUMPTION",
+        impact: "P4",
+        why: "The map separates agreement from commitment so the founder does not mistake survey enthusiasm for demand.",
+        log: [["SURVEY", "Pain signal is supportive but indirect."], ["DIRECT", "Interviews confirm urgency."], ["MISSING", "Pricing commitment remains weak."]]
+      },
+      segment: {
+        title: "Pre-seed Founder Segment",
+        copy: "The current strongest segment has clear pain, reachable communities and early direct proof.",
+        status: "VALIDATED",
+        confidence: "71",
+        source: "PHASE_3",
+        impact: "POSITIONING",
+        why: "Segment confidence should alter Value Zone and every recommended action.",
+        log: [["FIT", "Pre-seed founders show repeated pain."], ["REACH", "Community channels exist."], ["RISK", "Budget authority remains mixed."]]
+      },
+      ledger: {
+        title: "Evidence Ledger",
+        copy: "All proof enters here with strength, freshness, validation status, phase relevance and attached assumption.",
+        status: "LIVE",
+        confidence: "72",
+        source: "LEDGER",
+        impact: "GATES",
+        why: "The ledger is the currency of the ecosystem. Nothing should unlock from orphan or mocked evidence.",
+        log: [["DIRECT", "LOI supports pilot intent."], ["BEHAVIORAL", "Deposit supports WTP."], ["STALE", "Old desk research is discounted."]]
+      },
+      gate: {
+        title: "Phase 4 Gate",
+        copy: "The gate is blocked because draft completion is not the same as validated completion.",
+        status: "BLOCKED",
+        confidence: "39",
+        source: "GATE_EVALUATOR",
+        impact: "UNLOCK",
+        why: "The UI must show the exact missing evidence and prevent entering locked work as if it were available.",
+        log: [["RULE", "Phase 4 needs direct or behavioral proof."], ["DRAFT", "Forms can be complete without unlock."], ["NEXT", "Collect qualified pricing signal."]]
+      },
+      value: {
+        title: "Value Zone",
+        copy: "The zone is computed from pain, reach, proof, willingness and founder fit.",
+        status: "PROMISING",
+        confidence: "74",
+        source: "VALUE_ENGINE",
+        impact: "STRATEGY",
+        why: "Value Zone should not be a mocked recommendation. It should move when evidence and segment state move.",
+        log: [["PAIN", "High signal from interviews."], ["REACH", "Moderate channel access."], ["WTP", "Proof not yet strong enough."]]
+      },
+      action: {
+        title: "Next Action",
+        copy: "The next action is generated from the blocker, attached assumption and weakest proof type.",
+        status: "READY",
+        confidence: "82",
+        source: "ACTION_ENGINE",
+        impact: "EXECUTION",
+        why: "A useful ecosystem tells the founder what evidence-producing move changes the state next.",
+        log: [["TASK", "Run six pricing calls."], ["OUTPUT", "Attach evidence to WTP assumption."], ["VERIFY", "Gate recalculates after validation."]]
+      },
+      risk: {
+        title: "False Demand Risk",
+        copy: "This station stays visible while positive feedback is not backed by payment, LOI or repeated behavior.",
+        status: "WATCH",
+        confidence: "44",
+        source: "RISK_MODEL",
+        impact: "DECISION",
+        why: "The founder should see where the system is protecting them from optimism.",
+        log: [["WARNING", "Survey agreement is cheap."], ["COUNTER", "Need commitment signal."], ["ACTION", "Ask for payment or calendar commitment."]]
+      }
+    };
+
+    const stations = document.querySelectorAll(".station");
+    const set = (id, value) => { document.getElementById(id).textContent = value; };
+
+    function selectStation(id) {
+      const item = data[id];
+      if (!item) return;
+      stations.forEach((station) => station.classList.toggle("active", station.dataset.id === id));
+      set("title", item.title);
+      set("copy", item.copy);
+      set("status", item.status);
+      set("confidence", item.confidence);
+      set("source", item.source);
+      set("impact", item.impact);
+      set("why", item.why);
+      document.getElementById("log").innerHTML = item.log
+        .map(([label, text]) => `<div class="log-entry"><b>${label}</b>${text}</div>`)
+        .join("");
+    }
+
+    stations.forEach((station) => {
+      station.addEventListener("click", () => selectStation(station.dataset.id));
+    });
+  </script>
+</body>
+</html>

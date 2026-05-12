@@ -34,6 +34,7 @@ from src.models.ecosystem import EvidenceLedgerEntry
 from src.services.phase3_market_service import Phase3MarketService
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.phase_access import require_phase_unlocked
 
 logger = logging.getLogger(__name__)
 
@@ -292,6 +293,10 @@ def submit_phase3():
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    locked = require_phase_unlocked(user.id, 'market_research')
+    if locked:
+        return locked
 
     venture = _active_venture(user.id)
     if not venture:

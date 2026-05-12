@@ -7,7 +7,9 @@ import {
   Outlet,
   useParams,
 } from "react-router-dom";
-import { slugToPhaseId } from './lib/assessmentPhases.js';
+import { slugToPhaseId, phaseIdToSlug } from './lib/assessmentPhases.js';
+import { isPhaseAccessible, getPhaseLockInfo, PHASE_NUMBER_TO_ID } from './lib/phaseAccess.js';
+import PhaseGate from './components/assessment/PhaseGate.jsx';
 
 import {
   User,
@@ -78,45 +80,55 @@ const AssessmentPage = () => {
   const { updatePhase, currentPhase } = useAssessment();
   const { phaseGates, phaseSummary } = useVentureState(); // Sprint E5 / VSA: single source of truth
   const [selectedPhase, setSelectedPhase] = useState(null);
+  const [blockedPhaseId, setBlockedPhaseId] = useState(null);
+  const [pendingRequestedPhaseId, setPendingRequestedPhaseId] = useState(null);
   const params = typeof useParams === 'function' ? useParams() : {};
   const slugPhaseId = slugToPhaseId(params?.slug);
   const unknownSlug = params?.slug && !slugPhaseId;
 
+  // gatesLoaded = VentureState has returned at least one gate
+  const gatesLoaded = Object.keys(phaseGates || {}).length > 0;
+
+  // Stable helper: open a phase (no guard — caller must check access first)
+  const openPhase = (phaseId) => {
+    setSelectedPhase(phaseId);
+    updatePhase(phaseId);
+    localStorage.setItem('cp_selected_phase', phaseId);
+    setBlockedPhaseId(null);
+  };
+
+  // --- Phase 1: Parse URL/slug into a pending requested phase (no side effects yet) ---
   const initRef = useRef(false);
   useEffect(() => {
-    if (initRef.current) return; // only run once
+    if (initRef.current) return;
     initRef.current = true;
     if (slugPhaseId) {
-      setSelectedPhase(slugPhaseId);
-      updatePhase(slugPhaseId);
-      localStorage.setItem('cp_selected_phase', slugPhaseId);
+      setPendingRequestedPhaseId(slugPhaseId);
       return;
     }
     const urlParams = new URLSearchParams(window.location.search);
-    const phaseParam = urlParams.get("phase");
+    const phaseParam = urlParams.get('phase');
     if (phaseParam) {
-      const phaseNumber = parseInt(phaseParam);
-      const phaseIds = [
-        "self_discovery",
-        "idea_discovery",
-        "market_research",
-        "business_pillars",
-        "product_concept_testing",
-        "business_development",
-        "business_prototype_testing",
-      ];
-      if (phaseNumber >= 1 && phaseNumber <= phaseIds.length) {
-        const phaseId = phaseIds[phaseNumber - 1];
-        setSelectedPhase(phaseId);
-        updatePhase(phaseId);
-        localStorage.setItem('cp_selected_phase', phaseId);
-        return;
-      }
+      const phaseId = PHASE_NUMBER_TO_ID[parseInt(phaseParam)];
+      if (phaseId) { setPendingRequestedPhaseId(phaseId); return; }
     }
-    // Only restore from localStorage if we arrived via a direct URL slug above.
-    // At plain /assessment we always show the picker so the user can choose.
+    // At plain /assessment we always show the picker.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // --- Phase 2: Resolve pending request once gates are loaded ---
+  useEffect(() => {
+    if (!pendingRequestedPhaseId) return;
+    if (!gatesLoaded) return; // wait for VentureState
+    if (isPhaseAccessible(phaseGates, pendingRequestedPhaseId, gatesLoaded)) {
+      openPhase(pendingRequestedPhaseId);
+    } else {
+      setBlockedPhaseId(pendingRequestedPhaseId);
+      // Do not write to localStorage or selectedPhase
+    }
+    setPendingRequestedPhaseId(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRequestedPhaseId, gatesLoaded, phaseGates]);
 
   const phases = [
     {
@@ -193,11 +205,18 @@ const AssessmentPage = () => {
     },
   ];
 
-  // Sync only when context changes explicitly and not during initial mount
+  // Sync when context currentPhase changes (e.g. phase form "Next" button calls updatePhase).
+  // Guard: if the requested phase is locked, show lock screen instead of opening it.
   useEffect(() => {
-    if (initRef.current && currentPhase !== selectedPhase) {
-      setSelectedPhase(currentPhase);
+    if (initRef.current && currentPhase !== selectedPhase && currentPhase !== null) {
+      if (!isPhaseAccessible(phaseGates, currentPhase, gatesLoaded)) {
+        setBlockedPhaseId(currentPhase);
+        // Do not call openPhase — selectedPhase stays on the previous (accessible) phase
+        return;
+      }
+      openPhase(currentPhase);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPhase]);
 
   const currentPhaseIndex = phases.findIndex((p) => p.id === selectedPhase);
@@ -205,14 +224,24 @@ const AssessmentPage = () => {
   const CurrentComponent = currentPhaseData?.component;
   const phaseHeadingRef = useRef(null);
 
+  /**
+   * handlePhaseSelect — the ONE gate for all phase navigation.
+   * Called from: phase card grid, sticky segment bar, any CTA.
+   * Locked phases show PhaseGate instead of opening the form.
+   */
   const handlePhaseSelect = (phaseId) => {
-    setSelectedPhase(phaseId);
-    updatePhase(phaseId);
-    localStorage.setItem('cp_selected_phase', phaseId);
+    if (!isPhaseAccessible(phaseGates, phaseId, gatesLoaded)) {
+      setBlockedPhaseId(phaseId);
+      // Do NOT write to selectedPhase, context, or localStorage
+      return;
+    }
+    setBlockedPhaseId(null);
+    openPhase(phaseId);
   };
 
   const handleBackToPhases = () => {
     setSelectedPhase(null);
+    setBlockedPhaseId(null);
     updatePhase(null);
     localStorage.removeItem('cp_selected_phase');
   };
@@ -234,6 +263,20 @@ const AssessmentPage = () => {
     const completed = phases.filter(p => phaseGates[p.id]?.status === 'VALIDATED_COMPLETE').length;
     return Math.round((completed / phases.length) * 100);
   };
+
+  // --- BLOCKED phase: show PhaseGate lock screen ---
+  if (blockedPhaseId) {
+    return (
+      <div className="flex flex-col min-h-screen bg-gray-950">
+        <PhaseGate
+          phaseId={blockedPhaseId}
+          progress={phaseGates[blockedPhaseId]?.progress_percentage || 0}
+          getProgress={(id) => phaseGates[id]?.progress_percentage || 0}
+          onBack={handleBackToPhases}
+        />
+      </div>
+    );
+  }
 
   // Phase selected — render AssessmentShell directly, no outer wrappers
   if (CurrentComponent) {
@@ -260,6 +303,7 @@ const AssessmentPage = () => {
                 // T1-fix: canonical split — VALIDATED_COMPLETE = green done, DRAFT_COMPLETE = amber needs evidence
                 const isValidated = phaseGates[p.id]?.status === 'VALIDATED_COMPLETE';
                 const isDraft = phaseGates[p.id]?.status === 'DRAFT_COMPLETE';
+                const isSegmentLocked = !isPhaseAccessible(phaseGates, p.id, gatesLoaded);
                 const PhaseIcon = p.icon;
                 const phaseProgress = phaseGates[p.id]?.progress_percentage || 0;
                 return (
@@ -271,10 +315,14 @@ const AssessmentPage = () => {
                     )}
                     <button
                       type="button"
-                      title={p.title}
+                      title={isSegmentLocked ? `${p.title} — Locked` : p.title}
+                      aria-label={isSegmentLocked ? `${p.title} locked` : p.title}
+                      aria-disabled={isSegmentLocked}
                       onClick={() => handlePhaseSelect(p.id)}
                       className={`group flex-shrink-0 flex flex-col items-start px-2.5 py-1.5 rounded-xl transition-all duration-200 ${
-                        isActive
+                        isSegmentLocked
+                          ? 'opacity-50 cursor-pointer border border-transparent'
+                          : isActive
                           ? 'bg-cyan-500/10 border border-cyan-500/25'
                           : isValidated
                           ? 'hover:bg-emerald-500/5 border border-transparent'
@@ -285,7 +333,11 @@ const AssessmentPage = () => {
                     >
                       {/* Icon + label row */}
                       <div className="flex items-center gap-1.5 mb-1.5">
-                        {isValidated ? (
+                        {isSegmentLocked ? (
+                          <div className="h-3 w-3 rounded-full border border-gray-700 flex-shrink-0 flex items-center justify-center">
+                            <span className="text-[6px] text-gray-600">🔒</span>
+                          </div>
+                        ) : isValidated ? (
                           <CheckCircle className="h-3 w-3 text-emerald-400 flex-shrink-0" />
                         ) : isDraft ? (
                           <CheckCircle className="h-3 w-3 text-amber-400 flex-shrink-0" />
@@ -297,6 +349,7 @@ const AssessmentPage = () => {
                           <div className="h-3 w-3 rounded-full border border-gray-700 flex-shrink-0" />
                         )}
                         <span className={`text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          isSegmentLocked ? 'text-gray-700' :
                           isActive ? 'text-cyan-400' :
                           isValidated ? 'text-emerald-400/70' :
                           isDraft ? 'text-amber-400/70' :

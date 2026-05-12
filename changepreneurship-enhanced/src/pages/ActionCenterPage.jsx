@@ -51,10 +51,13 @@ const STATUS_META = {
   REJECTED:              { label: 'Rejected',             cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
   FAILED:                { label: 'Failed',               cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
   CANCELLED:             { label: 'Cancelled',            cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'   },
-  // Legacy compat — rendered but not created in new code
-  REVIEWED:              { label: 'Reviewed',             cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'     },
-  QUEUED:                { label: 'Queued',               cls: 'bg-purple-500/10  border-purple-500/20  text-purple-400'  },
-  EXPIRED:               { label: 'Expired',              cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'   },
+}
+
+// P0-4: Legacy statuses — not created in new code paths, only rendered for existing DB rows
+const LEGACY_STATUS_META = {
+  REVIEWED: { label: 'Reviewed (legacy)', cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'   },
+  QUEUED:   { label: 'Queued (legacy)',   cls: 'bg-purple-500/10  border-purple-500/20  text-purple-400' },
+  EXPIRED:  { label: 'Expired (legacy)',  cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'  },
 }
 
 const ICON_COLORS = {
@@ -87,7 +90,7 @@ function timeAgo(iso) {
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 function StatusBadge({ status }) {
-  const m = STATUS_META[status] || { label: status, cls: 'bg-white/5 border-white/10 text-slate-400' }
+  const m = STATUS_META[status] || LEGACY_STATUS_META[status] || { label: status, cls: 'bg-white/5 border-white/10 text-slate-400' }
   return (
     <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${m.cls}`}>
       {m.label}
@@ -289,7 +292,7 @@ function ActionCard({ action, onRefresh }) {
   const isManualSendRequired = action.approval_status === 'MANUAL_SEND_REQUIRED'
   const isExecuted = action.approval_status === 'EXECUTED'
   const isStale    = action.is_stale || action.approval_status === 'STALE'
-  const isTerminal = ['OUTCOME_RECORDED', 'REJECTED', 'EXPIRED', 'FAILED', 'CANCELLED', 'STALE'].includes(action.approval_status)
+  const isTerminal = ['OUTCOME_RECORDED', 'REJECTED', 'FAILED', 'CANCELLED', 'STALE', 'EXPIRED'].includes(action.approval_status)
 
   const [executing, setExecuting] = useState(false)
 
@@ -706,9 +709,9 @@ export default function ActionCenterPage() {
     }
   }, [load])
 
-  // Active = pending or approved/queued
+  // Active = has been approved or beyond (PROPOSED/legacy REVIEWED are not active history)
   const activeHistory = history.filter(a =>
-    !['PROPOSED', 'REVIEWED'].includes(a.approval_status)
+    a.approval_status !== 'PROPOSED' && a.approval_status !== 'REVIEWED'
   )
   const pendingCount  = pending.length
 

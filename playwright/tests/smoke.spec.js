@@ -766,8 +766,18 @@ test('@deliverables deliverable approve and HTML export work', async ({ page, re
   const token = await page.evaluate(() => sessionStorage.getItem('changepreneurship_session_token'))
   const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
 
-  // Approve a deliverable
-  const approveResp = await request.post(`${BASE}/api/v1/deliverables/phase_3/approve`, { headers })
+  // P0-3: Verify missing confirmation body returns 400
+  const badApproveResp = await request.post(`${BASE}/api/v1/deliverables/phase_3/approve`, { headers })
+  expect(badApproveResp.status(), 'Missing approval_confirmed must return 400').toBe(400)
+
+  // Approve a deliverable with required body
+  const approveResp = await request.post(`${BASE}/api/v1/deliverables/phase_3/approve`, {
+    headers,
+    data: {
+      approval_confirmed: true,
+      approval_note: 'E2E smoke approval — marking phase 3 deliverable as internal truth',
+    },
+  })
   expect(approveResp.ok()).toBeTruthy()
   const approveBody = await approveResp.json()
   expect(approveBody.status).toBe('APPROVED')
@@ -979,6 +989,33 @@ test('@evidence [area2] add evidence via API and verify venture state reflects i
     headers: { Authorization: `Bearer ${_authToken}` }
   })
   expect(stateResp.ok()).toBe(true)
+})
+
+// ─── P1-3: VOS Partial Honesty API Test ──────────────────────────────────────
+test('@vos vos/summary returns v0_partial version and missing_record_types (P1-3)', async ({ request }) => {
+  const headers = { Authorization: `Bearer ${_authToken}`, 'Content-Type': 'application/json' }
+  const resp = await request.get(`${BASE}/api/v1/vos/summary`, { headers })
+  expect(resp.status(), 'GET /vos/summary must return 200').toBe(200)
+
+  const body = await resp.json()
+  const vos = body.vos
+  expect(vos, 'response body must have vos key').toBeTruthy()
+
+  // P1-3: version must be v0_partial — not v1_complete or any full claim
+  expect(
+    vos.version,
+    'P1-3: VOS summary must declare v0_partial version — product must not overclaim VOS maturity'
+  ).toBe('v0_partial')
+
+  // P1-3: missing_record_types must be a non-empty array while full VOS is not implemented
+  expect(
+    Array.isArray(vos.missing_record_types),
+    'P1-3: missing_record_types must be an array'
+  ).toBe(true)
+  expect(
+    vos.missing_record_types.length,
+    'P1-3: missing_record_types must be non-empty while full VOS is not implemented'
+  ).toBeGreaterThan(0)
 })
 
 test('@evidence [area2] evidence gaps endpoint returns structured gaps', async ({ page }) => {

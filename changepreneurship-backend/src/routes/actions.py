@@ -487,132 +487,17 @@ def sync_from_venture_state():
 
 
 # ---------------------------------------------------------------------------
-# POST /api/v1/actions/<id>/execute  — Sprint 1
+# POST /api/v1/actions/<id>/execute  — P0-1 (thin controller)
 # ---------------------------------------------------------------------------
 @actions_bp.route('/actions/<int:action_id>/execute', methods=['POST'])
 @limiter.limit('20 per hour')
 def execute_action(action_id):
     """
-    Execute an approved action (APPROVED → EXECUTING → EXECUTED).
+    P0-1: Thin controller — delegates all lifecycle mutation to UserActionService.
 
-    Dispatches to the appropriate executor based on action.action_type.
-    Currently supported executors:
-      SEND_VALIDATION_OUTREACH → ValidationInterviewExecutor (MOCK)
-      VALIDATE_PHASE           → ValidationInterviewExecutor (MOCK)
-
-    For unsupported action types, transitions directly to EXECUTED
-    with an empty result_data placeholder.
-
-    Returns: { action: {...}, artifact: {...} }
-    """
-    user, session, error, status_code = verify_session_token()
-    if error:
-        return jsonify(error), status_code
-
-    from src.models.user_action import UserAction, EXECUTABLE_TYPES
-    from src.models.assessment import db
-    from datetime import datetime
-
-    action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
-    if not action:
-        return jsonify({'error': 'Action not found'}), 404
-
-    if action.approval_status != 'APPROVED':
-        return jsonify({
-            'error': f'Action must be APPROVED to execute (currently {action.approval_status})'
-        }), 422
-
-    # S2-1: stale actions cannot execute — source_version changed means the action is outdated
-    if action.is_stale:
-        return jsonify({
-            'error': 'Cannot execute a stale action — venture state has changed. Sync a new action first.'
-        }), 409
-
-    try:
-        # Run the appropriate executor based on action type
-        artifact = None
-        if action.action_type in EXECUTABLE_TYPES:
-            # ── Real executor path: APPROVED → EXECUTING → EXECUTED ──────────
-            if not action.transition('EXECUTING', actor='user', data={'route': 'execute_action'}):
-                return jsonify({'error': f'Cannot transition to EXECUTING from {action.approval_status}'}), 422
-            db.session.commit()
-
-            if action.action_type in ('SEND_VALIDATION_OUTREACH', 'VALIDATE_PHASE'):
-                from src.services.validation_interview_executor import ValidationInterviewExecutor
-                vs_state = None
-                try:
-                    from src.services.venture_state_service import VentureStateService
-                    vs_state = VentureStateService().get_or_compute(user.id)
-                except Exception:
-                    pass
-                executor = ValidationInterviewExecutor()
-                artifact = executor.execute(action, venture_state=vs_state)
-                action.executor_type = executor.EXECUTOR_TYPE
-                action.execution_is_mock = True
-
-            # Transition to EXECUTED — real execution completed
-            action.result_data = artifact
-            action.execution_finished_at = datetime.utcnow()
-            if not action.transition('EXECUTED', actor='system', data={
-                'executor_type': action.executor_type,
-                'execution_is_mock': action.execution_is_mock,
-            }):
-                return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
-            db.session.commit()
-
-            return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
-
-        else:
-            # ── P0-2: Manual path: APPROVED → MANUAL_SEND_REQUIRED ──────────
-            # System cannot execute this action — user must do it manually.
-            # We do NOT mark as EXECUTED here. User must call confirm-manual-execution.
-            if not action.transition('MANUAL_SEND_REQUIRED', actor='system', data={
-                'reason': 'no_executor',
-                'route': 'execute_action',
-            }):
-                return jsonify({'error': f'Cannot transition to MANUAL_SEND_REQUIRED from {action.approval_status}'}), 422
-
-            artifact = {
-                'artifact_type': 'MANUAL_EXECUTION_REQUIRED',
-                'message': (
-                    f'Action {action.action_type} requires manual execution. '
-                    'Complete the action yourself and click "Confirm Sent" to mark as done.'
-                ),
-                'execution_mode': 'MANUAL_SEND_REQUIRED',
-                'manual_confirmation_required': True,
-                'action_type': action.action_type,
-            }
-            action.executor_type = 'MANUAL'
-            action.execution_is_mock = False
-            action.result_data = artifact
-            db.session.commit()
-
-            # Return 200 with MANUAL_SEND_REQUIRED status (not EXECUTED)
-            return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
-
-    except Exception:
-        logger.exception('[Actions] execute_action failed action_id=%d', action_id)
-        # S2-1: Transition to FAILED via transition() so the audit trail is preserved
-        try:
-            action.failure_reason = 'Executor raised an exception'
-            action.transition('FAILED', actor='system', data={'reason': 'executor_exception'})
-            db.session.commit()
-        except Exception:
-            pass
-        return jsonify({'error': 'Execution failed'}), 500
-
-
-# ---------------------------------------------------------------------------
-# POST /api/v1/actions/<id>/confirm-manual-execution  — P0-3
-# ---------------------------------------------------------------------------
-@actions_bp.route('/actions/<int:action_id>/confirm-manual-execution', methods=['POST'])
-@limiter.limit('30 per hour')
-def confirm_manual_execution(action_id):
-    """
-    P0-3: User confirms they have manually performed an APPROVED (or EXECUTED/MANUAL) action.
-
-    Use this when the action cannot be auto-executed by the system.
-    Transitions APPROVED → EXECUTED (bypasses the automated execute path).
+    P0-2: SEND_VALIDATION_OUTREACH / VALIDATE_PHASE have no real executor →
+    service transitions to MANUAL_SEND_REQUIRED (NOT EXECUTED).
+    EXECUTED is only possible via confirm-manual-execution or a real live integration.
 
     Returns: { action: {...}, artifact: {...} }
     """
@@ -621,66 +506,80 @@ def confirm_manual_execution(action_id):
         return jsonify(error), status_code
 
     from src.models.user_action import UserAction
-    from src.models.assessment import db
-    from datetime import datetime
 
+    # Pre-check existence for a clean 404 before service call
     action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
     if not action:
         return jsonify({'error': 'Action not found'}), 404
 
-    if action.approval_status not in ('APPROVED', 'MANUAL_SEND_REQUIRED'):
-        return jsonify({
-            'error': f'Action must be in APPROVED or MANUAL_SEND_REQUIRED state to confirm manual execution (currently {action.approval_status})'
-        }), 422
+    try:
+        result = _action_service.prepare_execution(action_id=action_id, user_id=user.id)
+        return jsonify(result), 200
+    except ValueError as exc:
+        msg = str(exc)
+        if 'stale' in msg.lower():
+            return jsonify({'error': msg}), 409
+        if 'must be APPROVED' in msg:
+            return jsonify({'error': msg}), 422
+        return jsonify({'error': msg}), 400
+    except Exception:
+        logger.exception('[Actions] execute_action failed action_id=%d', action_id)
+        # P0-1: delegate fail transition to service
+        action_obj = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+        if action_obj:
+            _action_service.fail_action(action_obj, 'Execution service raised an exception')
+        return jsonify({'error': 'Execution failed'}), 500
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/confirm-manual-execution  — P0-1 (thin controller)
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/confirm-manual-execution', methods=['POST'])
+@limiter.limit('30 per hour')
+def confirm_manual_execution(action_id):
+    """
+    P0-1/P0-2: User confirms they manually executed an action.
+
+    Delegates all lifecycle mutation to UserActionService.confirm_manual_execution.
+    Requires { confirmation: true } in request body.
+    Only valid from MANUAL_SEND_REQUIRED state.
+
+    Returns: { action: {...}, artifact: {...} }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
 
     data = request.get_json(silent=True) or {}
+    confirmation = data.get('confirmation')
     result_summary = data.get('result_summary', '').strip() or 'Manually executed by user.'
+    sent_at = data.get('sent_at')
+    notes = data.get('notes', '')
 
-    if action.approval_status == 'MANUAL_SEND_REQUIRED':
-        # P0-2: Canonical path: MANUAL_SEND_REQUIRED → EXECUTED (user confirmed they did it)
-        artifact = {
-            'artifact_type': 'MANUAL_CONFIRMATION',
-            'message': result_summary,
-            'execution_mode': 'MANUAL_SEND_REQUIRED',
-        }
-        action.result_data = artifact
-        action.executor_type = 'MANUAL'
-        action.execution_is_mock = False
-        action.execution_finished_at = datetime.utcnow()
+    # P0-2: Reject missing or falsy confirmation immediately in the route
+    if not confirmation:
+        return jsonify({'error': 'confirmation must be true to confirm manual execution'}), 400
 
-        if not action.transition('EXECUTED', actor='user', data={
-            'executor_type': 'MANUAL',
-            'result_summary': result_summary,
-        }):
-            return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
-        db.session.commit()
-
-    elif action.approval_status == 'APPROVED':
-        # Legacy path: APPROVED → EXECUTING → EXECUTED (edge case — should normally go via execute first)
-        if not action.transition('EXECUTING', actor='user', data={'route': 'confirm_manual'}):
-            return jsonify({'error': f'Cannot transition to EXECUTING from {action.approval_status}'}), 422
-        db.session.commit()
-
-        artifact = {
-            'artifact_type': 'MANUAL_CONFIRMATION',
-            'message': result_summary,
-            'execution_mode': 'MANUAL_SEND_REQUIRED',
-        }
-        action.result_data = artifact
-        action.executor_type = 'MANUAL'
-        action.execution_is_mock = False
-        action.execution_finished_at = datetime.utcnow()
-
-        if not action.transition('EXECUTED', actor='user', data={
-            'executor_type': 'MANUAL',
-            'result_summary': result_summary,
-        }):
-            return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
-        db.session.commit()
-
-    artifact = action.result_data
-
-    return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
+    try:
+        result = _action_service.confirm_manual_execution(
+            action_id=action_id,
+            user_id=user.id,
+            confirmation=bool(confirmation),
+            result_summary=result_summary,
+            sent_at=sent_at,
+            notes=notes,
+        )
+        return jsonify(result), 200
+    except ValueError as exc:
+        msg = str(exc)
+        if 'confirmation must be true' in msg:
+            return jsonify({'error': msg}), 400
+        if 'must be MANUAL_SEND_REQUIRED' in msg or 'not found' in msg.lower():
+            return jsonify({'error': msg}), 422
+        return jsonify({'error': msg}), 400
+    except Exception:
+        logger.exception('[Actions] confirm_manual_execution failed action_id=%d', action_id)
+        return jsonify({'error': 'Could not confirm manual execution'}), 500
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@ from src.models.business_development import BusinessDevData, VentureEnvironment
 from src.models.venture_record import VentureRecord
 from src.services.phase6_business_dev_service import Phase6BusinessDevService
 from src.utils.auth import verify_session_token
+from src.utils.phase_access import require_phase_unlocked
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,10 @@ def submit_business_dev():
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    locked = require_phase_unlocked(user.id, 'business_development')
+    if locked:
+        return locked
 
     record = BusinessDevData.query.filter_by(user_id=user.id).first()
     if not record:

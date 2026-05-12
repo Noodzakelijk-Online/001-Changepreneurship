@@ -25,6 +25,7 @@ from src.services.phase7_prototype_service import (
     REQUIRED_FOR_SUBMIT,
 )
 from src.utils.auth import verify_session_token
+from src.utils.phase_access import require_phase_unlocked
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
@@ -139,6 +140,10 @@ def submit_prototype_test():
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    locked = require_phase_unlocked(user.id, 'business_prototype_testing')
+    if locked:
+        return locked
 
     record = PrototypeTestData.query.filter_by(user_id=user.id).first()
     if not record:

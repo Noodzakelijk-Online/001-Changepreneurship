@@ -1,0 +1,837 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship - Landing Concept 3</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #050605;
+      --ink: #f1ead8;
+      --muted: #aab0a4;
+      --quiet: #6f776d;
+      --line: rgba(241, 234, 216, 0.18);
+      --line-strong: rgba(241, 234, 216, 0.36);
+      --green: #70e0a9;
+      --cyan: #53c4ca;
+      --amber: #d9b65f;
+      --red: #d56f5d;
+      --steel: #141a19;
+      --steel-2: #0c1111;
+      --paper: #efe5cd;
+      font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        linear-gradient(180deg, rgba(5,6,5,0.22), rgba(5,6,5,0.94) 72%),
+        linear-gradient(90deg, rgba(5,6,5,0.92) 0 16%, rgba(5,6,5,0.34) 48%, rgba(5,6,5,0.9) 100%),
+        url("changepreneurship-enhanced/public/bg.jpg") center top / cover fixed;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(90deg, transparent 0 79px, rgba(241,234,216,0.04) 80px, transparent 81px),
+        linear-gradient(0deg, transparent 0 79px, rgba(241,234,216,0.035) 80px, transparent 81px);
+      background-size: 81px 81px;
+      opacity: 0.8;
+      mask-image: linear-gradient(180deg, black, rgba(0,0,0,0.5), transparent);
+    }
+
+    @keyframes ticker {
+      to { transform: translateX(-50%); }
+    }
+
+    @keyframes trace {
+      0%, 100% { stroke-dashoffset: 220; opacity: 0.35; }
+      50% { stroke-dashoffset: 0; opacity: 1; }
+    }
+
+    @keyframes breathe {
+      0%, 100% { border-color: rgba(112,224,169,0.28); }
+      50% { border-color: rgba(112,224,169,0.78); }
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .frame {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+    }
+
+    .side-brand {
+      position: fixed;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      z-index: 5;
+      width: 74px;
+      display: grid;
+      grid-template-rows: 74px 1fr 180px;
+      border-right: 1px solid var(--line);
+      background: rgba(5, 6, 5, 0.82);
+      backdrop-filter: blur(18px);
+    }
+
+    .mark {
+      display: grid;
+      place-items: center;
+      border-bottom: 1px solid var(--line);
+      color: var(--green);
+      font-weight: 900;
+      letter-spacing: 0.08em;
+    }
+
+    .vertical {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      justify-self: center;
+      align-self: center;
+      color: var(--muted);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.24em;
+      font-weight: 800;
+    }
+
+    .coords {
+      display: grid;
+      place-items: center;
+      border-top: 1px solid var(--line);
+      color: var(--quiet);
+      font-family: "Courier New", monospace;
+      font-size: 0.68rem;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+    }
+
+    .content {
+      margin-left: 74px;
+    }
+
+    .ticker-bar {
+      position: sticky;
+      top: 0;
+      z-index: 4;
+      height: 46px;
+      overflow: hidden;
+      border-bottom: 1px solid var(--line);
+      background: rgba(7, 10, 9, 0.82);
+      backdrop-filter: blur(16px);
+    }
+
+    .ticker-inner {
+      display: inline-flex;
+      min-width: 200%;
+      height: 100%;
+      align-items: center;
+      gap: 32px;
+      color: var(--muted);
+      font-family: "Courier New", monospace;
+      font-size: 0.72rem;
+      white-space: nowrap;
+      animation: ticker 38s linear infinite;
+    }
+
+    .ticker-inner span {
+      display: inline-flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .ticker-inner b { color: var(--green); font-weight: 700; }
+
+    .hero {
+      min-height: calc(100vh - 46px);
+      display: grid;
+      grid-template-columns: minmax(0, 0.9fr) minmax(520px, 1.1fr);
+      gap: clamp(28px, 6vw, 86px);
+      padding: clamp(36px, 7vw, 96px) clamp(20px, 5vw, 78px);
+      align-items: center;
+    }
+
+    .serial {
+      color: var(--green);
+      font-family: "Courier New", monospace;
+      font-size: 0.78rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 18px 0 0;
+      max-width: 850px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-weight: 500;
+      font-size: clamp(3.4rem, 8.3vw, 8.8rem);
+      line-height: 0.86;
+      letter-spacing: 0;
+    }
+
+    .lead {
+      max-width: 610px;
+      margin: 28px 0 0;
+      color: #d6d1c4;
+      font-size: clamp(1rem, 1.4vw, 1.2rem);
+      line-height: 1.7;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 34px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: 0 18px;
+      border: 1px solid var(--line-strong);
+      background: rgba(12, 17, 17, 0.72);
+      color: var(--ink);
+      font-weight: 850;
+      font-size: 0.88rem;
+      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+      transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+    }
+
+    .btn:hover {
+      transform: translateY(-2px);
+      border-color: rgba(112,224,169,0.75);
+      background: rgba(112,224,169,0.1);
+    }
+
+    .btn.primary {
+      background: var(--paper);
+      color: #08100d;
+      border-color: var(--paper);
+    }
+
+    .proof-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      margin-top: 46px;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .proof {
+      min-height: 128px;
+      padding: 18px;
+      border-right: 1px solid var(--line);
+    }
+
+    .proof:first-child { padding-left: 0; }
+    .proof:last-child { border-right: 0; }
+
+    .proof span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.66rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .proof strong {
+      display: block;
+      margin-top: 18px;
+      color: var(--ink);
+      font-family: "Courier New", monospace;
+      font-size: 1.28rem;
+    }
+
+    .proof p {
+      margin: 9px 0 0;
+      color: var(--muted);
+      font-size: 0.76rem;
+      line-height: 1.4;
+    }
+
+    .mission-board {
+      border: 1px solid var(--line);
+      min-height: 640px;
+      background:
+        linear-gradient(90deg, rgba(241,234,216,0.04) 1px, transparent 1px),
+        linear-gradient(0deg, rgba(241,234,216,0.035) 1px, transparent 1px),
+        rgba(7, 11, 11, 0.76);
+      background-size: 42px 42px;
+      box-shadow: 0 30px 90px rgba(0,0,0,0.42);
+      clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 26px, 100% 100%, 26px 100%, 0 calc(100% - 26px));
+      overflow: hidden;
+    }
+
+    .board-top {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 18px;
+      padding: 22px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(4, 7, 7, 0.58);
+    }
+
+    .board-top h2 {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.72rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    .board-top h2 strong {
+      display: block;
+      margin-top: 8px;
+      color: var(--ink);
+      font-size: 1.08rem;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    .board-code {
+      display: grid;
+      gap: 6px;
+      text-align: right;
+      color: var(--quiet);
+      font-family: "Courier New", monospace;
+      font-size: 0.7rem;
+    }
+
+    .route-map {
+      position: relative;
+      min-height: 486px;
+      padding: 34px 26px 24px;
+    }
+
+    .route {
+      display: grid;
+      grid-template-columns: 118px 1fr;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 23px;
+    }
+
+    .route-label {
+      color: var(--muted);
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .rail {
+      position: relative;
+      height: 42px;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid rgba(241,234,216,0.08);
+    }
+
+    .rail::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 20px;
+      height: 2px;
+      background: linear-gradient(90deg, var(--green), var(--cyan), var(--amber));
+      opacity: 0.68;
+    }
+
+    .station {
+      position: absolute;
+      top: 11px;
+      width: 20px;
+      height: 20px;
+      border: 2px solid var(--ink);
+      background: var(--steel-2);
+      transform: translateX(-50%) rotate(45deg);
+    }
+
+    .station.good { border-color: var(--green); }
+    .station.warn { border-color: var(--amber); }
+    .station.block { border-color: var(--red); }
+
+    .station::after {
+      content: attr(data-text);
+      position: absolute;
+      left: 18px;
+      top: -18px;
+      transform: rotate(-45deg);
+      transform-origin: left top;
+      min-width: 100px;
+      color: var(--muted);
+      font-family: "Courier New", monospace;
+      font-size: 0.62rem;
+      letter-spacing: 0.04em;
+    }
+
+    .flow-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .flow-svg path {
+      fill: none;
+      stroke: rgba(112,224,169,0.46);
+      stroke-width: 1.5;
+      stroke-dasharray: 8 10;
+      animation: trace 7s ease-in-out infinite;
+    }
+
+    section {
+      border-top: 1px solid var(--line);
+      background: rgba(5, 6, 5, 0.88);
+      padding: 88px clamp(20px, 5vw, 78px);
+    }
+
+    .section-head {
+      display: grid;
+      grid-template-columns: minmax(0, 0.75fr) minmax(300px, 0.4fr);
+      gap: 42px;
+      align-items: end;
+      margin-bottom: 38px;
+    }
+
+    .eyebrow {
+      color: var(--green);
+      font-family: "Courier New", monospace;
+      font-size: 0.72rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    h3.section-title {
+      margin: 12px 0 0;
+      max-width: 900px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-weight: 500;
+      font-size: clamp(2.2rem, 5.6vw, 5.7rem);
+      line-height: 0.95;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.72;
+    }
+
+    .rules {
+      border: 1px solid var(--line);
+      background: rgba(10, 15, 15, 0.62);
+    }
+
+    .rule {
+      display: grid;
+      grid-template-columns: 120px minmax(0, 0.9fr) minmax(240px, 0.55fr);
+      gap: 24px;
+      padding: 24px;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+
+    .rule:last-child { border-bottom: 0; }
+
+    .rule-id {
+      color: var(--quiet);
+      font-family: "Courier New", monospace;
+      font-size: 0.8rem;
+    }
+
+    .rule h4 {
+      margin: 0;
+      font-size: 1.35rem;
+      line-height: 1.1;
+    }
+
+    .rule p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 0.92rem;
+    }
+
+    .console {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr 0.9fr;
+      gap: 1px;
+      border: 1px solid var(--line);
+      background: var(--line);
+    }
+
+    .console-panel {
+      min-height: 440px;
+      padding: 22px;
+      background: rgba(9, 14, 14, 0.9);
+    }
+
+    .console-panel h4 {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: 0.72rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    .ledger-row,
+    .decision-row {
+      padding: 13px 0;
+      border-bottom: 1px solid rgba(241,234,216,0.1);
+      color: var(--muted);
+      font-size: 0.84rem;
+      line-height: 1.42;
+    }
+
+    .ledger-row b,
+    .decision-row b {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--ink);
+      font-size: 0.9rem;
+    }
+
+    .ledger-row span {
+      color: var(--green);
+      font-family: "Courier New", monospace;
+      font-size: 0.68rem;
+    }
+
+    .radar {
+      min-height: 260px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(241,234,216,0.12);
+      background:
+        radial-gradient(circle, transparent 0 28%, rgba(112,224,169,0.08) 29% 30%, transparent 31% 48%, rgba(112,224,169,0.08) 49% 50%, transparent 51%),
+        linear-gradient(90deg, transparent calc(50% - 1px), rgba(241,234,216,0.12) 50%, transparent calc(50% + 1px)),
+        linear-gradient(0deg, transparent calc(50% - 1px), rgba(241,234,216,0.12) 50%, transparent calc(50% + 1px));
+      animation: breathe 4s ease-in-out infinite;
+    }
+
+    .radar strong {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 2rem;
+      font-weight: 500;
+    }
+
+    .metric-stack {
+      display: grid;
+      gap: 11px;
+      margin-top: 18px;
+    }
+
+    .metric {
+      display: grid;
+      grid-template-columns: 86px 1fr 38px;
+      gap: 10px;
+      align-items: center;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+
+    .bar {
+      height: 7px;
+      background: rgba(241,234,216,0.1);
+    }
+
+    .bar i {
+      display: block;
+      height: 100%;
+      background: var(--green);
+    }
+
+    .close {
+      min-height: 470px;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 44px;
+      align-items: center;
+      background:
+        linear-gradient(180deg, rgba(5,6,5,0.78), rgba(5,6,5,0.96)),
+        url("changepreneurship-enhanced/public/bg.jpg") center bottom / cover fixed;
+    }
+
+    .close-note {
+      border-left: 1px solid var(--line-strong);
+      padding-left: 24px;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+
+    .close-note b {
+      display: block;
+      color: var(--ink);
+      margin-bottom: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-size: 0.76rem;
+    }
+
+    @media (max-width: 1120px) {
+      .hero,
+      .section-head,
+      .close {
+        grid-template-columns: 1fr;
+      }
+
+      .mission-board {
+        min-height: auto;
+      }
+
+      .console {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .side-brand { display: none; }
+      .content { margin-left: 0; }
+      .hero { padding-top: 48px; }
+      .proof-strip,
+      .rule {
+        grid-template-columns: 1fr;
+      }
+      .proof,
+      .proof:first-child {
+        padding-left: 18px;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .route {
+        grid-template-columns: 1fr;
+        margin-bottom: 32px;
+      }
+      .station::after { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        scroll-behavior: auto !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <aside class="side-brand" aria-label="Brand rail">
+      <div class="mark">CP</div>
+      <div class="vertical">Changepreneurship Ecosystem</div>
+      <div class="coords">44.8125N / 20.4612E</div>
+    </aside>
+
+    <div class="content">
+      <div class="ticker-bar" aria-hidden="true">
+        <div class="ticker-inner">
+          <span><b>VENTURE STATE</b> canonical</span>
+          <span><b>EVIDENCE</b> validated</span>
+          <span><b>GATES</b> proof-driven</span>
+          <span><b>VALUE ZONE</b> computed</span>
+          <span><b>ACTIONS</b> generated from gaps</span>
+          <span><b>VENTURE STATE</b> canonical</span>
+          <span><b>EVIDENCE</b> validated</span>
+          <span><b>GATES</b> proof-driven</span>
+          <span><b>VALUE ZONE</b> computed</span>
+          <span><b>ACTIONS</b> generated from gaps</span>
+        </div>
+      </div>
+
+      <main>
+        <section class="hero">
+          <div>
+            <div class="serial">Founder command infrastructure / v3</div>
+            <h1>Every decision needs a receipt.</h1>
+            <p class="lead">
+              Changepreneurship is a venture operating ecosystem where every recommendation, unlock and next move is backed
+              by venture state and market evidence the founder can inspect.
+            </p>
+            <div class="actions">
+              <a class="btn primary" href="#console">Inspect the console</a>
+              <a class="btn" href="#rules">Read the rules</a>
+            </div>
+            <div class="proof-strip" aria-label="Product pillars">
+              <div class="proof"><span>Truth</span><strong>1 state</strong><p>One canonical venture reality for all screens.</p></div>
+              <div class="proof"><span>Proof</span><strong>evidence</strong><p>Direct behavior outranks opinions and desk research.</p></div>
+              <div class="proof"><span>Motion</span><strong>gates</strong><p>Progress unlocks when proof quality crosses the line.</p></div>
+              <div class="proof"><span>Focus</span><strong>next move</strong><p>The system turns blockers into founder action.</p></div>
+            </div>
+          </div>
+
+          <aside class="mission-board" aria-label="Mission board preview">
+            <div class="board-top">
+              <h2>Mission board <strong>From idea pressure to validated motion</strong></h2>
+              <div class="board-code">
+                <span>STATE: ACTIVE</span>
+                <span>PHASE: P4 BLOCKED</span>
+                <span>MODE: VALIDATE</span>
+              </div>
+            </div>
+            <div class="route-map">
+              <svg class="flow-svg" viewBox="0 0 720 486" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M150 62 C260 120 350 126 470 92 S650 142 610 210" />
+                <path d="M120 216 C280 206 320 270 420 286 S570 300 610 386" />
+                <path d="M120 360 C260 330 330 392 470 352 S620 300 650 250" />
+              </svg>
+
+              <div class="route">
+                <div class="route-label">Venture state</div>
+                <div class="rail">
+                  <span class="station good" style="left: 10%" data-text="profile"></span>
+                  <span class="station good" style="left: 34%" data-text="segment"></span>
+                  <span class="station warn" style="left: 62%" data-text="offer"></span>
+                  <span class="station good" style="left: 88%" data-text="constraints"></span>
+                </div>
+              </div>
+
+              <div class="route">
+                <div class="route-label">Evidence ledger</div>
+                <div class="rail">
+                  <span class="station warn" style="left: 8%" data-text="survey"></span>
+                  <span class="station good" style="left: 29%" data-text="interview"></span>
+                  <span class="station good" style="left: 52%" data-text="LOI"></span>
+                  <span class="station block" style="left: 78%" data-text="pricing gap"></span>
+                </div>
+              </div>
+
+              <div class="route">
+                <div class="route-label">Phase gates</div>
+                <div class="rail">
+                  <span class="station good" style="left: 14%" data-text="P1"></span>
+                  <span class="station good" style="left: 32%" data-text="P2"></span>
+                  <span class="station good" style="left: 50%" data-text="P3"></span>
+                  <span class="station block" style="left: 72%" data-text="P4"></span>
+                </div>
+              </div>
+
+              <div class="route">
+                <div class="route-label">Value zone</div>
+                <div class="rail">
+                  <span class="station good" style="left: 18%" data-text="pain"></span>
+                  <span class="station warn" style="left: 43%" data-text="reach"></span>
+                  <span class="station block" style="left: 69%" data-text="WTP"></span>
+                  <span class="station warn" style="left: 90%" data-text="focus"></span>
+                </div>
+              </div>
+
+              <div class="route">
+                <div class="route-label">Next action</div>
+                <div class="rail">
+                  <span class="station good" style="left: 16%" data-text="ask"></span>
+                  <span class="station warn" style="left: 42%" data-text="test"></span>
+                  <span class="station block" style="left: 70%" data-text="collect"></span>
+                  <span class="station good" style="left: 92%" data-text="unlock"></span>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </section>
+
+        <section id="rules">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">System rules</div>
+              <h3 class="section-title">Different because it behaves like an ecosystem.</h3>
+            </div>
+            <p>
+              The product should not feel like a beautiful form. It should feel like a founder intelligence layer
+              where state, proof, blockers and actions are visibly connected.
+            </p>
+          </div>
+          <div class="rules">
+            <article class="rule">
+              <div class="rule-id">RULE / 01</div>
+              <h4>Frontend never invents truth.</h4>
+              <p>UI can arrange, filter and explain state, but gate status, evidence validity and value scoring come from the canonical backend contract.</p>
+            </article>
+            <article class="rule">
+              <div class="rule-id">RULE / 02</div>
+              <h4>Evidence has visual gravity.</h4>
+              <p>Direct and behavioral evidence must look materially stronger than opinion, survey or AI research. Stale evidence remains visible but loses power.</p>
+            </article>
+            <article class="rule">
+              <div class="rule-id">RULE / 03</div>
+              <h4>Every recommendation carries why.</h4>
+              <p>The founder sees the reason, the source, the affected phase and the exact action that would change the system state.</p>
+            </article>
+          </div>
+        </section>
+
+        <section id="console">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">Product console</div>
+              <h3 class="section-title">A dense interface for people making real decisions.</h3>
+            </div>
+            <p>
+              The target user is under pressure. The design should be cinematic enough to attract, but operational enough
+              to scan, compare and act without decoration fighting the work.
+            </p>
+          </div>
+
+          <div class="console">
+            <article class="console-panel">
+              <h4>Evidence ledger</h4>
+              <div class="ledger-row"><span>DIRECT</span><b>LOI signed by accelerator chapter</b>Supports pilot pathway, not pricing confidence.</div>
+              <div class="ledger-row"><span>BEHAVIORAL</span><b>8 deposits for early access</b>Strengthens willingness signal for founder segment.</div>
+              <div class="ledger-row"><span>INDIRECT</span><b>47 survey responses</b>Supports pain intensity but cannot unlock alone.</div>
+              <div class="ledger-row"><span>STALE</span><b>Desk research from old segment</b>Visible, discounted and excluded from gate unlock.</div>
+            </article>
+
+            <article class="console-panel">
+              <h4>Value zone radar</h4>
+              <div class="radar"><strong>Clarity under pressure</strong></div>
+              <div class="metric-stack">
+                <div class="metric"><span>Pain</span><span class="bar"><i style="width: 88%"></i></span><b>88</b></div>
+                <div class="metric"><span>Reach</span><span class="bar"><i style="width: 64%"></i></span><b>64</b></div>
+                <div class="metric"><span>Proof</span><span class="bar"><i style="width: 71%"></i></span><b>71</b></div>
+                <div class="metric"><span>WTP</span><span class="bar"><i style="width: 48%; background: var(--amber)"></i></span><b>48</b></div>
+              </div>
+            </article>
+
+            <article class="console-panel">
+              <h4>Decision log</h4>
+              <div class="decision-row"><b>P4 remains blocked</b>Draft is complete, but business pillars need qualified direct or behavioral proof.</div>
+              <div class="decision-row"><b>Action generated</b>Run six pricing calls and attach each result to the pricing assumption.</div>
+              <div class="decision-row"><b>Map updated</b>Value Zone confidence rose after deposits, but reach remains weak.</div>
+              <div class="decision-row"><b>Founder warning</b>Do not build broad positioning until segment proof is stronger.</div>
+            </article>
+          </div>
+        </section>
+
+        <section class="close">
+          <div>
+            <div class="eyebrow">Visual position</div>
+            <h3 class="section-title">Futuristic, but not generic. Strategic, but not sterile.</h3>
+          </div>
+          <div class="close-note">
+            <b>Design intent</b>
+            This direction treats Changepreneurship as city-scale founder infrastructure: routes, proofs, signals,
+            blocked intersections and next moves. The style is memorable because it comes from product logic.
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

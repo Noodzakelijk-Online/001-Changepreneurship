@@ -20,6 +20,7 @@ from src.models.concept_testing import ConceptTestData, ConceptTestResult
 from src.models.venture_record import VentureRecord
 from src.services.phase5_concept_service import Phase5ConceptService
 from src.utils.auth import verify_session_token
+from src.utils.phase_access import require_phase_unlocked
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,10 @@ def submit_concept_test():
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    locked = require_phase_unlocked(user.id, 'product_concept_testing')
+    if locked:
+        return locked
 
     record = ConceptTestData.query.filter_by(user_id=user.id).first()
     if not record:

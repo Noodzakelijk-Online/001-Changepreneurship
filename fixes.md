@@ -1,936 +1,837 @@
-# FIXES v2 - POST-CLAUDE REPAIR SPEC
+# FIXES v4 - REMAINING RED ITEMS AFTER LATEST AUDIT
 
 Date: 2026-05-12
 Branch: `eco-system-wiring`
 
-This file replaces the previous `fixes.md` after Codex review of Claude's latest implementation.
+This file replaces the previous repair spec. It focuses only on what is still not fixed after the latest Codex audit.
 
-## Current Verdict
+## Latest Verification Result
 
-Claude made real progress, but the repair batch is **not done**.
+After rebuild and sequential E2E with already healthy services:
 
-Done or mostly done:
+```text
+guard.spec.js                         128 passed
+action-lifecycle.spec.js              16 passed
+targeted deliverable smoke            1 passed
+platform-source-of-truth.spec.js      17 passed
+ecosystem-source-of-truth.spec.js     3 failed, 41 passed, 1 skipped
+```
 
-- Docker/Alembic backend startup is fixed.
-- Guard suite exists and passes.
-- Action lifecycle E2E exists and passes.
-- VOS is honestly exposed as `v0_partial`.
-- AI context field bug is mostly fixed.
+Therefore: **not done**.
 
-Still broken:
+The remaining failures are not cosmetic. They affect ecosystem source-of-truth behavior.
 
-- Action lifecycle still has legacy drift.
-- Routes still mutate action state directly.
-- Manual/placeholder execution can still become `EXECUTED`.
-- Onboarding can still be skipped from localStorage fallback.
-- Gate evaluator errors may still become `DRAFT_COMPLETE` instead of hard blocked.
-- Deliverable approval backend and frontend contracts do not match.
-- Guard tests pass while these bugs still exist, so guards are too shallow.
+## Remaining Failures
 
-Do not continue to S8/S9 until all P0 items below are complete.
+1. Mind Map emits action lifecycle status as graph node status:
+
+```text
+node.status = MANUAL_SEND_REQUIRED
+```
+
+This violates the canonical Mind Map node contract.
+
+2. `VALIDATED_ASSUMPTION` action outcome does not reliably create the required VOS records:
+
+```text
+AssumptionRecord + DecisionRecord
+```
+
+3. `SENT` action outcome does not reliably create:
+
+```text
+OutreachRecord
+```
+
+4. `confirm_manual_execution` still allows an `APPROVED` action to skip the execute/prepare step and go directly to manual confirmation.
+
+5. Legacy action statuses are still present in compatibility paths. This may be acceptable only if isolated, but must not leak into UI graph/node contracts or new lifecycle flows.
 
 ---
 
 # Operating Rules
 
 1. Work only on branch `eco-system-wiring`.
-2. Do not introduce another source of truth.
-3. Venture State + Evidence Ledger + deterministic gates remain product truth.
-4. AI may explain, draft, summarize, and recommend. AI must not validate, unlock, bypass blockers, or create truth.
-5. The app must never say an external/manual action was executed unless it really happened through an integration or the user explicitly confirmed manual completion.
-6. All status transitions must go through one service layer.
-7. Every fix must include tests.
-8. Docker verification is mandatory.
-
-Required verification before claiming done:
-
-```powershell
-docker compose up -d --build backend frontend
-docker compose ps
-docker compose logs --tail=100 backend
-docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/guard.spec.js --config=landing.config.js --project=chromium
-docker compose --profile e2e run --rm playwright npx playwright test tests/action-lifecycle.spec.js --project=chromium
-docker compose --profile e2e run --rm playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium
-docker compose --profile e2e run --rm playwright npx playwright test tests/platform-source-of-truth.spec.js --project=chromium
-```
-
-If backend is unhealthy, stop. Do not report product work as done.
+2. Do not change the product contract to make tests easier.
+3. Venture State, Evidence Ledger, UserAction lifecycle, and VOS records must agree.
+4. AI may explain/draft/recommend. AI must not create product truth.
+5. A graph node status is not the same thing as an action lifecycle status.
+6. An action outcome must create the operating records promised by the ecosystem contract.
+7. Every fix must include a test that would have failed before the fix.
 
 ---
 
-# P0-1 - Finish Action Lifecycle Cleanup
+# P0-1 - Map Action Lifecycle Statuses To Canonical Mind Map Node Statuses
 
 ## Problem
 
-The code still contains old lifecycle vocabulary and competing paths:
-
-- `REVIEWED`
-- `QUEUED`
-- `EXPIRED`
-
-Known live files still referencing old flow:
-
-- `changepreneurship-backend/src/models/user_action.py`
-- `changepreneurship-backend/src/services/user_action_service.py`
-- `changepreneurship-backend/src/routes/actions.py`
-- `changepreneurship-backend/src/utils/action_loop.py`
-- `changepreneurship-backend/src/services/action_queue_worker.py`
-- `changepreneurship-backend/src/routes/phase1.py`
-- `changepreneurship-backend/src/services/mind_map_service.py`
-
-`routes/actions.py` also still calls direct transitions.
-
-## Why This Matters
-
-This product is becoming an operating system, not a static form app.
-
-That means action state must be deterministic. If one path says `QUEUED`, another says `EXECUTING`, and frontend treats both as done, the user cannot trust the system.
-
-## Required Canonical MVP Lifecycle
-
-Use this as the only active lifecycle:
-
-```text
-PROPOSED
-APPROVED
-EXECUTING
-EXECUTED
-OUTCOME_RECORDED
-FAILED
-CANCELLED
-STALE
-CONNECTION_REQUIRED
-MANUAL_SEND_REQUIRED
-DRAFT_ONLY
-```
-
-Recommended transition table:
-
-```python
-VALID_TRANSITIONS = {
-    "PROPOSED": {"APPROVED", "CANCELLED", "STALE"},
-    "APPROVED": {
-        "EXECUTING",
-        "MANUAL_SEND_REQUIRED",
-        "CONNECTION_REQUIRED",
-        "DRAFT_ONLY",
-        "CANCELLED",
-        "STALE",
-    },
-    "EXECUTING": {"EXECUTED", "FAILED"},
-    "MANUAL_SEND_REQUIRED": {"EXECUTED", "CANCELLED", "STALE"},
-    "CONNECTION_REQUIRED": {"CANCELLED", "STALE"},
-    "DRAFT_ONLY": {"CANCELLED", "STALE"},
-    "EXECUTED": {"OUTCOME_RECORDED", "FAILED"},
-    "OUTCOME_RECORDED": set(),
-    "FAILED": set(),
-    "CANCELLED": set(),
-    "STALE": {"CANCELLED"},
-}
-```
-
-## How To Fix
-
-1. Remove `REVIEWED`, `QUEUED`, and `EXPIRED` from active product paths.
-2. If queue support is intentionally kept, make `QUEUED` real:
-   - expose it in UI
-   - worker must consume it
-   - tests must prove `QUEUED -> EXECUTING -> EXECUTED`
-3. Recommended MVP: remove queue from active lifecycle for now.
-4. Update `UserActionService` so all lifecycle changes happen there.
-5. Update frontend status handling so `QUEUED` is not treated as executed.
-6. Update any source-of-truth/mind-map/dashboard logic that still reads old statuses.
-
-## Forbidden Outside `UserActionService`
-
-Except inside the model's own `transition()` method and test fixtures, the following must not appear in live route/service code:
-
-```python
-action.transition(...)
-action.approval_status = ...
-action.executed_at = ...
-action.result_data = ...
-```
-
-Routes may:
-
-- parse request
-- authenticate
-- call service
-- return JSON
-
-Routes must not mutate lifecycle state directly.
-
-## Acceptance Criteria
-
-- `rg -n "REVIEWED|QUEUED|EXPIRED" changepreneurship-backend/src changepreneurship-enhanced/src` returns only documented legacy migration/test references, or nothing.
-- `routes/actions.py` does not call `action.transition(...)`.
-- `routes/actions.py` does not set `action.approval_status`.
-- `phase1.py` does not directly approve actions.
-- Same action cannot execute twice.
-- Stale action cannot be approved/executed.
-- Invalid transitions return `409` or `422`.
-
-## Tests
-
-Add backend/API tests:
-
-1. `PROPOSED -> APPROVED` works.
-2. `PROPOSED -> EXECUTED` fails.
-3. `APPROVED -> EXECUTING -> EXECUTED` works for real executable actions.
-4. `APPROVED -> MANUAL_SEND_REQUIRED -> EXECUTED` works only after manual confirmation.
-5. `EXECUTED -> OUTCOME_RECORDED` works.
-6. `OUTCOME_RECORDED -> anything` fails.
-7. `STALE -> APPROVED` fails.
-8. Duplicate execution fails.
-
-Add guard test:
-
-- scan backend routes and fail on direct lifecycle mutation outside approved files.
-
-## Definition Of Done
-
-- One lifecycle vocabulary across backend, frontend, tests, and docs.
-- No hidden old statuses in live product behavior.
-- Routes no longer own lifecycle mutation.
-
----
-
-# P0-2 - Stop Manual/Placeholder Execution From Becoming Real Execution
-
-## Problem
-
-Current behavior still allows this dangerous flow:
-
-```text
-APPROVED -> EXECUTING -> EXECUTED
-```
-
-even when there is no real executor/integration. The backend creates a `MANUAL_EXECUTION_REQUIRED` style artifact, but still marks the action `EXECUTED`.
-
-That is false execution.
-
-## Correct Rule
-
-If the system did not send/do the action, it must not mark it as executed.
-
-Allowed execution modes:
-
-```text
-LIVE_EXTERNAL_SEND
-MANUAL_SEND_REQUIRED
-CONNECTION_REQUIRED
-DRAFT_ONLY
-MOCK_EXECUTION
-```
-
-## How To Fix Backend
-
-### Case A - Real integration exists
-
-Only this flow may mark automatic execution:
-
-```text
-APPROVED -> EXECUTING -> EXECUTED
-```
-
-Requirements:
-
-- real executor exists
-- external API call succeeds
-- external receipt/result id is stored
-
-Response must include:
+`GET /api/v1/mind-map` returns at least one node with:
 
 ```json
 {
-  "execution_mode": "LIVE_EXTERNAL_SEND",
-  "external_result_id": "...",
-  "execution_is_mock": false
+  "type": "ACTION",
+  "status": "MANUAL_SEND_REQUIRED"
 }
 ```
 
-### Case B - No connection but user can manually send
+The ecosystem contract allows Mind Map node statuses only from this canonical set:
 
-Flow:
+```text
+VALIDATED
+APPROVED
+DRAFT
+ASSUMED
+BLOCKED
+STALE
+MISSING
+VALIDATING
+```
+
+Current likely source:
+
+```text
+changepreneurship-backend/src/services/mind_map_service.py
+```
+
+Observed pattern:
+
+```python
+nodes.append({
+    'type': 'ACTION',
+    ...
+    'status': action.approval_status,
+})
+```
+
+This is wrong because action lifecycle statuses are internal process states, not graph semantic statuses.
+
+## Why This Matters
+
+Mind Map is supposed to be a venture operating graph.
+
+It should show:
+
+- what is validated
+- what is draft
+- what is blocked
+- what is missing
+- what is in validation
+
+It should not leak backend workflow terms like:
+
+- `MANUAL_SEND_REQUIRED`
+- `EXECUTING`
+- `OUTCOME_RECORDED`
+- `CONNECTION_REQUIRED`
+
+Those may exist in the action system, but graph nodes need canonical semantic status.
+
+## Required Solution
+
+Add a mapping helper in `mind_map_service.py`.
+
+Suggested:
+
+```python
+CANONICAL_NODE_STATUSES = {
+    'VALIDATED',
+    'APPROVED',
+    'DRAFT',
+    'ASSUMED',
+    'BLOCKED',
+    'STALE',
+    'MISSING',
+    'VALIDATING',
+}
+
+ACTION_STATUS_TO_NODE_STATUS = {
+    'PROPOSED': 'DRAFT',
+    'APPROVED': 'APPROVED',
+    'EXECUTING': 'VALIDATING',
+    'MANUAL_SEND_REQUIRED': 'VALIDATING',
+    'CONNECTION_REQUIRED': 'BLOCKED',
+    'DRAFT_ONLY': 'DRAFT',
+    'EXECUTED': 'VALIDATING',
+    'OUTCOME_RECORDED': 'VALIDATED',
+    'FAILED': 'BLOCKED',
+    'CANCELLED': 'STALE',
+    'STALE': 'STALE',
+
+    # legacy compatibility
+    'REVIEWED': 'DRAFT',
+    'QUEUED': 'VALIDATING',
+    'EXPIRED': 'STALE',
+    'REJECTED': 'STALE',
+}
+
+def _action_to_node_status(action) -> str:
+    status = getattr(action, 'approval_status', None)
+    return ACTION_STATUS_TO_NODE_STATUS.get(status, 'DRAFT')
+```
+
+Then replace:
+
+```python
+'status': action.approval_status
+```
+
+with:
+
+```python
+'status': _action_to_node_status(action)
+```
+
+## Additional Node Detail
+
+Do not lose the lifecycle status entirely. Put it in metadata/source detail:
+
+```python
+'metadata': {
+    **existing_metadata,
+    'action_status': action.approval_status,
+    'execution_mode': action.to_dict().get('execution_mode'),
+}
+```
+
+or:
+
+```python
+'source': {
+    'kind': 'UserAction',
+    'id': action.id,
+    'status': action.approval_status,
+}
+```
+
+This lets the UI display workflow detail without corrupting `node.status`.
+
+## Acceptance Criteria
+
+- `/api/v1/mind-map` never returns node.status outside canonical set.
+- `ACTION` nodes with `MANUAL_SEND_REQUIRED` lifecycle status return node.status `VALIDATING`.
+- `ACTION` nodes with `CONNECTION_REQUIRED` return node.status `BLOCKED`.
+- `ACTION` nodes with `OUTCOME_RECORDED` return node.status `VALIDATED`.
+- Lifecycle status remains available in metadata/source if needed.
+
+## Tests
+
+Existing failing test must pass:
+
+```powershell
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium -g "Mind Map nodes have required canonical fields"
+```
+
+Add or strengthen guard:
+
+```js
+expect(content).not.toMatch(/status:\s*action\.approval_status/)
+expect(content).toMatch(/_action_to_node_status|ACTION_STATUS_TO_NODE_STATUS/)
+```
+
+Add API assertion:
+
+```js
+for (const node of data.nodes.filter(n => n.type === 'ACTION')) {
+  expect(VALID_STATUSES).toContain(node.status)
+  expect(node.status).not.toMatch(/MANUAL_SEND_REQUIRED|EXECUTING|OUTCOME_RECORDED/)
+}
+```
+
+## Definition Of Done
+
+- Mind Map graph contract is semantic and canonical.
+- Internal action lifecycle statuses do not leak into graph node status.
+
+---
+
+# P0-2 - Fix VOS Linkage For VALIDATED_ASSUMPTION Outcomes
+
+## Problem
+
+This test fails:
+
+```text
+VALIDATED_ASSUMPTION outcome creates AssumptionRecord + DecisionRecord
+```
+
+The failing flow:
+
+1. propose `VALIDATION_OUTREACH`
+2. approve
+3. execute -> `MANUAL_SEND_REQUIRED`
+4. confirm manual execution
+5. record outcome:
+
+```json
+{
+  "outcome": "Assumption validated in customer interview",
+  "outcome_type": "VALIDATED_ASSUMPTION",
+  "outcome_data": {
+    "assumption": "Customers have the pain",
+    "decision": "Continue with validation path"
+  }
+}
+```
+
+Expected:
+
+- outcome endpoint succeeds
+- evidence may be auto-created where applicable
+- VOS `AssumptionRecord` count increases
+- VOS `DecisionRecord` count increases
+
+Actual:
+
+- outcome recording fails or record counts do not increase
+
+## Why This Matters
+
+The CEO ecosystem concept depends on outcomes becoming operating memory.
+
+If a user validates an assumption, the system must not only store text on an action. It must update the operating record graph:
+
+```text
+Action outcome -> Evidence Ledger -> VOS records -> Venture State/Mind Map/Value Zone context
+```
+
+Without this, the app is still an input/output form with action history, not an ecosystem.
+
+## Required Backend Flow
+
+The endpoint is likely:
+
+```text
+POST /api/v1/actions/<id>/outcome
+```
+
+Expected service responsibility:
+
+```python
+UserActionService.record_outcome(...)
+```
+
+or equivalent route code must:
+
+1. verify action belongs to user
+2. verify action is `EXECUTED`
+3. accept canonical outcome type
+4. store action outcome
+5. auto-create evidence if mapped
+6. create VOS records for outcome type
+7. refresh VentureState
+8. return structured response
+
+## Required Logic For `VALIDATED_ASSUMPTION`
+
+When:
+
+```python
+outcome_type == 'VALIDATED_ASSUMPTION'
+```
+
+Create or update:
+
+### Evidence Ledger Entry
+
+If existing mapping already creates evidence, keep it.
+
+Suggested evidence:
+
+```python
+EvidenceLedgerEntry(
+    user_id=user.id,
+    venture_id=venture_id,
+    phase=action.phase_order or action.phase_id or 3,
+    source_action_id=action.id,
+    evidence_type='CUSTOMER_INTERVIEW',
+    evidence_strength='BEHAVIORAL',
+    title=outcome[:120],
+    summary=outcome,
+    externally_validated=True or False depending on current evidence rules,
+)
+```
+
+Do not duplicate if evidence already exists for same `source_action_id` and outcome type.
+
+### AssumptionRecord
+
+Create:
+
+```python
+AssumptionRecord(
+    user_id=user.id,
+    venture_id=venture_id,
+    phase=action.phase_order or 3,
+    statement=outcome_data.get('assumption') or outcome,
+    status='VALIDATED',
+    source_type='USER_ACTION_OUTCOME',
+    source_id=str(action.id),
+    source_version=action.source_version,
+)
+```
+
+Use actual model field names. Do not invent names that do not exist.
+
+If the model uses `assumption_text`, `description`, `validation_status`, etc., map accordingly.
+
+### DecisionRecord
+
+Create:
+
+```python
+DecisionRecord(
+    user_id=user.id,
+    venture_id=venture_id,
+    phase=action.phase_order or 3,
+    decision=outcome_data.get('decision') or 'Continue based on validated assumption',
+    rationale=outcome,
+    source_type='USER_ACTION_OUTCOME',
+    source_id=str(action.id),
+    source_version=action.source_version,
+)
+```
+
+Again, use actual model field names.
+
+## Where To Implement
+
+Preferred:
+
+```text
+changepreneurship-backend/src/services/vos_record_service.py
+```
+
+Add:
+
+```python
+def link_action_outcome(self, action, outcome_type: str, outcome: str, outcome_data: dict) -> dict:
+    ...
+```
+
+or:
+
+```python
+def create_records_for_action_outcome(...)
+```
+
+Then call it from `UserActionService.record_outcome`.
+
+Do not bury this in the route. The route should not know VOS record details.
+
+## Idempotency Rule
+
+Recording the same outcome twice should not create unlimited duplicate records.
+
+Recommended:
+
+- if action is already `OUTCOME_RECORDED`, reject second outcome
+- or if re-record is allowed, update existing records by `source_action_id`
+
+For MVP, simplest:
+
+```text
+OUTCOME_RECORDED is terminal. Do not allow second outcome.
+```
+
+## Acceptance Criteria
+
+- `VALIDATED_ASSUMPTION` outcome endpoint returns 2xx.
+- response includes `vos_records_created` or equivalent with assumption/decision counts.
+- VOS summary assumption count increases by at least 1.
+- VOS summary decision count increases by at least 1.
+- created records reference the action id or source action.
+- duplicate outcome does not create unbounded duplicates.
+
+## Tests
+
+Existing failing test must pass:
+
+```powershell
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium -g "VALIDATED_ASSUMPTION outcome creates AssumptionRecord"
+```
+
+Add backend/service unit test if practical:
+
+1. create executed action
+2. record `VALIDATED_ASSUMPTION`
+3. assert AssumptionRecord exists
+4. assert DecisionRecord exists
+5. assert both point to action/source
+
+## Definition Of Done
+
+- Validated assumptions become durable operating records.
+- VOS summary reflects those records.
+- The outcome is not trapped only inside UserAction JSON.
+
+---
+
+# P0-3 - Fix VOS Linkage For SENT Outcomes
+
+## Problem
+
+This test fails:
+
+```text
+SENT outcome creates OutreachRecord
+```
+
+Expected:
+
+- before count from `/api/v1/vos/outreach`
+- propose/approve/execute/confirm manual action
+- record `SENT` outcome
+- after count increases by at least 1
+
+Actual:
+
+```text
+beforeCount = 3
+afterCount = 3
+```
+
+No OutreachRecord was created.
+
+## Why This Matters
+
+Outreach is not just action history. It is operating memory.
+
+If the user sends validation outreach, the ecosystem should know:
+
+- who was contacted
+- what was sent
+- when it was sent
+- which venture assumption or phase it supports
+- which action created it
+
+Without this, Action Center and VOS are disconnected.
+
+## Required Logic For `SENT`
+
+When:
+
+```python
+outcome_type == 'SENT'
+```
+
+Create:
+
+```python
+OutreachRecord(
+    user_id=user.id,
+    venture_id=venture_id,
+    phase=action.phase_order or action.phase_id or 3,
+    channel=outcome_data.get('channel') or action.action_data.get('channel') or 'manual',
+    recipient=outcome_data.get('recipient') or outcome_data.get('contact') or 'unknown',
+    message=outcome_data.get('message') or outcome or action.result_data.get('draft'),
+    status='SENT',
+    sent_at=outcome_data.get('sent_at') or now,
+    source_type='USER_ACTION_OUTCOME',
+    source_id=str(action.id),
+    source_version=action.source_version,
+)
+```
+
+Use the actual `OutreachRecord` model fields.
+
+If the model has different fields, map semantically. Do not add dummy columns just to satisfy the test unless the model genuinely needs a migration.
+
+## Where To Implement
+
+Same as P0-2:
+
+```text
+changepreneurship-backend/src/services/vos_record_service.py
+```
+
+Add this outcome mapping:
+
+```python
+if outcome_type == 'SENT':
+    create_outreach_record(...)
+```
+
+Call it from `UserActionService.record_outcome`.
+
+## Idempotency Rule
+
+Do not create multiple OutreachRecords for the same action outcome if the action is already outcome recorded.
+
+## Acceptance Criteria
+
+- `SENT` outcome returns 2xx.
+- `/api/v1/vos/outreach` count increases by at least 1.
+- created OutreachRecord links to source action.
+- created OutreachRecord includes meaningful channel/message/recipient fields where available.
+- no duplicate outreach records for the same already-recorded action.
+
+## Tests
+
+Existing failing test must pass:
+
+```powershell
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium -g "SENT outcome creates OutreachRecord"
+```
+
+Add service/API test:
+
+1. create executed manual action
+2. record `SENT`
+3. assert OutreachRecord count increases
+4. assert source action link exists
+
+## Definition Of Done
+
+- Sent outreach becomes durable VOS memory.
+- Action Center and VOS are connected by source action.
+
+---
+
+# P0-4 - Remove Manual Confirmation Bypass From APPROVED
+
+## Problem
+
+`UserActionService.confirm_manual_execution` still allows:
+
+```python
+if action.approval_status not in ('MANUAL_SEND_REQUIRED', 'APPROVED'):
+```
+
+and then:
+
+```python
+if action.approval_status == 'APPROVED':
+    action.transition('MANUAL_SEND_REQUIRED')
+    ...
+    action.transition('EXECUTED')
+```
+
+This means a caller can skip:
+
+```text
+execute / prepare manual artifact
+```
+
+and directly confirm an `APPROVED` action as executed.
+
+## Why This Matters
+
+The correct lifecycle is:
+
+```text
+PROPOSED -> APPROVED -> MANUAL_SEND_REQUIRED -> EXECUTED -> OUTCOME_RECORDED
+```
+
+`MANUAL_SEND_REQUIRED` is not just bureaucracy. It means the system prepared the manual handoff artifact and told the user what must be done.
+
+Allowing:
+
+```text
+APPROVED -> EXECUTED
+```
+
+through confirm endpoint weakens the truth model.
+
+## Required Solution
+
+Change `confirm_manual_execution` to accept only:
+
+```python
+action.approval_status == 'MANUAL_SEND_REQUIRED'
+```
+
+Remove direct `APPROVED` support.
+
+Required check:
+
+```python
+if action.approval_status != 'MANUAL_SEND_REQUIRED':
+    raise ValueError(
+        f'Action must be MANUAL_SEND_REQUIRED to confirm manual execution '
+        f'(currently {action.approval_status})'
+    )
+```
+
+If caller wants to confirm, they must first call:
+
+```text
+POST /api/v1/actions/<id>/execute
+```
+
+which generates manual artifact and transitions:
 
 ```text
 APPROVED -> MANUAL_SEND_REQUIRED
 ```
 
-Return draft/instructions, not executed status.
-
-Response:
-
-```json
-{
-  "execution_mode": "MANUAL_SEND_REQUIRED",
-  "manual_confirmation_required": true,
-  "status": "MANUAL_SEND_REQUIRED"
-}
-```
-
-Manual confirmation endpoint:
+Then:
 
 ```text
 POST /api/v1/actions/<id>/confirm-manual-execution
 ```
 
-Body:
-
-```json
-{
-  "confirmation": true,
-  "sent_at": "optional timestamp",
-  "notes": "I sent it manually"
-}
-```
-
-Only after this:
+can transition:
 
 ```text
 MANUAL_SEND_REQUIRED -> EXECUTED
 ```
 
-### Case C - Draft-only action
-
-Flow:
-
-```text
-APPROVED -> DRAFT_ONLY
-```
-
-This is for actions where the product can prepare material but cannot claim completion.
-
-### Case D - Connection required
-
-Flow:
-
-```text
-APPROVED -> CONNECTION_REQUIRED
-```
-
-Use this when the next step requires Gmail/LinkedIn/Calendar/etc.
-
-### Case E - Mock execution
-
-Mock execution is allowed only in test/dev and must be visibly labeled:
-
-```text
-MOCK_EXECUTION
-```
-
-In production-like env, mock execution should fail.
-
-## How To Fix Frontend
-
-Update `changepreneurship-enhanced/src/pages/ActionCenterPage.jsx`.
-
-Button rules:
-
-- `APPROVED` with real executor: show `Execute`
-- `APPROVED` without connection: show `Prepare Manual Send`
-- `MANUAL_SEND_REQUIRED`: show `Confirm Sent`
-- `CONNECTION_REQUIRED`: show `Connect`
-- `DRAFT_ONLY`: show `Prepare Draft`
-- `EXECUTED`: show `Record Outcome`
-- `OUTCOME_RECORDED`: readonly/complete
-
-Remove any fallback equivalent to:
-
-```text
-Executed successfully
-```
-
-Use:
-
-```text
-No execution result recorded yet
-```
-
-only where appropriate.
-
-Do not treat `QUEUED` as executed.
-
 ## Acceptance Criteria
 
-- Manual-required action does not become `EXECUTED` after prepare/execute call.
-- Only explicit manual confirmation can mark manual action `EXECUTED`.
-- No generic placeholder action becomes executed.
-- UI shows execution mode badge.
-- UI never says execution succeeded unless status is actually `EXECUTED`.
+- `confirm-manual-execution` on `APPROVED` action returns `422`.
+- `confirm-manual-execution` on `MANUAL_SEND_REQUIRED` action returns `200`.
+- No service method transitions `APPROVED -> MANUAL_SEND_REQUIRED -> EXECUTED` in one call.
+- Action lifecycle tests include this bypass case.
 
 ## Tests
 
-Add Playwright/API tests:
-
-1. Execute action without integration -> `MANUAL_SEND_REQUIRED`, not `EXECUTED`.
-2. Confirm manual execution -> `EXECUTED`.
-3. Execute draft-only action -> `DRAFT_ONLY`, not `EXECUTED`.
-4. Mock execution rejected in production-like env.
-5. Action Center shows `Confirm Sent` for `MANUAL_SEND_REQUIRED`.
-6. Action Center does not show `Executed successfully` fallback.
-
-## Definition Of Done
-
-- The app no longer lies about execution.
-- Manual work requires manual confirmation.
-- Live execution requires real integration receipt.
-
----
-
-# P0-3 - Fix Canonical Onboarding Truth
-
-## Problem
-
-Backend onboarding state exists, but frontend can still use localStorage as fallback truth.
-
-Known issue:
-
-- `LoginPage.jsx` checks backend state, but if backend check fails, it falls back to `isOnboardingDone()`.
-
-This means stale localStorage can skip onboarding even if backend has no canonical onboarding snapshot.
-
-## Correct Rule
-
-Backend onboarding state is truth.
-
-localStorage is cache only.
-
-If backend check fails, safe default is:
-
-```text
-go to onboarding
-```
-
-not:
-
-```text
-trust localStorage and skip onboarding
-```
-
-## How To Fix
-
-### Login flow
-
-Required logic:
+Add Playwright/API test:
 
 ```js
-try {
-  const onboardingState = await apiService.request('/v1/onboarding/state')
+test('confirm manual execution rejects APPROVED action before execute handoff', async ({ page }) => {
+  const action = await createAndApproveAction()
 
-  if (onboardingState?.data?.completed) {
-    markOnboardingDone() // cache only after backend confirms
-    navigate('/dashboard')
-    return
-  }
-
-  navigate('/onboarding')
-} catch (error) {
-  clearOnboardingDoneOrIgnoreCache()
-  navigate('/onboarding')
-}
-```
-
-Forbidden:
-
-```js
-onboardingDone = isOnboardingDone()
-```
-
-inside backend failure/catch path.
-
-### Onboarding completion
-
-`OnboardingPage.jsx` should only call `markOnboardingDone()` after successful backend save.
-
-If `/api/v1/onboarding/intake` fails:
-
-- show error
-- keep user on onboarding
-- do not mark done
-- do not route as completed
-
-## Acceptance Criteria
-
-- localStorage alone cannot skip onboarding.
-- Backend failure sends user to onboarding or keeps them there.
-- Completed backend state may refresh localStorage cache.
-- Onboarding completion requires successful backend save.
-
-## Tests
-
-Add Playwright tests:
-
-1. localStorage says done, backend says incomplete -> user lands on onboarding.
-2. localStorage says done, backend state request fails -> user lands on onboarding.
-3. backend says complete -> user lands on dashboard.
-4. intake save fails -> onboarding does not mark complete.
-5. intake save succeeds -> onboarding marks cache and continues.
-
-## Definition Of Done
-
-- Backend is canonical.
-- localStorage cannot create fake completion.
-
----
-
-# P0-4 - Fix Deliverable Approval Contract
-
-## Problem
-
-Backend now requires explicit approval confirmation, but frontend still calls approval without the required body.
-
-Backend expected:
-
-```json
-{
-  "approval_confirmed": true
-}
-```
-
-Frontend currently sends:
-
-```js
-apiService.request(`/v1/deliverables/${backendKey}/approve`, {
-  method: 'POST'
-})
-```
-
-That means UI approval is broken or untested.
-
-## Correct Rule
-
-Approval is an explicit user act.
-
-It must be auditable and must not imply external readiness.
-
-## How To Fix Backend
-
-Keep backend strict:
-
-- missing `approval_confirmed` -> `400`
-- `approval_confirmed !== true` -> `400`
-- successful approval records audit data
-
-If full VOS `ApprovalRecord` exists, write one.
-
-If VOS remains `v0_partial`, store audit fallback in deliverable result/data and keep `ApprovalRecord` in TODO.
-
-## How To Fix Frontend
-
-Update deliverable approval UI in:
-
-- `changepreneurship-enhanced/src/pages/VentureProfilePage.jsx`
-- any other page calling deliverable approval
-
-Send:
-
-```js
-await apiService.request(`/v1/deliverables/${backendKey}/approve`, {
-  method: 'POST',
-  body: JSON.stringify({
-    approval_confirmed: true,
-    approval_note: userNote || 'User approved this deliverable as current internal truth'
+  const res = await page.request.post(`/api/v1/actions/${action.id}/confirm-manual-execution`, {
+    headers: await authHeaders(page),
+    data: {
+      confirmation: true,
+      result_summary: 'Trying to skip manual handoff',
+    },
   })
+
+  expect(res.status()).toBe(422)
 })
 ```
 
-If `apiService` expects object body, use the local convention. Do not double-stringify if the wrapper already serializes.
-
-UI copy must distinguish:
+Then existing positive flow:
 
 ```text
-Approved internally
+approve -> execute -> MANUAL_SEND_REQUIRED -> confirm -> EXECUTED
 ```
 
-from:
-
-```text
-External ready
-```
-
-## External Readiness Rule
-
-`external_ready` may be true only if:
-
-- deliverable is approved
-- linked phase gate is `VALIDATED_COMPLETE`
-- deliverable is not stale
-- no relevant hard blocker exists
-- required evidence exists
-
-`DRAFT_COMPLETE` must never produce `external_ready = true`.
-
-## Acceptance Criteria
-
-- Approve without confirmation fails with `400`.
-- FE approve sends confirmation body.
-- Approved deliverable is not automatically external-ready.
-- UI displays internal approval separately from external readiness.
-- Tests match new backend contract.
-
-## Tests
-
-Update/add:
-
-1. API: approve without body -> `400`.
-2. API: approve with `approval_confirmed: true` -> approved.
-3. FE: clicking approve sends confirmation body.
-4. FE: approved but blocked/draft phase shows not external-ready.
-5. Smoke tests no longer post empty approval body.
+must still pass.
 
 ## Definition Of Done
 
-- Backend and frontend approval contracts match.
-- Approval is explicit and auditable.
-- External readiness remains evidence/gate driven.
+- Manual confirmation cannot skip the handoff state.
+- `MANUAL_SEND_REQUIRED` is a real lifecycle state, not optional decoration.
 
 ---
 
-# P0-5 - Make Gate Evaluator Truly Fail-Safe
+# P1-1 - Keep Legacy Statuses Isolated
 
-## Problem
+## Current Status
 
-`PhaseGateEvaluator` now has an error verdict, but `VentureStateService` can still turn a gate error into `DRAFT_COMPLETE` when form completion is 100%.
-
-That is still too soft for system errors.
-
-## Correct Rule
-
-If a gate cannot be evaluated safely:
-
-```text
-BLOCKED
-```
-
-The product must not validate or draft-complete through a system error.
-
-## How To Fix
-
-In `VentureStateService`, before normal form/evidence status resolution:
-
-```python
-if verdict.get("evaluation_error"):
-    status = "BLOCKED"
-    locked = True
-    lock_reason = verdict.get("reason") or "Gate could not be evaluated safely"
-```
-
-This must override:
-
-- `form_complete`
-- old completion percentages
-- fallback logic
-
-Expose this clearly in response:
-
-```json
-{
-  "status": "BLOCKED",
-  "evaluation_error": true,
-  "lock_reason": "Gate could not be evaluated safely",
-  "unlock_conditions": [...]
-}
-```
-
-## Acceptance Criteria
-
-- Gate exception cannot result in `VALIDATED_COMPLETE`.
-- Gate exception cannot result in `DRAFT_COMPLETE`.
-- UI sees blocked/error reason.
-- Normal successful gate evaluation still works.
-
-## Tests
-
-Add backend tests:
-
-1. Monkeypatch phase gate dependency to raise exception.
-2. Evaluate VentureState.
-3. Assert phase status is `BLOCKED`.
-4. Assert `evaluation_error === true`.
-5. Assert `unlock_conditions` contains support/retry message.
-
-Add guard:
-
-- fail if `evaluation_error` is not handled before `form_complete` logic.
-
-## Definition Of Done
-
-- Gate evaluation is fail-safe, not fail-open and not fail-soft.
-
----
-
-# P1-1 - Strengthen Guard Tests So They Catch These Bugs
-
-## Problem
-
-Current guard tests pass while major product bugs remain.
-
-That means guards mostly check keyword presence, not risk patterns.
-
-## Required Guard Additions
-
-### Guard A - No legacy lifecycle statuses in live source
-
-Fail if live app code contains:
+Legacy statuses still exist in some places:
 
 ```text
 REVIEWED
 QUEUED
 EXPIRED
+REJECTED
 ```
 
-Allowed only in:
+This may be acceptable only as legacy compatibility.
 
-- migrations
-- explicit legacy compatibility tests
-- docs that mark them deprecated
+It is not acceptable for them to leak into:
 
-### Guard B - No direct route lifecycle mutation
+- new action creation
+- new transitions
+- Mind Map node status
+- Action Center primary status vocabulary
+- source-of-truth tests
 
-Scan backend route files.
+## Required Rule
 
-Fail on:
+Legacy statuses may be read and normalized. They may not be created.
+
+Recommended helper:
 
 ```python
-action.transition(
-action.approval_status =
-action.executed_at =
-action.result_data =
+def normalize_legacy_action_status(status: str) -> str:
+    if status == 'REVIEWED':
+        return 'PROPOSED'
+    if status == 'QUEUED':
+        return 'APPROVED'
+    if status in ('EXPIRED', 'REJECTED'):
+        return 'STALE'
+    return status
 ```
-
-Allowed only in:
-
-- `src/models/user_action.py`
-- `src/services/user_action_service.py`
-- test fixtures
-
-### Guard C - Manual required cannot auto-execute
-
-Fail if code path contains both:
-
-```text
-MANUAL_EXECUTION_REQUIRED
-```
-
-and direct transition to:
-
-```text
-EXECUTED
-```
-
-in the same execute route/service branch.
-
-### Guard D - Login cannot fallback to localStorage in backend failure
-
-Fail if `LoginPage.jsx` catch block uses:
-
-```js
-isOnboardingDone()
-```
-
-or routes user based on localStorage after backend error.
-
-### Guard E - Deliverable approval body required in FE tests
-
-Fail if Playwright/smoke tests post:
-
-```js
-/deliverables/.../approve
-```
-
-without:
-
-```js
-approval_confirmed: true
-```
-
-### Guard F - Gate evaluation error handled before form completion
-
-Fail if `evaluation_error` handling appears after form-complete status assignment.
 
 ## Acceptance Criteria
 
-- Guards fail on the current bad patterns.
-- Guards pass only after real product fixes.
-- Guard messages explain the actual risk.
+- no route/service calls `transition('REVIEWED')`, `transition('QUEUED')`, or `transition('EXPIRED')`
+- new actions never use legacy statuses
+- UI does not present legacy statuses as normal active choices
+- graph/API semantic contracts normalize legacy statuses before returning
 
 ## Tests
 
-Run:
+Keep existing guards:
+
+```text
+Guard-M no route/service transition to REVIEWED/QUEUED/EXPIRED
+Guard-N ActionCenterPage main STATUS_META must not contain legacy statuses
+```
+
+Add if missing:
+
+```text
+Mind Map must normalize any legacy action status before emitting node.status
+```
+
+## Definition Of Done
+
+- Legacy statuses cannot re-enter product behavior.
+
+---
+
+# Required Final Verification
+
+Run after rebuild:
+
+```powershell
+docker compose up -d --build backend frontend
+docker compose ps
+```
+
+Then run tests with `--no-deps` if services are already healthy, to avoid Docker compose recreate races:
 
 ```powershell
 docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/guard.spec.js --config=landing.config.js --project=chromium
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/action-lifecycle.spec.js --project=chromium
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/smoke.spec.js --project=chromium -g "@deliverables deliverable approve and HTML export work"
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/platform-source-of-truth.spec.js --project=chromium
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium
 ```
 
-## Definition Of Done
-
-- Guard suite becomes a safety net, not decoration.
-
----
-
-# P1-2 - Make Action Lifecycle E2E Less Forgiving
-
-## Problem
-
-`action-lifecycle.spec.js` passes, but review found signs of leniency:
-
-- optional `404/422` handling in sync tests
-- old compatibility logic
-- some tests prove current behavior, not desired behavior
-
-## How To Fix
-
-Keep optional tests optional, but core lifecycle must be strict.
-
-Core test must prove:
+Minimum target:
 
 ```text
-seed deterministic state
-sync/propose action
-approve action
-prepare/execute according to mode
-manual confirm if required
-record outcome
-evidence ledger changes
-venture state changes
+guard.spec.js                         pass
+action-lifecycle.spec.js              pass
+targeted deliverable smoke            pass
+platform-source-of-truth.spec.js      pass
+ecosystem-source-of-truth.spec.js     pass
 ```
 
-Forbidden in core flow:
-
-```js
-test.skip(...)
-return // no action
-expect([200, 201, 404, 422])
-```
-
-If no action is created, fail.
-
-If sync returns `404` or `422`, fail.
-
-## Acceptance Criteria
-
-- Core lifecycle test has no skip.
-- Core lifecycle test has no success path for `404/422`.
-- Core lifecycle test handles manual mode honestly.
-- Evidence count or source version changes after outcome.
-
-## Tests
-
-Run:
-
-```powershell
-docker compose --profile e2e run --rm playwright npx playwright test tests/action-lifecycle.spec.js --project=chromium
-```
-
-## Definition Of Done
-
-- Lifecycle E2E catches real broken wiring.
-
----
-
-# P1-3 - Keep VOS Partial Label Honest
-
-## Problem
-
-VOS is acceptable as `v0_partial`, but only if the product never claims full VOS completion.
-
-Current partial records:
-
-- Assumption
-- Contact
-- Outreach
-- Risk
-- Decision
-
-Missing full CEO-doc style records include:
-
-- Relationship
-- Task
-- Document
-- Metric
-- Integration
-- Approval
-- Version
-
-## How To Fix
-
-Do not mark S4/VOS as fully done unless missing records are implemented.
-
-Keep `/vos/summary` style response:
-
-```json
-{
-  "version": "v0_partial",
-  "missing_record_types": [...]
-}
-```
-
-Make UI/docs say:
-
-```text
-Operating graph v0
-```
-
-not:
-
-```text
-Full venture operating system
-```
-
-## Acceptance Criteria
-
-- VOS routes expose `version: "v0_partial"`.
-- Missing record types are listed.
-- `next_to_do.md` keeps missing VOS records as TODO.
-- No UI copy claims full VOS if partial.
-
-## Tests
-
-- API test asserts partial version.
-- Guard test fails if VOS summary removes missing list while records are absent.
-
-## Definition Of Done
-
-- No overclaiming.
-- Partial foundation is honest.
-
----
-
-# Final Repair Order
-
-Do in this order:
-
-1. P0-2 manual/placeholder execution truth.
-2. P0-1 action lifecycle cleanup.
-3. P0-3 canonical onboarding truth.
-4. P0-4 deliverable approval contract.
-5. P0-5 gate fail-safe.
-6. P1-1 stronger guards.
-7. P1-2 stricter lifecycle E2E.
-8. P1-3 VOS partial honesty.
-
-Reason:
-
-The biggest product lie right now is execution. Fix that first. Then clean lifecycle vocabulary, then sources of truth.
+No skipped test may hide one of the failures above.
 
 ---
 
 # Final Definition Of Done
 
-This batch is complete only when all are true:
+This repair is complete only when all are true:
 
-1. Backend starts healthy in Docker.
-2. No live code uses deprecated lifecycle statuses unless explicitly documented/tested.
-3. Routes do not mutate action lifecycle directly.
-4. Manual/placeholder execution cannot become `EXECUTED`.
-5. Action Center shows honest execution modes.
-6. localStorage cannot skip onboarding without backend confirmation.
-7. Deliverable approval FE and BE contracts match.
-8. Gate evaluator errors produce `BLOCKED`.
-9. Guards fail on the review bugs and pass after fixes.
-10. Action lifecycle E2E proves a real deterministic loop.
-11. VOS remains honestly labeled partial until full record graph exists.
+1. Mind Map node statuses are always canonical semantic statuses.
+2. Action lifecycle statuses are preserved only as metadata/source detail, not node.status.
+3. `VALIDATED_ASSUMPTION` outcome creates linked AssumptionRecord and DecisionRecord.
+4. `SENT` outcome creates linked OutreachRecord.
+5. Action outcome records reference source action where possible.
+6. Manual confirmation rejects `APPROVED` actions.
+7. Manual confirmation accepts only `MANUAL_SEND_REQUIRED`.
+8. No fake/mock/draft execution can become `EXECUTED` without explicit manual confirmation or real integration.
+9. Legacy statuses do not leak into new product contracts.
+10. Full required verification passes after rebuild.
 
-If any of these is false, do not claim S0-S7 are complete.
+If any item is false, do not claim the ecosystem/action/VOS repair is complete.

@@ -59,6 +59,10 @@ VALID_TRANSITIONS = {
     'REJECTED':              set(),   # terminal
 }
 
+# P0-4: Legacy statuses — may be read/drained but NEVER created in new code paths.
+# No service/route may call action.transition('REVIEWED'), transition('QUEUED'), etc.
+LEGACY_STATUSES: set[str] = {'REVIEWED', 'QUEUED', 'EXPIRED', 'REJECTED'}
+
 # Actions that require explicit user approval (CEO Section 13.2)
 REQUIRES_APPROVAL = {
     'SEND_MESSAGE',
@@ -96,12 +100,24 @@ AUTO_APPROVE = {
     'RECORD_EXTERNAL_OUTCOME',
 }
 
-# Sprint 1: action types that have a real executor
-EXECUTABLE_TYPES = {
+# P0-2: Action types with real live executors (external integration, real send).
+# Only types in this set may transition APPROVED → EXECUTING → EXECUTED automatically.
+# Currently EMPTY because no real external integrations are wired.
+LIVE_EXECUTABLE_TYPES: set[str] = set()
+
+# P0-2: Action types the user must execute manually.
+# System generates a draft/instructions artifact then waits for explicit confirmation.
+# Goes: APPROVED → MANUAL_SEND_REQUIRED → (user confirms) → EXECUTED
+MANUAL_EXECUTION_TYPES = {
     'SEND_VALIDATION_OUTREACH',
     'VALIDATE_PHASE',
+    'VALIDATION_OUTREACH',
     'DRAFT_OUTREACH',
 }
+
+# Legacy alias — kept so any remaining callers don't crash.
+# Nothing should be in EXECUTABLE_TYPES in the MVP; use LIVE_EXECUTABLE_TYPES.
+EXECUTABLE_TYPES: set[str] = LIVE_EXECUTABLE_TYPES
 
 
 class UserAction(db.Model):

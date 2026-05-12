@@ -235,22 +235,19 @@ test.describe('Suite 3 — Approve → Execute → Outcome', () => {
     expect(ok, `Execute must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
 
     const resultAction = body.action
-    // P1-2: VALIDATION_OUTREACH has no real executor → must become MANUAL_SEND_REQUIRED, not EXECUTED
+    // P0-2: VALIDATION_OUTREACH has no live executor → MUST become MANUAL_SEND_REQUIRED.
+    // EXECUTED is not acceptable here — only real integrations or explicit manual confirm can produce EXECUTED.
     expect(
-      ['MANUAL_SEND_REQUIRED', 'EXECUTED'],
-      `P1-2: execute must produce MANUAL_SEND_REQUIRED for non-executor types (or EXECUTED for real executors). Got: ${resultAction?.approval_status}`
-    ).toContain(resultAction?.approval_status)
+      resultAction?.approval_status,
+      `P0-2: execute must produce MANUAL_SEND_REQUIRED for non-live-executor types. Got: ${resultAction?.approval_status}`
+    ).toBe('MANUAL_SEND_REQUIRED')
 
-    // Artifact must be present
+    // Artifact must be present with correct flags
     const artifact = body.artifact
     expect(artifact, 'execute response must include artifact').toBeTruthy()
     expect(artifact.artifact_type, 'artifact must have artifact_type').toBeTruthy()
-
-    // If MANUAL_SEND_REQUIRED, artifact must declare manual_confirmation_required
-    if (resultAction?.approval_status === 'MANUAL_SEND_REQUIRED') {
-      expect(artifact.manual_confirmation_required, 'manual artifact must declare confirmation required').toBe(true)
-      expect(artifact.execution_mode, 'manual artifact must have MANUAL_SEND_REQUIRED mode').toBe('MANUAL_SEND_REQUIRED')
-    }
+    expect(artifact.manual_confirmation_required, 'artifact must declare manual_confirmation_required=true').toBe(true)
+    expect(artifact.execution_mode, 'artifact execution_mode must be MANUAL_SEND_REQUIRED').toBe('MANUAL_SEND_REQUIRED')
   })
 
   test('Execute guard: PROPOSED action cannot be executed', async ({ page }) => {
@@ -331,10 +328,14 @@ test.describe('Suite 4 — Full action lifecycle loop', () => {
     let finalExecutedId = _seedProposedId
     if (execAction?.approval_status === 'MANUAL_SEND_REQUIRED') {
       // Step 2b: Confirm manual execution (user manually performed the action)
+      // P0-2: confirmation: true is required — service rejects missing/false confirmation
       const { ok: confirmOk, body: confirmBody } = await apiPost(
         page,
         `/v1/actions/${_seedProposedId}/confirm-manual-execution`,
-        { result_summary: 'E2E test: confirmed manual execution of validation outreach.' }
+        {
+          confirmation: true,
+          result_summary: 'E2E test: confirmed manual execution of validation outreach.',
+        }
       )
       expect(confirmOk, 'Confirm manual execution must succeed').toBe(true)
       expect(confirmBody.action?.approval_status, 'action must be EXECUTED after manual confirm').toBe('EXECUTED')

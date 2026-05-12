@@ -23,6 +23,7 @@ from src.models.market_research import MarketContext, MarketValidityReport
 from src.models.venture_record import VentureRecord
 from src.services.phase4_pillars_service import Phase4PillarsService, PILLAR_KEYS
 from src.utils.auth import verify_session_token
+from src.utils.phase_access import require_phase_unlocked
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
@@ -168,6 +169,10 @@ def submit_phase4():
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    locked = require_phase_unlocked(user.id, 'business_pillars')
+    if locked:
+        return locked
 
     venture = _active_venture(user.id)
     if not venture:

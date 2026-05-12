@@ -275,3 +275,201 @@ class UserActionService:
         if not action:
             raise ValueError(f'Action {action_id} not found or access denied')
         return action
+
+    # ==================================================================
+    # P0-1: Execution lifecycle — owned entirely by service, not routes.
+    # ==================================================================
+
+    def prepare_execution(self, action_id: int, user_id: int) -> dict:
+        """
+        P0-1/P0-2: Execute an APPROVED action.
+
+        Decision tree:
+          - LIVE_EXECUTABLE_TYPES  → APPROVED → EXECUTING → EXECUTED (real integration)
+          - MANUAL_EXECUTION_TYPES → APPROVED → MANUAL_SEND_REQUIRED (user must do it)
+          - All others             → APPROVED → MANUAL_SEND_REQUIRED (safe default)
+
+        Returns { action: dict, artifact: dict }.
+        Raises ValueError on invalid transition.
+        """
+        from src.models.user_action import LIVE_EXECUTABLE_TYPES, MANUAL_EXECUTION_TYPES
+        from datetime import datetime
+
+        action = self._get_action_for_user(action_id, user_id)
+
+        if action.approval_status != 'APPROVED':
+            raise ValueError(
+                f'Action must be APPROVED to execute (currently {action.approval_status})'
+            )
+        if action.is_stale:
+            raise ValueError(
+                'Cannot execute a stale action — venture state has changed. Sync a new action first.'
+            )
+
+        if action.action_type in LIVE_EXECUTABLE_TYPES:
+            # ── Real external integration path ──
+            if not action.transition('EXECUTING', actor='user', data={'service': 'prepare_execution'}):
+                raise ValueError(f'Cannot transition to EXECUTING from {action.approval_status}')
+            db.session.commit()
+
+            # Dispatch to real executor (none exist yet in MVP)
+            artifact = self._run_live_executor(action, user_id)
+
+            action.result_data = artifact
+            action.execution_finished_at = datetime.utcnow()
+            if not action.transition('EXECUTED', actor='system', data={'executor': 'live'}):
+                raise ValueError(f'Cannot transition to EXECUTED from {action.approval_status}')
+            db.session.commit()
+            return {'action': action.to_dict(), 'artifact': artifact}
+
+        else:
+            # ── P0-2: Manual execution required — generate draft/instructions ──
+            # SEND_VALIDATION_OUTREACH, VALIDATE_PHASE, VALIDATION_OUTREACH, etc.
+            artifact = self._generate_manual_artifact(action, user_id)
+
+            action.result_data = artifact
+            action.executor_type = 'MANUAL'
+            action.execution_is_mock = False
+            if not action.transition('MANUAL_SEND_REQUIRED', actor='system', data={
+                'reason': 'no_live_executor',
+                'action_type': action.action_type,
+            }):
+                raise ValueError(f'Cannot transition to MANUAL_SEND_REQUIRED from {action.approval_status}')
+            db.session.commit()
+            return {'action': action.to_dict(), 'artifact': artifact}
+
+    def _generate_manual_artifact(self, action: UserAction, user_id: int) -> dict:
+        """
+        P0-2: Generate draft/instructions for manual action types.
+        Uses ValidationInterviewExecutor for outreach types (produces draft, not real send).
+        Returns MANUAL_EXECUTION_REQUIRED artifact — never marks as EXECUTED.
+        """
+        artifact = None
+        if action.action_type in ('SEND_VALIDATION_OUTREACH', 'VALIDATE_PHASE', 'VALIDATION_OUTREACH'):
+            try:
+                from src.services.validation_interview_executor import ValidationInterviewExecutor
+                from src.services.venture_state_service import VentureStateService
+                vs_state = None
+                try:
+                    vs_state = VentureStateService().get_or_compute(user_id)
+                except Exception:
+                    pass
+                executor = ValidationInterviewExecutor()
+                # P0-2: Executor generates DRAFT only — result is instructions/templates,
+                # NOT real execution. execution_is_mock must never become EXECUTED.
+                draft_result = executor.execute(action, venture_state=vs_state)
+                artifact = {
+                    'artifact_type': 'MANUAL_EXECUTION_REQUIRED',
+                    'execution_mode': 'MANUAL_SEND_REQUIRED',
+                    'manual_confirmation_required': True,
+                    'action_type': action.action_type,
+                    'draft': draft_result,
+                    'instructions': [
+                        'Review the generated draft above.',
+                        'Send or execute the outreach manually.',
+                        'Return here and click "Confirm Sent" when done.',
+                    ],
+                    'message': (
+                        f'Draft generated for {action.action_type}. '
+                        'Complete the action manually and confirm when done.'
+                    ),
+                }
+            except Exception:
+                logger.warning(
+                    '[UserActionService] draft generation failed for action_id=%s', action.id
+                )
+
+        if artifact is None:
+            artifact = {
+                'artifact_type': 'MANUAL_EXECUTION_REQUIRED',
+                'execution_mode': 'MANUAL_SEND_REQUIRED',
+                'manual_confirmation_required': True,
+                'action_type': action.action_type,
+                'message': (
+                    f'Action {action.action_type} requires manual execution. '
+                    'Complete the action yourself and click "Confirm Sent" when done.'
+                ),
+            }
+        return artifact
+
+    def _run_live_executor(self, action: UserAction, user_id: int) -> dict:
+        """
+        P0-2: Dispatch to a real external integration.
+        In MVP this should never be called (LIVE_EXECUTABLE_TYPES is empty).
+        Raises ActionExecutionError if called unexpectedly.
+        """
+        raise ValueError(
+            f'No live executor registered for {action.action_type}. '
+            'Add to LIVE_EXECUTABLE_TYPES only when a real integration is wired.'
+        )
+
+    def confirm_manual_execution(
+        self,
+        action_id: int,
+        user_id: int,
+        confirmation: bool,
+        result_summary: str,
+        sent_at: Optional[str] = None,
+        notes: Optional[str] = None,
+    ) -> dict:
+        """
+        P0-1/P0-2: User explicitly confirms they completed a manual action.
+
+        Only valid from MANUAL_SEND_REQUIRED state.
+        Requires confirmation=True — reject if missing or False.
+        Returns { action: dict, artifact: dict }.
+        """
+        from datetime import datetime
+
+        if not confirmation:
+            raise ValueError('confirmation must be true to confirm manual execution')
+
+        action = self._get_action_for_user(action_id, user_id)
+
+        if action.approval_status not in ('MANUAL_SEND_REQUIRED', 'APPROVED'):
+            raise ValueError(
+                f'Action must be MANUAL_SEND_REQUIRED to confirm manual execution '
+                f'(currently {action.approval_status})'
+            )
+
+        # If still APPROVED (edge case — user skipped execute step), go through MANUAL_SEND_REQUIRED
+        if action.approval_status == 'APPROVED':
+            if not action.transition('MANUAL_SEND_REQUIRED', actor='system', data={
+                'reason': 'direct_confirm_from_approved',
+            }):
+                raise ValueError(f'Cannot transition to MANUAL_SEND_REQUIRED from {action.approval_status}')
+            db.session.commit()
+
+        artifact = {
+            'artifact_type': 'MANUAL_CONFIRMATION',
+            'execution_mode': 'MANUAL_SEND_REQUIRED',
+            'message': result_summary or 'Manually executed by user.',
+            'manual_confirmation_required': False,
+            'confirmed_at': (sent_at or datetime.utcnow().isoformat()),
+            'notes': notes or '',
+        }
+        action.result_data = artifact
+        action.executor_type = 'MANUAL'
+        action.execution_is_mock = False
+        action.execution_finished_at = datetime.utcnow()
+
+        if not action.transition('EXECUTED', actor='user', data={
+            'executor_type': 'MANUAL',
+            'result_summary': result_summary,
+            'confirmed_at': sent_at or datetime.utcnow().isoformat(),
+        }):
+            raise ValueError(f'Cannot transition to EXECUTED from {action.approval_status}')
+
+        _audit.log_action_state_change(action, 'MANUAL_SEND_REQUIRED', 'EXECUTED', f'user:{user_id}')
+        db.session.commit()
+        return {'action': action.to_dict(), 'artifact': artifact}
+
+    def fail_action(self, action: UserAction, reason: str) -> UserAction:
+        """P0-1: Transition action to FAILED state. Called from routes on exception."""
+        try:
+            action.failure_reason = reason
+            action.transition('FAILED', actor='system', data={'reason': reason})
+            db.session.commit()
+        except Exception:
+            logger.warning('[UserActionService] fail_action failed for action_id=%s', action.id)
+        return action

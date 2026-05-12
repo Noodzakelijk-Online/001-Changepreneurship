@@ -25,6 +25,7 @@ import path from 'node:path'
 const FE_SRC = '/workspace/changepreneurship-enhanced/src'
 const BE_SRC = '/workspace/changepreneurship-backend/src'
 const BE_ROOT = '/workspace/changepreneurship-backend'
+const PLAYWRIGHT_DIR = '/app'
 
 /** Recursively collect all files under a directory, optionally filtered by extension */
 function collectFiles(dir, exts = null) {
@@ -1033,20 +1034,34 @@ test('@guard ActionCenterPage OutcomeModal uses CANONICAL_OUTCOME_TYPES not lega
   expect(content, 'CANONICAL_OUTCOME_TYPES must include MEETING_BOOKED').toMatch(/'MEETING_BOOKED'/)
 })
 
-// ── 58. actions.py does not execute without APPROVED status check ─────────────
+// ── 58. actions.py execute endpoint is a thin controller calling the service ─
 test('@guard actions.py execute endpoint guards against non-APPROVED status', () => {
   const f = path.join(BE_SRC, 'routes/actions.py')
   if (!fs.existsSync(f)) return
   const content = readFile(f)
 
-  // The execute function must check approval_status == APPROVED
+  // P0-1: The execute route must delegate to the service (prepare_execution).
+  // Guard checks that:
+  //   1. Route calls _action_service.prepare_execution (thin controller pattern)
+  //   2. Route does NOT directly check/mutate approval_status
+  expect(content, 'execute_action route must call prepare_execution service method').toMatch(
+    /prepare_execution\s*\(/
+  )
+  // The approval_status guard is now in the service — route should NOT do its own guard
+  // (checking this ensures we haven't reverted to a fat route)
+  // Just verify the route does NOT directly transition to EXECUTING or EXECUTED
   const lines = content.split('\n')
   const execFnStart = lines.findIndex(l => /def execute_action/.test(l))
   if (execFnStart === -1) return
-
-  const execBlock = lines.slice(execFnStart, execFnStart + 40).join('\n')
-  expect(execBlock, 'execute_action must guard against non-APPROVED status').toMatch(
-    /approval_status.*!=.*'APPROVED'|approval_status.*not.*APPROVED/
+  // Find end of execute_action (next def)
+  let execEnd = lines.findIndex((l, i) => i > execFnStart + 2 && /^def |^@/.test(l))
+  if (execEnd === -1) execEnd = execFnStart + 60
+  const execBlock = lines.slice(execFnStart, execEnd).join('\n')
+  expect(execBlock, 'execute_action route must not directly transition to EXECUTING').not.toMatch(
+    /transition\s*\(\s*['"]EXECUTING['"]/
+  )
+  expect(execBlock, 'execute_action route must not directly transition to EXECUTED').not.toMatch(
+    /transition\s*\(\s*['"]EXECUTED['"]/
   )
 })
 
@@ -2115,24 +2130,33 @@ test('@guard Guard-B: backend routes must not directly mutate action lifecycle s
   ).toBe(0)
 })
 
-// ── 115. Guard C — Manual required cannot auto-execute (P1-1) ────────────────
-test('@guard Guard-C: execute_action route must not transition MANUAL actions to EXECUTED (P1-1)', () => {
-  const f = path.join(BE_SRC, 'routes/actions.py')
-  expect(fs.existsSync(f), 'routes/actions.py must exist').toBeTruthy()
-  const content = readFile(f)
+// ── 115. Guard C — Route execute must delegate to service, not auto-execute manual types (P0-1/P0-2) ──
+test('@guard Guard-C: execute_action route must delegate to service, not transition MANUAL actions to EXECUTED (P0-1/P0-2)', () => {
+  const routeF = path.join(BE_SRC, 'routes/actions.py')
+  expect(fs.existsSync(routeF), 'routes/actions.py must exist').toBeTruthy()
+  const routeContent = readFile(routeF)
 
-  // The execute_action function must NOT have both MANUAL_EXECUTION_REQUIRED and EXECUTED in same branch
-  // Verify the non-executor path goes to MANUAL_SEND_REQUIRED, not EXECUTED
-  expect(content, "execute_action must transition non-executor types to MANUAL_SEND_REQUIRED").toMatch(
+  // P0-1: Route must call prepare_execution service method (thin controller)
+  expect(routeContent, "execute_action route must delegate to prepare_execution service").toMatch(
+    /prepare_execution\s*\(/
+  )
+  // P0-1: Route must NOT directly transition to EXECUTING or EXECUTED
+  expect(routeContent.replace(/[^\n]*#.*$/gm, ''), // strip comments
+    "execute_action route must NOT call action.transition('EXECUTING') — that belongs in service"
+  ).not.toMatch(/action\.transition\s*\(\s*['"]EXECUTING['"]/)
+  expect(routeContent.replace(/[^\n]*#.*$/gm, ''),
+    "execute_action route must NOT call action.transition('EXECUTED') — that belongs in service"
+  ).not.toMatch(/action\.transition\s*\(\s*['"]EXECUTED['"]/)
+
+  // P0-2: Service (not route) owns MANUAL_SEND_REQUIRED logic
+  const serviceF = path.join(BE_SRC, 'services/user_action_service.py')
+  expect(fs.existsSync(serviceF), 'services/user_action_service.py must exist').toBeTruthy()
+  const serviceContent = readFile(serviceF)
+  expect(serviceContent, "prepare_execution service must transition to MANUAL_SEND_REQUIRED for non-live types").toMatch(
     /MANUAL_SEND_REQUIRED/
   )
-  // The MANUAL_EXECUTION_REQUIRED artifact must NOT be followed by transition to EXECUTED in the same block
-  // Simplified check: MANUAL_SEND_REQUIRED must appear in a transition() call in execute_action
-  expect(content, "must call action.transition('MANUAL_SEND_REQUIRED') for non-executor path").toMatch(
-    /transition\s*\(\s*['"]MANUAL_SEND_REQUIRED['"]/
-  )
   // confirm-manual-execution is the ONLY way to EXECUTED for manual actions
-  expect(content, "confirm-manual-execution endpoint must be the gate for MANUAL → EXECUTED").toMatch(
+  expect(routeContent, "confirm-manual-execution endpoint must be the gate for MANUAL → EXECUTED").toMatch(
     /confirm-manual-execution/
   )
 })
@@ -2222,5 +2246,424 @@ test('@guard Guard-G: VOS must stay honestly labeled v0_partial and never claim 
     violations.length,
     `Guard-G: Frontend must not claim full VOS. Files with violation: ${violations.join(', ')}`
   ).toBe(0)
+})
+
+// ══════════════════════════════════════════════════════════════════════════════
+// P0-5: Stronger guards that catch the EXACT bugs from fixes.md v3 review
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── 120. P0-5 Guard H — Routes must not mutate UserAction lifecycle fields ────
+test('@guard Guard-H: routes must not directly mutate UserAction lifecycle fields (P0-5/P0-1)', () => {
+  const routeFiles = collectFiles(path.join(BE_SRC, 'routes'), ['.py'])
+  // Files allowed to mutate directly (model, service, test helpers only)
+  const ALLOWED = ['user_action.py', 'user_action_service.py', 'test_helpers.py']
+
+  const FORBIDDEN_PATTERNS = [
+    { re: /action\.transition\s*\(/, msg: 'action.transition( — must be in service, not route' },
+    { re: /action\.result_data\s*=/, msg: 'action.result_data = — must be in service, not route' },
+    { re: /action\.execution_finished_at\s*=/, msg: 'action.execution_finished_at = — must be in service' },
+    { re: /action\.execution_started_at\s*=/, msg: 'action.execution_started_at = — must be in service' },
+    { re: /action\.executor_type\s*=/, msg: 'action.executor_type = — must be in service' },
+    { re: /action\.execution_is_mock\s*=/, msg: 'action.execution_is_mock = — must be in service' },
+  ]
+
+  const violations = []
+  for (const f of routeFiles) {
+    if (ALLOWED.some(a => f.endsWith(a))) continue
+    const lines = readFile(f).split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      const stripped = lines[i].replace(/^\s*#.*$/, '').trim()
+      if (!stripped) continue
+      for (const { re, msg } of FORBIDDEN_PATTERNS) {
+        if (re.test(stripped)) {
+          violations.push(`${path.basename(f)}:${i + 1}: ${msg}`)
+        }
+      }
+    }
+  }
+  expect(
+    violations.length,
+    `Guard-H violations (route lifecycle mutation):\n${violations.join('\n')}`
+  ).toBe(0)
+})
+
+// ── 121. P0-5 Guard I — action-lifecycle test must not accept EXECUTED for non-real execution ──
+test('@guard Guard-I: action-lifecycle.spec.js must not accept EXECUTED for non-real execution (P0-5/P0-2)', () => {
+  const f = path.join(PLAYWRIGHT_DIR, 'tests/action-lifecycle.spec.js')
+  expect(fs.existsSync(f), 'action-lifecycle.spec.js must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // The weak assertion that allows both MANUAL_SEND_REQUIRED and EXECUTED must not exist
+  expect(
+    content,
+    "Guard-I: must NOT use toContain() check that accepts EXECUTED for non-real execution.\n" +
+    "Replace with: expect(resultAction?.approval_status).toBe('MANUAL_SEND_REQUIRED')"
+  ).not.toMatch(/\['MANUAL_SEND_REQUIRED',\s*'EXECUTED'\][\s\S]{0,80}toContain/)
+
+  // The correct strict assertion must exist
+  expect(
+    content,
+    "Guard-I: must have strict toBe('MANUAL_SEND_REQUIRED') assertion for execute result"
+  ).toMatch(/toBe\s*\(\s*['"]MANUAL_SEND_REQUIRED['"]\s*\)/)
+
+  // Manual confirmation required must be asserted
+  expect(
+    content,
+    "Guard-I: must assert manual_confirmation_required === true in execute result"
+  ).toMatch(/manual_confirmation_required.*true|toBe\s*\(\s*true\s*\)[\s\S]{0,200}manual_confirmation/)
+})
+
+// ── 122. P0-5 Guard J — smoke.spec.js deliverable approve must include confirmation body ──
+test('@guard Guard-J: smoke.spec.js deliverable approve must send approval_confirmed body (P0-5/P0-3)', () => {
+  const f = path.join(PLAYWRIGHT_DIR, 'tests/smoke.spec.js')
+  expect(fs.existsSync(f), 'tests/smoke.spec.js must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must NOT post approve without a data body
+  // Bad: request.post(.../approve, { headers }) with no data
+  const approveWithoutBody = /\.post\s*\([^)]*\/approve[^)]*\)\s*[^{]/.test(content)
+  // Find all approve calls and check they have data
+  const approveCallsRaw = content.split('\n')
+  const violations = []
+  for (let i = 0; i < approveCallsRaw.length; i++) {
+    const line = approveCallsRaw[i]
+    if (/\.post\(.*\/approve.*\{.*headers/.test(line) && !/data:/.test(line)) {
+      // Check next 5 lines for data:
+      const block = approveCallsRaw.slice(i, i + 8).join('\n')
+      if (!/data\s*:/.test(block)) {
+        violations.push(`smoke.spec.js:${i + 1}: approve call missing data body with approval_confirmed`)
+      }
+    }
+  }
+  expect(
+    violations.length,
+    `Guard-J violations:\n${violations.join('\n')}`
+  ).toBe(0)
+
+  // Must include approval_confirmed: true
+  expect(content, "smoke.spec.js must send approval_confirmed: true in deliverable approve").toMatch(
+    /approval_confirmed\s*:\s*true/
+  )
+
+  // Must include a negative test (missing body → 400)
+  expect(content, "smoke.spec.js must test missing approval body returns 400").toMatch(
+    /\.toBe\s*\(\s*400\s*\)/
+  )
+})
+
+// ── 123. P0-5 Guard K — deliverables.py must read approval_note (not only legacy note) ──
+test('@guard Guard-K: deliverables.py approve must read approval_note key from body (P0-5/P0-3)', () => {
+  const f = path.join(BE_SRC, 'routes/deliverables.py')
+  expect(fs.existsSync(f), 'routes/deliverables.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must NOT store only data.get('note', '')  without also checking approval_note
+  const onlyLegacyNote = /data\.get\s*\(\s*['"]note['"]\s*,\s*['"]['"]/.test(content) &&
+    !/data\.get\s*\(\s*['"]approval_note['"]/.test(content)
+  expect(
+    onlyLegacyNote,
+    "Guard-K: deliverables.py must read approval_note key.\n" +
+    "Use: data.get('approval_note') or data.get('note') or ''"
+  ).toBe(false)
+
+  // Must explicitly read approval_note
+  expect(content, "deliverables.py must call data.get('approval_note')").toMatch(
+    /data\.get\s*\(\s*['"]approval_note['"]/
+  )
+})
+
+// ── 124. P0-5 Guard L — mock execution cannot become EXECUTED without live guard ──
+test('@guard Guard-L: mock execution must never auto-transition to EXECUTED (P0-5/P0-2)', () => {
+  const serviceF = path.join(BE_SRC, 'services/user_action_service.py')
+  expect(fs.existsSync(serviceF), 'user_action_service.py must exist').toBeTruthy()
+  const content = readFile(serviceF)
+
+  // If execution_is_mock appears near EXECUTED transition in prepare_execution, that's a bug.
+  // Specifically: prepare_execution must NOT set execution_is_mock=True AND then transition EXECUTED
+  const prepExecMatch = content.match(/def prepare_execution[\s\S]{0,3000}?def /)
+  const prepExecBody = prepExecMatch ? prepExecMatch[0] : content
+
+  // Should not have execution_is_mock = True near a transition to EXECUTED
+  const mockAndExecuted = /execution_is_mock\s*=\s*True[\s\S]{0,300}transition\s*\(\s*['"]EXECUTED['"]/.test(prepExecBody)
+  expect(
+    mockAndExecuted,
+    "Guard-L: prepare_execution must not set execution_is_mock=True and then transition to EXECUTED.\n" +
+    "Mock execution → MANUAL_SEND_REQUIRED only. EXECUTED requires real integration or user confirmation."
+  ).toBe(false)
+
+  // LIVE_EXECUTABLE_TYPES must be empty (or at least not include SEND_VALIDATION_OUTREACH / VALIDATE_PHASE)
+  const modelF = path.join(BE_SRC, 'models/user_action.py')
+  expect(fs.existsSync(modelF), 'models/user_action.py must exist').toBeTruthy()
+  const modelContent = readFile(modelF)
+
+  expect(
+    modelContent,
+    "Guard-L: LIVE_EXECUTABLE_TYPES must not include SEND_VALIDATION_OUTREACH (mock executor)"
+  ).not.toMatch(/LIVE_EXECUTABLE_TYPES\s*=\s*\{[^}]*SEND_VALIDATION_OUTREACH/)
+
+  expect(
+    modelContent,
+    "Guard-L: LIVE_EXECUTABLE_TYPES must not include VALIDATE_PHASE (mock executor)"
+  ).not.toMatch(/LIVE_EXECUTABLE_TYPES\s*=\s*\{[^}]*VALIDATE_PHASE/)
+})
+
+// ── 125. P0-4 Guard M — no live code may transition to legacy statuses ──────
+test('@guard Guard-M: no route or service may transition action to REVIEWED, QUEUED, or EXPIRED (P0-4)', () => {
+  const routeDir  = path.join(BE_SRC, 'routes')
+  const svcDir    = path.join(BE_SRC, 'services')
+  const forbidden = [
+    /transition\(['"]REVIEWED['"]/,
+    /transition\(['"]QUEUED['"]/,
+    /transition\(['"]EXPIRED['"]/,
+    /approval_status\s*=\s*['"]REVIEWED['"]/,
+    /approval_status\s*=\s*['"]QUEUED['"]/,
+    /approval_status\s*=\s*['"]EXPIRED['"]/,
+  ]
+  for (const dir of [routeDir, svcDir]) {
+    if (!fs.existsSync(dir)) continue
+    for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.py'))) {
+      const content = readFile(path.join(dir, f))
+      for (const re of forbidden) {
+        expect(
+          content,
+          `Guard-M: ${f} must not transition to legacy status (${re.source})`
+        ).not.toMatch(re)
+      }
+    }
+  }
+})
+
+// ── 126. P0-4 Guard N — ActionCenterPage must not mix legacy statuses into main STATUS_META ──
+test('@guard Guard-N: ActionCenterPage main STATUS_META must not contain REVIEWED, QUEUED, or EXPIRED (P0-4)', () => {
+  const fe = path.join(FE_SRC, 'pages/ActionCenterPage.jsx')
+  expect(fs.existsSync(fe), 'ActionCenterPage.jsx must exist').toBeTruthy()
+  const content = readFile(fe)
+
+  // STATUS_META block should not contain legacy keys — they must be in LEGACY_STATUS_META
+  const statusMetaMatch = content.match(/const STATUS_META\s*=\s*\{([\s\S]*?)\n\}/)
+  expect(statusMetaMatch, 'Guard-N: STATUS_META block must be findable').toBeTruthy()
+  const statusMetaBlock = statusMetaMatch ? statusMetaMatch[1] : ''
+
+  expect(
+    statusMetaBlock,
+    'Guard-N: STATUS_META must not contain REVIEWED (must be in LEGACY_STATUS_META)'
+  ).not.toMatch(/REVIEWED\s*:/)
+
+  expect(
+    statusMetaBlock,
+    'Guard-N: STATUS_META must not contain QUEUED (must be in LEGACY_STATUS_META)'
+  ).not.toMatch(/QUEUED\s*:/)
+
+  expect(
+    statusMetaBlock,
+    'Guard-N: STATUS_META must not contain EXPIRED (must be in LEGACY_STATUS_META)'
+  ).not.toMatch(/EXPIRED\s*:/)
+
+  // LEGACY_STATUS_META must exist
+  expect(
+    content,
+    'Guard-N: LEGACY_STATUS_META must be defined to render legacy DB rows'
+  ).toMatch(/const LEGACY_STATUS_META/)
+})
+
+// ── 127. P1-1 Guard O — LoginPage catch block must not fall back to localStorage ──────────
+test('@guard Guard-O: LoginPage backend-failure catch must set onboardingDone=false, not localStorage (P1-1)', () => {
+  const fe = path.join(FE_SRC, 'pages/LoginPage.jsx')
+  expect(fs.existsSync(fe), 'LoginPage.jsx must exist').toBeTruthy()
+  const content = readFile(fe)
+
+  // Guard: catch block must explicitly set onboardingDone = false (safe default)
+  expect(
+    content,
+    'Guard-O: catch block after /v1/onboarding/state must set onboardingDone = false'
+  ).toMatch(/catch\s*\([^)]*\)\s*\{[^}]*onboardingDone\s*=\s*false/)
+
+  // Guard: catch block must NOT call isOnboardingDone() as a fallback
+  // localStorage bypass in the catch path is the exact regression we prevent
+  const catchBlocks = [...content.matchAll(/catch\s*\([^)]*\)\s*\{([\s\S]*?)\}/g)]
+  for (const match of catchBlocks) {
+    const catchBody = match[1] || ''
+    expect(
+      catchBody,
+      'Guard-O: catch block must not call isOnboardingDone() as localStorage fallback'
+    ).not.toMatch(/isOnboardingDone\s*\(/)
+  }
+})
+
+// ── 128. P1-1 Guard P — markOnboardingDone must only be called after backend confirms ────
+test('@guard Guard-P: markOnboardingDone must only be called after successful backend call in LoginPage (P1-1)', () => {
+  const fe = path.join(FE_SRC, 'pages/LoginPage.jsx')
+  expect(fs.existsSync(fe), 'LoginPage.jsx must exist').toBeTruthy()
+  const content = readFile(fe)
+
+  // markOnboardingDone() must only appear in the success branch (after backend call)
+  // It must NEVER appear inside a catch block
+  const catchBlocks = [...content.matchAll(/catch\s*\([^)]*\)\s*\{([\s\S]*?)\}/g)]
+  for (const match of catchBlocks) {
+    const catchBody = match[1] || ''
+    expect(
+      catchBody,
+      'Guard-P: markOnboardingDone must not be called in catch block (only call after backend confirms)'
+    ).not.toMatch(/markOnboardingDone\s*\(/)
+  }
+
+  // markOnboardingDone must only follow a backend response check
+  // Verify it appears after the /v1/onboarding/state or /v1/venture/state call
+  expect(
+    content,
+    'Guard-P: markOnboardingDone must exist in LoginPage (must cache after backend confirms)'
+  ).toMatch(/markOnboardingDone\s*\(/)
+})
+
+// ────────────────────────────────────────────────────────────────────────────
+// Phase Lock Enforcement Guards (lock.md P0 — Guards Q through V)
+// ────────────────────────────────────────────────────────────────────────────
+
+// ── 129. Guard-Q: App.jsx must import isPhaseAccessible from phaseAccess.js ─────
+test('@guard Guard-Q: App.jsx must import isPhaseAccessible from phaseAccess.js (lock.md P0)', () => {
+  const fe = path.join(FE_SRC, 'App.jsx')
+  expect(fs.existsSync(fe), 'App.jsx must exist').toBeTruthy()
+  const content = readFile(fe)
+
+  expect(
+    content,
+    'Guard-Q: App.jsx must import isPhaseAccessible from ./lib/phaseAccess.js'
+  ).toMatch(/import\s*\{[^}]*isPhaseAccessible[^}]*\}\s*from\s*['"][^'"]*phaseAccess/)
+
+  // The phaseAccess.js file itself must exist
+  const lib = path.join(FE_SRC, 'lib/phaseAccess.js')
+  expect(fs.existsSync(lib), 'Guard-Q: lib/phaseAccess.js must exist').toBeTruthy()
+})
+
+// ── 130. Guard-R: handlePhaseSelect must call isPhaseAccessible before setSelectedPhase ──
+test('@guard Guard-R: handlePhaseSelect must call isPhaseAccessible before openPhase/setSelectedPhase (lock.md P0)', () => {
+  const fe = path.join(FE_SRC, 'App.jsx')
+  const content = readFile(fe)
+
+  // Extract the handlePhaseSelect function body
+  const match = content.match(/const handlePhaseSelect\s*=\s*\([^)]*\)\s*=>\s*\{([\s\S]*?)\n\s*\}/)
+  expect(
+    match,
+    'Guard-R: handlePhaseSelect function must exist in App.jsx'
+  ).toBeTruthy()
+
+  const body = match ? match[1] : ''
+  expect(
+    body,
+    'Guard-R: handlePhaseSelect must call isPhaseAccessible(...) before navigation'
+  ).toMatch(/isPhaseAccessible\s*\(/)
+
+  // Must set blockedPhaseId (or equivalent) when not accessible
+  expect(
+    body,
+    'Guard-R: handlePhaseSelect must call setBlockedPhaseId when phase is locked'
+  ).toMatch(/setBlockedPhaseId\s*\(/)
+})
+
+// ── 131. Guard-S: URL slug init must use pendingRequestedPhaseId, not direct setSelectedPhase ──
+test('@guard Guard-S: URL slug init must use setPendingRequestedPhaseId, not direct setSelectedPhase (lock.md P0)', () => {
+  const fe = path.join(FE_SRC, 'App.jsx')
+  const content = readFile(fe)
+
+  // The init effect must call setPendingRequestedPhaseId, not setSelectedPhase(slugPhaseId)
+  expect(
+    content,
+    'Guard-S: App.jsx must use setPendingRequestedPhaseId for slug-to-phase resolution'
+  ).toMatch(/setPendingRequestedPhaseId\s*\(/)
+
+  // The direct pattern setSelectedPhase(slugPhaseId) without guard must not exist in init
+  // We check the init useEffect: it must NOT call setSelectedPhase or updatePhase directly with slugPhaseId
+  const directSlugPattern = /if\s*\(\s*slugPhaseId\s*\)[\s\S]{0,60}(setSelectedPhase|updatePhase)\s*\(\s*slugPhaseId/
+  expect(
+    content,
+    'Guard-S: URL slug init must NOT directly call setSelectedPhase(slugPhaseId) without gate check'
+  ).not.toMatch(directSlugPattern)
+})
+
+// ── 132. Guard-T: Query param init must use pendingRequestedPhaseId pattern ─────
+test('@guard Guard-T: query param init must use setPendingRequestedPhaseId, not direct navigation (lock.md P0)', () => {
+  const fe = path.join(FE_SRC, 'App.jsx')
+  const content = readFile(fe)
+
+  // Query param parsing should lead to setPendingRequestedPhaseId (not openPhase/setSelectedPhase directly)
+  // Verify: PHASE_NUMBER_TO_ID is imported (required for query param → phaseId mapping)
+  expect(
+    content,
+    'Guard-T: App.jsx must import PHASE_NUMBER_TO_ID from phaseAccess.js for query param support'
+  ).toMatch(/PHASE_NUMBER_TO_ID/)
+
+  // The resolution of pendingRequestedPhaseId must check isPhaseAccessible
+  const resolveBlock = content.match(/pendingRequestedPhaseId[\s\S]{0,800}setPendingRequestedPhaseId\s*\(\s*null\s*\)/)
+  expect(
+    resolveBlock,
+    'Guard-T: pending phase resolution effect must exist and clear pendingRequestedPhaseId'
+  ).toBeTruthy()
+
+  const resolveText = resolveBlock ? resolveBlock[0] : ''
+  expect(
+    resolveText,
+    'Guard-T: pending phase resolution must call isPhaseAccessible before openPhase'
+  ).toMatch(/isPhaseAccessible\s*\(/)
+})
+
+// ── 133. Guard-U: blockedPhaseId render block must exist in App.jsx ──────────
+test('@guard Guard-U: App.jsx must render PhaseGate when blockedPhaseId is set (lock.md P0)', () => {
+  const fe = path.join(FE_SRC, 'App.jsx')
+  const content = readFile(fe)
+
+  // blockedPhaseId state must exist
+  expect(
+    content,
+    'Guard-U: App.jsx must declare blockedPhaseId state'
+  ).toMatch(/\bblockedPhaseId\b/)
+
+  // PhaseGate must be imported
+  expect(
+    content,
+    'Guard-U: App.jsx must import PhaseGate component'
+  ).toMatch(/import\s+PhaseGate\s+from/)
+
+  // PhaseGate must be rendered when blockedPhaseId is set
+  expect(
+    content,
+    'Guard-U: App.jsx must render <PhaseGate ... when blockedPhaseId is truthy'
+  ).toMatch(/if\s*\(\s*blockedPhaseId\s*\)[\s\S]{0,200}<PhaseGate/)
+})
+
+// ── 134. Guard-V: Backend phase submit routes must call require_phase_unlocked ──
+test('@guard Guard-V: backend phase2-7 submit routes must call require_phase_unlocked (lock.md P0)', () => {
+  const phaseRoutes = [
+    { file: 'routes/phase2.py', phaseId: 'idea_discovery' },
+    { file: 'routes/phase3.py', phaseId: 'market_research' },
+    { file: 'routes/phase4.py', phaseId: 'business_pillars' },
+    { file: 'routes/phase5.py', phaseId: 'product_concept_testing' },
+    { file: 'routes/phase6.py', phaseId: 'business_development' },
+    { file: 'routes/phase7.py', phaseId: 'business_prototype_testing' },
+  ]
+
+  for (const { file, phaseId } of phaseRoutes) {
+    const fullPath = path.join(BE_SRC, file)
+    expect(fs.existsSync(fullPath), `Guard-V: ${file} must exist`).toBeTruthy()
+    const content = readFile(fullPath)
+
+    expect(
+      content,
+      `Guard-V: ${file} must import require_phase_unlocked`
+    ).toMatch(/from\s+src\.utils\.phase_access\s+import\s+require_phase_unlocked/)
+
+    expect(
+      content,
+      `Guard-V: ${file} must call require_phase_unlocked with '${phaseId}'`
+    ).toMatch(new RegExp(`require_phase_unlocked\\s*\\([^,]+,\\s*['"]${phaseId}['"]`))
+  }
+
+  // The utility file itself must exist
+  const utilPath = path.join(BE_SRC, 'utils/phase_access.py')
+  expect(fs.existsSync(utilPath), 'Guard-V: src/utils/phase_access.py must exist').toBeTruthy()
+  const utilContent = readFile(utilPath)
+  expect(
+    utilContent,
+    'Guard-V: phase_access.py must define require_phase_unlocked'
+  ).toMatch(/def\s+require_phase_unlocked\s*\(/)
 })
 

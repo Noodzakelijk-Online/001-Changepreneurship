@@ -12,7 +12,7 @@ Executes APPROVED UserActions via Redis queue.
 Worker loop:
   1. BLPOP from queue (blocking pop, 5s timeout)
   2. Fetch UserAction by id
-  3. Verify status == APPROVED ΓåÆ transition to QUEUED
+  3. Verify status == APPROVED — delegate to UserActionService for execution
   4. Execute platform adapter
   5. Mark EXECUTED or FAILED
   6. Record to audit trail

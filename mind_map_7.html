@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship Mind Map 7 - Layer Briefing</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07070b;
+      --ink: #f6f3ea;
+      --muted: #a9aaa7;
+      --quiet: #656b70;
+      --line: rgba(246,243,234,0.15);
+      --line-strong: rgba(246,243,234,0.34);
+      --ice: #bff7ff;
+      --lime: #d4ff7a;
+      --rose: #ff8ca3;
+      --orange: #ffb36b;
+      --panel: rgba(12,12,18,0.72);
+      font-family: "Satoshi", "Aptos", "Segoe UI", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        linear-gradient(180deg, rgba(7,7,11,0.66), rgba(7,7,11,0.98)),
+        url("changepreneurship-enhanced/public/bg.jpg") center / cover fixed;
+      overflow: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 50% 36%, rgba(191,247,255,0.12), transparent 32%),
+        repeating-linear-gradient(90deg, rgba(246,243,234,0.03) 0 1px, transparent 1px 68px);
+    }
+
+    @keyframes layerShift {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: 64px minmax(0, 1fr);
+    }
+
+    header {
+      display: grid;
+      grid-template-columns: 250px 1fr 320px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(7,7,11,0.78);
+      backdrop-filter: blur(18px);
+    }
+
+    header > * {
+      min-height: 64px;
+      display: flex;
+      align-items: center;
+      padding: 0 18px;
+      border-right: 1px solid var(--line);
+    }
+
+    header > *:last-child { border-right: 0; }
+
+    .brand {
+      gap: 10px;
+      font-size: 0.78rem;
+      font-weight: 850;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .brand span {
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--ice);
+      color: var(--ice);
+      transform: rotate(45deg);
+    }
+
+    .brand i { transform: rotate(-45deg); font-style: normal; font-size: 0.68rem; }
+
+    .context {
+      justify-content: space-between;
+      gap: 16px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .context b { color: var(--ink); }
+
+    .chips {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .chip {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 9px;
+      color: var(--muted);
+      background: rgba(18,18,26,0.66);
+      font-size: 0.72rem;
+    }
+
+    .chip.active { color: #071013; background: var(--ice); border-color: var(--ice); }
+
+    .status {
+      justify-content: space-between;
+      color: var(--quiet);
+      font-size: 0.76rem;
+    }
+
+    .status b { color: var(--orange); }
+
+    main {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr) 340px;
+    }
+
+    aside {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px;
+      background: rgba(7,7,11,0.74);
+      backdrop-filter: blur(14px);
+    }
+
+    .left { border-right: 1px solid var(--line); }
+    .right { border-left: 1px solid var(--line); }
+
+    .panel {
+      border: 1px solid var(--line);
+      background: rgba(18,18,26,0.72);
+      border-radius: 18px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .panel h2,
+    .panel h3 {
+      margin: 0 0 14px;
+      color: var(--quiet);
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(246,243,234,0.08);
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .row:last-child { border-bottom: 0; }
+    .row b { color: var(--ink); }
+
+    .stage {
+      min-height: 0;
+      overflow: hidden;
+      position: relative;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(7,7,11,0.58);
+      perspective: 1100px;
+    }
+
+    .stage-title {
+      position: absolute;
+      left: 24px;
+      top: 20px;
+      color: var(--quiet);
+      font-size: 0.72rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .layers {
+      position: relative;
+      width: min(76vh, 620px);
+      height: min(70vh, 620px);
+      transform-style: preserve-3d;
+    }
+
+    .layer {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: min(72vw, 440px);
+      height: min(50vw, 270px);
+      max-height: 270px;
+      margin-left: min(-36vw, -220px);
+      margin-top: min(-25vw, -135px);
+      border: 1px solid rgba(191,247,255,0.4);
+      border-radius: 28px;
+      background:
+        linear-gradient(90deg, rgba(191,247,255,0.08) 1px, transparent 1px),
+        linear-gradient(0deg, rgba(191,247,255,0.07) 1px, transparent 1px),
+        rgba(18,18,26,0.66);
+      background-size: 28px 28px;
+      transform: rotateX(58deg) rotateZ(-20deg) translateZ(var(--z));
+      animation: layerShift 6s ease-in-out infinite;
+      cursor: pointer;
+      color: var(--ink);
+      text-align: left;
+      font: inherit;
+      padding: 24px;
+      box-shadow: 0 26px 80px rgba(0,0,0,0.36);
+    }
+
+    .layer:hover,
+    .layer.active {
+      border-color: var(--lime);
+      background-color: rgba(28,28,36,0.82);
+    }
+
+    .layer:nth-child(1) { --z: 120px; translate: 0 -135px; border-color: rgba(212,255,122,0.6); }
+    .layer:nth-child(2) { --z: 70px; translate: 0 -48px; animation-delay: -1s; border-color: rgba(191,247,255,0.5); }
+    .layer:nth-child(3) { --z: 20px; translate: 0 40px; animation-delay: -2s; border-color: rgba(255,179,107,0.52); }
+    .layer:nth-child(4) { --z: -30px; translate: 0 128px; animation-delay: -3s; border-color: rgba(255,140,163,0.52); }
+
+    .layer span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .layer b {
+      display: block;
+      margin-top: 10px;
+      font-size: 1.1rem;
+      line-height: 1.12;
+    }
+
+    .layer p {
+      max-width: 250px;
+      margin: 11px 0 0;
+      color: var(--muted);
+      line-height: 1.4;
+      font-size: 0.8rem;
+    }
+
+    .inspect-title {
+      margin: 0;
+      font-size: 1.35rem;
+      line-height: 1.12;
+    }
+
+    .inspect-copy {
+      margin: 12px 0 0;
+      color: var(--muted);
+      line-height: 1.58;
+      font-size: 0.9rem;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .meta {
+      border: 1px solid rgba(246,243,234,0.1);
+      border-radius: 14px;
+      padding: 10px;
+      background: rgba(7,7,11,0.4);
+    }
+
+    .meta span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.62rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-weight: 850;
+      margin-bottom: 5px;
+    }
+
+    .meta b { color: var(--ink); font-size: 0.78rem; }
+
+    .reason {
+      margin-top: 16px;
+      border: 1px solid rgba(255,179,107,0.34);
+      border-radius: 14px;
+      padding: 13px;
+      background: rgba(255,179,107,0.08);
+      color: #f0c58c;
+      line-height: 1.48;
+      font-size: 0.86rem;
+    }
+
+    .trace {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .trace-row {
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(246,243,234,0.08);
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.4;
+    }
+
+    .trace-row:last-child { border-bottom: 0; }
+    .trace-row b {
+      display: block;
+      color: var(--ice);
+      font-size: 0.68rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+
+    @media (max-width: 1120px) {
+      body { overflow: auto; }
+      .app { height: auto; }
+      header,
+      main {
+        grid-template-columns: 1fr;
+      }
+      header > *,
+      .left,
+      .right {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .stage { min-height: 740px; }
+    }
+
+    @media (max-width: 720px) {
+      .context,
+      .status {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .stage {
+        display: block;
+        min-height: auto;
+        padding-top: 70px;
+      }
+      .layers {
+        width: 100%;
+        height: auto;
+        display: grid;
+        gap: 12px;
+      }
+      .layer,
+      .layer:nth-child(n) {
+        position: static;
+        width: auto;
+        height: auto;
+        max-height: none;
+        margin: 0;
+        transform: none;
+        translate: none;
+        animation: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand"><span><i>CP</i></span> Layer Map</div>
+      <div class="context">
+        <div>Concept 07 / <b>mission briefing layers</b></div>
+        <div class="chips">
+          <button class="chip active" type="button">all layers</button>
+          <button class="chip" type="button">proof</button>
+          <button class="chip" type="button">blocked</button>
+        </div>
+      </div>
+      <div class="status">
+        <span>state <b>v18</b></span>
+        <span>brief <b>P4 blocked</b></span>
+      </div>
+    </header>
+
+    <main>
+      <aside class="left" aria-label="Briefing summary">
+        <section class="panel">
+          <h2>Briefing stack</h2>
+          <div class="row"><span>Layer 01</span><b>STATE</b></div>
+          <div class="row"><span>Layer 02</span><b>EVIDENCE</b></div>
+          <div class="row"><span>Layer 03</span><b>GATES</b></div>
+          <div class="row"><span>Layer 04</span><b>ACTIONS</b></div>
+        </section>
+        <section class="panel">
+          <h3>Current mission</h3>
+          <div class="row"><span>Segment</span><b>PRE-SEED</b></div>
+          <div class="row"><span>Zone</span><b>CLARITY</b></div>
+          <div class="row"><span>Blocker</span><b>WTP</b></div>
+        </section>
+      </aside>
+
+      <section class="stage" aria-label="Layered mind map">
+        <div class="stage-title">Holographic venture briefing / click a layer</div>
+        <div class="layers">
+          <button class="layer active" type="button" data-id="state">
+            <span>layer 01</span>
+            <b>Venture State</b>
+            <p>Canonical baseline that all other layers must read.</p>
+          </button>
+          <button class="layer" type="button" data-id="evidence">
+            <span>layer 02</span>
+            <b>Evidence Ledger</b>
+            <p>Proof strength, freshness and phase relevance.</p>
+          </button>
+          <button class="layer" type="button" data-id="gates">
+            <span>layer 03</span>
+            <b>Phase Gates</b>
+            <p>Draft, validated and blocked status explained.</p>
+          </button>
+          <button class="layer" type="button" data-id="actions">
+            <span>layer 04</span>
+            <b>Next Action</b>
+            <p>Evidence-producing move that changes the briefing.</p>
+          </button>
+        </div>
+      </section>
+
+      <aside class="right" aria-label="Inspector">
+        <section class="panel">
+          <h3>Layer inspector</h3>
+          <h1 class="inspect-title" id="title">Venture State</h1>
+          <p class="inspect-copy" id="copy">The state layer is the baseline for segment, offer, constraints and current phase.</p>
+          <div class="meta-grid">
+            <div class="meta"><span>Status</span><b id="status">ACTIVE</b></div>
+            <div class="meta"><span>Confidence</span><b id="confidence">64</b></div>
+            <div class="meta"><span>Source</span><b id="source">CANONICAL</b></div>
+            <div class="meta"><span>Impact</span><b id="impact">GLOBAL</b></div>
+          </div>
+          <div class="reason" id="reason">If the state layer changes, every other layer must recalculate.</div>
+        </section>
+        <section class="panel">
+          <h3>Brief trace</h3>
+          <div class="trace" id="trace">
+            <div class="trace-row"><b>Reads</b>venture profile, segment and current phase</div>
+            <div class="trace-row"><b>Affects</b>evidence relevance and gate rules</div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    const details = {
+      state: {
+        title: "Venture State",
+        copy: "The state layer is the baseline for segment, offer, constraints and current phase.",
+        status: "ACTIVE",
+        confidence: "64",
+        source: "CANONICAL",
+        impact: "GLOBAL",
+        reason: "If the state layer changes, every other layer must recalculate.",
+        trace: [["Reads", "venture profile, segment and current phase"], ["Affects", "evidence relevance and gate rules"]]
+      },
+      evidence: {
+        title: "Evidence Ledger",
+        copy: "The evidence layer gives every claim authority, age and phase relevance.",
+        status: "LIVE",
+        confidence: "72",
+        source: "LEDGER",
+        impact: "GATES",
+        reason: "Weak evidence can support the briefing, but direct or behavioral proof is needed for serious unlocks.",
+        trace: [["Reads", "validated ledger entries"], ["Affects", "gate status, risk and Value Zone confidence"]]
+      },
+      gates: {
+        title: "Phase Gates",
+        copy: "The gate layer shows whether progress is draft, validated, stale or blocked.",
+        status: "P4 BLOCKED",
+        confidence: "39",
+        source: "EVALUATOR",
+        impact: "UNLOCK",
+        reason: "Business pillars stay blocked until proof qualifies, even if forms are complete.",
+        trace: [["Reads", "state + evidence rules"], ["Affects", "available workflow and next action"]]
+      },
+      actions: {
+        title: "Next Action",
+        copy: "The action layer translates the blocker into an evidence-producing mission.",
+        status: "READY",
+        confidence: "82",
+        source: "ACTION_ENGINE",
+        impact: "EXECUTION",
+        reason: "The founder should leave every briefing knowing which move changes the system next.",
+        trace: [["Reads", "weakest blocker"], ["Affects", "new evidence and future gate status"]]
+      }
+    };
+
+    const layers = document.querySelectorAll(".layer");
+    const set = (id, value) => { document.getElementById(id).textContent = value; };
+
+    function selectLayer(id) {
+      const item = details[id];
+      if (!item) return;
+      layers.forEach((layer) => layer.classList.toggle("active", layer.dataset.id === id));
+      set("title", item.title);
+      set("copy", item.copy);
+      set("status", item.status);
+      set("confidence", item.confidence);
+      set("source", item.source);
+      set("impact", item.impact);
+      set("reason", item.reason);
+      document.getElementById("trace").innerHTML = item.trace
+        .map(([tag, text]) => `<div class="trace-row"><b>${tag}</b>${text}</div>`)
+        .join("");
+    }
+
+    layers.forEach((layer) => {
+      layer.addEventListener("click", () => selectLayer(layer.dataset.id));
+    });
+  </script>
+</body>
+</html>

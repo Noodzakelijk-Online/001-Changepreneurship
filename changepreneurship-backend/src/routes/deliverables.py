@@ -9,7 +9,7 @@ Endpoints:
 import logging
 from datetime import datetime, timezone
 
-from flask import Blueprint, jsonify, make_response
+from flask import Blueprint, jsonify, make_response, request
 
 from src.models.assessment import db
 from src.utils.auth import verify_session_token
@@ -271,7 +271,8 @@ def approve_deliverable(phase_key: str):
         'approved_at': approved_at.isoformat(),
         'evidence_count_at_approval': evidence_count,
         'phase_key': phase_key,
-        'approval_note': data.get('note', ''),
+        # P0-3: Accept both approval_note (new) and legacy note key
+        'approval_note': data.get('approval_note') or data.get('note') or '',
     }
     if hasattr(rec, 'result_data'):
         existing_result = rec.result_data or {}

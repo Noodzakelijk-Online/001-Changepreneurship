@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship Mind Map 6 - Instrument Cluster</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #08100f;
+      --ink: #eef7f1;
+      --muted: #a8b8ae;
+      --quiet: #65766d;
+      --panel: rgba(10, 19, 17, 0.78);
+      --line: rgba(238,247,241,0.16);
+      --line-strong: rgba(238,247,241,0.34);
+      --mint: #8ff0bd;
+      --aqua: #78dce8;
+      --coral: #ff806f;
+      --gold: #e7c76d;
+      --violet: #b8a7ff;
+      font-family: "Aptos", "Segoe UI", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        linear-gradient(180deg, rgba(8,16,15,0.68), rgba(8,16,15,0.96)),
+        url("changepreneurship-enhanced/public/bg.jpg") center / cover fixed;
+      overflow: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(90deg, transparent 0 31px, rgba(238,247,241,0.035) 32px, transparent 33px),
+        linear-gradient(0deg, transparent 0 31px, rgba(238,247,241,0.03) 32px, transparent 33px);
+      background-size: 33px 33px;
+      mask-image: radial-gradient(circle at center, black 0, black 72%, transparent 100%);
+    }
+
+    @keyframes rotateSlow {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes ringPulse {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 1; }
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: 64px minmax(0, 1fr);
+    }
+
+    header {
+      display: grid;
+      grid-template-columns: 240px 1fr 320px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(8,16,15,0.82);
+      backdrop-filter: blur(18px);
+    }
+
+    header > * {
+      min-height: 64px;
+      display: flex;
+      align-items: center;
+      padding: 0 18px;
+      border-right: 1px solid var(--line);
+    }
+
+    header > *:last-child { border-right: 0; }
+
+    .brand {
+      gap: 10px;
+      font-size: 0.78rem;
+      font-weight: 850;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .brand span {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--mint);
+      color: var(--mint);
+      border-radius: 50%;
+      font-size: 0.68rem;
+    }
+
+    .context {
+      justify-content: space-between;
+      gap: 16px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .context b { color: var(--ink); }
+
+    .filters {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .filter {
+      border: 1px solid var(--line);
+      background: rgba(10,19,17,0.66);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 9px;
+      font-size: 0.72rem;
+    }
+
+    .filter.active {
+      color: #07100f;
+      background: var(--mint);
+      border-color: var(--mint);
+    }
+
+    .status {
+      justify-content: space-between;
+      color: var(--quiet);
+      font-size: 0.76rem;
+    }
+
+    .status b { color: var(--gold); }
+
+    main {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr) 340px;
+    }
+
+    aside {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px;
+      background: rgba(8,16,15,0.72);
+      backdrop-filter: blur(14px);
+    }
+
+    .left { border-right: 1px solid var(--line); }
+    .right { border-left: 1px solid var(--line); }
+
+    .panel {
+      border: 1px solid var(--line);
+      background: rgba(10,19,17,0.76);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .panel h2,
+    .panel h3 {
+      margin: 0 0 14px;
+      color: var(--quiet);
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(238,247,241,0.08);
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .row:last-child { border-bottom: 0; }
+    .row b { color: var(--ink); font-size: 0.78rem; }
+
+    .canvas {
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(143,240,189,0.08), transparent 26%),
+        rgba(8,16,15,0.64);
+    }
+
+    .cluster {
+      position: relative;
+      width: min(76vh, 760px);
+      aspect-ratio: 1;
+      max-width: 100%;
+      display: grid;
+      place-items: center;
+    }
+
+    .cluster::before,
+    .cluster::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .cluster::before {
+      inset: 5%;
+      border: 1px solid rgba(238,247,241,0.16);
+      background:
+        conic-gradient(from 90deg, rgba(143,240,189,0.22) 0 20deg, transparent 21deg 92deg, rgba(120,220,232,0.18) 93deg 112deg, transparent 113deg 204deg, rgba(255,128,111,0.18) 205deg 226deg, transparent 227deg 360deg);
+      animation: rotateSlow 32s linear infinite;
+    }
+
+    .cluster::after {
+      inset: 20%;
+      border: 1px dashed rgba(238,247,241,0.22);
+      animation: ringPulse 4s ease-in-out infinite;
+    }
+
+    .axis {
+      position: absolute;
+      inset: 50% 4% auto;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(238,247,241,0.24), transparent);
+      transform-origin: center;
+    }
+
+    .axis.a2 { transform: rotate(60deg); }
+    .axis.a3 { transform: rotate(120deg); }
+
+    .core {
+      position: relative;
+      z-index: 2;
+      width: min(44%, 280px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      border: 1px solid rgba(143,240,189,0.68);
+      background: radial-gradient(circle at center, rgba(143,240,189,0.18), rgba(10,19,17,0.94) 66%);
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 24px;
+      box-shadow: 0 0 54px rgba(143,240,189,0.18);
+    }
+
+    .core span {
+      color: var(--quiet);
+      font-size: 0.66rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-weight: 850;
+    }
+
+    .core b {
+      display: block;
+      margin-top: 9px;
+      font-size: clamp(1rem, 2.3vw, 1.45rem);
+      line-height: 1.1;
+    }
+
+    .node {
+      position: absolute;
+      z-index: 3;
+      width: 142px;
+      min-height: 84px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      background: rgba(8,16,15,0.88);
+      color: var(--muted);
+      border-radius: 16px;
+      text-align: left;
+      cursor: pointer;
+      font: inherit;
+      transition: transform 150ms ease, border-color 150ms ease, background 150ms ease;
+    }
+
+    .node:hover,
+    .node.active {
+      transform: translateY(-3px);
+      border-color: rgba(143,240,189,0.72);
+      background: rgba(13,25,22,0.96);
+    }
+
+    .node b {
+      display: block;
+      color: var(--ink);
+      font-size: 0.8rem;
+      margin-bottom: 6px;
+    }
+
+    .node span {
+      font-size: 0.72rem;
+      line-height: 1.32;
+    }
+
+    .n1 { top: 4%; left: 50%; transform: translateX(-50%); border-color: rgba(143,240,189,0.4); }
+    .n1:hover, .n1.active { transform: translate(-50%, -3px); }
+    .n2 { top: 20%; right: 7%; border-color: rgba(120,220,232,0.42); }
+    .n3 { right: 8%; bottom: 20%; border-color: rgba(231,199,109,0.45); }
+    .n4 { bottom: 4%; left: 50%; transform: translateX(-50%); border-color: rgba(255,128,111,0.45); }
+    .n4:hover, .n4.active { transform: translate(-50%, -3px); }
+    .n5 { left: 8%; bottom: 20%; border-color: rgba(184,167,255,0.42); }
+    .n6 { top: 20%; left: 7%; border-color: rgba(143,240,189,0.42); }
+
+    .inspector-title {
+      margin: 0;
+      font-size: 1.35rem;
+      line-height: 1.1;
+      font-weight: 820;
+    }
+
+    .inspector-copy {
+      margin: 12px 0 0;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 0.9rem;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .meta {
+      border: 1px solid rgba(238,247,241,0.12);
+      background: rgba(8,16,15,0.5);
+      border-radius: 12px;
+      padding: 10px;
+    }
+
+    .meta span {
+      display: block;
+      color: var(--quiet);
+      font-size: 0.62rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+      font-weight: 850;
+    }
+
+    .meta b {
+      color: var(--ink);
+      font-size: 0.78rem;
+    }
+
+    .reason {
+      margin-top: 16px;
+      padding: 13px;
+      border: 1px solid rgba(231,199,109,0.34);
+      border-radius: 14px;
+      background: rgba(231,199,109,0.08);
+      color: #e9d99b;
+      line-height: 1.48;
+      font-size: 0.86rem;
+    }
+
+    .proof {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .proof-row {
+      display: grid;
+      grid-template-columns: 82px 1fr;
+      gap: 10px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(238,247,241,0.08);
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.38;
+    }
+
+    .proof-row:last-child { border-bottom: 0; }
+    .proof-row b { color: var(--mint); font-size: 0.68rem; }
+
+    @media (max-width: 1120px) {
+      body { overflow: auto; }
+      .app {
+        height: auto;
+      }
+      header,
+      main {
+        grid-template-columns: 1fr;
+      }
+      header > *,
+      .left,
+      .right {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .canvas { min-height: 760px; }
+    }
+
+    @media (max-width: 720px) {
+      .context,
+      .status {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .canvas {
+        min-height: auto;
+        display: block;
+      }
+      .cluster {
+        width: 100%;
+        aspect-ratio: auto;
+        display: grid;
+        gap: 10px;
+      }
+      .cluster::before,
+      .cluster::after,
+      .axis {
+        display: none;
+      }
+      .core,
+      .node {
+        position: static;
+        width: auto;
+        min-height: auto;
+        transform: none;
+      }
+      .node:hover,
+      .node.active,
+      .n1:hover,
+      .n1.active,
+      .n4:hover,
+      .n4.active {
+        transform: translateY(-3px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand"><span>CP</span> Mind Instrument</div>
+      <div class="context">
+        <div>Concept 06 / <b>compact venture cluster</b></div>
+        <div class="filters">
+          <button class="filter active" type="button">all</button>
+          <button class="filter" type="button">proof</button>
+          <button class="filter" type="button">blockers</button>
+        </div>
+      </div>
+      <div class="status">
+        <span>state <b>v18</b></span>
+        <span>gate <b>P4 blocked</b></span>
+      </div>
+    </header>
+
+    <main>
+      <aside class="left" aria-label="State summary">
+        <section class="panel">
+          <h2>System readout</h2>
+          <div class="row"><span>Mode</span><b>VALIDATE</b></div>
+          <div class="row"><span>Segment</span><b>PRE-SEED</b></div>
+          <div class="row"><span>Best zone</span><b>CLARITY</b></div>
+          <div class="row"><span>Blocker</span><b>WTP PROOF</b></div>
+        </section>
+        <section class="panel">
+          <h3>Visual rule</h3>
+          <div class="row"><span>Center</span><b>state</b></div>
+          <div class="row"><span>Ring</span><b>dependencies</b></div>
+          <div class="row"><span>Inspector</span><b>why</b></div>
+        </section>
+      </aside>
+
+      <section class="canvas" aria-label="Centralized mind map instrument">
+        <div class="cluster">
+          <span class="axis a1"></span>
+          <span class="axis a2"></span>
+          <span class="axis a3"></span>
+          <div class="core">
+            <div>
+              <span>venture state</span>
+              <b>One truth controls the ecosystem</b>
+            </div>
+          </div>
+          <button class="node n1 active" type="button" data-id="state"><b>State</b><span>canonical source for every screen</span></button>
+          <button class="node n2" type="button" data-id="ledger"><b>Ledger</b><span>proof strength, age and relevance</span></button>
+          <button class="node n3" type="button" data-id="gate"><b>Gate</b><span>P4 blocked until proof qualifies</span></button>
+          <button class="node n4" type="button" data-id="action"><b>Action</b><span>pricing proof sprint generated</span></button>
+          <button class="node n5" type="button" data-id="value"><b>Value</b><span>clarity under pressure leads</span></button>
+          <button class="node n6" type="button" data-id="risk"><b>Risk</b><span>false demand remains visible</span></button>
+        </div>
+      </section>
+
+      <aside class="right" aria-label="Inspector">
+        <section class="panel">
+          <h3>Inspector</h3>
+          <h1 class="inspector-title" id="title">Venture State</h1>
+          <p class="inspector-copy" id="copy">The central state is the source of truth for gates, recommendations, Value Zone and map relations.</p>
+          <div class="meta-grid">
+            <div class="meta"><span>Status</span><b id="status">ACTIVE</b></div>
+            <div class="meta"><span>Confidence</span><b id="confidence">64</b></div>
+            <div class="meta"><span>Source</span><b id="source">CANONICAL</b></div>
+            <div class="meta"><span>Impact</span><b id="impact">GLOBAL</b></div>
+          </div>
+          <div class="reason" id="reason">When this changes, every connected instrument should recalculate instead of showing stale UI.</div>
+        </section>
+        <section class="panel">
+          <h3>Proof trace</h3>
+          <div class="proof" id="proof">
+            <div class="proof-row"><b>STATE</b><span>Segment and offer define what evidence counts.</span></div>
+            <div class="proof-row"><b>GATE</b><span>Evaluator decides lock/unlock.</span></div>
+            <div class="proof-row"><b>ACTION</b><span>Missing proof creates next move.</span></div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    const details = {
+      state: {
+        title: "Venture State",
+        copy: "The central state is the source of truth for gates, recommendations, Value Zone and map relations.",
+        status: "ACTIVE",
+        confidence: "64",
+        source: "CANONICAL",
+        impact: "GLOBAL",
+        reason: "When this changes, every connected instrument should recalculate instead of showing stale UI.",
+        proof: [["STATE", "Segment and offer define what evidence counts."], ["GATE", "Evaluator decides lock/unlock."], ["ACTION", "Missing proof creates next move."]]
+      },
+      ledger: {
+        title: "Evidence Ledger",
+        copy: "Ledger entries determine proof strength, freshness and phase relevance.",
+        status: "LIVE",
+        confidence: "72",
+        source: "LEDGER",
+        impact: "GATES",
+        reason: "Evidence is the currency. No mocked or orphan evidence should affect this map.",
+        proof: [["DIRECT", "LOI supports pilot intent."], ["BEHAV", "Deposit strengthens WTP."], ["STALE", "Old research is discounted."]]
+      },
+      gate: {
+        title: "Phase Gate",
+        copy: "Phase 4 is blocked because draft completion is not validated completion.",
+        status: "BLOCKED",
+        confidence: "39",
+        source: "EVALUATOR",
+        impact: "UNLOCK",
+        reason: "The UI should show why the gate is blocked and prevent entering locked work.",
+        proof: [["RULE", "Requires direct/behavioral proof."], ["DRAFT", "Form can be complete."], ["BLOCK", "Pricing proof is insufficient."]]
+      },
+      action: {
+        title: "Next Action",
+        copy: "The action is generated from the weakest proof gap.",
+        status: "READY",
+        confidence: "82",
+        source: "ACTION_ENGINE",
+        impact: "EXECUTION",
+        reason: "A useful ecosystem converts blockers into evidence-producing work.",
+        proof: [["TASK", "Run six pricing calls."], ["OUTPUT", "Attach results to WTP assumption."], ["VERIFY", "Recalculate gate after validation."]]
+      },
+      value: {
+        title: "Value Zone",
+        copy: "Clarity under pressure currently scores highest, constrained by WTP evidence.",
+        status: "PROMISING",
+        confidence: "74",
+        source: "VALUE_ENGINE",
+        impact: "STRATEGY",
+        reason: "The Value Zone must move when evidence and segment state move.",
+        proof: [["PAIN", "High intensity."], ["REACH", "Reachable communities."], ["PROOF", "Direct proof partial."]]
+      },
+      risk: {
+        title: "False Demand Risk",
+        copy: "Positive feedback can still hide low commitment.",
+        status: "WATCH",
+        confidence: "44",
+        source: "RISK_MODEL",
+        impact: "DECISION",
+        reason: "The map keeps optimism visible as risk until behavior proves intent.",
+        proof: [["SURVEY", "Agreement is indirect."], ["GAP", "Budget owner unclear."], ["NEXT", "Ask for commitment."]]
+      }
+    };
+
+    const nodes = document.querySelectorAll(".node");
+    const set = (id, value) => { document.getElementById(id).textContent = value; };
+
+    function selectNode(id) {
+      const item = details[id];
+      if (!item) return;
+      nodes.forEach((node) => node.classList.toggle("active", node.dataset.id === id));
+      set("title", item.title);
+      set("copy", item.copy);
+      set("status", item.status);
+      set("confidence", item.confidence);
+      set("source", item.source);
+      set("impact", item.impact);
+      set("reason", item.reason);
+      document.getElementById("proof").innerHTML = item.proof
+        .map(([tag, text]) => `<div class="proof-row"><b>${tag}</b><span>${text}</span></div>`)
+        .join("");
+    }
+
+    nodes.forEach((node) => {
+      node.addEventListener("click", () => selectNode(node.dataset.id));
+    });
+  </script>
+</body>
+</html>
