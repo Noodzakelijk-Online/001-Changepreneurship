@@ -397,11 +397,9 @@ class VentureStateService:
         """
         Returns True if user has ≥1 EvidenceLedgerEntry with DIRECT or BEHAVIORAL strength.
         CEO rule: AI research (strength=AI_RESEARCH) does NOT count for Phase 4 gate.
+        S1-3 fix: query by user_id only (same as evidence API route and EvidenceAnalysisService).
         """
-        q = EvidenceLedgerEntry.query.filter_by(user_id=user_id)
-        if venture_id:
-            q = q.filter_by(venture_id=venture_id)
-        for item in q.all():
+        for item in EvidenceLedgerEntry.query.filter_by(user_id=user_id).all():
             try:
                 idx = EVIDENCE_STRENGTH_ORDER.index(item.strength)
             except ValueError:
@@ -486,11 +484,16 @@ class VentureStateService:
     def _get_evidence_summary(
         self, user_id: int, venture_id: Optional[int]
     ) -> Dict[str, Any]:
-        """Count of evidence ledger entries by strength."""
-        q = EvidenceLedgerEntry.query.filter_by(user_id=user_id)
-        if venture_id:
-            q = q.filter_by(venture_id=venture_id)
-        items = q.all()
+        """Count of evidence ledger entries by strength.
+
+        S1-3 fix: Query by user_id ONLY (not venture_id). Evidence items are created
+        with venture_id=None when no active venture exists yet (seeded users, early users).
+        Filtering by venture_id excludes these items and causes has_direct_evidence=False
+        even when DIRECT/BEHAVIORAL evidence exists in the ledger. This matches the
+        behaviour of EvidenceAnalysisService.strength_distribution() and the evidence
+        API route (GET /v1/evidence), both of which filter by user_id only.
+        """
+        items = EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
 
         by_strength = {s: 0 for s in EVIDENCE_STRENGTH_ORDER}
         stale_count = 0
@@ -524,13 +527,13 @@ class VentureStateService:
     def _get_stale_evidence(
         self, user_id: int, venture_id: Optional[int]
     ) -> List[Dict[str, Any]]:
-        """EvidenceLedgerEntry items past their stale_at date."""
-        q = EvidenceLedgerEntry.query.filter_by(user_id=user_id)
-        if venture_id:
-            q = q.filter_by(venture_id=venture_id)
+        """EvidenceLedgerEntry items past their stale_at date.
+
+        S1-3 fix: query by user_id only — same consistency fix as _get_evidence_summary.
+        """
         now = datetime.utcnow()
         stale = []
-        for item in q.all():
+        for item in EvidenceLedgerEntry.query.filter_by(user_id=user_id).all():
             stale_at = getattr(item, 'stale_at', None)
             if stale_at and stale_at <= now:
                 stale.append({

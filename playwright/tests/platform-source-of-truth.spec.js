@@ -464,4 +464,113 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
     ).toBeUndefined()
   })
 
+  // ─── S1-3: Evidence counting regression tests ────────────────────────────────
+
+  test('S1-3: venture/state phase gates agree with /v1/evidence direct count', async ({ page }) => {
+    /**
+     * S1-3 regression: Evidence page and phase gate must count the same DIRECT/BEHAVIORAL items.
+     * If the evidence list shows a DIRECT/BEHAVIORAL item but the gate says has_direct_evidence=false,
+     * that is a counting/filter bug.
+     */
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const [stateJson, evidenceRes] = await Promise.all([
+      apiGet(page, '/v1/venture/state'),
+      apiGet(page, '/v1/evidence'),
+    ])
+    const stateRes = stateJson?.venture_state ?? stateJson
+    const evidenceEntries = evidenceRes?.entries ?? []
+
+    // Count DIRECT + BEHAVIORAL entries in the evidence ledger list
+    const directInLedger = evidenceEntries.filter(
+      e => (e.strength === 'DIRECT' || e.strength === 'BEHAVIORAL') && !e.is_stale
+    ).length
+
+    // Check venture/state Phase 4 gate
+    const p4Gate = stateRes?.phase_gates?.business_pillars ?? {}
+    const p4Blocked = p4Gate.locked === true
+
+    // If ledger has ≥1 DIRECT/BEHAVIORAL, Phase 4 must NOT be hard-blocked on evidence
+    if (directInLedger >= 1) {
+      // Phase 4 gate blocked=true only when its own hard blocker fired
+      // The evidence summary must agree that has_direct_evidence is true
+      const evidenceSummary = stateRes?.evidence_summary ?? {}
+      const hasDirect = evidenceSummary.has_direct_evidence ?? false
+
+      expect(
+        hasDirect,
+        `Evidence ledger shows ${directInLedger} DIRECT/BEHAVIORAL items but venture/state evidence_summary.has_direct_evidence is false — counting mismatch`
+      ).toBe(true)
+
+      // Phase 4 gate must not be blocked ONLY because of missing evidence
+      // (it may be blocked for other reasons like missing Phase 3 validation)
+      if (p4Blocked) {
+        const lockReason = p4Gate.lock_reason ?? ''
+        expect(
+          lockReason,
+          `Phase 4 is blocked but ${directInLedger} DIRECT/BEHAVIORAL evidence exists. Lock reason must not say "Phase 4 requires" or "direct customer evidence" since evidence gate is satisfied`
+        ).not.toMatch(/Phase 4 requires.*direct customer|direct customer.*evidence.*not.*sufficient/)
+      }
+    }
+  })
+
+  test('S1-3: evidence strength stored uppercase and readable by gate evaluator', async ({ page }) => {
+    /**
+     * S1-3 regression: Strength values must be stored uppercase in DB (evidence route normalizes to upper).
+     * The gate evaluator and the evidence list must agree on the strength label.
+     */
+    if (!_demoToken) test.skip()
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const evidenceRes = await apiGet(page, '/v1/evidence')
+    const entries = evidenceRes?.entries ?? []
+
+    const VALID_STRENGTHS = ['BELIEF', 'OPINION', 'DESK_RESEARCH', 'AI_RESEARCH', 'INDIRECT', 'DIRECT', 'BEHAVIORAL']
+
+    for (const entry of entries) {
+      expect(
+        VALID_STRENGTHS,
+        `Evidence ${entry.id} has invalid strength '${entry.strength}' — must be one of the uppercase canonical values`
+      ).toContain(entry.strength)
+    }
+  })
+
+  test('S1-3: Phase 3 gate validation_missing matches evidence ledger count', async ({ page }) => {
+    /**
+     * S1-3 regression: If Phase 3 gate says "Add at least 2 evidence items (you have N)",
+     * the N must match what the evidence ledger actually returns.
+     */
+    if (!_draftToken) test.skip()
+    await withToken(page, _draftToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    const [stateJson, evidenceRes] = await Promise.all([
+      apiGet(page, '/v1/venture/state'),
+      apiGet(page, '/v1/evidence'),
+    ])
+    const stateRes = stateJson?.venture_state ?? stateJson
+    const entries = evidenceRes?.entries ?? []
+
+    const p3Gate = stateRes?.phase_gates?.market_research ?? {}
+    const validation_missing = p3Gate.validation_missing ?? []
+
+    // If a message says "you have N" evidence items, verify N matches the ledger
+    for (const msg of validation_missing) {
+      const match = /you have (\d+)/.exec(msg)
+      if (match) {
+        const gateCount = parseInt(match[1], 10)
+        expect(
+          entries.length,
+          `Phase 3 gate says "you have ${gateCount}" but /v1/evidence returns ${entries.length} entries — counting mismatch`
+        ).toBe(gateCount)
+      }
+    }
+  })
+
 })

@@ -29,16 +29,16 @@ const POLL_INTERVAL = 15 * 60 * 1000; // 15 minutes
 function buildAlerts(phases, pendingCount, stalePhases) {
   const alerts = [];
 
-  // 1. HARD_STOP — any phase with a hard blocker surfaced as LOCKED after phase 1
-  //    We can detect this via phases that went from IN_PROGRESS to LOCKED
-  //    For now: any phase that is LOCKED after the user has started (response_count > 0)
+  // 1. HARD_STOP — any phase with a hard blocker surfaced as BLOCKED after phase 1
+  //    S0-3: canonical status is BLOCKED (not LOCKED — LOCKED is the legacy compat_status field).
+  //    For now: any phase that is BLOCKED after the user has started (response_count > 0)
   phases.forEach(p => {
-    if (p.status === 'LOCKED' && p.response_count > 0 && p.order > 1) {
+    if (p.status === 'BLOCKED' && p.response_count > 0 && p.order > 1) {
       alerts.push({
         id: `blocker_${p.id}`,
         type: 'blocker',
         priority: 10,
-        message: `Phase ${p.order} is now locked — a critical issue was detected in your earlier responses.`,
+        message: `Phase ${p.order} is blocked — a critical requirement was not yet met.`,
         action: 'Review blockers',
         path: '/dashboard',
         dismissKey: null, // cannot dismiss blockers

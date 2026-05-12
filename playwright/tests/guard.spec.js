@@ -8,6 +8,7 @@
  *   - No bad src.models.evidence import in backend routes/services
  *   - No FE gate decisions from AssessmentContext in forbidden components
  *   - No /assessment/phases used as product state source in frontend
+ *   - Guards 83-85: S0-3 canonical status vocabulary + S1-3 evidence counting consistency
  */
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
@@ -1429,5 +1430,67 @@ test('@guard assessment_to_canonical_artifact_sync must use get_response_value()
   )
   expect(content, 'sync service must use get_response_value() to read response data').toMatch(
     /get_response_value\(\)/
+  )
+})
+
+// =============================================================================
+// Sprint 4 — S0 Truth Purge / S1 Evidence-Based Gates guards (83–85)
+// Enforce: canonical status vocabulary, evidence counting consistency.
+// =============================================================================
+
+// ── 83. S0-3: GlobalPlatformAlerts must check canonical BLOCKED status (not legacy LOCKED) ─
+test('@guard GlobalPlatformAlerts must use canonical BLOCKED status, not legacy LOCKED', () => {
+  const f = path.join(FE_SRC, 'components/layout/GlobalPlatformAlerts.jsx')
+  if (!fs.existsSync(f)) return
+  const content = readFile(f)
+
+  // S0-3: The canonical status field emitted by VentureStateService is 'BLOCKED'.
+  // 'LOCKED' is only in the compat_status field (never in phase.status).
+  // Any check against status === 'LOCKED' will always be false and the alert will never show.
+  expect(content, "GlobalPlatformAlerts must NOT check p.status === 'LOCKED' (compat field only)").not.toMatch(
+    /p\.status\s*===\s*['"]LOCKED['"]/
+  )
+  // Must check canonical BLOCKED
+  expect(content, "GlobalPlatformAlerts must check p.status === 'BLOCKED' for hard blockers").toMatch(
+    /p\.status\s*===\s*['"]BLOCKED['"]/
+  )
+})
+
+// ── 84. S1-3: PhaseGateEvaluator Phase 3 evidence strength comparison must be uppercase ─
+test('@guard PhaseGateEvaluator _gate_phase3_market DIRECT_STRENGTHS must use uppercase set', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  expect(fs.existsSync(f), 'phase_gate_evaluator.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Find the Phase 3 gate method and verify it uses uppercase strength constants
+  expect(content, '_gate_phase3_market must define DIRECT_STRENGTHS with DIRECT uppercase').toMatch(
+    /DIRECT_STRENGTHS\s*=\s*\{.*'DIRECT'.*'BEHAVIORAL'|DIRECT_STRENGTHS\s*=\s*\{.*'BEHAVIORAL'.*'DIRECT'/
+  )
+  // Must compare e.strength (stored uppercase by evidence route) against the set
+  expect(content, '_gate_phase3_market must use `e.strength in DIRECT_STRENGTHS` for counting').toMatch(
+    /e\.strength\s+in\s+DIRECT_STRENGTHS/
+  )
+})
+
+// ── 85. S1-3: EvidenceAnalysisService.strength_distribution must use EVIDENCE_STRENGTH_ORDER ─
+test('@guard EvidenceAnalysisService.strength_distribution must use EVIDENCE_STRENGTH_ORDER (uppercase)', () => {
+  const f = path.join(BE_SRC, 'services/evidence_analysis_service.py')
+  expect(fs.existsSync(f), 'evidence_analysis_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must import EVIDENCE_STRENGTH_ORDER from venture_record (source of truth for strength enum)
+  expect(content, 'evidence_analysis_service must import EVIDENCE_STRENGTH_ORDER').toMatch(
+    /EVIDENCE_STRENGTH_ORDER/
+  )
+  // DIRECT_STRENGTHS must use uppercase strings
+  expect(content, "DIRECT_STRENGTHS must include 'DIRECT' in uppercase").toMatch(
+    /DIRECT_STRENGTHS\s*=\s*\{[^}]*'DIRECT'/
+  )
+  expect(content, "DIRECT_STRENGTHS must include 'BEHAVIORAL' in uppercase").toMatch(
+    /DIRECT_STRENGTHS\s*=\s*\{[^}]*'BEHAVIORAL'/
+  )
+  // strength_distribution must NOT filter out valid strengths by normalizing to lowercase
+  expect(content, 'strength_distribution must NOT call .lower() on item.strength before comparison').not.toMatch(
+    /item\.strength\.lower\(\)|strength\.lower\(\)/
   )
 })
