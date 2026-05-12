@@ -257,6 +257,25 @@ class InsightsReportService:
       logger.info(f"[InsightsReport] Cache disabled — generating fresh report for user {user_id}")
 
     user_prompt = self._build_user_prompt(assessment_data)
+
+    # S7-1: Inject canonical venture context into every AI generation.
+    # This ensures AI receives real VentureState + Evidence, not just form responses.
+    venture_context_str = ''
+    try:
+      from src.services.ai_context_builder import ai_context_builder
+      venture_ctx = ai_context_builder.build_venture_context(user_id)
+      venture_context_str = ai_context_builder.format_context_for_prompt(venture_ctx)
+      logger.info(
+        '[InsightsReport] S7-1 context injected: evidence=%d blockers=%s',
+        venture_ctx.get('evidence', {}).get('total', 0),
+        bool(venture_ctx.get('venture_state', {}).get('blockers')),
+      )
+    except Exception:
+      logger.warning('[InsightsReport] S7-1 context injection failed — proceeding without canonical context')
+
+    if venture_context_str:
+      user_prompt = venture_context_str + '\n\n' + user_prompt
+
     report = self._call_groq(user_prompt)
 
     # Always stamp metadata

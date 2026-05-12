@@ -51,6 +51,7 @@ from src.routes.graduation import graduation_bp  # Sprint P5
 from src.routes.value_zone_v1 import value_zone_v1_bp  # Sprint S2
 from src.routes.mind_map_v1 import mind_map_v1_bp  # Sprint S2
 from src.routes.onboarding_v1 import onboarding_v1_bp  # Sprint S3
+from src.routes.vos import vos_bp  # Sprint S4-2
 
 app = Flask(__name__, static_folder=os.path.join(os.path.dirname(__file__), "static"))
 # Trust exactly 1 proxy (Caddy) so get_remote_address returns the real client IP
@@ -165,6 +166,7 @@ app.register_blueprint(graduation_bp, url_prefix="/api/v1")  # Sprint P5
 app.register_blueprint(value_zone_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(mind_map_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(onboarding_v1_bp, url_prefix="/api/v1")  # Sprint S3
+app.register_blueprint(vos_bp, url_prefix="/api/v1")            # Sprint S4-2
 
 # Database configuration
 database_url = os.getenv("DATABASE_URL")

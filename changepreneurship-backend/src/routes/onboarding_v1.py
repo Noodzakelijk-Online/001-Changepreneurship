@@ -274,3 +274,207 @@ def onboarding_state():
         'completed': snapshot.completed if snapshot else False,
         'snapshot': snapshot.to_dict() if snapshot else None,
     }), 200
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/onboarding/export  — S6-2: First export-ready deliverable
+# Initial Venture Orientation Snapshot as a canonical export document.
+# ---------------------------------------------------------------------------
+@onboarding_v1_bp.route('/onboarding/export', methods=['GET'])
+@limiter.limit('30 per hour')
+def export_onboarding_snapshot():
+    """
+    S6-2: Export the Initial Venture Orientation Snapshot as a canonical
+    print-ready HTML document.
+
+    Requirements:
+      - User must have completed onboarding (snapshot.completed = True).
+      - Blockers/evidence gaps are surfaced in the document.
+      - Cannot be labeled EXTERNAL_READY if blockers exist.
+
+    Returns: text/html (print-ready) or JSON for programmatic use.
+    """
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.onboarding import OnboardingSnapshot
+    snapshot = OnboardingSnapshot.query.filter_by(
+        user_id=user.id, completed=True
+    ).order_by(OnboardingSnapshot.id.desc()).first()
+
+    if not snapshot:
+        return jsonify({
+            'error': 'No completed onboarding snapshot found. Complete onboarding first.',
+            'external_ready': False,
+        }), 404
+
+    # Pull VentureState for blockers/evidence context
+    from src.services.venture_state_service import VentureStateService
+    state = VentureStateService().get_or_compute(user.id)
+    phase_gates = state.get('phase_gates', {})
+    evidence_summary = state.get('evidence_summary', {})
+
+    blockers = []
+    for gate_key, gate in phase_gates.items():
+        if gate.get('status') == 'BLOCKED':
+            for b in (gate.get('blockers') or []):
+                blockers.append(f'Phase {gate.get("phase_id", "?")} — {b}')
+
+    evidence_count = evidence_summary.get('total', 0)
+    validated_count = evidence_summary.get('validated', 0)
+    direct_behavioral = evidence_summary.get('direct_behavioral', 0)
+
+    # S6-1/S6-2 rule: cannot be EXTERNAL_READY while blockers or evidence gaps exist
+    # The onboarding snapshot is external-ready when:
+    #   1. No blockers exist
+    #   2. Phase 1 (self_discovery) is at least DRAFT_COMPLETE OR direct/behavioral evidence exists
+    gate_1 = phase_gates.get('self_discovery', {})
+    phase_1_done = gate_1.get('status') in ('DRAFT_COMPLETE', 'VALIDATED_COMPLETE')
+    external_ready = len(blockers) == 0 and (phase_1_done or direct_behavioral >= 1)
+
+    # Build RiskRecord list from DB
+    risk_items = []
+    try:
+        from src.models.vos_records import RiskRecord
+        risks = RiskRecord.query.filter_by(
+            user_id=user.id, status='OPEN'
+        ).order_by(RiskRecord.severity.desc()).all()
+        risk_items = [r.to_dict() for r in risks]
+    except Exception:
+        pass
+
+    # ── Accept: json format query param ──────────────────────────────────────
+    fmt = request.args.get('format', 'html').lower()
+    if fmt == 'json':
+        return jsonify({
+            'deliverable_type': 'INITIAL_VENTURE_ORIENTATION_SNAPSHOT',
+            'external_ready': external_ready,
+            'status': 'APPROVED' if external_ready else 'DRAFT',
+            'blockers': blockers,
+            'snapshot': snapshot.to_dict(),
+            'evidence_summary': {
+                'total': evidence_count,
+                'validated': validated_count,
+                'direct_behavioral': direct_behavioral,
+            },
+            'open_risks': risk_items,
+        }), 200
+
+    # ── HTML export ──────────────────────────────────────────────────────────
+    from datetime import datetime, timezone
+    now_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+    external_label = 'APPROVED — EXTERNAL READY' if external_ready else 'DRAFT — INTERNAL ONLY'
+    external_color = '#059669' if external_ready else '#d97706'
+
+    blockers_html = ''
+    if blockers:
+        items = ''.join(f'<li style="margin:4px 0">{b}</li>' for b in blockers)
+        blockers_html = f'''
+        <div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;padding:16px;margin-bottom:20px">
+          <p style="font-weight:700;color:#dc2626;margin:0 0 8px">⚠ Blockers — resolve before sharing externally</p>
+          <ul style="margin:0;padding-left:20px;color:#dc2626;font-size:13px">{items}</ul>
+        </div>'''
+
+    risks_html = ''
+    if risk_items:
+        rows = ''
+        for r in risk_items[:5]:
+            sev = r.get('severity', 3)
+            color = '#dc2626' if sev >= 4 else '#d97706' if sev >= 3 else '#059669'
+            rows += f'<tr><td style="padding:6px 8px;color:{color};font-weight:700">{sev}/5</td><td style="padding:6px 8px">{r.get("risk_text","")[:100]}</td><td style="padding:6px 8px;color:#6b7280">{r.get("risk_type","")}</td></tr>'
+        risks_html = f'''
+        <div style="margin-bottom:20px">
+          <p style="font-weight:600;font-size:14px;margin:0 0 8px">Open Risks</p>
+          <table style="width:100%;border-collapse:collapse;font-size:13px">
+            <thead><tr style="background:#f9fafb"><th style="padding:6px 8px;text-align:left">Severity</th><th style="padding:6px 8px;text-align:left">Risk</th><th style="padding:6px 8px;text-align:left">Type</th></tr></thead>
+            <tbody>{rows}</tbody>
+          </table>
+        </div>'''
+
+    def field(label, value):
+        if not value:
+            return ''
+        return f'''<div style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid #e5e7eb">
+          <p style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.05em;margin:0 0 4px">{label}</p>
+          <p style="margin:0;color:#111827;font-size:14px;line-height:1.6">{value}</p>
+        </div>'''
+
+    dnd = snapshot.do_not_do_yet or []
+    dnd_html = ''.join(f'<li style="margin:4px 0">{item}</li>' for item in dnd) if dnd else '<li>—</li>'
+
+    html = f'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Venture Orientation Snapshot — {user.username}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 24px; color: #111827; }}
+  @media print {{ body {{ margin: 0; padding: 20px; }} .no-print {{ display: none; }} }}
+</style>
+</head>
+<body>
+  <div class="no-print" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px;margin-bottom:24px;font-size:13px;color:#374151">
+    Press <strong>Ctrl+P</strong> (or Cmd+P on Mac) to save as PDF.
+  </div>
+  <div style="border-bottom:2px solid #e5e7eb;margin-bottom:24px;padding-bottom:16px">
+    <p style="font-size:12px;color:#9ca3af;margin:0 0 4px">CHANGEPRENEURSHIP PLATFORM</p>
+    <h1 style="font-size:22px;font-weight:700;margin:0 0 4px">Initial Venture Orientation Snapshot</h1>
+    <p style="font-size:14px;color:#4b5563;margin:0 0 12px">{user.username}</p>
+    <span style="font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:{external_color}20;color:{external_color};border:1px solid {external_color}40">{external_label}</span>
+  </div>
+
+  {blockers_html}
+
+  <div style="margin-bottom:24px">
+    <h2 style="font-size:16px;font-weight:600;margin:0 0 12px;color:#374151">Venture Foundation</h2>
+    {field("Venture Stage", snapshot.venture_stage)}
+    {field("Problem Statement", snapshot.problem_statement)}
+    {field("Target User / Customer", snapshot.target_user)}
+    {field("Existing Evidence", snapshot.existing_evidence)}
+    {field("Starting Point", snapshot.starting_point)}
+  </div>
+
+  <div style="margin-bottom:24px">
+    <h2 style="font-size:16px;font-weight:600;margin:0 0 12px;color:#374151">Constraints &amp; Capacity</h2>
+    {field("Runway", snapshot.runway_months)}
+    {field("Time Available", snapshot.time_per_week)}
+    {field("Biggest Risk", snapshot.biggest_risk)}
+    {field("Recommended Starting Phase", str(snapshot.recommended_starting_phase))}
+  </div>
+
+  <div style="margin-bottom:24px">
+    <h2 style="font-size:16px;font-weight:600;margin:0 0 12px;color:#374151">First Next Action</h2>
+    <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px">
+      <p style="margin:0;color:#166534;font-size:14px;font-weight:500">{snapshot.first_next_action or "—"}</p>
+    </div>
+  </div>
+
+  <div style="margin-bottom:24px">
+    <h2 style="font-size:16px;font-weight:600;margin:0 0 12px;color:#374151">What NOT to do yet</h2>
+    <ul style="margin:0;padding-left:20px;color:#374151;font-size:14px">{dnd_html}</ul>
+  </div>
+
+  {risks_html}
+
+  <div style="margin-bottom:24px">
+    <h2 style="font-size:16px;font-weight:600;margin:0 0 12px;color:#374151">Evidence Status</h2>
+    <p style="font-size:13px;color:#374151;margin:0">Total evidence items: <strong>{evidence_count}</strong>
+    · Validated: <strong>{validated_count}</strong>
+    · Direct/Behavioral: <strong>{direct_behavioral}</strong></p>
+  </div>
+
+  <div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af">
+    Exported {now_str} · Changepreneurship Platform · Status: {external_label}
+  </div>
+</body>
+</html>'''
+
+    from flask import make_response
+    resp = make_response(html)
+    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+    resp.headers['Content-Disposition'] = (
+        f'attachment; filename="venture_orientation_snapshot_{user.username}.html"'
+    )
+    return resp

@@ -314,6 +314,33 @@ def record_outcome(action_id):
     except Exception:
         pass
 
+    # S4-3: Update VOS records from action outcome (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _venture = VentureRecord.query.filter_by(user_id=user.id).order_by(
+            VentureRecord.id.desc()
+        ).first()
+        _venture_id = _venture.id if _venture else None
+        _ev_id = evidence_created['id'] if evidence_created else None
+        _src_ver = None  # source_version not critical here
+
+        if outcome_type in ('VALIDATED_ASSUMPTION', 'INVALIDATED_ASSUMPTION'):
+            _vos.record_assumption_from_outcome(
+                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+            )
+            _vos.record_decision_from_outcome(
+                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+            )
+        if outcome_type in ('SENT', 'REPLIED_POSITIVE', 'REPLIED_NEGATIVE',
+                            'NO_RESPONSE', 'MEETING_BOOKED'):
+            _vos.record_outreach_from_outcome(
+                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+            )
+    except Exception:
+        logger.warning('[Actions] VOS record update failed for user_id=%d', user.id)
+
     return jsonify({
         'action': action.to_dict(),
         'evidence_created': evidence_created,

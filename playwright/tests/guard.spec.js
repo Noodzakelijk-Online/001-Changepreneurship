@@ -16,6 +16,7 @@
  *   - Guards 93-94: S5-1 mind_map_service.py + S5-2 value_zone_service.py use canonical sources
  *   - Guards 95-97: S3-1 onboarding canonical backend + FE posts to backend (not localStorage-only)
  *   - Guard  98: S6-1 deliverables.py unified GET /deliverables registry endpoint
+ *   - Guards 99-102: S4-2 VOS service + S4-3 action→VOS link + S6-2 export + S7-1 AI context
  */
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
@@ -1755,5 +1756,81 @@ test('@guard deliverables.py must expose GET /api/v1/deliverables registry endpo
   expect(content, "must return exists_count").toMatch(/exists_count/)
   expect(content, "must return approved_count").toMatch(/approved_count/)
 })
+
+// ── 99. S4-2: vos_record_service.py must answer canonical operating questions ──────────
+test('@guard vos_record_service.py must implement get_summary and VOS record helpers (S4-2)', () => {
+  const f = path.join(BE_SRC, 'services/vos_record_service.py')
+  expect(fs.existsSync(f), 'services/vos_record_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S4-2: must answer what assumptions are untested
+  expect(content, "must summarise assumptions").toMatch(/def _summarise_assumptions/)
+  // S4-2: must answer what contacts/outreach are active
+  expect(content, "must summarise outreach").toMatch(/def _summarise_outreach/)
+  // S4-2: must answer what risks are unresolved
+  expect(content, "must summarise risks").toMatch(/def _summarise_risks/)
+  // S4-2: must answer what decisions are open
+  expect(content, "must summarise decisions").toMatch(/def _summarise_decisions/)
+  // S4-2: main public entry point
+  expect(content, "must have get_summary method").toMatch(/def get_summary/)
+})
+
+// ── 100. S4-3: actions.py record_outcome must create VOS records ──────────────────────
+test('@guard actions.py record_outcome must link to VOS records after outcome (S4-3)', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  expect(fs.existsSync(f), 'routes/actions.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S4-3: must call VentureOperatingRecordService
+  expect(content, "must import vos_record_service").toMatch(/vos_record_service|VentureOperatingRecordService/)
+  // S4-3: assumption + decision records for VALIDATED_ASSUMPTION / INVALIDATED_ASSUMPTION
+  expect(content, "must call record_assumption_from_outcome").toMatch(/record_assumption_from_outcome/)
+  // S4-3: outreach record for SENT / REPLIED / etc.
+  expect(content, "must call record_outreach_from_outcome").toMatch(/record_outreach_from_outcome/)
+})
+
+// ── 101. S6-2: onboarding_v1.py must expose export endpoint with external_ready rule ──
+test('@guard onboarding_v1.py must expose export endpoint with external_ready rule (S6-2)', () => {
+  const f = path.join(BE_SRC, 'routes/onboarding_v1.py')
+  expect(fs.existsSync(f), 'routes/onboarding_v1.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S6-2: export endpoint must exist
+  expect(content, "must have /onboarding/export route").toMatch(/\/onboarding\/export/)
+  // S6-2: must compute external_ready
+  expect(content, "export must compute external_ready flag").toMatch(/external_ready/)
+  // S6-2: must NOT allow EXTERNAL_READY while blockers exist
+  expect(content, "must check blockers for external_ready").toMatch(/len\(blockers\)/)
+})
+
+// ── 102. S7-1: ai_context_builder.py must implement canonical AI input contract ────────
+test('@guard ai_context_builder.py must enforce canonical AI input contract (S7-1)', () => {
+  const f = path.join(BE_SRC, 'services/ai_context_builder.py')
+  expect(fs.existsSync(f), 'services/ai_context_builder.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S7-1: must build venture context from VentureState
+  expect(content, "must include VentureStateService in context").toMatch(/VentureStateService/)
+  // S7-1: must include EvidenceLedger in context
+  expect(content, "must include EvidenceLedgerEntry in context").toMatch(/EvidenceLedgerEntry/)
+  // S7-1: must define governance rules (AI cannot validate, cannot remove blockers)
+  expect(content, "must define governance rules").toMatch(/_GOVERNANCE_RULES/)
+  // S7-1: AI cannot mark phase as validated (rule must exist)
+  expect(content, "governance must forbid phase validation by AI").toMatch(
+    /AI cannot mark a phase as validated/
+  )
+  // S7-1: must label output
+  expect(content, "must label AI output with governance envelope").toMatch(/label_ai_output/)
+  // S7-1: InsightsReportService must inject canonical context
+  const irs = path.join(BE_SRC, 'services/insights_report_service.py')
+  const irsContent = readFile(irs)
+  expect(irsContent, "InsightsReportService must import ai_context_builder").toMatch(
+    /ai_context_builder/
+  )
+  expect(irsContent, "InsightsReportService must inject venture context into prompt").toMatch(
+    /venture_context_str/
+  )
+})
+
 
 

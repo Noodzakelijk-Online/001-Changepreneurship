@@ -950,4 +950,278 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
 
 })
 
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () => {
 
+  // S4-2 ──────────────────────────────────────────────────────────────────
+  test('GET /api/v1/vos/summary returns canonical VOS operating summary', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/vos/summary', { headers: await authHeaders(page) })
+    expect(res.ok(), 'vos/summary must return 200').toBe(true)
+    const body = await res.json()
+
+    expect(body.vos, 'must have vos field').toBeTruthy()
+    const vos = body.vos
+
+    // S4-2: all canonical sections must exist
+    expect(typeof vos.assumptions?.total).toBe('number')
+    expect(typeof vos.contacts?.total).toBe('number')
+    expect(typeof vos.outreach?.total).toBe('number')
+    expect(typeof vos.risks?.total).toBe('number')
+    expect(typeof vos.decisions?.total).toBe('number')
+    expect(Array.isArray(vos.recent_changes), 'recent_changes must be array').toBe(true)
+    expect(typeof vos.generated_at).toBe('string')
+
+    // S4-2: all untested/validated counts must be non-negative integers
+    expect(vos.assumptions.untested >= 0).toBe(true)
+    expect(vos.assumptions.validated >= 0).toBe(true)
+    expect(vos.risks.open >= 0).toBe(true)
+    expect(vos.decisions.open >= 0).toBe(true)
+  })
+
+  test('VOS assumptions counts are consistent with full list', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const [summaryRes, listRes] = await Promise.all([
+      page.request.get('/api/v1/vos/summary', { headers: await authHeaders(page) }),
+      page.request.get('/api/v1/vos/assumptions', { headers: await authHeaders(page) }),
+    ])
+
+    expect(summaryRes.ok()).toBe(true)
+    expect(listRes.ok()).toBe(true)
+
+    const summary = (await summaryRes.json()).vos
+    const list    = await listRes.json()
+
+    expect(
+      summary.assumptions.total,
+      'vos/summary total must match vos/assumptions count'
+    ).toBe(list.count)
+  })
+
+  test('POST /api/v1/vos/assumptions creates untested assumption', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.post('/api/v1/vos/assumptions', {
+      headers: await authHeaders(page),
+      data: {
+        assumption_text: 'S4-2 E2E: Founders will pay $99/mo for automated venture tracking',
+        assumption_type: 'HYPOTHESIS',
+        phase: 3,
+      },
+    })
+    expect(res.ok(), `assumptions POST must return 201, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+
+    expect(body.assumption.status, 'new assumption must start as UNTESTED').toBe('UNTESTED')
+    expect(body.assumption.assumption_text).toContain('S4-2 E2E')
+    expect(body.assumption.user_id).toBeTruthy()
+  })
+
+  // S4-3 ──────────────────────────────────────────────────────────────────
+  test('VALIDATED_ASSUMPTION outcome creates AssumptionRecord + DecisionRecord (S4-3)', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    // First get assumption/decision counts before
+    const before = (await (await page.request.get('/api/v1/vos/summary', {
+      headers: await authHeaders(page),
+    })).json()).vos
+
+    // Create an action then record VALIDATED_ASSUMPTION outcome
+    const proposeRes = await page.request.post('/api/v1/actions/propose', {
+      headers: await authHeaders(page),
+      data: {
+        action_type: 'VALIDATION_OUTREACH',
+        rationale:   'S4-3 E2E test: will people pay for this?',
+        phase_id:    3,
+      },
+    })
+    if (!proposeRes.ok()) return
+    const action = (await proposeRes.json()).action
+
+    // Approve + execute
+    await page.request.post(`/api/v1/actions/${action.id}/approve`, {
+      headers: await authHeaders(page),
+    })
+    await page.request.post(`/api/v1/actions/${action.id}/execute`, {
+      headers: await authHeaders(page),
+    })
+
+    // Record VALIDATED_ASSUMPTION outcome → should create AssumptionRecord + DecisionRecord
+    const outcomeRes = await page.request.post(`/api/v1/actions/${action.id}/outcome`, {
+      headers: await authHeaders(page),
+      data: {
+        outcome:      'Assumption validated in customer interview',
+        outcome_type: 'VALIDATED_ASSUMPTION',
+        outcome_summary: 'S4-3 E2E: Customer confirmed they would pay',
+      },
+    })
+    expect(outcomeRes.ok(), 'outcome recording must succeed').toBe(true)
+    const outcomeBody = await outcomeRes.json()
+    expect(outcomeBody.evidence_auto_created, 'must auto-create evidence').toBe(true)
+
+    // After: VOS summary must show at least one more assumption + decision
+    const after = (await (await page.request.get('/api/v1/vos/summary', {
+      headers: await authHeaders(page),
+    })).json()).vos
+
+    expect(
+      after.assumptions.total,
+      'VOS assumption count must increase after VALIDATED_ASSUMPTION outcome'
+    ).toBeGreaterThanOrEqual(before.assumptions.total + 1)
+
+    expect(
+      after.decisions.total,
+      'VOS decision count must increase after VALIDATED_ASSUMPTION outcome'
+    ).toBeGreaterThanOrEqual(before.decisions.total + 1)
+  })
+
+  test('SENT outcome creates OutreachRecord (S4-3)', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const beforeRes = await page.request.get('/api/v1/vos/outreach', {
+      headers: await authHeaders(page),
+    })
+    const beforeCount = (await beforeRes.json()).count
+
+    // Propose + approve + execute + SENT outcome
+    const proposeRes = await page.request.post('/api/v1/actions/propose', {
+      headers: await authHeaders(page),
+      data: { action_type: 'VALIDATION_OUTREACH', rationale: 'S4-3 E2E outreach', phase_id: 3 },
+    })
+    if (!proposeRes.ok()) return
+    const action = (await proposeRes.json()).action
+
+    await page.request.post(`/api/v1/actions/${action.id}/approve`, { headers: await authHeaders(page) })
+    await page.request.post(`/api/v1/actions/${action.id}/execute`, { headers: await authHeaders(page) })
+    await page.request.post(`/api/v1/actions/${action.id}/outcome`, {
+      headers: await authHeaders(page),
+      data: { outcome: 'Message sent to customer', outcome_type: 'SENT' },
+    })
+
+    const afterRes = await page.request.get('/api/v1/vos/outreach', { headers: await authHeaders(page) })
+    const afterCount = (await afterRes.json()).count
+
+    expect(
+      afterCount,
+      'VOS outreach count must increase after SENT outcome'
+    ).toBeGreaterThanOrEqual(beforeCount + 1)
+  })
+
+  // S6-2 ──────────────────────────────────────────────────────────────────
+  test('GET /api/v1/onboarding/export?format=json returns export-ready deliverable', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/onboarding/export?format=json', {
+      headers: await authHeaders(page),
+    })
+    expect(res.ok(), 'onboarding/export must return 200').toBe(true)
+    const body = await res.json()
+
+    // S6-2: canonical fields
+    expect(body.deliverable_type).toBe('INITIAL_VENTURE_ORIENTATION_SNAPSHOT')
+    expect(typeof body.external_ready).toBe('boolean')
+    expect(['DRAFT', 'APPROVED', 'BLOCKED', 'STALE'], `status must be canonical`).toContain(body.status)
+    expect(Array.isArray(body.blockers), 'blockers must be array').toBe(true)
+    expect(body.snapshot?.user_id, 'must include snapshot').toBeTruthy()
+    expect(body.evidence_summary?.total >= 0).toBe(true)
+  })
+
+  test('Export blockers cannot be external_ready (S6-2 rule)', async ({ page }) => {
+    // This test validates the rule: if blockers exist, external_ready must be false
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/onboarding/export?format=json', {
+      headers: await authHeaders(page),
+    })
+    if (!res.ok()) return
+    const body = await res.json()
+
+    if (body.blockers.length > 0) {
+      expect(body.external_ready, 'must NOT be external_ready when blockers exist').toBe(false)
+    }
+  })
+
+  // S7-1 ──────────────────────────────────────────────────────────────────
+  test('GET /api/ai/context returns canonical venture context for AI (S7-1)', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/ai/context', { headers: await authHeaders(page) })
+    expect(res.ok(), 'ai/context must return 200').toBe(true)
+    const body = await res.json()
+
+    const ctx = body.venture_context
+    expect(ctx, 'must have venture_context').toBeTruthy()
+
+    // S7-1: must include canonical evidence data
+    expect(typeof ctx.evidence?.total).toBe('number')
+    expect(typeof ctx.evidence?.direct_behavioral).toBe('number')
+    expect(Array.isArray(ctx.evidence?.items)).toBe(true)
+
+    // S7-1: must include VentureState phase gates
+    expect(ctx.venture_state?.phase_gates, 'must include phase gates').toBeTruthy()
+
+    // S7-1: must include governance rules
+    const gov = body.governance
+    expect(Array.isArray(gov.rules), 'governance.rules must be array').toBe(true)
+    expect(gov.rules.length, 'must have at least 5 governance rules').toBeGreaterThanOrEqual(5)
+    expect(gov.disclaimer, 'must have disclaimer').toBeTruthy()
+    expect(Array.isArray(gov.cannot_override), 'cannot_override must be array').toBe(true)
+  })
+
+  test('AI context must contain governance rule forbidding phase validation (S7-1)', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/ai/context', { headers: await authHeaders(page) })
+    if (!res.ok()) return
+    const body = await res.json()
+
+    const rules = body.governance?.rules || []
+    const hasPhaseValidationRule = rules.some(
+      r => r.toLowerCase().includes('cannot mark a phase as validated') ||
+           r.toLowerCase().includes('phase') && r.toLowerCase().includes('validated')
+    )
+    expect(hasPhaseValidationRule, 'governance must forbid AI from marking phases as validated').toBe(true)
+
+    // cannot_override must include phase gate status
+    const cannotOverride = body.governance?.cannot_override || []
+    const hasPhaseGate = cannotOverride.some(c => c.toLowerCase().includes('phase gate'))
+    expect(hasPhaseGate, 'cannot_override must include phase gate status').toBe(true)
+  })
+
+  test('Missing evidence remains missing after AI context generation (S7-1 invariant)', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    // Get evidence count before
+    const before = (await (await page.request.get('/api/v1/venture/state', {
+      headers: await authHeaders(page),
+    })).json()).venture_state?.evidence_summary?.total || 0
+
+    // Call AI context endpoint (this must NOT create evidence)
+    await page.request.get('/api/ai/context', { headers: await authHeaders(page) })
+
+    // Evidence count must be unchanged after context call
+    const after = (await (await page.request.get('/api/v1/venture/state', {
+      headers: await authHeaders(page),
+    })).json()).venture_state?.evidence_summary?.total || 0
+
+    expect(
+      after,
+      'AI context call must NOT create or modify evidence items'
+    ).toBe(before)
+  })
+
+})
