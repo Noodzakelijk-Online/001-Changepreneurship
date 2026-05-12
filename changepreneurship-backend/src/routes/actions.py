@@ -187,7 +187,22 @@ def cancel_action(action_id):
 @actions_bp.route('/actions/<int:action_id>/outcome', methods=['POST'])
 @limiter.limit('30 per hour')
 def record_outcome(action_id):
-    """Record what actually happened after execution."""
+    """
+    Record what actually happened after execution.
+
+    S2-4: Automatically creates EvidenceLedgerEntry for semantic outcomes.
+    Evidence is linked back to the action via source_action_id.
+    VentureState is recomputed after outcome recording.
+
+    Canonical outcome_type → evidence mapping:
+      VALIDATED_ASSUMPTION → BEHAVIORAL (customer confirmed an assumption)
+      MEETING_BOOKED       → BEHAVIORAL (strong adoption signal)
+      REPLIED_POSITIVE     → BEHAVIORAL (positive external signal)
+      INSIGHT_COLLECTED    → BELIEF    (useful insight, but not direct validation)
+      INVALIDATED_ASSUMPTION → BELIEF  (negative finding — logged as low-confidence evidence)
+      SENT / NO_RESPONSE   → no evidence created (not a validation signal)
+      REPLIED_NEGATIVE     → no evidence created (but flags possible contradiction)
+    """
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
@@ -197,23 +212,31 @@ def record_outcome(action_id):
     if not outcome:
         return jsonify({'error': 'outcome is required'}), 400
 
-    # Sprint 1: canonical outcome_type vocabulary
+    # S2-4: canonical outcome_type vocabulary (all types from CEO doc + legacy compat)
     CANONICAL_OUTCOME_TYPES = {
         'SENT', 'REPLIED_POSITIVE', 'REPLIED_NEGATIVE', 'NO_RESPONSE',
-        'MEETING_BOOKED', 'INSIGHT_COLLECTED', 'INVALIDATED_ASSUMPTION',
+        'MEETING_BOOKED', 'INSIGHT_COLLECTED', 'VALIDATED_ASSUMPTION',
+        'INVALIDATED_ASSUMPTION',
         'SUCCESS', 'PARTIAL', 'FAILED',   # legacy types also accepted
     }
     outcome_type = data.get('outcome_type', '').upper().strip() or None
     if outcome_type and outcome_type not in CANONICAL_OUTCOME_TYPES:
         return jsonify({'error': f'Invalid outcome_type: {outcome_type}'}), 400
 
-    # Derive evidence-worthiness from canonical outcome_type
-    POSITIVE_OUTCOME_TYPES = {'REPLIED_POSITIVE', 'MEETING_BOOKED', 'INSIGHT_COLLECTED', 'SUCCESS', 'PARTIAL'}
-    is_positive_outcome = outcome_type in POSITIVE_OUTCOME_TYPES if outcome_type else False
-    if not is_positive_outcome:
-        # Fallback: check legacy result string
-        outcome_result = outcome.get('result', '') if isinstance(outcome, dict) else str(outcome)
-        is_positive_outcome = outcome_result in ('SUCCESS', 'PARTIAL')
+    # S2-4: map outcome type → (evidence_strength, auto_evidence_type, creates_evidence)
+    # SENT / NO_RESPONSE / REPLIED_NEGATIVE do NOT create evidence (not validation signals)
+    _OUTCOME_EVIDENCE_MAP = {
+        'VALIDATED_ASSUMPTION': ('BEHAVIORAL', 'validated_assumption', True),
+        'MEETING_BOOKED':       ('BEHAVIORAL', 'customer_meeting',     True),
+        'REPLIED_POSITIVE':     ('BEHAVIORAL', 'customer_reply',       True),
+        'INSIGHT_COLLECTED':    ('BELIEF',     'customer_insight',     True),
+        'INVALIDATED_ASSUMPTION': ('BELIEF',   'invalidated_assumption', True),
+        # Legacy
+        'SUCCESS':              ('BEHAVIORAL', 'action_outcome',       True),
+        'PARTIAL':              ('BELIEF',     'action_outcome',       True),
+    }
+    outcome_evidence_cfg = _OUTCOME_EVIDENCE_MAP.get(outcome_type, (None, None, False))
+    auto_strength, auto_evidence_type, should_create_evidence = outcome_evidence_cfg
 
     # Verify ownership
     from src.models.user_action import UserAction
@@ -230,29 +253,53 @@ def record_outcome(action_id):
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
 
-    # Sprint 1: persist canonical outcome_type on the action
+    from src.models.assessment import db
+    # Persist canonical outcome_type on the action
     if outcome_type:
-        from src.models.assessment import db
         action.outcome_type = outcome_type
         db.session.commit()
 
-    # Sprint E6 / Sprint 1: If evidence_type provided and outcome is positive, persist evidence
+    # S2-4: Create EvidenceLedgerEntry automatically for semantic outcome types.
+    # Caller may override evidence_type and strength; auto values are the default.
     evidence_created = None
-    evidence_type = data.get('evidence_type', '').strip()
+    caller_evidence_type = data.get('evidence_type', '').strip()
+    caller_strength = data.get('evidence_strength', '').upper().strip()
     outcome_summary = data.get('outcome_summary', '').strip()
 
-    if evidence_type and is_positive_outcome:
+    final_evidence_type = caller_evidence_type or auto_evidence_type
+    final_strength = caller_strength or auto_strength
+
+    if should_create_evidence and final_evidence_type:
         try:
             from src.models.ecosystem import EvidenceLedgerEntry
-            from src.models.assessment import db
             from datetime import date
-            description = outcome_summary or f'Outcome recorded from action: {action.action_type}'
+
+            # Build description from outcome_summary or fall back to action context
+            description = (
+                outcome_summary
+                or f'{outcome_type}: {action.action_type} — {action.rationale or "outcome recorded"}'
+            )[:500]
+
+            # For INVALIDATED_ASSUMPTION, note that this is negative evidence
+            decision_impact_note = None
+            changes_decision = None
+            if outcome_type == 'INVALIDATED_ASSUMPTION':
+                decision_impact_note = (
+                    'Assumption was invalidated by real-world testing — '
+                    'consider revising venture hypothesis.'
+                )
+                changes_decision = True
+
             entry = EvidenceLedgerEntry(
                 user_id=user.id,
-                evidence_type=evidence_type,
-                strength='DIRECT',
+                evidence_type=final_evidence_type,
+                strength=final_strength,
                 description=description,
                 collected_at=date.today(),
+                # S2-4: link back to the action that created this evidence
+                source_action_id=action.id,
+                decision_impact_note=decision_impact_note,
+                changes_decision=changes_decision,
             )
             db.session.add(entry)
             db.session.commit()
@@ -260,7 +307,7 @@ def record_outcome(action_id):
         except Exception:
             logger.warning('[Actions] could not create evidence from outcome for user_id=%d', user.id)
 
-    # Sprint E6: trigger venture state refresh (non-blocking)
+    # Trigger venture state refresh (non-blocking) after outcome recording
     try:
         from src.routes.venture_state import trigger_state_refresh
         trigger_state_refresh(user.id)
@@ -271,6 +318,9 @@ def record_outcome(action_id):
         'action': action.to_dict(),
         'evidence_created': evidence_created,
         'venture_state_refreshed': True,
+        # S2-4: explicit reporting of what happened
+        'outcome_type': outcome_type,
+        'evidence_auto_created': evidence_created is not None and not caller_evidence_type,
     }), 200
 
 

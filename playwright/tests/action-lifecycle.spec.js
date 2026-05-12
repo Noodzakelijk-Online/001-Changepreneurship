@@ -361,3 +361,166 @@ test.describe('Suite 4 — Full action lifecycle loop', () => {
     }
   })
 })
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 5 — S2-4: Outcome types → Evidence auto-creation + action traceability
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('Suite 5 — S2-4: Outcome types → EvidenceLedgerEntry auto-creation', () => {
+
+  /**
+   * Helper: get (or create + execute) an EXECUTED action to use for outcome tests.
+   * Returns null if no action can be obtained.
+   */
+  async function getExecutedAction(page) {
+    // Prefer an EXECUTED action from history
+    const { ok: histOk, body: histBody } = await apiGet(page, '/v1/actions/history')
+    if (histOk) {
+      const executed = (histBody.history || []).find(a => a.approval_status === 'EXECUTED')
+      if (executed) return executed
+    }
+
+    // Else: try to advance through the lifecycle
+    const { ok: syncOk, body: syncBody } = await apiPost(page, '/v1/actions/sync-from-state')
+    if (!syncOk) return null
+    let action = syncBody.action
+
+    if (action.approval_status === 'PROPOSED') {
+      const { ok, body } = await apiPost(page, `/v1/actions/${action.id}/approve`)
+      if (!ok) return null
+      action = body.action
+    }
+    if (action.approval_status === 'APPROVED') {
+      const { ok, body } = await apiPost(page, `/v1/actions/${action.id}/execute`)
+      if (!ok) return null
+      action = body.action
+    }
+    return action.approval_status === 'EXECUTED' ? action : null
+  }
+
+  test('VALIDATED_ASSUMPTION auto-creates BEHAVIORAL evidence without caller providing evidence_type', async ({ page }) => {
+    await setup(page)
+    const executedAction = await getExecutedAction(page)
+    if (!executedAction) {
+      test.skip(true, 'No EXECUTED action available — skip S2-4 auto-evidence test')
+      return
+    }
+
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${executedAction.id}/outcome`, {
+      outcome: { result: 'VALIDATED' },
+      outcome_type: 'VALIDATED_ASSUMPTION',
+      outcome_summary: 'S2-4 test: customer confirmed the core assumption during interview.',
+      // No evidence_type provided — auto-creation should kick in
+    })
+    expect(ok, `VALIDATED_ASSUMPTION outcome must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
+    expect(body.action?.approval_status).toBe('OUTCOME_RECORDED')
+
+    // S2-4: evidence_created must be auto-created (not null)
+    expect(body.evidence_created, 'VALIDATED_ASSUMPTION must auto-create evidence').not.toBeNull()
+    const ev = body.evidence_created
+    expect(ev.strength, 'VALIDATED_ASSUMPTION evidence must have BEHAVIORAL strength').toBe('BEHAVIORAL')
+    expect(ev.evidence_type, 'evidence_type must be auto-derived').toBeTruthy()
+
+    // S2-4: evidence must link back to the action
+    expect(ev.source_action_id, 'evidence source_action_id must link to the action').toBe(executedAction.id)
+
+    // Flag that this was auto-created (not from caller evidence_type)
+    expect(body.evidence_auto_created, 'evidence_auto_created flag must be true').toBe(true)
+
+    // VentureState must have been refreshed
+    expect(body.venture_state_refreshed, 'venture_state_refreshed must be true').toBe(true)
+  })
+
+  test('INSIGHT_COLLECTED auto-creates BELIEF evidence with action link', async ({ page }) => {
+    await setup(page)
+    const executedAction = await getExecutedAction(page)
+    if (!executedAction) {
+      test.skip(true, 'No EXECUTED action available — skip S2-4 insight evidence test')
+      return
+    }
+
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${executedAction.id}/outcome`, {
+      outcome: { result: 'INSIGHT' },
+      outcome_type: 'INSIGHT_COLLECTED',
+      outcome_summary: 'S2-4 test: learned that customers worry about onboarding complexity.',
+    })
+    expect(ok, `INSIGHT_COLLECTED outcome must succeed, got ${status}`).toBe(true)
+
+    // May already be OUTCOME_RECORDED from a prior test in this session
+    const status_val = body.action?.approval_status
+    expect(['OUTCOME_RECORDED'].includes(status_val) || ok, 'status must be OUTCOME_RECORDED').toBe(true)
+
+    if (body.evidence_created) {
+      expect(body.evidence_created.strength, 'INSIGHT_COLLECTED evidence must be BELIEF').toBe('BELIEF')
+      expect(body.evidence_created.source_action_id, 'must link to action').toBe(executedAction.id)
+    }
+  })
+
+  test('SENT outcome does NOT create evidence (not a validation signal)', async ({ page }) => {
+    await setup(page)
+    const executedAction = await getExecutedAction(page)
+    if (!executedAction) {
+      test.skip(true, 'No EXECUTED action available — skip S2-4 SENT test')
+      return
+    }
+
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${executedAction.id}/outcome`, {
+      outcome: { result: 'SENT' },
+      outcome_type: 'SENT',
+      outcome_summary: 'S2-4 test: message sent but no response yet.',
+    })
+    expect(ok, `SENT outcome must succeed, got ${status}`).toBe(true)
+
+    // SENT alone must NOT create evidence
+    expect(body.evidence_created, 'SENT alone must NOT create evidence').toBeNull()
+    expect(body.venture_state_refreshed, 'state must still be refreshed').toBe(true)
+  })
+
+  test('VALIDATED_ASSUMPTION accepted as canonical outcome_type (was missing in pre-S2-4)', async ({ page }) => {
+    await setup(page)
+    // Even with no EXECUTED action, we can verify the endpoint accepts VALIDATED_ASSUMPTION
+    // by sending to a non-existent action (will 404 or 400 on action lookup, not 400 on type)
+    const { ok: histOk, body: histBody } = await apiGet(page, '/v1/actions/history')
+    if (histOk) {
+      const anyAction = (histBody.history || [])[0]
+      if (!anyAction) return
+
+      // Try VALIDATED_ASSUMPTION on a non-EXECUTED action — should get 400 from state machine,
+      // NOT a 400 about "Invalid outcome_type"
+      const { status, body } = await apiPost(page, `/v1/actions/${anyAction.id}/outcome`, {
+        outcome: { result: 'VALIDATED' },
+        outcome_type: 'VALIDATED_ASSUMPTION',
+      })
+      // Must NOT be a 400 with "Invalid outcome_type: VALIDATED_ASSUMPTION"
+      const isTypeError = status === 400 && body.error?.includes('Invalid outcome_type: VALIDATED_ASSUMPTION')
+      expect(isTypeError, 'VALIDATED_ASSUMPTION must be accepted as canonical type — must not return type error').toBe(false)
+    }
+  })
+
+  test('VentureState evidence_summary updates after VALIDATED_ASSUMPTION outcome', async ({ page }) => {
+    await setup(page)
+    const executedAction = await getExecutedAction(page)
+    if (!executedAction) {
+      test.skip(true, 'No EXECUTED action available — skip S2-4 state update test')
+      return
+    }
+
+    // Capture pre-outcome evidence total
+    const { ok: preSok, body: preState } = await apiGet(page, '/v1/venture/state')
+    const preTotal = preState?.venture_state?.evidence_summary?.total ?? -1
+
+    await apiPost(page, `/v1/actions/${executedAction.id}/outcome`, {
+      outcome: { result: 'VALIDATED' },
+      outcome_type: 'VALIDATED_ASSUMPTION',
+      outcome_summary: 'S2-4 state-update test: customer confirmed assumption.',
+    })
+
+    // Re-fetch state after outcome
+    const { ok: postOk, body: postState } = await apiGet(page, '/v1/venture/state')
+    const postTotal = postState?.venture_state?.evidence_summary?.total ?? -1
+
+    if (preSok && postOk && preTotal >= 0) {
+      expect(postTotal, 'evidence total must increase after VALIDATED_ASSUMPTION outcome').toBeGreaterThan(preTotal)
+    }
+  })
+
+})

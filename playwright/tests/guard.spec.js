@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Truth Purge Guard Tests — S0/S1 enforcement.
+ * Truth Purge Guard Tests — S0/S1/S2/S5 enforcement.
  *
  * These tests scan source files to enforce architectural rules:
  *   - No usePhaseGates import anywhere in frontend
@@ -11,6 +11,9 @@
  *   - Guards 83-85: S0-3 canonical status vocabulary + S1-3 evidence counting consistency
  *   - Guards 86-87: S0-2 EnhancedAssessmentContext dead in active routes + S0-4 EvidenceItem.query purge
  *   - Guard  88: S1-1 venture/state gate response must expose validated + blocked fields
+ *   - Guard  89: S2-1 actions.py must not directly assign approval_status
+ *   - Guards 90-92: S2-4 outcome → evidence auto-creation + EvidenceLedgerEntry.source_action_id
+ *   - Guards 93-94: S5-1 mind_map_service.py + S5-2 value_zone_service.py use canonical sources
  */
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
@@ -1596,3 +1599,91 @@ test('@guard actions.py must not directly assign approval_status outside transit
   ).toBe(0)
 })
 
+// ── 90. S2-4: record_outcome must include VALIDATED_ASSUMPTION in canonical vocabulary ──────
+test('@guard record_outcome endpoint must accept VALIDATED_ASSUMPTION as canonical outcome_type (S2-4)', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  expect(fs.existsSync(f), 'routes/actions.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S2-4: VALIDATED_ASSUMPTION was missing from canonical outcome types in the original implementation
+  expect(content, "record_outcome must include 'VALIDATED_ASSUMPTION' in CANONICAL_OUTCOME_TYPES").toMatch(
+    /CANONICAL_OUTCOME_TYPES[^}]*VALIDATED_ASSUMPTION/s
+  )
+})
+
+// ── 91. S2-4: record_outcome must use _OUTCOME_EVIDENCE_MAP (auto evidence, no caller-provided type required) ──
+test('@guard record_outcome must auto-create evidence via _OUTCOME_EVIDENCE_MAP without requiring caller evidence_type (S2-4)', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  expect(fs.existsSync(f), 'routes/actions.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S2-4: The map drives automatic evidence creation — no evidence_type needed from caller
+  expect(content, "record_outcome must define _OUTCOME_EVIDENCE_MAP").toMatch(/_OUTCOME_EVIDENCE_MAP/)
+  expect(content, "_OUTCOME_EVIDENCE_MAP must map VALIDATED_ASSUMPTION").toMatch(
+    /'VALIDATED_ASSUMPTION'\s*:\s*\(/
+  )
+  expect(content, "_OUTCOME_EVIDENCE_MAP must map INSIGHT_COLLECTED").toMatch(
+    /'INSIGHT_COLLECTED'\s*:\s*\(/
+  )
+  // SENT must NOT be in the map (no evidence for SENT alone)
+  expect(content, "SENT must not be in _OUTCOME_EVIDENCE_MAP (not a validation signal)").not.toMatch(
+    /'SENT'\s*:\s*\(/
+  )
+})
+
+// ── 92. S2-4: EvidenceLedgerEntry model must have source_action_id FK column ────────────────
+test('@guard EvidenceLedgerEntry must have source_action_id FK for action traceability (S2-4)', () => {
+  const f = path.join(BE_SRC, 'models/ecosystem.py')
+  expect(fs.existsSync(f), 'models/ecosystem.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S2-4: CEO doc requires evidence created from actions to link back to action id
+  expect(content, "EvidenceLedgerEntry must have source_action_id column").toMatch(/source_action_id/)
+  expect(content, "source_action_id must be an Integer FK column").toMatch(
+    /source_action_id\s*=\s*db\.Column\s*\(\s*db\.Integer/
+  )
+  // to_dict must expose source_action_id
+  expect(content, "to_dict must expose source_action_id").toMatch(
+    /'source_action_id'\s*:\s*self\.source_action_id/
+  )
+})
+
+// ── 93. S5-1: mind_map_service.py must derive nodes from VentureState (not hardcoded) ───────
+test('@guard mind_map_service.py must derive nodes from VentureStateService and EvidenceLedgerEntry (S5-1)', () => {
+  const f = path.join(BE_SRC, 'services/mind_map_service.py')
+  expect(fs.existsSync(f), 'services/mind_map_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S5-1: Must import VentureStateService as the canonical source
+  expect(content, "must import VentureStateService").toMatch(/VentureStateService/)
+  // S5-1: Must import EvidenceLedgerEntry for evidence nodes
+  expect(content, "must import EvidenceLedgerEntry").toMatch(/EvidenceLedgerEntry/)
+  // S5-1: Must not have hardcoded node data (no lorem ipsum or fake user stories)
+  expect(content, "must not contain hardcoded user story data").not.toMatch(
+    /Sarah Chen|lorem ipsum|FAKE_NODE|hardcoded_user/i
+  )
+  // S5-1: Nodes are built from real data — foundational evidence nodes must use DB queries
+  expect(content, "must query EvidenceLedgerEntry by user_id").toMatch(
+    /EvidenceLedgerEntry\.query\.filter_by\s*\(\s*user_id/
+  )
+})
+
+// ── 94. S5-2: value_zone_service.py must use VentureState hard limits (ACTIVE_VALIDATED cap) ─
+test('@guard value_zone_service.py must enforce hard limit: no ACTIVE_VALIDATED without direct evidence (S5-2)', () => {
+  const f = path.join(BE_SRC, 'services/value_zone_service.py')
+  expect(fs.existsSync(f), 'services/value_zone_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S5-2: Must import VentureStateService as canonical source
+  expect(content, "must use VentureStateService or venture_state").toMatch(/venture_state/i)
+  // S5-2: Hard limit — no direct evidence → max MAPPED_UNVALIDATED
+  // The service must check for direct/behavioral evidence before granting ACTIVE_VALIDATED
+  expect(content, "must check for direct/behavioral evidence before ACTIVE_VALIDATED").toMatch(
+    /ACTIVE_VALIDATED/
+  )
+  expect(content, "must check has_direct_evidence or direct/behavioral counts").toMatch(
+    /direct|behavioral|has_direct/i
+  )
+  // S5-2: do_not_claim field must be in the compute output (AI disclaimer)
+  expect(content, "compute output must include do_not_claim disclaimer field").toMatch(/do_not_claim/)
+})

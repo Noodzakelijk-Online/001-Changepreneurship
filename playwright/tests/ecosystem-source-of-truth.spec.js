@@ -408,3 +408,285 @@ test.describe('Suite 4 — Deliverable staleness (T7)', () => {
   })
 
 })
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 5 — S5-1: Mind Map canonical contract
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('Suite 5 — S5-1: Mind Map canonical contract (no hardcoded story)', () => {
+
+  test('GET /api/v1/mind-map returns canonical nodes/edges/summary', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/mind-map', { headers: await authHeaders(page) })
+    expect(res.ok(), 'mind-map endpoint must return 200').toBe(true)
+    const body = await res.json()
+
+    // S5-1: canonical response must have success flag + data
+    expect(body.success, 'response must have success=true').toBe(true)
+    const data = body.data
+
+    // Required top-level fields
+    expect(Array.isArray(data.nodes), 'nodes must be an array').toBe(true)
+    expect(Array.isArray(data.edges), 'edges must be an array').toBe(true)
+    expect(data.summary, 'summary must be present').toBeTruthy()
+    expect(data.computed_at, 'computed_at must be present').toBeTruthy()
+
+    // S5-1: no empty graph for a user with real data
+    expect(data.nodes.length, 'must return at least 1 node for seeded user').toBeGreaterThan(0)
+  })
+
+  test('Mind Map nodes have required canonical fields', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/mind-map', { headers: await authHeaders(page) })
+    expect(res.ok()).toBe(true)
+    const { data } = await res.json()
+
+    const VALID_NODE_TYPES = [
+      'FOUNDER_PROFILE', 'VENTURE_CONCEPT', 'PROBLEM', 'TARGET_CUSTOMER',
+      'VALUE_PROPOSITION', 'MARKET_VERDICT', 'BUSINESS_PILLAR',
+      'EVIDENCE', 'COMPETITOR', 'ASSUMPTION', 'BLOCKER', 'DELIVERABLE', 'ACTION', 'CHANGE_EVENT',
+    ]
+    const VALID_STATUSES = [
+      'VALIDATED', 'APPROVED', 'DRAFT', 'ASSUMED', 'BLOCKED', 'STALE', 'MISSING', 'VALIDATING',
+    ]
+
+    for (const node of data.nodes) {
+      expect(node.id, `node must have id: ${JSON.stringify(node)}`).toBeTruthy()
+      expect(node.type, `node must have type: ${JSON.stringify(node)}`).toBeTruthy()
+      expect(VALID_NODE_TYPES, `node.type must be canonical`).toContain(node.type)
+      expect(node.label, `node must have label`).toBeTruthy()
+      expect(VALID_STATUSES, `node.status must be canonical, got: ${node.status}`).toContain(node.status)
+    }
+  })
+
+  test('Mind Map edges have required canonical fields', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/mind-map', { headers: await authHeaders(page) })
+    expect(res.ok()).toBe(true)
+    const { data } = await res.json()
+
+    const VALID_EDGE_TYPES = [
+      'DEPENDS_ON', 'VALIDATED_BY', 'CONTRADICTS', 'AFFECTS',
+      'GENERATED', 'BLOCKS', 'UNLOCKS', 'REFRESHES', 'SUPPORTS',
+    ]
+
+    for (const edge of data.edges) {
+      expect(edge.from, `edge must have from: ${JSON.stringify(edge)}`).toBeTruthy()
+      expect(edge.to, `edge must have to: ${JSON.stringify(edge)}`).toBeTruthy()
+      expect(VALID_EDGE_TYPES, `edge.type must be canonical, got: ${edge.type}`).toContain(edge.type)
+    }
+  })
+
+  test('EVIDENCE nodes come from real EvidenceLedger (not hardcoded)', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    // Get evidence count from canonical state
+    const stateBody = await apiGet(page, '/v1/venture/state')
+    const evidenceTotal = stateBody.venture_state?.evidence_summary?.total ?? 0
+
+    // Get mind map evidence nodes
+    const res = await page.request.get('/api/v1/mind-map', { headers: await authHeaders(page) })
+    const { data } = await res.json()
+    const evidenceNodes = data.nodes.filter(n => n.type === 'EVIDENCE')
+
+    if (evidenceTotal > 0) {
+      expect(evidenceNodes.length, 'if evidence exists, evidence nodes must appear in mind map').toBeGreaterThan(0)
+    }
+    // Each evidence node must link to real evidence source
+    for (const ev of evidenceNodes) {
+      expect(ev.source, 'evidence node must have source').toBeTruthy()
+    }
+  })
+
+  test('POST /api/v1/mind-map/refresh returns fresh computed_at', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const before = await page.request.get('/api/v1/mind-map', { headers: await authHeaders(page) })
+    const beforeData = await before.json()
+    const beforeTs = beforeData.data?.computed_at
+
+    await page.waitForTimeout(1100)
+
+    const res = await page.request.post('/api/v1/mind-map/refresh', { headers: await authHeaders(page) })
+    expect(res.ok(), 'mind-map/refresh must return 200').toBe(true)
+    const afterData = await res.json()
+    const afterTs = afterData.data?.computed_at
+
+    expect(beforeTs, 'initial computed_at must exist').toBeTruthy()
+    expect(afterTs, 'refreshed computed_at must exist').toBeTruthy()
+    expect(
+      new Date(afterTs).getTime() >= new Date(beforeTs).getTime(),
+      'refreshed computed_at must be >= initial'
+    ).toBe(true)
+  })
+
+  test('Mind Map page loads without JS errors and calls /api/v1/mind-map', async ({ page }) => {
+    const errors = []
+    const mindMapCalls = []
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('request', r => {
+      if (r.url().includes('/api/v1/mind-map')) mindMapCalls.push(r.url())
+    })
+
+    await withToken(page, _demoToken)
+    await page.goto('/mind-mapping')
+    await page.waitForURL(/mind-mapping/, { timeout: 15_000 })
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(1000)
+
+    const realErrors = errors.filter(e =>
+      !e.includes('ResizeObserver') && !e.includes('Script error')
+    )
+    expect(realErrors, 'Mind Map page must have no uncaught JS errors').toHaveLength(0)
+    expect(mindMapCalls.length, 'Mind Map page must call /api/v1/mind-map').toBeGreaterThan(0)
+  })
+
+})
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 6 — S5-2: Value Zone canonical contract (cannot contradict VentureState)
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
+
+  const VALID_VZ_STATUSES = [
+    'NOT_MAPPED', 'PARTIALLY_MAPPED', 'MAPPED_UNVALIDATED',
+    'ACTIVE_VALIDATED', 'CONFLICTED', 'STALE', 'BLOCKED',
+  ]
+
+  test('GET /api/v1/value-zone returns canonical status + score', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/value-zone', { headers: await authHeaders(page) })
+    expect(res.ok(), 'value-zone endpoint must return 200').toBe(true)
+    const body = await res.json()
+
+    expect(body.success, 'response must have success=true').toBe(true)
+    const data = body.data
+
+    // Required fields
+    expect(VALID_VZ_STATUSES, `status must be canonical, got: ${data.status}`).toContain(data.status)
+    expect(typeof data.score).toBe('number')
+    expect(data.score).toBeGreaterThanOrEqual(0)
+    expect(data.score).toBeLessThanOrEqual(100)
+    expect(data.computed_at, 'computed_at must be present').toBeTruthy()
+  })
+
+  test('Value Zone dimensions have required canonical fields', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/value-zone', { headers: await authHeaders(page) })
+    const { data } = await res.json()
+
+    expect(Array.isArray(data.dimensions), 'dimensions must be an array').toBe(true)
+    expect(data.dimensions.length, 'must have at least 1 dimension').toBeGreaterThan(0)
+
+    for (const dim of data.dimensions) {
+      expect(dim.id, 'dimension must have id').toBeTruthy()
+      expect(dim.label, 'dimension must have label').toBeTruthy()
+      expect(typeof dim.score).toBe('number')
+      expect(dim.status, 'dimension must have status').toBeTruthy()
+    }
+  })
+
+  test('Value Zone cannot claim ACTIVE_VALIDATED without direct evidence', async ({ page }) => {
+    // S5-2: DRAFT phases do not activate validated value claims.
+    // If the user has NO direct/behavioral evidence, status must be <= MAPPED_UNVALIDATED
+    if (!_draftToken) return test.skip()
+    await withToken(page, _draftToken)
+    await goDashboard(page)
+
+    // Check if this user has direct evidence
+    const stateBody = await apiGet(page, '/v1/venture/state')
+    const hasDirect = stateBody.venture_state?.evidence_summary?.has_direct_evidence ?? false
+
+    if (!hasDirect) {
+      // No direct evidence → Value Zone MUST NOT be ACTIVE_VALIDATED
+      const res = await page.request.get('/api/v1/value-zone', { headers: await authHeaders(page) })
+      if (res.ok()) {
+        const { data } = await res.json()
+        expect(
+          data.status,
+          'Without direct evidence, Value Zone must not be ACTIVE_VALIDATED — DRAFT phases do not count'
+        ).not.toBe('ACTIVE_VALIDATED')
+      }
+    }
+    // If user has direct evidence, test skips to avoid false negatives
+  })
+
+  test('do_not_claim is present (AI interpretation disclaimer)', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/value-zone', { headers: await authHeaders(page) })
+    const { data } = await res.json()
+
+    // S5-2: AI text must be labeled as interpretation, not truth
+    expect(data.do_not_claim !== undefined, 'do_not_claim field must be present').toBe(true)
+  })
+
+  test('Value Zone does not contradict VentureState phase statuses', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const [vzRes, stateBody] = await Promise.all([
+      page.request.get('/api/v1/value-zone', { headers: await authHeaders(page) }),
+      apiGet(page, '/v1/venture/state'),
+    ])
+
+    if (!vzRes.ok()) return
+    const { data: vz } = await vzRes.json()
+    const state = stateBody.venture_state
+
+    // S5-2: If VentureState has a hard blocker (blocked_count > 0), VZ must not be ACTIVE_VALIDATED
+    const blockedCount = state?.phase_summary?.blocked_count ?? 0
+    if (blockedCount > 0) {
+      expect(
+        vz.status,
+        'VentureState has blocked phases — Value Zone must not report ACTIVE_VALIDATED'
+      ).not.toBe('ACTIVE_VALIDATED')
+    }
+
+    // S5-2: If VentureState phase_gates shows all phases < VALIDATED, VZ must not be ACTIVE_VALIDATED
+    // (unless the user has direct evidence — then ACTIVE_VALIDATED is valid from evidence alone)
+    const hasDirect = state?.evidence_summary?.has_direct_evidence ?? false
+    const validatedCount = state?.phase_summary?.validated_complete_count ?? 0
+
+    if (!hasDirect && validatedCount === 0) {
+      expect(
+        ['NOT_MAPPED', 'PARTIALLY_MAPPED'],
+        `With no phases validated and no direct evidence, VZ status must be low`
+      ).toContain(vz.status)
+    }
+  })
+
+  test('Value Zone page loads without JS errors and calls /api/v1/value-zone', async ({ page }) => {
+    const errors = []
+    const vzCalls = []
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('request', r => {
+      if (r.url().includes('/api/v1/value-zone')) vzCalls.push(r.url())
+    })
+
+    await withToken(page, _demoToken)
+    await page.goto('/value-zone')
+    await page.waitForURL(/value-zone/, { timeout: 15_000 })
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(1000)
+
+    const realErrors = errors.filter(e =>
+      !e.includes('ResizeObserver') && !e.includes('Script error')
+    )
+    expect(realErrors, 'Value Zone page must have no uncaught JS errors').toHaveLength(0)
+    expect(vzCalls.length, 'Value Zone page must call /api/v1/value-zone').toBeGreaterThan(0)
+  })
+
+})

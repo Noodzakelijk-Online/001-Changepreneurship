@@ -154,6 +154,15 @@ class EvidenceLedgerEntry(db.Model):
 
     # Freshness (set by EvidenceFreshnessService)
     stale_at = db.Column(db.DateTime, nullable=True)
+    stale_reason = db.Column(db.String(200), nullable=True)
+
+    # S2-4: Traceability — link back to the UserAction that created this evidence.
+    # CEO doc: "Evidence created from action must link back to action id."
+    source_action_id = db.Column(
+        db.Integer,
+        db.ForeignKey('user_action.id', ondelete='SET NULL'),
+        nullable=True,
+    )
 
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -229,7 +238,10 @@ class EvidenceLedgerEntry(db.Model):
             'changes_decision': self.changes_decision,
             'decision_impact_note': self.decision_impact_note,
             'stale_at': self.stale_at.isoformat() if self.stale_at else None,
+            'stale_reason': self.stale_reason,
             'is_stale': self.is_stale,
+            # S2-4: traceability — which action created this evidence
+            'source_action_id': self.source_action_id,
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
 
