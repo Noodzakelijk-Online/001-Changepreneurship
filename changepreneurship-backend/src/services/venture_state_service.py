@@ -375,13 +375,17 @@ class VentureStateService:
                 'name': phase['name'],
                 'status': status,            # CEO canonical: VALIDATED_COMPLETE | DRAFT_COMPLETE | IN_PROGRESS | NOT_STARTED | BLOCKED
                 'compat_status': compat_status,  # Legacy: COMPLETED | DRAFT_COMPLETE | IN_PROGRESS | NOT_STARTED | LOCKED
-                'locked': locked,
+                # S1-1: explicit boolean contract fields (aligned with CEO doc phase gate shape)
+                'validated': status == 'VALIDATED_COMPLETE',
+                'blocked': locked,           # alias of locked; True = hard block; canonical 'blocked' field
                 'lock_reason': lock_reason,
                 'unlock_conditions': unlock_conditions,
+                'missing_evidence': validation_missing,  # S1-1: renamed alias; same as validation_missing
+                'locked': locked,
                 'progress_percentage': progress,
                 'assessment_id': assessment.id if assessment else None,
                 'completed_at': completed_at,
-                'validation_missing': validation_missing,
+                'validation_missing': validation_missing,  # kept for backward compat
             }
 
 # T2-fix (CEO strict rule): ONLY VALIDATED_COMPLETE satisfies sequential prerequisite.

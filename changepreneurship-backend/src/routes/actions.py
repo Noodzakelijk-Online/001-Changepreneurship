@@ -311,18 +311,36 @@ def sync_from_venture_state():
         action_type = nra.get('type', 'VALIDATE_PHASE')
         phase_id = nra.get('phase_id') or nra.get('phase')
         source_version = (state.get('source_version') or {}).get('inputs_hash')
-        title = f"Validate phase: {phase_id.replace('_', ' ').title()}" if phase_id else 'Validate current phase'
         rationale = nra.get('message', 'Action required by your venture state.')
 
-        # Map VS action types → canonical action types
+        # S2-2: Map VentureState action types → canonical CEO-doc UserAction types.
+        # Each type must match the *actual* problem, not collapse everything into outreach.
         _TYPE_MAP = {
-            'CONTINUE_PHASE': 'SEND_VALIDATION_OUTREACH',
-            'START_PHASE':    'VALIDATE_PHASE',
-            'ADD_EVIDENCE':   'SEND_VALIDATION_OUTREACH',
-            'SUBMIT':         'VALIDATE_PHASE',
-            'RESOLVE_BLOCKER': 'RESOLVE_BLOCKER',
+            # User must talk to real customers → requires approval (could send messages)
+            'VALIDATE_PHASE':        'VALIDATION_OUTREACH',
+            'ADD_EVIDENCE':          'ADD_REQUIRED_EVIDENCE',
+            'ADD_DIRECT_EVIDENCE':   'ADD_REQUIRED_EVIDENCE',
+            # User must resolve a hard blocker internally
+            'RESOLVE_BLOCKER':       'RESOLVE_BLOCKER',
+            # User is continuing or starting an in-progress phase (internal, no send)
+            'CONTINUE_PHASE':        'CONTINUE_PHASE',
+            'START_PHASE':           'CONTINUE_PHASE',
+            # All validated — review deliverables
+            'REVIEW_INSIGHTS':       'SYNC_CANONICAL_ARTIFACT',
+            # Legacy / fallback
+            'SUBMIT':                'VALIDATION_OUTREACH',
         }
-        canonical_type = _TYPE_MAP.get(action_type, 'SEND_VALIDATION_OUTREACH')
+        canonical_type = _TYPE_MAP.get(action_type, 'VALIDATION_OUTREACH')
+
+        # Build a human-readable title that reflects the canonical type
+        _TITLE_MAP = {
+            'VALIDATION_OUTREACH':    f"Validate Phase {nra.get('phase', '')}: talk to customers",
+            'ADD_REQUIRED_EVIDENCE':  f"Add required evidence for Phase {nra.get('phase', '')}",
+            'RESOLVE_BLOCKER':        f"Resolve blocker blocking Phase {nra.get('phase', '')}",
+            'CONTINUE_PHASE':         f"Continue Phase {nra.get('phase', '')}: {nra.get('message', '')}",
+            'SYNC_CANONICAL_ARTIFACT': 'Review your venture insights and deliverables',
+        }
+        title = _TITLE_MAP.get(canonical_type) or rationale[:100]
 
         # Check for existing open action with same phase_id + canonical_type
         open_statuses = ('PROPOSED', 'REVIEWED', 'APPROVED', 'EXECUTING', 'QUEUED', 'STALE')
@@ -341,16 +359,14 @@ def sync_from_venture_state():
                 # Idempotent: same venture state version, return as-is
                 return jsonify({'action': existing.to_dict(), 'created': False, 'stale_replaced': False}), 200
             else:
-                # Source version changed — mark old one stale
-                if existing.approval_status not in ('STALE',):
+                # Source version changed — mark old one stale via transition() to maintain audit trail
+                if existing.approval_status not in ('STALE',) and existing.can_transition_to('STALE'):
                     existing.is_stale = True
-                    existing.approval_status = 'STALE'
-                    existing.audit_trail = (existing.audit_trail or []) + [{
-                        'event': 'STALE',
+                    existing.transition('STALE', actor='system', data={
                         'reason': 'venture_state_version_changed',
                         'old_source_version': existing.source_version,
                         'new_source_version': source_version,
-                    }]
+                    })
                     db.session.commit()
                 stale_replaced = True
                 created = True
@@ -430,11 +446,16 @@ def execute_action(action_id):
             'error': f'Action must be APPROVED to execute (currently {action.approval_status})'
         }), 422
 
+    # S2-1: stale actions cannot execute — source_version changed means the action is outdated
+    if action.is_stale:
+        return jsonify({
+            'error': 'Cannot execute a stale action — venture state has changed. Sync a new action first.'
+        }), 409
+
     try:
-        # Transition to EXECUTING
-        action.approval_status = 'EXECUTING'
-        action.execution_started_at = datetime.utcnow()
-        action.audit_trail = (action.audit_trail or []) + [{'event': 'EXECUTING', 'at': datetime.utcnow().isoformat()}]
+        # S2-1: Transition through action.transition() to enforce state machine + audit trail
+        if not action.transition('EXECUTING', actor='user', data={'route': 'execute_action'}):
+            return jsonify({'error': f'Cannot transition to EXECUTING from {action.approval_status}'}), 422
         db.session.commit()
 
         # Run the appropriate executor
@@ -461,27 +482,24 @@ def execute_action(action_id):
             action.executor_type = 'GENERIC'
             action.execution_is_mock = False
 
-        # Transition to EXECUTED
-        action.approval_status = 'EXECUTED'
-        action.executed_at = datetime.utcnow()
-        action.execution_finished_at = datetime.utcnow()
+        # S2-1: Transition to EXECUTED via transition() to enforce state machine + audit trail
         action.result_data = artifact
-        action.audit_trail = (action.audit_trail or []) + [{
-            'event': 'EXECUTED',
-            'at': datetime.utcnow().isoformat(),
+        action.execution_finished_at = datetime.utcnow()
+        if not action.transition('EXECUTED', actor='system', data={
             'executor_type': action.executor_type,
             'execution_is_mock': action.execution_is_mock,
-        }]
+        }):
+            return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
         db.session.commit()
 
         return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
 
     except Exception:
         logger.exception('[Actions] execute_action failed action_id=%d', action_id)
-        # Roll back to APPROVED on failure
+        # S2-1: Transition to FAILED via transition() so the audit trail is preserved
         try:
-            action.approval_status = 'FAILED'
             action.failure_reason = 'Executor raised an exception'
+            action.transition('FAILED', actor='system', data={'reason': 'executor_exception'})
             db.session.commit()
         except Exception:
             pass

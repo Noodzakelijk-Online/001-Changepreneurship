@@ -9,6 +9,8 @@
  *   - No FE gate decisions from AssessmentContext in forbidden components
  *   - No /assessment/phases used as product state source in frontend
  *   - Guards 83-85: S0-3 canonical status vocabulary + S1-3 evidence counting consistency
+ *   - Guards 86-87: S0-2 EnhancedAssessmentContext dead in active routes + S0-4 EvidenceItem.query purge
+ *   - Guard  88: S1-1 venture/state gate response must expose validated + blocked fields
  */
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
@@ -1494,3 +1496,103 @@ test('@guard EvidenceAnalysisService.strength_distribution must use EVIDENCE_STR
     /item\.strength\.lower\(\)|strength\.lower\(\)/
   )
 })
+
+// =============================================================================
+// Sprint 4 — S0-2, S0-4, S1-1 guards (86–88)
+// =============================================================================
+
+// ── 86. S0-2: EnhancedAssessmentContext must not be imported by any active page/component ─
+test('@guard EnhancedAssessmentContext must not be in any active product route (S0-2)', () => {
+  // Active product pages and components are in pages/, components/ (excluding _deprecated/ and adaptive/)
+  const activeDirs = [
+    path.join(FE_SRC, 'pages'),
+    path.join(FE_SRC, 'components/layout'),
+    path.join(FE_SRC, 'components/dashboard'),
+    path.join(FE_SRC, 'contexts/VentureStateContext.jsx'),
+    path.join(FE_SRC, 'App.jsx'),
+  ]
+  const jsxFiles = []
+  for (const d of activeDirs) {
+    if (!fs.existsSync(d)) continue
+    if (fs.statSync(d).isFile()) {
+      jsxFiles.push(d)
+    } else {
+      jsxFiles.push(...collectFiles(d, ['.jsx', '.js']))
+    }
+  }
+
+  const violators = jsxFiles.filter(f => {
+    const c = readFile(f)
+    return /EnhancedAssessmentContext|useEnhancedAssessment/.test(c)
+  })
+
+  expect(
+    violators.length,
+    `S0-2: Active product files must NOT import EnhancedAssessmentContext. Violations: ${violators.map(f => path.relative(path.join(FE_SRC, '..'), f)).join(', ')}`
+  ).toBe(0)
+})
+
+// ── 87. S0-4: No EvidenceItem.query must appear in active backend services/routes ──────────
+test('@guard No EvidenceItem.query in active backend services or routes (S0-4)', () => {
+  // Check services/ and routes/ — migration scripts live in root and are excluded by name
+  const activeDirs = [
+    path.join(BE_SRC, 'services'),
+    path.join(BE_SRC, 'routes'),
+  ]
+  const pyFiles = []
+  for (const d of activeDirs) {
+    if (fs.existsSync(d)) pyFiles.push(...collectFiles(d, ['.py']))
+  }
+
+  const violators = pyFiles.filter(f => {
+    const c = readFile(f)
+    // EvidenceItem.query is the legacy table — must never appear in live services/routes
+    return /EvidenceItem\.query/.test(c)
+  })
+
+  expect(
+    violators.length,
+    `S0-4: Live backend services/routes must NOT use EvidenceItem.query. Violations: ${violators.map(f => path.relative(path.join(BE_SRC, '..'), f)).join(', ')}`
+  ).toBe(0)
+})
+
+// ── 88. S1-1: venture_state_service gate dict must include validated and blocked fields ─────
+test('@guard venture_state_service phase gate dict must expose validated and blocked (S1-1)', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  expect(fs.existsSync(f), 'venture_state_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S1-1: The gate dict must expose a 'validated' boolean field (True = VALIDATED_COMPLETE)
+  expect(content, "venture_state_service must set 'validated' in gate dict").toMatch(
+    /'validated'\s*:\s*(status\s*==\s*'VALIDATED_COMPLETE'|True|False)/
+  )
+  // S1-1: The gate dict must expose a 'blocked' boolean field (alias of locked)
+  expect(content, "venture_state_service must set 'blocked' in gate dict").toMatch(
+    /'blocked'\s*:\s*locked/
+  )
+  // S1-1: The gate dict must expose a 'missing_evidence' field (renamed alias of validation_missing)
+  expect(content, "venture_state_service must set 'missing_evidence' in gate dict").toMatch(
+    /'missing_evidence'\s*:\s*validation_missing/
+  )
+})
+
+// ── 89. S2-1: actions.py must NOT directly mutate approval_status outside transition() ──────
+test('@guard actions.py must not directly assign approval_status outside transition() (S2-1)', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  expect(fs.existsSync(f), 'routes/actions.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S2-1: All state changes must go through action.transition() or UserActionService.
+  // Direct assignment like action.approval_status = 'EXECUTING' bypasses state machine validation
+  // and loses the audit trail written by UserAction.transition().
+  // Note: approval_status='PROPOSED' in UserAction() constructor is allowed (object creation).
+  //       approval_status.in_([...]) for queries is allowed.
+  //       approval_status == 'APPROVED' for reads is allowed.
+  //       Only direct assignment violations are caught here.
+  const directAssignments = [...content.matchAll(/action\.approval_status\s*=\s*['"][A-Z_]+['"]/g)]
+  expect(
+    directAssignments.length,
+    `S2-1: actions.py must not directly assign action.approval_status. Found: ${directAssignments.map(m => m[0]).join(', ')}. Use action.transition() or UserActionService instead.`
+  ).toBe(0)
+})
+

@@ -48,6 +48,8 @@ REQUIRES_APPROVAL = {
     'SEND_VALIDATION_OUTREACH',
     'VALIDATE_PHASE',
     'RESOLVE_BLOCKER',
+    # S2-2: canonical CEO-doc action types that involve customer/external contact
+    'VALIDATION_OUTREACH',
 }
 
 # Actions that are always automatic (drafts, reads, searches)
@@ -62,6 +64,13 @@ AUTO_APPROVE = {
     'START_PHASE',
     'ADD_EVIDENCE',
     'ADD_DIRECT_EVIDENCE',
+    # S2-2: canonical CEO-doc types that are internal / non-sending
+    'ADD_REQUIRED_EVIDENCE',
+    'RESOLVE_BLOCKER',
+    'SYNC_CANONICAL_ARTIFACT',
+    'GENERATE_MISSING_DELIVERABLE',
+    'REVIEW_STALE_DELIVERABLE',
+    'RECORD_EXTERNAL_OUTCOME',
 }
 
 # Sprint 1: action types that have a real executor
@@ -179,6 +188,22 @@ class UserAction(db.Model):
         return self.action_type in REQUIRES_APPROVAL
 
     def to_dict(self) -> dict:
+        # S2-3: compute explicit execution_mode label so frontend can display honest status
+        execution_mode = None
+        if self.executed_at:
+            if self.execution_is_mock:
+                execution_mode = 'MOCK_EXECUTION'
+            elif self.executor_type == 'GENERIC':
+                execution_mode = 'DRAFT_ONLY'
+            elif self.external_platform:
+                execution_mode = 'LIVE_EXTERNAL_SEND'
+            else:
+                execution_mode = 'DRAFT_ONLY'
+        elif self.approval_status == 'APPROVED' and self.action_type in REQUIRES_APPROVAL:
+            execution_mode = 'MANUAL_SEND_REQUIRED'
+        elif not self.external_platform:
+            execution_mode = 'DRAFT_ONLY'
+
         return {
             'id': self.id,
             'user_id': self.user_id,
@@ -199,6 +224,7 @@ class UserAction(db.Model):
             'execution_finished_at': self.execution_finished_at.isoformat() if self.execution_finished_at else None,
             'executor_type': self.executor_type,
             'execution_is_mock': self.execution_is_mock,
+            'execution_mode': execution_mode,  # S2-3: MOCK_EXECUTION|DRAFT_ONLY|LIVE_EXTERNAL_SEND|MANUAL_SEND_REQUIRED
             'result_data': self.result_data,
             'outcome_data': self.outcome_data,
             'outcome_type': self.outcome_type,
