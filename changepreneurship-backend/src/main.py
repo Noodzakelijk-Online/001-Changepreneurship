@@ -52,6 +52,8 @@ from src.routes.value_zone_v1 import value_zone_v1_bp  # Sprint S2
 from src.routes.mind_map_v1 import mind_map_v1_bp  # Sprint S2
 from src.routes.onboarding_v1 import onboarding_v1_bp  # Sprint S3
 from src.routes.vos import vos_bp  # Sprint S4-2
+if os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes"):
+    from src.routes.test_helpers import test_helpers_bp as _test_helpers_bp  # noqa: E402
 
 app = Flask(__name__, static_folder=os.path.join(os.path.dirname(__file__), "static"))
 # Trust exactly 1 proxy (Caddy) so get_remote_address returns the real client IP
@@ -167,6 +169,8 @@ app.register_blueprint(value_zone_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(mind_map_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(onboarding_v1_bp, url_prefix="/api/v1")  # Sprint S3
 app.register_blueprint(vos_bp, url_prefix="/api/v1")            # Sprint S4-2
+if os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes"):
+    app.register_blueprint(_test_helpers_bp, url_prefix="/api/v1")  # E2E test helpers only
 
 # Database configuration
 database_url = os.getenv("DATABASE_URL")

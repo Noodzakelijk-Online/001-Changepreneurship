@@ -45,8 +45,19 @@ const LoginPage = () => {
     try {
       const result = await login(credentials);
       if (result.success) {
-        // Already flagged as done in localStorage → go straight to destination
-        if (isOnboardingDone()) {
+        // P1-1: Check backend canonical onboarding state first (not localStorage bypass).
+        // GET /api/v1/onboarding/state is the source of truth for whether onboarding is done.
+        let onboardingDone = false;
+        try {
+          const onbRes = await apiService.request('/v1/onboarding/state');
+          onboardingDone = onbRes.data?.completed === true;
+          if (onboardingDone) markOnboardingDone(); // sync localStorage cache
+        } catch (_) {
+          // Backend check failed — fall back to localStorage cache for resilience
+          onboardingDone = isOnboardingDone();
+        }
+
+        if (onboardingDone) {
           navigate(from, { replace: true });
           return;
         }

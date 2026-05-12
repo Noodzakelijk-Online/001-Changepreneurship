@@ -64,6 +64,21 @@ def _open() -> Dict[str, Any]:
     }
 
 
+def _error(reason: str) -> Dict[str, Any]:
+    """
+    P1-4: Gate check raised an exception → fail SAFE (blocked=True, validated=False).
+    Prevents an exception in gate logic from accidentally unlocking/validating a phase.
+    """
+    return {
+        'blocked': True, 'validated': False,
+        'block_level': 'EVALUATION_ERROR',
+        'reason': reason,
+        'unlock_conditions': ['Resolve system error'],
+        'validation_missing': [],
+        'evaluation_error': True,
+    }
+
+
 def _hard_block(reason: str, unlock_conditions: list) -> Dict[str, Any]:
     return {
         'blocked': True, 'validated': False,
@@ -107,8 +122,9 @@ class PhaseGateEvaluator:
             }
         except Exception:
             logger.exception('[PhaseGateEvaluator] evaluate_all failed for user_id=%d', user_id)
-            # On unexpected error: fail open so existing users are not broken
-            return {1: _open(), 2: _open(), 3: _open(), 4: _open(), 5: _open(), 6: _open(), 7: _open()}
+            # P1-4: fail SAFE — an exception must NOT unlock phases
+            _e = _error('Gate evaluation system error — phases locked until resolved')
+            return {1: _e, 2: _e, 3: _e, 4: _e, 5: _e, 6: _e, 7: _e}
 
     # ------------------------------------------------------------------
     # Phase 1 — readiness self-assessment
@@ -136,10 +152,10 @@ class PhaseGateEvaluator:
                 )
         except Exception:
             logger.warning(
-                '[PhaseGateEvaluator] Phase 1 profile check failed for user_id=%d, failing open',
+                '[PhaseGateEvaluator] Phase 1 profile check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _open()
+            return _error('Phase 1 gate check error — verify your Phase 1 assessment is complete')
 
         if missing:
             return _draft(missing)
@@ -182,10 +198,10 @@ class PhaseGateEvaluator:
                     missing.append('Value proposition not captured from assessment responses')
         except Exception:
             logger.warning(
-                '[PhaseGateEvaluator] Phase 2 venture check failed for user_id=%d, failing open',
+                '[PhaseGateEvaluator] Phase 2 venture check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _open()
+            return _error('Phase 2 gate check error — verify your idea discovery responses are synced')
 
         if missing:
             return _draft(missing)
@@ -240,10 +256,10 @@ class PhaseGateEvaluator:
 
         except Exception:
             logger.warning(
-                '[PhaseGateEvaluator] Phase 3 market check failed for user_id=%d, failing open',
+                '[PhaseGateEvaluator] Phase 3 market check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _open()
+            return _error('Phase 3 gate check error — verify your market validation data')
 
         if missing:
             return _draft(missing)
@@ -269,10 +285,10 @@ class PhaseGateEvaluator:
                 return _validated()
         except Exception:
             logger.warning(
-                '[PhaseGateEvaluator] evidence check failed for user_id=%d, failing open',
+                '[PhaseGateEvaluator] evidence check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _open()
+            return _error('Phase 4 gate check error — verify your evidence items are saved')
 
         return _hard_block(
             reason=(
@@ -306,10 +322,10 @@ class PhaseGateEvaluator:
                 return _validated()
         except Exception:
             logger.warning(
-                '[PhaseGateEvaluator] Phase 5 blueprint check failed for user_id=%d, failing open',
+                '[PhaseGateEvaluator] Phase 5 blueprint check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _open()
+            return _error('Phase 5 gate check error — verify your Business Pillars Blueprint')
 
         return _hard_block(
             reason='Phase 5 requires the Phase 4 Business Pillars Blueprint to be approved.',
@@ -341,10 +357,10 @@ class PhaseGateEvaluator:
                 return _validated()
         except Exception:
             logger.warning(
-                '[PhaseGateEvaluator] Phase 6 adoption check failed for user_id=%d, failing open',
+                '[PhaseGateEvaluator] Phase 6 adoption check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _open()
+            return _error('Phase 6 gate check error — verify your Concept Test results')
 
         return _hard_block(
             reason=(
@@ -378,10 +394,10 @@ class PhaseGateEvaluator:
                 return _validated()
         except Exception:
             logger.warning(
-                '[PhaseGateEvaluator] Phase 7 environment check failed for user_id=%d, failing open',
+                '[PhaseGateEvaluator] Phase 7 environment check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _open()
+            return _error('Phase 7 gate check error — verify your Venture Environment')
 
         return _hard_block(
             reason='Phase 7 requires the Phase 6 Venture Environment plan to be approved.',

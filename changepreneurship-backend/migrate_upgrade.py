@@ -19,7 +19,7 @@ from sqlalchemy import text, inspect, create_engine
 from sqlalchemy.exc import ProgrammingError
 
 BASE_REVISION = "479a67b65e65"               # initial schema revision id
-HEAD_REVISION = "sprint_e1_ecosystem_schema"  # current head revision id
+HEAD_REVISION = "s31_s41_onboarding_vos"      # current head revision id
 
 def main():
     url = os.environ.get("DATABASE_URL")
@@ -116,7 +116,9 @@ def main():
             import src.models.external_connection  # noqa: F401
             import src.models.adaptive_assessment  # noqa: F401
             import src.models.benchmark_data  # noqa: F401
-            import src.models.ecosystem  # noqa: F401
+            import src.models.ecosystem    # noqa: F401
+            import src.models.onboarding   # noqa: F401
+            import src.models.vos_records  # noqa: F401
             with _app.app_context():
                 _db.create_all()
                 print("[migrate_upgrade] db.create_all() complete.")
@@ -146,6 +148,7 @@ def main():
             print("[migrate_upgrade] Standard upgrade to head complete.")
     except Exception as e:
         print(f"[migrate_upgrade] Upgrade failed: {e}")
+        raise
 
 if __name__ == "__main__":
     main()

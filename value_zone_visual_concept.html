@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship Value Zone Concept</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #030711;
+      --panel: rgba(8, 14, 28, 0.78);
+      --panel-2: rgba(12, 20, 39, 0.88);
+      --line: rgba(148, 163, 184, 0.15);
+      --text: #f8fbff;
+      --muted: #8ea4c7;
+      --faint: #566884;
+      --cyan: #22d3ee;
+      --teal: #2dd4bf;
+      --green: #34d399;
+      --amber: #f8c454;
+      --red: #fb7185;
+      --violet: #a78bfa;
+      --blue: #60a5fa;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 16% 16%, rgba(34, 211, 238, 0.14), transparent 27%),
+        radial-gradient(circle at 82% 22%, rgba(167, 139, 250, 0.12), transparent 28%),
+        radial-gradient(circle at 52% 92%, rgba(45, 212, 191, 0.11), transparent 36%),
+        linear-gradient(135deg, #030711 0%, #06101f 48%, #02040b 100%);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+      background-size: 46px 46px;
+      mask-image: radial-gradient(circle at center, black 0%, black 60%, transparent 88%);
+      animation: gridDrift 20s linear infinite;
+    }
+
+    @keyframes gridDrift {
+      from { transform: translate3d(0, 0, 0); }
+      to { transform: translate3d(46px, 46px, 0); }
+    }
+
+    .shell {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+    }
+
+    aside {
+      border-right: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(9, 15, 30, 0.86), rgba(5, 10, 20, 0.74));
+      backdrop-filter: blur(24px);
+      padding: 22px 18px;
+    }
+
+    main {
+      min-width: 0;
+      padding: 22px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+      color: var(--cyan);
+      font-weight: 900;
+      border: 1px solid rgba(34, 211, 238, 0.42);
+      background: rgba(34, 211, 238, 0.08);
+      box-shadow: 0 0 28px rgba(34, 211, 238, 0.22);
+    }
+
+    h1, h2, h3, p { margin-top: 0; }
+
+    .brand h1 {
+      font-size: 15px;
+      margin-bottom: 2px;
+    }
+
+    .brand p,
+    .muted {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .section-title {
+      margin: 22px 0 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #dcecff;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .panel,
+    .metric-panel,
+    .signal-card,
+    .risk-card,
+    .action-card {
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.035);
+      border-radius: 8px;
+      backdrop-filter: blur(18px);
+    }
+
+    .panel {
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(255, 255, 255, 0.045);
+      color: #dbeafe;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--cyan);
+      box-shadow: 0 0 13px currentColor;
+    }
+
+    .dot.green { background: var(--green); }
+    .dot.amber { background: var(--amber); }
+    .dot.red { background: var(--red); }
+    .dot.violet { background: var(--violet); }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    }
+
+    .row:last-child { border-bottom: 0; }
+    .row span { color: var(--muted); font-size: 12px; }
+    .row strong { font-size: 13px; }
+
+    .topbar {
+      height: 66px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(5, 10, 20, 0.74);
+      backdrop-filter: blur(22px);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 16px;
+      margin-bottom: 16px;
+    }
+
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+
+    .pulse {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--teal);
+      font-weight: 900;
+      border: 1px solid rgba(45, 212, 191, 0.5);
+      background: rgba(45, 212, 191, 0.08);
+      box-shadow: 0 0 28px rgba(45, 212, 191, 0.22);
+      position: relative;
+    }
+
+    .pulse::after {
+      content: "";
+      position: absolute;
+      inset: -7px;
+      border-radius: inherit;
+      border: 1px solid rgba(45, 212, 191, 0.23);
+      animation: pulse 2.4s ease-out infinite;
+    }
+
+    @keyframes pulse {
+      from { transform: scale(0.82); opacity: 0.9; }
+      to { transform: scale(1.2); opacity: 0; }
+    }
+
+    .topbar h2 {
+      font-size: 16px;
+      margin: 0 0 3px;
+    }
+
+    .topbar p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .buttons {
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
+      height: 34px;
+      border: 1px solid rgba(148, 163, 184, 0.17);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      color: #dbeafe;
+      padding: 0 11px;
+      font-size: 12px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    button.primary {
+      border-color: rgba(34, 211, 238, 0.42);
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.23), rgba(45, 212, 191, 0.14));
+      color: #ecfeff;
+      box-shadow: 0 0 28px rgba(34, 211, 238, 0.2);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .value-core {
+      position: relative;
+      min-height: 360px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background:
+        radial-gradient(circle at 50% 44%, rgba(45, 212, 191, 0.14), transparent 34%),
+        linear-gradient(180deg, rgba(12, 20, 39, 0.78), rgba(5, 10, 20, 0.72));
+      overflow: hidden;
+      padding: 22px;
+    }
+
+    .value-core::before {
+      content: "";
+      position: absolute;
+      inset: 26px;
+      border-radius: 50%;
+      border: 1px solid rgba(34, 211, 238, 0.08);
+    }
+
+    .value-core::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 410px;
+      height: 410px;
+      border: 1px solid rgba(167, 139, 250, 0.08);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    .score-orb {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 190px;
+      height: 190px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      border: 1px solid rgba(45, 212, 191, 0.42);
+      background:
+        radial-gradient(circle at center, rgba(45, 212, 191, 0.22), rgba(8, 14, 28, 0.92) 68%);
+      box-shadow: 0 0 70px rgba(45, 212, 191, 0.22), inset 0 0 36px rgba(34, 211, 238, 0.08);
+    }
+
+    .score-orb strong {
+      display: block;
+      font-size: 48px;
+      line-height: 1;
+    }
+
+    .score-orb span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+      margin-top: 7px;
+    }
+
+    .radial-node {
+      position: absolute;
+      width: 168px;
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      background: rgba(5, 10, 20, 0.74);
+      border-radius: 8px;
+      padding: 11px;
+      backdrop-filter: blur(18px);
+    }
+
+    .radial-node h3 {
+      margin: 0;
+      font-size: 12px;
+    }
+
+    .radial-node p {
+      margin: 5px 0 9px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .bar {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.12);
+      overflow: hidden;
+    }
+
+    .bar span {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--cyan), var(--green));
+    }
+
+    .bar.amber span {
+      background: linear-gradient(90deg, var(--amber), #fb923c);
+    }
+
+    .bar.red span {
+      background: linear-gradient(90deg, var(--red), #f43f5e);
+    }
+
+    .node-problem { left: 7%; top: 13%; }
+    .node-segment { right: 8%; top: 15%; }
+    .node-proof { left: 8%; bottom: 13%; }
+    .node-model { right: 8%; bottom: 13%; }
+
+    .analysis-stack {
+      display: grid;
+      gap: 10px;
+    }
+
+    .signal-card {
+      padding: 14px;
+    }
+
+    .signal-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 9px;
+    }
+
+    .signal-card h3 {
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    .signal-card p {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+      margin-bottom: 0;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 16px;
+    }
+
+    .matrix {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(5, 10, 20, 0.68);
+      overflow: hidden;
+    }
+
+    .matrix-row {
+      display: grid;
+      grid-template-columns: 180px repeat(4, 1fr);
+      min-height: 72px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    }
+
+    .matrix-row:last-child { border-bottom: 0; }
+
+    .matrix-cell {
+      padding: 13px;
+      border-right: 1px solid rgba(148, 163, 184, 0.1);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    .matrix-cell:last-child { border-right: 0; }
+
+    .matrix-head {
+      color: #dcecff;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      background: rgba(255, 255, 255, 0.035);
+    }
+
+    .matrix-cell strong {
+      font-size: 12px;
+      margin-bottom: 5px;
+    }
+
+    .matrix-cell span {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.38;
+    }
+
+    .cell-hot {
+      background: rgba(45, 212, 191, 0.06);
+    }
+
+    .cell-warn {
+      background: rgba(248, 196, 84, 0.055);
+    }
+
+    .cell-block {
+      background: rgba(251, 113, 133, 0.055);
+    }
+
+    .right-rail {
+      display: grid;
+      gap: 10px;
+    }
+
+    .risk-card,
+    .action-card {
+      padding: 14px;
+    }
+
+    .risk-card strong,
+    .action-card strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 5px;
+    }
+
+    .risk-card span,
+    .action-card span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .action-card {
+      border-color: rgba(45, 212, 191, 0.25);
+      background: rgba(45, 212, 191, 0.055);
+    }
+
+    .footer-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .footer-strip .panel {
+      margin: 0;
+    }
+
+    .panel strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 5px;
+    }
+
+    .panel span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    @media (max-width: 1160px) {
+      .shell { grid-template-columns: 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid var(--line); }
+      .hero-grid, .main-grid { grid-template-columns: 1fr; }
+      .footer-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 720px) {
+      main, aside { padding: 14px; }
+      .topbar { height: auto; flex-wrap: wrap; gap: 12px; padding: 12px; }
+      .buttons { width: 100%; }
+      .buttons button { flex: 1; }
+      .value-core { min-height: 620px; }
+      .score-orb { width: 154px; height: 154px; }
+      .radial-node { width: 145px; }
+      .matrix-row { grid-template-columns: 1fr; }
+      .matrix-cell { border-right: 0; border-bottom: 1px solid rgba(148, 163, 184, 0.08); }
+      .footer-strip { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside>
+      <div class="brand">
+        <div class="brand-mark">VZ</div>
+        <div>
+          <h1>Value Zone</h1>
+          <p>Evidence-backed value strength</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <strong>Current Read</strong>
+        <span>Value is mapped and partially validated. Problem and segment are strong. Pricing and channel remain assumptions.</span>
+      </div>
+
+      <div class="section-title">Trust Basis</div>
+      <div class="panel">
+        <div class="row">
+          <span>Direct evidence</span>
+          <strong>3</strong>
+        </div>
+        <div class="row">
+          <span>Validated assumptions</span>
+          <strong>4</strong>
+        </div>
+        <div class="row">
+          <span>Unsupported claims</span>
+          <strong>2</strong>
+        </div>
+        <div class="row">
+          <span>Stale signals</span>
+          <strong>1</strong>
+        </div>
+      </div>
+
+      <div class="section-title">Value Status</div>
+      <div class="panel">
+        <div class="row">
+          <span>Problem value</span>
+          <span class="status-pill"><span class="dot green"></span>Strong</span>
+        </div>
+        <div class="row">
+          <span>Segment fit</span>
+          <span class="status-pill"><span class="dot green"></span>Clear</span>
+        </div>
+        <div class="row">
+          <span>Willingness to pay</span>
+          <span class="status-pill"><span class="dot amber"></span>Draft</span>
+        </div>
+        <div class="row">
+          <span>Channel pull</span>
+          <span class="status-pill"><span class="dot red"></span>Blocked</span>
+        </div>
+      </div>
+
+      <div class="section-title">Source Rules</div>
+      <div class="panel">
+        <span>Only Venture State and Evidence Ledger can raise confidence. AI text explains the signal but does not create truth.</span>
+      </div>
+    </aside>
+
+    <main>
+      <section class="topbar">
+        <div class="title-wrap">
+          <div class="pulse">68</div>
+          <div>
+            <h2>Value Zone: Founder Advisory Platform</h2>
+            <p>Where the venture creates value, where claims are unsupported, and what action increases trust next.</p>
+          </div>
+        </div>
+        <div class="buttons">
+          <button>Evidence</button>
+          <button>Assumptions</button>
+          <button class="primary">Improve Value</button>
+        </div>
+      </section>
+
+      <section class="hero-grid">
+        <div class="value-core">
+          <div class="score-orb">
+            <div>
+              <strong>68</strong>
+              <span>Evidence-backed value</span>
+            </div>
+          </div>
+
+          <div class="radial-node node-problem">
+            <h3>Problem Intensity</h3>
+            <p>Repeated, painful and urgent enough to continue validation.</p>
+            <div class="bar"><span style="width: 82%;"></span></div>
+          </div>
+
+          <div class="radial-node node-segment">
+            <h3>Segment Clarity</h3>
+            <p>Early founders with fragmented advice and weak next-step confidence.</p>
+            <div class="bar"><span style="width: 76%;"></span></div>
+          </div>
+
+          <div class="radial-node node-proof">
+            <h3>Evidence Strength</h3>
+            <p>Direct interviews and LOI support the problem, not pricing yet.</p>
+            <div class="bar"><span style="width: 64%;"></span></div>
+          </div>
+
+          <div class="radial-node node-model">
+            <h3>Business Model</h3>
+            <p>Offer is coherent. Pricing and channel are still assumptions.</p>
+            <div class="bar amber"><span style="width: 41%;"></span></div>
+          </div>
+        </div>
+
+        <div class="analysis-stack">
+          <div class="signal-card">
+            <div class="signal-head">
+              <div>
+                <h3>Strongest Value Signal</h3>
+                <p>Users are not looking for more advice. They need a system that turns advice into accountable next action.</p>
+              </div>
+              <span class="status-pill"><span class="dot green"></span>Direct</span>
+            </div>
+          </div>
+
+          <div class="signal-card">
+            <div class="signal-head">
+              <div>
+                <h3>Weakest Value Signal</h3>
+                <p>Willingness-to-pay has positive hints, but no direct enough pricing commitment.</p>
+              </div>
+              <span class="status-pill"><span class="dot amber"></span>Needs proof</span>
+            </div>
+          </div>
+
+          <div class="signal-card">
+            <div class="signal-head">
+              <div>
+                <h3>Blocked Claim</h3>
+                <p>“Communities are the primary acquisition channel” should not be used in strategy until response outcomes are recorded.</p>
+              </div>
+              <span class="status-pill"><span class="dot red"></span>Blocked</span>
+            </div>
+          </div>
+
+          <div class="signal-card">
+            <div class="signal-head">
+              <div>
+                <h3>What Changed</h3>
+                <p>Two validated Phase 3 evidence items moved problem value from mapped to validated, but did not approve Phase 4.</p>
+              </div>
+              <span class="status-pill"><span class="dot violet"></span>Impact</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="main-grid">
+        <div class="matrix">
+          <div class="matrix-row matrix-head">
+            <div class="matrix-cell">Value Area</div>
+            <div class="matrix-cell">Known</div>
+            <div class="matrix-cell">Evidence</div>
+            <div class="matrix-cell">Risk</div>
+            <div class="matrix-cell">Next Move</div>
+          </div>
+
+          <div class="matrix-row">
+            <div class="matrix-cell"><strong>Problem</strong><span>Fragmented advice blocks founder momentum.</span></div>
+            <div class="matrix-cell cell-hot"><strong>Strong</strong><span>Repeated pain from interviews.</span></div>
+            <div class="matrix-cell cell-hot"><strong>Direct</strong><span>3 customer conversations.</span></div>
+            <div class="matrix-cell"><strong>Medium</strong><span>Segment can still drift broader.</span></div>
+            <div class="matrix-cell"><strong>Keep narrow</strong><span>Do not widen ICP yet.</span></div>
+          </div>
+
+          <div class="matrix-row">
+            <div class="matrix-cell"><strong>Segment</strong><span>Early founders in validation stage.</span></div>
+            <div class="matrix-cell cell-hot"><strong>Clear</strong><span>Specific enough for outreach.</span></div>
+            <div class="matrix-cell cell-hot"><strong>Behavioral</strong><span>LOI and survey intent.</span></div>
+            <div class="matrix-cell"><strong>Low</strong><span>Good first niche.</span></div>
+            <div class="matrix-cell"><strong>Recruit 5</strong><span>Run pricing validation sprint.</span></div>
+          </div>
+
+          <div class="matrix-row">
+            <div class="matrix-cell"><strong>Pricing</strong><span>49 to 100 EUR/month hypothesis.</span></div>
+            <div class="matrix-cell cell-warn"><strong>Assumed</strong><span>Not enough payment evidence.</span></div>
+            <div class="matrix-cell cell-warn"><strong>Weak</strong><span>Conversation hints only.</span></div>
+            <div class="matrix-cell cell-block"><strong>High</strong><span>Could break the model.</span></div>
+            <div class="matrix-cell cell-warn"><strong>Ask directly</strong><span>Collect pre-order or objection.</span></div>
+          </div>
+
+          <div class="matrix-row">
+            <div class="matrix-cell"><strong>Channel</strong><span>Founder communities and chapters.</span></div>
+            <div class="matrix-cell cell-warn"><strong>Likely</strong><span>Not proven as acquisition.</span></div>
+            <div class="matrix-cell cell-warn"><strong>Indirect</strong><span>Community fit, no conversion.</span></div>
+            <div class="matrix-cell cell-block"><strong>High</strong><span>Strategy depends on it.</span></div>
+            <div class="matrix-cell"><strong>Outreach test</strong><span>Record response outcomes.</span></div>
+          </div>
+        </div>
+
+        <div class="right-rail">
+          <div class="action-card">
+            <strong>Next Value-Increasing Action</strong>
+            <span>Run a pricing validation sprint: 5 founders, one clear willingness-to-pay question, record each outcome as evidence.</span>
+            <button class="primary" style="width: 100%; margin-top: 12px;">Open Action Center</button>
+          </div>
+
+          <div class="risk-card">
+            <strong>Do Not Do Yet</strong>
+            <span>Do not approve Business Pillars or create GTM strategy until pricing/channel evidence exists.</span>
+          </div>
+
+          <div class="risk-card">
+            <strong>If Evidence Contradicts</strong>
+            <span>Value score drops, Business Pillars become stale, and offer revision becomes the next action.</span>
+          </div>
+
+          <div class="risk-card">
+            <strong>AI Interpretation</strong>
+            <span>AI can explain this signal, but the score comes from deterministic Venture State and Evidence Ledger rules.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="footer-strip">
+        <div class="panel"><strong>What is validated</strong><span>The problem exists and the segment is reachable.</span></div>
+        <div class="panel"><strong>What is assumed</strong><span>Paid willingness and scalable channel are not proven.</span></div>
+        <div class="panel"><strong>What unlocks next</strong><span>Pricing evidence can approve Business Pillars.</span></div>
+        <div class="panel"><strong>What stays blocked</strong><span>Strategy Engine waits for an approved Phase 4 model.</span></div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

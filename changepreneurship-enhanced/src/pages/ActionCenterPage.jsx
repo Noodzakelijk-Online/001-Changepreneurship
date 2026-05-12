@@ -301,6 +301,16 @@ function ActionCard({ action, onRefresh }) {
     onRefresh()
   }
 
+  async function handleConfirmManual() {
+    setExecuting(true)
+    await apiService.request(`/v1/actions/${action.id}/confirm-manual-execution`, {
+      method: 'POST',
+      body: JSON.stringify({ result_summary: 'Manually completed by user.' }),
+    })
+    setExecuting(false)
+    onRefresh()
+  }
+
   return (
     <>
       <div className={`rounded-xl border p-4 transition-all ${
@@ -364,11 +374,19 @@ function ActionCard({ action, onRefresh }) {
 
             {/* Result data if executed */}
             {action.result_data && (
-              <div className="bg-emerald-500/5 border border-emerald-500/15 rounded-lg p-2 mb-2 text-xs text-emerald-400">
+              <div className={`border rounded-lg p-2 mb-2 text-xs ${
+                action.result_data.execution_mode === 'MANUAL'
+                  ? 'bg-amber-500/5 border-amber-500/15 text-amber-400'
+                  : 'bg-emerald-500/5 border-emerald-500/15 text-emerald-400'
+              }`}>
+                {action.result_data.execution_mode === 'MANUAL' && (
+                  <span className="font-semibold mr-1">[Manual]</span>
+                )}
                 {action.result_data.content_preview
                   || action.result_data.summary
                   || action.result_data.outcome
-                  || 'Executed successfully'}
+                  || action.result_data.message
+                  || 'Action prepared — confirm completion'}
               </div>
             )}
 
@@ -399,16 +417,27 @@ function ActionCard({ action, onRefresh }) {
                   </>
                 )}
                 {isApproved && (
-                  <button
-                    onClick={handleExecute}
-                    disabled={executing}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-violet-300 bg-violet-500/15 border border-violet-500/30 hover:bg-violet-500/25 transition-colors disabled:opacity-40"
-                  >
-                    {executing
-                      ? <Loader2 className="h-3 w-3 animate-spin" />
-                      : <Zap className="h-3 w-3" />}
-                    Execute
-                  </button>
+                  <>
+                    <button
+                      onClick={handleExecute}
+                      disabled={executing}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-violet-300 bg-violet-500/15 border border-violet-500/30 hover:bg-violet-500/25 transition-colors disabled:opacity-40"
+                    >
+                      {executing
+                        ? <Loader2 className="h-3 w-3 animate-spin" />
+                        : <Zap className="h-3 w-3" />}
+                      Execute
+                    </button>
+                    <button
+                      onClick={handleConfirmManual}
+                      disabled={executing}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/20 transition-colors disabled:opacity-40"
+                      title="Mark this action as manually completed"
+                    >
+                      <CheckCircle2 className="h-3 w-3" />
+                      Mark Done
+                    </button>
+                  </>
                 )}
                 {isExecuting && (
                   <span className="flex items-center gap-1 px-2.5 py-1 text-xs text-violet-300 bg-violet-500/10 border border-violet-500/20 rounded-lg">

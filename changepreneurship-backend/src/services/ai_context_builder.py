@@ -236,7 +236,7 @@ class AIContextBuilder:
                     {
                         'id':          a.id,
                         'action_type': a.action_type,
-                        'status':      a.status,
+                        'status':      a.approval_status,
                         'outcome_type': getattr(a, 'outcome_type', None),
                     }
                     for a in actions

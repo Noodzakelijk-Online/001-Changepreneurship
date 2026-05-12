@@ -1832,5 +1832,207 @@ test('@guard ai_context_builder.py must enforce canonical AI input contract (S7-
   )
 })
 
+// ── 103. P0-1: migrate_upgrade.py HEAD_REVISION must match actual migration chain ──────
+test('@guard migrate_upgrade.py HEAD_REVISION must match the actual Alembic head (P0-1)', () => {
+  const f = path.join(BE_ROOT, 'migrate_upgrade.py')
+  expect(fs.existsSync(f), 'migrate_upgrade.py must exist').toBeTruthy()
+  const content = readFile(f)
 
+  // P0-1: HEAD_REVISION must be the actual head migration, not an old sprint value
+  // The actual head revision is 's31_s41_onboarding_vos' (see 20260512_02_onboarding_vos_records.py)
+  expect(content, "HEAD_REVISION must be 's31_s41_onboarding_vos'").toMatch(
+    /HEAD_REVISION\s*=\s*['"]s31_s41_onboarding_vos['"]/
+  )
+  // P0-1: Fresh DB path must import onboarding model
+  expect(content, "must import src.models.onboarding before db.create_all()").toMatch(
+    /import src\.models\.onboarding/
+  )
+  // P0-1: Fresh DB path must import vos_records model
+  expect(content, "must import src.models.vos_records before db.create_all()").toMatch(
+    /import src\.models\.vos_records/
+  )
+  // P0-1: Upgrade exception must re-raise (not silently swallow)
+  expect(content, "Upgrade exception must call raise (not just print)").toMatch(
+    /except Exception.*\n.*print.*\n.*raise/s
+  )
+})
+
+// ── 104. P1-1: OnboardingPage must NOT call markOnboardingDone() before backend save ──
+test('@guard OnboardingPage must not call markOnboardingDone() before backend POST (P1-1)', () => {
+  const f = path.join(FE_SRC, 'pages/OnboardingPage.jsx')
+  expect(fs.existsSync(f), 'pages/OnboardingPage.jsx must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P1-1: markOnboardingDone() must come AFTER the fetch('/api/v1/onboarding/intake') call
+  // Check that markOnboardingDone appears after the fetch, not before it
+  const fetchIdx = content.indexOf('/api/v1/onboarding/intake')
+  const markIdx  = content.lastIndexOf('markOnboardingDone()')
+  expect(fetchIdx, "OnboardingPage must call /api/v1/onboarding/intake before markOnboardingDone()").toBeGreaterThan(-1)
+  expect(markIdx, "OnboardingPage must call markOnboardingDone()").toBeGreaterThan(-1)
+  expect(markIdx, "markOnboardingDone() must come AFTER the intake POST (not before)").toBeGreaterThan(fetchIdx)
+
+  // P1-1: backend failure must be blocking — should NOT navigate on fetch failure
+  // Check for error state handling (not silent catch)
+  expect(content, "must show error when backend save fails (setSaveError or similar)").toMatch(
+    /setSaveError|setError|saveError/
+  )
+  // P1-1: must not silently ignore the POST (no empty catch blocks that continue)
+  expect(content, "must not have empty catch that silently ignores backend failure").not.toMatch(
+    /catch\s*\([^)]*\)\s*\{\s*\/\/ Silently ignore/
+  )
+})
+
+// ── 105. P1-1: LoginPage must check backend before allowing localStorage bypass ────────
+test('@guard LoginPage must verify backend onboarding state, not use localStorage-only bypass (P1-1)', () => {
+  const f = path.join(FE_SRC, 'pages/LoginPage.jsx')
+  expect(fs.existsSync(f), 'pages/LoginPage.jsx must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P1-1: must check /v1/onboarding/state (canonical backend truth)
+  expect(content, "LoginPage must check /v1/onboarding/state from backend").toMatch(
+    /\/v1\/onboarding\/state/
+  )
+  // P1-1: isOnboardingDone() must NOT be used as the primary gate (only as fallback)
+  // It must appear after the backend check, not before it as the first guard
+  const onbStateIdx = content.indexOf('/v1/onboarding/state')
+  const isOnbDoneIdx = content.indexOf('if (isOnboardingDone())')
+  // If isOnboardingDone() is used as primary guard (appears before backend check), it's a bug
+  expect(
+    isOnbDoneIdx === -1 || onbStateIdx < isOnbDoneIdx || isOnbDoneIdx === -1,
+    "isOnboardingDone() localStorage check must not be the primary gate — backend must be checked first"
+  ).toBeTruthy()
+})
+
+// ── 106. P0-2: phase1.py must not directly assign approval_status outside service ────────
+test('@guard phase1.py must not directly assign approval_status (P0-2)', () => {
+  const f = path.join(BE_SRC, 'routes/phase1.py')
+  expect(fs.existsSync(f), 'routes/phase1.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P0-2: Direct status assignment bypasses the state machine audit trail
+  const directAssignments = [...content.matchAll(/action\.approval_status\s*=\s*['"][A-Z_]+['"]/g)]
+  expect(
+    directAssignments.length,
+    `P0-2: phase1.py must not directly assign action.approval_status. Found: ${directAssignments.map(m => m[0]).join(', ')}. Use UserActionService instead.`
+  ).toBe(0)
+
+  // P0-2: phase1.py action creation must use UserActionService
+  expect(content, "phase1.py must use UserActionService for action creation").toMatch(
+    /UserActionService/
+  )
+})
+
+// ── 107. P0-4: action-lifecycle.spec.js must not use test.skip in Suite 4 core flow ──
+test('@guard action-lifecycle.spec.js Suite 4 core flow must not use test.skip (P0-4)', () => {
+  const f = path.join(__dirname, 'action-lifecycle.spec.js')
+  expect(fs.existsSync(f), 'tests/action-lifecycle.spec.js must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P0-4: The core lifecycle loop test must not be skippable
+  // Extract Suite 4 section and check for test.skip usage within it
+  const suite4Match = content.match(/Suite 4.*?\/\/ ═{10,}/s)
+  if (suite4Match) {
+    expect(
+      suite4Match[0],
+      "Suite 4 core lifecycle loop must not use test.skip — use deterministic seed instead"
+    ).not.toMatch(/test\.skip/)
+  }
+
+  // P0-4: Must have seed-action-lifecycle endpoint call
+  expect(content, "must call seed-action-lifecycle endpoint for deterministic fixture").toMatch(
+    /seed-action-lifecycle/
+  )
+})
+
+// ── 108. P0-3: ActionCenterPage must reference execution_mode (honest execution) ────────
+test('@guard ActionCenterPage.jsx must reference execution_mode and not show "Executed successfully" (P0-3)', () => {
+  const f = path.join(FE_SRC, 'pages/ActionCenterPage.jsx')
+  expect(fs.existsSync(f), 'pages/ActionCenterPage.jsx must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P0-3: UI must handle manual vs automatic execution differently
+  expect(content, "ActionCenterPage must reference execution_mode").toMatch(/execution_mode/)
+
+  // P0-3: Must NOT show misleading 'Executed successfully' fallback
+  expect(content, "ActionCenterPage must not show 'Executed successfully' as fallback").not.toMatch(
+    /['"]Executed successfully['"]/
+  )
+
+  // P0-3: Must have confirm-manual-execution endpoint call or reference
+  expect(content, "ActionCenterPage must reference confirm-manual-execution endpoint").toMatch(
+    /confirm-manual-execution/
+  )
+})
+
+// ── 109. P1-3: ai_context_builder.py must use approval_status, not a.status ──────────
+test('@guard ai_context_builder.py _get_action_history must use a.approval_status not a.status (P1-3)', () => {
+  const f = path.join(BE_SRC, 'services/ai_context_builder.py')
+  expect(fs.existsSync(f), 'services/ai_context_builder.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P1-3: UserAction uses approval_status, not status — must use correct field name
+  // The _get_action_history method must not use 'a.status' (no such field)
+  expect(content, "ai_context_builder must use a.approval_status not a.status").toMatch(
+    /'status'\s*:\s*a\.approval_status/
+  )
+  // Must NOT use 'a.status' as a field access (would return None/error at runtime)
+  expect(content, "must not use a.status (field does not exist on UserAction)").not.toMatch(
+    /'status'\s*:\s*a\.status[^_]/
+  )
+})
+
+// ── 110. P1-4: phase_gate_evaluator.py must use _error() on exception, not _open() ────
+test('@guard phase_gate_evaluator.py must use _error() fail-safe on exceptions, not _open() (P1-4)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  expect(fs.existsSync(f), 'services/phase_gate_evaluator.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P1-4: _error() helper must be defined
+  expect(content, "must define _error() fail-safe helper").toMatch(/def _error\(/)
+
+  // P1-4: _error must return blocked=True (safe default)
+  expect(content, "_error() must return blocked=True").toMatch(
+    /'blocked'\s*:\s*True/
+  )
+
+  // P1-4: No exception handler should return _open() (would unlock phases on errors)
+  // Find all except blocks and verify none return _open()
+  const exceptOpenMatches = [...content.matchAll(/except Exception[\s\S]{0,200}return _open\(\)/g)]
+  expect(
+    exceptOpenMatches.length,
+    "P1-4: exception handlers must return _error(), not _open(). _open() on exception can accidentally validate phases."
+  ).toBe(0)
+})
+
+// ── 111. P1-5: deliverables.py approve endpoint must require approval_confirmed ────────
+test('@guard deliverables.py approve endpoint must require approval_confirmed in body (P1-5)', () => {
+  const f = path.join(BE_SRC, 'routes/deliverables.py')
+  expect(fs.existsSync(f), 'routes/deliverables.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P1-5: Must check approval_confirmed field explicitly
+  expect(content, "approve endpoint must require approval_confirmed in request body").toMatch(
+    /approval_confirmed/
+  )
+  // P1-5: Must reject if not confirmed (400 error)
+  expect(content, "must return 400 if approval_confirmed is missing").toMatch(
+    /approval_confirmed.*400|400.*approval_confirmed/s
+  )
+  // P1-5: Must store audit data
+  expect(content, "must store approval audit data").toMatch(/approval_audit|audit_record/)
+})
+
+// ── 112. P1-2: vos.py summary must declare version and missing_record_types ────────────
+test('@guard vos.py summary must include version v0_partial and missing_record_types (P1-2)', () => {
+  const f = path.join(BE_SRC, 'routes/vos.py')
+  expect(fs.existsSync(f), 'routes/vos.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // P1-2: Must declare version so consumers know VOS is incomplete
+  expect(content, "vos/summary must include version = v0_partial").toMatch(/v0_partial/)
+  // P1-2: Must list missing record types
+  expect(content, "vos/summary must declare missing_record_types").toMatch(/missing_record_types/)
+  // P1-2: Missing types should include at least relationships and tasks
+  expect(content, "missing_record_types must include relationships").toMatch(/relationships/)
+})
 

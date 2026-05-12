@@ -406,33 +406,49 @@ export default function OnboardingPage() {
   const [step, setStep]                   = useState(0); // 0 welcome, 1 start, 2 questions, 3 snapshot
   const [startingPoint, setLocalStartingPoint] = useState(null);
   const [answers, setAnswers]             = useState({});
+  const [saveError, setSaveError]         = useState(null);
+  const [saving, setSaving]               = useState(false);
 
   async function handleFinish() {
+    setSaveError(null);
+    setSaving(true);
+
+    // P1-1: Backend save is required — not optional. Do not navigate if it fails.
+    try {
+      const token = sessionStorage.getItem('changepreneurship_session_token')
+      if (!token) {
+        setSaveError('Session expired. Please log in again.');
+        setSaving(false);
+        return;
+      }
+      const res = await fetch('/api/v1/onboarding/intake', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ starting_point: startingPoint, answers }),
+      })
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        setSaveError(errBody.error || `Failed to save onboarding (${res.status}). Please try again.`);
+        setSaving(false);
+        return;
+      }
+    } catch (err) {
+      setSaveError('Network error — could not save onboarding. Please check your connection and try again.');
+      setSaving(false);
+      return;
+    }
+
+    // Only mark done after confirmed backend save
     markOnboardingDone();
     // Persist starting point in AssessmentContext for adaptive routing
     if (startingPoint) {
       setStartingPoint(startingPoint);
     }
 
-    // S3-1: Persist canonical onboarding snapshot to backend.
-    // localStorage is kept as UX cache only; the backend record is the truth.
-    try {
-      const token = sessionStorage.getItem('changepreneurship_session_token')
-      if (token) {
-        await fetch('/api/v1/onboarding/intake', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
-          },
-          body: JSON.stringify({ starting_point: startingPoint, answers }),
-        })
-        // Non-blocking: navigate even if the POST fails (localStorage fallback ensures UX continuity)
-      }
-    } catch (_) {
-      // Silently ignore — user is still navigated forward
-    }
-
+    setSaving(false);
     const sp = STARTING_POINTS.find(s => s.id === startingPoint);
     const slug = sp?.targetSlug || 'self-discovery-assessment';
     navigate(`/assessment/${slug}`, { replace: true });
@@ -464,11 +480,19 @@ export default function OnboardingPage() {
           />
         )}
         {step === 3 && (
-          <StepSnapshot
-            startingPoint={startingPoint}
-            answers={answers}
-            onFinish={handleFinish}
-          />
+          <>
+            {saveError && (
+              <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-400">
+                {saveError}
+              </div>
+            )}
+            <StepSnapshot
+              startingPoint={startingPoint}
+              answers={answers}
+              onFinish={handleFinish}
+              saving={saving}
+            />
+          </>
         )}
       </div>
     </div>

@@ -50,6 +50,9 @@ def vos_summary():
     """
     S4-2: Compact venture operating record summary.
     Answers: assumptions, contacts, outreach, risks, decisions, recent_changes.
+
+    P1-2: VOS is currently v0_partial — only 5 of 12 planned record types are implemented.
+    The response includes version and missing_record_types so consumers know what to expect.
     """
     user, session, error, code = verify_session_token()
     if error:
@@ -57,6 +60,16 @@ def vos_summary():
 
     venture_id = _get_venture_id(user.id)
     summary = _vos_service.get_summary(user.id, venture_id)
+
+    # P1-2: label VOS version and document missing record types
+    summary['version'] = 'v0_partial'
+    summary['implemented_record_types'] = [
+        'assumptions', 'contacts', 'outreach', 'risks', 'decisions',
+    ]
+    summary['missing_record_types'] = [
+        'relationships', 'tasks', 'documents', 'metrics', 'integrations',
+        'approvals', 'versions',
+    ]
     return jsonify({'vos': summary}), 200
 
 

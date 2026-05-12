@@ -219,10 +219,22 @@ def list_deliverables():
 @deliverables_bp.route('/deliverables/<phase_key>/approve', methods=['POST'])
 @limiter.limit('60 per hour')
 def approve_deliverable(phase_key: str):
-    """Mark a deliverable as APPROVED."""
+    """
+    P1-5: Mark a deliverable as APPROVED.
+
+    Requires explicit { "approval_confirmed": true } in the request body to prevent
+    accidental approvals from UI bugs or mis-clicks.
+    Stores approval audit data (who, when, evidence count) in result_data-equivalent field.
+    """
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    data = request.get_json(silent=True) or {}
+    if not data.get('approval_confirmed'):
+        return jsonify({
+            'error': 'approval_confirmed must be true in request body to explicitly confirm approval'
+        }), 400
 
     try:
         model_class, label = _load_model(phase_key)
@@ -233,7 +245,7 @@ def approve_deliverable(phase_key: str):
     if not rec:
         return jsonify({'error': f'No {label} found. Complete the phase first.'}), 404
 
-    # Count current evidence for staleness tracking
+    # Count current evidence for staleness tracking and audit
     evidence_count = 0
     try:
         from src.models.ecosystem import EvidenceLedgerEntry
@@ -245,21 +257,38 @@ def approve_deliverable(phase_key: str):
     except Exception:
         evidence_count = 0
 
+    approved_at = datetime.now(timezone.utc)
+
     # Update status
     rec.deliverable_status = 'APPROVED'
     if hasattr(rec, 'evidence_count_at_generation'):
         rec.evidence_count_at_generation = evidence_count
 
+    # P1-5: Write audit data to confidence_score column or result_data equivalent
+    # Use a JSON field if available (result_data), otherwise log separately
+    audit_record = {
+        'approved_by': f'user:{user.id}',
+        'approved_at': approved_at.isoformat(),
+        'evidence_count_at_approval': evidence_count,
+        'phase_key': phase_key,
+        'approval_note': data.get('note', ''),
+    }
+    if hasattr(rec, 'result_data'):
+        existing_result = rec.result_data or {}
+        existing_result['approval_audit'] = audit_record
+        rec.result_data = existing_result
+    logger.info('[P2] Deliverable approved user=%d phase=%s evidence=%d', user.id, phase_key, evidence_count)
+
     db.session.commit()
     trigger_state_refresh(user.id)
 
-    logger.info('[P2] Deliverable approved user=%d phase=%s', user.id, phase_key)
     return jsonify({
         'phase_key': phase_key,
         'label': label,
         'status': 'APPROVED',
         'evidence_count_at_generation': evidence_count,
-        'approved_at': datetime.now(timezone.utc).isoformat(),
+        'approved_at': approved_at.isoformat(),
+        'audit': audit_record,
     }), 200
 
 

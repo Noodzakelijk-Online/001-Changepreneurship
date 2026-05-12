@@ -163,74 +163,73 @@ test.describe('Suite 2 — sync-from-state', () => {
   })
 })
 
+// ─── Deterministic seed fixture ──────────────────────────────────────────────
+// Populated once per suite group via the test_helpers endpoint (P0-4).
+let _seedProposedId = null
+let _seedExecutedId = null
+
+async function seedLifecycleFixture(page) {
+  const res = await page.request.post('/api/v1/test/seed-action-lifecycle', {
+    headers: await authHeaders(page),
+  })
+  if (!res.ok()) {
+    throw new Error(`seed-action-lifecycle failed: ${res.status()} ${await res.text()}`)
+  }
+  const body = await res.json()
+  _seedProposedId = body.proposed_action_id
+  _seedExecutedId = body.executed_action_id
+  return body
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // Suite 3 — Approve → Execute → Outcome lifecycle
 // ═════════════════════════════════════════════════════════════════════════════
 test.describe('Suite 3 — Approve → Execute → Outcome', () => {
 
-  async function syncAction(page) {
-    const { ok, body } = await apiPost(page, '/v1/actions/sync-from-state')
-    if (!ok || !body.action) return null
-    return body.action
-  }
-
-  async function cancelAction(page, id) {
-    await apiPost(page, `/v1/actions/${id}/cancel`)
-  }
+  // P0-4: seed a deterministic PROPOSED action before any Suite 3 test runs
+  test.beforeAll(async ({ browser }) => {
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    await withToken(page, _draftToken)
+    await page.goto('/dashboard')
+    await page.waitForURL(/dashboard/, { timeout: 15_000 })
+    await seedLifecycleFixture(page)
+    await ctx.close()
+  })
 
   test('PROPOSED action can be approved → APPROVED', async ({ page }) => {
     await setup(page)
-    const action = await syncAction(page)
-    if (!action) {
-      test.skip(true, 'No next_required_action in VentureState — skip approve test')
-      return
-    }
+    expect(_seedProposedId, 'seed must have provided a PROPOSED action id').toBeTruthy()
 
-    // Cancel any previous action for clean state
-    if (action.approval_status !== 'PROPOSED') {
-      await cancelAction(page, action.id)
-      // Sync fresh
-      const fresh = await syncAction(page)
-      if (!fresh || fresh.approval_status !== 'PROPOSED') {
-        test.skip(true, 'Could not get fresh PROPOSED action — skip')
-        return
-      }
-    }
-
-    const { ok, status, body } = await apiPost(page, `/v1/actions/${action.id}/approve`)
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${_seedProposedId}/approve`)
     expect(ok, `Approve must succeed, got ${status}`).toBe(true)
     expect(body.action?.approval_status, 'action must be APPROVED after approve').toBe('APPROVED')
   })
 
   test('APPROVED action can be executed → EXECUTED with artifact', async ({ page }) => {
     await setup(page)
+    expect(_seedProposedId, 'seed must have provided an action id').toBeTruthy()
 
-    // Get pending actions to find an APPROVED one
-    const { ok: pendOk, body: pendBody } = await apiGet(page, '/v1/actions/pending')
-    if (!pendOk) return
+    // Find the action by id — check history (includes PROPOSED/APPROVED/EXECUTED) and pending
+    const histRes = await apiGet(page, '/v1/actions/history')
+    const allActions = [...(histRes.body?.actions || []), ...(histRes.body?.history || [])]
+    let approvedAction = allActions.find(a => a.id === _seedProposedId && a.approval_status === 'APPROVED')
 
-    const pending = pendBody.pending || []
-    let approvedAction = pending.find(a => a.approval_status === 'APPROVED')
-
-    // If none found, try to create and approve one
     if (!approvedAction) {
-      const synced = await syncAction(page)
-      if (!synced) {
-        test.skip(true, 'No actionable venture state — skip execute test')
-        return
-      }
-      if (synced.approval_status === 'PROPOSED') {
-        const { ok, body } = await apiPost(page, `/v1/actions/${synced.id}/approve`)
-        if (ok) approvedAction = body.action
-      } else {
-        approvedAction = synced
-      }
+      // Pending list also includes PROPOSED/APPROVED
+      const pendRes = await apiGet(page, '/v1/actions/pending')
+      const pending = pendRes.body?.pending || []
+      approvedAction = pending.find(a => a.id === _seedProposedId && a.approval_status === 'APPROVED')
     }
 
-    if (!approvedAction || approvedAction.approval_status !== 'APPROVED') {
-      test.skip(true, 'Could not get an APPROVED action to execute — skip')
-      return
+    if (!approvedAction) {
+      // Not yet approved — transition it now
+      const { ok: apOk, body: apBody } = await apiPost(page, `/v1/actions/${_seedProposedId}/approve`)
+      if (apOk) approvedAction = apBody.action
     }
+
+    expect(approvedAction, 'must have an APPROVED action from seed').toBeTruthy()
+    expect(approvedAction?.approval_status, 'action must be APPROVED').toBe('APPROVED')
 
     const { ok, status, body } = await apiPost(page, `/v1/actions/${approvedAction.id}/execute`)
     expect(ok, `Execute must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
@@ -246,39 +245,20 @@ test.describe('Suite 3 — Approve → Execute → Outcome', () => {
 
   test('Execute guard: PROPOSED action cannot be executed', async ({ page }) => {
     await setup(page)
+    // Create a fresh PROPOSED action via seed to guarantee state
+    const { proposed_action_id } = await seedLifecycleFixture(page)
+    expect(proposed_action_id, 'seed must return proposed_action_id').toBeTruthy()
 
-    const synced = await syncAction(page)
-    if (!synced) return
-
-    // If action is already beyond PROPOSED, cancel and re-sync
-    let proposed = synced
-    if (proposed.approval_status !== 'PROPOSED') {
-      await cancelAction(page, proposed.id)
-      proposed = await syncAction(page)
-    }
-    if (!proposed || proposed.approval_status !== 'PROPOSED') return
-
-    const { ok, status } = await apiPost(page, `/v1/actions/${proposed.id}/execute`)
+    const { ok, status } = await apiPost(page, `/v1/actions/${proposed_action_id}/execute`)
     expect(ok, 'Executing a PROPOSED action must fail').toBe(false)
     expect([400, 422], `Must return 400/422 for non-APPROVED execute, got ${status}`).toContain(status)
   })
 
   test('EXECUTED action accepts canonical outcome_type SENT', async ({ page }) => {
     await setup(page)
+    expect(_seedExecutedId, 'seed must have provided an EXECUTED action id').toBeTruthy()
 
-    // Look in history for EXECUTED actions
-    const { ok: histOk, body: histBody } = await apiGet(page, '/v1/actions/history')
-    if (!histOk) return
-
-    const history = histBody.history || []
-    const executed = history.find(a => a.approval_status === 'EXECUTED')
-
-    if (!executed) {
-      test.skip(true, 'No EXECUTED action in history — skip outcome test')
-      return
-    }
-
-    const { ok, status, body } = await apiPost(page, `/v1/actions/${executed.id}/outcome`, {
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${_seedExecutedId}/outcome`, {
       outcome: { result: 'SUCCESS' },
       outcome_type: 'SENT',
       notes: 'Sent the validation interview request to potential customer.',
@@ -289,15 +269,11 @@ test.describe('Suite 3 — Approve → Execute → Outcome', () => {
 
   test('Outcome endpoint rejects invalid outcome_type', async ({ page }) => {
     await setup(page)
+    // Use seed to get a fresh EXECUTED action for this test
+    const seedData = await seedLifecycleFixture(page)
+    const executedId = seedData.executed_action_id
 
-    const { ok: histOk, body: histBody } = await apiGet(page, '/v1/actions/history')
-    if (!histOk) return
-
-    const history = histBody.history || []
-    const executed = history.find(a => a.approval_status === 'EXECUTED')
-    if (!executed) return  // nothing to test on
-
-    const { ok, status } = await apiPost(page, `/v1/actions/${executed.id}/outcome`, {
+    const { ok, status } = await apiPost(page, `/v1/actions/${executedId}/outcome`, {
       outcome: { result: 'SUCCESS' },
       outcome_type: 'INVALID_OUTCOME_XYZ',
     })
@@ -305,60 +281,53 @@ test.describe('Suite 3 — Approve → Execute → Outcome', () => {
     expect([400, 422], `Must return 400/422 for invalid outcome_type, got ${status}`).toContain(status)
   })
 })
-
 // ═════════════════════════════════════════════════════════════════════════════
-// Suite 4 — Full lifecycle loop (seed → sync → approve → execute → outcome)
+// Suite 4 — Full lifecycle loop (deterministic: seed → approve → execute → outcome)
 // ═════════════════════════════════════════════════════════════════════════════
 test.describe('Suite 4 — Full action lifecycle loop', () => {
 
-  test('complete loop: sync → approve → execute → outcome with evidence', async ({ page }) => {
+  // P0-4: always seed a fresh PROPOSED action — no test.skip allowed here
+  test.beforeAll(async ({ browser }) => {
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    await withToken(page, _draftToken)
+    await page.goto('/dashboard')
+    await page.waitForURL(/dashboard/, { timeout: 15_000 })
+    await seedLifecycleFixture(page)
+    await ctx.close()
+  })
+
+  test('complete loop: seed → approve → execute → outcome with evidence', async ({ page }) => {
     await setup(page)
+    expect(_seedProposedId, 'P0-4: seed must provide a PROPOSED action id').toBeTruthy()
 
-    // Step 1: Sync from venture state
-    const { ok: syncOk, body: syncBody } = await apiPost(page, '/v1/actions/sync-from-state')
-    if (!syncOk) {
-      test.skip(true, 'No next_required_action — cannot run full lifecycle loop')
-      return
-    }
+    // Step 1: Approve the seeded PROPOSED action
+    const { ok: approveOk, body: approveBody } = await apiPost(page, `/v1/actions/${_seedProposedId}/approve`)
+    expect(approveOk, 'Approve must succeed').toBe(true)
+    const approvedAction = approveBody.action
+    expect(approvedAction?.approval_status, 'action must be APPROVED').toBe('APPROVED')
 
-    let action = syncBody.action
-    expect(action, 'sync must return action').toBeTruthy()
-    const actionId = action.id
+    // Step 2: Execute
+    const { ok: execOk, body: execBody } = await apiPost(page, `/v1/actions/${_seedProposedId}/execute`)
+    expect(execOk, 'Execute must succeed').toBe(true)
+    const executedAction = execBody.action
+    expect(executedAction?.approval_status, 'action must be EXECUTED').toBe('EXECUTED')
 
-    // Step 2: Approve (only if PROPOSED)
-    if (action.approval_status === 'PROPOSED') {
-      const { ok: approveOk, body: approveBody } = await apiPost(page, `/v1/actions/${actionId}/approve`)
-      expect(approveOk, 'Approve must succeed').toBe(true)
-      action = approveBody.action
-      expect(action.approval_status).toBe('APPROVED')
-    }
+    const artifact = execBody.artifact
+    expect(artifact, 'execute response must include artifact').toBeTruthy()
+    expect(artifact.artifact_type, 'artifact_type must be set').toBeTruthy()
 
-    // Step 3: Execute (only if APPROVED)
-    if (action.approval_status === 'APPROVED') {
-      const { ok: execOk, body: execBody } = await apiPost(page, `/v1/actions/${actionId}/execute`)
-      expect(execOk, 'Execute must succeed').toBe(true)
-      action = execBody.action
-      expect(action.approval_status).toBe('EXECUTED')
-
-      // Artifact must have the validation interview shape
-      const artifact = execBody.artifact
-      expect(artifact.artifact_type, 'artifact_type must be set').toBeTruthy()
-    }
-
-    // Step 4: Record outcome with evidence
-    if (action.approval_status === 'EXECUTED') {
-      const { ok: outOk, body: outBody } = await apiPost(page, `/v1/actions/${actionId}/outcome`, {
-        outcome: { result: 'SUCCESS' },
-        outcome_type: 'MEETING_BOOKED',
-        notes: 'Full lifecycle test — meeting booked with potential customer.',
-        outcome_summary: 'Validation meeting booked.',
-        evidence_type: 'customer_interview',
-      })
-      expect(outOk, 'Record outcome with evidence must succeed').toBe(true)
-      expect(outBody.action?.approval_status).toBe('OUTCOME_RECORDED')
-      // Venture state should have been refreshed
-      expect(outBody.venture_state_refreshed, 'venture_state must be refreshed after outcome').toBe(true)
-    }
+    // Step 3: Record outcome with evidence
+    const { ok: outOk, body: outBody } = await apiPost(page, `/v1/actions/${_seedProposedId}/outcome`, {
+      outcome: { result: 'SUCCESS' },
+      outcome_type: 'MEETING_BOOKED',
+      notes: 'Full lifecycle test — meeting booked with potential customer.',
+      outcome_summary: 'Validation meeting booked.',
+      evidence_type: 'customer_interview',
+    })
+    expect(outOk, 'Record outcome with evidence must succeed').toBe(true)
+    expect(outBody.action?.approval_status, 'must be OUTCOME_RECORDED').toBe('OUTCOME_RECORDED')
+    expect(outBody.venture_state_refreshed, 'venture_state must be refreshed after outcome').toBe(true)
   })
 })
 
@@ -367,43 +336,31 @@ test.describe('Suite 4 — Full action lifecycle loop', () => {
 // ═════════════════════════════════════════════════════════════════════════════
 test.describe('Suite 5 — S2-4: Outcome types → EvidenceLedgerEntry auto-creation', () => {
 
+  // P0-4: seed a fresh EXECUTED action before every Suite 5 test
+  let _suite5ExecutedId = null
+
+  test.beforeAll(async ({ browser }) => {
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    await withToken(page, _draftToken)
+    await page.goto('/dashboard')
+    await page.waitForURL(/dashboard/, { timeout: 15_000 })
+    const seed = await seedLifecycleFixture(page)
+    _suite5ExecutedId = seed.executed_action_id
+    await ctx.close()
+  })
+
   /**
-   * Helper: get (or create + execute) an EXECUTED action to use for outcome tests.
-   * Returns null if no action can be obtained.
+   * Helper: return the seeded EXECUTED action id. Always available after beforeAll.
    */
-  async function getExecutedAction(page) {
-    // Prefer an EXECUTED action from history
-    const { ok: histOk, body: histBody } = await apiGet(page, '/v1/actions/history')
-    if (histOk) {
-      const executed = (histBody.history || []).find(a => a.approval_status === 'EXECUTED')
-      if (executed) return executed
-    }
-
-    // Else: try to advance through the lifecycle
-    const { ok: syncOk, body: syncBody } = await apiPost(page, '/v1/actions/sync-from-state')
-    if (!syncOk) return null
-    let action = syncBody.action
-
-    if (action.approval_status === 'PROPOSED') {
-      const { ok, body } = await apiPost(page, `/v1/actions/${action.id}/approve`)
-      if (!ok) return null
-      action = body.action
-    }
-    if (action.approval_status === 'APPROVED') {
-      const { ok, body } = await apiPost(page, `/v1/actions/${action.id}/execute`)
-      if (!ok) return null
-      action = body.action
-    }
-    return action.approval_status === 'EXECUTED' ? action : null
+  async function getExecutedAction(_page) {
+    return _suite5ExecutedId ? { id: _suite5ExecutedId, approval_status: 'EXECUTED' } : null
   }
 
   test('VALIDATED_ASSUMPTION auto-creates BEHAVIORAL evidence without caller providing evidence_type', async ({ page }) => {
     await setup(page)
     const executedAction = await getExecutedAction(page)
-    if (!executedAction) {
-      test.skip(true, 'No EXECUTED action available — skip S2-4 auto-evidence test')
-      return
-    }
+    expect(executedAction, 'P0-4: seed must provide an EXECUTED action').toBeTruthy()
 
     const { ok, status, body } = await apiPost(page, `/v1/actions/${executedAction.id}/outcome`, {
       outcome: { result: 'VALIDATED' },
@@ -432,11 +389,9 @@ test.describe('Suite 5 — S2-4: Outcome types → EvidenceLedgerEntry auto-crea
 
   test('INSIGHT_COLLECTED auto-creates BELIEF evidence with action link', async ({ page }) => {
     await setup(page)
-    const executedAction = await getExecutedAction(page)
-    if (!executedAction) {
-      test.skip(true, 'No EXECUTED action available — skip S2-4 insight evidence test')
-      return
-    }
+    // Each test needs its own EXECUTED action since prior test consumed it
+    const freshSeed = await seedLifecycleFixture(page)
+    const executedAction = { id: freshSeed.executed_action_id }
 
     const { ok, status, body } = await apiPost(page, `/v1/actions/${executedAction.id}/outcome`, {
       outcome: { result: 'INSIGHT' },
@@ -457,11 +412,8 @@ test.describe('Suite 5 — S2-4: Outcome types → EvidenceLedgerEntry auto-crea
 
   test('SENT outcome does NOT create evidence (not a validation signal)', async ({ page }) => {
     await setup(page)
-    const executedAction = await getExecutedAction(page)
-    if (!executedAction) {
-      test.skip(true, 'No EXECUTED action available — skip S2-4 SENT test')
-      return
-    }
+    const freshSeed = await seedLifecycleFixture(page)
+    const executedAction = { id: freshSeed.executed_action_id }
 
     const { ok, status, body } = await apiPost(page, `/v1/actions/${executedAction.id}/outcome`, {
       outcome: { result: 'SENT' },
@@ -498,11 +450,8 @@ test.describe('Suite 5 — S2-4: Outcome types → EvidenceLedgerEntry auto-crea
 
   test('VentureState evidence_summary updates after VALIDATED_ASSUMPTION outcome', async ({ page }) => {
     await setup(page)
-    const executedAction = await getExecutedAction(page)
-    if (!executedAction) {
-      test.skip(true, 'No EXECUTED action available — skip S2-4 state update test')
-      return
-    }
+    const freshSeed = await seedLifecycleFixture(page)
+    const executedAction = { id: freshSeed.executed_action_id }
 
     // Capture pre-outcome evidence total
     const { ok: preSok, body: preState } = await apiGet(page, '/v1/venture/state')

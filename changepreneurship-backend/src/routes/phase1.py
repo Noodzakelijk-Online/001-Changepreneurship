@@ -304,28 +304,41 @@ def _create_first_action(user_id: int, result, profile: FounderReadinessProfile)
         .first()
     )
     if existing:
-        logger.info("Action loop: dedup ΓÇö %s already exists for user %s (id=%s)",
+        logger.info("Action loop: dedup — %s already exists for user %s (id=%s)",
                     action_type, user_id, existing.id)
         return existing
 
-    action = UserAction(
-        user_id=user_id,
-        action_type=action_type,
-        action_data=action_data,
-        rationale=rationale,
-        approval_status='PROPOSED',
-    )
-
-    # Auto-approvable actions (search, draft) don't need explicit user sign-off
-    if action_type in AUTO_APPROVE:
-        action.approval_status = 'APPROVED'
-        from datetime import datetime
-        action.approved_at = datetime.utcnow()
-
-    db.session.add(action)
-    db.session.commit()
+    # P0-2: use UserActionService to go through the proper state machine with audit trail
+    from src.services.user_action_service import UserActionService
+    _svc = UserActionService()
+    try:
+        action = _svc.propose_action(
+            user_id=user_id,
+            action_type=action_type,
+            action_data=action_data or {},
+            rationale=rationale,
+        )
+    except ValueError:
+        # Duplicate detected by service (content hash) — fetch existing
+        content_hash = UserAction.compute_content_hash(action_type, action_data or {})
+        action = UserAction.query.filter_by(
+            user_id=user_id,
+            content_hash=content_hash,
+            approval_status='PROPOSED',
+        ).first()
+        if not action:
+            # Fallback: fetch any open action of this type
+            action = (
+                UserAction.query
+                .filter(
+                    UserAction.user_id == user_id,
+                    UserAction.action_type == action_type,
+                    UserAction.approval_status.in_(['PROPOSED', 'APPROVED']),
+                )
+                .first()
+            )
     logger.info("Action loop: created %s (status=%s) for user %s",
-                action_type, action.approval_status, user_id)
+                action_type, action.approval_status if action else 'none', user_id)
     return action
 
 

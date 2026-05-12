@@ -550,13 +550,19 @@ def execute_action(action_id):
             action.executor_type = executor.EXECUTOR_TYPE
             action.execution_is_mock = True
         else:
-            # Generic placeholder execution for non-executor action types
+            # Non-executor action types: system cannot execute these automatically.
+            # The user must perform the action manually and confirm via confirm-manual-execution.
+            # We record a preparation artifact so the user knows what to do.
             artifact = {
-                'artifact_type': 'GENERIC_EXECUTION',
-                'message': f'Action {action.action_type} recorded as executed.',
-                'execution_mode': 'PLACEHOLDER',
+                'artifact_type': 'MANUAL_EXECUTION_REQUIRED',
+                'message': (
+                    f'Action {action.action_type} requires manual execution. '
+                    'Complete the action yourself and click "Mark as Done" to confirm.'
+                ),
+                'execution_mode': 'MANUAL',
+                'action_type': action.action_type,
             }
-            action.executor_type = 'GENERIC'
+            action.executor_type = 'MANUAL'
             action.execution_is_mock = False
 
         # S2-1: Transition to EXECUTED via transition() to enforce state machine + audit trail
@@ -581,6 +587,72 @@ def execute_action(action_id):
         except Exception:
             pass
         return jsonify({'error': 'Execution failed'}), 500
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/confirm-manual-execution  — P0-3
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/confirm-manual-execution', methods=['POST'])
+@limiter.limit('30 per hour')
+def confirm_manual_execution(action_id):
+    """
+    P0-3: User confirms they have manually performed an APPROVED (or EXECUTED/MANUAL) action.
+
+    Use this when the action cannot be auto-executed by the system.
+    Transitions APPROVED → EXECUTED (bypasses the automated execute path).
+
+    Returns: { action: {...}, artifact: {...} }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.models.user_action import UserAction
+    from src.models.assessment import db
+    from datetime import datetime
+
+    action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+    if not action:
+        return jsonify({'error': 'Action not found'}), 404
+
+    if action.approval_status not in ('APPROVED', 'EXECUTED'):
+        return jsonify({
+            'error': f'Action must be APPROVED to confirm manual execution (currently {action.approval_status})'
+        }), 422
+
+    data = request.get_json(silent=True) or {}
+    result_summary = data.get('result_summary', '').strip() or 'Manually executed by user.'
+
+    if action.approval_status == 'APPROVED':
+        # APPROVED → EXECUTING → EXECUTED (manual path)
+        if not action.transition('EXECUTING', actor='user', data={'route': 'confirm_manual'}):
+            return jsonify({'error': f'Cannot transition to EXECUTING from {action.approval_status}'}), 422
+        db.session.commit()
+
+        artifact = {
+            'artifact_type': 'MANUAL_CONFIRMATION',
+            'message': result_summary,
+            'execution_mode': 'MANUAL',
+        }
+        action.result_data = artifact
+        action.executor_type = 'MANUAL'
+        action.execution_is_mock = False
+        action.execution_finished_at = datetime.utcnow()
+
+        if not action.transition('EXECUTED', actor='user', data={
+            'executor_type': 'MANUAL',
+            'result_summary': result_summary,
+        }):
+            return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
+        db.session.commit()
+
+    artifact = action.result_data or {
+        'artifact_type': 'MANUAL_CONFIRMATION',
+        'message': result_summary,
+        'execution_mode': 'MANUAL',
+    }
+
+    return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
 
 
 # ---------------------------------------------------------------------------

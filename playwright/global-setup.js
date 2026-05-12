@@ -39,6 +39,15 @@ export default async function globalSetup() {
   // Also save storageState (cookies, etc.)
   await page.context().storageState({ path: STATE })
 
+  // ── Seed draft_phase3 user (deterministic action-lifecycle fixture) ──────
+  try {
+    const { execSync } = await import('child_process')
+    execSync('docker exec changepreneurship-backend python /app/seed_draft_phase3.py', { stdio: 'inherit' })
+    console.log('[globalSetup] draft_phase3 seed complete')
+  } catch (err) {
+    console.warn('[globalSetup] draft_phase3 seed failed (non-fatal):', err.message)
+  }
+
   // ── Fetch draft_phase3 token via API ──────────────────────────────────────
   try {
     const apiResp = await page.request.post(`${BASE}/api/auth/login`, {
