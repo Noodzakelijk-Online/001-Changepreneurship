@@ -78,6 +78,142 @@ def _find_deliverable(model_class, user_id: int):
 
 
 # ---------------------------------------------------------------------------
+# GET /api/v1/deliverables  — S6-1: Unified deliverable registry
+# ---------------------------------------------------------------------------
+@deliverables_bp.route('/deliverables', methods=['GET'])
+@limiter.limit('120 per hour')
+def list_deliverables():
+    """
+    S6-1: Unified deliverable registry.
+    Returns canonical deliverable records for all 7 phases.
+
+    Each entry includes:
+      id, phase_key, phase_id, type, title, status, effective_status,
+      external_ready, approved_at, stale_reason, source_ids, evidence_ids,
+      source_version, created_at, updated_at.
+
+    Statuses: INTERNAL | DRAFT | APPROVED | EXTERNAL_READY | BLOCKED | STALE
+
+    Rules:
+      - DRAFT_COMPLETE phase output cannot be EXTERNAL_READY.
+      - AI-generated output starts as DRAFT.
+      - Only APPROVED deliverables are candidates for EXTERNAL_READY.
+      - Staleness is derived from VentureState.deliverables.
+    """
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.services.venture_state_service import VentureStateService
+
+    state = VentureStateService().get_or_compute(user.id)
+    state_deliverables = state.get('deliverables', {})
+    phase_gates = state.get('phase_gates', {})
+
+    # Phase gate key → phase number (for external_ready computation)
+    _PHASE_GATE_KEYS = {
+        1: 'self_discovery',
+        2: 'idea_discovery',
+        3: 'market_research',
+        4: 'business_pillars',
+        5: 'concept_testing',
+        6: 'business_development',
+        7: 'prototype_testing',
+    }
+
+    registry = []
+
+    for phase_key, (module_path, class_name, label) in _PHASE_MAP.items():
+        phase_id = int(phase_key.split('_')[1])
+        gate_key = _PHASE_GATE_KEYS.get(phase_id)
+        gate = phase_gates.get(gate_key, {})
+        gate_status = gate.get('status', 'NOT_STARTED')
+
+        try:
+            import importlib
+            module = importlib.import_module(module_path)
+            model_class = getattr(module, class_name)
+            rec, venture = _find_deliverable(model_class, user.id)
+        except Exception:
+            rec = None
+            venture = None
+
+        if rec is None:
+            registry.append({
+                'phase_key': phase_key,
+                'phase_id': phase_id,
+                'type': class_name,
+                'title': label,
+                'status': 'INTERNAL',
+                'effective_status': 'INTERNAL',
+                'external_ready': False,
+                'exists': False,
+                'approved_at': None,
+                'stale_reason': None,
+                'source_ids': [],
+                'evidence_ids': [],
+                'source_version': None,
+                'created_at': None,
+                'updated_at': None,
+            })
+            continue
+
+        raw_status = getattr(rec, 'deliverable_status', 'DRAFT') or 'DRAFT'
+
+        # Pull stale_reason from VentureState if available
+        state_dlv = state_deliverables.get(phase_key, {})
+        stale_reasons = state_dlv.get('stale_reasons', [])
+        # Map MISSING → INTERNAL (canonical: deliverable not yet generated)
+        _STATUS_MAP = {'MISSING': 'INTERNAL'}
+        effective_status = _STATUS_MAP.get(
+            state_dlv.get('effective_status', raw_status),
+            state_dlv.get('effective_status', raw_status),
+        )
+
+        # S6-1 rule: DRAFT_COMPLETE gate output cannot be EXTERNAL_READY
+        is_validated_phase = gate_status == 'VALIDATED_COMPLETE'
+        external_ready = raw_status == 'APPROVED' and is_validated_phase
+
+        evidence_ids = []
+        if hasattr(rec, 'evidence_count_at_generation') and rec.evidence_count_at_generation:
+            # Evidence ids not stored per-deliverable yet; count only
+            evidence_ids = []
+
+        created_at = getattr(rec, 'created_at', None)
+        updated_at = getattr(rec, 'updated_at', None) or created_at
+
+        registry.append({
+            'phase_key': phase_key,
+            'phase_id': phase_id,
+            'type': class_name,
+            'title': label,
+            'status': raw_status,
+            'effective_status': effective_status,
+            'external_ready': external_ready,
+            'exists': True,
+            'approved_at': None,  # no approved_at column yet — derived from status
+            'stale_reason': stale_reasons[0] if stale_reasons else None,
+            'stale_reasons': stale_reasons,
+            'source_ids': [rec.id],
+            'evidence_ids': evidence_ids,
+            'evidence_count_at_generation': getattr(rec, 'evidence_count_at_generation', None),
+            'confidence_score': getattr(rec, 'confidence_score', None),
+            'source_version': state.get('source_version', {}).get('inputs_hash'),
+            'created_at': created_at.isoformat() if created_at else None,
+            'updated_at': updated_at.isoformat() if updated_at else None,
+        })
+
+    return jsonify({
+        'deliverables': registry,
+        'count': len(registry),
+        'exists_count': sum(1 for d in registry if d.get('exists')),
+        'approved_count': sum(1 for d in registry if d.get('status') == 'APPROVED'),
+        'external_ready_count': sum(1 for d in registry if d.get('external_ready')),
+        'source_version': state.get('source_version', {}).get('inputs_hash'),
+    }), 200
+
+
+# ---------------------------------------------------------------------------
 # POST /api/v1/deliverables/<phase_key>/approve
 # ---------------------------------------------------------------------------
 @deliverables_bp.route('/deliverables/<phase_key>/approve', methods=['POST'])

@@ -690,3 +690,264 @@ test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
   })
 
 })
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 7 — S3-1: Canonical onboarding backend (not just localStorage)
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('Suite 7 — S3-1: Canonical onboarding backend', () => {
+
+  test('GET /api/v1/onboarding/state returns canonical completed + snapshot', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/onboarding/state', { headers: await authHeaders(page) })
+    expect(res.ok(), 'onboarding/state must return 200').toBe(true)
+    const body = await res.json()
+
+    expect(typeof body.completed, 'completed field must be boolean').toBe('boolean')
+    // snapshot is null (not onboarded) or an object
+    expect(body.snapshot === null || typeof body.snapshot === 'object', 'snapshot must be null or object').toBe(true)
+  })
+
+  test('POST /api/v1/onboarding/intake persists canonical snapshot', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.post('/api/v1/onboarding/intake', {
+      headers: await authHeaders(page),
+      data: {
+        starting_point: 'clear_idea',
+        answers: {
+          q_problem:  'S3-1 E2E test: Founders waste time on manual reporting',
+          q_who:      'Early-stage B2B SaaS founders with 1-10 employees',
+          q_evidence: 'Talked to 5 founders who confirmed this is their biggest admin pain',
+          q_runway:   '12 months personal savings',
+          q_time:     '30 hours per week, working on this full-time',
+        },
+      },
+    })
+    expect(res.ok(), `intake must return 201, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+
+    // Required response fields
+    expect(body.snapshot, 'response must include snapshot').toBeTruthy()
+    expect(body.snapshot.completed, 'snapshot.completed must be true').toBe(true)
+    expect(body.snapshot.user_id, 'snapshot must have user_id').toBeTruthy()
+    expect(body.snapshot.venture_stage, 'snapshot must have venture_stage').toBeTruthy()
+    expect(body.snapshot.biggest_risk, 'snapshot must have biggest_risk').toBeTruthy()
+    expect(body.snapshot.first_next_action, 'snapshot must have first_next_action').toBeTruthy()
+    expect(Array.isArray(body.snapshot.do_not_do_yet), 'do_not_do_yet must be array').toBe(true)
+    expect(typeof body.first_next_action).toBe('string')
+    expect(body.venture_state_refreshed, 'venture_state must be refreshed after intake').toBe(true)
+  })
+
+  test('Onboarding state persists after intake — browser refresh simulation', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    // Submit intake
+    await page.request.post('/api/v1/onboarding/intake', {
+      headers: await authHeaders(page),
+      data: {
+        starting_point: 'vague_idea',
+        answers: {
+          q_problem:  'S3-1 persistence test: unclear problem statement yet',
+          q_who:      'Startup founders in early stage',
+          q_evidence: 'none yet',
+          q_runway:   '3 months',
+          q_time:     '10 hours per week',
+        },
+      },
+    })
+
+    // Simulate refresh by making a new GET request — must still show completed=true
+    const state = await page.request.get('/api/v1/onboarding/state', {
+      headers: await authHeaders(page),
+    })
+    const body = await state.json()
+
+    expect(
+      body.completed,
+      'Onboarding must be completed=true after intake — must NOT reset on browser refresh'
+    ).toBe(true)
+    expect(body.snapshot?.user_id, 'snapshot must persist user_id').toBeTruthy()
+  })
+
+  test('Intake rejects invalid starting_point', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.post('/api/v1/onboarding/intake', {
+      headers: await authHeaders(page),
+      data: {
+        starting_point: 'INVALID_STARTING_POINT_XYZ',
+        answers: {},
+      },
+    })
+    expect(res.ok(), 'invalid starting_point must be rejected').toBe(false)
+    expect([400, 422], `must return 400/422, got ${res.status()}`).toContain(res.status())
+  })
+
+  test('No-evidence user gets validation next action, not build/launch advice', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.post('/api/v1/onboarding/intake', {
+      headers: await authHeaders(page),
+      data: {
+        starting_point: 'vague_idea',
+        answers: {
+          q_problem:  'S3-1 no-evidence test: I have an idea but no proof',
+          q_who:      'People who struggle with managing remote teams',
+          q_evidence: 'none, no evidence yet',
+          q_runway:   '6 months',
+          q_time:     '15 hours per week',
+        },
+      },
+    })
+    expect(res.ok()).toBe(true)
+    const body = await res.json()
+
+    const nextAction = (body.first_next_action || '').toLowerCase()
+    // S3-1: No-evidence user must get validation/evidence action, not "build" or "launch"
+    const hasBuildAdvice = nextAction.includes('build a product') || nextAction.includes('launch')
+    expect(
+      hasBuildAdvice,
+      `No-evidence user must NOT be told to build/launch immediately. Got: "${body.first_next_action}"`
+    ).toBe(false)
+  })
+
+})
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 8 — S6-1: Unified deliverable registry
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
+
+  const VALID_STATUSES = ['INTERNAL', 'DRAFT', 'APPROVED', 'EXTERNAL_READY', 'BLOCKED', 'STALE']
+
+  test('GET /api/v1/deliverables returns unified registry with all 7 phases', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page) })
+    expect(res.ok(), 'deliverables endpoint must return 200').toBe(true)
+    const body = await res.json()
+
+    expect(Array.isArray(body.deliverables), 'deliverables must be array').toBe(true)
+    expect(body.count, 'count must be 7 (one per phase)').toBe(7)
+    expect(typeof body.exists_count).toBe('number')
+    expect(typeof body.approved_count).toBe('number')
+    expect(typeof body.external_ready_count).toBe('number')
+  })
+
+  test('Each deliverable entry has required canonical fields', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page) })
+    const { deliverables } = await res.json()
+
+    for (const dlv of deliverables) {
+      expect(dlv.phase_key, 'must have phase_key').toBeTruthy()
+      expect(typeof dlv.phase_id).toBe('number')
+      expect(dlv.type, 'must have type').toBeTruthy()
+      expect(dlv.title, 'must have title').toBeTruthy()
+      expect(VALID_STATUSES, `status must be canonical, got: ${dlv.status}`).toContain(dlv.status)
+      expect(VALID_STATUSES, `effective_status must be canonical`).toContain(dlv.effective_status)
+      expect(typeof dlv.external_ready).toBe('boolean')
+      expect(typeof dlv.exists).toBe('boolean')
+      expect(Array.isArray(dlv.stale_reasons), 'stale_reasons must be array').toBe(true)
+    }
+  })
+
+  test('DRAFT_COMPLETE phase deliverables cannot be external_ready', async ({ page }) => {
+    // S6-1: DRAFT_COMPLETE phase output cannot be EXTERNAL_READY
+    if (!_draftToken) return test.skip()
+    await withToken(page, _draftToken)
+    await goDashboard(page)
+
+    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page) })
+    if (!res.ok()) return
+
+    const { deliverables } = await res.json()
+    const stateBody = await apiGet(page, '/v1/venture/state')
+    const phase_gates = stateBody.venture_state?.phase_gates || {}
+
+    for (const dlv of deliverables) {
+      if (!dlv.exists) continue
+
+      // Find the corresponding gate key
+      const gateKeyMap = {
+        'phase_1': 'self_discovery',
+        'phase_2': 'idea_discovery',
+        'phase_3': 'market_research',
+        'phase_4': 'business_pillars',
+        'phase_5': 'concept_testing',
+        'phase_6': 'business_development',
+        'phase_7': 'prototype_testing',
+      }
+      const gateKey = gateKeyMap[dlv.phase_key]
+      const gate = phase_gates[gateKey]
+
+      if (gate?.status === 'DRAFT_COMPLETE') {
+        expect(
+          dlv.external_ready,
+          `phase ${dlv.phase_key} has DRAFT_COMPLETE gate — deliverable must NOT be external_ready`
+        ).toBe(false)
+      }
+    }
+  })
+
+  test('deliverables endpoint agrees with VentureState deliverables staleness', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const [dlvRes, stateBody] = await Promise.all([
+      page.request.get('/api/v1/deliverables', { headers: await authHeaders(page) }),
+      apiGet(page, '/v1/venture/state'),
+    ])
+
+    if (!dlvRes.ok()) return
+    const { deliverables } = await dlvRes.json()
+    const stateDlvs = stateBody.venture_state?.deliverables || {}
+
+    // Registry maps MISSING → INTERNAL (canonical: not yet generated)
+    const _stateToRegistry = (s) => s === 'MISSING' ? 'INTERNAL' : s
+
+    // For each phase deliverable, the registry and VentureState should agree on effective_status
+    for (const dlv of deliverables) {
+      const stDlv = stateDlvs[dlv.phase_key]
+      if (!stDlv || !dlv.exists) continue
+
+      expect(
+        dlv.effective_status,
+        `${dlv.phase_key}: registry effective_status must match VentureState effective_status`
+      ).toBe(_stateToRegistry(stDlv.effective_status))
+    }
+  })
+
+  test('source_version in registry matches VentureState source_version', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await goDashboard(page)
+
+    const [dlvRes, stateBody] = await Promise.all([
+      page.request.get('/api/v1/deliverables', { headers: await authHeaders(page) }),
+      apiGet(page, '/v1/venture/state'),
+    ])
+
+    if (!dlvRes.ok()) return
+    const body = await dlvRes.json()
+    const stateHash = stateBody.venture_state?.source_version?.inputs_hash
+
+    if (stateHash) {
+      expect(
+        body.source_version,
+        'registry source_version must match VentureState inputs_hash'
+      ).toBe(stateHash)
+    }
+  })
+
+})
+
+

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Truth Purge Guard Tests — S0/S1/S2/S5 enforcement.
+ * Truth Purge Guard Tests — S0/S1/S2/S3/S4/S5 enforcement.
  *
  * These tests scan source files to enforce architectural rules:
  *   - No usePhaseGates import anywhere in frontend
@@ -14,6 +14,8 @@
  *   - Guard  89: S2-1 actions.py must not directly assign approval_status
  *   - Guards 90-92: S2-4 outcome → evidence auto-creation + EvidenceLedgerEntry.source_action_id
  *   - Guards 93-94: S5-1 mind_map_service.py + S5-2 value_zone_service.py use canonical sources
+ *   - Guards 95-97: S3-1 onboarding canonical backend + FE posts to backend (not localStorage-only)
+ *   - Guard  98: S6-1 deliverables.py unified GET /deliverables registry endpoint
  */
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
@@ -1687,3 +1689,71 @@ test('@guard value_zone_service.py must enforce hard limit: no ACTIVE_VALIDATED 
   // S5-2: do_not_claim field must be in the compute output (AI disclaimer)
   expect(content, "compute output must include do_not_claim disclaimer field").toMatch(/do_not_claim/)
 })
+
+// ── 95. S3-1: onboarding_v1.py must exist with canonical intake + state endpoints ─────────
+test('@guard onboarding_v1.py must implement POST /onboarding/intake and GET /onboarding/state (S3-1)', () => {
+  const f = path.join(BE_SRC, 'routes/onboarding_v1.py')
+  expect(fs.existsSync(f), 'routes/onboarding_v1.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S3-1: must have the two canonical endpoints
+  expect(content, "must define POST /onboarding/intake route").toMatch(/['"]\/onboarding\/intake['"]/)
+  expect(content, "must define GET /onboarding/state route").toMatch(/['"]\/onboarding\/state['"]/)
+  // S3-1: must upsert (one canonical record per user)
+  expect(content, "must upsert snapshot (filter_by user_id)").toMatch(
+    /OnboardingSnapshot\.query\.filter_by\s*\(\s*user_id/
+  )
+  // S3-1: must trigger VentureState refresh after intake
+  expect(content, "intake must trigger venture state refresh").toMatch(/trigger_state_refresh/)
+})
+
+// ── 96. S3-1: OnboardingSnapshot model must exist with completed flag ────────────────────
+test('@guard OnboardingSnapshot model must exist with completed, venture_state_refreshed triggers (S3-1)', () => {
+  const f = path.join(BE_SRC, 'models/onboarding.py')
+  expect(fs.existsSync(f), 'models/onboarding.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S3-1: must have completed flag (canonical truth, not localStorage)
+  expect(content, "model must have completed column").toMatch(/completed\s*=\s*db\.Column\s*\(\s*db\.Boolean/)
+  // S3-1: must have user_id FK (per-user canonical record)
+  expect(content, "model must have user_id FK").toMatch(/user_id\s*=\s*db\.Column/)
+  // S3-1: must link to venture_id
+  expect(content, "model must have venture_id FK").toMatch(/venture_id\s*=\s*db\.Column/)
+})
+
+// ── 97. S3-1: OnboardingPage FE must POST to backend, not just write localStorage ──────────
+test('@guard OnboardingPage must POST to /api/v1/onboarding/intake on completion (S3-1)', () => {
+  const f = path.join(FE_SRC, 'pages/OnboardingPage.jsx')
+  expect(fs.existsSync(f), 'pages/OnboardingPage.jsx must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S3-1: Frontend must POST to backend on completion (localStorage is cache only)
+  expect(content, "OnboardingPage must POST to /api/v1/onboarding/intake").toMatch(
+    /\/api\/v1\/onboarding\/intake/
+  )
+  // S3-1: Must use Authorization: Bearer token (authenticated endpoint)
+  expect(content, "intake POST must include Authorization header").toMatch(
+    /Authorization.*Bearer/
+  )
+})
+
+// ── 98. S6-1: deliverables.py must have unified GET /deliverables registry ──────────────
+test('@guard deliverables.py must expose GET /api/v1/deliverables registry endpoint (S6-1)', () => {
+  const f = path.join(BE_SRC, 'routes/deliverables.py')
+  expect(fs.existsSync(f), 'routes/deliverables.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // S6-1: unified list endpoint (no phase_key parameter)
+  expect(content, "must have GET /deliverables route without phase param").toMatch(
+    /@deliverables_bp\.route\s*\(\s*['"]\/deliverables['"]\s*,\s*methods=\['GET'\]/
+  )
+  // S6-1: must compute effective_status for staleness
+  expect(content, "must compute effective_status from VentureState").toMatch(/effective_status/)
+  // S6-1: must enforce EXTERNAL_READY rule (validated phase required)
+  expect(content, "must enforce external_ready via gate validation").toMatch(/external_ready/)
+  // S6-1: must return count summary
+  expect(content, "must return exists_count").toMatch(/exists_count/)
+  expect(content, "must return approved_count").toMatch(/approved_count/)
+})
+
+

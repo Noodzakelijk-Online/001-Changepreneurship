@@ -407,12 +407,32 @@ export default function OnboardingPage() {
   const [startingPoint, setLocalStartingPoint] = useState(null);
   const [answers, setAnswers]             = useState({});
 
-  function handleFinish() {
+  async function handleFinish() {
     markOnboardingDone();
     // Persist starting point in AssessmentContext for adaptive routing
     if (startingPoint) {
       setStartingPoint(startingPoint);
     }
+
+    // S3-1: Persist canonical onboarding snapshot to backend.
+    // localStorage is kept as UX cache only; the backend record is the truth.
+    try {
+      const token = sessionStorage.getItem('changepreneurship_session_token')
+      if (token) {
+        await fetch('/api/v1/onboarding/intake', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({ starting_point: startingPoint, answers }),
+        })
+        // Non-blocking: navigate even if the POST fails (localStorage fallback ensures UX continuity)
+      }
+    } catch (_) {
+      // Silently ignore — user is still navigated forward
+    }
+
     const sp = STARTING_POINTS.find(s => s.id === startingPoint);
     const slug = sp?.targetSlug || 'self-discovery-assessment';
     navigate(`/assessment/${slug}`, { replace: true });
