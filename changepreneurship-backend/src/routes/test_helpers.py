@@ -38,7 +38,7 @@ def seed_action_lifecycle():
     from src.models.user_action import UserAction, VALID_TRANSITIONS
     from src.models.assessment import db
 
-    _OPEN = ('PROPOSED', 'REVIEWED', 'APPROVED', 'EXECUTING', 'QUEUED', 'STALE')
+    _OPEN = ('PROPOSED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'STALE')
 
     # 1. Cancel all open actions to give a clean slate
     open_actions = UserAction.query.filter(

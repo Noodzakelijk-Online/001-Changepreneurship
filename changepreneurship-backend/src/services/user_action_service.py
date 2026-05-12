@@ -1,19 +1,19 @@
 """
-UserActionService ΓÇö Sprint 4 (S4-01)
+UserActionService — Sprint 4 (S4-01) / P0-1 lifecycle cleanup
 ========================================
 CEO (Section 13.2): Trusted Action System.
 "No action is taken without the user understanding what is being done."
 
-State machine:
-  PROPOSED ΓåÆ REVIEWED ΓåÆ APPROVED ΓåÆ QUEUED ΓåÆ EXECUTED ΓåÆ OUTCOME_RECORDED
-           ΓåÆ REJECTED  (from REVIEWED)
-           ΓåÆ CANCELLED (from PROPOSED/APPROVED)
-           ΓåÆ EXPIRED   (from PROPOSED/REVIEWED)
-           ΓåÆ FAILED    (from QUEUED/EXECUTED)
+MVP state machine (P0-1: no REVIEWED or QUEUED in new code):
+  PROPOSED → APPROVED → EXECUTING        → EXECUTED → OUTCOME_RECORDED
+  PROPOSED → APPROVED → MANUAL_SEND_REQUIRED → EXECUTED
+  PROPOSED → APPROVED → CONNECTION_REQUIRED
+  PROPOSED → APPROVED → DRAFT_ONLY
+  Any open state → CANCELLED / STALE / FAILED
 
 Rules:
   - Duplicate detection (content hash). Cannot propose same action twice.
-  - REQUIRES_APPROVAL actions need explicit user approve before QUEUED.
+  - REQUIRES_APPROVAL actions need explicit user approve before executing.
   - AUTO_APPROVE actions skip manual approval.
   - EXECUTED without APPROVED is architecturally impossible (guarded in service).
 """
@@ -83,9 +83,8 @@ class UserActionService:
         db.session.add(action)
         db.session.flush()  # get action.id
 
-        # Auto-review + auto-approve if eligible
+        # Auto-approve if eligible (P0-1: no REVIEWED intermediate state)
         if action_type in AUTO_APPROVE:
-            action.transition('REVIEWED', actor='system', data={'reason': 'auto_review'})
             action.transition('APPROVED', actor='system', data={'reason': 'auto_approve'})
 
         _audit.log_action_state_change(action, 'NEW', 'PROPOSED', 'system')
@@ -99,17 +98,21 @@ class UserActionService:
         actor: str = 'user',
     ) -> UserAction:
         """
-        User explicitly approves a PROPOSED/REVIEWED action.
-        REQUIRES_APPROVAL: must go through this path.
+        User explicitly approves a PROPOSED action.
+        P0-1: Goes directly PROPOSED → APPROVED (no REVIEWED intermediate state).
+        Legacy compat: also accepts REVIEWED state (existing DB rows).
         """
         action = self._get_action_for_user(action_id, user_id)
 
-        # Transition PROPOSED ΓåÆ REVIEWED if needed
-        if action.approval_status == 'PROPOSED':
-            if not action.transition('REVIEWED', actor=actor, data={'reason': 'user_review'}):
-                raise ValueError(f'Cannot transition from {action.approval_status} to REVIEWED')
-
-        if not action.transition('APPROVED', actor=actor, data={'reason': 'user_approved'}):
+        if action.approval_status == 'REVIEWED':
+            # P0-1: Legacy compat — REVIEWED rows can still be approved
+            if not action.transition('APPROVED', actor=actor, data={'reason': 'user_approved_legacy'}):
+                raise ValueError(f'Cannot approve action in state {action.approval_status}')
+        elif action.approval_status == 'PROPOSED':
+            # P0-1: MVP path: PROPOSED → APPROVED directly (skip REVIEWED)
+            if not action.transition('APPROVED', actor=actor, data={'reason': 'user_approved'}):
+                raise ValueError(f'Cannot approve action in state {action.approval_status}')
+        else:
             raise ValueError(f'Cannot approve action in state {action.approval_status}')
 
         _audit.log_approval(action, actor)
@@ -123,14 +126,14 @@ class UserActionService:
         reason: str,
         actor: str = 'user',
     ) -> UserAction:
-        """Reject a PROPOSED or REVIEWED action."""
+        """Reject a PROPOSED action (or legacy REVIEWED action)."""
         action = self._get_action_for_user(action_id, user_id)
 
-        if action.approval_status == 'PROPOSED':
-            action.transition('REVIEWED', actor=actor, data={'reason': 'user_review'})
-
-        if not action.transition('REJECTED', actor=actor, data={'reason': reason}):
+        if action.approval_status not in ('PROPOSED', 'REVIEWED'):
             raise ValueError(f'Cannot reject action in state {action.approval_status}')
+
+        if not action.transition('CANCELLED', actor=actor, data={'reason': reason}):
+            raise ValueError(f'Cannot cancel/reject action in state {action.approval_status}')
 
         action.rejection_reason = reason
         _audit.log_rejection(action, actor, reason)
@@ -139,18 +142,19 @@ class UserActionService:
 
     def queue_action(self, action_id: int) -> UserAction:
         """
-        Move APPROVED action to QUEUED (ready for worker).
-        CEO invariant: cannot queue without APPROVED.
+        P0-1 DEPRECATED: QUEUED is no longer part of the MVP lifecycle.
+        Kept as no-op stub so existing callers don't crash during the migration period.
+        Returns the action in its current state.
         """
         action = UserAction.query.get(action_id)
         if not action:
             raise ValueError(f'Action {action_id} not found')
-        if action.approval_status != 'APPROVED':
-            raise ValueError(
-                f'Cannot queue action in state {action.approval_status} ΓÇö must be APPROVED first'
-            )
-        action.transition('QUEUED', actor='system', data={'reason': 'queue_worker'})
-        db.session.commit()
+        # P0-1: Do NOT transition to QUEUED — just return the action as-is.
+        # Callers should use execute_action route directly.
+        logger.warning(
+            '[UserActionService] queue_action called on action_id=%s — QUEUED is deprecated, ignoring.',
+            action_id,
+        )
         return action
 
     def mark_executed(
@@ -160,13 +164,15 @@ class UserActionService:
         platform: str = None,
         content_preview: str = '',
     ) -> UserAction:
-        """Record execution result and transition to EXECUTED."""
+        """Record execution result and transition to EXECUTED.
+        P0-1: Accepts EXECUTING state (not QUEUED).
+        """
         action = UserAction.query.get(action_id)
         if not action:
             raise ValueError(f'Action {action_id} not found')
-        if action.approval_status != 'QUEUED':
+        if action.approval_status not in ('EXECUTING', 'QUEUED'):  # QUEUED = legacy compat
             raise ValueError(
-                f'Cannot execute action in state {action.approval_status} ΓÇö must be QUEUED'
+                f'Cannot mark executed: action is in {action.approval_status}, must be EXECUTING'
             )
         action.transition('EXECUTED', actor='system', data={'result_summary': str(result_data)[:200]})
         action.result_data = result_data
@@ -228,23 +234,26 @@ class UserActionService:
 
     def expire_stale_actions(self) -> int:
         """
-        Background: expire PROPOSED/REVIEWED actions past expires_at.
-        Returns count expired.
+        Background: expire PROPOSED actions past expires_at.
+        P0-1: Only PROPOSED — no longer targets REVIEWED.
+        Returns count cancelled.
         """
         stale = UserAction.query.filter(
-            UserAction.approval_status.in_(['PROPOSED', 'REVIEWED']),
+            UserAction.approval_status.in_(['PROPOSED']),
             UserAction.expires_at < datetime.utcnow(),
         ).all()
         for action in stale:
-            action.transition('EXPIRED', actor='system', data={'reason': 'ttl_exceeded'})
+            action.transition('STALE', actor='system', data={'reason': 'ttl_exceeded'})
         db.session.commit()
         return len(stale)
 
     def get_pending_actions(self, user_id: int) -> list:
-        """Return actions awaiting user approval."""
+        """Return actions awaiting user approval.
+        P0-1: Only PROPOSED — no REVIEWED (not created in new code).
+        """
         actions = UserAction.query.filter(
             UserAction.user_id == user_id,
-            UserAction.approval_status.in_(['PROPOSED', 'REVIEWED']),
+            UserAction.approval_status.in_(['PROPOSED']),
             UserAction.action_type.in_(REQUIRES_APPROVAL),
         ).order_by(UserAction.proposed_at.desc()).all()
         return [a.to_dict() for a in actions]

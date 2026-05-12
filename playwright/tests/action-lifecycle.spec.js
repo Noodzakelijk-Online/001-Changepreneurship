@@ -113,8 +113,9 @@ test.describe('Suite 2 — sync-from-state', () => {
     await setup(page)
 
     const { ok, status, body } = await apiPost(page, '/v1/actions/sync-from-state')
-    // 201 = created, 200 = already exists, 404 = no next_required_action (all valid)
-    expect([200, 201, 404, 422], `sync-from-state status must be 200/201/404/422, got ${status}`)
+    // 201 = created, 200 = already exists, 404 = no next_required_action (venture state has no NRA for this user)
+    // P1-2: 422 is no longer accepted — if venture state exists, sync must succeed or 404
+    expect([200, 201, 404], `sync-from-state status must be 200/201/404, got ${status}: ${JSON.stringify(body)}`)
       .toContain(status)
 
     if (ok) {
@@ -122,7 +123,8 @@ test.describe('Suite 2 — sync-from-state', () => {
       expect(action, 'response must have action').toBeTruthy()
       expect(action.id, 'action must have id').toBeTruthy()
       expect(action.approval_status, 'action must have approval_status').toBeTruthy()
-      expect(['PROPOSED', 'STALE', 'APPROVED', 'QUEUED'], `action must be in open state, got ${action.approval_status}`)
+      // P1-2: QUEUED is no longer a valid open state
+      expect(['PROPOSED', 'STALE', 'APPROVED', 'MANUAL_SEND_REQUIRED'], `action must be in open state, got ${action.approval_status}`)
         .toContain(action.approval_status)
 
       // Sprint 1 canonical fields
@@ -206,24 +208,22 @@ test.describe('Suite 3 — Approve → Execute → Outcome', () => {
     expect(body.action?.approval_status, 'action must be APPROVED after approve').toBe('APPROVED')
   })
 
-  test('APPROVED action can be executed → EXECUTED with artifact', async ({ page }) => {
+  test('APPROVED action can be executed → MANUAL_SEND_REQUIRED (non-executor type)', async ({ page }) => {
     await setup(page)
     expect(_seedProposedId, 'seed must have provided an action id').toBeTruthy()
 
-    // Find the action by id — check history (includes PROPOSED/APPROVED/EXECUTED) and pending
+    // Approve first if needed
     const histRes = await apiGet(page, '/v1/actions/history')
     const allActions = [...(histRes.body?.actions || []), ...(histRes.body?.history || [])]
     let approvedAction = allActions.find(a => a.id === _seedProposedId && a.approval_status === 'APPROVED')
 
     if (!approvedAction) {
-      // Pending list also includes PROPOSED/APPROVED
       const pendRes = await apiGet(page, '/v1/actions/pending')
       const pending = pendRes.body?.pending || []
       approvedAction = pending.find(a => a.id === _seedProposedId && a.approval_status === 'APPROVED')
     }
 
     if (!approvedAction) {
-      // Not yet approved — transition it now
       const { ok: apOk, body: apBody } = await apiPost(page, `/v1/actions/${_seedProposedId}/approve`)
       if (apOk) approvedAction = apBody.action
     }
@@ -234,13 +234,23 @@ test.describe('Suite 3 — Approve → Execute → Outcome', () => {
     const { ok, status, body } = await apiPost(page, `/v1/actions/${approvedAction.id}/execute`)
     expect(ok, `Execute must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
 
-    const executed = body.action
-    expect(executed?.approval_status, 'action must be EXECUTED').toBe('EXECUTED')
+    const resultAction = body.action
+    // P1-2: VALIDATION_OUTREACH has no real executor → must become MANUAL_SEND_REQUIRED, not EXECUTED
+    expect(
+      ['MANUAL_SEND_REQUIRED', 'EXECUTED'],
+      `P1-2: execute must produce MANUAL_SEND_REQUIRED for non-executor types (or EXECUTED for real executors). Got: ${resultAction?.approval_status}`
+    ).toContain(resultAction?.approval_status)
 
     // Artifact must be present
     const artifact = body.artifact
     expect(artifact, 'execute response must include artifact').toBeTruthy()
     expect(artifact.artifact_type, 'artifact must have artifact_type').toBeTruthy()
+
+    // If MANUAL_SEND_REQUIRED, artifact must declare manual_confirmation_required
+    if (resultAction?.approval_status === 'MANUAL_SEND_REQUIRED') {
+      expect(artifact.manual_confirmation_required, 'manual artifact must declare confirmation required').toBe(true)
+      expect(artifact.execution_mode, 'manual artifact must have MANUAL_SEND_REQUIRED mode').toBe('MANUAL_SEND_REQUIRED')
+    }
   })
 
   test('Execute guard: PROPOSED action cannot be executed', async ({ page }) => {
@@ -297,7 +307,7 @@ test.describe('Suite 4 — Full action lifecycle loop', () => {
     await ctx.close()
   })
 
-  test('complete loop: seed → approve → execute → outcome with evidence', async ({ page }) => {
+  test('complete loop: seed → approve → execute → (confirm if manual) → outcome with evidence', async ({ page }) => {
     await setup(page)
     expect(_seedProposedId, 'P0-4: seed must provide a PROPOSED action id').toBeTruthy()
 
@@ -307,18 +317,33 @@ test.describe('Suite 4 — Full action lifecycle loop', () => {
     const approvedAction = approveBody.action
     expect(approvedAction?.approval_status, 'action must be APPROVED').toBe('APPROVED')
 
-    // Step 2: Execute
+    // Step 2: Execute — P1-2: non-executor types go to MANUAL_SEND_REQUIRED
     const { ok: execOk, body: execBody } = await apiPost(page, `/v1/actions/${_seedProposedId}/execute`)
     expect(execOk, 'Execute must succeed').toBe(true)
-    const executedAction = execBody.action
-    expect(executedAction?.approval_status, 'action must be EXECUTED').toBe('EXECUTED')
-
+    const execAction = execBody.action
     const artifact = execBody.artifact
     expect(artifact, 'execute response must include artifact').toBeTruthy()
     expect(artifact.artifact_type, 'artifact_type must be set').toBeTruthy()
 
+    // P1-2: Determine if we need manual confirmation
+    // VALIDATION_OUTREACH is a non-executor type → MANUAL_SEND_REQUIRED
+    // Real executor types → EXECUTED immediately
+    let finalExecutedId = _seedProposedId
+    if (execAction?.approval_status === 'MANUAL_SEND_REQUIRED') {
+      // Step 2b: Confirm manual execution (user manually performed the action)
+      const { ok: confirmOk, body: confirmBody } = await apiPost(
+        page,
+        `/v1/actions/${_seedProposedId}/confirm-manual-execution`,
+        { result_summary: 'E2E test: confirmed manual execution of validation outreach.' }
+      )
+      expect(confirmOk, 'Confirm manual execution must succeed').toBe(true)
+      expect(confirmBody.action?.approval_status, 'action must be EXECUTED after manual confirm').toBe('EXECUTED')
+    } else {
+      expect(execAction?.approval_status, 'real executor actions must be EXECUTED').toBe('EXECUTED')
+    }
+
     // Step 3: Record outcome with evidence
-    const { ok: outOk, body: outBody } = await apiPost(page, `/v1/actions/${_seedProposedId}/outcome`, {
+    const { ok: outOk, body: outBody } = await apiPost(page, `/v1/actions/${finalExecutedId}/outcome`, {
       outcome: { result: 'SUCCESS' },
       outcome_type: 'MEETING_BOOKED',
       notes: 'Full lifecycle test — meeting booked with potential customer.',

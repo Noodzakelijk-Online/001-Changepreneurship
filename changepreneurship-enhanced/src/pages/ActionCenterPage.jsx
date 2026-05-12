@@ -39,18 +39,22 @@ const ACTION_META = {
 }
 
 const STATUS_META = {
-  PROPOSED:         { label: 'Awaiting Approval', cls: 'bg-amber-500/10  border-amber-500/20  text-amber-400'  },
-  REVIEWED:         { label: 'Reviewed',          cls: 'bg-sky-500/10    border-sky-500/20    text-sky-400'    },
-  APPROVED:         { label: 'Ready to Execute',  cls: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400' },
-  EXECUTING:        { label: 'Executing…',        cls: 'bg-violet-500/10 border-violet-500/20 text-violet-300' },
-  QUEUED:           { label: 'Queued',            cls: 'bg-purple-500/10 border-purple-500/20 text-purple-400' },
-  EXECUTED:         { label: 'Awaiting Outcome',  cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
-  STALE:            { label: 'Stale — Refresh VS', cls: 'bg-orange-500/10 border-orange-500/20 text-orange-400' },
-  OUTCOME_RECORDED: { label: 'Done ✓',            cls: 'bg-green-500/10  border-green-500/20  text-green-400'  },
-  REJECTED:         { label: 'Rejected',          cls: 'bg-red-500/10    border-red-500/20    text-red-400'    },
-  EXPIRED:          { label: 'Expired',           cls: 'bg-slate-500/10  border-slate-500/20  text-slate-500'  },
-  FAILED:           { label: 'Failed',            cls: 'bg-red-500/10    border-red-500/20    text-red-400'    },
-  CANCELLED:        { label: 'Cancelled',         cls: 'bg-slate-500/10  border-slate-500/20  text-slate-500'  },
+  PROPOSED:              { label: 'Awaiting Approval',    cls: 'bg-amber-500/10   border-amber-500/20   text-amber-400'   },
+  APPROVED:              { label: 'Ready to Execute',     cls: 'bg-indigo-500/10  border-indigo-500/20  text-indigo-400'  },
+  EXECUTING:             { label: 'Executing…',          cls: 'bg-violet-500/10  border-violet-500/20  text-violet-300'  },
+  MANUAL_SEND_REQUIRED:  { label: 'Manual Send Required', cls: 'bg-amber-500/10   border-amber-500/30   text-amber-300'   },
+  CONNECTION_REQUIRED:   { label: 'Connection Required',  cls: 'bg-orange-500/10  border-orange-500/20  text-orange-400'  },
+  DRAFT_ONLY:            { label: 'Draft Ready',          cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'     },
+  EXECUTED:              { label: 'Awaiting Outcome',     cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
+  STALE:                 { label: 'Stale — Refresh VS',   cls: 'bg-orange-500/10  border-orange-500/20  text-orange-400'  },
+  OUTCOME_RECORDED:      { label: 'Done ✓',               cls: 'bg-green-500/10   border-green-500/20   text-green-400'   },
+  REJECTED:              { label: 'Rejected',             cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
+  FAILED:                { label: 'Failed',               cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
+  CANCELLED:             { label: 'Cancelled',            cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'   },
+  // Legacy compat — rendered but not created in new code
+  REVIEWED:              { label: 'Reviewed',             cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'     },
+  QUEUED:                { label: 'Queued',               cls: 'bg-purple-500/10  border-purple-500/20  text-purple-400'  },
+  EXPIRED:               { label: 'Expired',              cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'   },
 }
 
 const ICON_COLORS = {
@@ -278,10 +282,12 @@ function ActionCard({ action, onRefresh }) {
   const [showOutcome, setShowOutcome] = useState(false)
   const [expanded, setExpanded]       = useState(false)
 
-  const isPending  = ['PROPOSED', 'REVIEWED'].includes(action.approval_status)
+  const isPending  = action.approval_status === 'PROPOSED'
   const isApproved = action.approval_status === 'APPROVED'
   const isExecuting = action.approval_status === 'EXECUTING'
-  const isExecuted = ['EXECUTED', 'QUEUED'].includes(action.approval_status)
+  // P0-2: MANUAL_SEND_REQUIRED means system handed off to user — show Confirm Sent
+  const isManualSendRequired = action.approval_status === 'MANUAL_SEND_REQUIRED'
+  const isExecuted = action.approval_status === 'EXECUTED'
   const isStale    = action.is_stale || action.approval_status === 'STALE'
   const isTerminal = ['OUTCOME_RECORDED', 'REJECTED', 'EXPIRED', 'FAILED', 'CANCELLED', 'STALE'].includes(action.approval_status)
 
@@ -372,21 +378,21 @@ function ActionCard({ action, onRefresh }) {
               </div>
             )}
 
-            {/* Result data if executed */}
+            {/* Result data if executed or manual-send-required */}
             {action.result_data && (
               <div className={`border rounded-lg p-2 mb-2 text-xs ${
-                action.result_data.execution_mode === 'MANUAL'
+                action.result_data.execution_mode === 'MANUAL_SEND_REQUIRED' || action.result_data.execution_mode === 'MANUAL'
                   ? 'bg-amber-500/5 border-amber-500/15 text-amber-400'
                   : 'bg-emerald-500/5 border-emerald-500/15 text-emerald-400'
               }`}>
-                {action.result_data.execution_mode === 'MANUAL' && (
+                {(action.result_data.execution_mode === 'MANUAL_SEND_REQUIRED' || action.result_data.execution_mode === 'MANUAL') && (
                   <span className="font-semibold mr-1">[Manual]</span>
                 )}
                 {action.result_data.content_preview
                   || action.result_data.summary
                   || action.result_data.outcome
                   || action.result_data.message
-                  || 'Action prepared — confirm completion'}
+                  || 'No execution result recorded yet'}
               </div>
             )}
 
@@ -428,14 +434,23 @@ function ActionCard({ action, onRefresh }) {
                         : <Zap className="h-3 w-3" />}
                       Execute
                     </button>
+                  </>
+                )}
+                {isManualSendRequired && (
+                  <>
+                    <span className="text-[11px] text-amber-400/70 bg-amber-500/5 border border-amber-500/15 px-2 py-0.5 rounded-lg">
+                      Awaiting your action
+                    </span>
                     <button
                       onClick={handleConfirmManual}
                       disabled={executing}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/20 transition-colors disabled:opacity-40"
-                      title="Mark this action as manually completed"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
+                      title="Confirm you have completed this action manually"
                     >
-                      <CheckCircle2 className="h-3 w-3" />
-                      Mark Done
+                      {executing
+                        ? <Loader2 className="h-3 w-3 animate-spin" />
+                        : <CheckCircle2 className="h-3 w-3" />}
+                      Confirm Sent
                     </button>
                   </>
                 )}

@@ -209,7 +209,8 @@ class ProgressDashboardService:
 
     def get_pending_items(self, user_id: int) -> List[Dict[str, Any]]:
         """UserActions awaiting user approval or external response."""
-        pending_statuses = ('PROPOSED', 'REVIEWED')
+        # P0-1: no REVIEWED in new lifecycle
+        pending_statuses = ('PROPOSED',)
         actions = (
             UserAction.query
             .filter_by(user_id=user_id)

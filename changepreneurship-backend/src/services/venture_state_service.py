@@ -326,7 +326,17 @@ class VentureStateService:
                 assessment is not None
                 and (assessment.is_completed or (assessment.progress_percentage or 0) >= 100)
             )
-            if verdict.get('blocked') and not locked and not form_complete:
+
+            # P0-5: Gate evaluation error forces BLOCKED — must override form_complete.
+            # A system error must never silently become DRAFT_COMPLETE or VALIDATED_COMPLETE.
+            if verdict.get('evaluation_error') and not locked:
+                locked = True
+                lock_reason = verdict.get('reason') or 'Gate could not be evaluated safely'
+                unlock_conditions = verdict.get('unlock_conditions', [
+                    'Gate evaluation error — contact support or retry'
+                ])
+
+            elif verdict.get('blocked') and not locked and not form_complete:
                 locked = True
                 lock_reason = verdict.get('reason')
                 unlock_conditions = verdict.get('unlock_conditions', [])

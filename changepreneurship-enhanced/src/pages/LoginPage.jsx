@@ -53,8 +53,9 @@ const LoginPage = () => {
           onboardingDone = onbRes.data?.completed === true;
           if (onboardingDone) markOnboardingDone(); // sync localStorage cache
         } catch (_) {
-          // Backend check failed — fall back to localStorage cache for resilience
-          onboardingDone = isOnboardingDone();
+          // P0-3: Backend check failed — safe default is to go to onboarding.
+          // Do NOT fall back to localStorage: stale cache must not skip onboarding.
+          onboardingDone = false;
         }
 
         if (onboardingDone) {

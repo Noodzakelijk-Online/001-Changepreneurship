@@ -105,7 +105,14 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
 
   async function handleApprove() {
     setActioning('approve')
-    const res = await apiService.request(`/v1/deliverables/${backendKey}/approve`, { method: 'POST' })
+    // P0-4: Must send approval_confirmed: true — backend requires explicit confirmation
+    const res = await apiService.request(`/v1/deliverables/${backendKey}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({
+        approval_confirmed: true,
+        approval_note: 'User approved this deliverable as current internal truth',
+      }),
+    })
     setActioning(null)
     if (res.success) onDeliverableAction?.()
   }

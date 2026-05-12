@@ -165,13 +165,13 @@ def create_phase_action(user_id: int, phase_num: int, is_blocked: bool,
     if extra_data:
         action_data = {**action_data, **extra_data}
 
-    # Dedup — skip if same action_type already PROPOSED / APPROVED / QUEUED for this user
+    # Dedup — skip if same action_type already PROPOSED / APPROVED for this user
     existing = (
         UserAction.query
         .filter(
             UserAction.user_id == user_id,
             UserAction.action_type == action_type,
-            UserAction.approval_status.in_(['PROPOSED', 'APPROVED', 'QUEUED']),
+            UserAction.approval_status.in_(['PROPOSED', 'APPROVED', 'MANUAL_SEND_REQUIRED']),
         )
         .first()
     )

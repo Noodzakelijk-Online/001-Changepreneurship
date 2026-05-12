@@ -122,10 +122,8 @@ def approve_action(action_id):
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
 
-    # Enqueue for execution
-    _queue_worker.enqueue(action.id)
-
-    return jsonify({'action': action.to_dict(), 'queued': True}), 200
+    # P0-1: No longer enqueues — APPROVED actions wait for user to call execute
+    return jsonify({'action': action.to_dict()}), 200
 
 
 # ---------------------------------------------------------------------------
@@ -420,7 +418,8 @@ def sync_from_venture_state():
         title = _TITLE_MAP.get(canonical_type) or rationale[:100]
 
         # Check for existing open action with same phase_id + canonical_type
-        open_statuses = ('PROPOSED', 'REVIEWED', 'APPROVED', 'EXECUTING', 'QUEUED', 'STALE')
+        # P0-1: removed REVIEWED, QUEUED from open_statuses
+        open_statuses = ('PROPOSED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'STALE')
         existing = UserAction.query.filter(
             UserAction.user_id == user.id,
             UserAction.phase_id == phase_id,
@@ -530,52 +529,66 @@ def execute_action(action_id):
         }), 409
 
     try:
-        # S2-1: Transition through action.transition() to enforce state machine + audit trail
-        if not action.transition('EXECUTING', actor='user', data={'route': 'execute_action'}):
-            return jsonify({'error': f'Cannot transition to EXECUTING from {action.approval_status}'}), 422
-        db.session.commit()
-
-        # Run the appropriate executor
+        # Run the appropriate executor based on action type
         artifact = None
-        if action.action_type in ('SEND_VALIDATION_OUTREACH', 'VALIDATE_PHASE'):
-            from src.services.validation_interview_executor import ValidationInterviewExecutor
-            vs_state = None
-            try:
-                from src.services.venture_state_service import VentureStateService
-                vs_state = VentureStateService().get_or_compute(user.id)
-            except Exception:
-                pass
-            executor = ValidationInterviewExecutor()
-            artifact = executor.execute(action, venture_state=vs_state)
-            action.executor_type = executor.EXECUTOR_TYPE
-            action.execution_is_mock = True
+        if action.action_type in EXECUTABLE_TYPES:
+            # ── Real executor path: APPROVED → EXECUTING → EXECUTED ──────────
+            if not action.transition('EXECUTING', actor='user', data={'route': 'execute_action'}):
+                return jsonify({'error': f'Cannot transition to EXECUTING from {action.approval_status}'}), 422
+            db.session.commit()
+
+            if action.action_type in ('SEND_VALIDATION_OUTREACH', 'VALIDATE_PHASE'):
+                from src.services.validation_interview_executor import ValidationInterviewExecutor
+                vs_state = None
+                try:
+                    from src.services.venture_state_service import VentureStateService
+                    vs_state = VentureStateService().get_or_compute(user.id)
+                except Exception:
+                    pass
+                executor = ValidationInterviewExecutor()
+                artifact = executor.execute(action, venture_state=vs_state)
+                action.executor_type = executor.EXECUTOR_TYPE
+                action.execution_is_mock = True
+
+            # Transition to EXECUTED — real execution completed
+            action.result_data = artifact
+            action.execution_finished_at = datetime.utcnow()
+            if not action.transition('EXECUTED', actor='system', data={
+                'executor_type': action.executor_type,
+                'execution_is_mock': action.execution_is_mock,
+            }):
+                return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
+            db.session.commit()
+
+            return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
+
         else:
-            # Non-executor action types: system cannot execute these automatically.
-            # The user must perform the action manually and confirm via confirm-manual-execution.
-            # We record a preparation artifact so the user knows what to do.
+            # ── P0-2: Manual path: APPROVED → MANUAL_SEND_REQUIRED ──────────
+            # System cannot execute this action — user must do it manually.
+            # We do NOT mark as EXECUTED here. User must call confirm-manual-execution.
+            if not action.transition('MANUAL_SEND_REQUIRED', actor='system', data={
+                'reason': 'no_executor',
+                'route': 'execute_action',
+            }):
+                return jsonify({'error': f'Cannot transition to MANUAL_SEND_REQUIRED from {action.approval_status}'}), 422
+
             artifact = {
                 'artifact_type': 'MANUAL_EXECUTION_REQUIRED',
                 'message': (
                     f'Action {action.action_type} requires manual execution. '
-                    'Complete the action yourself and click "Mark as Done" to confirm.'
+                    'Complete the action yourself and click "Confirm Sent" to mark as done.'
                 ),
-                'execution_mode': 'MANUAL',
+                'execution_mode': 'MANUAL_SEND_REQUIRED',
+                'manual_confirmation_required': True,
                 'action_type': action.action_type,
             }
             action.executor_type = 'MANUAL'
             action.execution_is_mock = False
+            action.result_data = artifact
+            db.session.commit()
 
-        # S2-1: Transition to EXECUTED via transition() to enforce state machine + audit trail
-        action.result_data = artifact
-        action.execution_finished_at = datetime.utcnow()
-        if not action.transition('EXECUTED', actor='system', data={
-            'executor_type': action.executor_type,
-            'execution_is_mock': action.execution_is_mock,
-        }):
-            return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
-        db.session.commit()
-
-        return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
+            # Return 200 with MANUAL_SEND_REQUIRED status (not EXECUTED)
+            return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
 
     except Exception:
         logger.exception('[Actions] execute_action failed action_id=%d', action_id)
@@ -615,24 +628,20 @@ def confirm_manual_execution(action_id):
     if not action:
         return jsonify({'error': 'Action not found'}), 404
 
-    if action.approval_status not in ('APPROVED', 'EXECUTED'):
+    if action.approval_status not in ('APPROVED', 'MANUAL_SEND_REQUIRED'):
         return jsonify({
-            'error': f'Action must be APPROVED to confirm manual execution (currently {action.approval_status})'
+            'error': f'Action must be in APPROVED or MANUAL_SEND_REQUIRED state to confirm manual execution (currently {action.approval_status})'
         }), 422
 
     data = request.get_json(silent=True) or {}
     result_summary = data.get('result_summary', '').strip() or 'Manually executed by user.'
 
-    if action.approval_status == 'APPROVED':
-        # APPROVED → EXECUTING → EXECUTED (manual path)
-        if not action.transition('EXECUTING', actor='user', data={'route': 'confirm_manual'}):
-            return jsonify({'error': f'Cannot transition to EXECUTING from {action.approval_status}'}), 422
-        db.session.commit()
-
+    if action.approval_status == 'MANUAL_SEND_REQUIRED':
+        # P0-2: Canonical path: MANUAL_SEND_REQUIRED → EXECUTED (user confirmed they did it)
         artifact = {
             'artifact_type': 'MANUAL_CONFIRMATION',
             'message': result_summary,
-            'execution_mode': 'MANUAL',
+            'execution_mode': 'MANUAL_SEND_REQUIRED',
         }
         action.result_data = artifact
         action.executor_type = 'MANUAL'
@@ -646,11 +655,30 @@ def confirm_manual_execution(action_id):
             return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
         db.session.commit()
 
-    artifact = action.result_data or {
-        'artifact_type': 'MANUAL_CONFIRMATION',
-        'message': result_summary,
-        'execution_mode': 'MANUAL',
-    }
+    elif action.approval_status == 'APPROVED':
+        # Legacy path: APPROVED → EXECUTING → EXECUTED (edge case — should normally go via execute first)
+        if not action.transition('EXECUTING', actor='user', data={'route': 'confirm_manual'}):
+            return jsonify({'error': f'Cannot transition to EXECUTING from {action.approval_status}'}), 422
+        db.session.commit()
+
+        artifact = {
+            'artifact_type': 'MANUAL_CONFIRMATION',
+            'message': result_summary,
+            'execution_mode': 'MANUAL_SEND_REQUIRED',
+        }
+        action.result_data = artifact
+        action.executor_type = 'MANUAL'
+        action.execution_is_mock = False
+        action.execution_finished_at = datetime.utcnow()
+
+        if not action.transition('EXECUTED', actor='user', data={
+            'executor_type': 'MANUAL',
+            'result_summary': result_summary,
+        }):
+            return jsonify({'error': f'Cannot transition to EXECUTED from {action.approval_status}'}), 422
+        db.session.commit()
+
+    artifact = action.result_data
 
     return jsonify({'action': action.to_dict(), 'artifact': artifact}), 200
 

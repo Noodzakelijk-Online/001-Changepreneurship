@@ -2,9 +2,19 @@
 UserAction and BlockerEvent models ΓÇö Sprint 2.
 
 UserAction: Trusted Action System state machine (CEO Section 13.2).
-  PROPOSED ΓåÆ REVIEWED ΓåÆ APPROVED ΓåÆ QUEUED ΓåÆ EXECUTED ΓåÆ OUTCOME_RECORDED
-  OR:                   ΓåÆ REJECTED
-  OR:                   ΓåÆ EXPIRED / FAILED / CANCELLED
+
+MVP canonical lifecycle (P0-1):
+  PROPOSED → APPROVED → EXECUTING → EXECUTED → OUTCOME_RECORDED
+  PROPOSED → APPROVED → MANUAL_SEND_REQUIRED → EXECUTED → OUTCOME_RECORDED
+  PROPOSED → APPROVED → CONNECTION_REQUIRED
+  PROPOSED → APPROVED → DRAFT_ONLY
+  Any open state → CANCELLED / STALE
+  Any open state → FAILED
+
+Legacy compat (not created in new code, but existing DB rows drain through):
+  REVIEWED → APPROVED / STALE / CANCELLED
+  QUEUED   → EXECUTING / EXECUTED / STALE / CANCELLED / FAILED
+  EXPIRED, REJECTED — terminal
 
 BlockerEvent: Immutable audit record of every blocker activation.
   Written by Layer 1 (Rule Engine / PathDecisionEngine).
@@ -21,19 +31,32 @@ from src.models.assessment import db
 # UserAction
 # ---------------------------------------------------------------------------
 # Valid state transitions ΓÇö enforced in service layer
+# P0-1: MVP canonical lifecycle — no REVIEWED or QUEUED in new code paths.
 VALID_TRANSITIONS = {
-    'PROPOSED':          {'REVIEWED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'STALE'},
-    'REVIEWED':          {'APPROVED', 'REJECTED', 'EXPIRED', 'STALE'},
-    'APPROVED':          {'EXECUTING', 'QUEUED', 'CANCELLED', 'STALE'},
-    'EXECUTING':         {'EXECUTED', 'FAILED'},
-    'QUEUED':            {'EXECUTING', 'EXECUTED', 'FAILED', 'CANCELLED'},
-    'EXECUTED':          {'OUTCOME_RECORDED', 'FAILED'},
-    'STALE':             {'CANCELLED'},      # must refresh venture state first
-    'OUTCOME_RECORDED':  set(),   # terminal
-    'REJECTED':          set(),   # terminal
-    'EXPIRED':           set(),   # terminal
-    'FAILED':            set(),   # terminal
-    'CANCELLED':         set(),   # terminal
+    # ── MVP canonical lifecycle ─────────────────────────────────────────────
+    'PROPOSED':              {'APPROVED', 'CANCELLED', 'STALE'},
+    'APPROVED':              {
+        'EXECUTING',
+        'MANUAL_SEND_REQUIRED',   # P0-2: no real executor — user must confirm
+        'CONNECTION_REQUIRED',    # needs Gmail/LinkedIn/etc. connection first
+        'DRAFT_ONLY',             # system can prepare a draft, but not send
+        'CANCELLED',
+        'STALE',
+    },
+    'EXECUTING':             {'EXECUTED', 'FAILED'},
+    'MANUAL_SEND_REQUIRED':  {'EXECUTED', 'CANCELLED', 'STALE'},
+    'CONNECTION_REQUIRED':   {'CANCELLED', 'STALE'},
+    'DRAFT_ONLY':            {'CANCELLED', 'STALE'},
+    'EXECUTED':              {'OUTCOME_RECORDED', 'FAILED'},
+    'OUTCOME_RECORDED':      set(),   # terminal
+    'FAILED':                set(),   # terminal
+    'CANCELLED':             set(),   # terminal
+    'STALE':                 {'CANCELLED'},
+    # ── Legacy compat: not created in new code, but existing DB rows must drain ──
+    'REVIEWED':              {'APPROVED', 'STALE', 'CANCELLED'},
+    'QUEUED':                {'EXECUTING', 'EXECUTED', 'STALE', 'CANCELLED', 'FAILED'},
+    'EXPIRED':               set(),   # terminal
+    'REJECTED':              set(),   # terminal
 }
 
 # Actions that require explicit user approval (CEO Section 13.2)
@@ -161,13 +184,15 @@ class UserAction(db.Model):
 
         # Set individual timestamp columns
         ts_map = {
-            'REVIEWED':  'reviewed_at',
-            'APPROVED':  'approved_at',
-            'EXECUTING': 'execution_started_at',
-            'QUEUED':    'queued_at',
-            'EXECUTED':  'executed_at',
-            'OUTCOME_RECORDED': 'outcome_recorded_at',
-            'REJECTED':  'rejected_at',
+            'APPROVED':              'approved_at',
+            'EXECUTING':             'execution_started_at',
+            'MANUAL_SEND_REQUIRED':  'execution_started_at',  # marks when system handed off to user
+            'EXECUTED':              'executed_at',
+            'OUTCOME_RECORDED':      'outcome_recorded_at',
+            # Legacy compat
+            'REVIEWED':              'reviewed_at',
+            'QUEUED':                'queued_at',
+            'REJECTED':              'rejected_at',
         }
         col = ts_map.get(new_status)
         if col:
@@ -188,21 +213,31 @@ class UserAction(db.Model):
         return self.action_type in REQUIRES_APPROVAL
 
     def to_dict(self) -> dict:
-        # S2-3: compute explicit execution_mode label so frontend can display honest status
+        # P0-2: compute honest execution_mode — reflects current approval_status, not just executed_at
         execution_mode = None
-        if self.executed_at:
+        if self.approval_status == 'MANUAL_SEND_REQUIRED':
+            execution_mode = 'MANUAL_SEND_REQUIRED'
+        elif self.approval_status == 'CONNECTION_REQUIRED':
+            execution_mode = 'CONNECTION_REQUIRED'
+        elif self.approval_status == 'DRAFT_ONLY':
+            execution_mode = 'DRAFT_ONLY'
+        elif self.executed_at or self.approval_status in ('EXECUTED', 'OUTCOME_RECORDED'):
             if self.execution_is_mock:
                 execution_mode = 'MOCK_EXECUTION'
-            elif self.executor_type == 'GENERIC':
-                execution_mode = 'DRAFT_ONLY'
+            elif self.executor_type == 'MANUAL':
+                execution_mode = 'MANUAL_SEND_REQUIRED'
             elif self.external_platform:
                 execution_mode = 'LIVE_EXTERNAL_SEND'
             else:
                 execution_mode = 'DRAFT_ONLY'
-        elif self.approval_status == 'APPROVED' and self.action_type in REQUIRES_APPROVAL:
-            execution_mode = 'MANUAL_SEND_REQUIRED'
-        elif not self.external_platform:
-            execution_mode = 'DRAFT_ONLY'
+        elif self.approval_status == 'APPROVED':
+            # Not yet executed — hint at what mode will be used
+            if self.action_type in REQUIRES_APPROVAL and self.action_type not in EXECUTABLE_TYPES:
+                execution_mode = 'MANUAL_SEND_REQUIRED'
+            elif self.external_platform:
+                execution_mode = 'LIVE_EXTERNAL_SEND'
+            else:
+                execution_mode = 'DRAFT_ONLY'
 
         return {
             'id': self.id,

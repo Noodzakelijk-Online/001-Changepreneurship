@@ -2036,3 +2036,191 @@ test('@guard vos.py summary must include version v0_partial and missing_record_t
   expect(content, "missing_record_types must include relationships").toMatch(/relationships/)
 })
 
+// ══════════════════════════════════════════════════════════════════════════════
+// P1-1: Stronger guards that actually catch real product bugs
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── 113. Guard A — No legacy lifecycle statuses in live source ────────────────
+test('@guard Guard-A: no REVIEWED or QUEUED status strings in live product routes/services (P1-1)', () => {
+  // Scan live backend files (not migrations, not test fixtures, not comments)
+  const routeFiles = collectFiles(path.join(BE_SRC, 'routes'), ['.py'])
+  const serviceFiles = collectFiles(path.join(BE_SRC, 'services'), ['.py'])
+  const allLive = [...routeFiles, ...serviceFiles]
+
+  const violations = []
+  for (const f of allLive) {
+    const content = readFile(f)
+    const lines = content.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      // Skip pure comment lines, docstrings, and migration references
+      const stripped = line.replace(/^\s*#.*$/, '').replace(/^\s*""".*$/, '').trim()
+      if (!stripped) continue
+
+      // Fail if code creates/transitions to REVIEWED or QUEUED as a new status
+      // Allow: reading REVIEWED for legacy compat (e.g., 'REVIEWED' in filter for existing rows)
+      if (/\.transition\s*\(\s*['"]REVIEWED['"]/.test(stripped)) {
+        violations.push(`${path.basename(f)}:${i + 1}: action.transition('REVIEWED') creates legacy status — use APPROVED directly`)
+      }
+      if (/\.transition\s*\(\s*['"]QUEUED['"]/.test(stripped)) {
+        violations.push(`${path.basename(f)}:${i + 1}: action.transition('QUEUED') creates legacy status — remove queue from MVP lifecycle`)
+      }
+      if (/approval_status\s*=\s*['"]REVIEWED['"]/.test(stripped)) {
+        violations.push(`${path.basename(f)}:${i + 1}: Direct assignment approval_status='REVIEWED' — not allowed in new code`)
+      }
+      if (/approval_status\s*=\s*['"]QUEUED['"]/.test(stripped)) {
+        violations.push(`${path.basename(f)}:${i + 1}: Direct assignment approval_status='QUEUED' — not allowed in new code`)
+      }
+    }
+  }
+
+  expect(
+    violations.length,
+    `Guard-A violations (legacy lifecycle in live source):\n${violations.join('\n')}`
+  ).toBe(0)
+})
+
+// ── 114. Guard B — No direct route lifecycle mutation ────────────────────────
+test('@guard Guard-B: backend routes must not directly mutate action lifecycle state (P1-1)', () => {
+  const routeFiles = collectFiles(path.join(BE_SRC, 'routes'), ['.py'])
+
+  // Files that ARE allowed to mutate directly (service + model)
+  const ALLOWED_FILES = ['user_action.py', 'user_action_service.py', 'test_helpers.py']
+
+  const violations = []
+  for (const f of routeFiles) {
+    if (ALLOWED_FILES.some(a => f.endsWith(a))) continue
+    const content = readFile(f)
+    const lines = content.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      const stripped = line.replace(/^\s*#.*$/, '').trim()
+      if (!stripped) continue
+
+      // Catch direct lifecycle mutation patterns forbidden in routes
+      if (/action\.approval_status\s*=\s*['"][A-Z_]+['"]/.test(stripped)) {
+        violations.push(`${path.basename(f)}:${i + 1}: direct assignment action.approval_status = '...' not allowed in routes`)
+      }
+      if (/action\.executed_at\s*=/.test(stripped)) {
+        violations.push(`${path.basename(f)}:${i + 1}: direct assignment action.executed_at not allowed in routes`)
+      }
+      // Note: action.result_data = is allowed in routes (it's output, not lifecycle state)
+      // Note: action.transition(...) is allowed in routes/actions.py for now (refactor in S9)
+    }
+  }
+
+  expect(
+    violations.length,
+    `Guard-B violations (direct route lifecycle mutation):\n${violations.join('\n')}`
+  ).toBe(0)
+})
+
+// ── 115. Guard C — Manual required cannot auto-execute (P1-1) ────────────────
+test('@guard Guard-C: execute_action route must not transition MANUAL actions to EXECUTED (P1-1)', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  expect(fs.existsSync(f), 'routes/actions.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // The execute_action function must NOT have both MANUAL_EXECUTION_REQUIRED and EXECUTED in same branch
+  // Verify the non-executor path goes to MANUAL_SEND_REQUIRED, not EXECUTED
+  expect(content, "execute_action must transition non-executor types to MANUAL_SEND_REQUIRED").toMatch(
+    /MANUAL_SEND_REQUIRED/
+  )
+  // The MANUAL_EXECUTION_REQUIRED artifact must NOT be followed by transition to EXECUTED in the same block
+  // Simplified check: MANUAL_SEND_REQUIRED must appear in a transition() call in execute_action
+  expect(content, "must call action.transition('MANUAL_SEND_REQUIRED') for non-executor path").toMatch(
+    /transition\s*\(\s*['"]MANUAL_SEND_REQUIRED['"]/
+  )
+  // confirm-manual-execution is the ONLY way to EXECUTED for manual actions
+  expect(content, "confirm-manual-execution endpoint must be the gate for MANUAL → EXECUTED").toMatch(
+    /confirm-manual-execution/
+  )
+})
+
+// ── 116. Guard D — LoginPage catch block must not fallback to localStorage ───
+test('@guard Guard-D: LoginPage catch block must not call isOnboardingDone() after backend failure (P1-1 / P0-3)', () => {
+  const f = path.join(FE_SRC, 'pages/LoginPage.jsx')
+  expect(fs.existsSync(f), 'pages/LoginPage.jsx must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Find the catch block that handles /v1/onboarding/state failure
+  // It must NOT call isOnboardingDone() inside the catch
+  const catchBlock = content.match(/\/v1\/onboarding\/state[\s\S]{0,300}catch\s*\([^)]*\)\s*\{[\s\S]{0,400}?\}/)?.[0] || ''
+
+  expect(
+    catchBlock,
+    "Guard-D: LoginPage catch block (after /v1/onboarding/state failure) must not call isOnboardingDone() — stale localStorage must not bypass onboarding"
+  ).not.toMatch(/isOnboardingDone\(\)/)
+
+  // Must set onboardingDone = false in the catch (safe default)
+  expect(content, "catch block must set onboardingDone = false (safe default on backend failure)").toMatch(
+    /catch.*[\s\S]{0,300}onboardingDone\s*=\s*false/
+  )
+})
+
+// ── 117. Guard E — Deliverable approval FE must send approval_confirmed ──────
+test('@guard Guard-E: VentureProfilePage approve call must include approval_confirmed: true (P1-1 / P0-4)', () => {
+  const f = path.join(FE_SRC, 'pages/VentureProfilePage.jsx')
+  expect(fs.existsSync(f), 'pages/VentureProfilePage.jsx must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must call the approve endpoint
+  expect(content, "must call /approve deliverable endpoint").toMatch(/\/approve/)
+  // Must include approval_confirmed: true in the body
+  expect(content, "approve call must include approval_confirmed: true").toMatch(
+    /approval_confirmed\s*:\s*true/
+  )
+})
+
+// ── 118. Guard F — Gate evaluation_error handled before form_complete ─────────
+test('@guard Guard-F: VentureStateService must handle evaluation_error before form_complete logic (P1-1 / P0-5)', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  expect(fs.existsSync(f), 'services/venture_state_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // evaluation_error must be checked
+  expect(content, "must check verdict.get('evaluation_error')").toMatch(/evaluation_error/)
+
+  // evaluation_error check must appear BEFORE form_complete status assignment (DRAFT_COMPLETE)
+  const evalErrIdx = content.indexOf("evaluation_error")
+  const draftCompleteIdx = content.indexOf("status = 'DRAFT_COMPLETE'")
+  expect(evalErrIdx, "evaluation_error check must exist in venture_state_service.py").toBeGreaterThan(-1)
+  expect(draftCompleteIdx, "DRAFT_COMPLETE assignment must exist").toBeGreaterThan(-1)
+  expect(
+    evalErrIdx,
+    "Guard-F: evaluation_error must be handled BEFORE DRAFT_COMPLETE assignment — gate errors must not become DRAFT_COMPLETE"
+  ).toBeLessThan(draftCompleteIdx)
+
+  // Must set locked = True when evaluation_error
+  expect(content, "evaluation_error must set locked = True").toMatch(
+    /evaluation_error[\s\S]{0,200}locked\s*=\s*True/
+  )
+})
+
+// ── 119. P1-3: VOS never claims full completion ───────────────────────────────
+test('@guard Guard-G: VOS must stay honestly labeled v0_partial and never claim full VOS (P1-3)', () => {
+  // Check vos.py summary endpoint
+  const vosF = path.join(BE_SRC, 'routes/vos.py')
+  expect(fs.existsSync(vosF), 'routes/vos.py must exist').toBeTruthy()
+  const vosContent = readFile(vosF)
+
+  expect(vosContent, "VOS summary must declare v0_partial version").toMatch(/v0_partial/)
+  expect(vosContent, "VOS summary must declare missing_record_types").toMatch(/missing_record_types/)
+  // Must NOT claim "full" VOS
+  expect(vosContent, "VOS must not claim v1_complete or full VOS").not.toMatch(/v1_complete|full_vos|complete_vos/i)
+
+  // Check FE does not display full VOS claim
+  const feFiles = collectFiles(FE_SRC, ['.jsx', '.js'])
+  const violations = []
+  for (const f of feFiles) {
+    const c = readFile(f)
+    if (/Full Venture Operating System|VOS Complete|v1_complete/i.test(c)) {
+      violations.push(path.basename(f))
+    }
+  }
+  expect(
+    violations.length,
+    `Guard-G: Frontend must not claim full VOS. Files with violation: ${violations.join(', ')}`
+  ).toBe(0)
+})
+

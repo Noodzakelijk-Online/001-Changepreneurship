@@ -299,7 +299,7 @@ def _create_first_action(user_id: int, result, profile: FounderReadinessProfile)
         .filter(
             UserAction.user_id == user_id,
             UserAction.action_type == action_type,
-            UserAction.approval_status.in_(['PROPOSED', 'APPROVED', 'QUEUED']),
+            UserAction.approval_status.in_(['PROPOSED', 'APPROVED', 'MANUAL_SEND_REQUIRED']),
         )
         .first()
     )

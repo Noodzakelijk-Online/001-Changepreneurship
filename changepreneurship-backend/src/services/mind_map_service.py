@@ -529,7 +529,7 @@ class MindMapService:
             pending_actions = (
                 UserAction.query
                 .filter_by(user_id=user_id)
-                .filter(UserAction.approval_status.in_(['PROPOSED', 'APPROVED', 'QUEUED']))
+                .filter(UserAction.approval_status.in_(['PROPOSED', 'APPROVED', 'MANUAL_SEND_REQUIRED']))
                 .order_by(UserAction.proposed_at.desc())
                 .limit(3)
                 .all()
