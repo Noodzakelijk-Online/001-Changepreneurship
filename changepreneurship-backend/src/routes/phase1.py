@@ -27,7 +27,7 @@ _narrative_service = Phase1NarrativeService()
 
 
 @phase1_bp.route('/phase1/submit', methods=['POST'])
-@limiter.limit('10 per hour')
+@limiter.limit('120 per hour')
 def submit_phase1():
     """
     Evaluate Phase 1 (Self-Discovery) for the authenticated user.

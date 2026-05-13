@@ -103,11 +103,12 @@ export default function ContradictionBanner() {
     const responses = {}
 
     // Map known FRP fields to question-id-like keys
-    if (frp.technical_score   != null) responses.technical_score    = frp.technical_score
-    if (frp.business_score    != null) responses.business_score     = frp.business_score
-    if (frp.leadership_score  != null) responses.leadership_score   = frp.leadership_score
-    if (frp.network_score     != null) responses.network_score      = frp.network_score
-    if (frp.resilience_score  != null) responses.resilience_score   = frp.resilience_score
+    if (frp.skills_experience_score      != null) responses.skills_experience_score      = frp.skills_experience_score
+    if (frp.business_model_score         != null) responses.business_model_score         = frp.business_model_score
+    if (frp.network_mentorship_score     != null) responses.network_mentorship_score     = frp.network_mentorship_score
+    if (frp.personal_stability_score     != null) responses.personal_stability_score     = frp.personal_stability_score
+    if (frp.motivation_quality_score     != null) responses.motivation_quality_score     = frp.motivation_quality_score
+    if (frp.founder_market_fit_score     != null) responses.founder_market_fit_score     = frp.founder_market_fit_score
     if (frp.detected_scenario)        responses.detected_scenario   = frp.detected_scenario
     if (frp.recommended_route)        responses.recommended_route   = frp.recommended_route
     if (frp.risk_level)               responses.risk_level          = frp.risk_level

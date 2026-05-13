@@ -10,6 +10,7 @@ from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 from src.utils.auth import verify_session_token
+from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ test_helpers_bp = Blueprint('test_helpers', __name__)
 # POST /api/v1/test/seed-action-lifecycle
 # ---------------------------------------------------------------------------
 @test_helpers_bp.route('/test/seed-action-lifecycle', methods=['POST'])
+@limiter.limit('1000 per hour')
 def seed_action_lifecycle():
     """
     P0-4: Create a deterministic action lifecycle fixture for E2E tests.
@@ -107,6 +109,7 @@ def seed_action_lifecycle():
 # POST /api/v1/test/seed-sandbox-lifecycle  — P2-2
 # ---------------------------------------------------------------------------
 @test_helpers_bp.route('/test/seed-sandbox-lifecycle', methods=['POST'])
+@limiter.limit('1000 per hour')
 def seed_sandbox_lifecycle():
     """
     P2-2: Create a SANDBOX_OUTREACH action in PROPOSED state for sandbox executor tests.

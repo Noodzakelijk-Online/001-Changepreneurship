@@ -3067,4 +3067,85 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
     }
   })
 
+  // ── QF-0 phase picker: phase_gates (canonical source for sidebar) = phase_summary ──
+  test('QF-0 phase picker: phase_gates validated count equals phase_summary.validated_complete_count', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    // 1. Canonical count from VentureState API
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
+    expect(stateRes.ok(), `venture/state must return 200, got ${stateRes.status()}`).toBe(true)
+    const state = (await stateRes.json()).venture_state
+    const validatedCount = state.phase_summary?.validated_complete_count ?? -1
+    expect(validatedCount, 'validated_complete_count must be 0–7').toBeGreaterThanOrEqual(0)
+
+    // 2. phase_gates is the canonical source the sidebar (phase picker) reads from.
+    //    VALIDATED_COMPLETE gate count must match phase_summary.validated_complete_count.
+    //    This is the cross-source agreement test for the phase picker surface.
+    const gates = Object.values(state.phase_gates || {})
+    expect(gates.length, 'phase_gates must contain all 7 phases').toBe(7)
+    const validatedFromGates = gates.filter(g => g.status === 'VALIDATED_COMPLETE').length
+    expect(validatedFromGates,
+      'phase_gates VALIDATED_COMPLETE count must equal phase_summary.validated_complete_count'
+    ).toBe(validatedCount)
+
+    // 3. Navigate to dashboard and verify that phase count in header/card matches
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    // Dashboard renders "{count}/7" — must match the canonical validated_complete_count
+    const phasesCard = page.locator('div').filter({ has: page.locator('p', { hasText: 'phases completed' }) }).last()
+    await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
+    await expect(phasesCard).toContainText(`${validatedCount}/7`)
+  })
+
+  // ── QF-2: Founder matrix evidence_used count agrees with venture_state.evidence_summary.total ──
+  test('QF-2: founder_matrix evidence signal matches venture_state evidence_summary', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
+    expect(stateRes.ok()).toBe(true)
+    const state = (await stateRes.json()).venture_state
+
+    const evidenceTotal = state.evidence_summary?.total ?? -1
+    expect(evidenceTotal, 'evidence_summary.total must be present').toBeGreaterThanOrEqual(0)
+
+    const matrix = state.founder_matrix
+    // If evidence exists, matrix must not have lookup_error (which would set total_count to None)
+    if (evidenceTotal > 0) {
+      const lookupFailed = (matrix.computation_warnings || [])
+        .some(w => w.source === 'evidence_lookup')
+      expect(lookupFailed,
+        `evidence_summary.total=${evidenceTotal} but founder_matrix has evidence_lookup warning — EvidenceLedger import must be src.models.ecosystem`
+      ).toBe(false)
+      // evidence_used[] in matrix must be non-empty when evidence exists
+      expect(matrix.evidence_used?.length ?? 0,
+        'founder_matrix.evidence_used must be non-empty when evidence exists'
+      ).toBeGreaterThan(0)
+    }
+
+    // source_version must declare the canonical EvidenceLedger source
+    expect(matrix.source_version?.evidence_source,
+      'founder_matrix.source_version.evidence_source must be EvidenceLedgerEntry'
+    ).toBe('EvidenceLedgerEntry')
+  })
+
+  // ── QF-8: assessment-history page uses canonical VentureState labels ──────────
+  test('QF-8 UI: /assessment-history uses canonical status labels from VentureState (not "Completed")', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    await withToken(page, _demoToken)
+    await page.goto('/assessment-history')
+    await page.waitForLoadState('networkidle')
+
+    // QF-8 AC: "Completed" must NOT appear — only canonical labels
+    const bodyText = await page.locator('body').innerText()
+    expect(bodyText, 'assessment-history must not say "Completed" — use "Validated" or "Draft complete"')
+      .not.toContain('Completed')
+
+    // At least one canonical label must appear
+    const hasCanonical = /Validated|Draft complete|In progress|Not started|Stale|Blocked/i.test(bodyText)
+    expect(hasCanonical, 'assessment-history must show at least one canonical VentureState label').toBe(true)
+  })
+
 })

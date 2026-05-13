@@ -41,6 +41,7 @@ class ApiService {
   }
 
   getHeaders() {
+    this.syncSessionFromStorage();
     const headers = { "Content-Type": "application/json" };
     if (this.sessionToken)
       headers["Authorization"] = `Bearer ${this.sessionToken}`;
@@ -103,6 +104,15 @@ class ApiService {
     }
   }
 
+  syncSessionFromStorage() {
+    if (!_storage) return this.sessionToken;
+    const storedToken = _storage.getItem(SESSION_TOKEN_KEY);
+    if (storedToken && storedToken !== this.sessionToken) {
+      this.sessionToken = storedToken;
+    }
+    return this.sessionToken;
+  }
+
   getUserData() {
     // userData is in-memory only; return current value
     return this.userData;
@@ -117,6 +127,7 @@ class ApiService {
   }
 
   isAuthenticated() {
+    this.syncSessionFromStorage();
     return !!(this.sessionToken && !this.isSessionExpired());
   }
 
@@ -157,6 +168,7 @@ class ApiService {
   }
 
   async verifySession() {
+    this.syncSessionFromStorage();
     if (!this.sessionToken)
       return { success: false, error: "No authentication token" };
     if (this.isSessionExpired()) {

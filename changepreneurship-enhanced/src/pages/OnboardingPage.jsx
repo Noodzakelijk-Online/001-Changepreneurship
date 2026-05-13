@@ -8,7 +8,7 @@
  *   Step 1 — Welcome: Promise + Warning (filter out wrong-fit users)
  *   Step 2 — Starting point: "Where are you?" routing question
  *   Step 3 — AI co-founder intro + 5 foundation questions
- *   Step 4 — Readiness snapshot: stage, main risk, next step, what NOT to do
+ *   Step 4 — Readiness snapshot: stage, main risk, next step, initial cautions
  *
  * Completion stored in localStorage (cp_onboarding_v1_done).
  * After completion → /dashboard
@@ -21,6 +21,7 @@ import {
   Target, Shield, Rocket, ChevronRight,
 } from 'lucide-react';
 import { useAssessment } from '../contexts/AssessmentContext.jsx';
+import apiService from '../services/api.js';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -130,13 +131,13 @@ function calcSnapshot(startingPoint, answers) {
   else if (startingPoint === 'no_idea') nextStep = 'Complete Phase 1: Self Discovery to find which type of venture fits you';
   else if (!hasEvidence) nextStep = 'Before building: talk to 5 potential customers about the problem (Phase 3 validation)';
 
-  const doNot = [];
-  if (isRegulated)  doNot.push('Do not launch, fundraise, or build without legal/compliance review');
-  if (!hasRunway)   doNot.push('Do not quit your job or take on debt before validating demand');
-  if (!hasEvidence) doNot.push('Do not build a product yet — validate the problem first');
-  doNot.push('Do not spend money on branding, legal, or tech before Phase 3 is complete');
+  const cautions = [];
+  if (isRegulated)  cautions.push('Regulated domain needs legal/compliance review before public action');
+  if (!hasRunway)   cautions.push('Limited runway means validation should happen before meaningful spend');
+  if (!hasEvidence) cautions.push('No market evidence yet — use customer discovery before product work');
+  cautions.push('The canonical do-not-do list will be calculated after your Venture State is created');
 
-  return { stage, mainRisk, nextStep, doNot: doNot.slice(0, 3), risks, isRegulated };
+  return { stage, mainRisk, nextStep, cautions: cautions.slice(0, 3), risks, isRegulated };
 }
 
 // ─── Step components ─────────────────────────────────────────────────────────
@@ -399,12 +400,12 @@ function StepSnapshot({ startingPoint, answers, onFinish }) {
           </div>
         </div>
 
-        {/* What NOT to do */}
-        {snap.doNot.length > 0 && (
+        {/* Initial cautions; canonical do-not-do comes from Venture State after save */}
+        {snap.cautions.length > 0 && (
           <div className="bg-yellow-500/5 border border-yellow-500/15 rounded-xl p-4">
-            <p className="text-xs font-bold text-yellow-400 uppercase tracking-widest mb-2">What not to do yet</p>
+            <p className="text-xs font-bold text-yellow-400 uppercase tracking-widest mb-2">Initial cautions</p>
             <ul className="space-y-1">
-              {snap.doNot.map((d, i) => (
+              {snap.cautions.map((d, i) => (
                 <li key={i} className="text-xs text-slate-400 flex items-start gap-1.5">
                   <span className="text-yellow-500 mt-0.5">✗</span> {d}
                 </li>
@@ -461,23 +462,22 @@ export default function OnboardingPage() {
 
     // P1-1: Backend save is required — not optional. Do not navigate if it fails.
     try {
-      const token = sessionStorage.getItem('changepreneurship_session_token')
-      if (!token) {
+      const headers = apiService.getHeaders();
+      if (!headers.Authorization || !headers.Authorization.startsWith('Bearer ')) {
         setSaveError('Session expired. Please log in again.');
         setSaving(false);
         return;
       }
-      const res = await fetch('/api/v1/onboarding/intake', {
+
+      const response = await fetch('/api/v1/onboarding/intake', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
+        headers,
+        credentials: 'include',
         body: JSON.stringify({ starting_point: startingPoint, answers }),
       })
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        setSaveError(errBody.error || `Failed to save onboarding (${res.status}). Please try again.`);
+      const result = await apiService.handleResponse(response);
+      if (!result.success) {
+        setSaveError(result.error || 'Failed to save onboarding. Please try again.');
         setSaving(false);
         return;
       }

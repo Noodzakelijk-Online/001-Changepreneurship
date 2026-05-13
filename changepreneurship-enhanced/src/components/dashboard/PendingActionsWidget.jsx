@@ -21,13 +21,16 @@ import {
 
 // Action type → human-readable label and colour
 const ACTION_META = {
-  CUSTOMER_INTERVIEW:  { label: 'Customer Interview',    color: 'cyan'   },
-  MENTOR_OUTREACH:     { label: 'Mentor Outreach',       color: 'indigo' },
-  MARKET_VALIDATION:   { label: 'Market Validation',     color: 'violet' },
-  PIVOT_ANALYSIS:      { label: 'Pivot Analysis',        color: 'amber'  },
-  TEAM_BUILDING:       { label: 'Team Building',         color: 'emerald'},
-  FUNDING_RESEARCH:    { label: 'Funding Research',      color: 'blue'   },
-  PRODUCT_TEST:        { label: 'Product Test',          color: 'pink'   },
+  CUSTOMER_INTERVIEW:      { label: 'Customer Interview',        color: 'cyan'    },
+  MENTOR_OUTREACH:         { label: 'Mentor Outreach',           color: 'indigo'  },
+  MARKET_VALIDATION:       { label: 'Market Validation',         color: 'violet'  },
+  PIVOT_ANALYSIS:          { label: 'Pivot Analysis',            color: 'amber'   },
+  TEAM_BUILDING:           { label: 'Team Building',             color: 'emerald' },
+  FUNDING_RESEARCH:        { label: 'Funding Research',          color: 'blue'    },
+  PRODUCT_TEST:            { label: 'Product Test',              color: 'pink'    },
+  VALIDATION_OUTREACH:     { label: 'Validation Outreach',       color: 'violet'  },
+  SYNC_CANONICAL_ARTIFACT: { label: 'Review Venture Insights',   color: 'teal'    },
+  RESOLVE_BLOCKER:         { label: 'Resolve Blocker',           color: 'amber'   },
 }
 
 const COLOR_CLASSES = {
@@ -38,6 +41,7 @@ const COLOR_CLASSES = {
   emerald: { border: 'border-emerald-500/30', bg: 'bg-emerald-500/10', text: 'text-emerald-400', badge: 'bg-emerald-500/15 text-emerald-300' },
   blue:    { border: 'border-blue-500/30',    bg: 'bg-blue-500/10',    text: 'text-blue-400',    badge: 'bg-blue-500/15 text-blue-300'    },
   pink:    { border: 'border-pink-500/30',    bg: 'bg-pink-500/10',    text: 'text-pink-400',    badge: 'bg-pink-500/15 text-pink-300'    },
+  teal:    { border: 'border-teal-500/30',    bg: 'bg-teal-500/10',    text: 'text-teal-400',    badge: 'bg-teal-500/15 text-teal-300'    },
   default: { border: 'border-gray-600/40',    bg: 'bg-gray-700/20',    text: 'text-gray-300',    badge: 'bg-gray-700/30 text-gray-400'    },
 }
 

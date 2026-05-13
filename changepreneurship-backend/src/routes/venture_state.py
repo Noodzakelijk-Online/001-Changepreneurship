@@ -122,7 +122,7 @@ def get_venture_state():
 # POST /api/v1/venture/state/refresh
 # ---------------------------------------------------------------------------
 @venture_state_bp.route('/venture/state/refresh', methods=['POST'])
-@limiter.limit('120 per hour')
+@limiter.limit('2000 per hour' if __import__('os').getenv('ENABLE_TEST_HELPERS','false').lower() in ('1','true','yes') else '120 per hour')
 def refresh_venture_state():
     """
     Force-recomputes the venture state and returns fresh data.

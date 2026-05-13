@@ -145,6 +145,29 @@ class AIContextBuilder:
             lines.append(f'  Phase: {next_action.get("phase_id", "?")}')
             lines.append('')
 
+        # Founder matrix modifiers from venture state
+        founder_matrix = ctx.get('venture_state', {}).get('founder_matrix', {}) or {}
+        if founder_matrix:
+            lines.append('FOUNDER OPERATING MATRIX (from VentureState — routing constraint):')
+            lines.append(f'  Primary overlay: {founder_matrix.get("primary_overlay", "unknown")}')
+            lines.append(f'  Support style: {founder_matrix.get("support_style", "standard")}')
+            if founder_matrix.get('routing_modifiers'):
+                lines.append(f'  Routing modifiers: {", ".join(founder_matrix.get("routing_modifiers", []))}')
+            if founder_matrix.get('safety_modifiers'):
+                lines.append(f'  Safety modifiers: {", ".join(founder_matrix.get("safety_modifiers", []))}')
+            lines.append('')
+
+        # Canonical do-not-do warnings
+        not_ready_for = ctx.get('venture_state', {}).get('not_ready_for', []) or []
+        if not_ready_for:
+            lines.append('CANONICAL DO-NOT-DO WARNINGS (from VentureState — do not override):')
+            for warning in not_ready_for[:_MAX_RISK_ITEMS]:
+                lines.append(
+                    f'  {warning.get("code", "UNKNOWN")}: {warning.get("reason", "")} '
+                    f'Cleared by: {warning.get("cleared_by", "")}'
+                )
+            lines.append('')
+
         # Governance
         lines.append('AI GOVERNANCE RULES (mandatory — apply to all output):')
         for rule in _GOVERNANCE_RULES['rules']:
@@ -170,6 +193,18 @@ class AIContextBuilder:
                 'source_version': ctx.get('source_version'),
                 'evidence_count': ctx.get('evidence', {}).get('total', 0),
                 'blockers_remain': bool(ctx.get('venture_state', {}).get('blockers')),
+                'not_ready_for_count': len(ctx.get('venture_state', {}).get('not_ready_for', []) or []),
+                'founder_matrix': {
+                    'primary_overlay': (
+                        ctx.get('venture_state', {}).get('founder_matrix', {}) or {}
+                    ).get('primary_overlay'),
+                    'routing_modifiers': (
+                        ctx.get('venture_state', {}).get('founder_matrix', {}) or {}
+                    ).get('routing_modifiers', []),
+                    'safety_modifiers': (
+                        ctx.get('venture_state', {}).get('founder_matrix', {}) or {}
+                    ).get('safety_modifiers', []),
+                },
                 'generated_at': ctx.get('generated_at'),
             },
         }
@@ -188,6 +223,8 @@ class AIContextBuilder:
                 'phase_gates':         state.get('phase_gates', {}),
                 'evidence_summary':    state.get('evidence_summary', {}),
                 'blockers':            state.get('blockers', []),
+                'not_ready_for':       state.get('not_ready_for', []),
+                'founder_matrix':      state.get('founder_matrix', {}),
                 'next_required_action': state.get('next_required_action', {}),
                 'current_phase':       state.get('current_phase'),
             }

@@ -156,7 +156,7 @@ export default function AppSidebar({ onClose }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { phaseGates, gatesLoading } = useVentureState();
+  const { phaseGates, gatesLoading, founderMatrix } = useVentureState();
 
   // Build numeric-keyed gate/progress maps from VentureStateContext
   const gateStatus = Object.fromEntries(
@@ -168,16 +168,15 @@ export default function AppSidebar({ onClose }) {
 
   const [collapsed, setCollapsed]         = useState({});   // which phase sections are collapsed
   const [venture, setVenture]             = useState(null); // active venture for context strip
-  const [matrix, setMatrix]               = useState(null); // founder matrix for route badge
   const [pendingCount, setPendingCount]   = useState(0);    // action badge
 
-  // Load venture context + actions from backend (no longer fetches phase gates)
+  // Load venture context + actions from backend (no longer fetches phase gates or founder matrix).
+  // Founder matrix must come from VentureStateContext only.
   useEffect(() => {
     async function load() {
       try {
-        const [activeRes, profileRes, actionsRes] = await Promise.allSettled([
+        const [activeRes, actionsRes] = await Promise.allSettled([
           apiService.request('/v1/ventures/active'),
-          apiService.request('/v1/ventures/profile'),
           apiService.request('/v1/actions/pending'),
         ]);
 
@@ -188,11 +187,6 @@ export default function AppSidebar({ onClose }) {
 
         if (activeRes.status === 'fulfilled' && activeRes.value.success) {
           setVenture(activeRes.value.data?.venture || null);
-        }
-
-        // Founder matrix for route badge
-        if (profileRes.status === 'fulfilled' && profileRes.value.success) {
-          setMatrix(profileRes.value.data?.founder_matrix || null);
         }
       } catch {
         // On network/auth error: leave state unchanged
@@ -212,7 +206,7 @@ export default function AppSidebar({ onClose }) {
 
   const isActive = (path) => location.pathname === path || location.pathname.startsWith(path + '/');
 
-  const route = (matrix?.recommended_route || '').toUpperCase()
+  const route = (founderMatrix?.recommended_route || '').toUpperCase()
   const ROUTE_BADGE = {
     CONTINUE: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
     PAUSE:    'bg-yellow-500/10 border-yellow-500/20 text-yellow-400',

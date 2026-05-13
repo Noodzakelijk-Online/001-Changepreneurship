@@ -286,21 +286,8 @@ def get_venture_profile():
             'ai_confidence':            frp.ai_confidence,
         }
 
-        # Founder Operating Matrix (CEO doc section 5.5)
-        founder_matrix = {
-            'dimensions':               dims,
-            'overall_readiness_level':  frp.overall_readiness_level,
-            'overall_status_label':     _level_label(frp.overall_readiness_level),
-            'recommended_route':        frp.recommended_route,
-            'operating_recommendation': _compute_operating_recommendation(frp),
-            'pattern_tags':             _compute_pattern_tags(frp),
-            'active_blockers':          frp.active_blockers or [],
-            'compensation_rules':       frp.compensation_rules_applied or [],
-            'burnout_signal':           bool(frp.burnout_signal),
-            'overload_signal':          bool(frp.overload_signal),
-            'ai_narrative':             frp.ai_narrative,
-            'ai_confidence':            frp.ai_confidence,
-        }
+        # Do not build a separate Founder Matrix here.
+        # The canonical matrix is attached below from VentureStateService.
 
     # ΓöÇΓöÇ Phase 3 deliverable ΓÇö Market Validity Report ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     mvr = None
@@ -598,9 +585,19 @@ def get_venture_profile():
             completed_count += 1
         draft_count = 0
 
+    try:
+        from src.services.venture_state_service import VentureStateService
+        _venture_state = VentureStateService().get_or_compute(uid)
+        founder_matrix = _venture_state.get('founder_matrix')
+    except Exception:
+        logger.warning(
+            '[venture_profile] VentureStateService founder_matrix failed uid=%d — returning null compat field',
+            uid,
+        )
+
     return jsonify({
         'venture':          venture_data,
-        'founder_matrix':   founder_matrix,
+        'founder_matrix':   founder_matrix,  # compat: canonical VentureState founder_matrix
         'deliverables':     deliverables,
         'market':           market,
         'completed_phases': completed_count,  # VALIDATED_COMPLETE only

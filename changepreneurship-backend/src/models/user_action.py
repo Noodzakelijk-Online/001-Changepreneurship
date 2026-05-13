@@ -77,6 +77,8 @@ REQUIRES_APPROVAL = {
     'RESOLVE_BLOCKER',
     # S2-2: canonical CEO-doc action types that involve customer/external contact
     'VALIDATION_OUTREACH',
+    # User-facing review actions — founder must explicitly acknowledge before platform executes
+    'SYNC_CANONICAL_ARTIFACT',
 }
 
 # Actions that are always automatic (drafts, reads, searches)
@@ -94,7 +96,7 @@ AUTO_APPROVE = {
     # S2-2: canonical CEO-doc types that are internal / non-sending
     'ADD_REQUIRED_EVIDENCE',
     'RESOLVE_BLOCKER',
-    'SYNC_CANONICAL_ARTIFACT',
+    # SYNC_CANONICAL_ARTIFACT moved to REQUIRES_APPROVAL (user-facing review action)
     'GENERATE_MISSING_DELIVERABLE',
     'REVIEW_STALE_DELIVERABLE',
     'RECORD_EXTERNAL_OUTCOME',
