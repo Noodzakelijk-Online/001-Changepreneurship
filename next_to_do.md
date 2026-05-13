@@ -24,6 +24,7 @@ It is now a canonical venture-state ecosystem skeleton with:
 - AI context contract that forbids AI from validating phases or removing blockers.
 - Full VOS with 12 record types: assumptions, contacts, outreach, risks, decisions, relationships, tasks, documents, metrics, integrations, approvals, versions.
 - Product events wired into VOS: propose/approve/execute/confirm actions → TaskRecord + ApprovalRecord + MetricRecord; deliverable approve → ApprovalRecord; deliverable export → DocumentRecord.
+- Honest execution policy layer: `ActionExecutionPolicyService` checks ExternalConnection status before any execution attempt; every execute response includes `execution_policy` with `execution_mode` and `can_execute_live`.
 
 Current maturity:
 
@@ -35,7 +36,7 @@ Target maturity:
 
 ## 1. Verified Test Snapshot
 
-Verified on 2026-05-13 through Docker (P0-1 + P1-1 + P1-2 pass):
+Verified on 2026-05-13 through Docker (P0-1 + P1-1 + P1-2 + P2-1 pass):
 
 ```powershell
 docker compose up -d --build backend
@@ -47,12 +48,12 @@ $env:RATELIMIT_ENABLED='false'; docker compose --profile e2e run --rm playwright
 
 Results:
 
-- Guard suite: `142 passed`
-- Action lifecycle suite: `18 passed`
+- Guard suite: `145 passed`
+- Action lifecycle suite: `20 passed`
 - Platform source-of-truth suite: `17 passed`
 - Ecosystem source-of-truth suite: `47 passed, 1 skipped`
 
-Do not reopen any P0/P1 task unless a suite actually fails again.
+Do not reopen any P0/P1/P2-1 task unless a suite actually fails again.
 
 ## 2. Non-Negotiable CEO Doctrine
 
@@ -102,6 +103,7 @@ These are the current gaps after the green P0-P1 suites:
 - **P0-2**: `next_to_do.md` kept as current truth after each pass — done (this file).
 - **P1-1**: 7 new VOS record models (RelationshipRecord, TaskRecord, DocumentRecord, MetricRecord, IntegrationRecord, ApprovalRecord, VersionRecord) + Alembic migration + read endpoints + VOS summary upgraded to `v1_structural` — done.
 - **P1-2**: Product events wired into VOS — action propose/approve/execute/confirm → TaskRecord + ApprovalRecord + MetricRecord; deliverable approve → ApprovalRecord; deliverable export → DocumentRecord — done. Guard 112 and Guard-G updated to reflect v1_structural.
+- **P2-1**: `ActionExecutionPolicyService` created — evaluates ExternalConnection eligibility (platform match, active status, permission level, token expiry); `prepare_execution()` now returns `execution_policy` with `execution_mode`, `can_execute_live`, `blocked_reason`; Guard-AE/AF/AG added (145 total); action-lifecycle suite now 20 passed — done.
 
 Everything below is ordered by priority.
 
