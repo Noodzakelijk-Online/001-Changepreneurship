@@ -881,3 +881,103 @@ test.describe('P3-2: Progress/outcome snapshot', () => {
   })
 
 })
+
+// ═════════════════════════════════════════════════════════════════════════════
+// P5-2: FirstSnapshotService — backend tests
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('P5-2: First snapshot service — intake paths', () => {
+
+  function intakeBody(startingPoint, answers) {
+    return { starting_point: startingPoint, answers }
+  }
+
+  test('P5-2: normal path (vague_idea, some evidence) succeeds with founder_readiness + idea_clarity', async ({ page }) => {
+    const { ok, status, body } = await apiPost(page, '/v1/onboarding/intake', intakeBody('vague_idea', {
+      q_problem: 'Small business owners waste hours on invoicing that could be automated.',
+      q_who: 'Freelancers with 5 to 20 clients who are not accountants.',
+      q_evidence: 'I interviewed 5 freelancers who confirmed this is painful and costs 3 hours/week.',
+      q_runway: '6 months',
+      q_time: '10 hours per week',
+      q_fear: 'That my savings will run out before I validate the idea.',
+      q_regulatory: '',
+    }))
+    expect(ok, `normal intake must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
+    expect(body.snapshot, 'snapshot must be present').toBeTruthy()
+    expect(body.founder_readiness, 'founder_readiness must be present').toBeTruthy()
+    expect(['HIGH', 'MEDIUM', 'LOW']).toContain(body.founder_readiness)
+    expect(body.idea_clarity, 'idea_clarity must be present').toBeTruthy()
+    expect(['CLEAR', 'ROUGH', 'NONE']).toContain(body.idea_clarity)
+    expect(body.evidence_signal, 'evidence_signal must be present').toBeTruthy()
+    expect(body.confidence, 'confidence must be present').toBeTruthy()
+    expect(body.is_regulated).toBe(false)
+    expect(body.regulatory_caution).toBeNull()
+  })
+
+  test('P5-2: low runway path correctly identifies financial risk', async ({ page }) => {
+    const { ok, body } = await apiPost(page, '/v1/onboarding/intake', intakeBody('vague_idea', {
+      q_problem: 'I want to solve a problem.',
+      q_who: 'Small businesses.',
+      q_evidence: 'none',
+      q_runway: '0 months, no money',
+      q_time: '5 hours',
+      q_fear: 'Running out of money.',
+      q_regulatory: '',
+    }))
+    expect(ok).toBe(true)
+    const allRisks = body.snapshot?.all_risks || []
+    const hasRunwayRisk = allRisks.some(r => r.toLowerCase().includes('runway') || r.toLowerCase().includes('financial'))
+    expect(hasRunwayRisk, 'low runway must produce financial runway risk').toBe(true)
+  })
+
+  test('P5-2: no idea starting point routes to phase 1', async ({ page }) => {
+    const { ok, body } = await apiPost(page, '/v1/onboarding/intake', intakeBody('no_idea', {
+      q_problem: '',
+      q_who: '',
+      q_evidence: 'none',
+      q_runway: '12 months',
+      q_time: '20 hours per week',
+      q_fear: 'Not knowing where to start.',
+      q_regulatory: '',
+    }))
+    expect(ok).toBe(true)
+    expect(body.initial_phase_route, 'no_idea must route to phase 1').toBe(1)
+    expect(body.snapshot?.venture_stage, 'stage must be idea discovery').toMatch(/idea discovery/i)
+  })
+
+  test('P5-2: regulated sector triggers regulatory_caution and is_regulated=true', async ({ page }) => {
+    const { ok, body } = await apiPost(page, '/v1/onboarding/intake', intakeBody('regulated_high_risk', {
+      q_problem: 'A healthcare app for tracking patient vital signs.',
+      q_who: 'Hospital staff and patients.',
+      q_evidence: 'Spoke to 3 nurses.',
+      q_runway: '12 months',
+      q_time: '20 hours per week',
+      q_fear: 'Legal liability from medical advice.',
+      q_regulatory: 'Healthcare, HIPAA, FDA cleared device potentially.',
+    }))
+    expect(ok).toBe(true)
+    expect(body.is_regulated, 'regulated sector must set is_regulated=true').toBe(true)
+    expect(body.regulatory_caution, 'regulated sector must return regulatory_caution').toBeTruthy()
+  })
+
+  test('P5-2: GET /onboarding/snapshot returns snapshot after intake', async ({ page }) => {
+    // Ensure intake is done first
+    await apiPost(page, '/v1/onboarding/intake', intakeBody('clear_idea', {
+      q_problem: 'Founders struggle to find early customers for B2B SaaS products.',
+      q_who: 'Early-stage B2B SaaS founders.',
+      q_evidence: 'Surveyed 20 founders — 17 said this is their #1 challenge.',
+      q_runway: '9 months',
+      q_time: '15 hours per week',
+      q_fear: 'Competition from larger incumbents.',
+      q_regulatory: '',
+    }))
+
+    const { ok, status, body } = await apiGet(page, '/v1/onboarding/snapshot')
+    expect(ok, `snapshot must return 200, got ${status}: ${JSON.stringify(body)}`).toBe(true)
+    expect(body.completed, 'snapshot must be marked completed').toBe(true)
+    expect(body.snapshot, 'snapshot object must be present').toBeTruthy()
+    expect(['HIGH', 'MEDIUM', 'LOW', null]).toContain(body.founder_readiness)
+    expect(['CLEAR', 'ROUGH', 'NONE', null]).toContain(body.idea_clarity)
+    expect(typeof body.is_regulated, 'is_regulated must be boolean').toBe('boolean')
+  })
+
+})

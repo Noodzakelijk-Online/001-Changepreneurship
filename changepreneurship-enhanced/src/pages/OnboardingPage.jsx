@@ -27,12 +27,16 @@ import { useAssessment } from '../contexts/AssessmentContext.jsx';
 const ONBOARDING_KEY = 'cp_onboarding_v1_done';
 
 const STARTING_POINTS = [
-  { id: 'vague_idea',  icon: Lightbulb,  label: 'I have a rough idea',           desc: 'Something I want to explore but haven\'t fully defined yet',       targetSlug: 'self-discovery-assessment' },
-  { id: 'clear_idea',  icon: Target,     label: 'I have a clear concept',         desc: 'I know the problem and have a solution in mind',                   targetSlug: 'idea-discovery-assessment' },
-  { id: 'side_hustle', icon: TrendingUp, label: 'I already have something going', desc: 'Early traction, a few customers, or revenue',                      targetSlug: 'market-research' },
-  { id: 'no_idea',     icon: Brain,      label: 'No specific idea yet',           desc: 'I want to be entrepreneurial but don\'t know what to build',       targetSlug: 'self-discovery-assessment' },
-  { id: 'impact',      icon: Users,      label: 'Social / civic / mission',       desc: 'Non-profit, cooperative, community project, or social enterprise', targetSlug: 'self-discovery-assessment' },
-  { id: 'returning',   icon: Shield,     label: 'I\'ve tried before',             desc: 'Returning from a previous failed or paused venture',               targetSlug: 'self-discovery-assessment' },
+  { id: 'vague_idea',            icon: Lightbulb,  label: 'I have a rough idea',             desc: 'Something I want to explore but haven\'t fully defined yet',       targetSlug: 'self-discovery-assessment' },
+  { id: 'clear_idea',            icon: Target,     label: 'I have a clear concept',           desc: 'I know the problem and have a solution in mind',                   targetSlug: 'idea-discovery-assessment' },
+  { id: 'side_hustle',           icon: TrendingUp, label: 'I already have something going',   desc: 'Early traction, a few customers, or revenue',                      targetSlug: 'market-research' },
+  { id: 'no_idea',               icon: Brain,      label: 'No specific idea yet',             desc: 'I want to be entrepreneurial but don\'t know what to build',       targetSlug: 'self-discovery-assessment' },
+  { id: 'impact',                icon: Users,      label: 'Social / civic / mission',         desc: 'Non-profit, cooperative, community project, or social enterprise', targetSlug: 'self-discovery-assessment' },
+  { id: 'returning',             icon: Shield,     label: 'I\'ve tried before',               desc: 'Returning from a previous failed or paused venture',               targetSlug: 'self-discovery-assessment' },
+  // P5-3: additional starting points
+  { id: 'team_venture',          icon: Users,      label: 'Team venture',                     desc: 'Two or more co-founders starting together',                        targetSlug: 'self-discovery-assessment' },
+  { id: 'regulated_high_risk',   icon: Shield,     label: 'High-risk or regulated domain',    desc: 'Health, finance, legal, pharma, crypto, or other regulated space',  targetSlug: 'self-discovery-assessment' },
+  { id: 'restart_after_failure', icon: Rocket,     label: 'Restarting after a failure',       desc: 'A previous venture ended — starting fresh with experience',         targetSlug: 'self-discovery-assessment' },
 ];
 
 const FOUNDATION_QUESTIONS = [
@@ -66,16 +70,30 @@ const FOUNDATION_QUESTIONS = [
     placeholder: 'e.g. 5 hours on weekends, 20 hours as a side project, full-time...',
     hint: 'Not what you wish — what is actually available this week.',
   },
+  // P5-3: additional high-signal questions
+  {
+    id: 'q_fear',
+    question: 'What is your biggest fear or risk with this venture?',
+    placeholder: 'e.g. Wasting 2 years and not getting any customers, or competitors already exist...',
+    hint: 'Honest answers here help the platform route you to the right support.',
+  },
+  {
+    id: 'q_regulatory',
+    question: 'Is your idea in a regulated or legally sensitive domain?',
+    placeholder: 'e.g. Healthcare, finance, food, children, data privacy, crypto, weapons...',
+    hint: 'If yes, special guidance applies. Leave blank if not applicable.',
+  },
 ];
 
 // ─── Simple risk calculator ───────────────────────────────────────────────────
 
 function calcSnapshot(startingPoint, answers) {
-  const runway   = (answers.q_runway   || '').toLowerCase();
-  const time     = (answers.q_time     || '').toLowerCase();
-  const evidence = (answers.q_evidence || '').toLowerCase();
-  const problem  = answers.q_problem   || '';
-  const who      = answers.q_who       || '';
+  const runway     = (answers.q_runway     || '').toLowerCase();
+  const time       = (answers.q_time       || '').toLowerCase();
+  const evidence   = (answers.q_evidence   || '').toLowerCase();
+  const problem    = answers.q_problem     || '';
+  const who        = answers.q_who         || '';
+  const regulatory = (answers.q_regulatory || '').toLowerCase();
 
   const hasRunway   = !['0', 'none', 'nothing', 'zero', 'no money', 'broke'].some(w => runway.includes(w));
   const hasTime     = !['0', 'no time', 'none', 'not available'].some(w => time.includes(w));
@@ -83,12 +101,21 @@ function calcSnapshot(startingPoint, answers) {
   const hasProblem  = problem.length > 20;
   const hasWho      = who.length > 15 && !who.toLowerCase().includes('everyone');
 
+  // P5-3: regulated detection
+  const REGULATED_KW = ['health', 'medical', 'pharma', 'finance', 'bank', 'insurance', 'legal', 'crypto', 'child', 'school', 'gdpr', 'fda', 'hipaa', 'weapon', 'gambling', 'cannabis'];
+  const combinedText = [problem, who, regulatory].join(' ').toLowerCase();
+  const isRegulated = startingPoint === 'regulated_high_risk' || REGULATED_KW.some(k => combinedText.includes(k));
+
   let stage = 'Rough Idea Stage';
   if (startingPoint === 'side_hustle') stage = 'Early Traction Stage';
   else if (startingPoint === 'clear_idea' && hasEvidence) stage = 'Concept Validation Stage';
   else if (startingPoint === 'no_idea') stage = 'Idea Discovery Stage';
+  else if (startingPoint === 'regulated_high_risk') stage = 'High-Risk / Regulated Stage';
+  else if (startingPoint === 'team_venture') stage = 'Team Venture Stage';
+  else if (startingPoint === 'restart_after_failure') stage = 'Restart Stage (prior experience)';
 
   const risks = [];
+  if (isRegulated)  risks.push('Regulated domain — legal/compliance review required before any public action');
   if (!hasRunway)   risks.push('Financial runway is limited — avoid spending money before first validation');
   if (!hasTime)     risks.push('Time availability is very limited — set a minimum weekly commitment');
   if (!hasEvidence) risks.push('No market evidence yet — building before validation is the #1 cause of failure');
@@ -98,15 +125,18 @@ function calcSnapshot(startingPoint, answers) {
   const mainRisk = risks[0] || 'Move to Phase 1 to identify your specific readiness gaps';
 
   let nextStep = 'Complete Phase 1: Self Discovery to understand your founder readiness and get a personalised route';
-  if (startingPoint === 'side_hustle') nextStep = 'Complete Phase 3: Market Research to validate what\'s working and why';
+  if (isRegulated) nextStep = 'Get legal/compliance guidance first, then begin Phase 1: Self Discovery';
+  else if (startingPoint === 'side_hustle') nextStep = 'Complete Phase 3: Market Research to validate what\'s working and why';
   else if (startingPoint === 'no_idea') nextStep = 'Complete Phase 1: Self Discovery to find which type of venture fits you';
+  else if (!hasEvidence) nextStep = 'Before building: talk to 5 potential customers about the problem (Phase 3 validation)';
 
   const doNot = [];
-  if (!hasRunway)  doNot.push('Do not quit your job or take on debt before validating demand');
+  if (isRegulated)  doNot.push('Do not launch, fundraise, or build without legal/compliance review');
+  if (!hasRunway)   doNot.push('Do not quit your job or take on debt before validating demand');
   if (!hasEvidence) doNot.push('Do not build a product yet — validate the problem first');
   doNot.push('Do not spend money on branding, legal, or tech before Phase 3 is complete');
 
-  return { stage, mainRisk, nextStep, doNot: doNot.slice(0, 2), risks };
+  return { stage, mainRisk, nextStep, doNot: doNot.slice(0, 3), risks, isRegulated };
 }
 
 // ─── Step components ─────────────────────────────────────────────────────────
@@ -314,6 +344,22 @@ function StepSnapshot({ startingPoint, answers, onFinish }) {
       </div>
 
       <div className="space-y-4 mb-8">
+
+        {/* Regulatory caution — always first if applicable (P5-3) */}
+        {snap.isRegulated && (
+          <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4">
+            <div className="flex items-start gap-2">
+              <Shield className="h-4 w-4 text-red-400 mt-0.5 shrink-0" />
+              <div>
+                <p className="text-xs font-bold text-red-400 uppercase tracking-widest mb-1">Regulated / High-Risk Domain</p>
+                <p className="text-sm text-red-300">
+                  Your venture appears to be in a regulated or legally sensitive space. Legal and compliance
+                  review is required before any public action, fundraising, or product launch.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Stage */}
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">

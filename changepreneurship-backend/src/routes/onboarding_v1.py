@@ -33,98 +33,26 @@ onboarding_v1_bp = Blueprint('onboarding_v1', __name__)
 
 # ── Starting point → recommended phase (1-7) ─────────────────────────────────
 _STARTING_POINT_PHASE = {
-    'vague_idea':   1,
-    'no_idea':      1,
-    'impact':       1,
-    'returning':    1,
-    'clear_idea':   2,
-    'side_hustle':  3,
+    'vague_idea':            1,
+    'no_idea':               1,
+    'impact':                1,
+    'returning':             1,
+    'restart_after_failure': 1,
+    'clear_idea':            2,
+    'side_hustle':           3,
+    'team_venture':          2,
+    'regulated_high_risk':   1,
 }
 
-# ── Snapshot computation (same logic as the FE calcSnapshot, but canonical) ──
+# ── Snapshot computation — delegates to FirstSnapshotService (P5-2) ──────────
 
 def _compute_snapshot(starting_point: str, answers: dict) -> dict:
     """
     Deterministic snapshot from intake answers.
-    Returns: stage, biggest_risk, next_step, do_not_do_yet, all_risks.
+    Returns: stage, biggest_risk, next_step, do_not_do_yet, all_risks + P5-2 fields.
     """
-    runway   = (answers.get('q_runway', '')   or '').lower()
-    time_pw  = (answers.get('q_time', '')     or '').lower()
-    evidence = (answers.get('q_evidence', '') or '').lower()
-    problem  = answers.get('q_problem', '') or ''
-    who      = answers.get('q_who', '')     or ''
-
-    low_runway   = any(w in runway   for w in ['0', 'none', 'nothing', 'zero', 'no money', 'broke'])
-    low_time     = any(w in time_pw  for w in ['0', 'no time', 'none', 'not available'])
-    no_evidence  = (any(w in evidence for w in ['none', 'no proof', 'zero', 'nothing'])
-                    or len(evidence) < 10)
-    no_problem   = len(problem) < 20
-    broad_who    = len(who) < 15 or 'everyone' in who.lower()
-
-    has_runway   = not low_runway
-    has_time     = not low_time
-    has_evidence = not no_evidence
-    has_problem  = not no_problem
-    has_who      = not broad_who
-
-    # Stage
-    if starting_point == 'side_hustle':
-        stage = 'Early Traction Stage'
-    elif starting_point == 'clear_idea' and has_evidence:
-        stage = 'Concept Validation Stage'
-    elif starting_point == 'no_idea':
-        stage = 'Idea Discovery Stage'
-    else:
-        stage = 'Rough Idea Stage'
-
-    # Risks (ordered by severity)
-    risks = []
-    if not has_runway:
-        risks.append('Financial runway is limited — avoid spending money before first validation')
-    if not has_time:
-        risks.append('Time availability is very limited — set a minimum weekly commitment')
-    if not has_evidence:
-        risks.append('No market evidence yet — building before validation is the #1 cause of failure')
-    if not has_problem:
-        risks.append('Problem is not clearly defined — first step is problem articulation')
-    if not has_who:
-        risks.append('Target user is too broad — "everyone" is not a customer segment')
-
-    biggest_risk = risks[0] if risks else 'Move to Phase 1 to identify your specific readiness gaps'
-
-    # Next step (canonical — no-evidence user gets validation action, not build/launch)
-    if starting_point == 'side_hustle':
-        next_step = 'Complete Phase 3: Market Research to validate what\'s working and why'
-    elif starting_point == 'no_idea':
-        next_step = 'Complete Phase 1: Self Discovery to find which type of venture fits you'
-    elif not has_evidence:
-        next_step = (
-            'Before building anything, gather real market evidence: '
-            'talk to 5 potential customers about the problem (Phase 3 validation)'
-        )
-    else:
-        next_step = (
-            'Complete Phase 1: Self Discovery to understand your founder readiness '
-            'and get a personalised route'
-        )
-
-    # Do not do yet
-    do_not = []
-    if not has_runway:
-        do_not.append('Do not quit your job or take on debt before validating demand')
-    if not has_evidence:
-        do_not.append('Do not build a product yet — validate the problem first')
-    do_not.append('Do not spend money on branding, legal, or tech before Phase 3 is complete')
-    do_not = do_not[:2]
-
-    return {
-        'stage': stage,
-        'biggest_risk': biggest_risk,
-        'next_step': next_step,
-        'do_not_do_yet': do_not,
-        'all_risks': risks,
-        'has_evidence': has_evidence,
-    }
+    from src.services.first_snapshot_service import FirstSnapshotService
+    return FirstSnapshotService().compute(starting_point, answers)
 
 
 # ─── POST /api/v1/onboarding/intake ─────────────────────────────────────────
@@ -165,6 +93,8 @@ def onboarding_intake():
     VALID_STARTING_POINTS = {
         'vague_idea', 'clear_idea', 'side_hustle',
         'no_idea', 'impact', 'returning',
+        # P5-2: additional starting points
+        'team_venture', 'regulated_high_risk', 'restart_after_failure',
     }
     if starting_point and starting_point not in VALID_STARTING_POINTS:
         return jsonify({'error': f'Invalid starting_point: {starting_point}'}), 400
@@ -205,7 +135,20 @@ def onboarding_intake():
     snapshot.first_next_action = computed['next_step']
     snapshot.do_not_do_yet = computed['do_not_do_yet']
     snapshot.all_risks = computed['all_risks']
-    snapshot.raw_intake = data
+    # P5-2: store enhanced fields in raw_intake alongside raw answers
+    snapshot.raw_intake = {
+        **data,
+        '_snapshot': {
+            'founder_readiness': computed.get('founder_readiness'),
+            'idea_clarity': computed.get('idea_clarity'),
+            'evidence_signal': computed.get('evidence_signal'),
+            'initial_phase_route': computed.get('initial_phase_route'),
+            'confidence': computed.get('confidence'),
+            'confidence_reason': computed.get('confidence_reason'),
+            'is_regulated': computed.get('is_regulated', False),
+            'regulatory_caution': computed.get('regulatory_caution'),
+        },
+    }
     snapshot.completed = True
     snapshot.completed_at = datetime.utcnow()
     snapshot.updated_at = datetime.utcnow()
@@ -245,7 +188,86 @@ def onboarding_intake():
         'snapshot': snapshot.to_dict(),
         'first_next_action': snapshot.first_next_action,
         'venture_state_refreshed': True,
+        # P5-2: enhanced snapshot fields for UI display
+        'founder_readiness': computed.get('founder_readiness'),
+        'idea_clarity': computed.get('idea_clarity'),
+        'evidence_signal': computed.get('evidence_signal'),
+        'initial_phase_route': computed.get('initial_phase_route'),
+        'confidence': computed.get('confidence'),
+        'confidence_reason': computed.get('confidence_reason'),
+        'is_regulated': computed.get('is_regulated', False),
+        'regulatory_caution': computed.get('regulatory_caution'),
     }), 201
+
+
+# ─── GET /api/v1/onboarding/snapshot  — P5-2 ─────────────────────────────────
+
+@onboarding_v1_bp.route('/onboarding/snapshot', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_onboarding_snapshot():
+    """
+    P5-2: Return the full first snapshot including enhanced classification fields.
+
+    Returns:
+      {
+        completed: bool,
+        snapshot: {...} | null,
+        founder_readiness: HIGH|MEDIUM|LOW|null,
+        idea_clarity: CLEAR|ROUGH|NONE|null,
+        evidence_signal: EXISTS|WEAK|NONE|null,
+        initial_phase_route: 1-7|null,
+        confidence: HIGH|MEDIUM|LOW|null,
+        confidence_reason: str|null,
+        is_regulated: bool,
+        regulatory_caution: str|null,
+      }
+    """
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.onboarding import OnboardingSnapshot
+
+    snapshot = OnboardingSnapshot.query.filter_by(user_id=user.id).first()
+    if not snapshot:
+        return jsonify({
+            'completed': False,
+            'snapshot': None,
+            'founder_readiness': None,
+            'idea_clarity': None,
+            'evidence_signal': None,
+            'initial_phase_route': None,
+            'confidence': None,
+            'confidence_reason': None,
+            'is_regulated': False,
+            'regulatory_caution': None,
+        }), 200
+
+    # Extract P5-2 fields from raw_intake._snapshot if stored, else recompute
+    raw = snapshot.raw_intake or {}
+    stored_snap = raw.get('_snapshot', {}) if isinstance(raw, dict) else {}
+    answers = raw.get('answers', {}) if isinstance(raw, dict) else {}
+
+    if not stored_snap and snapshot.starting_point:
+        # Recompute from stored answers (backward compat)
+        from src.services.first_snapshot_service import FirstSnapshotService
+        computed = FirstSnapshotService().compute(snapshot.starting_point or '', answers)
+        stored_snap = {
+            'founder_readiness': computed.get('founder_readiness'),
+            'idea_clarity': computed.get('idea_clarity'),
+            'evidence_signal': computed.get('evidence_signal'),
+            'initial_phase_route': computed.get('initial_phase_route'),
+            'confidence': computed.get('confidence'),
+            'confidence_reason': computed.get('confidence_reason'),
+            'is_regulated': computed.get('is_regulated', False),
+            'regulatory_caution': computed.get('regulatory_caution'),
+        }
+
+    return jsonify({
+        'completed': snapshot.completed,
+        'snapshot': snapshot.to_dict(),
+        **stored_snap,
+    }), 200
 
 
 # ─── GET /api/v1/onboarding/state ────────────────────────────────────────────
