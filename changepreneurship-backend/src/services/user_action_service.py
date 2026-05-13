@@ -333,6 +333,22 @@ class UserActionService:
             if not action.transition('EXECUTED', actor='system', data={'executor': 'live'}):
                 raise ValueError(f'Cannot transition to EXECUTED from {action.approval_status}')
             db.session.commit()
+
+            # P2-4: Record VOS TaskRecord COMPLETED + MetricRecord after live execution (non-blocking)
+            try:
+                from src.services.vos_record_service import VentureOperatingRecordService
+                from src.models.venture_record import VentureRecord
+                _vos = VentureOperatingRecordService()
+                _v = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
+                _vos.record_manual_execution_confirmed(
+                    user_id,
+                    _v.id if _v else None,
+                    action,
+                    result_summary=artifact.get('result_summary', 'Live execution completed'),
+                )
+            except Exception:
+                logger.warning('[UserActionService] VOS live execution wiring failed action_id=%s', action.id)
+
             return {'action': action.to_dict(), 'artifact': artifact, 'execution_policy': policy}
 
         else:

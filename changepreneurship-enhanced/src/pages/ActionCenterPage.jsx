@@ -16,6 +16,7 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext' // Sprint E6
+import VentureGuidancePanel from '../components/VentureGuidancePanel'
 import {
   ClipboardList, CheckCircle2, XCircle, Clock, Zap, Send,
   Search, FileText, Users, ChevronDown, ChevronUp, RefreshCw,
@@ -36,6 +37,8 @@ const ACTION_META = {
   DRAFT_OUTREACH:              { label: 'Draft Outreach Email',    icon: MessageSquare, color: 'blue' },
   DRAFT_FOLLOWUP:              { label: 'Draft Follow-up',         icon: MessageSquare, color: 'slate' },
   IMPROVE_PROFILE_SUGGESTION:  { label: 'Profile Improvement',     icon: Star,          color: 'yellow' },
+  // P2-5: Sandbox executor type — internal test delivery only
+  SANDBOX_OUTREACH:            { label: 'Sandbox Outreach [TEST]',  icon: Zap,           color: 'cyan'  },
 }
 
 const STATUS_META = {
@@ -386,16 +389,40 @@ function ActionCard({ action, onRefresh }) {
               <div className={`border rounded-lg p-2 mb-2 text-xs ${
                 action.result_data.execution_mode === 'MANUAL_SEND_REQUIRED' || action.result_data.execution_mode === 'MANUAL'
                   ? 'bg-amber-500/5 border-amber-500/15 text-amber-400'
+                  : action.result_data.execution_mode === 'LIVE_EXTERNAL_SEND'
+                  ? 'bg-cyan-500/5 border-cyan-500/15 text-cyan-300'
                   : 'bg-emerald-500/5 border-emerald-500/15 text-emerald-400'
               }`}>
                 {(action.result_data.execution_mode === 'MANUAL_SEND_REQUIRED' || action.result_data.execution_mode === 'MANUAL') && (
                   <span className="font-semibold mr-1">[Manual]</span>
                 )}
-                {action.result_data.content_preview
+                {/* P2-5: Sandbox live execution receipt — clearly labeled as test, not real send */}
+                {action.result_data.execution_mode === 'LIVE_EXTERNAL_SEND' && (
+                  <div>
+                    <span className="font-semibold text-cyan-400 mr-1">[Sandbox Test Delivery]</span>
+                    <span className="text-cyan-500/70">Not a real external send.</span>
+                    {action.result_data.result_summary && (
+                      <div className="mt-1">{action.result_data.result_summary}</div>
+                    )}
+                    {action.result_data.external_receipt_id && (
+                      <div className="mt-1 font-mono text-[10px] text-cyan-600">
+                        Receipt: {action.result_data.external_receipt_id}
+                      </div>
+                    )}
+                    {action.result_data.execution_finished_at && (
+                      <div className="text-[10px] text-cyan-700 mt-0.5">
+                        Delivered: {fmtDate(action.result_data.execution_finished_at)}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {action.result_data.execution_mode !== 'LIVE_EXTERNAL_SEND' && (
+                  action.result_data.content_preview
                   || action.result_data.summary
                   || action.result_data.outcome
                   || action.result_data.message
-                  || 'No execution result recorded yet'}
+                  || 'No execution result recorded yet'
+                )}
               </div>
             )}
 
@@ -785,6 +812,11 @@ export default function ActionCenterPage() {
             </button>
           </div>
         )}
+
+        {/* P4-2: Guidance panel — compact, same source as dashboard and mind map */}
+        <div className="mb-6">
+          <VentureGuidancePanel compact />
+        </div>
 
         {/* Sprint E6: Recommended Action Hero */}
         <RecommendedActionHero recommendation={recommendations[0]} />

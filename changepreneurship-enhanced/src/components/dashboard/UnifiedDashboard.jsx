@@ -13,6 +13,7 @@ import PostJourneyPanel from './PostJourneyPanel'
 import StaleDataBanner from './StaleDataBanner'
 import PendingActionsWidget from './PendingActionsWidget'
 import ContradictionBanner from './ContradictionBanner'
+import VentureGuidancePanel from '../VentureGuidancePanel'
 import apiService from '../../services/api'
 import { 
   User, 
@@ -588,6 +589,9 @@ const UnifiedDashboard = () => {
 
         {/* Sprint P1: Active Blockers */}
         <BlockersPanel blockers={blockers} />
+
+        {/* P4-2: VentureGuidancePanel — deterministic next responsible action */}
+        <VentureGuidancePanel />
 
         {/* Post-journey panel — only visible when all 7 phases complete */}
         <PostJourneyPanel />

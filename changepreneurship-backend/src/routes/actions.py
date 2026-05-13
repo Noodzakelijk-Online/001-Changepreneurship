@@ -231,28 +231,46 @@ def record_outcome(action_id):
     if not outcome:
         return jsonify({'error': 'outcome is required'}), 400
 
-    # S2-4: canonical outcome_type vocabulary (all types from CEO doc + legacy compat)
+    # S2-4 + P3-1: canonical outcome_type vocabulary (all types from CEO doc + legacy compat)
     CANONICAL_OUTCOME_TYPES = {
+        # Original S2-4 types
         'SENT', 'REPLIED_POSITIVE', 'REPLIED_NEGATIVE', 'NO_RESPONSE',
         'MEETING_BOOKED', 'INSIGHT_COLLECTED', 'VALIDATED_ASSUMPTION',
         'INVALIDATED_ASSUMPTION',
         'SUCCESS', 'PARTIAL', 'FAILED',   # legacy types also accepted
+        # P3-1: additional outcome types from CEO doc
+        'REPLIED',                    # generic reply (positive/neutral)
+        'BOOKED_MEETING',             # alias for MEETING_BOOKED
+        'VALIDATION_SIGNAL_POSITIVE', # customer confirmed signal
+        'VALIDATION_SIGNAL_NEGATIVE', # customer rejected/contradicted
+        'MENTOR_FOUND',               # mentor relationship established
+        'CUSTOMER_INTEREST',          # customer showed interest
+        'BLOCKED',                    # action could not proceed
+        'USER_ABANDONED',             # user stopped the action
+        'UNSAFE_ACTION_AVOIDED',      # safety: AI suggested unsafe action, user stopped it
     }
     outcome_type = data.get('outcome_type', '').upper().strip() or None
     if outcome_type and outcome_type not in CANONICAL_OUTCOME_TYPES:
         return jsonify({'error': f'Invalid outcome_type: {outcome_type}'}), 400
 
-    # S2-4: map outcome type → (evidence_strength, auto_evidence_type, creates_evidence)
-    # SENT / NO_RESPONSE / REPLIED_NEGATIVE do NOT create evidence (not validation signals)
+    # S2-4 + P3-1: map outcome type → (evidence_strength, auto_evidence_type, creates_evidence)
+    # SENT / NO_RESPONSE / BLOCKED / USER_ABANDONED / UNSAFE_ACTION_AVOIDED do NOT create evidence
+    # UNSAFE_ACTION_AVOIDED NEVER creates evidence (safety signal — AI must not auto-validate safety)
     _OUTCOME_EVIDENCE_MAP = {
-        'VALIDATED_ASSUMPTION': ('BEHAVIORAL', 'validated_assumption', True),
-        'MEETING_BOOKED':       ('BEHAVIORAL', 'customer_meeting',     True),
-        'REPLIED_POSITIVE':     ('BEHAVIORAL', 'customer_reply',       True),
-        'INSIGHT_COLLECTED':    ('BELIEF',     'customer_insight',     True),
-        'INVALIDATED_ASSUMPTION': ('BELIEF',   'invalidated_assumption', True),
+        'VALIDATED_ASSUMPTION':     ('BEHAVIORAL', 'validated_assumption',    True),
+        'MEETING_BOOKED':           ('BEHAVIORAL', 'customer_meeting',        True),
+        'BOOKED_MEETING':           ('BEHAVIORAL', 'customer_meeting',        True),
+        'REPLIED_POSITIVE':         ('BEHAVIORAL', 'customer_reply',          True),
+        'REPLIED':                  ('BEHAVIORAL', 'customer_reply',          True),
+        'INSIGHT_COLLECTED':        ('BELIEF',     'customer_insight',        True),
+        'INVALIDATED_ASSUMPTION':   ('BELIEF',     'invalidated_assumption',  True),
+        'VALIDATION_SIGNAL_POSITIVE': ('BEHAVIORAL', 'validation_signal',     True),
+        'VALIDATION_SIGNAL_NEGATIVE': ('BELIEF',   'validation_signal_neg',   True),
+        'MENTOR_FOUND':             ('BEHAVIORAL', 'mentor_relationship',     True),
+        'CUSTOMER_INTEREST':        ('BEHAVIORAL', 'customer_interest',       True),
         # Legacy
-        'SUCCESS':              ('BEHAVIORAL', 'action_outcome',       True),
-        'PARTIAL':              ('BELIEF',     'action_outcome',       True),
+        'SUCCESS':                  ('BEHAVIORAL', 'action_outcome',          True),
+        'PARTIAL':                  ('BELIEF',     'action_outcome',          True),
     }
     outcome_evidence_cfg = _OUTCOME_EVIDENCE_MAP.get(outcome_type, (None, None, False))
     auto_strength, auto_evidence_type, should_create_evidence = outcome_evidence_cfg
@@ -284,6 +302,16 @@ def record_outcome(action_id):
     caller_evidence_type = data.get('evidence_type', '').strip()
     caller_strength = data.get('evidence_strength', '').upper().strip()
     outcome_summary = data.get('outcome_summary', '').strip()
+    # P3-1: optional next follow-up hint from caller (stored in outcome_data, not a hard DB column)
+    next_follow_up_at = data.get('next_follow_up_at') or None
+    if next_follow_up_at and isinstance(action.outcome_data, dict):
+        action.outcome_data = {**action.outcome_data, 'next_follow_up_at': next_follow_up_at}
+    elif next_follow_up_at:
+        action.outcome_data = {'next_follow_up_at': next_follow_up_at}
+    # outcome_notes / outcome_summary — persist if provided
+    if outcome_summary and not action.outcome_summary:
+        action.outcome_summary = outcome_summary
+        db.session.commit()
 
     final_evidence_type = caller_evidence_type or auto_evidence_type
     final_strength = caller_strength or auto_strength
@@ -345,19 +373,20 @@ def record_outcome(action_id):
         _ev_id = evidence_created['id'] if evidence_created else None
         _src_ver = None  # source_version not critical here
 
-        if outcome_type in ('VALIDATED_ASSUMPTION', 'INVALIDATED_ASSUMPTION'):
+        if outcome_type in ('VALIDATED_ASSUMPTION', 'INVALIDATED_ASSUMPTION',
+                            'VALIDATION_SIGNAL_POSITIVE', 'VALIDATION_SIGNAL_NEGATIVE'):
             _vos.record_assumption_from_outcome(
                 user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
             )
             _vos.record_decision_from_outcome(
                 user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
             )
-        if outcome_type in ('SENT', 'REPLIED_POSITIVE', 'REPLIED_NEGATIVE',
-                            'NO_RESPONSE', 'MEETING_BOOKED'):
+        if outcome_type in ('SENT', 'REPLIED_POSITIVE', 'REPLIED', 'REPLIED_NEGATIVE',
+                            'NO_RESPONSE', 'MEETING_BOOKED', 'BOOKED_MEETING'):
             _vos.record_outreach_from_outcome(
                 user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
             )
-        # P1-2: MetricRecord for any evidence-creating outcome
+        # P3-1: MetricRecord for any evidence-creating outcome
         if should_create_evidence:
             _vos.record_metric_event(
                 user.id, _venture_id,
@@ -366,6 +395,25 @@ def record_outcome(action_id):
                 event_source=outcome_type,
                 source_action_id=action.id,
                 source_evidence_id=_ev_id,
+                phase=getattr(action, 'phase_id', None),
+            )
+        # P3-1: MetricRecord for non-evidence outcomes that still matter
+        if outcome_type == 'UNSAFE_ACTION_AVOIDED':
+            _vos.record_metric_event(
+                user.id, _venture_id,
+                metric_type='UNSAFE_ACTION_AVOIDED',
+                metric_value=1.0,
+                event_source=outcome_type,
+                source_action_id=action.id,
+                phase=getattr(action, 'phase_id', None),
+            )
+        if outcome_type in ('BLOCKED', 'USER_ABANDONED'):
+            _vos.record_metric_event(
+                user.id, _venture_id,
+                metric_type=outcome_type,
+                metric_value=1.0,
+                event_source=outcome_type,
+                source_action_id=action.id,
                 phase=getattr(action, 'phase_id', None),
             )
     except Exception:
@@ -378,6 +426,14 @@ def record_outcome(action_id):
         # S2-4: explicit reporting of what happened
         'outcome_type': outcome_type,
         'evidence_auto_created': evidence_created is not None and not caller_evidence_type,
+        # P3-1: additional fields
+        'action_id': action.id,
+        'outcome_notes': outcome_summary or None,
+        'next_follow_up_at': next_follow_up_at,
+        'recorded_at': action.outcome_recorded_at.isoformat() if action.outcome_recorded_at else None,
+        'metric_impact': 'EVIDENCE_CREATED' if should_create_evidence and evidence_created else (
+            outcome_type if outcome_type in ('UNSAFE_ACTION_AVOIDED', 'BLOCKED', 'USER_ABANDONED') else None
+        ),
     }), 200
 
 

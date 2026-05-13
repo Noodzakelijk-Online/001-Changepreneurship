@@ -112,6 +112,18 @@ class ActionExecutionPolicyService:
         base['required_platform'] = required_platform
         base['required_permission'] = required_perm
 
+        # P2-3: SANDBOX_OUTREACH is an internal executor — no ExternalConnection needed.
+        # When SANDBOX_EXECUTOR_ENABLED is true, it is in LIVE_EXECUTABLE_TYPES and can
+        # execute immediately without a platform connection.
+        if action.action_type == 'SANDBOX_OUTREACH' and action.action_type in LIVE_EXECUTABLE_TYPES:
+            return {**base,
+                    'execution_mode':    'LIVE_EXTERNAL_SEND',
+                    'can_execute_live':  True,
+                    'blocked_reason':    None,
+                    'required_platform': 'SANDBOX',
+                    'required_permission': 'INTERNAL',
+                    'connection_status': 'SANDBOX_INTERNAL_ENDPOINT'}
+
         # Rule 2 — no platform required (internal action types)
         if not required_platform:
             return {**base,

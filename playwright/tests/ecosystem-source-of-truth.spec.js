@@ -2387,3 +2387,114 @@ test.describe('Suite 21 -- P8-2: Value Zone as Market-Fit Radar', () => {
   })
 
 })
+
+// ---------------------------------------------------------------------------
+// Suite 22 — P4-1: Venture Guidance endpoint
+// ---------------------------------------------------------------------------
+test.describe('Suite 22 — P4-1: Venture Guidance endpoint', () => {
+
+  test('GET /venture/guidance returns 200 with required guidance shape (P4-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/guidance', {
+      headers: headersFor(),
+    })
+    expect(res.ok(), `guidance must return 200, got ${res.status()}`).toBe(true)
+
+    const body = await res.json()
+    expect(body, 'response must have guidance key').toHaveProperty('guidance')
+    const g = body.guidance
+
+    // Required top-level keys
+    expect(g, 'must have current_position').toHaveProperty('current_position')
+    expect(g, 'must have next_responsible_action').toHaveProperty('next_responsible_action')
+    expect(g, 'must have do_not_do_yet').toHaveProperty('do_not_do_yet')
+    expect(g, 'must have pending_approvals').toHaveProperty('pending_approvals')
+    expect(g, 'must have waiting_items').toHaveProperty('waiting_items')
+    expect(g, 'must have stale_items').toHaveProperty('stale_items')
+    expect(g, 'must have outcome_summary').toHaveProperty('outcome_summary')
+    expect(g, 'must have source_state_version').toHaveProperty('source_state_version')
+    expect(g, 'must have computed_at').toHaveProperty('computed_at')
+    expect(g, 'must have what_changed').toHaveProperty('what_changed')
+
+    // current_position shape
+    const cp = g.current_position
+    expect(cp, 'current_position must have phase_id').toHaveProperty('phase_id')
+    expect(cp, 'current_position must have phase_status').toHaveProperty('phase_status')
+    expect(cp, 'current_position must have venture_mode').toHaveProperty('venture_mode')
+
+    // next_responsible_action shape
+    const nra = g.next_responsible_action
+    expect(nra, 'next_responsible_action must have type').toHaveProperty('type')
+    expect(nra, 'next_responsible_action must have title').toHaveProperty('title')
+    expect(nra, 'next_responsible_action must have why_now').toHaveProperty('why_now')
+    expect(nra, 'next_responsible_action must have expected_effect').toHaveProperty('expected_effect')
+    expect(nra, 'next_responsible_action must have unlocks').toHaveProperty('unlocks')
+    expect(nra, 'next_responsible_action must have blocked_by').toHaveProperty('blocked_by')
+    expect(nra, 'next_responsible_action must have priority').toHaveProperty('priority')
+    expect(typeof nra.priority, 'priority must be a number').toBe('number')
+    expect(nra.priority >= 1 && nra.priority <= 7, 'priority must be 1-7').toBe(true)
+
+    expect(Array.isArray(g.do_not_do_yet), 'do_not_do_yet must be array').toBe(true)
+    expect(Array.isArray(g.pending_approvals), 'pending_approvals must be array').toBe(true)
+    expect(Array.isArray(g.waiting_items), 'waiting_items must be array').toBe(true)
+    expect(Array.isArray(g.stale_items), 'stale_items must be array').toBe(true)
+    expect(Array.isArray(g.what_changed), 'what_changed must be array').toBe(true)
+  })
+
+  test('P4-1: guidance returns exactly one next_responsible_action (not multiple)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/guidance', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const { guidance } = await res.json()
+
+    // Must be exactly one action (a single object, not an array)
+    const nra = guidance.next_responsible_action
+    expect(typeof nra, 'next_responsible_action must be object').toBe('object')
+    expect(Array.isArray(nra), 'next_responsible_action must NOT be an array').toBe(false)
+    expect(nra, 'must not be null').not.toBeNull()
+  })
+
+  test('P4-1: guidance next_responsible_action priority follows spec (1=hardest blocker, 7=review)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/guidance', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const { guidance } = await res.json()
+    const nra = guidance.next_responsible_action
+
+    const VALID_PRIORITIES = [1, 2, 3, 4, 5, 6, 7]
+    expect(VALID_PRIORITIES, `priority must be 1-7, got: ${nra.priority}`).toContain(nra.priority)
+
+    const VALID_TYPES = [
+      'RESOLVE_BLOCKER', 'REFRESH_STALE_ITEM', 'APPROVE_PENDING_ACTION',
+      'RECORD_OUTCOME', 'ADD_DIRECT_EVIDENCE', 'NEXT_PHASE_TASK',
+      'REVIEW_CURRENT_PHASE',
+    ]
+    // Type must be one of the canonical types OR come from VentureState.next_required_action
+    // For the latter, any non-empty string is acceptable
+    expect(typeof nra.type, 'type must be a string').toBe('string')
+    expect(nra.type.length > 0, 'type must not be empty').toBe(true)
+  })
+
+  test('P4-1: guidance is deterministic (same result on two consecutive calls)', async ({ page }) => {
+    const call1 = await page.request.get('/api/v1/venture/guidance', { headers: headersFor() })
+    const call2 = await page.request.get('/api/v1/venture/guidance', { headers: headersFor() })
+    expect(call1.ok()).toBe(true)
+    expect(call2.ok()).toBe(true)
+
+    const b1 = (await call1.json()).guidance
+    const b2 = (await call2.json()).guidance
+
+    // next_responsible_action type must be stable across two consecutive calls
+    expect(
+      b1.next_responsible_action?.type,
+      'next action type must be deterministic across calls'
+    ).toBe(b2.next_responsible_action?.type)
+
+    expect(
+      b1.current_position?.phase_id,
+      'current phase_id must be consistent across calls'
+    ).toBe(b2.current_position?.phase_id)
+  })
+
+})

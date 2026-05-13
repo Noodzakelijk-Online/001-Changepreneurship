@@ -8,6 +8,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import apiService from '../services/api'
+import VentureGuidancePanel from '../components/VentureGuidancePanel'
 import {
   Compass, ArrowRight, Loader2, Lock, AlertTriangle, RefreshCw,
   CheckCircle2, Circle, Target, Users, Lightbulb, Zap, TrendingUp,
@@ -407,6 +408,11 @@ export default function MindMappingPage() {
             {error}
           </div>
         )}
+
+        {/* P4-2: Guidance panel — compact, same source as dashboard */}
+        <div className="mb-6">
+          <VentureGuidancePanel compact />
+        </div>
 
         {/* Summary bar */}
         {data && (

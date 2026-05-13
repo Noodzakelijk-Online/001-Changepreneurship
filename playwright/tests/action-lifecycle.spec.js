@@ -749,3 +749,135 @@ test.describe('P2-2: Sandbox executor live path', () => {
   })
 
 })
+
+// ═════════════════════════════════════════════════════════════════════════════
+// P3-1: Normalize action outcome recording — extended outcome type vocabulary
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('P3-1: Extended outcome type vocabulary', () => {
+
+  async function freshExecuted(page) {
+    const seed = await seedLifecycleFixture(page)
+    return seed.executed_action_id
+  }
+
+  test('P3-1: REPLIED outcome creates BEHAVIORAL evidence', async ({ page }) => {
+    const id = await freshExecuted(page)
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${id}/outcome`, {
+      outcome: { result: 'REPLIED' },
+      outcome_type: 'REPLIED',
+      outcome_summary: 'P3-1: Prospect replied with interest.',
+      next_follow_up_at: '2026-06-01T10:00:00Z',
+    })
+    expect(ok, `REPLIED outcome must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
+    expect(body.action?.approval_status).toBe('OUTCOME_RECORDED')
+    expect(body.outcome_type).toBe('REPLIED')
+    expect(body.action_id).toBe(id)
+    expect(body.next_follow_up_at).toBe('2026-06-01T10:00:00Z')
+    expect(body.evidence_created, 'REPLIED must create BEHAVIORAL evidence').not.toBeNull()
+    expect(body.evidence_created?.strength).toBe('BEHAVIORAL')
+    expect(body.metric_impact).toBeTruthy()
+  })
+
+  test('P3-1: NO_RESPONSE outcome does not create evidence but succeeds', async ({ page }) => {
+    const id = await freshExecuted(page)
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${id}/outcome`, {
+      outcome: { result: 'NO_RESPONSE' },
+      outcome_type: 'NO_RESPONSE',
+      outcome_summary: 'P3-1: No reply received after 2 weeks.',
+    })
+    expect(ok, `NO_RESPONSE must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
+    expect(body.action?.approval_status).toBe('OUTCOME_RECORDED')
+    expect(body.evidence_created, 'NO_RESPONSE must NOT create evidence').toBeNull()
+    expect(body.recorded_at).toBeTruthy()
+  })
+
+  test('P3-1: VALIDATION_SIGNAL_POSITIVE creates BEHAVIORAL evidence', async ({ page }) => {
+    const id = await freshExecuted(page)
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${id}/outcome`, {
+      outcome: { result: 'POSITIVE' },
+      outcome_type: 'VALIDATION_SIGNAL_POSITIVE',
+      outcome_summary: 'P3-1: Customer confirmed they would pay for this.',
+    })
+    expect(ok, `VALIDATION_SIGNAL_POSITIVE must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
+    expect(body.evidence_created, 'VALIDATION_SIGNAL_POSITIVE must create BEHAVIORAL evidence').not.toBeNull()
+    expect(body.evidence_created?.strength).toBe('BEHAVIORAL')
+    expect(body.outcome_type).toBe('VALIDATION_SIGNAL_POSITIVE')
+  })
+
+  test('P3-1: UNSAFE_ACTION_AVOIDED records metric but creates NO evidence', async ({ page }) => {
+    const id = await freshExecuted(page)
+    const { ok, status, body } = await apiPost(page, `/v1/actions/${id}/outcome`, {
+      outcome: { result: 'AVOIDED' },
+      outcome_type: 'UNSAFE_ACTION_AVOIDED',
+      outcome_summary: 'P3-1: AI suggested sending unsolicited bulk email — stopped.',
+    })
+    expect(ok, `UNSAFE_ACTION_AVOIDED must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
+    expect(body.evidence_created, 'UNSAFE_ACTION_AVOIDED must NOT create evidence').toBeNull()
+    expect(body.metric_impact).toBe('UNSAFE_ACTION_AVOIDED')
+    expect(body.outcome_type).toBe('UNSAFE_ACTION_AVOIDED')
+  })
+
+  test('P3-1: response includes action_id, outcome_notes, recorded_at', async ({ page }) => {
+    const id = await freshExecuted(page)
+    const { ok, body } = await apiPost(page, `/v1/actions/${id}/outcome`, {
+      outcome: { result: 'BLOCKED' },
+      outcome_type: 'BLOCKED',
+      outcome_summary: 'Platform rejected the request.',
+    })
+    expect(ok).toBe(true)
+    expect(body.action_id, 'must return action_id').toBe(id)
+    expect(body.outcome_notes, 'outcome_notes must reflect summary').toBeTruthy()
+  })
+
+})
+
+// ═════════════════════════════════════════════════════════════════════════════
+// P3-2: Progress/outcome snapshot
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('P3-2: Progress/outcome snapshot', () => {
+
+  test('P3-2: GET /venture/progress-summary returns required shape', async ({ page }) => {
+    const { ok, status, body } = await apiGet(page, '/v1/venture/progress-summary')
+    expect(ok, `progress-summary must succeed, got ${status}: ${JSON.stringify(body)}`).toBe(true)
+
+    expect(typeof body.actions_taken).toBe('number')
+    expect(typeof body.waiting_items).toBe('number')
+    expect(typeof body.responses_received).toBe('number')
+    expect(typeof body.outcomes_recorded).toBe('number')
+    expect(typeof body.benchmark_status).toBe('string')
+    const VALID_BENCHMARKS = ['insufficient_data', 'early_data', 'sufficient']
+    expect(VALID_BENCHMARKS, `benchmark_status must be one of ${VALID_BENCHMARKS}`).toContain(body.benchmark_status)
+
+    // Fields that can be null or string
+    expect(['string', 'object'].includes(typeof body.next_follow_up) || body.next_follow_up === null).toBe(true)
+    expect(['string', 'object'].includes(typeof body.main_blocker) || body.main_blocker === null).toBe(true)
+    expect(['string', 'object'].includes(typeof body.latest_learning) || body.latest_learning === null).toBe(true)
+  })
+
+  test('P3-2: outcomes_recorded increases after recording an outcome', async ({ page }) => {
+    const { body: before } = await apiGet(page, '/v1/venture/progress-summary')
+    const beforeCount = before.outcomes_recorded ?? 0
+
+    const seed = await seedLifecycleFixture(page)
+    const id = seed.executed_action_id
+    await apiPost(page, `/v1/actions/${id}/outcome`, {
+      outcome: { result: 'INSIGHT' },
+      outcome_type: 'INSIGHT_COLLECTED',
+      outcome_summary: 'P3-2: learned customer prefers self-serve onboarding.',
+    })
+
+    const { body: after } = await apiGet(page, '/v1/venture/progress-summary')
+    expect(after.outcomes_recorded, 'outcomes_recorded must increase after recording outcome').toBeGreaterThan(beforeCount)
+  })
+
+  test('P3-2: benchmark_status is honest (insufficient_data by default)', async ({ page }) => {
+    const { ok, body } = await apiGet(page, '/v1/venture/progress-summary')
+    expect(ok).toBe(true)
+    const VALID = ['insufficient_data', 'early_data', 'sufficient']
+    expect(VALID).toContain(body.benchmark_status)
+    if (body.outcomes_recorded < 3) {
+      expect(body.benchmark_status).toBe('insufficient_data')
+    }
+  })
+
+})
