@@ -72,17 +72,22 @@ class PhaseSummaryService:
         self.groq_key = os.getenv("GROQ_API_KEY")
         self.groq_model = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
 
-    def generate_summary(self, phase_id: str, phase_name: str, responses: list) -> dict:
+    def generate_summary(self, phase_id: str, phase_name: str, responses: list, user_id: int = 0) -> dict:
         """
         Generate a phase completion summary.
+
+        P5-1: Governance rules from AIContextBuilder are injected into the system prompt.
+        AI output is wrapped with governance_label so callers can verify AI_INTERPRETATION.
 
         Args:
             phase_id:    Phase identifier (e.g. 'self_discovery')
             phase_name:  Human-readable phase name  (e.g. 'Self Discovery')
             responses:   List of AssessmentResponse model objects
+            user_id:     Authenticated user id (for venture context injection, P5-1)
 
         Returns:
-            Dict with keys: score, headline, summary, key_findings, next_focus, phase_id
+            Dict with keys: score, headline, summary, key_findings, next_focus, phase_id,
+                            governance_label (P5-1)
         """
         if not responses:
             return self._fallback_summary(phase_id, phase_name, 0)
@@ -91,8 +96,23 @@ class PhaseSummaryService:
             logger.warning("[PhaseSummary] No GROQ_API_KEY — returning fallback")
             return self._fallback_summary(phase_id, phase_name, len(responses))
 
+        # P5-1: Build governance context string to inject into system prompt
+        governance_rules_str = ''
+        try:
+            from src.services.ai_context_builder import ai_context_builder
+            venture_ctx = ai_context_builder.build_venture_context(user_id)
+            governance_rules_str = (
+                '\n\nAI GOVERNANCE RULES (mandatory):\n'
+                + '\n'.join(f'- {r}' for r in venture_ctx.get('governance', {}).get('rules', []))
+            )
+        except Exception:
+            pass
+
         prompt = self._build_prompt(phase_name, responses)
-        return self._call_groq(phase_id, phase_name, prompt, len(responses))
+        result = self._call_groq(phase_id, phase_name, prompt, len(responses), governance_rules_str)
+        # P5-1: Tag every AI output with governance label
+        result['governance_label'] = 'AI_INTERPRETATION'
+        return result
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -120,7 +140,8 @@ class PhaseSummaryService:
         return "\n".join(lines)
 
     def _call_groq(
-        self, phase_id: str, phase_name: str, prompt: str, response_count: int
+        self, phase_id: str, phase_name: str, prompt: str, response_count: int,
+        governance_rules_str: str = ''
     ) -> dict:
         phase_ctx = PHASE_CONTEXT.get(phase_id, f"Phase: {phase_name}")
         system = (
@@ -131,6 +152,7 @@ class PhaseSummaryService:
             "Avoid generic statements — reference the actual answers where possible. "
             "Score reflects response depth and quality (0–100).\n\n"
             + PHASE_SUMMARY_SCHEMA
+            + governance_rules_str  # P5-1: governance rules injected
         )
         try:
             client = Groq(api_key=self.groq_key)

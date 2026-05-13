@@ -3095,3 +3095,209 @@ test('@guard Guard-AN: deliverables.py must have GET /export/venture-snapshot (P
   expect(content, 'snapshot deliverables must include document_id + approval_id + version_id').toMatch(/document_id/)
 })
 
+
+// ── 153. Guard-AO: P5-1 — ai_consensus.py must use AIContextBuilder (governance wired) ──
+test('@guard Guard-AO: ai_consensus.py must use ai_context_builder for venture context (P5-1)', () => {
+  const f = path.join(BE_SRC, 'services/ai_consensus.py')
+  expect(fs.existsSync(f), 'services/ai_consensus.py must exist').toBeTruthy()
+  const content = readFile(f)
+  expect(content, 'must import ai_context_builder').toMatch(/ai_context_builder/)
+  expect(content, 'must call build_venture_context').toMatch(/build_venture_context/)
+  expect(content, 'must include governance label in output').toMatch(/AI_INTERPRETATION/)
+  expect(content, 'must prepend venture context to LLM prompt').toMatch(/venture_context_str/)
+})
+
+// ── 154. Guard-AP: P5-1 — phase_summary_service.py must use AIContextBuilder governance ──
+test('@guard Guard-AP: phase_summary_service.py must inject governance rules (P5-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_summary_service.py')
+  expect(fs.existsSync(f), 'services/phase_summary_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+  expect(content, 'must import ai_context_builder').toMatch(/ai_context_builder/)
+  expect(content, 'must call build_venture_context').toMatch(/build_venture_context/)
+  expect(content, 'must inject governance rules into system prompt').toMatch(/governance_rules_str/)
+  expect(content, 'must tag output with AI_INTERPRETATION').toMatch(/AI_INTERPRETATION/)
+})
+
+// ── 155-162. Guard-AQ through Guard-AX: P6-1 — 7-phase gate matrix structural guards ──
+
+test('@guard Guard-AQ: P6-1 — PhaseGateEvaluator must evaluate all 7 phases (P6-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  expect(fs.existsSync(f), 'phase_gate_evaluator.py must exist').toBeTruthy()
+  const content = readFile(f)
+  expect(content, 'must have _gate_phase1').toMatch(/_gate_phase1/)
+  expect(content, 'must have _gate_phase2').toMatch(/_gate_phase2/)
+  expect(content, 'must have _gate_phase3').toMatch(/_gate_phase3/)
+  expect(content, 'must have _gate_phase4').toMatch(/_gate_phase4/)
+  expect(content, 'must have _gate_phase5').toMatch(/_gate_phase5/)
+  expect(content, 'must have _gate_phase6').toMatch(/_gate_phase6/)
+  expect(content, 'must have _gate_phase7').toMatch(/_gate_phase7/)
+  expect(content, 'must have evaluate_all').toMatch(/evaluate_all/)
+})
+
+test('@guard Guard-AR: P6-1 — Phase 1 gate requires FounderReadinessProfile (P6-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  const content = readFile(f)
+  expect(content, 'Phase 1 gate must check FounderReadinessProfile').toMatch(/FounderReadinessProfile/)
+  expect(content, 'Phase 1 missing returns _draft').toMatch(/_draft\(/)
+})
+
+test('@guard Guard-AS: P6-1 — Phase 2 gate requires VentureRecord + 3 fields (P6-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  const content = readFile(f)
+  expect(content, 'Phase 2 gate must check VentureRecord').toMatch(/VentureRecord/)
+  expect(content, 'Phase 2 must check problem_statement').toMatch(/problem_statement/)
+  expect(content, 'Phase 2 must check target_user_hypothesis').toMatch(/target_user_hypothesis/)
+  expect(content, 'Phase 2 must check value_proposition').toMatch(/value_proposition/)
+})
+
+test('@guard Guard-AT: P6-1 — Phase 3 gate requires evidence + market segment (P6-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  const content = readFile(f)
+  expect(content, 'Phase 3 gate must check target_segment').toMatch(/target_segment/)
+  expect(content, 'Phase 3 gate must check CompetitorEntry').toMatch(/CompetitorEntry/)
+  expect(content, 'Phase 3 gate must check EvidenceLedgerEntry').toMatch(/EvidenceLedgerEntry/)
+  expect(content, 'Phase 3 gate must require DIRECT evidence').toMatch(/DIRECT/)
+})
+
+test('@guard Guard-AU: P6-1 — Phase 4 gate is a HARD_BLOCK without direct evidence (P6-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  const content = readFile(f)
+  expect(content, 'Phase 4 gate must use _hard_block').toMatch(/_hard_block/)
+  expect(content, 'Phase 4 gate must use EvidenceAnalysisService').toMatch(/EvidenceAnalysisService/)
+  expect(content, 'Phase 4 must explicitly exclude AI_RESEARCH').toMatch(/AI_RESEARCH|ai_research/i)
+})
+
+test('@guard Guard-AV: P6-1 — Phase 5 gate requires BusinessPillarsBlueprint APPROVED (P6-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  const content = readFile(f)
+  expect(content, 'Phase 5 gate must check BusinessPillarsBlueprint').toMatch(/BusinessPillarsBlueprint/)
+  expect(content, 'Phase 5 gate must check APPROVED status').toMatch(/APPROVED/)
+})
+
+test('@guard Guard-AW: P6-1 — Phase 6 gate requires ConceptTestResult adoption_signal != NONE (P6-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  const content = readFile(f)
+  expect(content, 'Phase 6 gate must check ConceptTestResult').toMatch(/ConceptTestResult/)
+  expect(content, 'Phase 6 gate must check adoption_signal').toMatch(/adoption_signal/)
+  expect(content, 'Phase 6 gate must reject NONE adoption signal').toMatch(/NONE/)
+})
+
+test('@guard Guard-AX: P6-1 — Phase 7 gate requires VentureEnvironment APPROVED (P6-1)', () => {
+  const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
+  const content = readFile(f)
+  expect(content, 'Phase 7 gate must check VentureEnvironment').toMatch(/VentureEnvironment/)
+  expect(content, 'Phase 7 gate must fail safe with _error').toMatch(/_error\(/)
+})
+
+// ── 163. Guard-AY: P6-1 — PHASE_GATE_MATRIX.md must exist in repo root ──
+test('@guard Guard-AY: P6-1 — PHASE_GATE_MATRIX.md must exist in repo root (P6-1)', () => {
+  const matrixPath = path.join(BE_ROOT, 'PHASE_GATE_MATRIX.md')
+  expect(fs.existsSync(matrixPath), 'PHASE_GATE_MATRIX.md must exist in repo root').toBeTruthy()
+  const content = fs.readFileSync(matrixPath, 'utf8')
+  for (let i = 1; i <= 7; i++) {
+    expect(content, `matrix must cover Phase ${i}`).toMatch(new RegExp(`Phase ${i}`))
+  }
+  expect(content, 'matrix must cover DRAFT_COMPLETE').toMatch(/DRAFT_COMPLETE/)
+  expect(content, 'matrix must cover VALIDATED_COMPLETE').toMatch(/VALIDATED_COMPLETE/)
+  expect(content, 'matrix must cover HARD_BLOCK').toMatch(/HARD_BLOCK/)
+})
+
+  // P7-1: Meaningful Activity Metrics Service
+  test('Guard-AZ (164): meaningful_activity_service.py exists and has MeaningfulActivityService', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/meaningful_activity_service.py'), 'utf8')
+    expect(src).toContain('class MeaningfulActivityService')
+    expect(src).toContain('def record_event')
+    expect(src).toContain('def get_user_metrics')
+    expect(src).toContain('def get_benchmark_summary')
+    expect(src).toContain('_BENCHMARK_MIN_SAMPLE')
+  })
+
+  test('Guard-BA (165): metrics.py has activity + benchmark + safety endpoints', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/routes/metrics.py'), 'utf8')
+    expect(src).toContain('/metrics/activity')
+    expect(src).toContain('/metrics/benchmark')
+    expect(src).toContain('/venture/safety')
+    expect(src).toContain('metrics_bp')
+  })
+
+  test('Guard-BB (166): meaningful_activity_service records events with non-raising error handling', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/meaningful_activity_service.py'), 'utf8')
+    expect(src).toContain('METRIC_ACTION_PROPOSED')
+    expect(src).toContain('METRIC_OUTCOME_RECORDED')
+    expect(src).toContain('METRIC_EVIDENCE_FROM_OUTCOME')
+    expect(src).toContain('METRIC_PHASE_VALIDATED')
+    expect(src).toContain('logger.exception')
+  })
+
+  // P7-2: Venture Safety Guidance Service
+  test('Guard-BC (167): venture_safety_guidance_service.py exists with all required warning codes', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/venture_safety_guidance_service.py'), 'utf8')
+    expect(src).toContain('class VentureSafetyGuidanceService')
+    expect(src).toContain('def get_warnings')
+    expect(src).toContain('DO_NOT_BUILD_PRODUCT_YET')
+    expect(src).toContain('DO_NOT_CONTACT_INVESTORS_YET')
+    expect(src).toContain('DO_NOT_LAUNCH_YET')
+    expect(src).toContain('DO_NOT_TREAT_AI_AS_VALIDATION')
+  })
+
+  test('Guard-BD (168): safety warnings have code + severity + reason + blocks + unlock_condition', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/venture_safety_guidance_service.py'), 'utf8')
+    expect(src).toContain("'code'")
+    expect(src).toContain("'severity'")
+    expect(src).toContain("'reason'")
+    expect(src).toContain("'blocks'")
+    expect(src).toContain("'unlock_condition'")
+    // Must be deterministic -- no AI call
+    expect(src).not.toContain('groq')
+    expect(src).not.toContain('openai')
+    expect(src).not.toContain('generate_consensus')
+  })
+
+
+  // P8-1: Mind Map as Operating Graph
+  test('Guard-BE (169): mind_map_service.py has operating edge types SUPPORTS WEAKENS CREATED_BY STALES DECIDES', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/mind_map_service.py'), 'utf8')
+    expect(src).toContain("'type': 'SUPPORTS'")
+    expect(src).toContain("'type': 'WEAKENS'")
+    expect(src).toContain("'type': 'CREATED_BY'")
+    expect(src).toContain("'type': 'STALES'")
+    expect(src).toContain("'type': 'DECIDES'")
+  })
+
+  test('Guard-BF (170): mind_map operating edges have canonical id from to type note fields', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/mind_map_service.py'), 'utf8')
+    // Operating edge section must exist
+    expect(src).toContain('Operating Graph Edges')
+    // Each edge must have id, from, to, type, note pattern
+    expect(src).toContain("'from':")
+    expect(src).toContain("'to':")
+    expect(src).toContain("'note':")
+  })
+
+  // P8-2: Value Zone as Market-Fit Radar
+  test('Guard-BG (171): value_zone_service.py has _enrich_dimensions_with_radar method', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/value_zone_service.py'), 'utf8')
+    expect(src).toContain('_enrich_dimensions_with_radar')
+    expect(src).toContain('evidence_basis')
+    expect(src).toContain('weakest_missing_proof')
+    expect(src).toContain('related_assumptions')
+    expect(src).toContain('related_risks')
+    expect(src).toContain('what_improves_score')
+    expect(src).toContain('what_not_to_claim_yet')
+  })
+
+  test('Guard-BH (172): value zone never claims market fit from weak evidence', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/value_zone_service.py'), 'utf8')
+    expect(src).toContain('Do not claim market demand is validated without DIRECT or BEHAVIORAL evidence')
+    expect(src).toContain('Do not claim market fit from desk research or AI research alone')
+  })
+

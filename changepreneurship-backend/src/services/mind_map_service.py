@@ -639,6 +639,99 @@ class MindMapService:
                 'note': 'Venture concept was updated — business pillars need regeneration.',
             })
 
+        # ── 16. Operating Graph Edges (P8-1) ─────────────────────────────
+        # SUPPORTS: strong DIRECT/BEHAVIORAL evidence supports the market verdict
+        for ev in evidence_items:
+            if ev.strength in ('DIRECT', 'BEHAVIORAL'):
+                edges.append({
+                    'id': f'evidence_{ev.id}__supports__market_verdict',
+                    'from': f'evidence_{ev.id}',
+                    'to': 'market_verdict',
+                    'type': 'SUPPORTS',
+                    'note': f'{ev.strength} evidence supports market verdict',
+                })
+            elif ev.strength in ('AI_RESEARCH', 'DESK_RESEARCH', 'OPINION'):
+                # Weak evidence doesn't support — if combined with no direct it weakens confidence
+                if not has_direct:
+                    edges.append({
+                        'id': f'evidence_{ev.id}__weakens__market_verdict',
+                        'from': f'evidence_{ev.id}',
+                        'to': 'market_verdict',
+                        'type': 'WEAKENS',
+                        'note': (
+                            f'{ev.strength} evidence without direct validation weakens market verdict'
+                        ),
+                    })
+
+        # CREATED_BY: actions create outcomes that create evidence
+        try:
+            from src.models.user_action import UserAction as _UA
+            evidence_from_actions = (
+                _UA.query
+                .filter_by(user_id=user_id, approval_status='OUTCOME_RECORDED')
+                .limit(5)
+                .all()
+            )
+            for action in evidence_from_actions:
+                # Evidence created from an action outcome — link action to evidence items
+                linked_ev = next(
+                    (e for e in evidence_items if getattr(e, 'source_action_id', None) == action.id),
+                    None,
+                )
+                if linked_ev:
+                    edges.append({
+                        'id': f'action_{action.id}__created__evidence_{linked_ev.id}',
+                        'from': f'action_{action.id}',
+                        'to': f'evidence_{linked_ev.id}',
+                        'type': 'CREATED_BY',
+                        'note': 'Evidence created from recorded action outcome',
+                    })
+        except Exception:
+            pass
+
+        # STALES: stale evidence stales the market verdict node
+        for eid in stale_ids:
+            edges.append({
+                'id': f'evidence_{eid}__stales__market_verdict',
+                'from': f'evidence_{eid}',
+                'to': 'market_verdict',
+                'type': 'STALES',
+                'note': 'Stale evidence degrades market verdict confidence',
+            })
+
+        # DECIDES: a phase gate evaluation decides whether next phase is locked
+        gate_sequence = [
+            ('self_discovery', 'idea_discovery'),
+            ('idea_discovery', 'market_research'),
+            ('market_research', 'business_pillars'),
+            ('business_pillars', 'product_concept_testing'),
+            ('product_concept_testing', 'business_development'),
+            ('business_development', 'business_prototype_testing'),
+        ]
+        gate_node_map = {
+            'self_discovery': 'founder_profile',
+            'idea_discovery': 'venture_concept',
+            'market_research': 'market_verdict',
+            'business_pillars': 'business_pillars',
+            'product_concept_testing': 'concept_testing',
+            'business_development': 'business_development',
+            'business_prototype_testing': 'prototype_testing',
+        }
+        for src_gate, tgt_gate in gate_sequence:
+            src_node = gate_node_map.get(src_gate, src_gate)
+            tgt_node = gate_node_map.get(tgt_gate, tgt_gate)
+            src_status = phase_gates.get(src_gate, {}).get('status', 'NOT_STARTED')
+            edges.append({
+                'id': f'{src_node}__decides__{tgt_node}',
+                'from': src_node,
+                'to': tgt_node,
+                'type': 'DECIDES',
+                'note': (
+                    f'{src_gate} phase gate decides whether {tgt_gate} is accessible '
+                    f'(current: {src_status})'
+                ),
+            })
+
         # ── Summary ───────────────────────────────────────────────────────
         validated_count = sum(1 for n in nodes if n['status'] in ('VALIDATED', 'APPROVED'))
         blocked_count = sum(1 for n in nodes if n['status'] == 'BLOCKED')

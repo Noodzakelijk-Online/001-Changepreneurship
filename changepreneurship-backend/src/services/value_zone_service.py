@@ -240,7 +240,9 @@ class ValueZoneService:
             'status': status,
             'score': score,
             'headline': self._headline(status, has_direct, phase7_decision),
-            'dimensions': dimensions,
+            'dimensions': self._enrich_dimensions_with_radar(
+                dimensions, evidence_items, blockers, phase_gates, status
+            ),
             'fit_summary': fit_summary,
             'hard_limits': self._hard_limits(status, has_direct, hard_blocker, phase7_decision),
             'recommended_action': self._recommended_action(status, phase_gates, has_direct, has_target),
@@ -609,6 +611,136 @@ class ValueZoneService:
         if status in ('NOT_MAPPED', 'PARTIALLY_MAPPED', 'MAPPED_UNVALIDATED'):
             claims.append('Do not generate investor-ready language yet.')
         return claims
+
+    # ------------------------------------------------------------------
+    # P8-2: Market-fit radar dimension enrichment
+    # ------------------------------------------------------------------
+
+    def _enrich_dimensions_with_radar(
+        self,
+        dimensions: List[dict],
+        evidence_items: list,
+        blockers: list,
+        phase_gates: dict,
+        status: str,
+    ) -> List[dict]:
+        """
+        P8-2: For each dimension, add radar fields:
+          - evidence_basis: list of relevant evidence IDs and strengths
+          - weakest_missing_proof: what's missing to improve the score
+          - related_assumptions: phase keys where assumptions need validation
+          - related_risks: blocker descriptions linked to this dimension
+          - what_improves_score: deterministic human-readable improvement action
+          - what_not_to_claim_yet: guard against premature claims for this dimension
+        """
+        has_direct = any(e.strength in ('DIRECT', 'BEHAVIORAL') for e in evidence_items)
+
+        # Static dimension-to-phase mapping for evidence + assumptions
+        _dim_phase = {
+            'founder_strengths': 1,
+            'constraints': 1,
+            'motivation': 1,
+            'founder_idea_fit': 2,
+            'founder_market_fit': 3,
+            'market_demand': 3,
+            'execution': 4,
+        }
+        _dim_claim_guards = {
+            'founder_strengths': (
+                'Do not claim expertise in an area without Phase 1 VALIDATED_COMPLETE'
+                if phase_gates.get('self_discovery', {}).get('status') != 'VALIDATED_COMPLETE'
+                else None
+            ),
+            'market_demand': (
+                'Do not claim market demand is validated without DIRECT or BEHAVIORAL evidence'
+                if not has_direct else None
+            ),
+            'founder_market_fit': (
+                'Do not claim market fit from desk research or AI research alone'
+                if not has_direct else None
+            ),
+            'execution': (
+                'Do not claim business is ready to scale without Phase 4 VALIDATED_COMPLETE'
+                if phase_gates.get('business_pillars', {}).get('status') != 'VALIDATED_COMPLETE'
+                else None
+            ),
+        }
+        _dim_improve = {
+            'founder_strengths': 'Complete and validate Phase 1 (Self Discovery) with honest self-assessment',
+            'constraints': 'Document realistic constraints in Phase 1 — time, resources, personal limits',
+            'motivation': 'Confirm motivation alignment in Phase 1 assessment',
+            'founder_idea_fit': 'Complete Phase 2 Idea Discovery and define your venture concept',
+            'founder_market_fit': 'Add DIRECT customer evidence (interviews, pilot sign-ups) in Phase 3',
+            'market_demand': 'Add DIRECT or BEHAVIORAL evidence — customer interviews, pre-orders, LOIs',
+            'execution': 'Complete Phase 4 Business Pillars with validated business model components',
+        }
+
+        enriched = []
+        for dim in dimensions:
+            dim_id = dim.get('id', '')
+            phase_num = _dim_phase.get(dim_id)
+
+            # Evidence IDs relevant to this dimension
+            ev_basis = [
+                {'id': e.id, 'strength': e.strength}
+                for e in evidence_items
+                if (phase_num is None or e.phase == phase_num
+                    or (dim_id == 'market_demand' and e.phase in (2, 3)))
+            ][:5]  # cap for payload size
+
+            # Weakest missing proof
+            score = dim.get('score', 0)
+            if score >= 80:
+                missing_proof = None
+            elif dim_id in ('market_demand', 'founder_market_fit') and not has_direct:
+                missing_proof = (
+                    'At least 1 DIRECT customer interview, pre-order, LOI, or pilot sign-up'
+                )
+            elif phase_num and phase_gates.get(
+                {1: 'self_discovery', 2: 'idea_discovery', 3: 'market_research', 4: 'business_pillars'}.get(phase_num, ''), {}
+            ).get('status') not in ('VALIDATED_COMPLETE',):
+                gate_key = {1: 'self_discovery', 2: 'idea_discovery', 3: 'market_research', 4: 'business_pillars'}.get(phase_num, '')
+                missing = phase_gates.get(gate_key, {}).get('validation_missing', [])
+                missing_proof = missing[0] if missing else f'Complete Phase {phase_num} validation'
+            else:
+                missing_proof = None
+
+            # Related risks from blockers
+            related_risks = [
+                b.get('description', '') for b in blockers
+                if b.get('phase') == phase_num or phase_num is None
+            ][:2]
+
+            # What not to claim yet
+            claim_guard = _dim_claim_guards.get(dim_id)
+            what_not_to_claim = [claim_guard] if claim_guard else []
+            if status not in ('ACTIVE_VALIDATED',) and dim_id == 'market_demand':
+                what_not_to_claim.append(
+                    'Do not claim this dimension validates market fit — score must reach 60'
+                )
+
+            enriched.append({
+                **dim,
+                # P8-2 radar fields
+                'evidence_basis': ev_basis,
+                'weakest_missing_proof': missing_proof,
+                'related_assumptions': (
+                    [{
+                        'phase_key': {1: 'self_discovery', 2: 'idea_discovery',
+                                      3: 'market_research', 4: 'business_pillars'}.get(phase_num),
+                        'validation_missing': phase_gates.get(
+                            {1: 'self_discovery', 2: 'idea_discovery',
+                             3: 'market_research', 4: 'business_pillars'}.get(phase_num, ''), {}
+                        ).get('validation_missing', [])[:2],
+                    }]
+                    if phase_num and phase_num <= 4 else []
+                ),
+                'related_risks': related_risks,
+                'what_improves_score': _dim_improve.get(dim_id),
+                'what_not_to_claim_yet': what_not_to_claim,
+            })
+        return enriched
+
 
     def _empty(self, user_id: int) -> Dict[str, Any]:
         return {

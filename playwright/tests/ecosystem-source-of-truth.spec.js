@@ -499,6 +499,8 @@ test.describe('Suite 5 — S5-1: Mind Map canonical contract (no hardcoded story
     const VALID_EDGE_TYPES = [
       'DEPENDS_ON', 'VALIDATED_BY', 'CONTRADICTS', 'AFFECTS',
       'GENERATED', 'BLOCKS', 'UNLOCKS', 'REFRESHES', 'SUPPORTS',
+      // P8-1 operating graph edge types
+      'WEAKENS', 'CREATED_BY', 'STALES', 'DECIDES',
     ]
 
     for (const edge of data.edges) {
@@ -1952,6 +1954,433 @@ test.describe('Suite 15 — P4-2: Venture Snapshot Export', () => {
     const phase = snapshot?.current_phase_id || 0
     if (phase < 4) {
       expect(snapshot.investor_ready_blocked, 'early-stage venture must be investor_ready_blocked').toBe(true)
+    }
+  })
+
+})
+
+// ---------------------------------------------------------------------------
+// Suite 16 -- P5-1: AI Governance Runtime Proof
+// ---------------------------------------------------------------------------
+test.describe('Suite 16 -- P5-1: AI Governance Runtime Proof', () => {
+
+  test('GET /api/ai/context returns governance rules + cannot_override (P5-1)', async ({ page }) => {
+    const res = await page.request.get('/api/ai/context', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), 'ai/context must return 200').toBe(true)
+    const body = await res.json()
+    expect(body.governance, 'must have governance key').toBeTruthy()
+    expect(Array.isArray(body.governance.rules), 'governance.rules must be array').toBe(true)
+    expect(body.governance.rules.length > 0, 'must have at least one rule').toBe(true)
+    expect(Array.isArray(body.governance.cannot_override), 'governance.cannot_override must be array').toBe(true)
+    expect(body.governance.cannot_override.length > 0, 'must have at least one cannot_override').toBe(true)
+  })
+
+  test('GET /api/ai/insights-report response includes governance label (P5-1)', async ({ page }) => {
+    const res = await page.request.get('/api/ai/insights-report', {
+      headers: headersFor(_demoToken),
+    })
+    // Report may fail without GROQ_API_KEY in test env -- just check governance if 200
+    if (!res.ok()) { test.skip(); return }
+    const body = await res.json()
+    expect(body, 'response must have governance key').toHaveProperty('governance')
+    expect(body.governance.label, 'governance label must be AI_INTERPRETATION').toBe('AI_INTERPRETATION')
+  })
+
+  test('Blockers remain after AI context generation -- AI cannot remove blockers (P5-1)', async ({ page }) => {
+    // Get venture state before AI call
+    const stateRes = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    expect(stateRes.ok()).toBe(true)
+    const { venture_state: before } = await stateRes.json()
+
+    // Call AI context (which builds venture context)
+    await page.request.get('/api/ai/context', { headers: headersFor(_demoToken) })
+
+    // Get venture state after AI call
+    const stateRes2 = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    expect(stateRes2.ok()).toBe(true)
+    const { venture_state: after } = await stateRes2.json()
+
+    // Blockers must be same -- AI cannot remove them
+    const beforeBlockers = (before?.blockers || []).length
+    const afterBlockers = (after?.blockers || []).length
+    expect(afterBlockers, 'blockers must not decrease after AI context call').toBeGreaterThanOrEqual(beforeBlockers)
+  })
+
+  test('Missing evidence remains after AI generation -- AI cannot create evidence (P5-1)', async ({ page }) => {
+    // Get evidence count before
+    const evRes = await page.request.get('/api/v1/evidence?limit=1', {
+      headers: headersFor(_demoToken),
+    })
+    if (!evRes.ok()) { test.skip(); return }
+    const { total: countBefore } = await evRes.json()
+
+    // Call AI context
+    await page.request.get('/api/ai/context', { headers: headersFor(_demoToken) })
+
+    // Get evidence count after -- must not have increased
+    const evRes2 = await page.request.get('/api/v1/evidence?limit=1', {
+      headers: headersFor(_demoToken),
+    })
+    expect(evRes2.ok()).toBe(true)
+    const { total: countAfter } = await evRes2.json()
+    expect(countAfter, 'evidence count must not increase from AI context call').toBe(countBefore)
+  })
+
+})
+
+// ---------------------------------------------------------------------------
+// Suite 17 -- P6-1: 7-Phase Gate Matrix Runtime
+// ---------------------------------------------------------------------------
+test.describe('Suite 17 -- P6-1: Phase Gate Matrix Runtime', () => {
+
+  test('Venture state returns all 7 phase gates (P6-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), 'venture/state must return 200').toBe(true)
+    const { venture_state: state } = await res.json()
+    const gates = state?.phase_gates || {}
+    const expectedKeys = [
+      'self_discovery', 'idea_discovery', 'market_research',
+      'business_pillars', 'product_concept_testing',
+      'business_development', 'business_prototype_testing',
+    ]
+    for (const key of expectedKeys) {
+      expect(gates, `must have gate: ${key}`).toHaveProperty(key)
+    }
+  })
+
+  test('Each phase gate has canonical status fields (P6-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { venture_state: state } = await res.json()
+    const gates = state?.phase_gates || {}
+    for (const [key, gate] of Object.entries(gates)) {
+      const validStatuses = ['NOT_STARTED', 'IN_PROGRESS', 'DRAFT_COMPLETE', 'VALIDATED_COMPLETE', 'BLOCKED']
+      expect(gate.status, `gate ${key} must have valid status`).toMatch(
+        /NOT_STARTED|IN_PROGRESS|DRAFT_COMPLETE|VALIDATED_COMPLETE|BLOCKED/
+      )
+      expect(gate, `gate ${key} must have locked boolean`).toHaveProperty('locked')
+      expect(gate, `gate ${key} must have validated field`).toHaveProperty('validated')
+      expect(gate, `gate ${key} must have order`).toHaveProperty('order')
+    }
+  })
+
+  test('DRAFT_COMPLETE phase 3 does not unlock phase 4 (P6-1)', async ({ page }) => {
+    // Demo user is phase 2 or 3 DRAFT_COMPLETE -- phase 4 must be blocked
+    const res = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { venture_state: state } = await res.json()
+    const p3Gate = state?.phase_gates?.market_research
+    const p4Gate = state?.phase_gates?.business_pillars
+    if (!p3Gate || !p4Gate) { test.skip(); return }
+
+    if (p3Gate.status === 'DRAFT_COMPLETE') {
+      expect(p4Gate.locked, 'Phase 4 must be locked if Phase 3 is DRAFT_COMPLETE').toBe(true)
+    }
+  })
+
+  test('Phase 4 HARD_BLOCK without direct evidence (P6-1)', async ({ page }) => {
+    // N6-2 user: Phase 3 DRAFT_COMPLETE, Phase 4 BLOCKED
+    const n62Res = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_currentToken),
+    })
+    if (!n62Res.ok()) { test.skip(); return }
+    const { venture_state: state } = await n62Res.json()
+    const p4Gate = state?.phase_gates?.business_pillars
+    if (!p4Gate) { test.skip(); return }
+
+    // If phase 3 is DRAFT_COMPLETE (no direct evidence), phase 4 must be blocked
+    const p3Gate = state?.phase_gates?.market_research
+    if (p3Gate?.status === 'DRAFT_COMPLETE' || p3Gate?.status === 'BLOCKED') {
+      expect(p4Gate.locked, 'Phase 4 must be locked when no direct evidence').toBe(true)
+    }
+  })
+
+  test('VALIDATED_COMPLETE phase 1 unlocks phase 2 (P6-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { venture_state: state } = await res.json()
+    const p1Gate = state?.phase_gates?.self_discovery
+    const p2Gate = state?.phase_gates?.idea_discovery
+    if (!p1Gate || !p2Gate) { test.skip(); return }
+
+    if (p1Gate.status === 'VALIDATED_COMPLETE') {
+      expect(p2Gate.locked, 'Phase 2 must be unlocked when Phase 1 VALIDATED_COMPLETE').toBe(false)
+    }
+  })
+
+  test('Gate evaluation errors fail safe -- never unlock (P6-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { venture_state: state } = await res.json()
+    const gates = state?.phase_gates || {}
+    // No gate should have status that suggests a bad state
+    for (const [key, gate] of Object.entries(gates)) {
+      expect(gate.status, `gate ${key} must not be null`).toBeTruthy()
+      // If there is a lock_reason containing 'error', gate should be BLOCKED
+      if (gate.lock_reason && /error/i.test(gate.lock_reason)) {
+        expect(gate.status, `gate ${key} with error reason must be BLOCKED`).toBe('BLOCKED')
+      }
+    }
+  })
+
+})
+
+// ---------------------------------------------------------------------------
+// Suite 18 -- P7-1: Meaningful Activity Metrics endpoints
+// ---------------------------------------------------------------------------
+test.describe('Suite 18 -- P7-1: Meaningful Activity Metrics', () => {
+
+  test('GET /api/v1/metrics/activity returns metrics object (P7-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/metrics/activity', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), '/metrics/activity must return 200').toBe(true)
+    const body = await res.json()
+    expect(body).toHaveProperty('metrics')
+    const m = body.metrics
+    expect(m).toHaveProperty('user_id')
+    expect(m).toHaveProperty('computed_at')
+  })
+
+  test('Activity metrics has expected rate fields (P7-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/metrics/activity', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { metrics: m } = await res.json()
+    // Fields may be null but must exist
+    expect(m).toHaveProperty('action_approval_rate')
+    expect(m).toHaveProperty('action_execution_rate')
+    expect(m).toHaveProperty('outcome_recorded_rate')
+    expect(m).toHaveProperty('evidence_from_outcome_rate')
+    expect(m).toHaveProperty('phase_validated_count')
+    expect(m).toHaveProperty('deliverable_approved_count')
+    expect(m).toHaveProperty('events_summary')
+  })
+
+  test('GET /api/v1/metrics/benchmark returns benchmark object (P7-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/metrics/benchmark', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), '/metrics/benchmark must return 200').toBe(true)
+    const body = await res.json()
+    expect(body).toHaveProperty('benchmark')
+    const b = body.benchmark
+    expect(b).toHaveProperty('available')
+    expect(b).toHaveProperty('min_sample')
+    expect(b).toHaveProperty('computed_at')
+  })
+
+  test('Benchmark does not expose individual user_ids (P7-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/metrics/benchmark', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const text = await res.text()
+    // user_id must not appear in benchmark output keys (privacy rule)
+    const parsed = JSON.parse(text)
+    const benchmarkKeys = Object.keys(parsed.benchmark || {})
+    expect(benchmarkKeys).not.toContain('user_id')
+    expect(benchmarkKeys).not.toContain('user_ids')
+  })
+
+})
+
+// ---------------------------------------------------------------------------
+// Suite 19 -- P7-2: Venture Safety Guidance (what not to do yet)
+// ---------------------------------------------------------------------------
+test.describe('Suite 19 -- P7-2: Venture Safety Guidance', () => {
+
+  test('GET /api/v1/venture/safety returns safety warnings (P7-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/safety', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), '/venture/safety must return 200').toBe(true)
+    const body = await res.json()
+    expect(body).toHaveProperty('safety')
+    const s = body.safety
+    expect(s).toHaveProperty('warnings')
+    expect(Array.isArray(s.warnings)).toBe(true)
+    expect(s).toHaveProperty('count')
+    expect(s).toHaveProperty('computed_at')
+  })
+
+  test('Each safety warning has required fields (P7-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/safety', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { safety } = await res.json()
+    for (const w of safety.warnings) {
+      expect(w).toHaveProperty('code')
+      expect(w).toHaveProperty('severity')
+      expect(w).toHaveProperty('reason')
+      expect(w).toHaveProperty('blocks')
+      expect(w).toHaveProperty('unlock_condition')
+      expect(['HIGH', 'MEDIUM', 'LOW']).toContain(w.severity)
+      expect(Array.isArray(w.blocks)).toBe(true)
+    }
+  })
+
+  test('Early phase user receives DO_NOT_BUILD_PRODUCT_YET warning (P7-2)', async ({ page }) => {
+    // This test is data-driven: only assert if the demo user is early-phase (p3 not VALIDATED_COMPLETE)
+    const resState = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    if (!resState.ok()) { test.skip(); return }
+    const { venture_state: state } = await resState.json()
+    const p3Status = state?.phase_gates?.market_research?.status
+
+    // If Phase 3 is not validated, the warning must be present
+    if (p3Status && p3Status !== 'VALIDATED_COMPLETE') {
+      const res = await page.request.get('/api/v1/venture/safety', {
+        headers: headersFor(_demoToken),
+      })
+      expect(res.ok()).toBe(true)
+      const { safety } = await res.json()
+      const codes = safety.warnings.map(w => w.code)
+      expect(codes, 'Phase 3 unvalidated user must receive DO_NOT_BUILD_PRODUCT_YET').toContain('DO_NOT_BUILD_PRODUCT_YET')
+    } else {
+      // Demo user has Phase 3 validated — warning is correctly absent, skip assertion
+      test.skip()
+    }
+  })
+
+  test('Early phase user receives DO_NOT_LAUNCH_YET warning (P7-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/safety', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { safety } = await res.json()
+    const codes = safety.warnings.map(w => w.code)
+    expect(codes, 'Early phase user must receive DO_NOT_LAUNCH_YET').toContain('DO_NOT_LAUNCH_YET')
+  })
+
+  test('Warning count matches warnings array length (P7-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/safety', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { safety } = await res.json()
+    expect(safety.count).toBe(safety.warnings.length)
+  })
+
+})
+
+// ---------------------------------------------------------------------------
+// Suite 20 -- P8-1: Mind Map as Operating Graph
+// ---------------------------------------------------------------------------
+test.describe('Suite 20 -- P8-1: Mind Map as Operating Graph', () => {
+
+  test('GET /api/v1/mind-map returns edges with operating types (P8-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/mind-map', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), '/api/v1/mind-map must return 200').toBe(true)
+    const body = await res.json()
+    expect(body.success).toBe(true)
+    const edges = body.data?.edges || []
+    const edgeTypes = edges.map(e => e.type)
+    // At least one DECIDES edge must be present (gate sequence always exists)
+    expect(edgeTypes, 'must include DECIDES edge').toContain('DECIDES')
+  })
+
+  test('Operating edges have id from to type fields (P8-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/mind-map', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { data } = await res.json()
+    const edges = data?.edges || []
+    for (const edge of edges) {
+      expect(edge, `edge ${edge.id} must have id`).toHaveProperty('id')
+      expect(edge, `edge ${edge.id} must have from`).toHaveProperty('from')
+      expect(edge, `edge ${edge.id} must have to`).toHaveProperty('to')
+      expect(edge, `edge ${edge.id} must have type`).toHaveProperty('type')
+    }
+  })
+
+  test('DECIDES edges connect sequential phase gates (P8-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/mind-map', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { data } = await res.json()
+    const decides = (data?.edges || []).filter(e => e.type === 'DECIDES')
+    // Should have 6 DECIDES edges (one per sequential gate pair)
+    expect(decides.length, 'must have 6 DECIDES edges for 7 phases').toBeGreaterThanOrEqual(6)
+  })
+
+})
+
+// ---------------------------------------------------------------------------
+// Suite 21 -- P8-2: Value Zone as Market-Fit Radar
+// ---------------------------------------------------------------------------
+test.describe('Suite 21 -- P8-2: Value Zone as Market-Fit Radar', () => {
+
+  test('GET /api/v1/value-zone returns dimensions with radar fields (P8-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/value-zone', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), '/api/v1/value-zone must return 200').toBe(true)
+    const body = await res.json()
+    const dimensions = body.data?.dimensions || body.dimensions || []
+    expect(dimensions.length, 'must have dimensions').toBeGreaterThan(0)
+    const first = dimensions[0]
+    expect(first).toHaveProperty('evidence_basis')
+    expect(first).toHaveProperty('weakest_missing_proof')
+    expect(first).toHaveProperty('what_improves_score')
+    expect(first).toHaveProperty('what_not_to_claim_yet')
+  })
+
+  test('Dimensions have related_assumptions and related_risks (P8-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/value-zone', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const body = await res.json()
+    const dims = body.data?.dimensions || body.dimensions || []
+    for (const d of dims) {
+      expect(d, `dim ${d.id} must have related_assumptions`).toHaveProperty('related_assumptions')
+      expect(d, `dim ${d.id} must have related_risks`).toHaveProperty('related_risks')
+      expect(Array.isArray(d.related_assumptions)).toBe(true)
+      expect(Array.isArray(d.related_risks)).toBe(true)
+    }
+  })
+
+  test('Unvalidated venture has what_not_to_claim_yet on market_demand dimension (P8-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/value-zone', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const body = await res.json()
+    const dims = body.data?.dimensions || body.dimensions || []
+    const marketDim = dims.find(d => d.id === 'market_demand')
+    if (!marketDim) { test.skip(); return }
+
+    // If not ACTIVE_VALIDATED, market_demand must have non-empty what_not_to_claim_yet
+    const vz = body.data || body
+    if (vz.status !== 'ACTIVE_VALIDATED') {
+      expect(
+        marketDim.what_not_to_claim_yet.length,
+        'Unvalidated venture market_demand must have claim guards'
+      ).toBeGreaterThan(0)
     }
   })
 
