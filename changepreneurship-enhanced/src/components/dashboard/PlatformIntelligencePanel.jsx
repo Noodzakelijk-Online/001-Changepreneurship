@@ -15,6 +15,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import apiService from '../../services/api'
+import { phaseIdToAssessmentPath, resolveActionPath } from '../../lib/assessmentPhases'
 import {
   Zap, ArrowRight, ShieldAlert, BarChart2, Loader2,
   AlertTriangle, CheckCircle2, Users, TrendingUp, Lock,
@@ -23,13 +24,13 @@ import {
 
 // ── Phase → frontend path ─────────────────────────────────────────────────────
 const PHASE_PATHS = {
-  self_discovery:           '/assessment/self-discovery-assessment',
-  idea_discovery:           '/assessment/idea-discovery',
-  market_research:          '/assessment/market-research',
-  business_pillars:         '/assessment/business-pillars-planning',
-  product_concept_testing:  '/assessment/product-concept-testing',
-  business_development:     '/assessment/business-development',
-  business_prototype_testing: '/assessment/business-prototype-testing',
+  self_discovery:           phaseIdToAssessmentPath('self_discovery'),
+  idea_discovery:           phaseIdToAssessmentPath('idea_discovery'),
+  market_research:          phaseIdToAssessmentPath('market_research'),
+  business_pillars:         phaseIdToAssessmentPath('business_pillars'),
+  product_concept_testing:  phaseIdToAssessmentPath('product_concept_testing'),
+  business_development:     phaseIdToAssessmentPath('business_development'),
+  business_prototype_testing: phaseIdToAssessmentPath('business_prototype_testing'),
 }
 
 const PRIORITY_STYLE = {
@@ -101,7 +102,7 @@ export default function PlatformIntelligencePanel() {
   if (!nextAction && blockers.length === 0) return null
 
   const pri     = PRIORITY_STYLE[nextAction?.priority] || PRIORITY_STYLE.NORMAL
-  const path    = nextAction?.phase_id ? PHASE_PATHS[nextAction.phase_id] : null
+  const path    = resolveActionPath(nextAction, null)
   const isAllDone = nextAction?.priority === 'INFO' && !nextAction?.phase_id
 
   return (

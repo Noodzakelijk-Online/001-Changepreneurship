@@ -62,9 +62,35 @@ Object.assign(slugMap, {
   'business-pillars': 'business_pillars'
 });
 const idToSlug = PHASES.reduce((acc, p) => { acc[p.id] = p.slug; return acc; }, {});
+const orderToId = PHASES.reduce((acc, p, i) => { acc[i + 1] = p.id; return acc; }, {});
 
 export const slugToPhaseId = (slug) => slugMap[slug] || null;
 export const phaseIdToSlug = (id) => idToSlug[id] || null;
+export const phaseNumberToId = (order) => orderToId[Number(order)] || null;
+export const phaseIdToAssessmentPath = (id) => {
+  const slug = phaseIdToSlug(id);
+  return slug ? `/assessment/${slug}` : null;
+};
+
+export function resolveActionPath(action, fallback = '/dashboard') {
+  if (!action) return fallback;
+
+  const phaseId = action.phase_id || phaseNumberToId(action.phase);
+  const phasePath = phaseIdToAssessmentPath(phaseId);
+  const type = action.type || action.action_type;
+  const rawUrl = action.url || action.link || action.path;
+
+  if ((type === 'CONTINUE_PHASE' || type === 'START_PHASE') && phasePath) {
+    return phasePath;
+  }
+  if (type === 'VALIDATE_PHASE' || type === 'ADD_DIRECT_EVIDENCE' || type === 'ADD_EVIDENCE') {
+    return '/evidence-ledger';
+  }
+  if (rawUrl === '/assessment' && phasePath) {
+    return phasePath;
+  }
+  return rawUrl || phasePath || fallback;
+}
 
 export function getPhaseMeta(id) {
   return PHASES.find(p => p.id === id) || null;

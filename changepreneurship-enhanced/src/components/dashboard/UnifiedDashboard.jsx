@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P1
 import useDashboardData from '../../hooks/useDashboardData'
-import { phaseIdToSlug } from '../../lib/assessmentPhases'
+import { phaseIdToSlug, resolveActionPath } from '../../lib/assessmentPhases'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
 import { Progress } from '../ui/progress'
 import { Badge } from '../ui/badge'
@@ -144,6 +144,7 @@ function RunwayWidget() {
 function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
   if (!nextAction && !blockers?.length) return null
   const hasHardBlock = blockers?.some(b => b.type === 'HARD_BLOCK')
+  const actionPath = resolveActionPath(nextAction, null)
   return (
     <div className={`rounded-xl border p-5 mb-2 ${
       hasHardBlock
@@ -171,9 +172,9 @@ function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
               <span className="text-slate-300">Type: </span>{nextAction.type.replace(/_/g, ' ')}
             </p>
           )}
-          {nextAction.url && (
+          {actionPath && (
             <Link
-              to={nextAction.url}
+              to={actionPath}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
                 hasHardBlock
                   ? 'bg-red-500/20 border border-red-500/30 text-red-300 hover:bg-red-500/30'
@@ -430,14 +431,23 @@ const UnifiedDashboard = () => {
     if (!gatesLoaded) return []
 
     const steps = []
+    const seen = new Set()
+    const addStep = (step) => {
+      const key = `${step.link || ''}|${step.type || ''}|${step.phase_id || ''}|${step.phase || ''}`
+      if (seen.has(key)) return
+      seen.add(key)
+      steps.push(step)
+    }
 
     // 1. Backend nextAction (highest priority — derived from canonical venture state)
-    if (nextAction?.url) {
-      steps.push({
+    if (nextAction) {
+      addStep({
         type: nextAction.type || 'action',
         icon: '⚡',
         text: nextAction.message || 'Take recommended action',
-        link: nextAction.url,
+        link: resolveActionPath(nextAction, '/assessment'),
+        phase_id: nextAction.phase_id,
+        phase: nextAction.phase,
         priority: 0,
       })
     }
@@ -447,11 +457,12 @@ const UnifiedDashboard = () => {
       const gate = phaseGates[phase.id]
       if (!gate) continue
       if (gate.status === 'DRAFT_COMPLETE') {
-        steps.push({
+        addStep({
           type: 'VALIDATE_PHASE',
           icon: '🔍',
           text: `Validate ${phase.name} — add evidence to complete`,
           link: '/evidence-ledger',
+          phase_id: phase.id,
           priority: 1,
         })
         break
@@ -464,11 +475,12 @@ const UnifiedDashboard = () => {
       if (!gate) continue
       if (gate.status === 'IN_PROGRESS') {
         const slug = phaseIdToSlug(phase.id) || phase.id
-        steps.push({
+        addStep({
           type: 'CONTINUE_PHASE',
           icon: '▶️',
           text: `Continue ${phase.name} (${Math.round(gate.progress_percentage || 0)}% done)`,
           link: `/assessment/${slug}`,
+          phase_id: phase.id,
           priority: 2,
         })
         break
@@ -481,11 +493,12 @@ const UnifiedDashboard = () => {
       if (!gate) continue
       if (gate.status === 'NOT_STARTED' && !gate.locked) {
         const slug = phaseIdToSlug(phase.id) || phase.id
-        steps.push({
+        addStep({
           type: 'START_PHASE',
           icon: '🚀',
           text: `Start ${phase.name}`,
           link: `/assessment/${slug}`,
+          phase_id: phase.id,
           priority: 3,
         })
         break

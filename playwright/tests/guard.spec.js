@@ -2786,3 +2786,28 @@ test('@guard Guard-AA: phase1 artifact sync must not pass non-model fields (lock
   ).toMatch(/\brecommended_route\s*=/)
 })
 
+// ── 140. Guard-AB: ecosystem-source-of-truth.spec.js must NOT read sessionStorage for auth ──
+test('@guard Guard-AB: ecosystem-source-of-truth.spec.js must use headersFor() not sessionStorage read (next_to_do N0-1)', () => {
+  const f = path.join(PLAYWRIGHT_DIR, 'tests/ecosystem-source-of-truth.spec.js')
+  expect(fs.existsSync(f), 'ecosystem-source-of-truth.spec.js must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must define headersFor() or use _currentToken pattern
+  expect(
+    content,
+    'Guard-AB: must define headersFor() helper for direct token auth'
+  ).toMatch(/function headersFor\s*\(/)
+
+  // Must NOT read auth token from sessionStorage
+  expect(
+    content,
+    'Guard-AB: authHeaders must NOT call page.evaluate/sessionStorage for the token'
+  ).not.toMatch(/sessionStorage\.getItem\s*\(\s*['"]changepreneurship_session_token['"]\s*\)/)
+
+  // Must define _currentToken tracking
+  expect(
+    content,
+    'Guard-AB: must track _currentToken for withToken → headersFor propagation'
+  ).toMatch(/_currentToken/)
+})
+

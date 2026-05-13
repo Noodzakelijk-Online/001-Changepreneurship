@@ -273,6 +273,7 @@ const AssessmentPage = () => {
           progress={phaseGates[blockedPhaseId]?.progress_percentage || 0}
           getProgress={(id) => phaseGates[id]?.progress_percentage || 0}
           onBack={handleBackToPhases}
+          onSelectPhase={handlePhaseSelect}
         />
       </div>
     );
@@ -394,7 +395,7 @@ const AssessmentPage = () => {
               <div className="animate-pulse text-sm text-gray-600">Loading assessment...</div>
             </div>
           }>
-            <CurrentComponent />
+            <CurrentComponent onContinueToNextPhase={() => handlePhaseSelect('idea_discovery')} />
           </React.Suspense>
         </div>
       </div>

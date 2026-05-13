@@ -301,7 +301,7 @@ function ResultScreen({ result, onContinue }) {
 
 // ─── Main component ────────────────────────────────────────────────────────────
 
-export default function Phase1Form({ onSubmitSuccess }) {
+export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
   const navigate = useNavigate()
   const { completePhase } = useAssessment()
 
@@ -387,9 +387,8 @@ export default function Phase1Form({ onSubmitSuccess }) {
 
       if (onSubmitSuccess) {
         onSubmitSuccess(data)
-      } else {
-        setResult(data)
       }
+      setResult(data)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -402,7 +401,13 @@ export default function Phase1Form({ onSubmitSuccess }) {
     return (
       <ResultScreen
         result={result}
-        onContinue={() => navigate('/dashboard')}
+        onContinue={() => {
+          if (onContinueToNextPhase) {
+            onContinueToNextPhase()
+          } else {
+            navigate('/assessment/idea-discovery')
+          }
+        }}
       />
     )
   }

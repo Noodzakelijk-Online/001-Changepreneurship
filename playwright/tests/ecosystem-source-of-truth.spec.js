@@ -35,38 +35,62 @@ try { _demoToken = readFileSync('/tmp/playwright-token.txt', 'utf-8').trim() } c
 try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').trim() } catch (_) {}
 
 // ─── Auth helpers ─────────────────────────────────────────────────────────────
+
+/**
+ * N0-1: Track the most recently set token so authHeaders/headersFor do NOT
+ * depend on sessionStorage, which can be cleared by React's AuthContext
+ * verifyUser() call during page load. This eliminates the
+ * "No session token in sessionStorage after page load" failure class.
+ */
+let _currentToken = null
+
 /**
  * Inject session token via addInitScript (runs before React app boot) so the
  * app treats the page as authenticated from the first render.
+ * Also tracks the token in _currentToken for direct API calls.
  * Must be called BEFORE page.goto().
  */
 async function withToken(page, token) {
   if (!token) throw new Error('No session token — run seed_demo_full.py and ensure global-setup ran')
+  _currentToken = token  // N0-1: track for headersFor()
   await page.addInitScript((t) => {
     sessionStorage.setItem('changepreneurship_session_token', t)
   }, token)
 }
 
-async function authHeaders(page) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem('changepreneurship_session_token')
-  )
-  if (!token) throw new Error('No session token in sessionStorage after page load')
-  return { Authorization: `Bearer ${token}` }
+/**
+ * N0-1: Direct Bearer-token headers — no sessionStorage read.
+ * Use for all API calls (page.request or request fixture).
+ * @param {string|null} token  explicit token override; falls back to _currentToken → _demoToken
+ */
+function headersFor(token = null) {
+  const t = token || _currentToken || _demoToken
+  if (!t) throw new Error('No session token — run seed_demo_full.py and ensure global-setup ran')
+  return { Authorization: `Bearer ${t}` }
+}
+
+/**
+ * N0-1: authHeaders is now synchronous and uses headersFor() directly.
+ * The `page` parameter is accepted for backward compatibility but IGNORED.
+ * All existing `await authHeaders(page)` call-sites continue to work because
+ * `await` on a non-Promise simply returns the value.
+ */
+function authHeaders(_pageIgnored = null) {
+  return headersFor()
 }
 
 async function apiGet(page, path) {
-  const res = await page.request.get(`/api${path}`, { headers: await authHeaders(page) })
-  if (!res.ok()) throw new Error(`GET /api${path} returned ${res.status()}`)
+  const res = await page.request.get(`/api${path}`, { headers: headersFor() })
+  if (!res.ok()) throw new Error(`GET /api${path} returned ${res.status()}: ${await res.text()}`)
   return res.json()
 }
 
 async function apiPost(page, path, data = {}) {
   const res = await page.request.post(`/api${path}`, {
-    headers: await authHeaders(page),
+    headers: headersFor(),
     data,
   })
-  if (!res.ok()) throw new Error(`POST /api${path} returned ${res.status()}`)
+  if (!res.ok()) throw new Error(`POST /api${path} returned ${res.status()}: ${await res.text()}`)
   return res.json()
 }
 
@@ -1237,6 +1261,404 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
       after,
       'AI context call must NOT create or modify evidence items'
     ).toBe(before)
+  })
+
+})
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 10 — N1-2: Fresh-user Phase 1 → Phase 2 unlock regression
+// ═════════════════════════════════════════════════════════════════════════════
+/**
+ * N1-2 regression: completing Phase 1 (self_discovery) must unlock Phase 2
+ * (idea_discovery) for a brand-new user who has never touched the platform.
+ *
+ * This was a real user-reported bug — the fix must stay locked down.
+ * Pure API test: no browser navigation required.
+ */
+test.describe('Suite 10 — N1-2: Fresh-user Phase 1 → Phase 2 unlock', () => {
+
+  test('Phase 1 completion unlocks Phase 2 for a fresh user (N1-2 regression)', async ({ page }) => {
+    // 1. Register a fresh user — unique username prevents DB conflict on repeated runs
+    const ts = Date.now()
+    const regRes = await page.request.post('/api/auth/register', {
+      data: {
+        username: `n1_2_user_${ts}`,
+        email: `n1_2_${ts}@test.local`,
+        password: 'TestPass2024!',
+      },
+    })
+    expect(
+      regRes.status(),
+      `register must return 201, got ${regRes.status()}: ${await regRes.text()}`
+    ).toBe(201)
+    const { session_token: freshToken } = await regRes.json()
+    expect(freshToken, 'register must return session_token').toBeTruthy()
+
+    const h = { Authorization: `Bearer ${freshToken}` }
+
+    // 2. Verify initial state: Phase 1 unlocked, Phase 2+ locked
+    const stateBefore = (await (await page.request.get('/api/v1/venture/state', { headers: h })).json()).venture_state
+    const p1Before = stateBefore?.phase_gates?.self_discovery
+    const p2Before = stateBefore?.phase_gates?.idea_discovery
+
+    expect(p1Before?.locked, 'Phase 1 must be accessible (not locked) for a fresh user').toBe(false)
+    // Phase 2 is blocked because Phase 1 is not yet VALIDATED_COMPLETE
+    expect(
+      p2Before?.locked ?? p2Before?.blocked,
+      'Phase 2 must start blocked for a fresh user (Phase 1 not yet complete)'
+    ).toBe(true)
+
+    // 3. Submit Phase 1 with valid founder readiness answers (all healthy defaults)
+    const p1Res = await page.request.post('/api/v1/phase1/submit', {
+      headers: h,
+      data: {
+        // Financial
+        financial_runway_months: 12,
+        income_stable: true,
+        debt_pressure_level: 0,
+        has_dependants: false,
+        high_debt: false,
+        // Time
+        weekly_available_hours: 20,
+        schedule_flexibility: 4,
+        paying_customers_exist: false,
+        // Stability
+        stress_level: 1,
+        burnout_signals: [],
+        life_chaos_signals: [],
+        acute_personal_crisis: false,
+        // Motivation
+        motivation_type: 'MISSION',
+        mission_clarity: 4,
+        urgency_type: 'NORMAL',
+        // Skills
+        domain_skill_level: 4,
+        relevant_experience_years: 3,
+        execution_history: true,
+        has_technical_cofounder: false,
+        using_nocode_tools: false,
+        // Idea
+        problem_defined: true,
+        target_user_specific: true,
+        value_prop_clear: true,
+        idea_is_just_features: false,
+        user_customer_payer_same: true,
+        // Fit
+        risk_tolerance: 3,
+        venture_risk_level: 2,
+        lifestyle_fit: 4,
+        values_alignment: 4,
+        // Legal
+        has_non_compete: false,
+        non_compete_in_same_area: false,
+        employer_ip_risk: false,
+        immigration_restriction: false,
+        illegal_venture: false,
+        // Health
+        energy_level: 4,
+        affects_work_capacity: false,
+        active_intensive_treatment: false,
+      },
+    })
+    expect(
+      p1Res.status(),
+      `phase1/submit must return 200, got ${p1Res.status()}: ${await p1Res.text()}`
+    ).toBe(200)
+
+    // 4. Explicitly refresh venture state (phase1/submit already calls trigger_state_refresh
+    //    but a second call ensures the gate computation ran with the new FounderReadinessProfile)
+    await page.request.post('/api/v1/venture/state/refresh', { headers: h })
+
+    // 5. Re-fetch state and assert the unlock
+    const stateAfterRes = await page.request.get('/api/v1/venture/state', { headers: h })
+    expect(stateAfterRes.ok()).toBe(true)
+    const stateAfter = (await stateAfterRes.json()).venture_state
+
+    const p1After = stateAfter?.phase_gates?.self_discovery
+    const p2After = stateAfter?.phase_gates?.idea_discovery
+    const p3After = stateAfter?.phase_gates?.market_research
+
+    // N1-2 core assertions ─────────────────────────────────────────────────
+    expect(
+      p1After?.status,
+      'Phase 1 must be VALIDATED_COMPLETE after phase1/submit creates FounderReadinessProfile'
+    ).toBe('VALIDATED_COMPLETE')
+
+    expect(
+      p2After?.locked,
+      'Phase 2 must be accessible (locked=false) after Phase 1 VALIDATED_COMPLETE'
+    ).toBe(false)
+
+    expect(
+      ['NOT_STARTED', 'IN_PROGRESS'],
+      `Phase 2 must be NOT_STARTED or IN_PROGRESS after Phase 1 unlock, got: ${p2After?.status}`
+    ).toContain(p2After?.status)
+
+    // Phase 3 must still be locked (sequential: Phase 2 not yet VALIDATED_COMPLETE)
+    expect(
+      p3After?.locked,
+      'Phase 3 must remain locked until Phase 2 is VALIDATED_COMPLETE'
+    ).toBe(true)
+
+    // phases endpoint must agree (cross-surface canonical check)
+    const phasesRes = await page.request.get('/api/assessment/phases', { headers: h })
+    expect(phasesRes.ok()).toBe(true)
+    const phasesBody = await phasesRes.json()
+    const p2Phase = phasesBody.phases?.find(p => p.id === 'idea_discovery')
+    expect(
+      p2Phase?.locked,
+      'assessment/phases must also report idea_discovery locked=false after Phase 1 unlock'
+    ).toBe(false)
+
+    // N1-2: direct URL bypass check — Phase 3 must NOT be unlockable via URL alone
+    const p3Phase = phasesBody.phases?.find(p => p.id === 'market_research')
+    // Note: p3Phase may not be in the phases list if the endpoint only shows unlocked phases
+    if (p3Phase !== undefined) {
+      expect(
+        p3Phase?.locked,
+        'assessment/phases must report market_research locked=true (Phase 2 not yet done)'
+      ).toBe(true)
+    }
+  })
+
+})
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Suite 11 — N6-2: Phase 3 evidence gates → Phase 4 unlock
+// ═════════════════════════════════════════════════════════════════════════════
+/**
+ * N6-2: Phase 3 (Market Research) evidence gate rules:
+ *   - form 100% + zero direct evidence = DRAFT_COMPLETE → Phase 4 BLOCKED
+ *   - form 100% + ≥1 DIRECT/BEHAVIORAL evidence + ≥1 competitor + market segment
+ *     = VALIDATED_COMPLETE → Phase 4 accessible
+ *
+ * These are pure API tests (no browser navigation).
+ */
+test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
+
+  /** Shared helper: complete Phases 1 and 2 for a fresh user. */
+  async function _completePhasesOneAndTwo(page, headers) {
+    // Phase 1: submit the founder readiness assessment
+    const p1r = await page.request.post('/api/v1/phase1/submit', {
+      headers,
+      data: {
+        financial_runway_months: 12,
+        income_stable: true,
+        debt_pressure_level: 0,
+        weekly_available_hours: 20,
+        schedule_flexibility: 4,
+        problem_defined: true,
+        target_user_specific: true,
+        value_prop_clear: true,
+        motivation_type: 'MISSION',
+        mission_clarity: 4,
+        risk_tolerance: 3,
+        energy_level: 4,
+      },
+    })
+    expect(p1r.status(), `phase1/submit failed: ${p1r.status()}`).toBe(200)
+
+    // Phase 2: submit via assessment compatibility route (stores responses + marks complete)
+    // _auto_bridge_pipeline is NOT called here; VentureRecord is created lazily via
+    // AssessmentToCanonicalArtifactSyncService.sync_phase2_venture_record during state refresh.
+    const p2r = await page.request.post('/api/assessment/idea_discovery/submit', {
+      headers,
+      data: {
+        responses: {
+          'problem-experiences': 'N6-2 test: Founders waste time on manual admin tasks',
+          'target-customer': 'Early-stage B2B SaaS founders with 1-10 employees',
+          'value-proposition': 'Save 10 hours per week by automating founder admin workflows',
+        },
+      },
+    })
+    expect(
+      [200, 201],
+      `idea_discovery/submit returned ${p2r.status()}: ${await p2r.text()}`
+    ).toContain(p2r.status())
+
+    // Trigger state refresh — this also runs sync_phase2_venture_record which creates VentureRecord
+    await page.request.post('/api/v1/venture/state/refresh', { headers })
+  }
+
+  test('Phase 3 form complete + zero direct evidence → DRAFT_COMPLETE, Phase 4 BLOCKED (N6-2)', async ({ page }) => {
+    // Fresh user for test isolation
+    const ts = Date.now()
+    const regRes = await page.request.post('/api/auth/register', {
+      data: {
+        username: `n6_2a_${ts}`,
+        email: `n6_2a_${ts}@test.local`,
+        password: 'TestPass2024!',
+      },
+    })
+    expect(regRes.status(), `register failed: ${regRes.status()}`).toBe(201)
+    const { session_token: tok } = await regRes.json()
+    const h = { Authorization: `Bearer ${tok}` }
+
+    // Complete Phases 1 and 2
+    await _completePhasesOneAndTwo(page, h)
+
+    // Mark Phase 3 assessment as form-complete (no evidence, no competitor, no market segment)
+    const p3Form = await page.request.post('/api/assessment/market_research/submit', {
+      headers: h,
+      data: { responses: {} },
+    })
+    expect(
+      [200, 201],
+      `market_research/submit returned ${p3Form.status()}: ${await p3Form.text()}`
+    ).toContain(p3Form.status())
+
+    // Refresh state so VentureStateService recomputes gates
+    await page.request.post('/api/v1/venture/state/refresh', { headers: h })
+
+    // Assert Phase 3 = DRAFT_COMPLETE (form done but no direct evidence)
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: h })
+    expect(stateRes.ok()).toBe(true)
+    const state = (await stateRes.json()).venture_state
+
+    const p3 = state?.phase_gates?.market_research
+    const p4 = state?.phase_gates?.business_pillars
+
+    expect(
+      p3?.status,
+      `Phase 3 with form complete but zero evidence must be DRAFT_COMPLETE, got: ${p3?.status}`
+    ).toBe('DRAFT_COMPLETE')
+
+    expect(
+      p4?.locked,
+      `Phase 4 must be BLOCKED when Phase 3 is only DRAFT_COMPLETE (not VALIDATED_COMPLETE)`
+    ).toBe(true)
+
+    // Canonical arrays must agree
+    expect(
+      (state?.draft_complete_phases || []).includes(3),
+      'Phase 3 must appear in draft_complete_phases'
+    ).toBe(true)
+
+    expect(
+      (state?.completed_phases || []).includes(3),
+      'Phase 3 must NOT appear in completed_phases (validated_complete_phases) when DRAFT_COMPLETE'
+    ).toBe(false)
+
+    expect(
+      (state?.validated_complete_phases || []).includes(3),
+      'Phase 3 must NOT appear in validated_complete_phases when DRAFT_COMPLETE'
+    ).toBe(false)
+  })
+
+  test('Phase 3 with direct evidence + competitor + segment → VALIDATED_COMPLETE, Phase 4 accessible (N6-2)', async ({ page }) => {
+    // Fresh user for test isolation (ts+1 avoids same-millisecond DB collision)
+    const ts = Date.now() + 1
+    const regRes = await page.request.post('/api/auth/register', {
+      data: {
+        username: `n6_2b_${ts}`,
+        email: `n6_2b_${ts}@test.local`,
+        password: 'TestPass2024!',
+      },
+    })
+    expect(regRes.status(), `register failed: ${regRes.status()}`).toBe(201)
+    const { session_token: tok } = await regRes.json()
+    const h = { Authorization: `Bearer ${tok}` }
+
+    // Complete Phases 1 and 2
+    await _completePhasesOneAndTwo(page, h)
+
+    // Phase 3 requirements:
+    // 1. Market segment (PATCH /phase3/market-data)
+    await page.request.patch('/api/v1/phase3/market-data', {
+      headers: h,
+      data: {
+        target_segment: 'Early-stage B2B SaaS founders with 1-10 employees',
+        pain_intensity: 'HIGH',
+        willingness_to_pay: true,
+        estimated_price_range: '$50-200/mo',
+      },
+    })
+
+    // 2. Competitor
+    await page.request.post('/api/v1/phase3/competitors', {
+      headers: h,
+      data: {
+        name: 'Manual Spreadsheets',
+        description: 'Founders tracking everything manually in spreadsheets',
+        is_direct: false,
+      },
+    })
+
+    // 3. Two direct evidence items (≥2 total, ≥1 DIRECT required by Phase 3 gate)
+    await page.request.post('/api/v1/evidence', {
+      headers: h,
+      data: {
+        evidence_type: 'customer_interview',
+        strength: 'DIRECT',
+        description: 'N6-2b: Interviewed 5 founders who confirmed willing to pay for automation',
+        phase: 3,
+        collected_at: '2026-01-15',
+      },
+    })
+    await page.request.post('/api/v1/evidence', {
+      headers: h,
+      data: {
+        evidence_type: 'customer_interview',
+        strength: 'DIRECT',
+        description: 'N6-2b: Interviewed 3 more founders confirming pain point and WTP',
+        phase: 3,
+        collected_at: '2026-01-20',
+      },
+    })
+
+    // Mark Phase 3 assessment form as complete
+    const p3Form = await page.request.post('/api/assessment/market_research/submit', {
+      headers: h,
+      data: { responses: {} },
+    })
+    expect(
+      [200, 201],
+      `market_research/submit returned ${p3Form.status()}: ${await p3Form.text()}`
+    ).toContain(p3Form.status())
+
+    // Refresh state
+    await page.request.post('/api/v1/venture/state/refresh', { headers: h })
+
+    // Assert Phase 3 = VALIDATED_COMPLETE, Phase 4 accessible
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: h })
+    expect(stateRes.ok()).toBe(true)
+    const state = (await stateRes.json()).venture_state
+
+    const p3 = state?.phase_gates?.market_research
+    const p4 = state?.phase_gates?.business_pillars
+
+    // N6-2 core assertions ─────────────────────────────────────────────────
+    expect(
+      p3?.status,
+      `Phase 3 with direct evidence + competitor + segment must be VALIDATED_COMPLETE, got: ${p3?.status}`
+    ).toBe('VALIDATED_COMPLETE')
+
+    expect(
+      p4?.locked,
+      `Phase 4 must be accessible (locked=false) after Phase 3 VALIDATED_COMPLETE`
+    ).toBe(false)
+
+    expect(
+      ['NOT_STARTED', 'IN_PROGRESS'],
+      `Phase 4 must be NOT_STARTED or IN_PROGRESS after Phase 3 validates, got: ${p4?.status}`
+    ).toContain(p4?.status)
+
+    // Evidence ledger must confirm has_direct_evidence
+    expect(
+      state?.evidence_summary?.has_direct_evidence,
+      'evidence_summary.has_direct_evidence must be true when DIRECT evidence exists'
+    ).toBe(true)
+
+    // Phase 3 in validated arrays, not draft
+    expect(
+      (state?.validated_complete_phases || []).includes(3),
+      'Phase 3 must appear in validated_complete_phases'
+    ).toBe(true)
+
+    expect(
+      (state?.draft_complete_phases || []).includes(3),
+      'Phase 3 must NOT appear in draft_complete_phases after VALIDATED_COMPLETE'
+    ).toBe(false)
   })
 
 })

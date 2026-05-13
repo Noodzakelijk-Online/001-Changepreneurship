@@ -36,7 +36,7 @@ const PHASE_ORDER = [
   'business_prototype_testing',
 ];
 
-export default function PhaseGate({ phaseId, progress, getProgress, onBack, blockerType, blockerNote }) {
+export default function PhaseGate({ phaseId, progress, getProgress, onBack, onSelectPhase, blockerType, blockerNote }) {
   const navigate = useNavigate();
 
   const phaseIndex = PHASE_ORDER.indexOf(phaseId);
@@ -131,7 +131,13 @@ export default function PhaseGate({ phaseId, progress, getProgress, onBack, bloc
         <div className="flex flex-col gap-3">
           {prevSlug && (
             <button
-              onClick={() => navigate(`/assessment/${prevSlug}`)}
+              onClick={() => {
+                if (onSelectPhase) {
+                  onSelectPhase(prevPhaseId);
+                } else {
+                  navigate(`/assessment/${prevSlug}`);
+                }
+              }}
               className={`w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r ${prevMeta?.color} text-white font-semibold text-sm hover:opacity-90 transition-opacity shadow-lg`}
             >
               Continue Phase {prevNum}: {prevMeta?.label}

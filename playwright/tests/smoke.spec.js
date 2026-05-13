@@ -302,6 +302,31 @@ test('@smoke [gate] new user — Phase 1 submit unlocks Phase 2', async ({ reque
   expect(['NOT_STARTED', 'IN_PROGRESS']).toContain(p2.status)
 })
 
+test('@smoke [gate] locked phase CTA opens prerequisite phase', async ({ page, request }) => {
+  const suffix = Date.now()
+  const username = `lock_cta_${suffix}`
+  const password = 'Changepreneurship2024!'
+  const email = `${username}@changepreneurship.test`
+
+  const regResp = await request.post(`${BASE}/api/auth/register`, {
+    data: { username, email, password },
+  })
+  expect(regResp.ok(), `register failed: ${regResp.status()} ${await regResp.text()}`).toBeTruthy()
+  const token = (await regResp.json()).session_token
+  expect(token).toBeTruthy()
+
+  await page.addInitScript((t) => {
+    sessionStorage.setItem('changepreneurship_session_token', t)
+  }, token)
+
+  await page.goto('/assessment/idea-discovery')
+  await expect(page.getByText(/Idea Discovery is not yet accessible/i)).toBeVisible({ timeout: 10_000 })
+
+  await page.getByRole('button', { name: /Continue Phase 1/i }).click()
+  await expect(page.getByText(/Entrepreneur Discovery/i).first()).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByText(/What are you trying to build or explore/i)).toBeVisible({ timeout: 10_000 })
+})
+
 // ─────────────────────────────────────────────────────────────────────────────
 // JOURNEY 7 — Phase 3 Market Research — last section shows completion panel
 // (NOT the old "Complete all sections to see results" dead-end)
