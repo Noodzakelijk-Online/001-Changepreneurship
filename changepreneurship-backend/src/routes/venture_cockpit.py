@@ -198,3 +198,74 @@ def get_venture_guidance():
     if 'error' in guidance:
         return jsonify(guidance), 500
     return jsonify({'guidance': guidance}), 200
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/venture/score-freshness  — P6-1
+# ---------------------------------------------------------------------------
+@venture_cockpit_bp.route('/venture/score-freshness', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_score_freshness():
+    """
+    P6-1: Score freshness summary for all tracked dimensions.
+
+    Response:
+      {
+        dimensions: [ { dimension, status, score, confidence, freshness_state,
+                        last_evidence_at, stale_at, expired_at, trend,
+                        reason, consequence, allowed_path, unlock_action,
+                        affected_documents, is_sensitive }, ... ],
+        has_stale: bool,
+        has_expired: bool,
+        stale_count: int,
+        expired_count: int,
+        unknown_count: int,
+      }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        from src.services.score_freshness_service import ScoreFreshnessService
+        summary = ScoreFreshnessService().freshness_summary(user.id)
+        return jsonify({'score_freshness': summary}), 200
+    except Exception:
+        logger.exception('[ScoreFreshness] failed for user_id=%d', user.id)
+        return jsonify({'error': 'score_freshness_failed'}), 500
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/venture/low-score-messages  — P6-2
+# ---------------------------------------------------------------------------
+@venture_cockpit_bp.route('/venture/low-score-messages', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_low_score_messages():
+    """
+    P6-2: Low Score Communication Contract — 6-part messages for all low/blocked dimensions.
+
+    Every item includes: status_label, dimension_name, reason, consequence,
+    allowed_path, unlock_action (CEO Section 6.1 six-part format).
+
+    Sensitive dimensions (financial, legal, health) do not show raw score prominently.
+
+    Response:
+      {
+        messages: [ { status_label, dimension_name, reason, consequence,
+                      allowed_path, unlock_action, dimension, score,
+                      is_sensitive, show_score_prominently,
+                      freshness_state, confidence }, ... ],
+        count: int,
+      }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        from src.services.low_score_communication_service import LowScoreCommunicationService
+        messages = LowScoreCommunicationService().format_all_low_scores(user.id)
+        return jsonify({'messages': messages, 'count': len(messages)}), 200
+    except Exception:
+        logger.exception('[LowScore] failed for user_id=%d', user.id)
+        return jsonify({'error': 'low_score_messages_failed'}), 500

@@ -2498,3 +2498,150 @@ test.describe('Suite 22 — P4-1: Venture Guidance endpoint', () => {
   })
 
 })
+
+// =============================================================================
+// Suite 23 -- P6-1: Score Freshness Service
+// =============================================================================
+test.describe('Suite 23 -- P6-1: ScoreFreshnessService', () => {
+
+  test('P6-1: GET /venture/score-freshness returns 200 with required shape', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/score-freshness', { headers: headersFor() })
+    expect(res.ok(), `score-freshness must return 200, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+    expect(body.score_freshness, 'score_freshness must be present').toBeTruthy()
+    const sf = body.score_freshness
+    expect(Array.isArray(sf.dimensions), 'dimensions must be an array').toBe(true)
+    expect(sf.dimensions.length, 'must have at least one dimension').toBeGreaterThan(0)
+    expect(typeof sf.has_stale, 'has_stale must be bool').toBe('boolean')
+    expect(typeof sf.has_expired, 'has_expired must be bool').toBe('boolean')
+    expect(typeof sf.stale_count, 'stale_count must be number').toBe('number')
+  })
+
+  test('P6-1: each dimension record has all required freshness fields', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/score-freshness', { headers: headersFor() })
+    expect(res.ok()).toBe(true)
+    const sf = (await res.json()).score_freshness
+    const dim = sf.dimensions[0]
+    expect(dim.dimension, 'dimension key required').toBeTruthy()
+    expect(dim.status, 'status required').toBeTruthy()
+    expect(dim.freshness_state, 'freshness_state required').toBeTruthy()
+    expect(['CURRENT', 'AGING', 'STALE', 'EXPIRED', 'UNKNOWN']).toContain(dim.freshness_state)
+    expect(dim.confidence, 'confidence required').toBeTruthy()
+    expect(['HIGH', 'MEDIUM', 'LOW']).toContain(dim.confidence)
+    expect(dim.reason, 'reason required').toBeTruthy()
+    expect(dim).toHaveProperty('consequence')
+    expect(dim).toHaveProperty('allowed_path')
+    expect(dim).toHaveProperty('unlock_action')
+    expect(Array.isArray(dim.affected_documents)).toBe(true)
+    expect(typeof dim.is_sensitive).toBe('boolean')
+    expect(dim).toHaveProperty('trend')
+  })
+
+  test('P6-1: new user (no evidence) gets UNKNOWN freshness state', async ({ page }) => {
+    // Use draft_phase3 token — this user has no market evidence (phase 3 only started)
+    const res = await page.request.get('/api/v1/venture/score-freshness', {
+      headers: headersFor(_draftToken),
+    })
+    expect(res.ok(), `score-freshness must return 200 for draft user, got ${res.status()}`).toBe(true)
+    const dims = (await res.json()).score_freshness?.dimensions || []
+    const market = dims.find(d => d.dimension === 'market_validity')
+    expect(market, 'market_validity dimension must exist').toBeTruthy()
+    // Draft user has no phase 3 evidence — market_validity must be UNKNOWN
+    expect(market.freshness_state, 'draft user market_validity must be UNKNOWN').toBe('UNKNOWN')
+    expect(market.score).toBeNull()
+    expect(market.last_evidence_at).toBeNull()
+  })
+
+  test('P6-1: after adding evidence, market_validity moves away from UNKNOWN', async ({ page }) => {
+    // Add direct evidence for market_validity
+    const addRes = await page.request.post('/api/v1/evidence', {
+      headers: headersFor(),
+      data: {
+        phase: 3,
+        evidence_type: 'customer_interview',
+        strength: 'DIRECT',
+        description: 'P6-1 test: spoke to 3 customers, confirmed problem exists.',
+      },
+    })
+    expect(addRes.ok(), `evidence add must succeed, got ${addRes.status()}`).toBe(true)
+
+    const res = await page.request.get('/api/v1/venture/score-freshness', { headers: headersFor() })
+    expect(res.ok()).toBe(true)
+    const dims = (await res.json()).score_freshness?.dimensions || []
+    const market = dims.find(d => d.dimension === 'market_validity')
+    expect(market, 'market_validity must exist after evidence add').toBeTruthy()
+    expect(market.freshness_state, 'freshly added evidence must be CURRENT').toBe('CURRENT')
+    expect(market.score, 'DIRECT evidence must produce non-null score').not.toBeNull()
+    expect(market.last_evidence_at, 'last_evidence_at must be set').not.toBeNull()
+  })
+
+  test('P6-1: sensitive dimension (financial_readiness) has is_sensitive=true', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/score-freshness', { headers: headersFor() })
+    expect(res.ok()).toBe(true)
+    const dims = (await res.json()).score_freshness?.dimensions || []
+    const fin = dims.find(d => d.dimension === 'financial_readiness')
+    if (fin) {
+      expect(fin.is_sensitive, 'financial_readiness must be sensitive').toBe(true)
+    }
+  })
+
+})
+
+// =============================================================================
+// Suite 24 -- P6-2: Low Score Communication Contract
+// =============================================================================
+test.describe('Suite 24 -- P6-2: Low Score Communication Contract', () => {
+
+  test('P6-2: GET /venture/low-score-messages returns 200', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/low-score-messages', { headers: headersFor() })
+    expect(res.ok(), `low-score-messages must return 200, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+    expect(body.messages, 'messages array required').toBeTruthy()
+    expect(Array.isArray(body.messages)).toBe(true)
+    expect(typeof body.count, 'count must be number').toBe('number')
+  })
+
+  test('P6-2: each message includes all 6 required contract fields', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/low-score-messages', { headers: headersFor() })
+    expect(res.ok()).toBe(true)
+    const { messages } = await res.json()
+    if (messages.length === 0) {
+      // Demo user with all evidence may have no low-score messages — that is valid
+      return
+    }
+    const msg = messages[0]
+    expect(msg.status_label,   'status_label required').toBeTruthy()
+    expect(msg.dimension_name, 'dimension_name required').toBeTruthy()
+    expect(msg.reason,         'reason required').toBeTruthy()
+    expect(msg.consequence,    'consequence required').toBeTruthy()
+    expect(msg.allowed_path,   'allowed_path required').toBeTruthy()
+    expect(msg.unlock_action,  'unlock_action required').toBeTruthy()
+  })
+
+  test('P6-2: messages for user without evidence have UNKNOWN/NO DATA status', async ({ page }) => {
+    // Use draft token — this user has limited evidence, so UNKNOWN dimensions appear
+    const res = await page.request.get('/api/v1/venture/low-score-messages', {
+      headers: headersFor(_draftToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { messages } = await res.json()
+    const hasUnknown = messages.some(m =>
+      m.freshness_state === 'UNKNOWN' || m.status_label === 'NO DATA'
+    )
+    expect(hasUnknown, 'at least one UNKNOWN dimension expected for draft user').toBe(true)
+  })
+
+  test('P6-2: financial_readiness message does not have show_score_prominently=true', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/low-score-messages', { headers: headersFor() })
+    expect(res.ok()).toBe(true)
+    const { messages } = await res.json()
+    const fin = messages.find(m => m.dimension === 'financial_readiness')
+    if (fin) {
+      expect(fin.show_score_prominently,
+        'financial_readiness must not show score prominently').toBe(false)
+      expect(fin.is_sensitive,
+        'financial_readiness must be marked sensitive').toBe(true)
+    }
+  })
+
+})
