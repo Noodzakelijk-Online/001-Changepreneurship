@@ -574,3 +574,85 @@ test.describe('Suite 6 — P0-4: confirm-manual-execution must reject APPROVED (
   })
 
 })
+
+// ---------------------------------------------------------------------------
+// P2-1: Execution policy — connection check in execute response
+// ---------------------------------------------------------------------------
+test.describe('P2-1: execution_policy in execute response', () => {
+
+  test('execute response includes execution_policy with execution_mode (P2-1)', async ({ page }) => {
+    const seed = await seedLifecycleFixture(page)
+    const actionId = seed.proposed_action_id
+    expect(actionId, 'seed must return proposed_action_id').toBeTruthy()
+
+    // Approve
+    const approveRes = await page.request.post(`/api/v1/actions/${actionId}/approve`, {
+      headers: headersFor(),
+    })
+    expect(approveRes.ok(), 'approve must succeed').toBe(true)
+
+    // Execute
+    const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+    })
+    expect(execRes.ok(), `execute must succeed, got ${execRes.status()}`).toBe(true)
+
+    const body = await execRes.json()
+
+    // P2-1: execution_policy must be present in the response
+    const policy = body.execution_policy
+    expect(policy, 'execute response must include execution_policy').toBeTruthy()
+    expect(typeof policy.execution_mode, 'execution_policy.execution_mode must be a string').toBe('string')
+    expect(typeof policy.can_execute_live, 'execution_policy.can_execute_live must be a boolean').toBe('boolean')
+
+    // Without a connected account, can_execute_live must be false
+    expect(
+      policy.can_execute_live,
+      'P2-1: can_execute_live must be false when no ExternalConnection exists'
+    ).toBe(false)
+
+    // execution_mode must be one of the canonical values
+    const VALID_MODES = ['MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'DRAFT_ONLY', 'LIVE_EXTERNAL_SEND']
+    expect(
+      VALID_MODES,
+      `execution_mode must be canonical, got: ${policy.execution_mode}`
+    ).toContain(policy.execution_mode)
+
+    // action must still be MANUAL_SEND_REQUIRED (no live executor wired)
+    expect(
+      body.action?.approval_status,
+      'action must be MANUAL_SEND_REQUIRED even with policy present'
+    ).toBe('MANUAL_SEND_REQUIRED')
+  })
+
+  test('execute response execution_policy.blocked_reason is a string when not live (P2-1)', async ({ page }) => {
+    const seed = await seedLifecycleFixture(page)
+    const actionId = seed.proposed_action_id
+    if (!actionId) { test.skip(); return }
+
+    await page.request.post(`/api/v1/actions/${actionId}/approve`, { headers: headersFor() })
+
+    const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+    })
+    if (!execRes.ok()) { test.skip(); return }
+
+    const body = await execRes.json()
+    const policy = body.execution_policy
+    if (!policy) { test.skip(); return }
+
+    // When execution is not live, blocked_reason must be a non-empty string
+    if (policy.execution_mode !== 'LIVE_EXTERNAL_SEND') {
+      expect(
+        typeof policy.blocked_reason,
+        `blocked_reason must be a string when not live, got: ${JSON.stringify(policy.blocked_reason)}`
+      ).toBe('string')
+      expect(
+        policy.blocked_reason.length > 0,
+        'blocked_reason must not be empty'
+      ).toBe(true)
+    }
+  })
+
+})
+

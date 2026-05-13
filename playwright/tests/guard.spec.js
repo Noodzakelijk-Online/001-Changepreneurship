@@ -2878,3 +2878,65 @@ test('@guard Guard-AD: platform-source-of-truth.spec.js must use headersFor() no
   ).toMatch(/^function authHeaders/m)
 })
 
+// ── 143. Guard-AE: ActionExecutionPolicyService must exist and not raise on missing connection ──
+test('@guard Guard-AE: action_execution_policy.py must exist with evaluate() and _find_best_connection() (P2-1)', () => {
+  const f = path.join(BE_SRC, 'services/action_execution_policy.py')
+  expect(fs.existsSync(f), 'services/action_execution_policy.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must define the service class
+  expect(content, 'must define ActionExecutionPolicyService class').toMatch(/class ActionExecutionPolicyService/)
+
+  // Must have evaluate() method
+  expect(content, 'must define evaluate() method').toMatch(/def evaluate\s*\(/)
+
+  // Must have _find_best_connection() helper
+  expect(content, 'must define _find_best_connection() helper').toMatch(/def _find_best_connection\s*\(/)
+
+  // Must return a dict with execution_mode key
+  expect(content, 'evaluate() must return execution_mode').toMatch(/execution_mode/)
+
+  // Must handle the case where connection is None (missing_connection)
+  expect(content, 'must handle missing connection').toMatch(/missing_connection/)
+
+  // Must check can_execute_live
+  expect(content, 'must check for can_execute_live').toMatch(/can_execute_live/)
+})
+
+// ── 144. Guard-AF: prepare_execution must embed execution_policy in response (P2-1) ──
+test('@guard Guard-AF: user_action_service.py prepare_execution must include execution_policy in response (P2-1)', () => {
+  const f = path.join(BE_SRC, 'services/user_action_service.py')
+  expect(fs.existsSync(f), 'user_action_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // prepare_execution must import ActionExecutionPolicyService
+  expect(content, 'prepare_execution must import ActionExecutionPolicyService').toMatch(
+    /ActionExecutionPolicyService/
+  )
+
+  // prepare_execution must include execution_policy in the return dict
+  expect(content, 'prepare_execution must return execution_policy key').toMatch(
+    /['"]execution_policy['"]\s*:\s*policy/
+  )
+
+  // The policy call must be non-blocking (wrapped in try/except)
+  expect(content, 'policy evaluation must be wrapped in try/except').toMatch(
+    /try:[\s\S]{0,200}ActionExecutionPolicyService\(\)\.evaluate/
+  )
+})
+
+// ── 145. Guard-AG: ActionExecutionPolicyService must never add types to LIVE_EXECUTABLE_TYPES (P2-1) ──
+test('@guard Guard-AG: action_execution_policy.py must NOT add types to LIVE_EXECUTABLE_TYPES (P2-1)', () => {
+  const f = path.join(BE_SRC, 'services/action_execution_policy.py')
+  expect(fs.existsSync(f), 'services/action_execution_policy.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must NOT modify LIVE_EXECUTABLE_TYPES
+  expect(content, 'policy service must not add to LIVE_EXECUTABLE_TYPES').not.toMatch(
+    /LIVE_EXECUTABLE_TYPES\s*\.\s*add\s*\(/
+  )
+  expect(content, 'policy service must not reassign LIVE_EXECUTABLE_TYPES').not.toMatch(
+    /LIVE_EXECUTABLE_TYPES\s*=/
+  )
+})
+

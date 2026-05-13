@@ -282,17 +282,21 @@ class UserActionService:
 
     def prepare_execution(self, action_id: int, user_id: int) -> dict:
         """
-        P0-1/P0-2: Execute an APPROVED action.
+        P0-1/P0-2/P2-1: Execute an APPROVED action.
 
         Decision tree:
           - LIVE_EXECUTABLE_TYPES  → APPROVED → EXECUTING → EXECUTED (real integration)
           - MANUAL_EXECUTION_TYPES → APPROVED → MANUAL_SEND_REQUIRED (user must do it)
           - All others             → APPROVED → MANUAL_SEND_REQUIRED (safe default)
 
-        Returns { action: dict, artifact: dict }.
+        P2-1: Runs ActionExecutionPolicyService to evaluate connection eligibility.
+        Policy result is embedded in the artifact for honest UI feedback.
+
+        Returns { action: dict, artifact: dict, execution_policy: dict }.
         Raises ValueError on invalid transition.
         """
         from src.models.user_action import LIVE_EXECUTABLE_TYPES, MANUAL_EXECUTION_TYPES
+        from src.services.action_execution_policy import ActionExecutionPolicyService
         from datetime import datetime
 
         action = self._get_action_for_user(action_id, user_id)
@@ -304,6 +308,15 @@ class UserActionService:
         if action.is_stale:
             raise ValueError(
                 'Cannot execute a stale action — venture state has changed. Sync a new action first.'
+            )
+
+        # P2-1: Evaluate connection policy (non-blocking — never raises)
+        policy = {}
+        try:
+            policy = ActionExecutionPolicyService().evaluate(action, user_id)
+        except Exception:
+            logger.warning(
+                '[UserActionService] execution policy evaluation failed action_id=%s', action_id
             )
 
         if action.action_type in LIVE_EXECUTABLE_TYPES:
@@ -320,12 +333,16 @@ class UserActionService:
             if not action.transition('EXECUTED', actor='system', data={'executor': 'live'}):
                 raise ValueError(f'Cannot transition to EXECUTED from {action.approval_status}')
             db.session.commit()
-            return {'action': action.to_dict(), 'artifact': artifact}
+            return {'action': action.to_dict(), 'artifact': artifact, 'execution_policy': policy}
 
         else:
             # ── P0-2: Manual execution required — generate draft/instructions ──
             # SEND_VALIDATION_OUTREACH, VALIDATE_PHASE, VALIDATION_OUTREACH, etc.
             artifact = self._generate_manual_artifact(action, user_id)
+
+            # P2-1: Embed policy into artifact for honest UI feedback
+            if policy:
+                artifact['execution_policy'] = policy
 
             action.result_data = artifact
             action.executor_type = 'MANUAL'
@@ -336,7 +353,7 @@ class UserActionService:
             }):
                 raise ValueError(f'Cannot transition to MANUAL_SEND_REQUIRED from {action.approval_status}')
             db.session.commit()
-            return {'action': action.to_dict(), 'artifact': artifact}
+            return {'action': action.to_dict(), 'artifact': artifact, 'execution_policy': policy}
 
     def _generate_manual_artifact(self, action: UserAction, user_id: int) -> dict:
         """
