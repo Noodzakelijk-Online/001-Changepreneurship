@@ -166,6 +166,36 @@ class VentureGuidanceService:
         unlocks, blocked_by, and risk_reduced.
         """
 
+        # Priority 0: Graduation — all 7 phases VALIDATED_COMPLETE
+        # CEO §2.4: graduation is a transition, not a dead end. Offer next modes.
+        phase_gates = state.get('phase_gates', {})
+        validated_count = sum(1 for g in phase_gates.values() if g.get('status') == 'VALIDATED_COMPLETE')
+        if validated_count >= 7:
+            return {
+                'type':            'CHOOSE_GRADUATION_MODE',
+                'title':           'All 7 phases validated — you have graduated the core journey',
+                'why_now':         (
+                    'You have completed and validated all phases. The question is no longer '
+                    '"should this venture exist?" — it is "how do we operate, grow, and sustain it responsibly?" '
+                    'Choose the mode that fits your current priority.'
+                ),
+                'expected_effect': 'Moves you from the formation phase into your chosen operating mode.',
+                'unlocks':         ['operations_mode', 'growth_mode', 'funding_mode', 'optimization_mode',
+                                    'accountability_mode', 'monitoring_mode', 'new_venture_mode'],
+                'blocked_by':      [],
+                'risk_reduced':    'post_graduation_drift',
+                'priority':        0,
+                'graduation_modes': [
+                    {'id': 'operations',   'label': 'Operations Mode',    'description': 'Run the venture — maintain processes, track tasks, update documents and delivery systems.'},
+                    {'id': 'growth',       'label': 'Growth Mode',        'description': 'Customer acquisition, partnerships, sales experiments, and scaling decisions.'},
+                    {'id': 'funding',      'label': 'Funding Mode',       'description': 'Prepare investor, bank, grant, or donor materials. Check readiness before any outreach.'},
+                    {'id': 'optimization', 'label': 'Optimization Mode',  'description': 'Improve pricing, margin, delivery, automation, and operational efficiency.'},
+                    {'id': 'accountability','label': 'Accountability Mode','description': 'Weekly tasks, milestones, check-ins, and risk monitoring to stay on track.'},
+                    {'id': 'monitoring',   'label': 'Monitoring Mode',    'description': 'Re-check market conditions, financial runway, compliance risks, and stale assumptions.'},
+                    {'id': 'new_venture',  'label': 'New Venture Mode',   'description': 'Start a new idea while reusing your founder profile and previous learning.'},
+                ],
+            }
+
         # Priority 1: Hard stop / hard blocker
         hard_blockers = [b for b in blockers if b.get('level', 0) >= 3 or b.get('is_hard_stop')]
         if hard_blockers:

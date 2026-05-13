@@ -1,0 +1,1046 @@
+<!doctype html>
+<html lang="sr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changepreneurship Full App Flow</title>
+  <style>
+    :root {
+      --bg: #05070b;
+      --panel: #0b1018;
+      --panel-2: #0f1622;
+      --ink: #eef6ff;
+      --muted: #91a2bd;
+      --dim: #52627b;
+      --line: rgba(141, 166, 205, 0.22);
+      --cyan: #18d7ff;
+      --green: #00e0a7;
+      --violet: #8b6cff;
+      --amber: #ffbb38;
+      --red: #ff5277;
+      --blue: #4d8dff;
+      --glass: rgba(255, 255, 255, 0.045);
+      --radius: 12px;
+      --shadow: 0 24px 90px rgba(0, 0, 0, 0.44);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 18% 8%, rgba(24, 215, 255, 0.14), transparent 32rem),
+        radial-gradient(circle at 88% 14%, rgba(139, 108, 255, 0.15), transparent 30rem),
+        linear-gradient(180deg, #05070b 0%, #080b12 45%, #040509 100%);
+      line-height: 1.5;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.18;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+      background-size: 42px 42px;
+      mask-image: linear-gradient(to bottom, black 0%, transparent 84%);
+    }
+
+    .wrap {
+      width: min(1440px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 32px 0 70px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px 0 30px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .mark {
+      width: 42px;
+      height: 42px;
+      border: 1px solid rgba(24, 215, 255, 0.34);
+      border-radius: 14px;
+      background:
+        linear-gradient(135deg, rgba(24, 215, 255, 0.18), rgba(139, 108, 255, 0.12)),
+        rgba(255,255,255,0.04);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 24px rgba(24, 215, 255, 0.12);
+      font-weight: 900;
+      letter-spacing: 0.02em;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: 0;
+    }
+
+    .brand p {
+      margin: 1px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border: 1px solid rgba(0, 224, 167, 0.25);
+      background: rgba(0, 224, 167, 0.06);
+      border-radius: 999px;
+      color: #bafcec;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--green);
+      box-shadow: 0 0 14px var(--green);
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 24px;
+      padding: 34px 0 28px;
+      align-items: stretch;
+    }
+
+    .hero-main, .hero-side, .section, .legend-card {
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.026));
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .hero-main {
+      padding: 30px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-main::after {
+      content: "";
+      position: absolute;
+      right: -110px;
+      top: -100px;
+      width: 260px;
+      height: 260px;
+      background: radial-gradient(circle, rgba(24, 215, 255, 0.16), transparent 68%);
+      pointer-events: none;
+    }
+
+    .eyebrow {
+      margin: 0 0 12px;
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.13em;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .hero h2 {
+      margin: 0;
+      max-width: 780px;
+      font-size: clamp(34px, 5vw, 72px);
+      line-height: 0.98;
+      letter-spacing: 0;
+    }
+
+    .hero .lead {
+      margin: 22px 0 0;
+      color: #b5c5dc;
+      max-width: 760px;
+      font-size: 16px;
+    }
+
+    .hero-side {
+      padding: 22px;
+      display: grid;
+      align-content: space-between;
+      gap: 16px;
+    }
+
+    .truth-stack {
+      display: grid;
+      gap: 10px;
+    }
+
+    .truth-item {
+      display: grid;
+      grid-template-columns: 36px 1fr;
+      gap: 12px;
+      padding: 13px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.035);
+    }
+
+    .truth-num {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: rgba(24, 215, 255, 0.1);
+      border: 1px solid rgba(24, 215, 255, 0.25);
+      color: var(--cyan);
+      font-weight: 900;
+    }
+
+    .truth-item h3 {
+      margin: 0 0 2px;
+      font-size: 13px;
+    }
+
+    .truth-item p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .section {
+      margin-top: 24px;
+      padding: 24px;
+    }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+
+    .section h2 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: 0;
+    }
+
+    .section .sub {
+      margin: 5px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      max-width: 760px;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid rgba(139, 108, 255, 0.28);
+      color: #cabdff;
+      background: rgba(139, 108, 255, 0.08);
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .swimlane {
+      display: grid;
+      grid-template-columns: 170px repeat(4, minmax(180px, 1fr));
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: rgba(2,4,8,0.42);
+    }
+
+    .lane-title, .lane-cell {
+      min-height: 92px;
+      padding: 15px;
+      border-right: 1px solid rgba(255,255,255,0.07);
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+    }
+
+    .lane-title {
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.11em;
+      font-size: 11px;
+      font-weight: 900;
+      background: rgba(24, 215, 255, 0.045);
+    }
+
+    .lane-cell h3 {
+      margin: 0 0 6px;
+      font-size: 13px;
+    }
+
+    .lane-cell p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .phase-map {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(185px, 1fr));
+      gap: 12px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+    }
+
+    .phase-card {
+      min-width: 185px;
+      position: relative;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: linear-gradient(180deg, rgba(255,255,255,0.052), rgba(255,255,255,0.026));
+      border-radius: 12px;
+      padding: 15px;
+      cursor: pointer;
+      transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+    }
+
+    .phase-card:hover,
+    .phase-card.active {
+      transform: translateY(-2px);
+      border-color: rgba(24, 215, 255, 0.42);
+      background: linear-gradient(180deg, rgba(24,215,255,0.1), rgba(255,255,255,0.035));
+    }
+
+    .phase-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 13px;
+    }
+
+    .phase-index {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      background: rgba(24, 215, 255, 0.09);
+      color: var(--cyan);
+      border: 1px solid rgba(24, 215, 255, 0.22);
+      font-weight: 900;
+    }
+
+    .gate {
+      color: #94ffe4;
+      border: 1px solid rgba(0,224,167,0.25);
+      background: rgba(0,224,167,0.06);
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .phase-card h3 {
+      margin: 0;
+      font-size: 14px;
+    }
+
+    .phase-card p {
+      margin: 8px 0 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .phase-card ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 7px;
+      color: #bfcee5;
+      font-size: 11px;
+    }
+
+    .phase-card li {
+      position: relative;
+      padding-left: 13px;
+    }
+
+    .phase-card li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.64em;
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--green);
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .detail-card {
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px;
+      background: rgba(255,255,255,0.035);
+      padding: 16px;
+      min-height: 154px;
+    }
+
+    .detail-card h3 {
+      margin: 0 0 8px;
+      color: var(--cyan);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .detail-card p,
+    .detail-card li {
+      color: #b9c8de;
+      font-size: 13px;
+    }
+
+    .detail-card ul {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    .spine {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      position: relative;
+    }
+
+    .spine::before {
+      content: "";
+      position: absolute;
+      top: 32px;
+      left: 7%;
+      right: 7%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(24,215,255,0.5), rgba(0,224,167,0.5), transparent);
+      z-index: 0;
+    }
+
+    .spine-card {
+      position: relative;
+      z-index: 1;
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 12px;
+      padding: 14px;
+      background: rgba(5, 7, 11, 0.84);
+    }
+
+    .spine-node {
+      width: 36px;
+      height: 36px;
+      margin-bottom: 12px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: rgba(139,108,255,0.14);
+      border: 1px solid rgba(139,108,255,0.32);
+      color: #d7ceff;
+      font-weight: 900;
+    }
+
+    .spine-card h3 {
+      margin: 0 0 6px;
+      font-size: 13px;
+    }
+
+    .spine-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .post-grid {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: 16px;
+    }
+
+    .mode-board {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .mode {
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 12px;
+      padding: 13px;
+      background: rgba(255,255,255,0.035);
+    }
+
+    .mode strong {
+      display: block;
+      margin-bottom: 5px;
+      font-size: 13px;
+    }
+
+    .mode span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .roadmap {
+      display: grid;
+      gap: 10px;
+    }
+
+    .roadmap-row {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 12px;
+      padding: 13px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.035);
+    }
+
+    .roadmap-time {
+      color: var(--green);
+      font-weight: 900;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .roadmap-row h3 {
+      margin: 0 0 5px;
+      font-size: 14px;
+    }
+
+    .roadmap-row p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .warning {
+      border-color: rgba(255, 187, 56, 0.24);
+      background: rgba(255, 187, 56, 0.055);
+    }
+
+    .success-path {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    .success-card {
+      border: 1px solid rgba(0,224,167,0.2);
+      border-radius: 12px;
+      padding: 15px;
+      background: rgba(0,224,167,0.045);
+    }
+
+    .success-card h3 {
+      margin: 0 0 8px;
+      color: #c4ffef;
+      font-size: 13px;
+    }
+
+    .success-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .mini {
+      color: var(--dim);
+      font-size: 11px;
+      margin-top: 10px;
+    }
+
+    .footer-note {
+      margin-top: 28px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 12px;
+    }
+
+    @media (max-width: 1100px) {
+      .hero, .post-grid, .detail-grid { grid-template-columns: 1fr; }
+      .spine { grid-template-columns: 1fr; }
+      .spine::before { display: none; }
+      .success-path { grid-template-columns: 1fr 1fr; }
+      .swimlane { grid-template-columns: 140px repeat(4, 260px); overflow-x: auto; }
+    }
+
+    @media (max-width: 680px) {
+      .wrap { width: min(100% - 22px, 1440px); padding-top: 18px; }
+      .topbar, .section-head { align-items: flex-start; flex-direction: column; }
+      .hero-main, .hero-side, .section { padding: 18px; }
+      .mode-board, .success-path { grid-template-columns: 1fr; }
+      .roadmap-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark">CP</div>
+        <div>
+          <h1>Changepreneurship Full App Flow</h1>
+          <p>Successful venture journey blueprint, from first visit to operating mode</p>
+        </div>
+      </div>
+      <div class="status-pill"><span class="status-dot"></span> Evidence-based ecosystem flow</div>
+    </header>
+
+    <section class="hero">
+      <div class="hero-main">
+        <p class="eyebrow">End-to-end journey</p>
+        <h2>From unsure founder to validated, structured, operating venture.</h2>
+        <p class="lead">
+          This flowchart shows the intended full product experience for a serious user who moves successfully through
+          Changepreneurship. The product does not end with an AI report. It graduates the user into a concrete operating
+          mode with evidence, deliverables, actions, approvals, and a next 90-day plan.
+        </p>
+      </div>
+
+      <aside class="hero-side">
+        <div class="truth-stack">
+          <div class="truth-item">
+            <div class="truth-num">1</div>
+            <div>
+              <h3>Venture State is the source of truth</h3>
+              <p>All pages read phase gates, next action, mode, blockers, and readiness from canonical state.</p>
+            </div>
+          </div>
+          <div class="truth-item">
+            <div class="truth-num">2</div>
+            <div>
+              <h3>Evidence Ledger is the currency</h3>
+              <p>Real-world evidence outranks confidence, forms, AI text, and attractive documents.</p>
+            </div>
+          </div>
+          <div class="truth-item">
+            <div class="truth-num">3</div>
+            <div>
+              <h3>Action Center closes the loop</h3>
+              <p>The system proposes, the founder approves, actions execute, outcomes feed back into state.</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <h2>1. First 10 Minutes: Fit, Context, Direction</h2>
+          <p class="sub">The user should immediately understand that this is not a course, chatbot, business-plan generator, or passive dashboard. It is a guided venture-building system.</p>
+        </div>
+        <span class="tag">Entry flow</span>
+      </div>
+
+      <div class="swimlane">
+        <div class="lane-title">Step</div>
+        <div class="lane-cell"><h3>Landing Zone</h3><p>User sees promise: clear decisions, evidence, safer next action.</p></div>
+        <div class="lane-cell"><h3>Account</h3><p>User registers or logs in. Session and onboarding state are backend-backed.</p></div>
+        <div class="lane-cell"><h3>Onboarding</h3><p>User explains starting point, idea, risk, evidence, runway, and current obstacle.</p></div>
+        <div class="lane-cell"><h3>Initial Snapshot</h3><p>System gives first position, risks, and next responsible entry point.</p></div>
+
+        <div class="lane-title">Platform decision</div>
+        <div class="lane-cell"><h3>Expectation filter</h3><p>Rejects passive-income fantasy, reckless action, or unsupported high-risk path.</p></div>
+        <div class="lane-cell"><h3>Identity and memory</h3><p>Creates user, venture, and canonical session context.</p></div>
+        <div class="lane-cell"><h3>Founder baseline</h3><p>Classifies broad user type and creates first safety/routing constraints.</p></div>
+        <div class="lane-cell"><h3>Route into Phase 1</h3><p>Next action is preparation or Self Discovery, not generic advice.</p></div>
+
+        <div class="lane-title">Output</div>
+        <div class="lane-cell"><h3>Clear promise</h3><p>"We help you know what to do next and what not to do yet."</p></div>
+        <div class="lane-cell"><h3>Canonical user</h3><p>Auth token, backend onboarding state, active venture.</p></div>
+        <div class="lane-cell"><h3>Onboarding snapshot</h3><p>Stored intake, early cautions, starting point, initial route.</p></div>
+        <div class="lane-cell"><h3>First action</h3><p>Start Phase 1 or stabilize before venture-building.</p></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <h2>2. The Core 7-Phase Venture Journey</h2>
+          <p class="sub">Each phase is a decision-and-output stage. The successful path is not "fill forms"; it is "create evidence-backed artifacts and pass gates". Select a phase to inspect its role.</p>
+        </div>
+        <span class="tag">Validated journey</span>
+      </div>
+
+      <div class="phase-map" id="phaseMap">
+        <article class="phase-card active" data-phase="1">
+          <div class="phase-top"><div class="phase-index">1</div><span class="gate">Gate 1</span></div>
+          <h3>Self Discovery</h3>
+          <p>Can this founder responsibly pursue venture-building now?</p>
+          <ul>
+            <li>Founder readiness profile</li>
+            <li>Capacity and risk map</li>
+            <li>Founder operating matrix</li>
+          </ul>
+        </article>
+        <article class="phase-card" data-phase="2">
+          <div class="phase-top"><div class="phase-index">2</div><span class="gate">Gate 2</span></div>
+          <h3>Idea Discovery</h3>
+          <p>Is there a clear venture concept worth testing?</p>
+          <ul>
+            <li>Problem statement</li>
+            <li>Target user hypothesis</li>
+            <li>Assumption list</li>
+          </ul>
+        </article>
+        <article class="phase-card" data-phase="3">
+          <div class="phase-top"><div class="phase-index">3</div><span class="gate">Gate 3</span></div>
+          <h3>Market Research</h3>
+          <p>Do real people, stakeholders, or funders care?</p>
+          <ul>
+            <li>Market validity report</li>
+            <li>Competitor map</li>
+            <li>Direct or behavioral evidence</li>
+          </ul>
+        </article>
+        <article class="phase-card" data-phase="4">
+          <div class="phase-top"><div class="phase-index">4</div><span class="gate">Gate 4</span></div>
+          <h3>Business Pillars</h3>
+          <p>Can the idea become a coherent model?</p>
+          <ul>
+            <li>Business model</li>
+            <li>Pricing and cost logic</li>
+            <li>Legal, operations, metrics</li>
+          </ul>
+        </article>
+        <article class="phase-card" data-phase="5">
+          <div class="phase-top"><div class="phase-index">5</div><span class="gate">Gate 5</span></div>
+          <h3>Concept Testing</h3>
+          <p>Does the offer survive customer feedback?</p>
+          <ul>
+            <li>Concept test result</li>
+            <li>Objection analysis</li>
+            <li>Proceed, revise, pivot signal</li>
+          </ul>
+        </article>
+        <article class="phase-card" data-phase="6">
+          <div class="phase-top"><div class="phase-index">6</div><span class="gate">Gate 6</span></div>
+          <h3>Venture Environment</h3>
+          <p>Are the operating components ready for controlled execution?</p>
+          <ul>
+            <li>Business plan or equivalent</li>
+            <li>Workflows and tasks</li>
+            <li>Risk register and roadmap</li>
+          </ul>
+        </article>
+        <article class="phase-card" data-phase="7">
+          <div class="phase-top"><div class="phase-index">7</div><span class="gate">Gate 7</span></div>
+          <h3>Prototype Testing</h3>
+          <p>Does the venture work in real-world conditions?</p>
+          <ul>
+            <li>Prototype test report</li>
+            <li>Traction and delivery evidence</li>
+            <li>Next mode and 90-day plan</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="detail-grid" id="phaseDetails">
+        <div class="detail-card">
+          <h3>Decision purpose</h3>
+          <p id="decisionText">Can this founder responsibly pursue venture-building now without avoidable personal, financial, or execution risk?</p>
+        </div>
+        <div class="detail-card">
+          <h3>Evidence and gate</h3>
+          <ul id="gateList">
+            <li>Founder readiness profile exists.</li>
+            <li>Risk and capacity signals are understood.</li>
+            <li>Severe blockers create preparation tasks, not false progress.</li>
+          </ul>
+        </div>
+        <div class="detail-card">
+          <h3>Successful output</h3>
+          <p id="outputText">A founder who understands readiness, constraints, support needs, and the correct starting route.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <h2>3. The Ecosystem Spine: How Progress Actually Moves</h2>
+          <p class="sub">The user advances because evidence and decisions change Venture State. Pages are surfaces; Venture State is the operating system.</p>
+        </div>
+        <span class="tag">System loop</span>
+      </div>
+
+      <div class="spine">
+        <div class="spine-card">
+          <div class="spine-node">A</div>
+          <h3>User provides input</h3>
+          <p>Answers, uploads, approvals, outcomes, actions, and external evidence enter the system.</p>
+        </div>
+        <div class="spine-card">
+          <div class="spine-node">B</div>
+          <h3>Evidence Ledger records reality</h3>
+          <p>Direct, behavioral, indirect, desk, AI, opinion, and belief signals are ranked and tracked.</p>
+        </div>
+        <div class="spine-card">
+          <div class="spine-node">C</div>
+          <h3>Phase gates evaluate readiness</h3>
+          <p>Gates return not started, in progress, draft complete, validated complete, stale, or blocked.</p>
+        </div>
+        <div class="spine-card">
+          <div class="spine-node">D</div>
+          <h3>Venture State recomputes</h3>
+          <p>Current phase, blockers, not-ready warnings, next action, deliverables, and mode update.</p>
+        </div>
+        <div class="spine-card">
+          <div class="spine-node">E</div>
+          <h3>Action Center acts</h3>
+          <p>The platform proposes, user approves, execution happens, outcome returns as evidence.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <h2>4. What A Successful User Sees At The End</h2>
+          <p class="sub">Completion is not the end. It is graduation from formation into a post-journey operating mode.</p>
+        </div>
+        <span class="tag">Post-journey</span>
+      </div>
+
+      <div class="post-grid">
+        <div class="legend-card" style="padding:18px;">
+          <p class="eyebrow">Graduation verdict</p>
+          <h2 style="margin:0 0 10px;font-size:26px;">Graduated: Ready to operate carefully</h2>
+          <p style="color:var(--muted);font-size:13px;margin:0 0 18px;">
+            The venture is clear, validated, structured, and tested enough to continue. The main question is no longer
+            "Should this exist?" but "How do we operate, grow, finance, and improve responsibly?"
+          </p>
+          <div class="mode-board">
+            <div class="mode"><strong>Operations Mode</strong><span>Build repeatable delivery and internal rhythm.</span></div>
+            <div class="mode"><strong>Growth Mode</strong><span>Run controlled acquisition and partnership tests.</span></div>
+            <div class="mode"><strong>Funding Mode</strong><span>Prepare evidence-backed funder materials.</span></div>
+            <div class="mode"><strong>Monitoring Mode</strong><span>Watch stale assumptions, risks, and metrics.</span></div>
+          </div>
+        </div>
+
+        <div class="legend-card" style="padding:18px;">
+          <p class="eyebrow">Next responsible action</p>
+          <h2 style="margin:0 0 10px;font-size:26px;">Approve the 90-day operating plan</h2>
+          <p style="color:var(--muted);font-size:13px;margin:0 0 14px;">
+            Why now: the core venture is validated. The next risk is execution drift: delivery, metrics, customer follow-up,
+            and operations must become repeatable before aggressive growth.
+          </p>
+          <div class="roadmap">
+            <div class="roadmap-row">
+              <div class="roadmap-time">0-30</div>
+              <div><h3>Stabilize delivery</h3><p>Document customer journey, fulfillment workflow, weekly metrics, and open risks.</p></div>
+            </div>
+            <div class="roadmap-row">
+              <div class="roadmap-time">31-60</div>
+              <div><h3>Run controlled growth tests</h3><p>Test one acquisition channel, one mentor/advisor outreach, and one pricing or retention signal.</p></div>
+            </div>
+            <div class="roadmap-row">
+              <div class="roadmap-time">61-90</div>
+              <div><h3>Choose next mode</h3><p>Use outcomes to decide: continue operations, seek funding, optimize, pivot, pause, or scale carefully.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <h2>5. Founder Operating Matrix: What It Must Explain</h2>
+          <p class="sub">The matrix should not show unexplained numbers. It should tell the founder how their situation changes routing, pacing, warnings, and support style.</p>
+        </div>
+        <span class="tag">Personalization</span>
+      </div>
+
+      <div class="swimlane">
+        <div class="lane-title">Level</div>
+        <div class="lane-cell"><h3>1 Strong</h3><p>This area supports progress. It can be used as leverage.</p></div>
+        <div class="lane-cell"><h3>2 Watch</h3><p>Usable, but should be monitored as venture complexity increases.</p></div>
+        <div class="lane-cell"><h3>3 Constraint</h3><p>Affects route or pacing. Requires mitigation before high-risk moves.</p></div>
+        <div class="lane-cell"><h3>4-5 Blocker/Critical</h3><p>Must be addressed before funding, launch, debt, hiring, or scaling.</p></div>
+
+        <div class="lane-title">User value</div>
+        <div class="lane-cell"><h3>Confidence with basis</h3><p>The founder knows what strengths can carry the venture.</p></div>
+        <div class="lane-cell"><h3>Early warning</h3><p>The founder sees what can become a problem later.</p></div>
+        <div class="lane-cell"><h3>Route modifier</h3><p>The system changes pace, support, and next actions.</p></div>
+        <div class="lane-cell"><h3>Protection</h3><p>The platform blocks reckless actions and gives a path forward.</p></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <h2>6. The Happy Path: Successful And Satisfied Venture User</h2>
+          <p class="sub">This is the story the product should make possible when the user is serious, responsive, and willing to validate in the real world.</p>
+        </div>
+        <span class="tag">Outcome story</span>
+      </div>
+
+      <div class="success-path">
+        <div class="success-card">
+          <h3>Clarity</h3>
+          <p>The founder can explain who they are, what they are building, who it is for, and why it matters.</p>
+        </div>
+        <div class="success-card">
+          <h3>Evidence</h3>
+          <p>The venture has customer, stakeholder, payment, pilot, usage, or partner evidence in the ledger.</p>
+        </div>
+        <div class="success-card">
+          <h3>Structure</h3>
+          <p>Business model, operations, risk register, deliverables, and roadmap are coherent and versioned.</p>
+        </div>
+        <div class="success-card">
+          <h3>Action</h3>
+          <p>The user leaves with an approved next real-world step, not a passive AI report.</p>
+        </div>
+      </div>
+
+      <div class="detail-grid" style="margin-top:14px;">
+        <div class="detail-card warning">
+          <h3>What the platform must not do</h3>
+          <ul>
+            <li>End the journey with "Review AI Insights" as the main CTA.</li>
+            <li>Show generic next actions without evidence basis.</li>
+            <li>Claim investor or scale readiness without proof.</li>
+            <li>Hide risks because the user completed all forms.</li>
+          </ul>
+        </div>
+        <div class="detail-card">
+          <h3>What the user receives</h3>
+          <ul>
+            <li>Graduation verdict and recommended operating mode.</li>
+            <li>Business Prototype Test Report.</li>
+            <li>Evidence-backed 30/60/90-day roadmap.</li>
+            <li>Action Center proposals with approval and outcome tracking.</li>
+          </ul>
+        </div>
+        <div class="detail-card">
+          <h3>What keeps the system alive</h3>
+          <ul>
+            <li>Weekly check-ins and outcome recording.</li>
+            <li>Stale evidence and deliverable monitoring.</li>
+            <li>External action support: mentors, customers, funders, partners.</li>
+            <li>Mode switching as the venture changes.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <p class="footer-note">
+      Product rule: the user completes the core journey only when the venture can be explained, tested, defended, operated, and improved.
+      The app succeeds when the founder knows the next real action and why it matters.
+    </p>
+  </main>
+
+  <script>
+    const phaseData = {
+      1: {
+        decision: "Can this founder responsibly pursue venture-building now without avoidable personal, financial, or execution risk?",
+        gate: [
+          "Founder readiness profile exists.",
+          "Risk and capacity signals are understood.",
+          "Severe blockers create preparation tasks, not false progress."
+        ],
+        output: "A founder who understands readiness, constraints, support needs, and the correct starting route."
+      },
+      2: {
+        decision: "Is there a clear venture concept worth testing with real people?",
+        gate: [
+          "Venture record exists.",
+          "Problem, customer, value proposition, and assumptions are explicit.",
+          "The concept is clear enough to enter market validation."
+        ],
+        output: "A clarified venture concept with problem statement, target customer, value proposition, and assumptions."
+      },
+      3: {
+        decision: "Does the market, beneficiary group, customer segment, or funder environment show credible interest?",
+        gate: [
+          "Market segment and competitor/context exist.",
+          "At least two evidence entries exist.",
+          "At least one direct or behavioral evidence item supports validation."
+        ],
+        output: "A Market Validity Report with evidence basis, competitor context, validation score, and pivot warnings."
+      },
+      4: {
+        decision: "Can the venture become a coherent business, funding, or sustainability model?",
+        gate: [
+          "Phase 3 is validated, not only draft complete.",
+          "Business model, pricing/cost logic, legal awareness, operations, and metrics are coherent.",
+          "Direct market evidence supports the business pillars."
+        ],
+        output: "A Business Pillars Blueprint that can guide planning without pretending risk is solved."
+      },
+      5: {
+        decision: "Does the product, service, offer, or campaign survive feedback from real users or stakeholders?",
+        gate: [
+          "Business pillars are approved enough to test.",
+          "Concept feedback or equivalent market signal is captured.",
+          "Decision is proceed, revise, retest, pivot, or stop."
+        ],
+        output: "A Concept Test Result with objections, adoption signal, recommended revisions, and go/no-go logic."
+      },
+      6: {
+        decision: "Are the venture components coherent enough for controlled real-world prototype testing?",
+        gate: [
+          "Core deliverables are aligned and not stale.",
+          "Business plan or equivalent, workflows, risks, and roadmap exist.",
+          "No contradiction makes the venture externally misleading."
+        ],
+        output: "A Personalized Venture Environment with documents, workflows, tasks, risk register, and 30/60/90 roadmap."
+      },
+      7: {
+        decision: "Does the venture work when real people, money, operations, and constraints are involved?",
+        gate: [
+          "Prototype, pilot, sales, funding, partner, or delivery test has real-world signal.",
+          "Traction, delivery, financial, customer, and founder-execution lessons are documented.",
+          "The system can choose next mode: operate, grow, fund, optimize, pivot, pause, or stop."
+        ],
+        output: "A Business Prototype Test Report, scale readiness score, recommended next mode, and evidence-backed 90-day plan."
+      }
+    };
+
+    const cards = Array.from(document.querySelectorAll(".phase-card"));
+    const decisionText = document.getElementById("decisionText");
+    const gateList = document.getElementById("gateList");
+    const outputText = document.getElementById("outputText");
+
+    cards.forEach(card => {
+      card.addEventListener("click", () => {
+        cards.forEach(c => c.classList.remove("active"));
+        card.classList.add("active");
+        const phase = card.dataset.phase;
+        const data = phaseData[phase];
+        decisionText.textContent = data.decision;
+        gateList.innerHTML = data.gate.map(item => `<li>${item}</li>`).join("");
+        outputText.textContent = data.output;
+      });
+    });
+  </script>
+</body>
+</html>

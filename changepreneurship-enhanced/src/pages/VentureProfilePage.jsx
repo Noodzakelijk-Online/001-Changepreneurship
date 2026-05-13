@@ -21,10 +21,38 @@ const STATUS_COLORS = {
   'Strong':     'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
   'Adequate':   'bg-sky-500/10 border-sky-500/20 text-sky-400',
   'Watch':      'bg-yellow-500/10 border-yellow-500/20 text-yellow-400',
+  'Warning':    'bg-orange-500/10 border-orange-500/20 text-orange-400',
   'Soft Block': 'bg-orange-500/10 border-orange-500/20 text-orange-400',
   'Hard Block': 'bg-red-500/10 border-red-500/20 text-red-400',
+  'Blocked':    'bg-red-500/10 border-red-500/20 text-red-400',
   'Hard Stop':  'bg-red-700/15 border-red-700/30 text-red-300',
   'Unknown':    'bg-white/5 border-white/10 text-slate-500',
+}
+
+// Map backend level (1–5) to user-facing status label per CEO doc §11.11
+const LEVEL_TO_STATUS = {
+  1: 'Strong',
+  2: 'Adequate',
+  3: 'Watch',
+  4: 'Warning',
+  5: 'Blocked',
+}
+
+// CEO §5 matrix dimensions: what each dimension tells the founder
+const DIMENSION_INFO = {
+  idea_clarity:        { label: 'Idea Clarity',         description: 'How clearly the problem, target user, and value proposition are defined.' },
+  founder_idea_fit:    { label: 'Founder–Idea Fit',     description: 'How well this venture fits your skills, background, and personal motivation.' },
+  founder_market_fit:  { label: 'Founder–Market Fit',   description: 'Whether you can access, understand, and reach the target market.' },
+  market_validity:     { label: 'Market Validity',      description: 'Evidence that real demand exists for the solution in this market.' },
+  business_model:      { label: 'Business Model',       description: 'Whether revenue logic, pricing, and route to sustainability are coherent.' },
+  motivation_quality:  { label: 'Motivation',           description: 'Whether your motivation is durable, mission-aligned, and resilient to setbacks.' },
+  financial_readiness: { label: 'Financial Readiness',  description: 'Whether you can safely absorb the financial risk of this venture path.' },
+  time_capacity:       { label: 'Time & Capacity',      description: 'Whether you have enough available hours and schedule flexibility to execute.' },
+  personal_stability:  { label: 'Personal Stability',   description: 'Stress, burnout signals, and life conditions that affect consistent execution.' },
+  skills_experience:   { label: 'Skills & Experience',  description: 'Domain expertise, technical skill, and relevant execution history.' },
+  evidence_quality:    { label: 'Evidence Quality',     description: 'Whether assumptions are backed by real-world validation rather than belief.' },
+  network_mentorship:  { label: 'Network & Mentorship', description: 'Access to relevant contacts, advisors, customers, and support structures.' },
+  legal_employment:    { label: 'Legal & Employment',   description: 'Employment restrictions, IP ownership, or legal constraints that affect the venture.' },
 }
 
 const PHASE_CONFIG = [
@@ -377,17 +405,16 @@ export default function VentureProfilePage() {
         )}
 
         {/* Operating recommendation */}
-        {operatingRec && (
+        {operatingRec && !operatingRec.startsWith('Canonical') && (
           <div className="mb-6 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-4">
             <div className="flex items-start gap-2">
               <Zap className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
               <div>
                 <p className="text-xs font-semibold text-indigo-300 mb-1">Operating Recommendation</p>
                 <p className="text-sm text-slate-300 leading-relaxed">{operatingRec}</p>
-                {route && (
+                {route && route !== 'CONTINUE' && (
                   <span className={`mt-2 inline-block text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-                    route === 'CONTINUE' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                    : route === 'PAUSE'  ? 'bg-yellow-500/10  border-yellow-500/20  text-yellow-400'
+                    route === 'PAUSE'  ? 'bg-yellow-500/10  border-yellow-500/20  text-yellow-400'
                     : 'bg-red-500/10 border-red-500/20 text-red-400'
                   }`}>{route}</span>
                 )}
@@ -399,25 +426,52 @@ export default function VentureProfilePage() {
         {/* Founder Operating Matrix */}
         {Object.keys(dimensions).length > 0 && (
           <div className="mb-8">
-            <h2 className="text-sm font-semibold text-slate-400 mb-3 flex items-center gap-1.5">
-              <BarChart3 className="h-4 w-4" />
-              Founder Operating Matrix
-            </h2>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold text-slate-400 flex items-center gap-1.5">
+                <BarChart3 className="h-4 w-4" />
+                Founder Operating Matrix
+              </h2>
+              <span className="text-[10px] text-slate-600">Score out of 100 · status reflects current readiness signal</span>
+            </div>
+            {/* Legend */}
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {[['Strong','emerald'],['Adequate','sky'],['Watch','yellow'],['Warning','orange'],['Blocked','red']].map(([lbl, c]) => (
+                <span key={lbl} className={`text-[10px] px-2 py-0.5 rounded-full border bg-${c}-500/10 border-${c}-500/20 text-${c}-400`}>{lbl}</span>
+              ))}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {Object.entries(dimensions).map(([key, dim]) => {
                 const blocker = blockersByDim[key]
-                const isBlocked = dim?.level >= 3
+                const statusLabel = dim?.status_label || LEVEL_TO_STATUS[dim?.level] || 'Unknown'
+                const info = DIMENSION_INFO[key] || { label: key.replace(/_/g, ' '), description: '' }
+                const score = dim?.score
+                const isWarning = dim?.level >= 3
                 return (
-                  <div key={key} className={`rounded-lg border px-3 py-2 ${isBlocked ? 'bg-red-500/[0.03] border-red-500/15' : 'bg-white/[0.03] border-white/5'}`}>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-slate-400 capitalize">{key.replace(/_/g, ' ')}</span>
-                      <StatusBadge label={dim?.status_label || dim?.level} />
+                  <div key={key} className={`rounded-lg border px-3 py-2.5 ${isWarning ? 'bg-orange-500/[0.03] border-orange-500/15' : 'bg-white/[0.03] border-white/5'}`}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-medium text-slate-300">{info.label}</span>
+                      <StatusBadge label={statusLabel} />
                     </div>
+                    {/* Score bar */}
+                    {score != null && (
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <div className="flex-1 h-1 rounded-full bg-white/5 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${score >= 80 ? 'bg-emerald-500/60' : score >= 60 ? 'bg-sky-500/60' : score >= 40 ? 'bg-yellow-500/60' : 'bg-red-500/60'}`}
+                            style={{ width: `${score}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] text-slate-500 w-7 text-right">{score}</span>
+                      </div>
+                    )}
+                    {info.description && (
+                      <p className="text-[10px] text-slate-600 leading-snug">{info.description}</p>
+                    )}
                     {blocker?.reason && (
-                      <p className="text-[11px] text-slate-500 mt-1 leading-snug">{blocker.reason}</p>
+                      <p className="text-[11px] text-orange-400/70 mt-1 leading-snug">⚠ {blocker.reason}</p>
                     )}
                     {blocker?.unlock_condition && (
-                      <p className="text-[11px] text-orange-400/60 mt-0.5 leading-snug">
+                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                         Unlock: {blocker.unlock_condition}
                       </p>
                     )}

@@ -19,11 +19,12 @@ import apiService from '../services/api'
 import {
   ArrowRight, AlertTriangle, CheckCircle2, Clock,
   RefreshCw, ChevronDown, ChevronUp, Zap, ShieldAlert,
-  Lock, AlertCircle, Loader2,
+  Lock, AlertCircle, Loader2, Trophy,
 } from 'lucide-react'
 
 // Priority level → display style
 const PRIORITY_META = {
+  0: { label: 'Graduated',          cls: 'border-emerald-500/40 bg-emerald-500/5 text-emerald-300' },
   1: { label: 'Hard Blocker',       cls: 'border-red-500/40    bg-red-500/5    text-red-300'    },
   2: { label: 'Stale Item',         cls: 'border-orange-500/40 bg-orange-500/5 text-orange-300' },
   3: { label: 'Needs Approval',     cls: 'border-amber-500/40  bg-amber-500/5  text-amber-300'  },
@@ -34,6 +35,7 @@ const PRIORITY_META = {
 }
 
 const ACTION_TYPE_ICONS = {
+  CHOOSE_GRADUATION_MODE: Trophy,
   RESOLVE_BLOCKER:       AlertCircle,
   REFRESH_STALE_ITEM:    RefreshCw,
   APPROVE_PENDING_ACTION: CheckCircle2,
@@ -153,6 +155,29 @@ export default function VentureGuidancePanel({ compact = false }) {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Graduation modes — shown when priority === 0 (all 7 phases validated) */}
+      {!compact && nextAction?.type === 'CHOOSE_GRADUATION_MODE' && nextAction?.graduation_modes?.length > 0 && (
+        <div>
+          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-2">Choose Your Next Mode</p>
+          <div className="grid grid-cols-1 gap-1.5">
+            {nextAction.graduation_modes.map(m => (
+              <Link
+                key={m.id}
+                to="/action-center"
+                className="flex items-start gap-2 rounded-lg border border-white/6 bg-white/[0.02] hover:bg-white/[0.04] px-3 py-2 transition-colors group"
+              >
+                <Trophy className="h-3.5 w-3.5 text-emerald-400/70 mt-0.5 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-slate-300 group-hover:text-white transition-colors">{m.label}</p>
+                  <p className="text-[10px] text-slate-600 leading-snug">{m.description}</p>
+                </div>
+                <ArrowRight className="h-3 w-3 text-slate-600 group-hover:text-slate-400 mt-0.5 shrink-0" />
+              </Link>
+            ))}
           </div>
         </div>
       )}

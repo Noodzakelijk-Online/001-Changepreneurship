@@ -295,6 +295,21 @@ class FounderOperatingMatrixService:
             if o in OVERLAY_DEFINITIONS
         ]
 
+        dimensions = phase1_matrix.get('dimensions', {})
+        active_blockers = phase1_matrix.get('active_blockers', [])
+        operating_recommendation = phase1_matrix.get('operating_recommendation', '')
+        recommended_route = phase1_matrix.get('recommended_route', '')
+
+        # Generate human-readable narrative from dimension scores + overlay
+        narrative = self._generate_narrative(
+            dimensions=dimensions,
+            active_blockers=active_blockers,
+            primary_overlay=primary,
+            recommended_route=recommended_route,
+        )
+        if narrative and (not operating_recommendation or operating_recommendation.startswith('Canonical')):
+            operating_recommendation = narrative
+
         return {
             'version':                'v1',
             'primary_overlay':        primary,
@@ -308,11 +323,12 @@ class FounderOperatingMatrixService:
             'safety_modifiers':       safety_modifiers,
             'benchmark_cohort_hints': benchmark_cohort_hints,
             'user_confirmed':         False,  # set to True when user explicitly confirms/corrects
-            'dimensions':             phase1_matrix.get('dimensions', {}),
-            'active_blockers':        phase1_matrix.get('active_blockers', []),
+            'dimensions':             dimensions,
+            'active_blockers':        active_blockers,
             'pattern_tags':           phase1_matrix.get('pattern_tags', []),
-            'operating_recommendation': phase1_matrix.get('operating_recommendation', ''),
-            'recommended_route':      phase1_matrix.get('recommended_route', ''),
+            'operating_recommendation': operating_recommendation,
+            'recommended_route':      recommended_route,
+            'narrative':              narrative,
             'source_version': {
                 'evidence_source': 'EvidenceLedgerEntry',
                 'phase1_source': 'FounderReadinessProfile',
@@ -485,6 +501,76 @@ class FounderOperatingMatrixService:
             str(intake_data.get('existing_evidence', '') or ''),
         ]).lower()
         return any(kw in text_to_check for kw in _REGULATED_KEYWORDS)
+
+    def _generate_narrative(
+        self,
+        dimensions: Dict[str, Any],
+        active_blockers: list,
+        primary_overlay: str,
+        recommended_route: str,
+    ) -> str:
+        """
+        Generate a human-readable 2-3 sentence summary from dimension scores.
+        CEO §11.12: "Your strongest assets are..., your current risks are...,
+        your recommended operating style is..."
+        Returns empty string if no dimensions available.
+        """
+        if not dimensions:
+            return ''
+
+        _DIM_LABELS = {
+            'motivation_quality':  'motivation',
+            'idea_clarity':        'idea clarity',
+            'founder_idea_fit':    'founder-idea fit',
+            'founder_market_fit':  'founder-market fit',
+            'market_validity':     'market validity',
+            'business_model':      'business model',
+            'financial_readiness': 'financial readiness',
+            'time_capacity':       'time and capacity',
+            'personal_stability':  'personal stability',
+            'skills_experience':   'skills and experience',
+            'evidence_quality':    'evidence quality',
+            'network_mentorship':  'network and mentorship',
+            'legal_employment':    'legal and employment',
+        }
+
+        # Sort dimensions by score descending
+        scored = [(k, v.get('score', 0)) for k, v in dimensions.items() if isinstance(v, dict) and v.get('score') is not None]
+        scored.sort(key=lambda x: x[1], reverse=True)
+
+        strengths = [_DIM_LABELS.get(k, k) for k, s in scored if s >= 80][:3]
+        watches   = [_DIM_LABELS.get(k, k) for k, s in scored if s < 65][:3]
+
+        parts = []
+        if strengths:
+            parts.append(f"Your strongest assets are {', '.join(strengths)}.")
+        if watches:
+            parts.append(f"Areas that need attention: {', '.join(watches)}.")
+        elif not active_blockers:
+            parts.append("No significant gaps detected at this stage.")
+
+        if active_blockers:
+            first = active_blockers[0]
+            reason = first.get('reason') or first.get('description') or 'an active blocker'
+            parts.append(f"Active constraint: {reason}")
+
+        overlay_style = {
+            'side_hustle_founder':       'prioritise low-time validation steps; avoid heavy commitments until the venture earns independently.',
+            'first_time_founder':        'take structured, evidence-first steps; validate before building.',
+            'low_resource_founder':      'focus on zero-cost validation methods before spending.',
+            'non_technical_founder':     'use no-code tools and manual prototypes; delay custom development.',
+            'corporate_transition_founder': 'run validation in parallel with employment before committing fully.',
+            'failed_restart_founder':    'apply learning from previous attempt; validate assumptions that failed before.',
+        }
+        style = overlay_style.get(primary_overlay)
+        if style:
+            parts.append(f"Recommended operating style: {style}")
+        elif recommended_route == 'CONTINUE':
+            parts.append("Recommended operating style: continue structured progress — conditions are favourable.")
+        elif recommended_route == 'PAUSE':
+            parts.append("Recommended operating style: pause and stabilise before resuming venture activity.")
+
+        return ' '.join(parts)
 
     # ------------------------------------------------------------------
     # Fallback
