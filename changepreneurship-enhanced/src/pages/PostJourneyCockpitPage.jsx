@@ -1,0 +1,522 @@
+/**
+ * PostJourneyCockpitPage — P1
+ * ============================
+ * The primary destination for graduated founders.
+ * Shows:
+ *  - Graduation status + recommended mode (from PostJourneyDecisionService)
+ *  - Next responsible action
+ *  - 30/60/90-day roadmap
+ *  - Evidence basis and risk flags
+ *  - Links to export package and action center
+ *
+ * CEO §2.4: "The user knows the next 30, 60, and 90 days of work."
+ *
+ * API:
+ *   GET /api/v1/post-journey/decision  → { graduation_status, mode_label, ... }
+ *   GET /api/v1/post-journey/roadmap?mode=  → { roadmap: { days_0_30, ... } }
+ */
+import React, { useState, useEffect, useCallback } from 'react'
+import { Link } from 'react-router-dom'
+import apiService from '../services/api'
+import {
+  Trophy, Map, Zap, AlertTriangle, CheckCircle2, Clock,
+  ChevronDown, ChevronUp, RefreshCw, ArrowRight, FileDown,
+  Loader2, Target, TrendingUp, Shield, ExternalLink,
+  Rocket, BarChart2, Settings, Users, Compass, BookOpen,
+} from 'lucide-react'
+
+// ── Mode metadata ────────────────────────────────────────────────────────────
+const MODE_META = {
+  operations:     { icon: Settings,    label: 'Operations Mode',   color: 'emerald',  url: '/venture-profile' },
+  growth:         { icon: TrendingUp,  label: 'Growth Mode',       color: 'sky',      url: '/evidence-ledger' },
+  funding:        { icon: BarChart2,   label: 'Funding Mode',      color: 'violet',   url: '/venture-profile' },
+  optimization:   { icon: Target,      label: 'Optimization Mode', color: 'amber',    url: '/assessment-history' },
+  accountability: { icon: Shield,      label: 'Accountability',    color: 'rose',     url: '/action-center' },
+  monitoring:     { icon: Compass,     label: 'Monitoring Mode',   color: 'slate',    url: '/assessment-history' },
+  new_venture:    { icon: Rocket,      label: 'Pivot / New Venture', color: 'fuchsia', url: '/assessment/idea-discovery' },
+}
+
+const STATUS_COLORS = {
+  GRADUATED_READY_TO_OPERATE:       'emerald',
+  GRADUATED_READY_TO_SEEK_FUNDING:  'violet',
+  GRADUATED_READY_TO_PILOT:         'sky',
+  GRADUATED_STABLE_SMALL_VENTURE:   'amber',
+  GRADUATED_FIX_OPERATIONS_FIRST:   'orange',
+  PAUSED_STABILIZATION_REQUIRED:    'rose',
+  PIVOT_REQUIRED:                   'fuchsia',
+  REJECTED_NOT_VIABLE_CURRENT_FORM: 'red',
+  POST_JOURNEY_REVIEW_REQUIRED:     'slate',
+}
+
+const COLOR_CLASSES = {
+  emerald: { border: 'border-emerald-500/30', bg: 'bg-emerald-500/5',   text: 'text-emerald-300',  badge: 'bg-emerald-500/20 text-emerald-300' },
+  violet:  { border: 'border-violet-500/30',  bg: 'bg-violet-500/5',    text: 'text-violet-300',   badge: 'bg-violet-500/20  text-violet-300'  },
+  sky:     { border: 'border-sky-500/30',     bg: 'bg-sky-500/5',       text: 'text-sky-300',      badge: 'bg-sky-500/20     text-sky-300'      },
+  amber:   { border: 'border-amber-500/30',   bg: 'bg-amber-500/5',     text: 'text-amber-300',    badge: 'bg-amber-500/20   text-amber-300'    },
+  orange:  { border: 'border-orange-500/30',  bg: 'bg-orange-500/5',    text: 'text-orange-300',   badge: 'bg-orange-500/20  text-orange-300'   },
+  rose:    { border: 'border-rose-500/30',    bg: 'bg-rose-500/5',      text: 'text-rose-300',     badge: 'bg-rose-500/20    text-rose-300'     },
+  fuchsia: { border: 'border-fuchsia-500/30', bg: 'bg-fuchsia-500/5',   text: 'text-fuchsia-300',  badge: 'bg-fuchsia-500/20 text-fuchsia-300' },
+  red:     { border: 'border-red-500/30',     bg: 'bg-red-500/5',       text: 'text-red-300',      badge: 'bg-red-500/20     text-red-300'      },
+  slate:   { border: 'border-slate-500/30',   bg: 'bg-slate-500/5',     text: 'text-slate-300',    badge: 'bg-slate-500/20   text-slate-300'    },
+}
+
+function colorFor(status) {
+  return STATUS_COLORS[status] || 'slate'
+}
+
+// ── RoadmapItem component ─────────────────────────────────────────────────────
+function RoadmapItem({ item, index }) {
+  const [open, setOpen] = useState(index === 0)
+  return (
+    <div className="rounded-xl border border-white/8 bg-white/[0.015] overflow-hidden">
+      <button
+        onClick={() => setOpen(v => !v)}
+        className="w-full flex items-start gap-3 p-4 text-left hover:bg-white/[0.03] transition-colors"
+      >
+        <span className="mt-0.5 h-5 w-5 rounded-full bg-white/10 border border-white/20 flex-shrink-0 flex items-center justify-center text-xs text-slate-400 font-mono">
+          {index + 1}
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold text-white leading-snug">{item.title}</p>
+          <p className="text-xs text-slate-500 mt-0.5 truncate">{item.success_metric}</p>
+        </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {item.requires_approval && (
+            <span className="px-1.5 py-0.5 rounded text-xs bg-amber-500/15 border border-amber-500/25 text-amber-400">
+              Approval required
+            </span>
+          )}
+          {open ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+        </div>
+      </button>
+
+      {open && (
+        <div className="px-4 pb-4 border-t border-white/5 space-y-3">
+          <div className="pt-3">
+            <p className="text-xs text-slate-300 leading-relaxed">{item.why}</p>
+          </div>
+          {item.success_metric && (
+            <div className="rounded-lg bg-emerald-500/5 border border-emerald-500/15 p-3">
+              <p className="text-xs font-semibold text-emerald-400 mb-0.5">Success metric</p>
+              <p className="text-xs text-slate-300">{item.success_metric}</p>
+            </div>
+          )}
+          {item.risk_reduced && (
+            <div className="flex items-center gap-2">
+              <Shield className="h-3.5 w-3.5 text-rose-400" />
+              <span className="text-xs text-slate-500">Risk reduced: <span className="text-slate-400">{item.risk_reduced.replace(/_/g, ' ')}</span></span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── RoadmapPeriod component ───────────────────────────────────────────────────
+function RoadmapPeriod({ title, items, icon: Icon, color }) {
+  const cls = COLOR_CLASSES[color] || COLOR_CLASSES.slate
+  if (!items || items.length === 0) return null
+  return (
+    <div>
+      <div className={`flex items-center gap-2 mb-3 px-3 py-2 rounded-xl border ${cls.border} ${cls.bg}`}>
+        <Icon className={`h-4 w-4 ${cls.text}`} />
+        <span className={`text-sm font-semibold ${cls.text}`}>{title}</span>
+        <span className="ml-auto text-xs text-slate-500">{items.length} item{items.length !== 1 ? 's' : ''}</span>
+      </div>
+      <div className="space-y-2">
+        {items.map((item, i) => (
+          <RoadmapItem key={item.id || i} item={item} index={i} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ── NextAction card ───────────────────────────────────────────────────────────
+function NextActionCard({ action, modeColor }) {
+  if (!action) return null
+  const cls = COLOR_CLASSES[modeColor] || COLOR_CLASSES.emerald
+  return (
+    <div className={`rounded-xl border ${cls.border} ${cls.bg} p-5`}>
+      <div className="flex items-start gap-3">
+        <div className={`p-2 rounded-lg bg-white/5 border border-white/10`}>
+          <Zap className={`h-4 w-4 ${cls.text}`} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Next responsible action</p>
+          <p className={`text-base font-bold ${cls.text} leading-snug`}>{action.title}</p>
+          {action.why_now && (
+            <p className="text-sm text-slate-400 mt-2 leading-relaxed">{action.why_now}</p>
+          )}
+          {action.expected_effect && (
+            <div className="mt-3 rounded-lg bg-white/[0.04] border border-white/8 px-3 py-2">
+              <p className="text-xs font-semibold text-slate-500 mb-0.5">Expected effect</p>
+              <p className="text-xs text-slate-300">{action.expected_effect}</p>
+            </div>
+          )}
+        </div>
+      </div>
+      {action.requires_approval && (
+        <div className="mt-3 flex items-center gap-2">
+          <span className="text-xs bg-amber-500/15 border border-amber-500/25 text-amber-400 px-2 py-0.5 rounded">
+            Requires your approval
+          </span>
+          <Link
+            to="/action-center"
+            className={`ml-auto text-xs flex items-center gap-1 ${cls.text} hover:underline`}
+          >
+            Go to Action Center <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
+      {!action.requires_approval && action.url && (
+        <div className="mt-3 flex justify-end">
+          <Link
+            to={action.url}
+            className={`text-xs flex items-center gap-1 ${cls.text} hover:underline`}
+          >
+            Open <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── EvidenceBasis ─────────────────────────────────────────────────────────────
+function EvidenceBasis({ items }) {
+  if (!items || items.length === 0) return null
+  return (
+    <div className="rounded-xl border border-white/8 bg-white/[0.015] p-4">
+      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Decision evidence basis</p>
+      <div className="space-y-1.5">
+        {items.map((item, i) => (
+          <div key={i} className="flex items-start gap-2">
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 mt-0.5 flex-shrink-0" />
+            <span className="text-xs text-slate-300">{item}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ── RiskBasis ─────────────────────────────────────────────────────────────────
+function RiskBasis({ items }) {
+  if (!items || items.length === 0) return null
+  return (
+    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+      <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider mb-3">Risks to monitor</p>
+      <div className="space-y-1.5">
+        {items.map((item, i) => (
+          <div key={i} className="flex items-start gap-2">
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
+            <span className="text-xs text-slate-300">{item}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ── Main page ─────────────────────────────────────────────────────────────────
+export default function PostJourneyCockpitPage() {
+  const [decision, setDecision] = useState(null)
+  const [roadmap, setRoadmap] = useState(null)
+  const [loadingDecision, setLoadingDecision] = useState(true)
+  const [loadingRoadmap, setLoadingRoadmap] = useState(true)
+  const [err, setErr] = useState('')
+  const [activeMode, setActiveMode] = useState(null)
+  const [exporting, setExporting] = useState(false)
+  const [exportData, setExportData] = useState(null)
+
+  const load = useCallback(async () => {
+    setErr('')
+    setLoadingDecision(true)
+    const res = await apiService.request('/v1/post-journey/decision')
+    setLoadingDecision(false)
+    if (res.success) {
+      setDecision(res.data)
+      const mode = res.data?.recommended_mode || 'operations'
+      setActiveMode(mode)
+      setLoadingRoadmap(true)
+      const rmRes = await apiService.request(`/v1/post-journey/roadmap?mode=${mode}`)
+      setLoadingRoadmap(false)
+      if (rmRes.success) setRoadmap(rmRes.data?.roadmap)
+      else setErr('Could not load roadmap.')
+    } else {
+      setErr('Could not load post-journey decision. Make sure all 7 phases are validated.')
+    }
+  }, [])
+
+  async function loadRoadmapForMode(mode) {
+    setLoadingRoadmap(true)
+    setActiveMode(mode)
+    const res = await apiService.request(`/v1/post-journey/roadmap?mode=${mode}`)
+    setLoadingRoadmap(false)
+    if (res.success) setRoadmap(res.data?.roadmap)
+  }
+
+  async function handleExport() {
+    setExporting(true)
+    const res = await apiService.request('/v1/post-journey/export-package')
+    setExporting(false)
+    if (res.success) {
+      setExportData(res.data)
+    }
+  }
+
+  useEffect(() => { load() }, [load])
+
+  const color = decision ? colorFor(decision.graduation_status) : 'slate'
+  const cls = COLOR_CLASSES[color] || COLOR_CLASSES.slate
+  const modeInfo = activeMode ? (MODE_META[activeMode] || MODE_META.operations) : null
+
+  // NOT graduated yet
+  if (!loadingDecision && decision && decision.journey_stage !== 'POST_JOURNEY') {
+    return (
+      <div className="min-h-screen bg-[#0a0a0f] text-white flex items-center justify-center">
+        <div className="max-w-md text-center px-6">
+          <div className="rounded-2xl border border-white/8 bg-white/[0.02] p-8">
+            <Clock className="h-10 w-10 text-slate-400 mx-auto mb-4" />
+            <h2 className="text-lg font-bold text-white mb-2">Journey still in progress</h2>
+            <p className="text-sm text-slate-400 mb-5">
+              {decision.validated_count || 0}/7 phases validated. Complete all 7 phases to access the Post-Journey Cockpit.
+            </p>
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white hover:bg-white/15 transition-colors"
+            >
+              Back to Dashboard <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-[#0a0a0f] text-white">
+      <div className="max-w-3xl mx-auto px-4 py-8 space-y-8">
+
+        {/* ── Header ── */}
+        <div className="flex items-start gap-4">
+          <div className={`rounded-xl border ${cls.border} ${cls.bg} p-3 flex-shrink-0`}>
+            <Trophy className={`h-6 w-6 ${cls.text}`} />
+          </div>
+          <div className="flex-1">
+            <h1 className="text-2xl font-bold text-white">Post-Journey Cockpit</h1>
+            <p className="text-sm text-slate-400 mt-1">
+              You have graduated the core 7-phase journey. The question is no longer "should this venture exist?" —
+              it is "how do you operate, grow, and sustain it responsibly?"
+            </p>
+          </div>
+          <button
+            onClick={load}
+            className="p-2 rounded-xl border border-white/10 bg-white/[0.03] text-slate-500 hover:text-white transition-colors flex-shrink-0"
+            title="Refresh"
+          >
+            <RefreshCw className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* ── Error ── */}
+        {err && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-400">
+            {err}
+          </div>
+        )}
+
+        {/* ── Loading ── */}
+        {loadingDecision && (
+          <div className="flex items-center gap-3 text-slate-500">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            <span className="text-sm">Computing post-journey status…</span>
+          </div>
+        )}
+
+        {decision && (
+          <>
+            {/* ── Graduation status card ── */}
+            <div className={`rounded-2xl border ${cls.border} ${cls.bg} p-6`}>
+              <div className="flex items-start justify-between gap-4 flex-wrap">
+                <div>
+                  <span className={`text-xs font-bold uppercase tracking-widest ${cls.text}`}>
+                    {decision.graduation_label || decision.graduation_status}
+                  </span>
+                  <h2 className="text-xl font-bold text-white mt-1">
+                    {decision.mode_label || 'Operating Mode'}
+                  </h2>
+                  <p className="text-sm text-slate-400 mt-2 max-w-xl leading-relaxed">
+                    {decision.mode_description}
+                  </p>
+                </div>
+                {modeInfo && React.createElement(modeInfo.icon, { className: `h-10 w-10 ${cls.text} opacity-60 flex-shrink-0` })}
+              </div>
+
+              {decision.mode_reason && (
+                <div className="mt-4 pt-4 border-t border-white/8">
+                  <p className="text-xs text-slate-400 leading-relaxed">{decision.mode_reason}</p>
+                </div>
+              )}
+
+              {decision.phase7_decision && (
+                <div className="mt-3 flex items-center gap-2">
+                  <span className="text-xs text-slate-600">Phase 7 decision:</span>
+                  <span className={`px-2 py-0.5 rounded text-xs font-mono font-semibold ${cls.badge}`}>
+                    {decision.phase7_decision}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* ── Next responsible action ── */}
+            <NextActionCard action={decision.next_responsible_action} modeColor={color} />
+
+            {/* ── Evidence + Risk ── */}
+            {((decision.evidence_basis?.length > 0) || (decision.risk_basis?.length > 0)) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <EvidenceBasis items={decision.evidence_basis} />
+                <RiskBasis items={decision.risk_basis} />
+              </div>
+            )}
+
+            {/* ── Mode switcher ── */}
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
+                Available operating modes
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                {Object.entries(MODE_META).map(([modeId, meta]) => {
+                  const Icon = meta.icon
+                  const isActive = activeMode === modeId
+                  const isRecommended = decision.recommended_mode === modeId
+                  const modeCls = COLOR_CLASSES[meta.color] || COLOR_CLASSES.slate
+                  return (
+                    <button
+                      key={modeId}
+                      onClick={() => loadRoadmapForMode(modeId)}
+                      className={`
+                        relative rounded-xl border p-3 text-left transition-all
+                        ${isActive
+                          ? `${modeCls.border} ${modeCls.bg}`
+                          : 'border-white/8 bg-white/[0.015] hover:bg-white/[0.03]'
+                        }
+                      `}
+                    >
+                      <Icon className={`h-4 w-4 mb-2 ${isActive ? modeCls.text : 'text-slate-500'}`} />
+                      <p className={`text-xs font-semibold leading-tight ${isActive ? modeCls.text : 'text-slate-400'}`}>
+                        {meta.label}
+                      </p>
+                      {isRecommended && (
+                        <span className={`absolute top-1.5 right-1.5 px-1 text-[10px] rounded ${modeCls.badge}`}>★</span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* ── Roadmap ── */}
+            <div>
+              <div className="flex items-center gap-3 mb-4">
+                <Map className="h-5 w-5 text-slate-400" />
+                <h2 className="text-base font-bold text-white">
+                  30/60/90-Day Roadmap
+                  {modeInfo && <span className={`ml-2 text-sm font-normal ${cls.text}`}>— {modeInfo.label}</span>}
+                </h2>
+                {loadingRoadmap && <Loader2 className="h-4 w-4 animate-spin text-slate-500" />}
+              </div>
+
+              {roadmap && (
+                <div className="space-y-6">
+                  <RoadmapPeriod
+                    title="Days 0–30"
+                    items={roadmap.days_0_30}
+                    icon={Target}
+                    color="emerald"
+                  />
+                  <RoadmapPeriod
+                    title="Days 31–60"
+                    items={roadmap.days_31_60}
+                    icon={TrendingUp}
+                    color="sky"
+                  />
+                  <RoadmapPeriod
+                    title="Days 61–90"
+                    items={roadmap.days_61_90}
+                    icon={Rocket}
+                    color="violet"
+                  />
+                </div>
+              )}
+
+              {!loadingRoadmap && !roadmap && (
+                <div className="rounded-xl border border-white/8 bg-white/[0.015] p-6 text-center text-slate-500 text-sm">
+                  No roadmap available for this mode yet.
+                </div>
+              )}
+            </div>
+
+            {/* ── Export + links ── */}
+            <div className="rounded-xl border border-white/8 bg-white/[0.015] p-5">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4">Actions</p>
+              <div className="flex flex-wrap gap-3">
+                <Link
+                  to="/action-center"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/8 border border-white/15 text-sm text-white hover:bg-white/12 transition-colors"
+                >
+                  <Zap className="h-4 w-4 text-amber-400" />
+                  Action Center
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                </Link>
+                <Link
+                  to="/venture-profile"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/8 border border-white/15 text-sm text-white hover:bg-white/12 transition-colors"
+                >
+                  <BookOpen className="h-4 w-4 text-sky-400" />
+                  Venture Profile
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                </Link>
+                <Link
+                  to="/evidence-ledger"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/8 border border-white/15 text-sm text-white hover:bg-white/12 transition-colors"
+                >
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  Evidence Ledger
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                </Link>
+                <button
+                  onClick={handleExport}
+                  disabled={exporting}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/8 border border-white/15 text-sm text-slate-300 hover:bg-white/12 transition-colors disabled:opacity-50"
+                >
+                  {exporting ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
+                  ) : (
+                    <FileDown className="h-4 w-4 text-slate-400" />
+                  )}
+                  Export Package
+                </button>
+              </div>
+
+              {exportData && (
+                <div className="mt-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <p className="text-sm font-semibold text-emerald-300">Export package ready</p>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Generated at {exportData.generated_at?.split('T')[0]}. 
+                    Contains: venture summary, phase gates, deliverables, post-journey decision, roadmap, founder matrix, evidence summary.
+                  </p>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

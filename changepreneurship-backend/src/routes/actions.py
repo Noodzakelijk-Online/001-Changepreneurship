@@ -490,10 +490,21 @@ def sync_from_venture_state():
             'START_PHASE':           'CONTINUE_PHASE',
             # All validated — review deliverables
             'REVIEW_INSIGHTS':       'SYNC_CANONICAL_ARTIFACT',
+            # P0: post-journey action types pass through as-is
+            'CREATE_90_DAY_OPERATING_PLAN':  'CREATE_90_DAY_OPERATING_PLAN',
+            'APPROVE_OPERATING_MODE':        'APPROVE_OPERATING_MODE',
+            'DOCUMENT_OPERATING_PROCEDURES': 'DOCUMENT_OPERATING_PROCEDURES',
+            'REVIEW_FUNDING_READINESS':      'REVIEW_FUNDING_READINESS',
+            'DEFINE_PIVOT_HYPOTHESIS':       'DEFINE_PIVOT_HYPOTHESIS',
+            'REVIEW_CLOSURE_OR_PIVOT':       'REVIEW_CLOSURE_OR_PIVOT',
+            'SCHEDULE_ACCOUNTABILITY_CHECKIN': 'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+            'GENERATE_EXPORT_PACKAGE':       'GENERATE_EXPORT_PACKAGE',
+            'PREPARE_MENTOR_OUTREACH':       'PREPARE_MENTOR_OUTREACH',
+            'REGENERATE_PHASE7_REPORT':      'REGENERATE_PHASE7_REPORT',
             # Legacy / fallback
             'SUBMIT':                'VALIDATION_OUTREACH',
         }
-        canonical_type = _TYPE_MAP.get(action_type, 'VALIDATION_OUTREACH')
+        canonical_type = _TYPE_MAP.get(action_type, action_type if action_type else 'VALIDATION_OUTREACH')
 
         # Build a human-readable title that reflects the canonical type
         _TITLE_MAP = {
@@ -502,6 +513,17 @@ def sync_from_venture_state():
             'RESOLVE_BLOCKER':        f"Resolve blocker blocking Phase {nra.get('phase', '')}",
             'CONTINUE_PHASE':         f"Continue Phase {nra.get('phase', '')}: {nra.get('message', '')}",
             'SYNC_CANONICAL_ARTIFACT': 'Review your venture insights and deliverables',
+            # P0 post-journey
+            'CREATE_90_DAY_OPERATING_PLAN':    nra.get('title') or 'Approve your 90-day operating plan',
+            'APPROVE_OPERATING_MODE':          nra.get('title') or 'Choose and approve your operating mode',
+            'DOCUMENT_OPERATING_PROCEDURES':   nra.get('title') or 'Document your operating procedures',
+            'REVIEW_FUNDING_READINESS':        nra.get('title') or 'Review your funding readiness',
+            'DEFINE_PIVOT_HYPOTHESIS':         nra.get('title') or 'Define your pivot hypothesis',
+            'REVIEW_CLOSURE_OR_PIVOT':         nra.get('title') or 'Review closure or pivot options',
+            'SCHEDULE_ACCOUNTABILITY_CHECKIN': nra.get('title') or 'Schedule accountability check-in',
+            'GENERATE_EXPORT_PACKAGE':         nra.get('title') or 'Generate venture export package',
+            'PREPARE_MENTOR_OUTREACH':         nra.get('title') or 'Prepare mentor outreach',
+            'REGENERATE_PHASE7_REPORT':        nra.get('title') or 'Regenerate Phase 7 report',
         }
         title = _TITLE_MAP.get(canonical_type) or rationale[:100]
 

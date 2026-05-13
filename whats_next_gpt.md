@@ -1,150 +1,74 @@
-# What Next: From Completed Journey To Valuable Venture Operating Product
+# whats_next_gpt.md
 
-## Purpose
+# Post-Journey Product Fix Spec
 
-This file defines the next implementation steps needed to fix the current post-completion product weakness.
+## Context
 
-Current problem: when a demo/full user completes all 7 phases, the platform says variations of:
+This file is the current implementation spec for fixing the completed-user experience.
 
-- "All phases validated. Review your AI Insights Report."
-- "Continue current phase task."
-- "Awaiting Your Decision" with no meaningful decision.
-- "Journey Complete" with shallow generic next actions.
+The current codebase has started moving from "7-phase assessment app" toward "venture ecosystem", but it is not there yet. Claude has added useful first-pass pieces:
 
-That is not enough. Per the CEO FULL document, Changepreneurship must not end as a questionnaire, report generator, or AI advice dashboard. Completion of the 7-phase journey must unlock a richer operating layer: graduation verdict, post-journey mode, concrete next responsible action, 30/60/90-day plan, action proposals, exportable artifacts, and ongoing monitoring/accountability.
+- `PostJourneyDecisionService`
+- `PostJourneyRoadmapService`
+- `/api/v1/post-journey/*` routes
+- `/post-journey` frontend cockpit page
+- SideNav route
+- some Founder Operating Matrix enrichment
 
-The user should never finish a session thinking: "That was interesting, but what do I do now?"
+However, the product contract from the CEO document is still not satisfied.
 
-## CEO Document Anchors
+The biggest remaining problem is this:
 
-Use these principles from `FULL - CHANGEPRENEURSHIP PLATFORM (1).txt` as product law:
+> A fully validated venture can still be routed toward AI Insights, generic dashboard text, shallow actions, or disconnected post-journey panels instead of one canonical operating decision.
 
-- The platform exists to turn uncertainty into structured decisions, evidence, and concrete next actions.
-- The platform fails if it only provides insights, reports, summaries, advice, or recommendations without helping the user take the next concrete action.
-- The 7 phases are not a questionnaire sequence. Each phase is a decision-and-output stage.
-- A phase is complete only when its decision purpose has been fulfilled, not when forms are filled.
-- Every phase must produce a concrete deliverable.
-- Completion must be based on evidence, readiness, and operational structure, not vanity progress.
-- After the core journey, the user is not "done" with the platform. They graduate into a mode: Operations, Growth, Funding, Optimization, Accountability, Monitoring, or New Venture.
-- Phase 7 output must include a Business Prototype Test Report, scale readiness score, recommended next mode, and next 90-day action plan.
-- AI can support decisions, but it must not replace evidence, deterministic gates, user approval, or traceable action.
-- The most valuable proof is that the platform helps a real user take a real-world action with approval and traceability.
+That means the app still feels like an input-output/reporting product at the exact moment it should become an operating ecosystem.
 
-## Current Diagnosis
+## CEO Product Law
 
-### Problem 1: Final canonical next action is too weak
+Use `FULL - CHANGEPRENEURSHIP PLATFORM (1).txt` as product law.
 
-Current backend behavior:
+The platform must:
 
-- `VentureStateService._compute_next_action()` returns `REVIEW_INSIGHTS` when all 7 phases are `VALIDATED_COMPLETE`.
-- This message becomes canonical and is repeated by Dashboard, Action Center, Venture Guidance, and other surfaces.
+- turn uncertainty into structured decisions, evidence, and concrete next actions
+- make phase completion depend on decision purpose, evidence, and deliverables, not form progress alone
+- produce concrete deliverables from every phase
+- use AI only as support, not as the final decision authority
+- keep Venture State as the single source of truth
+- keep Evidence Ledger as the proof currency
+- never end the journey with "read a report"
+- graduate the user into an operating mode after Phase 7
+- propose real-world actions with user approval and traceability
+- make outputs defensible, explainable, and useful enough to justify payment
 
-Why this is bad:
+The final product target is:
 
-- AI Insights is a report, not a next operating step.
-- The user paid for guidance, decisions, and execution support, not a final reading assignment.
-- The app becomes an "input-output app" at the exact moment it should become an ecosystem.
+```text
+User completes 7 evidence-based phases
+-> receives a defensible graduation verdict
+-> enters a precise operating mode
+-> sees why this mode was chosen
+-> gets one next responsible action
+-> sees a 30/60/90-day roadmap
+-> can approve/edit/reject proposed actions
+-> can export only readiness-appropriate artifacts
+-> keeps operating with monitoring and accountability.
+```
 
-Desired behavior:
+The target is not:
 
-- When all 7 phases are validated, Venture State must return a post-journey operating action, not `REVIEW_INSIGHTS`.
-- AI Insights should remain available as supporting context, never the final destination.
-
-### Problem 2: Action Center says "Awaiting Your Decision" but gives no decision
-
-Current UX:
-
-- "Awaiting Your Decision" area can be empty even when the user is post-journey.
-- "From Your Venture State" shows low-value "Review AI Insights" guidance.
-
-Why this is bad:
-
-- A completed venture should have more, not less, actionable guidance.
-- If there are no pending approvals, the system should propose the next real-world action or check-in, not show a dead empty state.
-
-Desired behavior:
-
-- For completed users, Action Center must show at least one proposed post-journey action.
-- If nothing is pending approval, it should show "Proposed next operating action" with approve/edit/reject.
-
-### Problem 3: PostJourneyPanel is shallow and partly generic
-
-Current UX:
-
-- Shows `Journey Complete`.
-- Shows `Operations Mode`.
-- Shows generic actions like "Systematize delivery pipeline", "Document operating procedures", "Set 90-day operational metrics".
-- Some actions link to generic pages or AI Insights.
-
-Why this is bad:
-
-- It does not explain why this mode was chosen.
-- It does not show which evidence supports it.
-- It does not create a real operating plan.
-- It does not give the user a concrete sequence.
-
-Desired behavior:
-
-- PostJourneyPanel should become a "Post-Journey Cockpit".
-- It should show verdict, why, evidence, risks, next 30/60/90 days, and proposed actions.
-
-### Problem 4: Founder Operating Matrix lacks meaning for the user
-
-Current UX:
-
-- Matrix dimensions may show numeric levels like 1 or 2.
-- There is no clear legend explaining what levels mean.
-- Users do not understand what they gain from the matrix.
-
-Why this is bad:
-
-- The matrix is potentially valuable but currently feels cryptic.
-- A founder needs to understand how their founder profile changes routing, pacing, warnings, and recommended support.
-
-Desired behavior:
-
-- Matrix must include an explicit legend.
-- Each dimension must explain:
-  - current status
-  - what that means
-  - why the system thinks that
-  - impact on venture route
-  - recommended mitigation/action
-
-### Problem 5: Demo full user does not show the richest value of the ecosystem
-
-Current UX:
-
-- Full demo user has all phases/evidence complete but still receives thin guidance.
-- This is the worst possible demo state: it should showcase maximum ecosystem value.
-
-Why this is bad:
-
-- If the most complete user still feels shallow, the product does not feel worth money.
-- Investor/user demo should prove that Changepreneurship becomes more valuable as evidence accumulates.
-
-Desired behavior:
-
-- Full demo user should showcase:
-  - Business Prototype Test Report
-  - graduation verdict
-  - operating mode
-  - 90-day plan
-  - proposed action queue
-  - deliverable/export readiness
-  - founder matrix explanation
-  - evidence-backed rationale
-  - next real-world action
+```text
+User completes 7 phases -> reviews AI Insights.
+```
 
 ---
 
-# Implementation Plan
+# Current Codebase Review Findings
 
-## P0 — Replace Final `REVIEW_INSIGHTS` With Real Post-Journey Decision
+## Finding 1: P0 is not really closed because `REVIEW_INSIGHTS` still survives
 
 ### What is wrong
 
-`VentureStateService` currently treats all phases validated as:
+`VentureStateService` delegates to `PostJourneyDecisionService` when all 7 phases are validated, but its error fallback still returns:
 
 ```text
 type: REVIEW_INSIGHTS
@@ -152,25 +76,108 @@ message: All phases validated. Review your AI Insights Report.
 url: /ai-insights
 ```
 
-This makes the whole ecosystem point to a passive report instead of an operating next step.
+This means a post-journey service failure sends the whole ecosystem back to the old dead end.
+
+There are also still direct post-journey references to `/ai-insights` in:
+
+- `post_journey_decision_service.py`
+- `routes/graduation.py`
+- `components/dashboard/PostJourneyPanel.jsx`
+
+### Why this is bad
+
+`AI Insights` is supporting context. It is not an operating action.
+
+If `REVIEW_INSIGHTS` can still become canonical next action for a complete user, the product still fails the CEO doc. A user who finished the whole journey needs an operating decision, not a reading assignment.
 
 ### What to change
 
-Create a deterministic post-journey decision layer that runs when all 7 phases are `VALIDATED_COMPLETE`.
+Remove `REVIEW_INSIGHTS` as a canonical final action for completed users.
 
-Suggested new service:
+AI Insights may remain as:
 
-```text
-changepreneurship-backend/src/services/post_journey_decision_service.py
+- secondary report
+- supporting reasoning page
+- optional "review rationale" link
+
+It must not be:
+
+- dashboard hero CTA
+- canonical `next_responsible_action`
+- post-journey final destination
+- Action Center primary proposal
+
+### How to change it
+
+1. In `VentureStateService`, replace the fallback after `PostJourneyDecisionService` failure with:
+
+```json
+{
+  "type": "POST_JOURNEY_REVIEW_REQUIRED",
+  "title": "Review your post-journey operating decision",
+  "message": "All phases are validated, but the platform could not compute your operating mode. Review Phase 7 and regenerate the post-journey decision.",
+  "url": "/post-journey",
+  "requires_approval": false,
+  "source": "VENTURE_STATE_FALLBACK"
+}
 ```
 
-Suggested public method:
+2. In `PostJourneyDecisionService`, replace any post-journey primary URL `/ai-insights` with `/post-journey`, `/graduation`, `/action-center`, or a phase-specific repair route.
 
-```python
-PostJourneyDecisionService().compute(user_id, state=None) -> dict
-```
+3. In `routes/graduation.py`, remove old mode actions that point to `/ai-insights` as next action. Replace them with post-journey action types and `/post-journey`.
 
-### Required output shape
+4. In `PostJourneyPanel.jsx`, remove AI Insights as a recommended post-journey action. Keep it only as secondary support link if needed.
+
+5. Add a guard test that fails if a complete user gets canonical action `REVIEW_INSIGHTS`.
+
+### What we want to achieve
+
+A full validated user always lands in an operating decision state, even if a downstream service partially fails.
+
+### What we do not want
+
+Do not simply hide the text in frontend. The backend canonical action must be correct.
+
+### Acceptance Criteria
+
+- For a user with all 7 phase gates `VALIDATED_COMPLETE`, `next_responsible_action.type` is never `REVIEW_INSIGHTS`.
+- For a post-journey user, dashboard hero CTA never points to `/ai-insights`.
+- For a post-journey user, Action Center primary proposal never points to `/ai-insights`.
+- `AI Insights` can still exist in navigation and as secondary report.
+
+### Definition of Done
+
+- Backend unit/guard test proves `REVIEW_INSIGHTS` cannot be final canonical action for complete users.
+- Playwright test proves full demo user dashboard primary CTA is not AI Insights.
+- `rg "REVIEW_INSIGHTS|Review your AI Insights Report"` returns only historical/guard/test references, not live post-journey behavior.
+
+---
+
+# P1 - Make `PostJourneyDecisionService` The Complete Canonical Contract
+
+## What is wrong
+
+`PostJourneyDecisionService` exists, but its output is not yet rich enough to drive the whole ecosystem.
+
+Known gaps:
+
+- output does not consistently include `next_30_60_90`
+- decision output and roadmap endpoint are separate but not tied as one canonical contract
+- some statuses/actions still route to `/ai-insights`
+- logic is too thin around Phase 7 report, deliverable readiness, founder matrix, and risk
+- service error fallback still lets old behavior survive elsewhere
+
+## Why this matters
+
+The post-journey decision is the bridge from "assessment complete" to "ecosystem operating mode". If this object is incomplete, every UI surface starts inventing local logic.
+
+That recreates the same multi-source-of-truth problem.
+
+## What to change
+
+Make `PostJourneyDecisionService.compute(user_id, state=None)` return the full canonical post-journey contract.
+
+## Required output shape
 
 ```json
 {
@@ -178,12 +185,15 @@ PostJourneyDecisionService().compute(user_id, state=None) -> dict
   "graduation_status": "GRADUATED_READY_TO_OPERATE",
   "recommended_mode": "OPERATIONS",
   "mode_label": "Operations Mode",
-  "mode_reason": "The venture has validated phases and sufficient prototype evidence, but needs repeatable delivery systems before aggressive growth.",
+  "mode_reason": "The venture has validated core assumptions and prototype evidence, but the next risk is repeatable delivery.",
+  "confidence": "MEDIUM",
+  "what_this_means": "The venture is ready to operate in a structured way before aggressive growth.",
+  "what_this_does_not_mean": "This does not mean investor readiness or unlimited scaling readiness.",
   "next_responsible_action": {
     "type": "CREATE_90_DAY_OPERATING_PLAN",
     "title": "Approve your 90-day operating plan",
-    "why_now": "Your core venture is validated. The next risk is execution drift and operational inconsistency.",
-    "expected_effect": "Turns validated strategy into a concrete operating plan with measurable weekly milestones.",
+    "why_now": "The venture has completed the journey; execution drift is now the main risk.",
+    "expected_effect": "Turns validated strategy into weekly operating milestones.",
     "url": "/post-journey",
     "priority": 1,
     "requires_approval": true,
@@ -198,595 +208,453 @@ PostJourneyDecisionService().compute(user_id, state=None) -> dict
   "evidence_basis": [],
   "risk_basis": [],
   "deliverable_basis": [],
+  "readiness": {
+    "operations": "READY",
+    "growth": "WATCH",
+    "funding": "NEEDS_REVIEW",
+    "export": "INTERNAL_ONLY"
+  },
   "source_version": {
     "schema_version": "post_journey_decision_v1"
   }
 }
 ```
 
-### Decision logic
+## Decision logic
 
 Use deterministic priority:
 
-1. If active hard blocker remains: `PAUSED_STABILIZATION_REQUIRED`.
-2. If Phase 7 decision is `STOP`: `REJECTED_NOT_VIABLE_CURRENT_FORM`.
-3. If Phase 7 decision is `PIVOT`: `PIVOT_REQUIRED`.
-4. If Phase 7 decision is `FIX_OPERATIONS`: `GRADUATED_FIX_OPERATIONS_FIRST`.
-5. If Phase 7 decision is `SEEK_FUNDING`: `GRADUATED_READY_TO_SEEK_FUNDING`.
-6. If Phase 7 decision is `SCALE_CAREFULLY`: `GRADUATED_READY_TO_OPERATE` or `GRADUATED_READY_TO_SCALE_CAREFULLY`.
-7. If Phase 7 decision is `REMAIN_STABLE`: `GRADUATED_STABLE_SMALL_VENTURE`.
-8. If Phase 7 report is missing despite all gates validated: `POST_JOURNEY_REVIEW_REQUIRED`, with action to regenerate/review Phase 7 report.
+1. If hard founder/venture blocker exists: `PAUSED_STABILIZATION_REQUIRED`.
+2. If Phase 7 report is missing despite complete gates: `POST_JOURNEY_REVIEW_REQUIRED`.
+3. If Phase 7 decision is `STOP`: `REJECTED_NOT_VIABLE_CURRENT_FORM`.
+4. If Phase 7 decision is `PIVOT`: `PIVOT_REQUIRED`.
+5. If Phase 7 decision is `FIX_OPERATIONS`: `GRADUATED_FIX_OPERATIONS_FIRST`.
+6. If Phase 7 decision is `SEEK_FUNDING`: only use `GRADUATED_READY_TO_SEEK_FUNDING` if export/funding readiness supports it; otherwise use `GRADUATED_FUNDING_PREP_REQUIRED`.
+7. If Phase 7 decision is `SCALE_CAREFULLY`: `GRADUATED_READY_TO_SCALE_CAREFULLY` or `GRADUATED_READY_TO_OPERATE`.
+8. If Phase 7 decision is `REMAIN_STABLE`: `GRADUATED_STABLE_SMALL_VENTURE`.
+9. If evidence is stale or insufficient: `PAUSED_EVIDENCE_REVIEW_REQUIRED`.
 
-Do not infer "funding ready" solely from all phases complete. Funding readiness must require evidence and deliverable readiness.
+## What not to do
 
-### Files likely involved
+- Do not infer funding readiness from "7/7 complete".
+- Do not make LLM output override the deterministic status.
+- Do not return generic slogans without evidence basis.
+- Do not let frontend derive its own post-journey mode.
 
-- `changepreneurship-backend/src/services/venture_state_service.py`
-- `changepreneurship-backend/src/services/phase7_prototype_service.py`
-- `changepreneurship-backend/src/routes/graduation.py`
-- `changepreneurship-backend/src/services/venture_guidance_service.py`
-- `changepreneurship-backend/src/routes/venture_cockpit.py`
+## Acceptance Criteria
 
-### Acceptance Criteria
+- One complete decision object can power Dashboard, Action Center, Post-Journey Cockpit, Graduation, and Export.
+- The decision includes mode, reason, next action, readiness, evidence basis, risk basis, and roadmap.
+- Every status has a user-facing explanation.
+- Every status has a valid route.
 
-- Full validated user never receives canonical `next_required_action.type = REVIEW_INSIGHTS`.
-- Full validated user receives `journey_stage = POST_JOURNEY`.
-- Full validated user receives a concrete `next_responsible_action` with `requires_approval` when appropriate.
-- `AI Insights` appears only as supporting link/report, not as main next action.
-- If Phase 7 decision is unavailable, the next action is to regenerate/review Phase 7, not to pretend all is done.
+## Definition of Done
 
-### Definition of Done
-
-- Backend service implemented with unit tests.
-- Venture State includes post-journey fields.
-- Dashboard and Action Center consume the same canonical post-journey action.
-- Playwright E2E verifies full demo user does not see `Review your AI Insights Report` as the main CTA.
+- Unit tests cover all Phase 7 decisions.
+- No post-journey status uses `/ai-insights` as primary URL.
+- Frontend consumes this object instead of local hardcoded mode logic.
 
 ---
 
-## P1 — Build Post-Journey Cockpit
+# P2 - Make The 30/60/90 Roadmap Real And State-Derived
 
-### What is wrong
+## What is wrong
 
-`PostJourneyPanel` is currently a small card with generic mode and generic actions.
+`PostJourneyRoadmapService` exists, but the current implementation is still too template-like.
 
-### What to change
+Known gap:
 
-Create a richer post-journey cockpit section on Dashboard and/or new dedicated page.
+- route calls roadmap builder without passing the Phase 7 report
+- roadmap personalization expects `phase7_report.result_data`, but the decision service returns a different flattened shape
+- items may list sources as strings without actually being derived from those values
 
-Suggested route:
+## Why this matters
 
-```text
-/post-journey
+The roadmap is the concrete value after graduation. If it is generic, the product feels shallow and "AI generated".
+
+## What to change
+
+Roadmap generation must receive:
+
+- canonical venture state
+- Phase 7 Business Prototype Test Report
+- Founder Operating Matrix
+- Evidence Ledger summary
+- action history/outcomes
+- post-journey decision object
+
+## How to change it
+
+1. Add a shared method in `PostJourneyDecisionService` or a helper:
+
+```python
+get_phase7_report(user_id) -> dict
 ```
 
-Suggested component:
+Return a normalized Phase 7 report shape. Do not return one shape in decision service and require another in roadmap service.
 
-```text
-changepreneurship-enhanced/src/pages/PostJourneyCockpitPage.jsx
-```
+2. In `/api/v1/post-journey/roadmap`, pass the normalized Phase 7 report to `PostJourneyRoadmapService.build(...)`.
 
-or upgrade:
+3. In `/api/v1/post-journey/decision`, include roadmap by calling the same roadmap service with the same normalized inputs.
 
-```text
-changepreneurship-enhanced/src/components/dashboard/PostJourneyPanel.jsx
-```
-
-### Required sections
-
-1. **Graduation Verdict**
-   - status label
-   - recommended mode
-   - confidence
-   - why this verdict was chosen
-   - what this verdict does NOT mean
-
-2. **Business Prototype Test Report Summary**
-   - traction evidence
-   - conversion signals
-   - delivery lessons
-   - financial reality check
-   - founder execution analysis
-   - what worked
-   - what broke
-   - what must change
-   - scale readiness score
-
-3. **Next Responsible Action**
-   - exactly one primary action
-   - why now
-   - expected effect
-   - what it unlocks
-   - what risk it reduces
-   - approve/edit/reject buttons when it can become an action
-
-4. **30/60/90-Day Roadmap**
-   - day 0-30: stabilize and systematize
-   - day 31-60: test growth/funding/operations depending on mode
-   - day 61-90: evaluate outcomes and choose next mode
-   - each task should have source, owner, evidence needed, and success metric
-
-5. **Readiness Checklist**
-   - operations readiness
-   - funding readiness
-   - growth readiness
-   - risk readiness
-   - export readiness
-
-6. **Evidence Basis**
-   - show which evidence supports the verdict
-   - show stale/missing evidence separately
-   - never hide weak evidence
-
-7. **External Actions**
-   - mentor outreach
-   - customer follow-up
-   - funding readiness review
-   - partner outreach
-   - operations documentation
-   - weekly check-in
-
-8. **Artifacts Ready To Export**
-   - venture snapshot
-   - pitch/one-pager
-   - business model summary
-   - risk register
-   - 90-day plan
-   - prototype test report
-
-### UX rule
-
-Do not put `AI Insights` as the hero CTA. It can be a secondary card:
-
-```text
-Supporting report: AI Insights
-Use this to understand the reasoning, not as your next step.
-```
-
-### Acceptance Criteria
-
-- Full demo user sees a rich cockpit, not only "Journey Complete".
-- Main CTA is an operating action, not `AI Insights`.
-- User can understand why the recommended mode exists.
-- User can see what to do this week.
-- User can see what artifacts are ready or blocked.
-
-### Definition of Done
-
-- Page/component implemented.
-- Dashboard links to it.
-- Action Center links to it.
-- E2E screenshot test confirms visible sections.
-- No generic placeholder-only actions remain for full demo user.
-
----
-
-## P2 — Upgrade Action Center For Post-Journey Users
-
-### What is wrong
-
-Action Center currently shows "Awaiting Your Decision" with empty state after the journey is complete.
-
-### What to change
-
-Action Center must distinguish:
-
-1. Pending approvals.
-2. Waiting outcomes.
-3. Proposed next actions.
-4. Post-journey operating actions.
-5. Nothing needed right now.
-
-For a completed user, "nothing needed right now" should almost never appear unless there is a scheduled future check-in.
-
-### Backend logic
-
-Update:
-
-```text
-changepreneurship-backend/src/services/venture_guidance_service.py
-changepreneurship-backend/src/services/user_action_service.py
-changepreneurship-backend/src/routes/actions.py
-```
-
-If state says `POST_JOURNEY`, Action Center should be able to create or show a proposed action from post-journey decision.
-
-Example proposed actions:
-
-- `CREATE_90_DAY_OPERATING_PLAN`
-- `APPROVE_OPERATING_MODE`
-- `GENERATE_EXPORT_PACKAGE`
-- `PREPARE_MENTOR_OUTREACH`
-- `SCHEDULE_ACCOUNTABILITY_CHECKIN`
-- `RECORD_PROTOTYPE_OUTCOME`
-- `REVIEW_FUNDING_READINESS`
-- `DOCUMENT_OPERATING_PROCEDURES`
-
-### Frontend logic
-
-Update:
-
-```text
-changepreneurship-enhanced/src/pages/ActionCenterPage.jsx
-changepreneurship-enhanced/src/components/VentureGuidancePanel.jsx
-```
-
-If no pending approvals exist but a canonical post-journey next action exists:
-
-- show "Proposed Next Operating Action"
-- include approve/edit/reject
-- include "why now"
-- include "expected effect"
-
-### Acceptance Criteria
-
-- Full demo user never sees an empty "Awaiting Your Decision" without a useful proposed next action.
-- If all phases are complete, Action Center shows a post-journey proposal.
-- User can approve or reject the proposal.
-- Approved proposal enters normal action lifecycle.
-
-### Definition of Done
-
-- Action Center has a non-empty post-journey state.
-- Backend action generation is traceable.
-- E2E test confirms full demo user sees proposed operating action.
-
----
-
-## P3 — Founder Operating Matrix Must Explain Itself
-
-### What is wrong
-
-The matrix displays values like `1` and `2` without a legend. Users do not know whether that means good, weak, blocked, ready, or risky.
-
-### What to change
-
-Add a proper explanation layer to the Founder Operating Matrix.
-
-### Backend output improvement
-
-Update:
-
-```text
-changepreneurship-backend/src/services/founder_operating_matrix_service.py
-```
-
-Each dimension should return:
+4. Every roadmap item must have:
 
 ```json
 {
-  "level": 2,
-  "status_label": "WATCH",
-  "meaning": "This area is usable but needs attention before higher-risk moves.",
-  "impact_on_route": "Slows scaling and increases need for structured support.",
-  "recommended_action": "Create a weekly operating rhythm and reduce non-essential scope.",
-  "evidence_basis": ["Phase 1 answer: time capacity", "Founder readiness score"],
-  "user_facing_explanation": "You can continue, but this area can become a constraint if the venture gets busier."
-}
-```
-
-### Required legend
-
-Use consistent labels:
-
-- `1 = STRONG`: can support progress.
-- `2 = WATCH`: usable but should be monitored.
-- `3 = CONSTRAINT`: affects route or pacing.
-- `4 = BLOCKER`: must be addressed before high-risk moves.
-- `5 = CRITICAL`: stop/pause or get support before continuing.
-
-If the existing scoring direction differs, rename carefully and migrate display logic so users never have to guess.
-
-### Frontend changes
-
-Update:
-
-```text
-changepreneurship-enhanced/src/pages/VentureProfilePage.jsx
-```
-
-Add:
-
-- matrix legend
-- hover/click explanation per dimension
-- "How this affects your route"
-- "What to do next"
-- evidence basis
-- confidence label
-- "This is not a personal judgment" copy
-
-### Acceptance Criteria
-
-- No user-facing numeric level appears without label and meaning.
-- Each dimension explains impact and next action.
-- User can understand what the Founder Operating Matrix is for.
-- Overlay type explains routing/safety modifiers in plain language.
-
-### Definition of Done
-
-- Backend includes dimension explanations.
-- Frontend renders legend and explanations.
-- E2E visual test checks legend exists.
-- No unexplained `1`, `2`, `3` matrix statuses visible as standalone output.
-
----
-
-## P4 — Business Prototype Test Report Must Become A First-Class Artifact
-
-### What is wrong
-
-Phase 7 completion exists, but its output is not presented as the rich final artifact required by the CEO doc.
-
-### What to change
-
-Make Business Prototype Test Report visible and central in post-journey state.
-
-### Backend required fields
-
-Check and upgrade:
-
-```text
-changepreneurship-backend/src/services/phase7_prototype_service.py
-changepreneurship-backend/src/routes/phase7.py
-```
-
-Required report fields:
-
-- prototype_or_pilot_summary
-- traction_evidence
-- sales_or_customer_response
-- operational_lessons
-- financial_reality_check
-- founder_execution_analysis
-- what_worked
-- what_broke
-- what_must_change
-- scale_readiness_score
-- recommended_next_mode
-- decision
-- next_90_day_plan
-- evidence_basis
-- blockers
-- confidence
-
-### Frontend required display
-
-Show report in:
-
-- PostJourneyCockpit
-- VentureProfile deliverables
-- Graduation page
-- Export package
-
-### Acceptance Criteria
-
-- Full demo user can open/read Business Prototype Test Report.
-- Report includes specific evidence-backed findings.
-- Report does not use generic filler.
-- Report drives recommended post-journey mode.
-
-### Definition of Done
-
-- Report endpoint returns full contract.
-- UI renders full report summary.
-- Export includes report.
-- E2E verifies report exists and has required fields.
-
----
-
-## P5 — Graduation Status Must Be Rich, Not Binary
-
-### What is wrong
-
-Current graduation logic exists but the product still feels like:
-
-```text
-7/7 complete -> done -> AI insights
-```
-
-### What to change
-
-Graduation status must be multi-state.
-
-### Required statuses
-
-Implement canonical statuses:
-
-- `GRADUATED_READY_TO_OPERATE`
-- `GRADUATED_READY_TO_SEEK_FUNDING`
-- `GRADUATED_READY_TO_PILOT`
-- `GRADUATED_STABLE_SMALL_VENTURE`
-- `GRADUATED_FIX_OPERATIONS_FIRST`
-- `PAUSED_STABILIZATION_REQUIRED`
-- `PAUSED_EVIDENCE_INSUFFICIENT`
-- `PIVOT_REQUIRED`
-- `REJECTED_NOT_VIABLE_CURRENT_FORM`
-- `ARCHIVED_USER_CHOSE_STOP`
-- `POST_JOURNEY_REVIEW_REQUIRED`
-
-### Backend logic
-
-Update:
-
-```text
-changepreneurship-backend/src/routes/graduation.py
-```
-
-Do not use only passed count like `7/10`. Use:
-
-- all phase gates
-- Phase 7 decision
-- hard blockers
-- direct/behavioral evidence
-- stale evidence
-- deliverable readiness
-- founder matrix safety modifiers
-- action loop history
-
-### Frontend logic
-
-Update:
-
-```text
-changepreneurship-enhanced/src/pages/GraduationPage.jsx
-changepreneurship-enhanced/src/components/dashboard/PostJourneyPanel.jsx
-```
-
-Show:
-
-- status
-- why this status
-- what it permits
-- what it blocks
-- next mode
-- next action
-- export readiness
-
-### Acceptance Criteria
-
-- Graduation page does not just show checklist count.
-- User sees exact state and implications.
-- Different Phase 7 decisions produce different modes.
-
-### Definition of Done
-
-- Backend contract documented.
-- Frontend handles every status.
-- Tests cover at least `READY_TO_OPERATE`, `SEEK_FUNDING`, `FIX_OPERATIONS`, `PIVOT`, `STOP`.
-
----
-
-## P6 — 30/60/90-Day Roadmap Must Be Generated From State
-
-### What is wrong
-
-Current next actions are generic strings.
-
-### What to change
-
-Create a roadmap generator that uses venture state, report, founder matrix, and action history.
-
-Suggested service:
-
-```text
-changepreneurship-backend/src/services/post_journey_roadmap_service.py
-```
-
-### Roadmap item shape
-
-```json
-{
-  "id": "roadmap_30_ops_1",
+  "id": "roadmap_ops_0_30_1",
   "period": "0_30",
   "title": "Document the delivery workflow from lead to fulfilled customer",
-  "why": "Phase 7 indicates scale risk from manual delivery complexity.",
-  "source": ["phase7_report.operational_lessons", "founder_matrix.routing_modifiers"],
+  "why": "Phase 7 shows delivery complexity as the next operating risk.",
+  "source": [
+    {
+      "type": "PHASE_7_REPORT",
+      "field": "operational_lessons",
+      "summary": "Manual delivery steps caused delays during pilot."
+    }
+  ],
   "success_metric": "Workflow documented and reviewed; no critical missing step.",
   "creates_action_type": "DOCUMENT_OPERATING_PROCEDURES",
   "requires_approval": true,
-  "linked_artifacts": ["business_prototype_test_report", "venture_environment"],
+  "linked_artifacts": ["business_prototype_test_report"],
   "risk_reduced": "delivery_failure"
 }
 ```
 
-### Mode-specific logic
+## What we want to achieve
 
-Operations mode:
+The user should believe the roadmap came from their venture, not from a generic startup checklist.
 
-- document workflows
-- define KPIs
-- set check-ins
-- identify capacity constraints
-- prepare hiring/delegation plan
+## What not to do
 
-Funding mode:
+- Do not only attach source labels like `phase7_report.what_broke` if no actual data was read.
+- Do not use the same 90-day plan for every completed user.
+- Do not create roadmap items without success metrics.
 
-- funding readiness review
-- pitch package
-- investor/grant target list
-- mentor review
-- financial model check
+## Acceptance Criteria
 
-Growth mode:
+- Roadmap has `days_0_30`, `days_31_60`, `days_61_90`.
+- Every roadmap item has `source`, `success_metric`, `risk_reduced`, and `creates_action_type`.
+- Phase 7 `what_worked`, `what_broke`, `what_must_change`, and `scale_readiness_score` affect roadmap content.
+- Different Phase 7 decisions produce different roadmap priorities.
 
-- customer acquisition experiments
-- retention metric setup
-- partner/sales outreach
-- pricing tests
+## Definition of Done
 
-Optimization mode:
-
-- margin review
-- bottleneck audit
-- automation/delegation candidates
-- delivery quality checks
-
-Pivot mode:
-
-- preserve learnings
-- define new hypothesis
-- re-enter Phase 2/3
-- customer discovery plan
-
-Pause mode:
-
-- archive state
-- set return date
-- stabilization tasks
-- support/referral actions
-
-### Acceptance Criteria
-
-- Roadmap has concrete tasks, not generic slogans.
-- Every roadmap item has source and success metric.
-- Roadmap can create Action Center proposed actions.
-
-### Definition of Done
-
-- Backend service created.
-- PostJourneyCockpit renders roadmap.
-- Action Center can convert roadmap items into actions.
-- E2E verifies roadmap sections visible and non-empty.
+- Unit tests verify roadmap changes when Phase 7 decision changes.
+- Playwright test verifies full demo user sees specific 30/60/90 roadmap.
+- No roadmap item is just a generic label without evidence/source.
 
 ---
 
-## P7 — Exports Must Reflect Real Operating Readiness
+# P3 - Business Prototype Test Report Must Become A First-Class Artifact
 
-### What is wrong
+## What is wrong
 
-The user may be told to export, but exports are not clearly tied to readiness or post-journey mode.
+Phase 7 exists, but the Business Prototype Test Report is not central enough in the post-journey experience.
 
-### What to change
+The CEO doc expects Phase 7 to be the bridge into the next operating mode. Right now, the app can complete all phases while still not showing a rich final business prototype artifact.
 
-Create a unified post-journey export package.
+## Why this matters
 
-### Required export package
+The final user output should feel valuable. A founder should finish with a defensible report that explains what happened in the real world and what they should do next.
 
-Endpoint:
+## What to change
 
-```text
-GET /api/v1/post-journey/export-package
+Upgrade Phase 7 output contract and render it everywhere post-journey decisions are made.
+
+## Required report fields
+
+```json
+{
+  "artifact_type": "BUSINESS_PROTOTYPE_TEST_REPORT",
+  "prototype_or_pilot_summary": "",
+  "traction_evidence": [],
+  "sales_or_customer_response": [],
+  "operational_lessons": [],
+  "financial_reality_check": "",
+  "founder_execution_analysis": "",
+  "what_worked": [],
+  "what_broke": [],
+  "what_must_change": [],
+  "scale_readiness_score": 0,
+  "decision": "SCALE_CAREFULLY",
+  "recommended_next_mode": "OPERATIONS",
+  "next_90_day_plan": [],
+  "evidence_basis": [],
+  "blockers": [],
+  "confidence": "MEDIUM"
+}
 ```
 
-Package should include:
+## How to change it
 
-- venture snapshot
-- founder readiness summary
-- clarified venture concept
-- market validity report
-- business pillars blueprint
-- concept test result
-- personalized venture environment
-- business prototype test report
-- risk register
-- 90-day roadmap
-- evidence ledger summary
-- graduation verdict
-- export readiness warnings
+1. Inspect existing `phase7_prototype_service.py` and Phase 7 route.
+2. Normalize the report output into the required shape.
+3. Store or compute the report from actual Phase 7 answers, evidence, and test results.
+4. Expose it in:
+   - `/api/v1/post-journey/decision`
+   - `/api/v1/post-journey/export-package`
+   - PostJourneyCockpit
+   - Venture Profile deliverables
+   - Graduation page
 
-### Readiness labels
+## What not to do
 
-Each artifact should be:
+- Do not invent generic report text in frontend.
+- Do not mark "scale ready" without evidence.
+- Do not hide weak/negative prototype findings.
+
+## Acceptance Criteria
+
+- Full demo user can read a Business Prototype Test Report.
+- Report includes what worked, what broke, what must change.
+- Report drives recommended mode and roadmap.
+- Report is included in export package with readiness label.
+
+## Definition of Done
+
+- Backend returns full report shape.
+- Frontend renders report summary in PostJourneyCockpit.
+- Export includes report.
+- Tests verify required fields are present and non-empty for demo full user.
+
+---
+
+# P4 - Post-Journey Cockpit Must Be Rich Enough To Feel Like The Product
+
+## What is wrong
+
+`PostJourneyCockpitPage.jsx` exists, but the current product still risks feeling like a thin shell:
+
+- decision card
+- generic roadmap
+- export button
+- not enough explanation of evidence, report, risk, readiness, and next action
+
+## Why this matters
+
+This page is where the user sees whether Changepreneurship is worth money. It must feel like a command center for their venture, not another dashboard card.
+
+## Required cockpit sections
+
+1. Graduation verdict
+   - status
+   - mode
+   - confidence
+   - why this mode
+   - what this does not mean
+
+2. Business Prototype Test Report
+   - summary
+   - traction evidence
+   - customer/sales response
+   - operations lessons
+   - financial reality check
+   - what worked
+   - what broke
+   - what must change
+
+3. Next Responsible Action
+   - one primary action only
+   - why now
+   - expected effect
+   - what it unlocks
+   - risk reduced
+   - approve/edit/reject when action can enter Action Center
+
+4. 30/60/90 Roadmap
+   - 0-30 days
+   - 31-60 days
+   - 61-90 days
+   - source/evidence visible per item
+   - success metric visible per item
+
+5. Readiness panel
+   - operations readiness
+   - growth readiness
+   - funding readiness
+   - export readiness
+   - blockers
+
+6. Evidence and risk basis
+   - direct/behavioral evidence
+   - stale evidence
+   - weak evidence
+   - missing evidence
+
+7. Export readiness
+   - what is external-ready
+   - what is internal-only
+   - what needs review
+   - what is blocked
+
+## What not to do
+
+- Do not use AI Insights as main CTA.
+- Do not duplicate logic in frontend.
+- Do not hide the reason why a mode was chosen.
+- Do not show "all good" if readiness is mixed.
+
+## Acceptance Criteria
+
+- A full demo user can answer:
+  - what state is my venture in?
+  - why?
+  - what do I do this week?
+  - what should I not do yet?
+  - what evidence supports this?
+  - what can I export?
+- Page works on desktop and mobile.
+- No main card tells the user to only review AI Insights.
+
+## Definition of Done
+
+- PostJourneyCockpit renders all required sections.
+- It consumes backend post-journey decision/report/roadmap/export contracts.
+- Playwright visual test captures the page.
+
+---
+
+# P5 - Action Center Must Propose A Real Post-Journey Action
+
+## What is wrong
+
+For a full user, Action Center can still feel empty or vague:
+
+```text
+Awaiting Your Decision
+All caught up
+Go to Journey Map
+```
+
+This is not acceptable after a user completed the whole journey.
+
+## Why this matters
+
+The CEO doc says the platform must help the user take concrete next steps with approval and traceability. Action Center is where the ecosystem becomes active.
+
+## What to change
+
+When `journey_stage = POST_JOURNEY`, Action Center must show one of:
+
+1. Pending user approval.
+2. Proposed next operating action.
+3. Waiting for outcome from previously approved action.
+4. Scheduled accountability check-in.
+
+It should not show a dead empty state unless a future check-in is already scheduled.
+
+## How to change it
+
+1. Map `PostJourneyDecisionService.next_responsible_action` to `UserAction`.
+2. If no active action exists for that decision, show it as proposed.
+3. Allow approve/edit/reject.
+4. On approve, create action with source:
+
+```text
+POST_JOURNEY_DECISION_ENGINE
+```
+
+5. Preserve action lifecycle:
+
+```text
+PROPOSED -> APPROVED -> IN_PROGRESS -> COMPLETED -> OUTCOME_RECORDED
+```
+
+## What not to do
+
+- Do not create duplicate actions on every refresh.
+- Do not auto-send outreach.
+- Do not approve on behalf of user.
+- Do not show "all caught up" if a post-journey next responsible action exists.
+
+## Acceptance Criteria
+
+- Full demo user sees proposed operating action.
+- User can approve/edit/reject.
+- Approved action is persisted.
+- Refresh does not duplicate the proposal.
+
+## Definition of Done
+
+- Backend action mapping implemented.
+- Frontend Action Center renders post-journey proposal.
+- E2E test approves one proposed action and verifies persistence.
+
+---
+
+# P6 - Founder Operating Matrix Must Be Understandable
+
+## What is wrong
+
+Backend now adds fields like `meaning`, `impact_on_route`, and `recommended_action`, but frontend does not fully show them. The user can still see matrix outputs without understanding why they matter.
+
+## Why this matters
+
+Founder Operating Matrix is one of the ways the platform becomes personalized. If it is cryptic, it feels like random scoring.
+
+## What to change
+
+Render the matrix as an explanation tool, not just a score card.
+
+## Required frontend display
+
+For each dimension:
+
+- label
+- score/level
+- status label
+- plain-language meaning
+- impact on route
+- recommended action
+- evidence basis
+- confidence
+
+Add global legend:
+
+```text
+1 = STRONG: supports progress.
+2 = WATCH: usable, monitor closely.
+3 = CONSTRAINT: changes route or pacing.
+4 = BLOCKER: must be addressed before risky moves.
+5 = CRITICAL: pause or get support before continuing.
+```
+
+If the existing backend scoring direction differs, normalize display labels so the user-facing meaning is never ambiguous.
+
+## What not to do
+
+- Do not show raw numbers without labels.
+- Do not make this sound like a personal judgment.
+- Do not hide blockers.
+
+## Acceptance Criteria
+
+- Matrix numbers never appear alone.
+- User can read what each score means.
+- User can see how founder profile changes route, pacing, warnings, and support style.
+
+## Definition of Done
+
+- Venture Profile renders full matrix explanation.
+- E2E/visual test verifies legend and at least one dimension explanation.
+
+---
+
+# P7 - Export Package Must Use Readiness Labels
+
+## What is wrong
+
+`/post-journey/export-package` exists, but it does not yet satisfy the full artifact/readiness contract.
+
+## Why this matters
+
+The platform must not tell a user that something is investor-ready or externally shareable if evidence does not support it.
+
+## What to change
+
+Every export artifact must have a readiness label.
+
+## Required labels
 
 - `EXTERNAL_READY`
 - `INTERNAL_ONLY`
@@ -794,124 +662,214 @@ Each artifact should be:
 - `STALE`
 - `BLOCKED`
 
-### Acceptance Criteria
+## Required artifacts
 
-- User can see which artifacts can be shared externally.
-- Platform never produces investor-ready output if evidence says not ready.
-- Export package explains blockers.
+- venture snapshot
+- founder readiness summary
+- clarified venture concept
+- market validity report
+- business pillars blueprint
+- concept test result
+- venture environment
+- business prototype test report
+- risk register
+- 30/60/90 roadmap
+- evidence ledger summary
+- graduation verdict
 
-### Definition of Done
+## How to change it
 
-- Export endpoint implemented.
-- UI export panel implemented.
-- E2E verifies full demo user has export package and early user has blocked export.
+1. Export endpoint should gather artifacts from backend source services/state.
+2. Compute readiness per artifact based on:
+   - phase gate status
+   - evidence strength
+   - stale evidence
+   - blockers
+   - founder matrix safety modifiers
+3. Return warnings for anything not external-ready.
+4. Frontend should show readiness clearly before export/download.
+
+## What not to do
+
+- Do not label all completed artifacts as external-ready.
+- Do not hide `INTERNAL_ONLY` or `NEEDS_REVIEW`.
+- Do not let funding export bypass readiness.
+
+## Acceptance Criteria
+
+- Full demo user gets export package with readiness labels.
+- Early/weak user gets blocked or internal-only labels.
+- Funding/investor materials are blocked unless funding readiness is met.
+
+## Definition of Done
+
+- Export endpoint returns readiness labels.
+- UI displays labels.
+- Tests cover ready and not-ready users.
 
 ---
 
-## P8 — Dashboard Must Become A Decision Cockpit, Not A Status Board
+# P8 - Graduation Page Must Use The Same Post-Journey Decision
 
-### What is wrong
+## What is wrong
 
-Dashboard currently shows completion and cards, but not enough decision logic.
+`routes/graduation.py` and `GraduationPage.jsx` still appear to have old checklist/pass-count logic and old `/ai-insights` action links.
 
-### What to change
+## Why this matters
 
-For post-journey users, dashboard should prioritize:
+Graduation cannot be a separate truth source. If Graduation says one thing and PostJourneyDecisionService says another, users will see contradictions.
 
-1. Current operating mode.
-2. One next responsible action.
-3. 90-day progress.
-4. Risk/watch list.
-5. Pending approvals.
-6. Recent outcomes.
-7. Artifact readiness.
+## What to change
 
-### UX hierarchy
+Graduation backend/page should consume or delegate to `PostJourneyDecisionService`.
 
-Hero card should say something like:
+## Required behavior
+
+Graduation page shows:
+
+- canonical graduation status
+- mode
+- reason
+- readiness
+- blockers
+- Phase 7 report summary
+- next responsible action
+- export readiness
+
+## What not to do
+
+- Do not compute a separate final verdict from local checklist count.
+- Do not point final actions to `/ai-insights`.
+- Do not say "ready" just because all phases are complete.
+
+## Acceptance Criteria
+
+- Graduation page and PostJourneyCockpit show the same status/mode.
+- Graduation page handles STOP/PIVOT/FIX_OPERATIONS/FUNDING/OPERATIONS cases.
+- No old AI Insights CTA remains as primary action.
+
+## Definition of Done
+
+- Backend graduation route delegates to post-journey decision where applicable.
+- Frontend graduation page renders canonical decision.
+- E2E compares dashboard, graduation, post-journey, and action center status consistency.
+
+---
+
+# P9 - Dashboard Must Become A Decision Cockpit
+
+## What is wrong
+
+Dashboard can still show generic cards, duplicate CTAs, and weak "next move" language.
+
+## Why this matters
+
+Dashboard is the first surface after login. It must summarize the current venture operating state, not just completion progress.
+
+## What to change
+
+When `journey_stage = POST_JOURNEY`, dashboard hero should show:
+
+- current operating mode
+- canonical next responsible action
+- why now
+- risk reduced
+- readiness flags
+- link to Post-Journey Cockpit
+
+## Hero example
 
 ```text
 You have graduated into Operations Mode.
-Your next responsible action is to approve a 90-day operating plan.
-This reduces delivery risk before growth.
+Next responsible action: Approve your 90-day operating plan.
+Why now: Your prototype is validated, but repeatable delivery is the next risk.
 ```
 
-Not:
+## What not to do
 
-```text
-Review your AI Insights Report.
-```
+- Do not show "Continue current phase task" when all phases are complete.
+- Do not show duplicate buttons that all route to the same place without meaning.
+- Do not show AI Insights as the hero action.
 
-### Acceptance Criteria
+## Acceptance Criteria
 
-- Dashboard hero CTA is action-oriented.
-- Completion state is shown, but not treated as the end.
-- User can understand current mode, next action, and why.
+- Full user dashboard has one clear next action.
+- Dashboard status matches PostJourneyCockpit and Action Center.
+- No contradictory state appears across ecosystem pages.
 
-### Definition of Done
+## Definition of Done
 
-- Dashboard uses post-journey state when `journey_stage = POST_JOURNEY`.
-- Playwright visual test captures post-journey dashboard.
-- No main CTA to `/ai-insights` for full demo user.
+- Dashboard consumes Venture State/post-journey decision.
+- Playwright checks consistency across Dashboard, Action Center, Venture Map, PostJourneyCockpit, Graduation.
 
 ---
 
-## P9 — Demo Full User Must Be Upgraded
+# P10 - Demo Full User Must Showcase The Richest State
 
-### What is wrong
+## What is wrong
 
-Demo full user should be the richest product showcase, but currently exposes weak final-state UX.
+The full demo user can still make the app look shallow.
 
-### What to change
+## Why this matters
 
-Update demo data so it includes:
+The full demo user is the best proof of the ecosystem. If that user still sees generic guidance, the product will not sell.
 
-- Phase 7 report with meaningful result
-- direct and behavioral evidence
-- action history with at least one approved/executed/outcome-recorded action
-- deliverables with readiness states
-- founder matrix dimension explanations
-- 90-day roadmap
+## What to change
+
+Upgrade demo/test data so full user has:
+
+- completed validated gates
+- enough direct/behavioral evidence
+- Phase 7 Business Prototype Test Report
 - post-journey decision
-- at least one proposed next operating action
+- mode-specific 30/60/90 roadmap
+- action history with at least one approved/completed action
+- one proposed next operating action
+- founder matrix explanations
+- export readiness with mixed labels
+- evidence-backed risks and warnings
 
-### Files likely involved
+## What not to do
 
-- `changepreneurship-backend/src/services/test_data_generator.py`
-- `changepreneurship-backend/src/routes/test_helpers.py`
-- Playwright global setup/test helper users
+- Do not hardcode fake frontend-only demo text.
+- Do not bypass backend services.
+- Do not make demo data unrealistically perfect; include meaningful warnings.
 
-### Acceptance Criteria
+## Acceptance Criteria
 
-- Demo full user dashboard looks like a mature ecosystem state.
-- Action Center has meaningful proposed action.
-- Venture Profile explains founder matrix.
-- PostJourneyCockpit shows real 90-day plan.
-- Export package is available with readiness warnings.
+- Full demo user looks like a mature ecosystem state.
+- Screenshots show rich Dashboard, Action Center, PostJourneyCockpit, Venture Profile, Export.
+- Data is generated through backend/test data generator, not local frontend mocks.
 
-### Definition of Done
+## Definition of Done
 
-- Demo full user is suitable for user/investor demo.
-- E2E validates demo full user post-journey flow.
-- Screenshots are generated for dashboard, action center, venture profile, post-journey cockpit.
+- Demo generation updated.
+- E2E full demo user scenario passes.
+- Visual tests produce screenshots suitable for product review.
 
 ---
 
-## P10 — Tests To Add
+# P11 - Tests And Guards Required Before Claiming Done
 
-### Backend unit tests
+## What is wrong
+
+Current tests are not enough to prove the product contract. Existing navigation tests are useful but do not guarantee post-journey quality.
+
+## Required backend tests
 
 Add tests for:
 
-- all Phase 7 decisions map to correct graduation/post-journey status
-- `REVIEW_INSIGHTS` is never final canonical action for complete users
-- roadmap items have source and success metric
-- founder matrix dimensions include legend/explanation
-- export readiness blocks investor-ready materials when evidence is insufficient
+- all Phase 7 decisions map to correct post-journey status
+- full validated user never gets canonical `REVIEW_INSIGHTS`
+- post-journey decision includes roadmap
+- roadmap items include source and success metric
+- export package includes readiness labels
+- founder matrix dimensions include meaning/impact/action
+- funding mode requires funding/export readiness
 
-### Playwright E2E tests
+## Required Playwright tests
 
-Add/extend:
+Add or update:
 
 ```text
 playwright/tests/post-journey.spec.js
@@ -919,123 +877,163 @@ playwright/tests/ecosystem-source-of-truth.spec.js
 playwright/tests/visual.spec.js
 ```
 
-Required E2E scenarios:
+### Scenario 1: full demo user
 
-1. Full demo user:
-   - dashboard shows post-journey operating mode
-   - main CTA is not AI insights
-   - Action Center shows proposed operating action
-   - Venture Profile shows Founder Matrix legend
-   - PostJourneyCockpit shows 30/60/90 plan
+Verify:
 
-2. Phase 7 STOP user:
-   - app shows structured closure/pivot guidance
-   - no scale/funding recommendations
+- dashboard shows post-journey operating mode
+- primary CTA is not AI Insights
+- action center shows proposed operating action
+- post-journey cockpit shows Business Prototype Test Report
+- roadmap has 0-30, 31-60, 61-90 sections
+- founder matrix legend exists
+- export package shows readiness labels
 
-3. Phase 7 FIX_OPERATIONS user:
-   - app shows optimization/operations repair mode
-   - action center proposes operations audit
+### Scenario 2: STOP user
 
-4. Funding-ready user:
-   - app shows funding mode only if evidence/export readiness supports it
+Verify:
 
-5. Early user:
-   - app does not show post-journey cockpit
-   - app does not show graduation as complete
+- no growth/funding/scale recommendation
+- structured stop/closure/pivot guidance appears
+- next action is not AI Insights
 
-### Guard tests
+### Scenario 3: FIX_OPERATIONS user
 
-Add guards:
+Verify:
 
-- no `REVIEW_INSIGHTS` canonical final action for all-complete users
-- no main dashboard CTA to `/ai-insights` when `journey_stage = POST_JOURNEY`
-- founder matrix UI must render legend text
-- post-journey roadmap must contain `days_0_30`, `days_31_60`, `days_61_90`
-- roadmap items must contain `source` and `success_metric`
+- operations repair/optimization mode appears
+- next action is an operations audit or repair action
+- roadmap prioritizes operational fixes
 
-### Visual tests
+### Scenario 4: funding candidate
+
+Verify:
+
+- funding mode appears only when evidence/export readiness supports it
+- otherwise funding prep/review is shown
+
+### Scenario 5: early user
+
+Verify:
+
+- no post-journey cockpit as main destination
+- no graduation complete state
+- no export-ready claim
+
+## Required guard tests
+
+Add static/dynamic guards:
+
+- no `REVIEW_INSIGHTS` canonical final action for complete users
+- no dashboard hero CTA to `/ai-insights` for `POST_JOURNEY`
+- no raw founder matrix numeric levels without labels
+- no roadmap item missing `source`
+- no roadmap item missing `success_metric`
+- no export artifact missing readiness label
+
+## Required visual tests
 
 Capture:
 
 - post-journey dashboard desktop/mobile
 - action center post-journey
-- venture profile founder matrix legend
 - post-journey cockpit
-- export package readiness
+- venture profile founder matrix
+- export readiness panel
+- graduation page
 
-### Definition of Done
+## Definition of Done
 
+- Backend tests pass.
 - Docker Playwright guard passes.
-- Post-journey E2E passes.
-- Visual screenshots prove the user sees a richer product.
-- No mocked/static-only data is used for the post-journey output.
+- Full post-journey E2E passes.
+- Visual screenshots prove the product is richer than report/dashboard output.
 
 ---
 
-# Recommended Build Order
+# Implementation Order
 
-## Step 1: Backend canonical decision
+## Step 1: Kill canonical `REVIEW_INSIGHTS`
 
-Implement `PostJourneyDecisionService` and replace final `REVIEW_INSIGHTS` in `VentureStateService`.
+Fix all live backend fallbacks and primary post-journey CTAs.
 
 Why first:
 
-- Everything else should consume the same canonical decision.
-- Avoid building another UI layer with separate logic.
+This is the main product bug. If it survives, everything else can still regress.
 
-## Step 2: Roadmap service
+## Step 2: Complete `PostJourneyDecisionService`
 
-Implement `PostJourneyRoadmapService`.
+Make one canonical contract that includes decision, mode, readiness, next action, evidence/risk/deliverable basis, and roadmap.
 
 Why second:
 
-- The 90-day plan is the concrete product value after completion.
+Every UI and route must consume one truth.
 
-## Step 3: Action Center integration
+## Step 3: Normalize Phase 7 Business Prototype Test Report
 
-Make Action Center show proposed post-journey actions.
+Make Phase 7 report the actual final artifact that drives the mode.
 
 Why third:
 
-- This turns guidance into executable flow.
+Without it, roadmap and decision remain generic.
 
-## Step 4: PostJourneyCockpit UI
+## Step 4: Make roadmap state-derived
 
-Build the richer visual product experience.
+Pass normalized Phase 7 report and state into roadmap service.
 
 Why fourth:
 
-- UI should render real backend contract, not invent local content.
+The user needs concrete 30/60/90 guidance based on their venture.
 
-## Step 5: Founder Matrix explanation
+## Step 5: Wire Action Center
 
-Add backend explanations and frontend legend.
+Convert next responsible action into proposed action lifecycle.
 
 Why fifth:
 
-- This fixes user comprehension and makes personalization visible.
+This turns guidance into execution.
 
-## Step 6: Export package
+## Step 6: Upgrade PostJourneyCockpit, Dashboard, Graduation
 
-Add post-journey export bundle with readiness labels.
+Render the same canonical decision everywhere.
 
 Why sixth:
 
-- Export becomes valuable only after verdict/roadmap/artifacts are coherent.
+Frontend should display truth, not invent truth.
 
-## Step 7: Demo full user upgrade
+## Step 7: Finish Founder Matrix explanation
 
-Upgrade test/demo data to showcase final product.
+Render meaning, impact, action, evidence basis, and legend.
 
 Why seventh:
 
-- Demo data should validate the completed product flow.
+This makes personalization understandable.
 
-## Step 8: Full E2E and visual QA
+## Step 8: Finish export readiness
 
-Run Docker Playwright:
+Add artifact readiness labels and warnings.
+
+Why eighth:
+
+Export should be valuable but safe.
+
+## Step 9: Upgrade demo full user
+
+Make full demo user showcase the full ecosystem.
+
+Why ninth:
+
+Demo data should prove the product.
+
+## Step 10: Add tests and run full QA
+
+Do not mark complete without tests.
+
+Suggested commands:
 
 ```bash
+python -m pytest
+npm run build
 docker compose --profile e2e run --rm playwright npm run test:guard
 docker compose --profile e2e run --rm playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium
 docker compose --profile e2e run --rm playwright npx playwright test tests/post-journey.spec.js --project=chromium
@@ -1044,54 +1042,39 @@ docker compose --profile e2e run --rm playwright npm run test:visual
 
 ---
 
-# Product Standard For Completion
+# Final Product Acceptance
 
-The post-journey product is acceptable only when a full user can answer:
+The work is done only when a full user can clearly answer:
 
-- What state is my venture in now?
-- What mode am I in?
+- What is my venture state now?
+- What operating mode am I in?
 - Why did the platform choose this mode?
-- What evidence supports this?
-- What risks still matter?
+- What evidence supports it?
+- What risks remain?
 - What should I do this week?
-- What should I do in 30/60/90 days?
-- What can I approve for the platform to prepare or execute?
-- What documents/artifacts are ready?
+- What should I do in the next 30/60/90 days?
+- What can I approve for the platform to prepare or track?
+- What artifacts are ready?
 - What should I not claim or do yet?
 - How does my founder profile affect the route?
 
-If the answer to any of these is unclear, the product is still too shallow.
+If any answer is unclear, the post-journey product is still too shallow.
 
 ---
 
-# Anti-Patterns To Avoid
+# Anti-Patterns
 
-- Do not make AI Insights the final CTA.
-- Do not create another local frontend source of truth.
-- Do not show generic "next actions" without evidence basis.
-- Do not mark a user successful just because 7 forms are complete.
-- Do not show founder matrix numbers without meaning.
-- Do not hide weak evidence behind positive language.
-- Do not generate investor/funding guidance without readiness checks.
-- Do not leave Action Center empty for completed users.
-- Do not create static demo strings that bypass backend logic.
-- Do not let LLM output override deterministic graduation/gate decisions.
+Do not:
 
----
-
-# Final Target
-
-The target is not:
-
-```text
-User completes 7 phases -> reads AI report.
-```
-
-The target is:
-
-```text
-User completes 7 evidence-based phases -> receives a defensible graduation verdict -> enters a precise operating mode -> gets a concrete next responsible action -> approves/executes real-world steps -> tracks outcomes -> continues improving the venture.
-```
-
-That is the difference between an app and an ecosystem.
+- make AI Insights the final CTA
+- create another frontend source of truth
+- show generic actions without evidence basis
+- mark a venture successful just because 7 phases are complete
+- show Founder Matrix numbers without meaning
+- hide weak evidence behind positive language
+- recommend funding without readiness checks
+- leave Action Center empty for complete users
+- hardcode fake frontend demo content
+- let LLM text override deterministic gates or decisions
+- claim "done" without backend, E2E, and visual tests
 

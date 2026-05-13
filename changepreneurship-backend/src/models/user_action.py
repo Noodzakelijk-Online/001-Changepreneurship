@@ -79,6 +79,13 @@ REQUIRES_APPROVAL = {
     'VALIDATION_OUTREACH',
     # User-facing review actions — founder must explicitly acknowledge before platform executes
     'SYNC_CANONICAL_ARTIFACT',
+    # P0 post-journey actions that require explicit founder approval
+    'CREATE_90_DAY_OPERATING_PLAN',
+    'APPROVE_OPERATING_MODE',
+    'DOCUMENT_OPERATING_PROCEDURES',
+    'REVIEW_FUNDING_READINESS',
+    'DEFINE_PIVOT_HYPOTHESIS',
+    'REVIEW_CLOSURE_OR_PIVOT',
 }
 
 # Actions that are always automatic (drafts, reads, searches)
@@ -100,6 +107,12 @@ AUTO_APPROVE = {
     'GENERATE_MISSING_DELIVERABLE',
     'REVIEW_STALE_DELIVERABLE',
     'RECORD_EXTERNAL_OUTCOME',
+    # P0 post-journey automated actions
+    'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+    'GENERATE_EXPORT_PACKAGE',
+    'PREPARE_MENTOR_OUTREACH',
+    'RECORD_OUTCOME',
+    'REGENERATE_PHASE7_REPORT',
 }
 
 # P0-2: Action types with real live executors (external integration, real send).

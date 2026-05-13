@@ -196,7 +196,7 @@ def submit_prototype_test():
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase7/report ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 @phase7_bp.route('/phase7/report', methods=['GET'])
-@limiter.limit('60 per hour')
+@limiter.limit('2000 per hour' if __import__('os').getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes') else '60 per hour')
 def get_report():
     user, _s, error, code = verify_session_token()
     if error:

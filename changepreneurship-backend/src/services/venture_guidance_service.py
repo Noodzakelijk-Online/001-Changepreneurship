@@ -167,34 +167,74 @@ class VentureGuidanceService:
         """
 
         # Priority 0: Graduation — all 7 phases VALIDATED_COMPLETE
-        # CEO §2.4: graduation is a transition, not a dead end. Offer next modes.
+        # P0: Delegate to PostJourneyDecisionService for deterministic mode selection.
+        # CEO §2.4: graduation is a transition into an operating mode, not a dead end.
         phase_gates = state.get('phase_gates', {})
         validated_count = sum(1 for g in phase_gates.values() if g.get('status') == 'VALIDATED_COMPLETE')
         if validated_count >= 7:
-            return {
-                'type':            'CHOOSE_GRADUATION_MODE',
-                'title':           'All 7 phases validated — you have graduated the core journey',
-                'why_now':         (
-                    'You have completed and validated all phases. The question is no longer '
-                    '"should this venture exist?" — it is "how do we operate, grow, and sustain it responsibly?" '
-                    'Choose the mode that fits your current priority.'
-                ),
-                'expected_effect': 'Moves you from the formation phase into your chosen operating mode.',
-                'unlocks':         ['operations_mode', 'growth_mode', 'funding_mode', 'optimization_mode',
-                                    'accountability_mode', 'monitoring_mode', 'new_venture_mode'],
-                'blocked_by':      [],
-                'risk_reduced':    'post_graduation_drift',
-                'priority':        0,
-                'graduation_modes': [
-                    {'id': 'operations',   'label': 'Operations Mode',    'description': 'Run the venture — maintain processes, track tasks, update documents and delivery systems.'},
-                    {'id': 'growth',       'label': 'Growth Mode',        'description': 'Customer acquisition, partnerships, sales experiments, and scaling decisions.'},
-                    {'id': 'funding',      'label': 'Funding Mode',       'description': 'Prepare investor, bank, grant, or donor materials. Check readiness before any outreach.'},
-                    {'id': 'optimization', 'label': 'Optimization Mode',  'description': 'Improve pricing, margin, delivery, automation, and operational efficiency.'},
-                    {'id': 'accountability','label': 'Accountability Mode','description': 'Weekly tasks, milestones, check-ins, and risk monitoring to stay on track.'},
-                    {'id': 'monitoring',   'label': 'Monitoring Mode',    'description': 'Re-check market conditions, financial runway, compliance risks, and stale assumptions.'},
-                    {'id': 'new_venture',  'label': 'New Venture Mode',   'description': 'Start a new idea while reusing your founder profile and previous learning.'},
-                ],
-            }
+            try:
+                from src.services.post_journey_decision_service import PostJourneyDecisionService
+                pj = PostJourneyDecisionService().compute(user_id, state=state)
+                nra = pj.get('next_responsible_action', {})
+                return {
+                    'type':             'CHOOSE_GRADUATION_MODE',
+                    'title':            'All 7 phases validated — you have graduated the core journey',
+                    'why_now':          pj.get('mode_reason') or (
+                        'You have completed and validated all phases. '
+                        'The question is no longer "should this venture exist?" — '
+                        'it is "how do we operate, grow, and sustain it responsibly?"'
+                    ),
+                    'expected_effect':  f"Moves you into {pj.get('mode_label', 'your chosen operating mode')}.",
+                    'unlocks':          ['post_journey_cockpit'],
+                    'blocked_by':       [],
+                    'risk_reduced':     'post_graduation_drift',
+                    'priority':         0,
+                    'journey_stage':    'POST_JOURNEY',
+                    'graduation_status': pj.get('graduation_status'),
+                    'graduation_label':  pj.get('graduation_label'),
+                    'recommended_mode':  pj.get('recommended_mode'),
+                    'mode_label':        pj.get('mode_label'),
+                    'mode_description':  pj.get('mode_description'),
+                    'phase7_decision':   pj.get('phase7_decision'),
+                    'evidence_basis':    pj.get('evidence_basis', []),
+                    'risk_basis':        pj.get('risk_basis', []),
+                    'next_responsible_action': nra,
+                    'graduation_modes': [
+                        {'id': 'operations',    'label': 'Operations Mode',    'description': 'Run the venture — maintain processes, track tasks, update documents and delivery systems.', 'url': '/post-journey'},
+                        {'id': 'growth',        'label': 'Growth Mode',        'description': 'Customer acquisition, partnerships, sales experiments, and scaling decisions.',              'url': '/evidence-ledger'},
+                        {'id': 'funding',       'label': 'Funding Mode',       'description': 'Prepare investor, bank, grant, or donor materials. Check readiness before any outreach.',  'url': '/post-journey'},
+                        {'id': 'optimization',  'label': 'Optimization Mode',  'description': 'Improve pricing, margin, delivery, automation, and operational efficiency.',               'url': '/assessment-history'},
+                        {'id': 'accountability','label': 'Accountability Mode', 'description': 'Weekly tasks, milestones, check-ins, and risk monitoring to stay on track.',              'url': '/action-center'},
+                        {'id': 'monitoring',    'label': 'Monitoring Mode',    'description': 'Re-check market conditions, financial runway, compliance risks, and stale assumptions.',   'url': '/assessment-history'},
+                        {'id': 'new_venture',   'label': 'New Venture Mode',   'description': 'Start a new idea while reusing your founder profile and previous learning.',              'url': '/mode/new_venture'},
+                    ],
+                }
+            except Exception:
+                import logging as _logging
+                _logging.getLogger(__name__).exception(
+                    '[VentureGuidance] PostJourneyDecisionService failed, using static graduation'
+                )
+                return {
+                    'type':             'CHOOSE_GRADUATION_MODE',
+                    'title':            'All 7 phases validated — you have graduated the core journey',
+                    'why_now':          (
+                        'You have completed and validated all phases. '
+                        'Choose the operating mode that fits your current priority.'
+                    ),
+                    'expected_effect':  'Moves you from the formation phase into your chosen operating mode.',
+                    'unlocks':          ['operations_mode'],
+                    'blocked_by':       [],
+                    'risk_reduced':     'post_graduation_drift',
+                    'priority':         0,
+                    'graduation_modes': [
+                        {'id': 'operations',    'label': 'Operations Mode',    'description': 'Run the venture.',                     'url': '/post-journey'},
+                        {'id': 'growth',        'label': 'Growth Mode',        'description': 'Grow customers and revenue.',           'url': '/evidence-ledger'},
+                        {'id': 'funding',       'label': 'Funding Mode',       'description': 'Seek funding.',                         'url': '/post-journey'},
+                        {'id': 'optimization',  'label': 'Optimization Mode',  'description': 'Fix operations and efficiency.',        'url': '/assessment-history'},
+                        {'id': 'accountability','label': 'Accountability Mode', 'description': 'Stay on track with check-ins.',        'url': '/action-center'},
+                        {'id': 'new_venture',   'label': 'New Venture Mode',   'description': 'Start a new venture.',                  'url': '/mode/new_venture'},
+                    ],
+                }
 
         # Priority 1: Hard stop / hard blocker
         hard_blockers = [b for b in blockers if b.get('level', 0) >= 3 or b.get('is_hard_stop')]

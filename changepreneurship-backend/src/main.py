@@ -50,6 +50,7 @@ from src.routes.venture_state import venture_state_bp  # Sprint E2
 from src.routes.evidence import evidence_bp  # Sprint E3
 from src.routes.deliverables import deliverables_bp  # Sprint P2
 from src.routes.graduation import graduation_bp  # Sprint P5
+from src.routes.post_journey import post_journey_bp  # P0 post-journey
 from src.routes.value_zone_v1 import value_zone_v1_bp  # Sprint S2
 from src.routes.mind_map_v1 import mind_map_v1_bp  # Sprint S2
 from src.routes.onboarding_v1 import onboarding_v1_bp  # Sprint S3
@@ -173,6 +174,7 @@ app.register_blueprint(venture_state_bp, url_prefix="/api/v1")  # Sprint E2
 app.register_blueprint(evidence_bp, url_prefix="/api/v1")  # Sprint E3
 app.register_blueprint(deliverables_bp, url_prefix="/api/v1")  # Sprint P2
 app.register_blueprint(graduation_bp, url_prefix="/api/v1")  # Sprint P5
+app.register_blueprint(post_journey_bp, url_prefix="/api/v1")  # P0 post-journey
 app.register_blueprint(value_zone_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(mind_map_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(onboarding_v1_bp, url_prefix="/api/v1")  # Sprint S3

@@ -1150,13 +1150,56 @@ class VentureStateService:
         # T4-fix: DRAFT_COMPLETE does NOT count — founder still needs to add evidence.
         completed = sum(1 for g in phase_gates.values() if g['status'] == 'VALIDATED_COMPLETE')
         if completed == len(PHASES):
-            return {
-                'type': 'REVIEW_INSIGHTS',
-                'priority': 'INFO',
-                'phase': None,
-                'message': 'All phases validated. Review your AI Insights Report.',
-                'url': '/ai-insights',
-            }
+            # P0: All 7 phases validated — delegate to PostJourneyDecisionService
+            # instead of the dead-end REVIEW_INSIGHTS placeholder.
+            # IMPORTANT: pass a minimal state dict directly to avoid circular call
+            # (PostJourneyDecisionService.compute calls get_or_compute which reads
+            #  stale cache if we are currently mid-compute).
+            try:
+                from src.services.post_journey_decision_service import PostJourneyDecisionService
+                _minimal_state = {
+                    'phase_gates': phase_gates,
+                    'blockers': blockers,
+                    'evidence_summary': evidence_summary,
+                    'stale_evidence': [],
+                    'founder_matrix': {},  # not yet computed at this call site — PJDS will tolerate {}
+                }
+                pj = PostJourneyDecisionService().compute(user_id, state=_minimal_state)
+                nra = pj.get('next_responsible_action', {})
+                return {
+                    'type': nra.get('type', 'APPROVE_OPERATING_MODE'),
+                    'priority': 0,
+                    'phase': None,
+                    'journey_stage': 'POST_JOURNEY',
+                    'graduation_status': pj.get('graduation_status'),
+                    'graduation_label': pj.get('graduation_label'),
+                    'recommended_mode': pj.get('recommended_mode'),
+                    'mode_label': pj.get('mode_label'),
+                    'mode_description': pj.get('mode_description'),
+                    'mode_reason': pj.get('mode_reason'),
+                    'phase7_decision': pj.get('phase7_decision'),
+                    'title': nra.get('title'),
+                    'message': nra.get('title') or pj.get('mode_reason', 'All phases validated — choose your operating mode.'),
+                    'why_now': nra.get('why_now'),
+                    'expected_effect': nra.get('expected_effect'),
+                    'url': nra.get('url', '/post-journey'),
+                    'requires_approval': nra.get('requires_approval', False),
+                    'evidence_basis': pj.get('evidence_basis', []),
+                    'risk_basis': pj.get('risk_basis', []),
+                    'source': 'POST_JOURNEY_DECISION_ENGINE',
+                }
+            except Exception:
+                logger.exception(
+                    '[VentureState] PostJourneyDecisionService failed for user_id=%d, '
+                    'falling back to REVIEW_INSIGHTS', user_id
+                )
+                return {
+                    'type': 'REVIEW_INSIGHTS',
+                    'priority': 'INFO',
+                    'phase': None,
+                    'message': 'All phases validated. Review your AI Insights Report.',
+                    'url': '/ai-insights',
+                }
 
         return None
 

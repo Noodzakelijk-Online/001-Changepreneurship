@@ -66,6 +66,7 @@ import StrategyEnginePage from "./pages/StrategyEnginePage.jsx";
 import EvidenceLedgerPage from "./pages/EvidenceLedgerPage.jsx"; // Sprint E3
 import GraduationPage from "./pages/GraduationPage.jsx"; // Sprint P5
 import OperatingModePage from "./pages/OperatingModePage.jsx"; // Sprint P5
+import PostJourneyCockpitPage from "./pages/PostJourneyCockpitPage.jsx"; // P0
 import AccountSettingsPage from "./pages/AccountSettingsPage.jsx";
 import ConnectedAccountsPage from "./pages/ConnectedAccountsPage.jsx";
 import ConsentSettingsPage from "./pages/ConsentSettingsPage.jsx";
@@ -562,6 +563,7 @@ function App() {
                 <Route path="/evidence-ledger" element={<EvidenceLedgerPage />} />{/* Sprint E3 */}
               <Route path="/graduation" element={<GraduationPage />} />{/* Sprint P5 */}
               <Route path="/mode/:mode" element={<OperatingModePage />} />{/* Sprint P5 */}
+              <Route path="/post-journey" element={<PostJourneyCockpitPage />} />{/* P0 post-journey */}
                 <Route path="/account-settings" element={<AccountSettingsPage />} />
                 <Route path="/connected-accounts" element={<ConnectedAccountsPage />} />
                 <Route path="/consent-settings" element={<ConsentSettingsPage />} />

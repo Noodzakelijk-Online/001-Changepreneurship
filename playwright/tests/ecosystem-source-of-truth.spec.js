@@ -2430,7 +2430,8 @@ test.describe('Suite 22 — P4-1: Venture Guidance endpoint', () => {
     expect(nra, 'next_responsible_action must have blocked_by').toHaveProperty('blocked_by')
     expect(nra, 'next_responsible_action must have priority').toHaveProperty('priority')
     expect(typeof nra.priority, 'priority must be a number').toBe('number')
-    expect(nra.priority >= 1 && nra.priority <= 7, 'priority must be 1-7').toBe(true)
+    // Priority 0 is valid for post-journey graduation actions (P0 plan)
+    expect(nra.priority >= 0 && nra.priority <= 7, 'priority must be 0-7').toBe(true)
 
     expect(Array.isArray(g.do_not_do_yet), 'do_not_do_yet must be array').toBe(true)
     expect(Array.isArray(g.pending_approvals), 'pending_approvals must be array').toBe(true)
@@ -2461,13 +2462,16 @@ test.describe('Suite 22 — P4-1: Venture Guidance endpoint', () => {
     const { guidance } = await res.json()
     const nra = guidance.next_responsible_action
 
-    const VALID_PRIORITIES = [1, 2, 3, 4, 5, 6, 7]
-    expect(VALID_PRIORITIES, `priority must be 1-7, got: ${nra.priority}`).toContain(nra.priority)
+    // Priority 0 is valid for post-journey graduation (P0 plan)
+    const VALID_PRIORITIES = [0, 1, 2, 3, 4, 5, 6, 7]
+    expect(VALID_PRIORITIES, `priority must be 0-7, got: ${nra.priority}`).toContain(nra.priority)
 
     const VALID_TYPES = [
       'RESOLVE_BLOCKER', 'REFRESH_STALE_ITEM', 'APPROVE_PENDING_ACTION',
       'RECORD_OUTCOME', 'ADD_DIRECT_EVIDENCE', 'NEXT_PHASE_TASK',
       'REVIEW_CURRENT_PHASE',
+      // P0: post-journey types
+      'CHOOSE_GRADUATION_MODE',
     ]
     // Type must be one of the canonical types OR come from VentureState.next_required_action
     // For the latter, any non-empty string is acceptable
