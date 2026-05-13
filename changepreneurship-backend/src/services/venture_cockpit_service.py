@@ -155,9 +155,9 @@ class VentureCockpitService:
                 }
 
         # ── Do-not-do-yet warnings ────────────────────────────────────
-        do_not_do = _build_do_not_do_warnings(
-            current_phase, phase_gates, validated_phases, evidence_summary
-        )[:_MAX_DO_NOT_DO]
+        # QF: Venture State owns not-ready/do-not-do truth. Cockpit must not
+        # compute a competing warning list.
+        do_not_do = (state.get('not_ready_for') or [])[:_MAX_DO_NOT_DO]
 
         # ── Evidence quality summary ──────────────────────────────────
         evidence_quality = {

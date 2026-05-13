@@ -94,6 +94,8 @@ export function VentureStateProvider({ children }) {
   const ventureMode     = ventureState?.venture_mode        ?? null
   const currentPhase    = ventureState?.current_phase       ?? null
   const evidenceSummary = ventureState?.evidence_summary    ?? null
+  const founderMatrix   = ventureState?.founder_matrix      ?? null
+  const notReadyFor     = ventureState?.not_ready_for       ?? []
   // T2/T3: unambiguous completion fields — never mix DRAFT_COMPLETE with validated
   const phaseSummary             = ventureState?.phase_summary             ?? {}
   const sourceVersion            = ventureState?.source_version            ?? null
@@ -111,6 +113,8 @@ export function VentureStateProvider({ children }) {
       missingEvidence,
       staleEvidence,
       evidenceSummary,
+      founderMatrix,
+      notReadyFor,
       deliverables,
       ventureMode,
       currentPhase,
@@ -145,6 +149,8 @@ export function useVentureState() {
       missingEvidence: [],
       staleEvidence: [],
       evidenceSummary: null,
+      founderMatrix: null,
+      notReadyFor: [],
       deliverables: {},
       ventureMode: null,
       currentPhase: null,

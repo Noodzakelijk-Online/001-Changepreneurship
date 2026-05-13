@@ -269,3 +269,42 @@ def get_low_score_messages():
     except Exception:
         logger.exception('[LowScore] failed for user_id=%d', user.id)
         return jsonify({'error': 'low_score_messages_failed'}), 500
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/venture/founder-matrix  — P7-1
+# ---------------------------------------------------------------------------
+@venture_cockpit_bp.route('/venture/founder-matrix', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_founder_matrix():
+    """
+    P7-1: Founder Operating Matrix — overlay classification and guidance modifiers.
+
+    Response:
+      {
+        founder_matrix: {
+          primary_overlay, secondary_overlays, all_overlays, confidence,
+          evidence_used, support_style, routing_modifiers, safety_modifiers,
+          benchmark_cohort_hints, user_confirmed, overlay_details
+        }
+      }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        from src.services.venture_state_service import VentureStateService
+        state = VentureStateService().get_or_compute(user.id)
+        matrix = state.get('founder_matrix')
+        if not matrix:
+            state = VentureStateService().compute(user.id)
+            matrix = state.get('founder_matrix')
+        return jsonify({
+            'founder_matrix': matrix,
+            'source_state_version': (state.get('source_version') or {}).get('inputs_hash'),
+            'source': 'venture_state',
+        }), 200
+    except Exception:
+        logger.exception('[FounderMatrix] failed for user_id=%d', user.id)
+        return jsonify({'error': 'founder_matrix_failed'}), 500

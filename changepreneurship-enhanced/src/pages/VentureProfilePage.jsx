@@ -286,7 +286,7 @@ export default function VentureProfilePage() {
   const [loading, setLoading]             = useState(true)
   const [err, setErr]                     = useState('')
   const [refreshing, setRefreshing]       = useState(false)
-  const { deliverables: ventureDeliverables, phaseGates, refresh: refreshVentureState } = useVentureState()
+  const { ventureState, deliverables: ventureDeliverables, phaseGates, refresh: refreshVentureState } = useVentureState()
 
   async function load(refresh = false) {
     if (refresh) setRefreshing(true)
@@ -305,7 +305,6 @@ export default function VentureProfilePage() {
     if (ventureRes.status === 'fulfilled' && ventureRes.value.success) {
       setVenture(ventureRes.value.data?.venture || null)
     }
-
     setLoading(false)
     setRefreshing(false)
   }
@@ -320,7 +319,8 @@ export default function VentureProfilePage() {
     )
   }
 
-  const matrix    = profile?.founder_matrix || {}
+  const founderMatrix = ventureState?.founder_matrix || null
+  const matrix    = founderMatrix || {}
   const phases    = profile?.deliverables || {}
   const patternTags   = matrix.pattern_tags || []
   const operatingRec  = matrix.operating_recommendation || ''
@@ -443,6 +443,60 @@ export default function VentureProfilePage() {
                 </span>
               )
             })}
+          </div>
+        )}
+
+        {/* P7-1: Founder Operating Matrix — overlay classification */}
+        {founderMatrix && (
+          <div className="mb-8 rounded-xl border border-white/8 bg-white/[0.03] p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <Brain className="h-4 w-4 text-cyan-400" />
+              <h2 className="text-sm font-semibold text-slate-300">Founder Type Overlay</h2>
+              <span className={`ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full border uppercase ${
+                founderMatrix.confidence === 'HIGH'   ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' :
+                founderMatrix.confidence === 'MEDIUM' ? 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400' :
+                                                        'bg-white/5 border-white/10 text-slate-500'
+              }`}>{founderMatrix.confidence} confidence</span>
+            </div>
+
+            {/* Primary overlay */}
+            {founderMatrix.overlay_details?.[founderMatrix.primary_overlay] && (
+              <div className="mb-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2">
+                <p className="text-xs font-semibold text-cyan-300">
+                  {founderMatrix.overlay_details[founderMatrix.primary_overlay].label}
+                </p>
+                <p className="text-xs text-slate-400 mt-0.5 leading-snug">
+                  {founderMatrix.overlay_details[founderMatrix.primary_overlay].description}
+                </p>
+              </div>
+            )}
+
+            {/* Secondary overlays */}
+            {founderMatrix.secondary_overlays?.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-3">
+                {founderMatrix.secondary_overlays.map(o => (
+                  <span key={o} className="text-[11px] px-2 py-0.5 rounded-full border border-white/10 bg-white/5 text-slate-400">
+                    {founderMatrix.overlay_details?.[o]?.label || o}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Modifiers */}
+            {(founderMatrix.routing_modifiers?.length > 0 || founderMatrix.safety_modifiers?.length > 0) && (
+              <div className="mt-2 pt-2 border-t border-white/5 flex flex-wrap gap-1.5">
+                {founderMatrix.routing_modifiers?.map(m => (
+                  <span key={m} className="text-[10px] px-1.5 py-0.5 rounded-full border border-indigo-500/20 bg-indigo-500/5 text-indigo-400">
+                    {m.replace(/_/g, ' ')}
+                  </span>
+                ))}
+                {founderMatrix.safety_modifiers?.map(m => (
+                  <span key={m} className="text-[10px] px-1.5 py-0.5 rounded-full border border-orange-500/20 bg-orange-500/5 text-orange-400">
+                    {m.replace(/_/g, ' ')}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

@@ -2809,11 +2809,16 @@ test('@guard Guard-AB: ecosystem-source-of-truth.spec.js must use headersFor() n
     'Guard-AB: authHeaders must NOT call page.evaluate/sessionStorage for the token'
   ).not.toMatch(/sessionStorage\.getItem\s*\(\s*['"]changepreneurship_session_token['"]\s*\)/)
 
-  // Must define _currentToken tracking
+  // API auth must default to the demo token and must not use mutable UI token
+  // state as a fallback. UI token tracking is allowed only for diagnostics.
   expect(
     content,
-    'Guard-AB: must track _currentToken for withToken → headersFor propagation'
-  ).toMatch(/_currentToken/)
+    'Guard-AB: headersFor must default to _demoToken'
+  ).toMatch(/function headersFor\s*\(\s*token\s*=\s*_demoToken\s*\)/)
+  expect(
+    content,
+    'Guard-AB: API auth must not use legacy _currentToken fallback'
+  ).not.toMatch(/_currentToken/)
 })
 
 // ── 141. Guard-AC: action-lifecycle.spec.js must NOT read sessionStorage for auth ──
@@ -3244,14 +3249,11 @@ test('@guard Guard-AY: P6-1 — PHASE_GATE_MATRIX.md must exist in repo root (P6
     expect(src).toContain('DO_NOT_TREAT_AI_AS_VALIDATION')
   })
 
-  test('Guard-BD (168): safety warnings have code + severity + reason + blocks + unlock_condition', async () => {
+  test('Guard-BD (168): safety guidance delegates warning truth to VentureState not_ready_for', async () => {
     const src = await fs.promises.readFile(
       path.join(BE_ROOT, 'src/services/venture_safety_guidance_service.py'), 'utf8')
-    expect(src).toContain("'code'")
-    expect(src).toContain("'severity'")
-    expect(src).toContain("'reason'")
-    expect(src).toContain("'blocks'")
-    expect(src).toContain("'unlock_condition'")
+    expect(src).toContain('VentureStateService')
+    expect(src).toContain("state.get('not_ready_for', [])")
     // Must be deterministic -- no AI call
     expect(src).not.toContain('groq')
     expect(src).not.toContain('openai')
@@ -3299,5 +3301,71 @@ test('@guard Guard-AY: P6-1 — PHASE_GATE_MATRIX.md must exist in repo root (P6
       path.join(BE_ROOT, 'src/services/value_zone_service.py'), 'utf8')
     expect(src).toContain('Do not claim market demand is validated without DIRECT or BEHAVIORAL evidence')
     expect(src).toContain('Do not claim market fit from desk research or AI research alone')
+  })
+
+  test('Guard-BI (173): founder operating matrix reads canonical EvidenceLedgerEntry only', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/founder_operating_matrix_service.py'), 'utf8')
+    expect(src).toContain('from src.models.ecosystem import EvidenceLedgerEntry')
+    expect(src).not.toContain('src.models.evidence_ledger')
+    expect(src).not.toContain('EvidenceItem.query')
+  })
+
+  test('Guard-BJ (174): founder operating matrix must not reference nonexistent Phase 1 score fields', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/founder_operating_matrix_service.py'), 'utf8')
+    for (const badField of [
+      'resilience_score',
+      'risk_tolerance_score',
+      'learning_agility_score',
+      'commitment_score',
+      'market_insight_score',
+      'execution_capability_score',
+    ]) {
+      expect(src, `must not reference old/non-model field ${badField}`).not.toContain(badField)
+    }
+    expect(src).toContain('idea_clarity_score')
+    expect(src).toContain('founder_idea_fit_score')
+    expect(src).toContain('market_validity_score')
+    expect(src).toContain('business_model_score')
+  })
+
+  test('Guard-BK (175): founder matrix exposes computation_warnings instead of silent fake certainty', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/founder_operating_matrix_service.py'), 'utf8')
+    expect(src).toContain('computation_warnings')
+    expect(src).toContain('Evidence Ledger signal unavailable')
+    expect(src).toContain("'total_count': None")
+  })
+
+  test('Guard-BL (176): /venture/founder-matrix endpoint returns VentureState founder_matrix', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/routes/venture_cockpit.py'), 'utf8')
+    const routeMatch = src.match(/def get_founder_matrix\(\):([\s\S]*?)except Exception:/)
+    expect(routeMatch, 'get_founder_matrix route must exist').toBeTruthy()
+    const routeBody = routeMatch?.[1] || ''
+    expect(routeBody).toContain('VentureStateService')
+    expect(routeBody).toContain("state.get('founder_matrix')")
+    expect(routeBody).not.toContain('FounderOperatingMatrixService().compute')
+  })
+
+  test('Guard-BM (177): Venture State owns not_ready_for warnings and founder modifiers', async () => {
+    const src = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/venture_state_service.py'), 'utf8')
+    expect(src).toContain("'not_ready_for': not_ready_for")
+    expect(src).toContain('def _compute_not_ready_for')
+    expect(src).toContain('FOUNDER_SPEND_GATE_REQUIRED')
+    expect(src).toContain('FOUNDER_NO_CODE_FIRST')
+    expect(src).toContain('FOUNDER_COMPLIANCE_REVIEW_REQUIRED')
+    expect(src).toContain('def _apply_founder_matrix_to_next_action')
+  })
+
+  test('Guard-BN (178): guidance and cockpit render VentureState not_ready_for, not competing warning logic', async () => {
+    const guidance = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/venture_guidance_service.py'), 'utf8')
+    const cockpit = await fs.promises.readFile(
+      path.join(BE_ROOT, 'src/services/venture_cockpit_service.py'), 'utf8')
+    expect(guidance).toContain("state.get('not_ready_for', [])")
+    expect(cockpit).toContain("state.get('not_ready_for')")
   })
 

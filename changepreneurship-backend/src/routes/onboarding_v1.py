@@ -58,7 +58,7 @@ def _compute_snapshot(starting_point: str, answers: dict) -> dict:
 # ─── POST /api/v1/onboarding/intake ─────────────────────────────────────────
 
 @onboarding_v1_bp.route('/onboarding/intake', methods=['POST'])
-@limiter.limit('10 per hour')
+@limiter.limit('120 per hour')
 def onboarding_intake():
     """
     Save (or update) the initial venture orientation snapshot.

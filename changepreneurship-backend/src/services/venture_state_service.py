@@ -117,6 +117,11 @@ class VentureStateService:
         # Evidence summary
         evidence_summary = self._get_evidence_summary(user_id, venture_id)
 
+        # P7-1/QF: Founder Operating Matrix is part of canonical Venture State.
+        # Downstream APIs must read this object from Venture State, not recompute
+        # a competing founder truth.
+        founder_matrix = self._compute_founder_matrix(user_id)
+
         # Stale evidence items
         stale_evidence = self._get_stale_evidence(user_id, venture_id)
 
@@ -130,6 +135,7 @@ class VentureStateService:
         next_action = self._compute_next_action(
             user_id, phase_gates, blockers, evidence_summary, current_phase_num
         )
+        next_action = self._apply_founder_matrix_to_next_action(next_action, founder_matrix)
 
         # Routing decision (from PathDecisionEngine where available)
         routing_decision = self._get_routing_decision(user_id, phase_gates, blockers)
@@ -191,6 +197,7 @@ class VentureStateService:
 
         # T3: phase_summary — unambiguous counts for frontend
         phase_summary = {
+            'total': len(PHASES),
             'validated_complete_count': len(validated_complete_phases),
             'draft_complete_count': len(draft_complete_phases),
             'blocked_count': len(blocked_phases),
@@ -228,18 +235,31 @@ class VentureStateService:
             deliverables, phase_gates, evidence_summary, source_version
         )
 
+        not_ready_for = self._compute_not_ready_for(
+            phase_gates=phase_gates,
+            validated_complete_phases=validated_complete_phases,
+            evidence_summary=evidence_summary,
+            current_phase_num=current_phase_num,
+            founder_matrix=founder_matrix,
+        )
+
         return {
             'user_id': user_id,
             'venture_id': venture_id,
             'current_phase': current_phase_num,
+            'current_phase_num': current_phase_num,
             'current_phase_id': current_phase_id,
             'venture_mode': venture_mode,
             'user_type': user_type,
+            'founder_matrix': founder_matrix,  # P7-1
+            'founder_matrix_source': 'venture_state',
             # T2: canonical split — never ambiguous
             'validated_complete_phases': validated_complete_phases,
             'draft_complete_phases': draft_complete_phases,
             # Legacy compat: completed_phases now means ONLY validated (T2 fix)
             'completed_phases': validated_complete_phases,
+            'validated_complete_count': len(validated_complete_phases),
+            'draft_complete_count': len(draft_complete_phases),
             'phase_summary': phase_summary,    # T3
             'phase_gates': phase_gates,
             'deliverables': enriched_deliverables,  # T7
@@ -248,6 +268,7 @@ class VentureStateService:
             'missing_evidence': missing_evidence,
             'evidence_summary': evidence_summary,
             'next_required_action': next_action,
+            'not_ready_for': not_ready_for,
             'routing_decision': routing_decision,
             'venture_summary': venture_summary,
             'source_version': source_version,  # T3
@@ -818,6 +839,223 @@ class VentureStateService:
         return 'CONTINUE'
 
     # ------------------------------------------------------------------
+    # Founder matrix + canonical safety warnings
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _compute_founder_matrix(user_id: int) -> Dict[str, Any]:
+        try:
+            from src.services.founder_operating_matrix_service import FounderOperatingMatrixService
+            return FounderOperatingMatrixService().compute(user_id)
+        except Exception as exc:
+            logger.exception('[VentureState] founder matrix failed user_id=%d', user_id)
+            return {
+                'version': 'v1',
+                'primary_overlay': 'unknown_hybrid',
+                'secondary_overlays': [],
+                'all_overlays': ['unknown_hybrid'],
+                'confidence': 'LOW',
+                'evidence_used': ['venture_state_founder_matrix_failed'],
+                'evidence_count': None,
+                'support_style': 'standard',
+                'routing_modifiers': [],
+                'safety_modifiers': [],
+                'benchmark_cohort_hints': ['general'],
+                'user_confirmed': False,
+                'dimensions': {},
+                'active_blockers': [],
+                'pattern_tags': [],
+                'operating_recommendation': '',
+                'recommended_route': '',
+                'source_version': {
+                    'evidence_source': 'EvidenceLedgerEntry',
+                    'phase1_source': 'FounderReadinessProfile',
+                    'schema_version': 'founder_matrix_v1',
+                },
+                'computation_warnings': [{
+                    'source': 'venture_state_founder_matrix',
+                    'message': 'Founder matrix unavailable in Venture State',
+                    'severity': 'degraded_signal',
+                }],
+                'overlay_details': {
+                    'unknown_hybrid': {
+                        'label': 'Unknown / Hybrid',
+                        'description': 'Insufficient signal to classify confidently.',
+                    },
+                },
+            }
+
+    @staticmethod
+    def _apply_founder_matrix_to_next_action(
+        next_action: Optional[Dict[str, Any]],
+        founder_matrix: Optional[Dict[str, Any]],
+    ) -> Optional[Dict[str, Any]]:
+        if not next_action or not founder_matrix:
+            return next_action
+
+        action = dict(next_action)
+        routing_modifiers = founder_matrix.get('routing_modifiers') or []
+        safety_modifiers = founder_matrix.get('safety_modifiers') or []
+
+        action['founder_matrix'] = {
+            'primary_overlay': founder_matrix.get('primary_overlay'),
+            'support_style': founder_matrix.get('support_style'),
+            'routing_modifiers': routing_modifiers,
+            'safety_modifiers': safety_modifiers,
+        }
+
+        # Founder overlays can constrain the path, but the backend remains the
+        # single decision maker. UI components should render these fields only.
+        if 'low_no_cost_route' in routing_modifiers:
+            action['route_constraint'] = 'low_or_no_cost'
+            action['expected_effect'] = action.get(
+                'expected_effect',
+                'Advances current phase without adding unnecessary spend.'
+            )
+        if 'recommend_no_code_manual_validation' in safety_modifiers:
+            action['build_constraint'] = 'manual_or_no_code_before_paid_build'
+        if 'compliance_check_required' in safety_modifiers:
+            action['compliance_constraint'] = 'professional_review_before_external_commitment'
+
+        return action
+
+    @staticmethod
+    def _compute_not_ready_for(
+        phase_gates: Dict[str, Any],
+        validated_complete_phases: List[int],
+        evidence_summary: Dict[str, Any],
+        current_phase_num: int,
+        founder_matrix: Optional[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """
+        Canonical do-not-do list. All surfaces should render this list instead
+        of computing warning text locally.
+        """
+        warnings: List[Dict[str, Any]] = []
+        validated_count = len(validated_complete_phases or [])
+        has_direct = bool(evidence_summary.get('has_direct_evidence'))
+        safety_modifiers = (founder_matrix or {}).get('safety_modifiers') or []
+
+        def add(code: str, activity: str, severity: str, reason: str,
+                depends_on: List[str], cleared_by: str) -> None:
+            warnings.append({
+                'code': code,
+                'activity': activity,
+                'severity': severity,
+                'reason': reason,
+                'depends_on': depends_on,
+                'cleared_by': cleared_by,
+            })
+
+        p3_status = phase_gates.get('market_research', {}).get('status')
+        p4_status = phase_gates.get('business_pillars', {}).get('status')
+        p5_status = phase_gates.get('product_concept_testing', {}).get('status')
+        p6_status = phase_gates.get('business_development', {}).get('status')
+        p7_status = phase_gates.get('business_prototype_testing', {}).get('status')
+
+        if validated_count < 5:
+            add(
+                'DO_NOT_CONTACT_INVESTORS_YET',
+                'investor_pitch',
+                'HIGH',
+                f'Only {validated_count} of 7 phases validated. Investors expect demonstrated market validation and business model evidence.',
+                ['phase_3', 'phase_4', 'phase_5'],
+                'Validate at least 5 phases with direct or behavioral evidence before investor outreach.',
+            )
+
+        if p3_status != 'VALIDATED_COMPLETE' or not has_direct:
+            add(
+                'DO_NOT_BUILD_PRODUCT_YET',
+                'product_build',
+                'HIGH',
+                'Market Research is not validated with direct or behavioral evidence.',
+                ['phase_3'],
+                'Add customer interviews, LOIs, pre-orders, or behavioral evidence and validate Phase 3.',
+            )
+
+        if p4_status != 'VALIDATED_COMPLETE':
+            add(
+                'DO_NOT_SPEND_ON_BRANDING_YET',
+                'branding_spend',
+                'MEDIUM',
+                'Business pillars are not validated. Branding before the business model is coherent is wasted investment.',
+                ['phase_4'],
+                'Validate Phase 4 Business Pillars before branding or positioning spend.',
+            )
+
+        if p5_status != 'VALIDATED_COMPLETE':
+            add(
+                'DO_NOT_BUILD_COMPLEX_TECH_YET',
+                'complex_tech_build',
+                'MEDIUM',
+                'Concept testing is not validated. Complex technology builds before concept validation burn capital.',
+                ['phase_5'],
+                'Validate Phase 5 Product Concept Testing before complex tech development.',
+            )
+
+        if p6_status != 'VALIDATED_COMPLETE':
+            add(
+                'DO_NOT_HIRE_TEAM_YET',
+                'team_hiring',
+                'MEDIUM',
+                'Business environment is not validated. Hiring before operating constraints are known can create avoidable risk.',
+                ['phase_6'],
+                'Validate Phase 6 Business Development before hiring.',
+            )
+
+        if p7_status != 'VALIDATED_COMPLETE':
+            add(
+                'DO_NOT_LAUNCH_YET',
+                'public_launch',
+                'HIGH',
+                'Business prototype is not validated. Launching without prototype test data leads to avoidable failure.',
+                ['phase_7'],
+                'Validate Phase 7 Business Prototype Testing before public launch.',
+            )
+
+        if evidence_summary.get('ai_research_count', 0) > 0 and not has_direct:
+            add(
+                'DO_NOT_TREAT_AI_AS_VALIDATION',
+                'phase_gate_unlock',
+                'HIGH',
+                'AI research exists, but there is no direct or behavioral customer evidence.',
+                ['evidence_ledger'],
+                'Add at least one DIRECT or BEHAVIORAL evidence entry.',
+            )
+
+        if 'spend_gate_required' in safety_modifiers:
+            add(
+                'FOUNDER_SPEND_GATE_REQUIRED',
+                'paid_build_or_agency_spend',
+                'HIGH',
+                'Founder matrix detects low-resource constraints. Paid build spend needs stronger validation first.',
+                ['founder_matrix', 'phase_3'],
+                'Use low/no-cost validation until direct demand evidence is present.',
+            )
+
+        if 'recommend_no_code_manual_validation' in safety_modifiers:
+            add(
+                'FOUNDER_NO_CODE_FIRST',
+                'custom_software_build',
+                'MEDIUM',
+                'Founder matrix detects nontechnical constraints. Manual or no-code validation should precede paid custom development.',
+                ['founder_matrix', 'phase_5'],
+                'Validate the workflow manually or with no-code tools before paid engineering.',
+            )
+
+        if 'compliance_check_required' in safety_modifiers:
+            add(
+                'FOUNDER_COMPLIANCE_REVIEW_REQUIRED',
+                'regulated_external_commitment',
+                'HIGH',
+                'Founder matrix detects a regulated-sector signal. External commitments need compliance review.',
+                ['founder_matrix'],
+                'Get professional/compliance review before regulated launch, claims, or data handling.',
+            )
+
+        return warnings
+
+    # ------------------------------------------------------------------
     # Next action
     # ------------------------------------------------------------------
 
@@ -1051,13 +1289,53 @@ class VentureStateService:
             'user_id': user_id,
             'venture_id': None,
             'current_phase': 1,
+            'current_phase_num': 1,
             'current_phase_id': 'self_discovery',
             'venture_mode': 'CONTINUE',
             'user_type': None,
+            'founder_matrix': {
+                'version': 'v1',
+                'primary_overlay': 'unknown_hybrid',
+                'secondary_overlays': [],
+                'all_overlays': ['unknown_hybrid'],
+                'confidence': 'LOW',
+                'evidence_used': ['empty_state'],
+                'evidence_count': None,
+                'support_style': 'standard',
+                'routing_modifiers': [],
+                'safety_modifiers': [],
+                'benchmark_cohort_hints': ['general'],
+                'user_confirmed': False,
+                'dimensions': {},
+                'active_blockers': [],
+                'pattern_tags': [],
+                'operating_recommendation': '',
+                'recommended_route': '',
+                'source_version': {
+                    'evidence_source': 'EvidenceLedgerEntry',
+                    'phase1_source': 'FounderReadinessProfile',
+                    'schema_version': 'founder_matrix_v1',
+                },
+                'computation_warnings': [{
+                    'source': 'venture_state_empty',
+                    'message': 'Venture State fallback used; founder matrix not computed',
+                    'severity': 'degraded_signal',
+                }],
+                'overlay_details': {
+                    'unknown_hybrid': {
+                        'label': 'Unknown / Hybrid',
+                        'description': 'Insufficient signal to classify confidently.',
+                    },
+                },
+            },
+            'founder_matrix_source': 'venture_state',
             'validated_complete_phases': [],
             'draft_complete_phases': [],
             'completed_phases': [],  # legacy compat — only VALIDATED
+            'validated_complete_count': 0,
+            'draft_complete_count': 0,
             'phase_summary': {
+                'total': 7,
                 'validated_complete_count': 0,
                 'draft_complete_count': 0,
                 'blocked_count': 0,
@@ -1080,6 +1358,7 @@ class VentureStateService:
                 'ai_research_count': 0, 'stale_count': 0, 'missing_required': [],
             },
             'next_required_action': None,
+            'not_ready_for': [],
             'routing_decision': 'CONTINUE',
             'venture_summary': None,
             'source_version': {

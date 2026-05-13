@@ -37,22 +37,20 @@ try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').tri
 // ─── Auth helpers ─────────────────────────────────────────────────────────────
 
 /**
- * N0-1: Track the most recently set token so authHeaders/headersFor do NOT
- * depend on sessionStorage, which can be cleared by React's AuthContext
- * verifyUser() call during page load. This eliminates the
- * "No session token in sessionStorage after page load" failure class.
+ * N0-1/QF-1: UI token is tracked only for diagnostics. API helpers must use
+ * explicit tokens or the demo-token default; previous UI navigation must not
+ * change API identity.
  */
-let _currentToken = null
+let _currentUiToken = null
 
 /**
  * Inject session token via addInitScript (runs before React app boot) so the
  * app treats the page as authenticated from the first render.
- * Also tracks the token in _currentToken for direct API calls.
  * Must be called BEFORE page.goto().
  */
 async function withToken(page, token) {
   if (!token) throw new Error('No session token — run seed_demo_full.py and ensure global-setup ran')
-  _currentToken = token  // N0-1: track for headersFor()
+  _currentUiToken = token
   await page.addInitScript((t) => {
     sessionStorage.setItem('changepreneurship_session_token', t)
   }, token)
@@ -61,10 +59,10 @@ async function withToken(page, token) {
 /**
  * N0-1: Direct Bearer-token headers — no sessionStorage read.
  * Use for all API calls (page.request or request fixture).
- * @param {string|null} token  explicit token override; falls back to _currentToken → _demoToken
+ * @param {string|null} token  explicit token override; defaults to demo user
  */
-function headersFor(token = null) {
-  const t = token || _currentToken || _demoToken
+function headersFor(token = _demoToken) {
+  const t = token
   if (!t) throw new Error('No session token — run seed_demo_full.py and ensure global-setup ran')
   return { Authorization: `Bearer ${t}` }
 }
@@ -75,19 +73,19 @@ function headersFor(token = null) {
  * All existing `await authHeaders(page)` call-sites continue to work because
  * `await` on a non-Promise simply returns the value.
  */
-function authHeaders(_pageIgnored = null) {
-  return headersFor()
+function authHeaders(_pageIgnored = null, token = _demoToken) {
+  return headersFor(token)
 }
 
-async function apiGet(page, path) {
-  const res = await page.request.get(`/api${path}`, { headers: headersFor() })
+async function apiGet(page, path, token = _demoToken) {
+  const res = await page.request.get(`/api${path}`, { headers: headersFor(token) })
   if (!res.ok()) throw new Error(`GET /api${path} returned ${res.status()}: ${await res.text()}`)
   return res.json()
 }
 
-async function apiPost(page, path, data = {}) {
+async function apiPost(page, path, data = {}, token = _demoToken) {
   const res = await page.request.post(`/api${path}`, {
-    headers: headersFor(),
+    headers: headersFor(token),
     data,
   })
   if (!res.ok()) throw new Error(`POST /api${path} returned ${res.status()}: ${await res.text()}`)
@@ -110,7 +108,7 @@ test.describe('Suite 1 — Canonical API contract (v3-canonical)', () => {
     await withToken(page, _demoToken)
     await goDashboard(page)
 
-    const body = await apiGet(page, '/v1/venture/state')
+    const body = await apiGet(page, '/v1/venture/state', _draftToken)
     const state = body.venture_state
 
     expect(state, 'venture_state must be present').toBeTruthy()
@@ -145,7 +143,7 @@ test.describe('Suite 1 — Canonical API contract (v3-canonical)', () => {
     await withToken(page, _draftToken)
     await goDashboard(page)
 
-    const body = await apiGet(page, '/v1/venture/state')
+    const body = await apiGet(page, '/v1/venture/state', _draftToken)
     const state = body.venture_state
     if (!state) return test.skip()
 
@@ -176,7 +174,7 @@ test.describe('Suite 1 — Canonical API contract (v3-canonical)', () => {
     await withToken(page, _demoToken)
     await goDashboard(page)
 
-    const body = await apiGet(page, '/v1/venture/state')
+    const body = await apiGet(page, '/v1/venture/state', _draftToken)
     const ev = body.venture_state?.evidence_summary
 
     expect(ev, 'evidence_summary must be present').toBeTruthy()
@@ -301,7 +299,7 @@ test.describe('Suite 3 — Dashboard CEO cockpit (canonical render)', () => {
     await goDashboard(page)
 
     // Only assert if this user actually has a DRAFT phase
-    const state = await apiGet(page, '/v1/venture/state')
+    const state = await apiGet(page, '/v1/venture/state', _draftToken)
     const hasDraft = (state.venture_state?.phase_summary?.draft_complete_count ?? 0) > 0
     if (!hasDraft) return test.skip()
 
@@ -362,7 +360,7 @@ test.describe('Suite 4 — Deliverable staleness (T7)', () => {
     await withToken(page, _demoToken)
     await goDashboard(page)
 
-    const body = await apiGet(page, '/v1/venture/state')
+    const body = await apiGet(page, '/v1/venture/state', _draftToken)
     const deliverables = body.venture_state?.deliverables ?? {}
 
     for (const [key, dlv] of Object.entries(deliverables)) {
@@ -389,7 +387,7 @@ test.describe('Suite 4 — Deliverable staleness (T7)', () => {
     await withToken(page, _draftToken)
     await goDashboard(page)
 
-    const body = await apiGet(page, '/v1/venture/state')
+    const body = await apiGet(page, '/v1/venture/state', _draftToken)
     const state = body.venture_state
     if (!state) return test.skip()
 
@@ -517,7 +515,7 @@ test.describe('Suite 5 — S5-1: Mind Map canonical contract (no hardcoded story
     await goDashboard(page)
 
     // Get evidence count from canonical state
-    const stateBody = await apiGet(page, '/v1/venture/state')
+    const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
     const evidenceTotal = stateBody.venture_state?.evidence_summary?.total ?? 0
 
     // Get mind map evidence nodes
@@ -635,12 +633,12 @@ test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
     await goDashboard(page)
 
     // Check if this user has direct evidence
-    const stateBody = await apiGet(page, '/v1/venture/state')
+    const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
     const hasDirect = stateBody.venture_state?.evidence_summary?.has_direct_evidence ?? false
 
     if (!hasDirect) {
       // No direct evidence → Value Zone MUST NOT be ACTIVE_VALIDATED
-      const res = await page.request.get('/api/v1/value-zone', { headers: await authHeaders(page) })
+      const res = await page.request.get('/api/v1/value-zone', { headers: await authHeaders(page, _draftToken) })
       if (res.ok()) {
         const { data } = await res.json()
         expect(
@@ -860,7 +858,7 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
     await withToken(page, _demoToken)
     await goDashboard(page)
 
-    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page) })
+    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page, _demoToken) })
     expect(res.ok(), 'deliverables endpoint must return 200').toBe(true)
     const body = await res.json()
 
@@ -875,7 +873,7 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
     await withToken(page, _demoToken)
     await goDashboard(page)
 
-    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page) })
+    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page, _demoToken) })
     const { deliverables } = await res.json()
 
     for (const dlv of deliverables) {
@@ -897,11 +895,11 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
     await withToken(page, _draftToken)
     await goDashboard(page)
 
-    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page) })
+    const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page, _draftToken) })
     if (!res.ok()) return
 
     const { deliverables } = await res.json()
-    const stateBody = await apiGet(page, '/v1/venture/state')
+    const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
     const phase_gates = stateBody.venture_state?.phase_gates || {}
 
     for (const dlv of deliverables) {
@@ -2095,7 +2093,7 @@ test.describe('Suite 17 -- P6-1: Phase Gate Matrix Runtime', () => {
   test('Phase 4 HARD_BLOCK without direct evidence (P6-1)', async ({ page }) => {
     // N6-2 user: Phase 3 DRAFT_COMPLETE, Phase 4 BLOCKED
     const n62Res = await page.request.get('/api/v1/venture/state', {
-      headers: headersFor(_currentToken),
+      headers: headersFor(_demoToken),
     })
     if (!n62Res.ok()) { test.skip(); return }
     const { venture_state: state } = await n62Res.json()
@@ -2641,6 +2639,240 @@ test.describe('Suite 24 -- P6-2: Low Score Communication Contract', () => {
         'financial_readiness must not show score prominently').toBe(false)
       expect(fin.is_sensitive,
         'financial_readiness must be marked sensitive').toBe(true)
+    }
+  })
+
+})
+
+// =============================================================================
+// Suite 25 -- P7-1: FounderOperatingMatrixService
+// =============================================================================
+test.describe('Suite 25 -- P7-1: FounderOperatingMatrixService', () => {
+  const KNOWN_OVERLAYS = [
+    'first_time_founder', 'side_hustle_founder', 'failed_restart_founder',
+    'nontechnical_founder', 'low_resource_founder', 'overconfident_under_validated',
+    'corporate_transition_founder', 'returning_founder', 'regulated_sector_founder',
+    'unknown_hybrid',
+  ]
+
+  async function createUser(page, prefix) {
+    const ts = Date.now()
+    const res = await page.request.post('/api/auth/register', {
+      data: {
+        username: `${prefix}_${ts}`,
+        email: `${prefix}_${ts}@test.local`,
+        password: 'TestPass2024!',
+      },
+    })
+    expect(res.status(), `register ${prefix} must return 201, got ${res.status()}: ${await res.text()}`).toBe(201)
+    const body = await res.json()
+    expect(body.session_token, 'register must return session_token').toBeTruthy()
+    return body.session_token
+  }
+
+  async function postIntake(page, token, startingPoint, answers) {
+    const res = await page.request.post('/api/v1/onboarding/intake', {
+      headers: { ...headersFor(token), 'Content-Type': 'application/json' },
+      data: { starting_point: startingPoint, answers },
+    })
+    expect(res.status(), `onboarding/intake must return 201, got ${res.status()}: ${await res.text()}`).toBe(201)
+    await page.request.post('/api/v1/venture/state/refresh', { headers: headersFor(token) })
+  }
+
+  async function getFounderMatrix(page, token = _demoToken) {
+    const res = await page.request.get('/api/v1/venture/founder-matrix', {
+      headers: headersFor(token),
+    })
+    expect(res.ok(), `founder-matrix must return 200, got ${res.status()}: ${await res.text()}`).toBe(true)
+    const body = await res.json()
+    expect(body.source, 'founder-matrix endpoint must declare Venture State as source').toBe('venture_state')
+    expect(body.founder_matrix, 'founder_matrix key required').toBeTruthy()
+    return body.founder_matrix
+  }
+
+  async function getVentureState(page, token = _demoToken) {
+    const res = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(token),
+    })
+    expect(res.ok(), `venture/state must return 200, got ${res.status()}: ${await res.text()}`).toBe(true)
+    return (await res.json()).venture_state
+  }
+
+  test('P7-1: GET /venture/founder-matrix returns 200 with required shape', async ({ page }) => {
+    const m = await getFounderMatrix(page)
+    expect(typeof m.primary_overlay,    'primary_overlay must be string').toBe('string')
+    expect(Array.isArray(m.secondary_overlays), 'secondary_overlays must be array').toBe(true)
+    expect(Array.isArray(m.all_overlays),        'all_overlays must be array').toBe(true)
+    expect(['HIGH', 'MEDIUM', 'LOW']).toContain(m.confidence)
+    expect(Array.isArray(m.evidence_used),       'evidence_used must be array').toBe(true)
+    expect(typeof m.support_style,       'support_style must be string').toBe('string')
+    expect(Array.isArray(m.routing_modifiers),   'routing_modifiers must be array').toBe(true)
+    expect(Array.isArray(m.safety_modifiers),    'safety_modifiers must be array').toBe(true)
+    expect(Array.isArray(m.benchmark_cohort_hints), 'benchmark_cohort_hints must be array').toBe(true)
+    expect(typeof m.user_confirmed, 'user_confirmed must be boolean').toBe('boolean')
+    expect(m.overlay_details, 'overlay_details must be present').toBeTruthy()
+    expect(Array.isArray(m.computation_warnings), 'computation_warnings must be array').toBe(true)
+    expect(m.source_version?.evidence_source, 'Evidence Ledger must be declared as evidence source').toBe('EvidenceLedgerEntry')
+  })
+
+  test('P7-1: primary_overlay is one of the known overlay keys', async ({ page }) => {
+    const m = await getFounderMatrix(page)
+    expect(KNOWN_OVERLAYS, 'primary_overlay must be a known overlay').toContain(m.primary_overlay)
+    for (const o of m.all_overlays) {
+      expect(KNOWN_OVERLAYS, `overlay "${o}" must be known`).toContain(o)
+    }
+  })
+
+  test('P7-1: each overlay in overlay_details has label and description', async ({ page }) => {
+    const m = await getFounderMatrix(page)
+    for (const [key, detail] of Object.entries(m.overlay_details)) {
+      expect(detail.label,       `overlay ${key} must have label`).toBeTruthy()
+      expect(detail.description, `overlay ${key} must have description`).toBeTruthy()
+    }
+  })
+
+  test('P7-1: demo_full user (has evidence) returns non-unknown overlay or known overlay', async ({ page }) => {
+    const m = await getFounderMatrix(page)
+    expect(m.all_overlays.length, 'at least one overlay required').toBeGreaterThan(0)
+    expect(m.user_confirmed, 'system detection: user_confirmed should be false').toBe(false)
+  })
+
+  test('P7-1: /venture/state and /venture/founder-matrix return the same canonical matrix', async ({ page }) => {
+    const state = await getVentureState(page)
+    const endpointMatrix = await getFounderMatrix(page)
+    expect(state.founder_matrix, 'founder_matrix must be in venture state').toBeTruthy()
+    expect(JSON.stringify(endpointMatrix), 'endpoint matrix must equal Venture State founder_matrix')
+      .toBe(JSON.stringify(state.founder_matrix))
+  })
+
+  test('P7-1: nontechnical founder scenario produces no-code safety modifier', async ({ page }) => {
+    const token = await createUser(page, 'p7_nontech')
+    await postIntake(page, token, 'clear_idea', {
+      q_problem: 'I want to build a SaaS for clinics but I cannot code and I am not technical.',
+      q_who: 'Small clinics',
+      q_evidence: 'No evidence yet',
+      q_runway: '6 months',
+      q_time: '10 hours per week',
+    })
+    const m = await getFounderMatrix(page, token)
+    expect(m.all_overlays).toContain('nontechnical_founder')
+    expect(m.safety_modifiers).toContain('recommend_no_code_manual_validation')
+  })
+
+  test('P7-1: low-resource founder scenario produces spend gate and low-cost route', async ({ page }) => {
+    const token = await createUser(page, 'p7_lowres')
+    await postIntake(page, token, 'vague_idea', {
+      q_problem: 'I have a marketplace idea',
+      q_who: 'Local tradespeople',
+      q_evidence: 'No evidence yet',
+      q_runway: 'no runway and no money',
+      q_time: '8 hours per week',
+    })
+    const m = await getFounderMatrix(page, token)
+    expect(m.all_overlays).toContain('low_resource_founder')
+    expect(m.safety_modifiers).toContain('spend_gate_required')
+    expect(m.routing_modifiers).toContain('low_no_cost_route')
+  })
+
+  test('P7-1: regulated-sector founder scenario produces compliance modifier', async ({ page }) => {
+    const token = await createUser(page, 'p7_regulated')
+    await postIntake(page, token, 'regulated_high_risk', {
+      q_problem: 'A fintech credit scoring product for lending decisions under GDPR and SEC style rules',
+      q_who: 'Banks and lenders',
+      q_evidence: 'Desk research',
+      q_runway: '12 months',
+      q_time: '20 hours per week',
+      q_regulatory: 'financial, lending, credit score, GDPR',
+    })
+    const m = await getFounderMatrix(page, token)
+    expect(m.all_overlays).toContain('regulated_sector_founder')
+    expect(m.safety_modifiers).toContain('compliance_check_required')
+  })
+
+  test('P7-1: side-hustle founder scenario produces low-time routing modifier', async ({ page }) => {
+    const token = await createUser(page, 'p7_side')
+    await postIntake(page, token, 'side_hustle', {
+      q_problem: 'Automation service for small accounting teams',
+      q_who: 'Accounting agencies',
+      q_evidence: 'Two conversations',
+      q_runway: '9 months',
+      q_time: '5 hours per week',
+    })
+    const m = await getFounderMatrix(page, token)
+    expect(m.all_overlays).toContain('side_hustle_founder')
+    expect(m.routing_modifiers).toContain('prioritise_low_time_actions')
+  })
+
+  test('P7-1: high Phase 1 confidence with low evidence triggers overconfident-under-validated', async ({ page }) => {
+    const token = await createUser(page, 'p7_overconf')
+    const h = headersFor(token)
+    const p1 = await page.request.post('/api/v1/phase1/submit', {
+      headers: h,
+      data: {
+        financial_runway_months: 12,
+        income_stable: true,
+        debt_pressure_level: 0,
+        has_dependants: false,
+        high_debt: false,
+        weekly_available_hours: 25,
+        schedule_flexibility: 5,
+        paying_customers_exist: false,
+        stress_level: 1,
+        burnout_signals: [],
+        life_chaos_signals: [],
+        acute_personal_crisis: false,
+        motivation_type: 'MISSION',
+        mission_clarity: 5,
+        domain_skill_level: 5,
+        relevant_experience_years: 8,
+        execution_history: true,
+        has_technical_cofounder: true,
+        using_nocode_tools: true,
+        problem_defined: true,
+        target_user_specific: true,
+        value_prop_clear: true,
+        idea_is_just_features: false,
+        user_customer_payer_same: true,
+        risk_tolerance: 4,
+        venture_risk_level: 2,
+        lifestyle_fit: 5,
+        values_alignment: 5,
+        has_non_compete: false,
+        employer_ip_risk: false,
+        immigration_restriction: false,
+        illegal_venture: false,
+        energy_level: 5,
+        affects_work_capacity: false,
+        active_intensive_treatment: false,
+      },
+    })
+    expect(p1.status(), `phase1/submit must return 200, got ${p1.status()}: ${await p1.text()}`).toBe(200)
+    await page.request.post('/api/v1/venture/state/refresh', { headers: h })
+
+    const state = await getVentureState(page, token)
+    expect(state.evidence_summary.total, 'scenario must have low evidence').toBeLessThanOrEqual(1)
+    expect(state.founder_matrix.all_overlays).toContain('overconfident_under_validated')
+    expect(state.founder_matrix.safety_modifiers).toContain('strict_evidence_reminders')
+  })
+
+  test('P7-1/QF: Venture State is canonical for founder warnings and next-action modifiers', async ({ page }) => {
+    const token = await createUser(page, 'p7_sot')
+    await postIntake(page, token, 'clear_idea', {
+      q_problem: 'I cannot code and have no money for a SaaS product',
+      q_who: 'Micro SaaS founders',
+      q_evidence: 'No evidence yet',
+      q_runway: 'no runway',
+      q_time: '6 hours per week',
+    })
+    const state = await getVentureState(page, token)
+    const warningCodes = (state.not_ready_for || []).map(w => w.code)
+    expect(state.founder_matrix.all_overlays).toContain('nontechnical_founder')
+    expect(state.founder_matrix.all_overlays).toContain('low_resource_founder')
+    expect(warningCodes).toContain('FOUNDER_NO_CODE_FIRST')
+    expect(warningCodes).toContain('FOUNDER_SPEND_GATE_REQUIRED')
+    if (state.next_required_action) {
+      expect(state.next_required_action.founder_matrix.safety_modifiers)
+        .toEqual(expect.arrayContaining(['recommend_no_code_manual_validation', 'spend_gate_required']))
     }
   })
 

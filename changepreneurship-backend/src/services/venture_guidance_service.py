@@ -53,7 +53,6 @@ class VentureGuidanceService:
     # ------------------------------------------------------------------
     def _build(self, user_id: int) -> Dict[str, Any]:
         from src.services.venture_state_service import VentureStateService
-        from src.services.venture_safety_guidance_service import VentureSafetyGuidanceService
         from src.models.user_action import UserAction
         from src.models.ecosystem import EvidenceLedgerEntry
 
@@ -82,8 +81,8 @@ class VentureGuidanceService:
         what_changed = self._get_recent_changes(user_id, state)
 
         # ── Safety warnings (do_not_do_yet) ───────────────────────────
-        safety = VentureSafetyGuidanceService().get_warnings(user_id)
-        do_not_do_yet = safety.get('warnings', [])
+        # QF: Venture State owns do-not-do truth. Guidance only renders it.
+        do_not_do_yet = state.get('not_ready_for', [])
 
         # ── Pending approvals ─────────────────────────────────────────
         pending_approvals_raw = UserAction.query.filter(

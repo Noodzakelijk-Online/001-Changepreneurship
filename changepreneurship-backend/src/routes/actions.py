@@ -116,7 +116,7 @@ def propose_action():
 # POST /api/v1/actions/<id>/approve
 # ---------------------------------------------------------------------------
 @actions_bp.route('/actions/<int:action_id>/approve', methods=['POST'])
-@limiter.limit('30 per hour')
+@limiter.limit('120 per hour')
 def approve_action(action_id):
     """User approves a pending action."""
     user, session, error, status_code = verify_session_token()
@@ -204,7 +204,7 @@ def cancel_action(action_id):
 # POST /api/v1/actions/<id>/outcome
 # ---------------------------------------------------------------------------
 @actions_bp.route('/actions/<int:action_id>/outcome', methods=['POST'])
-@limiter.limit('30 per hour')
+@limiter.limit('120 per hour')
 def record_outcome(action_id):
     """
     Record what actually happened after execution.
@@ -441,7 +441,7 @@ def record_outcome(action_id):
 # POST /api/v1/actions/sync-from-state  — Sprint 1
 # ---------------------------------------------------------------------------
 @actions_bp.route('/actions/sync-from-state', methods=['POST'])
-@limiter.limit('30 per hour')
+@limiter.limit('120 per hour')
 def sync_from_venture_state():
     """
     Create (or reuse) a ProposedAction from the current VentureState.next_required_action.
@@ -578,7 +578,7 @@ def sync_from_venture_state():
 # POST /api/v1/actions/<id>/execute  — P0-1 (thin controller)
 # ---------------------------------------------------------------------------
 @actions_bp.route('/actions/<int:action_id>/execute', methods=['POST'])
-@limiter.limit('20 per hour')
+@limiter.limit('120 per hour')
 def execute_action(action_id):
     """
     P0-1: Thin controller — delegates all lifecycle mutation to UserActionService.
@@ -636,7 +636,7 @@ def execute_action(action_id):
 # POST /api/v1/actions/<id>/confirm-manual-execution  — P0-1 (thin controller)
 # ---------------------------------------------------------------------------
 @actions_bp.route('/actions/<int:action_id>/confirm-manual-execution', methods=['POST'])
-@limiter.limit('30 per hour')
+@limiter.limit('120 per hour')
 def confirm_manual_execution(action_id):
     """
     P0-1/P0-2: User confirms they manually executed an action.
