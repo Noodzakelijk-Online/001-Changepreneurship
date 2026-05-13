@@ -21,6 +21,7 @@ from src.models.business_pillars import BusinessPillarsBlueprint
 from src.models.concept_testing import ConceptTestResult
 from src.models.business_development import VentureEnvironment
 from src.models.prototype_testing import PrototypeTestResult
+from src.models.venture_record import VentureRecord
 from werkzeug.security import generate_password_hash
 
 USERNAME = 'demo_full'
@@ -411,7 +412,31 @@ def run():
         db.session.add(profile)
         db.session.flush()
 
-        # ── Create Phase Gates (all COMPLETED) ───────────────────────────────
+        # ── Create VentureRecord (Phase 2 gate + deliverable anchor for Phase 4+) ─────
+        # All deliverables that carry a venture_id FK must reference THIS record so
+        # VentureStateService._get_deliverable_statuses() can find them when it
+        # filters by the active venture_id.
+        venture = VentureRecord(
+            user_id=uid,
+            is_active=True,
+            version=1,
+            problem_statement=(
+                'Fragmented tooling causes SMB operators to spend 10+ hours per week '
+                'on admin instead of growing their business.'
+            ),
+            target_user_hypothesis=(
+                'Owner-operated service businesses with 5–50 employees who are '
+                'digitally aware but time-poor and frustrated with fragmented tooling.'
+            ),
+            value_proposition=(
+                'An AI-powered all-in-one platform that replaces 5 separate tools '
+                'with one unified workspace purpose-built for service SMBs.'
+            ),
+        )
+        db.session.add(venture)
+        db.session.flush()  # obtain venture.id before linking deliverables
+        vid = venture.id
+        print(f'  VentureRecord created (id={vid}) — all deliverables will be linked to it')
         for i in range(1, 8):
             gate = PhaseGate(
                 user_id=uid,
@@ -497,6 +522,7 @@ def run():
         # Phase 5 gate: requires BusinessPillarsBlueprint.deliverable_status = 'APPROVED'
         db.session.add(BusinessPillarsBlueprint(
             user_id=uid,
+            venture_id=vid,
             blueprint_data={'pillars': ['problem-solution fit', 'revenue model', 'team', 'go-to-market']},
             coherence_score=88,
             ready_for_concept_testing=True,
@@ -508,6 +534,7 @@ def run():
         # Phase 6 gate: requires ConceptTestResult.adoption_signal != 'NONE'
         db.session.add(ConceptTestResult(
             user_id=uid,
+            venture_id=vid,
             result_data={'signal': 'STRONG', 'nps': 62, 'sample_size': 47},
             adoption_signal='STRONG',
             decision='PROCEED',
@@ -520,6 +547,7 @@ def run():
         # Phase 7 gate: requires VentureEnvironment.deliverable_status = 'APPROVED'
         db.session.add(VentureEnvironment(
             user_id=uid,
+            venture_id=vid,
             environment_data={'legal': 'LLC registered', 'banking': 'done', 'tools': 'configured'},
             readiness_score=82,
             operational_ready=True,
@@ -532,6 +560,7 @@ def run():
         # Phase 7 gate needs PrototypeTestResult to validate Phase 7
         db.session.add(PrototypeTestResult(
             user_id=uid,
+            venture_id=vid,
             result_data={'decision': 'SCALE_CAREFULLY', 'insights': ['Strong retention signals', 'Revenue growing'], 'ready_to_scale': True},
             scale_readiness='STRONG',
             scale_score=78,
@@ -566,8 +595,16 @@ def _seed_draft_phase3_user(db, now):
     Creates a test user with Phase 3 assessment at 100% but no evidence.
     This produces a DRAFT_COMPLETE gate — used by @s1-gates PW tests.
     Credentials: draft_phase3 / DraftPhase32024!
+
+    Gate expectations:
+      Phase 1: VALIDATED_COMPLETE  (FounderReadinessProfile seeded)
+      Phase 2: VALIDATED_COMPLETE  (VentureRecord with required fields seeded)
+      Phase 3: DRAFT_COMPLETE      (assessment 100%, zero evidence → no MarketContext/EvidenceLedgerEntry)
+      Phase 4: BLOCKED             (Phase 3 not VALIDATED_COMPLETE)
     """
     from src.models.assessment import User, UserSession, Assessment
+    from src.models.founder_profile import FounderReadinessProfile
+    from src.models.venture_record import VentureRecord
     import secrets
 
     DRAFT_EMAIL = 'draft_phase3@changepreneurship.test'
@@ -584,6 +621,36 @@ def _seed_draft_phase3_user(db, now):
     db.session.add(u)
     db.session.flush()
 
+    # Phase 1 gate: FounderReadinessProfile with is_latest=True must exist
+    db.session.add(FounderReadinessProfile(
+        user_id=u.id, version=1, is_latest=True,
+        financial_readiness_score=70, financial_readiness_level=2,
+        time_capacity_score=65,       time_capacity_level=2,
+        personal_stability_score=75,  personal_stability_level=2,
+        motivation_quality_score=85,  motivation_quality_level=1,
+        skills_experience_score=70,   skills_experience_level=2,
+        idea_clarity_score=80,        idea_clarity_level=1,
+        founder_idea_fit_score=75,    founder_idea_fit_level=1,
+        strategic_position_score=60,  strategic_position_level=2,
+        evidence_quality_score=65,    evidence_quality_level=2,
+        founder_market_fit_score=72,  founder_market_fit_level=1,
+        market_validity_score=68,     market_validity_level=2,
+        business_model_score=55,      business_model_level=3,
+        network_mentorship_score=58,  network_mentorship_level=2,
+        overall_readiness_level=2,
+        recommended_route='CONTINUE',
+        ai_narrative='Good early-stage founder. Phase 3 evidence needed.',
+        created_at=now,
+    ))
+
+    # Phase 2 gate: VentureRecord with required fields must exist
+    db.session.add(VentureRecord(
+        user_id=u.id, is_active=True, version=1,
+        problem_statement='Fragmented tooling causes founders to waste time on admin.',
+        target_user_hypothesis='Early-stage founders who need structured guidance.',
+        value_proposition='Structured co-founder that guides you to responsible action.',
+    ))
+
     PHASE_NAMES = {
         'self_discovery': 'Self Discovery Assessment',
         'idea_discovery': 'Idea Discovery Assessment',
@@ -594,7 +661,8 @@ def _seed_draft_phase3_user(db, now):
                                   progress_percentage=100.0, is_completed=True,
                                   started_at=now, completed_at=now))
 
-    # No EvidenceLedgerEntry — Phase 3 gate = DRAFT_COMPLETE
+    # No MarketContext / CompetitorEntry / EvidenceLedgerEntry —
+    # Phase 3 gate requirements are unmet → gate stays DRAFT_COMPLETE.
 
     tok = secrets.token_urlsafe(32)
     db.session.add(UserSession(user_id=u.id, session_token=tok,

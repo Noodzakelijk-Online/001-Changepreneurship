@@ -191,6 +191,7 @@ def list_deliverables():
                 'exists': False,
                 'approved_at': None,
                 'stale_reason': None,
+                'stale_reasons': [],
                 'source_ids': [],
                 'evidence_ids': [],
                 'source_version': None,

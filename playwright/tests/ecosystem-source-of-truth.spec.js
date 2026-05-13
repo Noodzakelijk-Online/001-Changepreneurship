@@ -477,6 +477,8 @@ test.describe('Suite 5 — S5-1: Mind Map canonical contract (no hardcoded story
       'VALIDATED', 'APPROVED', 'DRAFT', 'ASSUMED', 'BLOCKED', 'STALE', 'MISSING', 'VALIDATING',
       // P0-2: action nodes may be in MANUAL_SEND_REQUIRED while awaiting user confirmation
       'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'DRAFT_ONLY',
+      // T-SOT-8: canonical evidence_status values (model: INDIRECT→SUPPORTING, DESK_RESEARCH→INFORMING, BELIEF→WEAK)
+      'SUPPORTING', 'INFORMING', 'WEAK',
     ]
 
     for (const node of data.nodes) {

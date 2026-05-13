@@ -58,8 +58,9 @@ def vos_summary():
     S4-2: Compact venture operating record summary.
     Answers: assumptions, contacts, outreach, risks, decisions, recent_changes.
 
-    P1-2: VOS is currently v0_partial — only 5 of 12 planned record types are implemented.
-    The response includes version and missing_record_types so consumers know what to expect.
+    P1-1: VOS upgraded to v1_structural — all 12 record types have structural support
+    (models + read endpoints). v1_full requires all record types to have product-event
+    write paths. relationships, integrations, and versions do not yet have write paths.
     """
     user, session, error, code = verify_session_token()
     if error:
@@ -76,8 +77,14 @@ def vos_summary():
         'approvals', 'versions',
     ]
     summary['missing_record_types'] = []
-    # Note: version stays v1_structural until every record type has real write
-    # paths wired from product events (P1-2). Upgrade to v1_full only after P1-2.
+    # P0-4: honesty fields — v1_full requires all record types to have write paths
+    summary['maturity'] = 'structural'
+    summary['missing_write_paths'] = ['relationships', 'integrations', 'versions']
+    summary['not_full_reason'] = (
+        'VOS is v1_structural: all 12 record types have structural support (models + read '
+        'endpoints). v1_full requires all record types to have product-event write paths. '
+        'relationships, integrations, and versions do not yet have write paths.'
+    )
     return jsonify({'vos': summary}), 200
 
 

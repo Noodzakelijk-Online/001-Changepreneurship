@@ -25,6 +25,7 @@ from src.models.assessment import db, Assessment, AssessmentResponse, User, User
 from src.models.founder_profile import FounderReadinessProfile, PhaseGate
 from src.models.market_research import MarketContext, CompetitorEntry
 from src.models.ecosystem import EvidenceLedgerEntry
+from src.models.venture_record import VentureRecord
 from src.models.user_action import UserAction
 from werkzeug.security import generate_password_hash
 import secrets
@@ -63,7 +64,7 @@ COMPLETED_PHASES = [
         ],
     },
     {
-        'id': 'market_validation', 'name': 'Market Validation', 'order': 3,
+        'id': 'market_research', 'name': 'Market Research', 'order': 3,
         'questions': [
             ('interviews-conducted', 'validation-method',
              'Conducted 8 customer discovery interviews.', 'textarea'),
@@ -81,14 +82,18 @@ def seed():
         # ── Drop and recreate user ────────────────────────────────────────────
         existing = User.query.filter_by(username=USERNAME).first()
         if existing:
-            # Delete associated data via cascade
+            # Delete associated data in dependency order (children before parents)
             UserSession.query.filter_by(user_id=existing.id).delete()
             UserAction.query.filter_by(user_id=existing.id).delete()
             EvidenceLedgerEntry.query.filter_by(user_id=existing.id).delete()
             MarketContext.query.filter_by(user_id=existing.id).delete()
             CompetitorEntry.query.filter_by(user_id=existing.id).delete()
+            VentureRecord.query.filter_by(user_id=existing.id).delete()
             PhaseGate.query.filter_by(user_id=existing.id).delete()
             FounderReadinessProfile.query.filter_by(user_id=existing.id).delete()
+            # AssessmentResponse has FK to Assessment — must delete responses first
+            for a in Assessment.query.filter_by(user_id=existing.id).all():
+                AssessmentResponse.query.filter_by(assessment_id=a.id).delete()
             Assessment.query.filter_by(user_id=existing.id).delete()
             db.session.delete(existing)
             db.session.commit()
@@ -151,6 +156,16 @@ def seed():
             created_at=now,
         ))
 
+        # ── VentureRecord (required for Phase 2 gate: VALIDATED_COMPLETE) ─────
+        db.session.add(VentureRecord(
+            user_id=uid,
+            is_active=True,
+            version=1,
+            problem_statement='Fragmented tooling causes founders to waste time on admin.',
+            target_user_hypothesis='Early-stage founders who need structured guidance.',
+            value_proposition='Structured co-founder that guides you to responsible action.',
+        ))
+
         # ── Completed assessments for phases 1-3 ─────────────────────────────
         for phase in COMPLETED_PHASES:
             a = Assessment(
@@ -175,33 +190,10 @@ def seed():
                 ))
             print(f'  Phase {phase["order"]}: {phase["name"]:30s}  {len(phase["questions"])} responses')
 
-        # ── Market context + evidence (gives Phase 3 gate substance) ─────────
-        db.session.add(MarketContext(
-            user_id=uid,
-            target_segment='Early-stage founders in emerging markets',
-            pain_intensity='HIGH',
-            willingness_to_pay=True,
-            estimated_price_range='50-100 USD/month',
-        ))
-        db.session.add(CompetitorEntry(
-            user_id=uid,
-            name='Generic coaching programs',
-            description='Traditional mentoring',
-            strengths='Established brand',
-            weaknesses='Expensive and slow',
-            is_direct=False,
-        ))
-        for ev_type, strength, desc in [
-            ('customer_interview', 'DIRECT', 'Interviewed 8 founders — confirmed WTP'),
-            ('survey', 'INDIRECT', 'Survey of 30 founders: 80% confirmed pain'),
-        ]:
-            db.session.add(EvidenceLedgerEntry(
-                user_id=uid,
-                phase=3,
-                evidence_type=ev_type,
-                strength=strength,
-                description=desc,
-            ))
+        # NOTE: No MarketContext / CompetitorEntry / EvidenceLedgerEntry created here.
+        # Phase 3 assessment is 100% (DRAFT_COMPLETE) but has zero evidence.
+        # Adding evidence would satisfy the Phase 3 gate → VALIDATED_COMPLETE, which
+        # would make this user's state WRONG for the @s1-gates tests.
 
         # ── Pre-seed an EXECUTED action (history for Suite 5 evidence tests) ──
         exec_action = UserAction(
@@ -233,9 +225,7 @@ def seed():
         session = UserSession(
             user_id=uid,
             session_token=token,
-            created_at=now,
-            last_active=now,
-            is_active=True,
+            expires_at=now.replace(year=now.year + 1),
         )
         db.session.add(session)
         db.session.commit()

@@ -40,22 +40,34 @@ async function login(page) {
   }
 }
 
-async function authHeaders(page) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem('changepreneurship_session_token')
-  )
-  expect(token, 'must be authenticated').toBeTruthy()
-  return { Authorization: `Bearer ${token}` }
+async function headersFor(page) {
+  // First try sessionStorage — respects tests that switch to a different user
+  // (e.g., draft_phase3 tests that set their own token via addInitScript)
+  try {
+    const sessionToken = await page.evaluate(() =>
+      sessionStorage.getItem('changepreneurship_session_token')
+    )
+    if (sessionToken) {
+      return { Authorization: `Bearer ${sessionToken}` }
+    }
+  } catch (_) {
+    // sessionStorage not accessible (navigation/context change) — fall through
+  }
+  // Fall back to file-based demo_full token (reliable after navigation)
+  if (_authToken) {
+    return { Authorization: `Bearer ${_authToken}` }
+  }
+  throw new Error('No authentication token — run seed_demo_full.py and ensure global-setup ran')
 }
 
 async function apiGet(page, path) {
-  const res = await page.request.get(`/api${path}`, { headers: await authHeaders(page) })
+  const res = await page.request.get(`/api${path}`, { headers: await headersFor(page) })
   expect(res.ok(), `${path} must return 2xx, got ${res.status()}`).toBeTruthy()
   return res.json()
 }
 
 async function apiPost(page, path) {
-  const res = await page.request.post(`/api${path}`, { headers: await authHeaders(page) })
+  const res = await page.request.post(`/api${path}`, { headers: await headersFor(page) })
   expect(res.ok(), `POST ${path} must return 2xx, got ${res.status()}`).toBeTruthy()
   return res.json()
 }
@@ -669,7 +681,7 @@ test('@valuezone fit_summary.blocks_active_validated is array', async ({ page })
 test('@valuezone legacy /api/value-zone routes include _deprecated flag', async ({ page }) => {
   // Use the login helper to authenticate then check the legacy complete-analysis GET
   await login(page)
-  const headers = await authHeaders(page)
+  const headers = await headersFor(page)
 
   // GET /api/value-zone/complete-analysis is unauthenticated but session-based
   // It should return _deprecated regardless

@@ -5,591 +5,587 @@ Branch: `eco-system-wiring`
 Reviewer: Codex
 Executor: Claude Code
 
-This is the handoff after the P0–P1 pass (auth fix, VOS extension, event wiring).
-
 ## 0. Current Truth
 
-The app is no longer an input-output questionnaire.
+The product is no longer a simple input-output questionnaire. It is now a canonical venture-state ecosystem skeleton:
 
-It is now a canonical venture-state ecosystem skeleton with:
-
-- `VentureStateService` as the main state spine.
-- Evidence-aware phase gates.
-- Clear separation between `DRAFT_COMPLETE` and `VALIDATED_COMPLETE`.
-- Canonical Mind Map and Value Zone endpoints.
-- Backend onboarding snapshot.
-- Unified deliverables registry.
-- Honest manual action lifecycle.
-- Action outcomes that can create evidence and full VOS records.
-- AI context contract that forbids AI from validating phases or removing blockers.
-- Full VOS with 12 record types: assumptions, contacts, outreach, risks, decisions, relationships, tasks, documents, metrics, integrations, approvals, versions.
-- Product events wired into VOS: propose/approve/execute/confirm actions → TaskRecord + ApprovalRecord + MetricRecord; deliverable approve → ApprovalRecord; deliverable export → DocumentRecord.
-- Honest execution policy layer: `ActionExecutionPolicyService` checks ExternalConnection status before any execution attempt; every execute response includes `execution_policy` with `execution_mode` and `can_execute_live`.
+- `VentureStateService` is the main source-of-truth spine.
+- Phase status is canonical and evidence-aware: `VALIDATED_COMPLETE` is not the same as `DRAFT_COMPLETE`.
+- Assessment forms are inputs only; they do not decide product truth by themselves.
+- Evidence Ledger, canonical artifacts, deliverables, VOS records, Mind Map, Value Zone, Action Center, AI context, and safety guidance are increasingly connected to Venture State.
+- AI can explain, summarize, draft, and recommend, but cannot validate phases, remove blockers, or invent evidence.
+- Frontend state is UX cache only; product truth must come from backend canonical APIs.
 
 Current maturity:
 
-> Canonical venture-state platform with evidence gates, canonical onboarding, full VOS structural layer (v1_structural), and honest manual action loop with VOS event recording.
+> Canonical venture-state ecosystem skeleton with evidence gates, action lifecycle, VOS structural layer, canonical Mind Map / Value Zone, deliverable registry, and AI governance.
+
+Important correction:
+
+> Do not claim "full VOS" yet. The VOS is `v1_structural`, not `v1_full`. Several record types have models and read endpoints, but not all have real product-event write paths.
 
 Target maturity:
 
-> Venture operating ecosystem that diagnoses, blocks premature movement, proposes the next responsible action, asks approval, executes or instructs action honestly, records outcomes, updates evidence/state, explains consequences, and keeps every output traceable to proof.
-
-## 1. Verified Test Snapshot
-
-Verified on 2026-05-13 through Docker (P0-1 + P1-1 + P1-2 + P2-1 pass):
-
-```powershell
-docker compose up -d --build backend
-docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/guard.spec.js --config=landing.config.js --project=chromium
-docker compose --profile e2e run --rm playwright npx playwright test tests/action-lifecycle.spec.js --project=chromium
-docker compose --profile e2e run --rm playwright npx playwright test tests/platform-source-of-truth.spec.js --project=chromium
-$env:RATELIMIT_ENABLED='false'; docker compose --profile e2e run --rm playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium
-```
-
-Results:
-
-- Guard suite: `145 passed`
-- Action lifecycle suite: `20 passed`
-- Platform source-of-truth suite: `17 passed`
-- Ecosystem source-of-truth suite: `47 passed, 1 skipped`
-
-Do not reopen any P0/P1/P2-1 task unless a suite actually fails again.
-
-## 2. Non-Negotiable CEO Doctrine
-
-The CEO document describes a venture operating system, not a questionnaire, static dashboard, or chatbot.
-
-The product must:
-
-1. Ask the right questions.
-2. Challenge assumptions.
-3. Track evidence.
-4. Determine readiness.
-5. Block premature progress.
-6. Recommend one next responsible action.
-7. Ask for user approval before important actions.
-8. Execute honestly or guide manual execution.
-9. Record what happened.
-10. Update Venture State.
-11. Preserve traceability.
-12. Show the user what changed when inputs/evidence change.
-
-Decision authority:
-
-- Deterministic backend decides gates, blockers, freshness, readiness, status, and unlocks.
-- Evidence Ledger decides whether validation is real.
-- Venture State is the product source of truth.
-- User approves actions, deliverables, and external responsibility.
-- AI explains, drafts, summarizes, and recommends, but never validates phases or removes blockers.
-- Frontend local state is UX cache only, never product truth.
-
-## 3. Current Gaps
-
-These are the current gaps after the green P0-P1 suites:
-
-- External connections exist as model boundary, but there is no live external-account execution path.
-- Dashboard is not yet a CEO-grade venture cockpit.
-- Mind Map is canonical but not yet a full operating graph.
-- Value Zone is canonical but not yet a full market-fit operating radar.
-- Deliverables registry exists, but deliverables are not yet full document/version/approval records.
-- AI governance exists as v0 context contract, but not every AI endpoint/generator is proven to use it.
-- Meaningful activity metrics and benchmark learning loop are not fully wired.
-- Platform-wide "what not to do yet" guidance is not complete.
-- VersionRecord write path is defined but not yet triggered by source_version changes (P1-2 DoD partial).
-
-## 4. Completed Tasks (Do Not Reopen)
-
-- **P0-1**: `.gitignore` Playwright artefact rules + `git rm --cached` — done.
-- **P0-2**: `next_to_do.md` kept as current truth after each pass — done (this file).
-- **P1-1**: 7 new VOS record models (RelationshipRecord, TaskRecord, DocumentRecord, MetricRecord, IntegrationRecord, ApprovalRecord, VersionRecord) + Alembic migration + read endpoints + VOS summary upgraded to `v1_structural` — done.
-- **P1-2**: Product events wired into VOS — action propose/approve/execute/confirm → TaskRecord + ApprovalRecord + MetricRecord; deliverable approve → ApprovalRecord; deliverable export → DocumentRecord — done. Guard 112 and Guard-G updated to reflect v1_structural.
-- **P2-1**: `ActionExecutionPolicyService` created — evaluates ExternalConnection eligibility (platform match, active status, permission level, token expiry); `prepare_execution()` now returns `execution_policy` with `execution_mode`, `can_execute_live`, `blocked_reason`; Guard-AE/AF/AG added (145 total); action-lifecycle suite now 20 passed — done.
-- **P3-1**: CEO-grade venture cockpit (`VentureCockpitService` + `GET /api/v1/venture/cockpit`) with blockers, next action, evidence quality, stale deliverables, phase status — done.
-- **P3-2**: Change feed (`_build_change_feed`) + venture changes endpoint — done.
-- **P4-1**: Deliverables as real documents — `_get_vos_links` queries DocumentRecord/ApprovalRecord/VersionRecord by phase; `list_deliverables` includes VOS link fields — done.
-- **P4-2**: CEO venture snapshot export (`GET /api/v1/export/venture-snapshot`) — full CEO snapshot with known_facts, assumptions, missing_evidence, evidence_quality, blockers, what_changed_recently, next_responsible_action, what_not_to_do_yet, deliverables with VOS links, traceability, investor_ready_blocked guard — done.
-- **P5-1**: AI governance wired into all AI endpoints — ai_consensus.py and phase_summary_service.py use ai_context_builder, prepend venture context, tag output with AI_INTERPRETATION, ai_routes.py adds governance envelope — Guard 153-154, Ecosystem Suite 16 — done.
-- **P6-1**: 7-phase gate matrix — PHASE_GATE_MATRIX.md (authoritative), Guard 155-163, Ecosystem Suite 17 — done.
-- **P7-1**: Meaningful activity metrics — MeaningfulActivityService (record_event, get_user_metrics, get_benchmark_summary), GET /api/v1/metrics/activity + /metrics/benchmark, privacy-safe min 5 users for aggregates — Guard 164-166, Ecosystem Suite 18 — done.
-- **P7-2**: What not to do yet — VentureSafetyGuidanceService with deterministic warnings (7 codes), GET /api/v1/venture/safety — Guard 167-168, Ecosystem Suite 19 — done.
-- **P8-1**: Mind Map as operating graph — 16 operating edge types (SUPPORTS, WEAKENS, CREATED_BY, STALES, DECIDES), 6 sequential DECIDES edges — Guard 169-170, Ecosystem Suite 20 — done.
-- **P8-2**: Value Zone as market-fit radar — _enrich_dimensions_with_radar adds per-dimension evidence_basis, weakest_missing_proof, related_assumptions, related_risks, what_improves_score, what_not_to_claim_yet — Guard 171-172, Ecosystem Suite 21 — done.
-
-**Test baseline after P5-1 through P8-2 (commit 840bd80):**
-- Guard suite: `172 passed`
-- Action lifecycle suite: `23 passed`
-- Platform source-of-truth suite: `17 passed`
-- Ecosystem source-of-truth suite: `85 passed, 2 skipped`
-
-Everything below is ordered by priority.
+> Venture operating ecosystem that diagnoses, blocks premature movement, proposes the next responsible action, asks approval, executes or guides honestly, records outcomes, updates evidence/state, explains consequences, and keeps every output traceable to proof.
 
 ---
 
-# P2 - Honest External Action Engine
+## 1. Review Snapshot
 
-## Task P2-1 - Wire `ExternalConnection` Into Action Execution
+Codex review after Claude's last pass:
+
+Passing:
+
+- `docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/guard.spec.js --config=landing.config.js --project=chromium`
+  - `172 passed`
+- `docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/action-lifecycle.spec.js --project=chromium`
+  - `23 passed`
+- `docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/platform-source-of-truth.spec.js --project=chromium`
+  - `17 passed`
+- `docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium`
+  - `85 passed, 2 skipped`
+
+Failing:
+
+- `docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/smoke.spec.js --project=chromium`
+  - `4 failed, 35 passed`
+- `docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/mindmap-valuezone.spec.js --project=chromium`
+  - `19 failed, 6 passed`
+
+Do not continue feature work before this file's P0 tasks are green.
+
+---
+
+## 2. Non-Negotiable Rules
+
+1. Everything runs through Docker. Do not rely on local non-Docker test results.
+2. Do not delete or weaken tests just to get green.
+3. If a test is obsolete, update it to the current canonical contract and add a short comment explaining the new contract.
+4. If a fixture says "zero evidence", it must actually have zero evidence.
+5. If a test says `market_research`, the seed must use canonical `phase_id='market_research'`, not legacy or invented phase IDs.
+6. Do not claim VOS is full until every listed record type has at least one real write path or a deliberate manual create path.
+7. `DRAFT_COMPLETE` must never unlock the next phase. Only `VALIDATED_COMPLETE` satisfies sequential prerequisites.
+8. `BLOCKED` is valid only when the phase is actually locked by prerequisite or gate error/hard block. A form-complete current phase with missing evidence should normally be `DRAFT_COMPLETE`, not `BLOCKED`, if all previous phases are validated.
+
+---
+
+# P0 - Restore Green Baseline
+
+## Task P0-1 - Fix `draft_phase3` Fixture So It Matches Its Contract
 
 ### Problem
 
-Action lifecycle is now honest, but execution is still manual/instructive.
+`draft_phase3` is supposed to represent:
 
-The CEO document requires the platform to eventually execute approved actions through connected accounts, safely and traceably.
+- Phase 1 validated/complete enough to unlock Phase 2.
+- Phase 2 validated/complete enough to unlock Phase 3.
+- Phase 3 form is 100% complete.
+- Phase 3 has no validation evidence.
+- Therefore Phase 3 gate must be `DRAFT_COMPLETE`.
+- Phase 4 must be `BLOCKED`/locked because Phase 3 is not `VALIDATED_COMPLETE`.
 
-Current state:
+Current problem:
 
-- External connection model exists.
-- MicroMentor boundary exists.
-- No live external-account execution path is active.
-- Manual mode is correct and should remain.
-
-### Required Solution
-
-Before any action claims live external execution, the backend must check:
-
-- active connection exists
-- connection platform matches action
-- permission level is sufficient
-- token exists and is not expired
-- user approved the action
-- action is not stale
-- action has a current `source_version`
-
-If any check fails, do not execute live. Return an honest state:
-
-- `CONNECTION_REQUIRED`
-- `MANUAL_SEND_REQUIRED`
-- `DRAFT_ONLY`
-
-### Implementation Logic
-
-Add an execution decision layer in `UserActionService.prepare_execution()` or a dedicated `ActionExecutionPolicyService`.
-
-Suggested result shape:
-
-```json
-{
-  "execution_mode": "MANUAL_SEND_REQUIRED | CONNECTION_REQUIRED | DRAFT_ONLY | LIVE_EXTERNAL_SEND",
-  "can_execute_live": false,
-  "blocked_reason": "missing_connection",
-  "required_platform": "EMAIL",
-  "required_permission": "SEND",
-  "action": {}
-}
-```
-
-Do not add any action type to `LIVE_EXECUTABLE_TYPES` until a real executor exists.
-
-### Acceptance Criteria
-
-- Backend refuses live execution without active connection.
-- Backend refuses live execution without sufficient permission.
-- Stale actions cannot execute.
-- Manual mode still works.
-- UI/API clearly explains why an action is manual or connection-required.
-
-### Definition Of Done
-
-- Tests cover no-connection path.
-- Tests cover insufficient-permission path.
-- Tests cover stale-action path.
-- Tests cover existing manual execution path still green.
-
-## Task P2-2 - Add First Live Or Sandbox Executor ✅ DONE (commit 10061c4)
-
-SANDBOX_OUTREACH → APPROVED → EXECUTING → EXECUTED via SandboxWebhookExecutor.
-SandboxExecutionLog + SandboxReceipt models. Idempotency via content_hash.
-Guard 148, Action-lifecycle 23, Platform 17, Ecosystem 47+1skip all pass.
-
----
-
-# P3 - CEO-Grade Venture Cockpit ✅ DONE (commit 5b82add)
-
-## Task P3-1 - Replace Generic Dashboard With Venture Cockpit ✅ DONE
-
-GET /api/v1/venture/cockpit — VentureCockpitService, Guard-AK (149), Ecosystem Suite 12 (3 tests)
-
-## Task P3-2 - Add Backend "What Changed" Feed ✅ DONE
-
-GET /api/v1/venture/changes — change feed from Evidence/Action/Blocker/Assumption, Guard-AL (150), Ecosystem Suite 13 (4 tests)
-
-Baseline: Guard 150, Action-lifecycle 23, Platform 17, Ecosystem 54+1skip
-
-
----
-
-# P4 - Deliverables As Real Documents ✅ DONE (commit dae663d)
-
-## Task P4-1 - Connect Deliverables To `DocumentRecord`, `ApprovalRecord`, And `VersionRecord` ✅
-
-- `_get_vos_links(user_id, phase_id)` helper in deliverables.py
-- registry includes `document_id`, `approval_id`, `version_id` per phase
-- approve endpoint passes `phase=phase_id` to VOS service
-- `record_deliverable_approved()` upserts DocumentRecord by phase, creates if missing
-- Guard 151 (Guard-AM) + Ecosystem Suite 14 (3 tests) green
-
-## Task P4-2 - Build One CEO-Grade Export ✅
-
-- `GET /api/v1/export/venture-snapshot`: full machine-readable snapshot
-- known_facts, assumptions, missing_evidence (never hidden), evidence_quality
-- blockers, what_changed_recently (14d), next_responsible_action, what_not_to_do_yet
-- deliverables with document_id/approval_id/version_id, traceability metadata
-- investor_ready_blocked guard (missing evidence | blockers | <3 validated phases)
-- `_build_change_feed()` helper exported from venture_changes.py
-- Guard 152 (Guard-AN) + Ecosystem Suite 15 (4 tests) green
-
----
-
-# P5 - AI Governance Runtime Proof
-
-## Task P5-1 - Enforce AI Context Contract Across All AI Endpoints
-
-### Problem
-
-`/api/ai/context` exists and is tested, but not every AI endpoint/generator is proven to use canonical context.
-
-CEO doctrine:
-
-- AI can explain.
-- AI can draft.
-- AI can summarize.
-- AI cannot validate phases.
-- AI cannot remove blockers.
-- AI cannot create truth from text.
+- `changepreneurship-backend/seed_draft_phase3.py` uses `phase_id='market_validation'` for the phase 3 assessment. That is not canonical. The canonical phase ID is `market_research`.
+- `seed_draft_phase3.py` also creates `MarketContext`, `CompetitorEntry`, and `EvidenceLedgerEntry`, even though comments/tests say the fixture has zero evidence.
+- `changepreneurship-backend/seed_demo_full.py` has another `_seed_draft_phase3_user()` implementation. It must stay consistent with the standalone `seed_draft_phase3.py`.
+- Smoke tests currently receive `BLOCKED` instead of `DRAFT_COMPLETE` for `draft_phase3`.
 
 ### Required Solution
 
-Audit and enforce structured AI input contracts across:
+Update both fixture paths:
 
-- `ai_routes.py`
-- `ai_recommendations.py`
-- deliverable generators
-- action draft generators
-- any LLM/cache/guardrail service
+- `changepreneurship-backend/seed_draft_phase3.py`
+- `changepreneurship-backend/seed_demo_full.py` inside `_seed_draft_phase3_user()`
 
-### Required AI Output Labels
+The fixture must create a deterministic `draft_phase3` user with this state:
 
-AI-generated output must distinguish:
+1. User:
+   - username: `draft_phase3`
+   - email: `draft_phase3@changepreneurship.test`
+   - password: `DraftPhase32024!`
 
-- known fact
-- assumption
-- missing evidence
-- recommendation
-- blocker
-- source reference
+2. Phase 1:
+   - `Assessment.phase_id = 'self_discovery'`
+   - `progress_percentage = 100.0`
+   - `is_completed = True`
+   - Create enough canonical backing artifact data for Phase 1 gate to evaluate as `VALIDATED_COMPLETE`.
+   - At minimum, keep/create latest `FounderReadinessProfile` if that is what `PhaseGateEvaluator` requires.
 
-### Acceptance Criteria
+3. Phase 2:
+   - `Assessment.phase_id = 'idea_discovery'`
+   - `progress_percentage = 100.0`
+   - `is_completed = True`
+   - Create an active `VentureRecord` with required canonical fields:
+     - `problem_statement`
+     - `target_user_hypothesis`
+     - `value_proposition`
+   - These fields must be non-empty because `PhaseGateEvaluator._gate_phase2()` requires them.
 
-- AI endpoints receive canonical context from `AIContextBuilder` or equivalent.
-- AI output cannot mark a phase validated.
-- AI output cannot remove blockers.
-- AI-generated text is not stored as evidence unless user explicitly adds evidence with proper type.
+4. Phase 3:
+   - `Assessment.phase_id = 'market_research'`
+   - `progress_percentage = 100.0`
+   - `is_completed = True`
+   - Do not create `EvidenceLedgerEntry` for this user.
+   - Do not create enough `MarketContext` / `CompetitorEntry` data to accidentally validate Phase 3.
+   - It is acceptable to omit both, or create only incomplete context if the expected result remains `DRAFT_COMPLETE`.
 
-### Definition Of Done
+5. Phase 4:
+   - Do not create a Phase 4 completed assessment.
+   - Phase 4 should be locked/blocked by Venture State because Phase 3 is only `DRAFT_COMPLETE`.
 
-- Guard catches AI endpoint bypassing context builder.
-- Runtime test proves missing evidence remains missing after AI generation.
-- Runtime test proves hard blocker remains after AI recommendation.
+6. Token:
+   - Continue writing `/tmp/playwright-draft-token.txt` for Playwright.
+   - Login via API in `global-setup.js` must still work.
 
----
+### Logic Guidance
 
-# P6 - Full 7-Phase Gate Audit
-
-## Task P6-1 - Create CEO Phase Gate Matrix
-
-### Problem
-
-Some phase unlock paths are tested, but the whole 7-phase CEO doctrine is not fully covered as a matrix.
-
-Current strong coverage includes:
-
-- Phase 1 -> Phase 2 unlock.
-- Phase 3 direct evidence -> Phase 4 unlock.
-- `DRAFT_COMPLETE` does not count as validated complete.
-
-Still needed:
-
-- explicit gate rules for all 7 phases.
-
-### Required Solution
-
-Create a phase gate matrix in docs and tests.
-
-For each phase define:
-
-- required canonical artifact
-- required evidence
-- blocker conditions
-- draft completion criteria
-- validated completion criteria
-- unlock target
-- what it must not unlock
-- required deliverable
-- stale conditions
-
-Phases:
-
-1. Founder Readiness Profile
-2. Clarified Venture Concept
-3. Market Validity Report
-4. Business Pillars Blueprint
-5. Product Concept Test Result
-6. Personalized Venture Environment
-7. Business Prototype Test Report
-
-### Acceptance Criteria
-
-- Matrix exists in repo.
-- Gate evaluator rules reference the matrix or match it clearly.
-- Runtime tests cover blocked/draft/validated path for each phase.
-- No phase unlocks from form completion alone.
-
-### Definition Of Done
-
-- `guard.spec.js` has structural guards for all 7 phase gates.
-- Runtime source-of-truth suite has at least one meaningful case per phase.
-- Existing suites remain green.
-
----
-
-# P7 - Meaningful Activity, Benchmarks, And Harm Prevention
-
-## Task P7-1 - Implement Meaningful Action Metrics
-
-### Problem
-
-The platform does not yet have a complete learning loop around meaningful user activity.
-
-CEO doc expects outcome/benchmark tracking, not vanity analytics.
-
-### Required Solution
-
-Create a meaningful action event layer.
-
-Track:
-
-- onboarding completed
-- first VentureState generated
-- first action proposed
-- action approved
-- manual action confirmed
-- live action executed
-- outcome recorded
-- evidence created from outcome
-- blocker resolved
-- phase validated
-- deliverable approved
-- export created
-
-### Implementation Logic
-
-Add model/service:
-
-- `MeaningfulActionEvent` or VOS `MetricRecord` write path
-
-Fields:
-
-- `user_id`
-- `venture_id`
-- `phase`
-- `event_type`
-- `source_type`
-- `source_id`
-- `cohort_key`
-- `metadata`
-- `occurred_at`
-
-Privacy:
-
-- benchmark aggregates must not expose individual users
-- use minimum sample size before showing benchmark values
-
-### Acceptance Criteria
-
-- Backend can answer time-to-first-meaningful-action.
-- Backend can answer action approval/execution/outcome rates.
-- Backend can answer evidence-from-action rate.
-- Benchmark output respects minimum sample size.
-
-### Definition Of Done
-
-- Runtime test records an action outcome and observes meaningful event.
-- Benchmark aggregate does not expose user id.
-- Existing suites remain green.
-
-## Task P7-2 - Add Platform-Wide "What Not To Do Yet"
-
-### Problem
-
-CEO doc repeatedly requires safe pacing.
-
-The system should not only say "next action"; it should also say what is premature or unsafe.
-
-### Required Solution
-
-Create deterministic backend warnings based on state.
-
-Examples:
-
-- Do not build product yet.
-- Do not spend on branding/legal/tech yet.
-- Do not contact investors yet.
-- Do not launch yet.
-- Do not treat AI research as validation.
-- Do not treat no-response as invalidation unless enough attempts exist.
-
-### Implementation Logic
-
-Add service:
+The expected Venture State after seeding and refresh:
 
 ```text
-VentureSafetyGuidanceService
+self_discovery.status      = VALIDATED_COMPLETE
+idea_discovery.status      = VALIDATED_COMPLETE
+market_research.status     = DRAFT_COMPLETE
+business_pillars.status    = BLOCKED or NOT_STARTED with locked=true
+draft_complete_phases      includes 3
+completed_phases           does not include 3
+validated_complete_phases  does not include 3
 ```
 
-Inputs:
+If Phase 3 becomes `BLOCKED`, one of the previous phases is not actually validated. Fix Phase 1/2 backing artifacts rather than forcing the status.
 
-- VentureState
-- evidence summary
-- phase gates
-- blockers
-- deliverable statuses
-- action history
+If Phase 3 becomes `VALIDATED_COMPLETE`, the fixture still has evidence/context/competitor data that satisfies the gate. Remove or weaken that data.
 
-Output:
+### Acceptance Criteria
 
-```json
-{
-  "warnings": [
-    {
-      "code": "DO_NOT_BUILD_PRODUCT_YET",
-      "severity": "HIGH",
-      "reason": "Phase 3 lacks direct evidence",
-      "blocks": ["product_build", "launch"],
-      "unlock_condition": "Add direct market evidence and validate Phase 3"
-    }
-  ]
+- `docker exec changepreneurship-backend python /app/seed_draft_phase3.py` succeeds.
+- `draft_phase3` can log in through `/api/auth/login`.
+- `POST /api/v1/venture/state/refresh` for `draft_phase3` returns:
+  - `phase_gates.market_research.status === 'DRAFT_COMPLETE'`
+  - `phase_gates.market_research.locked === false`
+  - `phase_gates.market_research.validation_missing.length > 0`
+  - `phase_gates.business_pillars.locked === true`
+  - `draft_complete_phases` includes `3`
+  - `completed_phases` does not include `3`
+  - `validated_complete_phases` does not include `3`
+
+### Definition of Done
+
+- Both seed implementations produce the same logical fixture.
+- No `market_validation` phase ID remains in `seed_draft_phase3.py`.
+- Smoke tests at lines around `@s1-gates` pass.
+- No production gate logic is weakened to make the fixture pass.
+
+---
+
+## Task P0-2 - Fix Smoke Suite Contract Drift
+
+### Problem
+
+`playwright/tests/smoke.spec.js` still contains stale expectations:
+
+- It expects `/api/v1/vos/summary` to return `v0_partial`.
+- Backend now returns `v1_structural`.
+- Guard tests already assert `v1_structural`.
+- Smoke still describes old "only 5 of 12 record types" VOS state.
+- Smoke expects `deliverables.phase_4.exists === true` for `demo_full`, but current runtime returned `false`.
+
+### Required Solution
+
+Update smoke tests to current canonical truth.
+
+1. VOS smoke:
+   - Rename the test from old `v0_partial` wording to `v1_structural`.
+   - Expected:
+     - `vos.version === 'v1_structural'`
+     - `Array.isArray(vos.missing_record_types) === true`
+     - `vos.missing_record_types` may be empty for structural coverage.
+     - `vos.version !== 'v1_full'`
+     - `implemented_record_types` includes all 12:
+       - assumptions
+       - contacts
+       - outreach
+       - risks
+       - decisions
+       - relationships
+       - tasks
+       - documents
+       - metrics
+       - integrations
+       - approvals
+       - versions
+
+2. Deliverable smoke:
+   - Decide which contract is correct:
+     - Option A: `demo_full` really should always have a Phase 4 blueprint. Then fix seed data so `BusinessPillarsBlueprint` exists and is discoverable by `VentureStateService._get_deliverable_statuses()`.
+     - Option B: Phase 4 deliverable may be absent even when the phase gate is open/validated. Then update smoke to assert shape only, not `exists === true`.
+   - Prefer Option A only if CEO demo user is supposed to be a fully populated "all deliverables exist" demo account.
+   - If Option B, test must still assert:
+     - `deliverables.phase_4` exists as a key.
+     - `typeof deliverables.phase_4.exists === 'boolean'`.
+     - Phase unlock/completion comes from `phase_gates`, not deliverable existence.
+
+3. Remove obsolete comments saying `DRAFT_COMPLETE` counts as done/completed.
+   - `DRAFT_COMPLETE` is accessible for the current phase, but not completed and not a sequential unlock.
+
+### Acceptance Criteria
+
+- `tests/smoke.spec.js` no longer expects `v0_partial`.
+- `tests/smoke.spec.js` never treats `DRAFT_COMPLETE` as `VALIDATED_COMPLETE`.
+- `tests/smoke.spec.js` does not hardcode stale deliverable existence unless seed data guarantees it.
+- `docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/smoke.spec.js --project=chromium` passes.
+
+### Definition of Done
+
+- Smoke suite passes through Docker.
+- Test comments match actual product doctrine.
+- No backend code was weakened just to satisfy stale smoke assumptions.
+
+---
+
+## Task P0-3 - Fix Mind Map / Value Zone Test Authentication
+
+### Problem
+
+`playwright/tests/mindmap-valuezone.spec.js` fails 19 tests with:
+
+```text
+must be authenticated
+Received: null
+```
+
+The file uses `authHeaders(page)` that reads:
+
+```js
+sessionStorage.getItem('changepreneurship_session_token')
+```
+
+But several tests call API helpers after navigation/state changes where sessionStorage is not reliably populated for that page context. Newer specs already solved this by reading the token from `/tmp/playwright-token.txt` and passing headers directly.
+
+### Required Solution
+
+Refactor `playwright/tests/mindmap-valuezone.spec.js` auth helpers to match the reliable pattern used in:
+
+- `playwright/tests/ecosystem-source-of-truth.spec.js`
+- `playwright/tests/action-lifecycle.spec.js`
+- `playwright/tests/platform-source-of-truth.spec.js`
+
+Implementation guidance:
+
+1. Keep reading `_authToken` from `/tmp/playwright-token.txt`.
+2. Add a helper:
+
+```js
+async function headersFor(page) {
+  if (_authToken) {
+    return { Authorization: `Bearer ${_authToken}` }
+  }
+
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem('changepreneurship_session_token')
+  )
+  expect(token, 'must be authenticated').toBeTruthy()
+  return { Authorization: `Bearer ${token}` }
 }
 ```
 
+3. Make `apiGet()` and `apiPost()` use `headersFor(page)`, not raw `sessionStorage` only.
+4. Keep `login(page)` for UI page tests.
+5. For pure API tests, still call `await login(page)` if the test needs page context, but headers must not depend exclusively on sessionStorage.
+6. Do not skip the failing tests.
+
 ### Acceptance Criteria
 
-- Dashboard, Action Center, Mind Map, Value Zone, and deliverables can display the same warning source.
-- Warnings are backend-derived.
-- Warnings include unlock condition.
-- AI cannot override warnings.
+- The 19 auth failures disappear.
+- Tests still hit real `/api/v1/mind-map` and `/api/v1/value-zone` endpoints.
+- No test uses fake hardcoded API response.
+- `docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/mindmap-valuezone.spec.js --project=chromium` passes or reveals real product failures unrelated to auth.
 
-### Definition Of Done
+### Definition of Done
 
-- Runtime test verifies no-evidence user gets "do not build/launch yet".
-- Runtime test verifies warning disappears or changes after required evidence is added.
-- Existing suites remain green.
+- `mindmap-valuezone.spec.js` uses the same token discipline as source-of-truth suites.
+- If any non-auth failure remains, document it and fix product/test contract honestly.
 
 ---
 
-# P8 - Mind Map And Value Zone As Operating Surfaces
-
-## Task P8-1 - Mind Map Becomes Operating Graph
+## Task P0-4 - Correct VOS Honesty: Structural vs Full
 
 ### Problem
 
-Mind Map is canonical and tested, but it is not yet a full operating graph.
+The code and `next_to_do.md` overstate VOS maturity in places.
 
-It should show cause/effect:
+Current reality:
 
-- what supports an assumption
-- what weakens it
-- what action created evidence
-- what blocks a deliverable
-- what unlocks a phase
-- what became stale
-
-### Required Solution
-
-Extend Mind Map graph with operating relationships.
-
-Node types should include:
-
-- phase
-- assumption
-- evidence
-- action
-- task
-- deliverable/document
-- risk
-- decision
-- blocker
-
-Edge types should include:
-
-- `SUPPORTS`
-- `WEAKENS`
-- `CREATED_BY`
-- `BLOCKS`
-- `UNLOCKS`
-- `DEPENDS_ON`
-- `STALES`
-- `DECIDES`
-
-### Acceptance Criteria
-
-- User can see why something is blocked.
-- User can see what action/evidence unlocks it.
-- Graph nodes include canonical ids.
-- Graph does not invent nodes from static text.
-
-### Definition Of Done
-
-- Mind Map API test verifies new node/edge types.
-- UI renders graph without overlap/regression.
-- Existing Mind Map tests remain green.
-
-## Task P8-2 - Value Zone Becomes Market-Fit Radar
-
-### Problem
-
-Value Zone currently gives canonical status/score and avoids false validation. It should become more operational.
+- `v1_structural` is valid for "models + migrations + read endpoints exist".
+- It is not valid to call this "full VOS" while some record types have no write paths.
+- `RelationshipRecord`, `IntegrationRecord`, and `VersionRecord` appear to have read/list support but no real product-event write path.
+- `deliverables.py` fetches `VersionRecord`, but approval/export flows do not appear to create one.
+- `routes/vos.py` docstring still says old `v0_partial` / 5 of 12 record types.
 
 ### Required Solution
 
-For each Value Zone dimension, show:
+Make VOS maturity explicit and truthful.
 
-- current status
-- evidence basis
-- weakest missing proof
-- related assumptions
-- related risks
-- recommended action
-- what improves score
-- what not to claim yet
+1. Update `changepreneurship-backend/src/routes/vos.py` docstring:
+   - Replace old `v0_partial` text.
+   - State:
+     - `v1_structural` means all 12 record types have structural support.
+     - `v1_full` is reserved for all record types having real write paths and lifecycle semantics.
+
+2. Update `/api/v1/vos/summary` response if needed to clarify maturity:
+   - Keep `version: 'v1_structural'`.
+   - Keep `missing_record_types` if existing tests require it.
+   - Add optional but recommended fields:
+
+```python
+summary['maturity'] = 'structural'
+summary['missing_write_paths'] = ['relationships', 'integrations', 'versions']
+summary['not_full_reason'] = 'Some VOS record types have structural support but no product-event write path yet.'
+```
+
+If adding these fields would require many test updates, at minimum fix comments/docstring and `next_to_do.md`.
+
+3. Decide whether to implement `VersionRecord` write path now or leave it explicit as a future task:
+   - If implementing now:
+     - Create `VersionRecord` whenever a source-versioned deliverable is approved/exported or Venture State source version changes in a way that matters to a deliverable.
+     - Ensure `/api/v1/deliverables` `version_id` becomes non-null after relevant action.
+   - If not implementing now:
+     - Do not mark `VersionRecord write path` as done.
+     - Tests must not require non-null `version_id`.
 
 ### Acceptance Criteria
 
-- Value Zone tells the user what to do next.
-- Value Zone never claims market fit from weak evidence.
-- Value Zone links back to evidence/action records.
+- `/api/v1/vos/summary` never claims `v1_full`.
+- Code comments and docs no longer say `v0_partial` where runtime returns `v1_structural`.
+- `next_to_do.md` does not say "full VOS" unless full write paths exist.
+- If `missing_write_paths` is added, it accurately lists record types without write paths.
 
-### Definition Of Done
+### Definition of Done
 
-- Runtime test verifies no direct evidence means no `ACTIVE_VALIDATED`.
-- Runtime test verifies dimension includes recommended action and missing proof.
-- Existing Value Zone tests remain green.
+- VOS contract is honest to future agents.
+- No stale VOS comments remain in `routes/vos.py`.
+- Smoke and guard agree on VOS version.
 
 ---
 
-# Required Verification For Every Claude Pass
+## Task P0-5 - Re-run Full Docker Baseline and Record Real Results
 
-Run these through Docker before claiming done:
+### Problem
+
+The current file previously claimed a green baseline that was no longer true after smoke and Mind Map / Value Zone review.
+
+### Required Solution
+
+After P0-1 through P0-4, run the complete Docker baseline:
 
 ```powershell
 docker compose up -d --build backend frontend
 docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/guard.spec.js --config=landing.config.js --project=chromium
-docker compose --profile e2e run --rm playwright npx playwright test tests/action-lifecycle.spec.js --project=chromium
-docker compose --profile e2e run --rm playwright npx playwright test tests/platform-source-of-truth.spec.js --project=chromium
-$env:RATELIMIT_ENABLED='false'; docker compose --profile e2e run --rm playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/action-lifecycle.spec.js --project=chromium
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/platform-source-of-truth.spec.js --project=chromium
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/smoke.spec.js --project=chromium
+docker compose --profile e2e run --rm --no-deps playwright npx playwright test tests/mindmap-valuezone.spec.js --project=chromium
 ```
 
-After running tests:
+If a suite fails because of rate limiting, use the existing project pattern for disabling rate limit in Docker test context. Do not change production rate limits casually.
 
-1. Update this file with exact results.
-2. Ensure generated Playwright artefacts are ignored or untracked.
-3. Do not claim CEO-complete while VOS/external execution/metrics/guidance are partial.
+### Acceptance Criteria
 
+- All six suites are run through Docker.
+- Results are written into this file under "Verified Test Snapshot".
+- If anything fails, add a new P0 task with exact failure, file, line, expected, actual, and intended fix.
+
+### Definition of Done
+
+- This file reflects actual test reality.
+- No stale "green" claim remains.
+
+---
+
+# P1 - VOS Write Path Completion
+
+Do this only after P0 is green.
+
+## Task P1-1 - Implement `VersionRecord` Write Path or Explicitly Defer It
+
+### Problem
+
+`VersionRecord` exists structurally and `deliverables.py` exposes `version_id`, but there is no confirmed product-event write path creating versions.
+
+This creates an ecosystem gap:
+
+- Deliverables can show `version_id: null`.
+- VOS summary can list `versions`, but actual version history may remain empty.
+- Future agents may falsely assume source-version traceability exists.
+
+### Required Solution
+
+Preferred implementation:
+
+1. Add a method to `VOSRecordService`, for example:
+
+```python
+record_version_event(
+    user_id,
+    venture_id,
+    target_type,
+    target_id,
+    phase,
+    source_version,
+    change_type,
+    reason,
+)
+```
+
+2. Create `VersionRecord` when:
+   - A deliverable is approved.
+   - A deliverable is exported.
+   - A venture snapshot export is generated.
+   - Optional: Venture State source version changes after evidence/action outcome and affects an approved deliverable.
+
+3. Link `VersionRecord` to deliverables:
+   - `target_type='deliverable'`
+   - `target_id=<deliverable id when known>`
+   - `phase=<phase number>`
+   - `source_version=<current source version/hash>`
+   - `status='RECORDED'`
+
+4. Ensure `_get_vos_links()` in `deliverables.py` can find latest version by `user_id`, `phase`, and `target_type='deliverable'`.
+
+Alternative if not implementing now:
+
+- Leave `version_id` nullable.
+- Add explicit `missing_write_paths` to VOS summary.
+- Keep a future P1 task for versions.
+
+### Acceptance Criteria
+
+If implemented:
+
+- Approving a deliverable creates or updates:
+  - `ApprovalRecord`
+  - `DocumentRecord`
+  - `VersionRecord`
+- Exporting a deliverable creates or updates:
+  - `DocumentRecord`
+  - `VersionRecord`
+- `/api/v1/deliverables` returns non-null `version_id` after approval/export.
+- `/api/v1/vos/versions` returns at least one item after approval/export.
+
+If deferred:
+
+- `next_to_do.md` clearly states `VersionRecord` is structural only.
+- No test expects non-null `version_id`.
+
+### Definition of Done
+
+- Either real version write path exists and is tested, or the gap is explicitly tracked without overclaiming.
+
+---
+
+## Task P1-2 - Decide Write Paths for Relationship and Integration Records
+
+### Problem
+
+`RelationshipRecord` and `IntegrationRecord` exist structurally, but their lifecycle is not wired to product events.
+
+### Required Solution
+
+Choose one clear path for each record type.
+
+Relationship options:
+
+- Create `RelationshipRecord` from outreach/contact events.
+- Link to `ContactRecord` or `OutreachRecord` when a contact becomes meaningful.
+- Update status based on outreach outcomes:
+  - `ACTIVE`
+  - `COLD`
+  - `DORMANT`
+
+Integration options:
+
+- Create `IntegrationRecord` when an `ExternalConnection` is created/activated.
+- Update it when connection is revoked, expired, or fails execution policy.
+- Link action execution attempts to integration records.
+
+### Acceptance Criteria
+
+- Either each record type has a write path and tests, or it remains listed in `missing_write_paths`.
+- VOS summary tells the truth.
+
+### Definition of Done
+
+- No structural-only record type is accidentally presented as fully operational.
+
+---
+
+# P2 - Continue Ecosystem Product Work After Baseline Is Green
+
+Do not start these until P0 is green and P1 honesty is resolved.
+
+## Task P2-1 - User Guidance Layer: "What Changed, What Next, Why"
+
+### Problem
+
+The user still needs a more intuitive explanation of:
+
+- What should I do next?
+- Why this action?
+- What does it unlock?
+- What does it block?
+- What changed because of my last action/evidence?
+
+This should not be a chatbot or avatar. It should be a deterministic guidance layer derived from Venture State.
+
+### Required Solution
+
+Create a backend endpoint, for example:
+
+```text
+GET /api/v1/venture/guidance
+```
+
+It should return:
+
+- `current_position`
+- `next_responsible_action`
+- `why_this_matters`
+- `what_it_unlocks`
+- `what_is_blocked_until_done`
+- `latest_change_summary`
+- `evidence_needed`
+- `do_not_do_yet`
+- `source_version`
+- `traceability`
+
+Frontend can later render this as a compact guidance panel in Dashboard, Mind Map, and Action Center.
+
+### Acceptance Criteria
+
+- Guidance is deterministic backend output.
+- It uses Venture State, Evidence Ledger, Safety Guidance, and Action Center.
+- It does not ask AI to decide readiness.
+- It does not duplicate chatbot behavior.
+
+### Definition of Done
+
+- Endpoint exists and has tests.
+- No UI work is required in this task unless explicitly requested.
+
+---
+
+## 3. Required Final Response From Claude
+
+When done, Claude must report:
+
+1. Files changed.
+2. Exact Docker commands run.
+3. Exact pass/fail counts.
+4. Any remaining failures with file/line and expected vs actual.
+5. Whether VOS is:
+   - `v1_structural`
+   - `v1_structural_with_partial_write_paths`
+   - or `v1_full`
+
+Do not say "all done" unless every P0 suite is green.

@@ -1087,8 +1087,8 @@ test('@evidence [area2] add evidence via API and verify venture state reflects i
   expect(stateResp.ok()).toBe(true)
 })
 
-// ─── P1-3: VOS Partial Honesty API Test ──────────────────────────────────────
-test('@vos vos/summary returns v0_partial version and missing_record_types (P1-3)', async ({ request }) => {
+// ─── P0-4: VOS Structural Honesty API Test ───────────────────────────────────
+test('@vos vos/summary returns v1_structural version and honesty fields (P0-4)', async ({ request }) => {
   const headers = { Authorization: `Bearer ${_authToken}`, 'Content-Type': 'application/json' }
   const resp = await request.get(`${BASE}/api/v1/vos/summary`, { headers })
   expect(resp.status(), 'GET /vos/summary must return 200').toBe(200)
@@ -1097,21 +1097,33 @@ test('@vos vos/summary returns v0_partial version and missing_record_types (P1-3
   const vos = body.vos
   expect(vos, 'response body must have vos key').toBeTruthy()
 
-  // P1-3: version must be v0_partial — not v1_complete or any full claim
+  // P1-1: backend upgraded to v1_structural — all 12 record types have structural support
   expect(
     vos.version,
-    'P1-3: VOS summary must declare v0_partial version — product must not overclaim VOS maturity'
-  ).toBe('v0_partial')
+    'P0-4: VOS summary must declare v1_structural — all 12 record types structurally implemented'
+  ).toBe('v1_structural')
 
-  // P1-3: missing_record_types must be a non-empty array while full VOS is not implemented
-  expect(
-    Array.isArray(vos.missing_record_types),
-    'P1-3: missing_record_types must be an array'
-  ).toBe(true)
-  expect(
-    vos.missing_record_types.length,
-    'P1-3: missing_record_types must be non-empty while full VOS is not implemented'
-  ).toBeGreaterThan(0)
+  // v1_full is not reached yet — write paths for relationships/integrations/versions are missing
+  expect(vos.version, 'P0-4: VOS must not overclaim v1_full until all write paths are wired').not.toBe('v1_full')
+
+  // implemented_record_types must list all 12 canonical types
+  expect(Array.isArray(vos.implemented_record_types), 'implemented_record_types must be an array').toBe(true)
+  const REQUIRED_TYPES = [
+    'assumptions', 'contacts', 'outreach', 'risks', 'decisions',
+    'relationships', 'tasks', 'documents', 'metrics', 'integrations',
+    'approvals', 'versions',
+  ]
+  for (const t of REQUIRED_TYPES) {
+    expect(vos.implemented_record_types, `implemented_record_types must include '${t}'`).toContain(t)
+  }
+
+  // missing_record_types is now [] (v1_structural) but must still be an array
+  expect(Array.isArray(vos.missing_record_types), 'missing_record_types must be an array').toBe(true)
+
+  // P0-4: honesty fields must be present
+  expect(typeof vos.maturity, 'maturity must be a string').toBe('string')
+  expect(Array.isArray(vos.missing_write_paths), 'missing_write_paths must be an array').toBe(true)
+  expect(typeof vos.not_full_reason, 'not_full_reason must be a string').toBe('string')
 })
 
 test('@evidence [area2] evidence gaps endpoint returns structured gaps', async ({ page }) => {
