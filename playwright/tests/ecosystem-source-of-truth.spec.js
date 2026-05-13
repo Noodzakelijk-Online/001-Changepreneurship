@@ -2884,8 +2884,8 @@ test.describe('Suite 25 -- P7-1: FounderOperatingMatrixService', () => {
 // =============================================================================
 test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
 
-  // ── QF-0: Cross-surface count agreement ─────────────────────────────────────
-  test('QF-0: dashboard "phases completed" count matches venture_state.phase_summary.validated_complete_count', async ({ page }) => {
+  // ── QF-0: Cross-surface count agreement (dashboard + action-center) ─────────
+  test('QF-0: ecosystem surfaces agree — dashboard count matches VentureState, action-center uses canonical guidance', async ({ page }) => {
     if (!_demoToken) test.skip()
 
     // 1. Get canonical count from API
@@ -2906,15 +2906,71 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
     const phasesCard = page.locator('div').filter({ has: page.locator('p', { hasText: 'phases completed' }) }).last()
     await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
     await expect(phasesCard).toContainText(`${validatedCount}/7`)
+
+    // 3. Navigate to action-center and confirm VentureGuidancePanel (canonical state) is rendered
+    await page.goto('/action-center')
+    await page.waitForLoadState('networkidle')
+    const guidancePanel = page.locator('[data-testid="venture-guidance-panel"]')
+    await expect(guidancePanel, 'action-center must render VentureGuidancePanel sourced from VentureState').toBeVisible()
+    // Guidance panel shows next action from canonical Venture State
+    const nextActionCard = guidancePanel.locator('[data-testid="guidance-next-action"]')
+    await expect(nextActionCard, 'action-center guidance panel must show next required action').toBeVisible()
   })
 
-  // ── QF-8: phase_summary uses canonical validated/draft vocabulary ─────────
-  test('QF-8: phase_summary counts sum to 7 and separate validated from draft', async ({ page }) => {
+  // ── QF-2: EvidenceLedger import is correct — no computation warning ─────────
+  test('QF-2: founder_matrix uses canonical EvidenceLedger — no evidence_lookup warning for healthy user', async ({ page }) => {
     if (!_demoToken) test.skip()
 
     const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
     expect(stateRes.ok()).toBe(true)
-    const ps = (await stateRes.json()).venture_state?.phase_summary
+    const state = (await stateRes.json()).venture_state
+    const matrix = state.founder_matrix
+
+    // Correct import from src.models.ecosystem must not produce evidence_lookup warning
+    const evidenceLookupWarning = (matrix.computation_warnings || [])
+      .find(w => w.source === 'evidence_lookup')
+    expect(evidenceLookupWarning,
+      'no evidence_lookup computation warning — EvidenceLedger import must be src.models.ecosystem'
+    ).toBeUndefined()
+
+    // source_version must declare EvidenceLedgerEntry as canonical evidence source
+    expect(matrix.source_version?.evidence_source,
+      'founder_matrix.source_version.evidence_source must be EvidenceLedgerEntry'
+    ).toBe('EvidenceLedgerEntry')
+  })
+
+  // ── QF-4 UI: VentureProfile renders primary overlay from VentureState ───────
+  test('QF-4 UI: VentureProfile page renders primary_overlay label from ventureState.founder_matrix', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
+    expect(stateRes.ok()).toBe(true)
+    const matrix = (await stateRes.json()).venture_state?.founder_matrix
+    const primaryOverlayLabel = matrix?.overlay_details?.[matrix?.primary_overlay]?.label
+
+    // Skip if no overlay_details (unknown_hybrid without details)
+    if (!primaryOverlayLabel) return
+
+    await withToken(page, _demoToken)
+    await page.goto('/venture-profile')
+    await page.waitForLoadState('networkidle')
+
+    // VentureProfilePage reads founderMatrix from ventureState.founder_matrix (QF-4 canonical source)
+    // and renders overlay_details[primary_overlay].label in a cyan box
+    await expect(
+      page.getByText(primaryOverlayLabel).first(),
+      `VentureProfile must render primary overlay label "${primaryOverlayLabel}" from VentureState`
+    ).toBeVisible()
+  })
+
+  // ── QF-8: phase_summary uses canonical validated/draft vocabulary ─────────
+  test('QF-8: phase_summary counts sum to 7, validated ≠ draft, and phase_gates agree', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
+    expect(stateRes.ok()).toBe(true)
+    const state = (await stateRes.json()).venture_state
+    const ps = state.phase_summary
 
     expect(ps, 'phase_summary must be present').toBeTruthy()
     expect(typeof ps.validated_complete_count, 'validated_complete_count required').toBe('number')
@@ -2936,9 +2992,17 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
       ps.validated_complete_count + ps.draft_complete_count,
       'validated + draft must not exceed 7'
     ).toBeLessThanOrEqual(7)
+
+    // phase_gates VALIDATED_COMPLETE count must equal phase_summary.validated_complete_count
+    // (cross-surface: gates and summary must tell the same story)
+    const gates = Object.values(state.phase_gates || {})
+    const validatedFromGates = gates.filter(g => g.status === 'VALIDATED_COMPLETE').length
+    expect(validatedFromGates,
+      'phase_gates VALIDATED_COMPLETE count must equal phase_summary.validated_complete_count'
+    ).toBe(ps.validated_complete_count)
   })
 
-  // ── QF-9: not_ready_for canonical structure ───────────────────────────────
+  // ── QF-9: not_ready_for canonical structure + UI cross-surface ───────────
   test('QF-9: venture_state.not_ready_for is a canonical array with all required contract fields', async ({ page }) => {
     if (!_demoToken) test.skip()
 
@@ -2955,6 +3019,51 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
       expect(Array.isArray(w.depends_on), `entry (${w.code}) depends_on must be array`).toBe(true)
       expect(w.cleared_by, `entry (${w.code}) must have cleared_by`).toBeTruthy()
       expect(['HIGH', 'MEDIUM', 'LOW'], `entry (${w.code}) severity must be HIGH/MEDIUM/LOW`).toContain(w.severity)
+    }
+  })
+
+  test('QF-9 UI: guidance API do_not_do_yet count equals min(not_ready_for, 3) — VentureGuidancePanel cross-surface', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    // 1. Fetch canonical not_ready_for from VentureState
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
+    expect(stateRes.ok()).toBe(true)
+    const notReadyFor = (await stateRes.json()).venture_state?.not_ready_for || []
+
+    // 2. Fetch guidance API (VentureGuidancePanel data source)
+    const guidanceRes = await page.request.get('/api/v1/venture/guidance', { headers: headersFor() })
+    expect(guidanceRes.ok(), `guidance must return 200, got ${guidanceRes.status()}`).toBe(true)
+    const guidance = (await guidanceRes.json()).guidance
+
+    // 3. guidance.do_not_do_yet must be first N items of not_ready_for (N = 3 = _MAX_DO_NOT_DO)
+    const MAX_DO_NOT_DO = 3
+    const expectedWarnCount = Math.min(notReadyFor.length, MAX_DO_NOT_DO)
+    expect(
+      (guidance.do_not_do_yet || []).length,
+      `guidance.do_not_do_yet.length must be min(not_ready_for.length, ${MAX_DO_NOT_DO})`
+    ).toBe(expectedWarnCount)
+
+    // 4. Navigate to action-center and verify VentureGuidancePanel warning text matches
+    await withToken(page, _demoToken)
+    await page.goto('/action-center')
+    await page.waitForLoadState('networkidle')
+
+    const guidancePanel = page.locator('[data-testid="venture-guidance-panel"]')
+    await expect(guidancePanel, 'VentureGuidancePanel must be on action-center').toBeVisible()
+
+    if (expectedWarnCount > 0) {
+      const warnText = expectedWarnCount === 1
+        ? '1 do-not-do-yet warning'
+        : `${expectedWarnCount} do-not-do-yet warnings`
+      await expect(
+        guidancePanel.getByText(warnText),
+        `VentureGuidancePanel must show "${warnText}"`
+      ).toBeVisible()
+    } else {
+      await expect(
+        guidancePanel.getByText(/do-not-do-yet warning/),
+        'no do-not-do-yet warnings should be shown when not_ready_for is empty'
+      ).not.toBeVisible()
     }
   })
 
