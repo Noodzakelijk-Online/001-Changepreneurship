@@ -104,6 +104,22 @@ These are the current gaps after the green P0-P1 suites:
 - **P1-1**: 7 new VOS record models (RelationshipRecord, TaskRecord, DocumentRecord, MetricRecord, IntegrationRecord, ApprovalRecord, VersionRecord) + Alembic migration + read endpoints + VOS summary upgraded to `v1_structural` — done.
 - **P1-2**: Product events wired into VOS — action propose/approve/execute/confirm → TaskRecord + ApprovalRecord + MetricRecord; deliverable approve → ApprovalRecord; deliverable export → DocumentRecord — done. Guard 112 and Guard-G updated to reflect v1_structural.
 - **P2-1**: `ActionExecutionPolicyService` created — evaluates ExternalConnection eligibility (platform match, active status, permission level, token expiry); `prepare_execution()` now returns `execution_policy` with `execution_mode`, `can_execute_live`, `blocked_reason`; Guard-AE/AF/AG added (145 total); action-lifecycle suite now 20 passed — done.
+- **P3-1**: CEO-grade venture cockpit (`VentureCockpitService` + `GET /api/v1/venture/cockpit`) with blockers, next action, evidence quality, stale deliverables, phase status — done.
+- **P3-2**: Change feed (`_build_change_feed`) + venture changes endpoint — done.
+- **P4-1**: Deliverables as real documents — `_get_vos_links` queries DocumentRecord/ApprovalRecord/VersionRecord by phase; `list_deliverables` includes VOS link fields — done.
+- **P4-2**: CEO venture snapshot export (`GET /api/v1/export/venture-snapshot`) — full CEO snapshot with known_facts, assumptions, missing_evidence, evidence_quality, blockers, what_changed_recently, next_responsible_action, what_not_to_do_yet, deliverables with VOS links, traceability, investor_ready_blocked guard — done.
+- **P5-1**: AI governance wired into all AI endpoints — ai_consensus.py and phase_summary_service.py use ai_context_builder, prepend venture context, tag output with AI_INTERPRETATION, ai_routes.py adds governance envelope — Guard 153-154, Ecosystem Suite 16 — done.
+- **P6-1**: 7-phase gate matrix — PHASE_GATE_MATRIX.md (authoritative), Guard 155-163, Ecosystem Suite 17 — done.
+- **P7-1**: Meaningful activity metrics — MeaningfulActivityService (record_event, get_user_metrics, get_benchmark_summary), GET /api/v1/metrics/activity + /metrics/benchmark, privacy-safe min 5 users for aggregates — Guard 164-166, Ecosystem Suite 18 — done.
+- **P7-2**: What not to do yet — VentureSafetyGuidanceService with deterministic warnings (7 codes), GET /api/v1/venture/safety — Guard 167-168, Ecosystem Suite 19 — done.
+- **P8-1**: Mind Map as operating graph — 16 operating edge types (SUPPORTS, WEAKENS, CREATED_BY, STALES, DECIDES), 6 sequential DECIDES edges — Guard 169-170, Ecosystem Suite 20 — done.
+- **P8-2**: Value Zone as market-fit radar — _enrich_dimensions_with_radar adds per-dimension evidence_basis, weakest_missing_proof, related_assumptions, related_risks, what_improves_score, what_not_to_claim_yet — Guard 171-172, Ecosystem Suite 21 — done.
+
+**Test baseline after P5-1 through P8-2 (commit 840bd80):**
+- Guard suite: `172 passed`
+- Action lifecycle suite: `23 passed`
+- Platform source-of-truth suite: `17 passed`
+- Ecosystem source-of-truth suite: `85 passed, 2 skipped`
 
 Everything below is ordered by priority.
 
