@@ -3009,3 +3009,48 @@ test('@guard Guard-AJ: SANDBOX_OUTREACH must only enter LIVE_EXECUTABLE_TYPES vi
   )
 })
 
+// ── 149. Guard-AK: venture_cockpit_service.py must exist with all P3-1 required fields (P3-1) ──
+test('@guard Guard-AK: venture_cockpit_service.py must exist and return all P3-1 cockpit fields (P3-1)', () => {
+  const f = path.join(BE_SRC, 'services/venture_cockpit_service.py')
+  expect(fs.existsSync(f), 'services/venture_cockpit_service.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'must define VentureCockpitService').toMatch(/class VentureCockpitService/)
+  expect(content, 'must have build() method').toMatch(/def build\s*\(/)
+  expect(content, 'must use VentureStateService').toMatch(/VentureStateService/)
+  expect(content, 'must use EvidenceLedgerEntry').toMatch(/EvidenceLedgerEntry/)
+  expect(content, 'must use UserAction').toMatch(/UserAction/)
+  expect(content, 'must return top_blockers').toMatch(/top_blockers/)
+  expect(content, 'must return next_action').toMatch(/next_action/)
+  expect(content, 'must return evidence_quality').toMatch(/evidence_quality/)
+  expect(content, 'must return do_not_do_warnings').toMatch(/do_not_do_warnings/)
+  expect(content, 'must return stale_deliverables').toMatch(/stale_deliverables/)
+
+  // Route must exist
+  const routeF = path.join(BE_SRC, 'routes/venture_cockpit.py')
+  expect(fs.existsSync(routeF), 'routes/venture_cockpit.py must exist').toBeTruthy()
+  const routeContent = readFile(routeF)
+  expect(routeContent, 'cockpit route must have GET /venture/cockpit').toMatch(/venture\/cockpit/)
+})
+
+// ── 150. Guard-AL: venture_changes.py must exist with all P3-2 required fields (P3-2) ──
+test('@guard Guard-AL: routes/venture_changes.py must exist and return all P3-2 change fields (P3-2)', () => {
+  const f = path.join(BE_SRC, 'routes/venture_changes.py')
+  expect(fs.existsSync(f), 'routes/venture_changes.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'must have GET /venture/changes route').toMatch(/venture\/changes/)
+  expect(content, 'must return change_type').toMatch(/change_type/)
+  expect(content, 'must return title').toMatch(/'title'/)
+  expect(content, 'must return summary').toMatch(/'summary'/)
+  expect(content, 'must return source_type').toMatch(/source_type/)
+  expect(content, 'must return source_id').toMatch(/source_id/)
+  expect(content, 'must return affected_phase').toMatch(/affected_phase/)
+  expect(content, 'must return created_at').toMatch(/created_at/)
+  expect(content, 'must return severity').toMatch(/'severity'/)
+  expect(content, 'must return next_action_hint').toMatch(/next_action_hint/)
+  expect(content, 'must use EvidenceLedgerEntry').toMatch(/EvidenceLedgerEntry/)
+  expect(content, 'must use UserAction').toMatch(/UserAction/)
+  expect(content, 'must use BlockerEvent').toMatch(/BlockerEvent/)
+})
+

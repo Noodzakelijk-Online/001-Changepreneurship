@@ -54,6 +54,8 @@ from src.routes.value_zone_v1 import value_zone_v1_bp  # Sprint S2
 from src.routes.mind_map_v1 import mind_map_v1_bp  # Sprint S2
 from src.routes.onboarding_v1 import onboarding_v1_bp  # Sprint S3
 from src.routes.vos import vos_bp  # Sprint S4-2
+from src.routes.venture_cockpit import venture_cockpit_bp  # P3-1
+from src.routes.venture_changes import venture_changes_bp  # P3-2
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
     from src.routes.sandbox import sandbox_bp as _sandbox_bp  # noqa: E402
@@ -174,6 +176,8 @@ app.register_blueprint(value_zone_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(mind_map_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(onboarding_v1_bp, url_prefix="/api/v1")  # Sprint S3
 app.register_blueprint(vos_bp, url_prefix="/api/v1")            # Sprint S4-2
+app.register_blueprint(venture_cockpit_bp, url_prefix="/api/v1")  # P3-1
+app.register_blueprint(venture_changes_bp, url_prefix="/api/v1")  # P3-2
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
     try:

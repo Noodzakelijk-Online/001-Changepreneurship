@@ -1662,3 +1662,150 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
   })
 
 })
+
+// ---------------------------------------------------------------------------
+// Suite 12 — P3-1: Venture Cockpit endpoint
+// ---------------------------------------------------------------------------
+test.describe('Suite 12 — P3-1: Venture Cockpit endpoint', () => {
+
+  test('GET /venture/cockpit returns 200 with required cockpit fields (P3-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/cockpit', {
+      headers: headersFor(),
+    })
+    expect(res.ok(), `cockpit must return 200, got ${res.status()}`).toBe(true)
+
+    const body = await res.json()
+    const cockpit = body.cockpit
+    expect(cockpit, 'response must have cockpit key').toBeTruthy()
+
+    // Required P3-1 fields
+    expect(cockpit, 'cockpit must have current_phase').toHaveProperty('current_phase')
+    expect(cockpit, 'cockpit must have current_phase_id').toHaveProperty('current_phase_id')
+    expect(cockpit, 'cockpit must have venture_mode').toHaveProperty('venture_mode')
+    expect(cockpit, 'cockpit must have validated_phase_count').toHaveProperty('validated_phase_count')
+    expect(cockpit, 'cockpit must have draft_phase_count').toHaveProperty('draft_phase_count')
+    expect(cockpit, 'cockpit must have top_blockers').toHaveProperty('top_blockers')
+    expect(Array.isArray(cockpit.top_blockers), 'top_blockers must be array').toBe(true)
+    expect(cockpit, 'cockpit must have evidence_quality').toHaveProperty('evidence_quality')
+    expect(cockpit, 'cockpit must have stale_deliverables').toHaveProperty('stale_deliverables')
+    expect(Array.isArray(cockpit.stale_deliverables), 'stale_deliverables must be array').toBe(true)
+    expect(cockpit, 'cockpit must have do_not_do_warnings').toHaveProperty('do_not_do_warnings')
+    expect(Array.isArray(cockpit.do_not_do_warnings), 'do_not_do_warnings must be array').toBe(true)
+    expect(cockpit, 'cockpit must have computed_at').toHaveProperty('computed_at')
+
+    // evidence_quality must be structured
+    const eq = cockpit.evidence_quality
+    expect(eq, 'evidence_quality must have total').toHaveProperty('total')
+    expect(eq, 'evidence_quality must have validated_count').toHaveProperty('validated_count')
+    expect(eq, 'evidence_quality must have draft_count').toHaveProperty('draft_count')
+  })
+
+  test('Cockpit top_blockers length is at most 3 (P3-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/cockpit', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const body = await res.json()
+    expect(body.cockpit.top_blockers.length <= 3, 'top_blockers must be at most 3').toBe(true)
+  })
+
+  test('Cockpit do_not_do_warnings are non-empty for early-stage users (P3-1)', async ({ page }) => {
+    // Use demo token explicitly — demo user is at phase 2 (known early-stage)
+    const res = await page.request.get('/api/v1/venture/cockpit', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), `cockpit must return 200, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+    const cockpit = body.cockpit
+    const warnings = cockpit.do_not_do_warnings
+    const currentPhase = cockpit.current_phase
+
+    // For early-stage user (phase < 6), at least one warning must fire
+    if (currentPhase !== null && typeof currentPhase === 'number' && currentPhase < 6) {
+      expect(warnings.length > 0, 'do_not_do_warnings must be non-empty for early-stage user').toBe(true)
+      expect(warnings[0]).toHaveProperty('warning_type')
+      expect(warnings[0]).toHaveProperty('title')
+      expect(warnings[0]).toHaveProperty('reason')
+    } else {
+      // Safety check: field must always be an array
+      expect(Array.isArray(warnings), 'do_not_do_warnings must be an array').toBe(true)
+    }
+  })
+
+})
+
+// ---------------------------------------------------------------------------
+// Suite 13 — P3-2: Venture Changes feed endpoint
+// ---------------------------------------------------------------------------
+test.describe('Suite 13 — P3-2: Venture Changes feed endpoint', () => {
+
+  test('GET /venture/changes returns 200 with required change feed structure (P3-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/changes', {
+      headers: headersFor(),
+    })
+    expect(res.ok(), `changes must return 200, got ${res.status()}`).toBe(true)
+
+    const body = await res.json()
+    expect(body, 'response must have changes array').toHaveProperty('changes')
+    expect(Array.isArray(body.changes), 'changes must be array').toBe(true)
+    expect(body, 'response must have count').toHaveProperty('count')
+    expect(body, 'response must have since').toHaveProperty('since')
+    expect(body, 'response must have computed_at').toHaveProperty('computed_at')
+  })
+
+  test('Change feed items have all required P3-2 fields (P3-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/changes', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const { changes } = await res.json()
+
+    // If there are change items, each must have all required fields
+    for (const item of changes.slice(0, 5)) {
+      expect(item, 'item must have change_type').toHaveProperty('change_type')
+      expect(item, 'item must have title').toHaveProperty('title')
+      expect(item, 'item must have summary').toHaveProperty('summary')
+      expect(item, 'item must have source_type').toHaveProperty('source_type')
+      expect(item, 'item must have source_id').toHaveProperty('source_id')
+      expect(item, 'item must have severity').toHaveProperty('severity')
+      expect(item, 'item must have next_action_hint').toHaveProperty('next_action_hint')
+    }
+  })
+
+  test('Change feed respects limit query param (P3-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/changes?limit=3', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const { changes } = await res.json()
+    expect(changes.length <= 3, 'limit=3 must return at most 3 items').toBe(true)
+  })
+
+  test('Change feed includes EVIDENCE_ADDED after adding evidence (P3-2)', async ({ page }) => {
+    // Add evidence
+    const addRes = await page.request.post('/api/v1/evidence', {
+      headers: headersFor(),
+      data: {
+        phase: 3,
+        evidence_type: 'CUSTOMER_INTERVIEW',
+        strength: 'DIRECT',
+        description: 'P3-2 test: confirmed pain point with 3 founders who want automation',
+      },
+    })
+    expect(addRes.ok(), `add evidence must succeed, got ${addRes.status()}`).toBe(true)
+
+    // Check change feed
+    const changesRes = await page.request.get('/api/v1/venture/changes?days=1', {
+      headers: headersFor(),
+    })
+    expect(changesRes.ok()).toBe(true)
+    const { changes } = await changesRes.json()
+
+    const evidenceChanges = changes.filter(c => c.change_type === 'EVIDENCE_ADDED')
+    expect(
+      evidenceChanges.length > 0,
+      'change feed must include EVIDENCE_ADDED after adding direct evidence'
+    ).toBe(true)
+  })
+
+})

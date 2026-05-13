@@ -178,55 +178,11 @@ Do not add any action type to `LIVE_EXECUTABLE_TYPES` until a real executor exis
 - Tests cover stale-action path.
 - Tests cover existing manual execution path still green.
 
-## Task P2-2 - Add First Live Or Sandbox Executor
+## Task P2-2 - Add First Live Or Sandbox Executor ✅ DONE (commit 10061c4)
 
-### Problem
-
-The platform cannot yet prove the CEO loop:
-
-> approve -> execute through approved account -> record receipt -> update state
-
-Manual confirmation is honest, but not enough for the full external action engine.
-
-### Required Solution
-
-Implement one safe live/sandbox executor.
-
-Recommended first executor:
-
-- internal webhook sandbox, or
-- email sandbox, or
-- MicroMentor-compatible sandbox only if a real API contract is available
-
-Do not fake external execution.
-
-### Execution Requirements
-
-A live/sandbox execution must store:
-
-- `connection_id`
-- `executor_type`
-- `execution_mode = LIVE_EXTERNAL_SEND`
-- outbound content hash
-- external request id
-- external response/receipt id
-- execution timestamps
-- approval id or approval metadata
-- result summary
-
-### Acceptance Criteria
-
-- One action type can go `APPROVED -> EXECUTING -> EXECUTED` only through a configured executor.
-- The same action cannot execute twice.
-- User approval is required before execution.
-- Execution result is stored.
-- Outcome recording still happens after execution.
-
-### Definition Of Done
-
-- Dedicated action lifecycle test covers live/sandbox path.
-- Manual mode tests still pass.
-- No test labels manual execution as live execution.
+SANDBOX_OUTREACH → APPROVED → EXECUTING → EXECUTED via SandboxWebhookExecutor.
+SandboxExecutionLog + SandboxReceipt models. Idempotency via content_hash.
+Guard 148, Action-lifecycle 23, Platform 17, Ecosystem 47+1skip all pass.
 
 ---
 
