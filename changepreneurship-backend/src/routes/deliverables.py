@@ -80,6 +80,39 @@ def _find_deliverable(model_class, user_id: int):
 # ---------------------------------------------------------------------------
 # GET /api/v1/deliverables  — S6-1: Unified deliverable registry
 # ---------------------------------------------------------------------------
+
+def _get_vos_links(user_id: int, phase_id: int):
+    """
+    P4-1: Fetch DocumentRecord, ApprovalRecord, and VersionRecord IDs for this
+    phase/user combination. Returns (document_id, approval_id, version_id) — may be None.
+    """
+    from src.models.vos_records import DocumentRecord, ApprovalRecord, VersionRecord
+    doc = (
+        DocumentRecord.query
+        .filter_by(user_id=user_id, phase=phase_id, document_type='DELIVERABLE')
+        .order_by(DocumentRecord.id.desc())
+        .first()
+    )
+    approval = (
+        ApprovalRecord.query
+        .filter_by(user_id=user_id, phase=phase_id, approval_type='DELIVERABLE')
+        .filter(ApprovalRecord.status.in_(['APPROVED']))
+        .order_by(ApprovalRecord.id.desc())
+        .first()
+    )
+    version = (
+        VersionRecord.query
+        .filter_by(user_id=user_id, phase=phase_id, target_type='deliverable')
+        .order_by(VersionRecord.id.desc())
+        .first()
+    )
+    return (
+        doc.id if doc else None,
+        approval.id if approval else None,
+        version.id if version else None,
+    )
+
+
 @deliverables_bp.route('/deliverables', methods=['GET'])
 @limiter.limit('120 per hour')
 def list_deliverables():
@@ -91,6 +124,7 @@ def list_deliverables():
       id, phase_key, phase_id, type, title, status, effective_status,
       external_ready, approved_at, stale_reason, source_ids, evidence_ids,
       source_version, created_at, updated_at.
+      P4-1: document_id, approval_id, version_id linked from VOS records.
 
     Statuses: INTERNAL | DRAFT | APPROVED | EXTERNAL_READY | BLOCKED | STALE
 
@@ -138,6 +172,13 @@ def list_deliverables():
             rec = None
             venture = None
 
+        # P4-1: Look up VOS record links (non-blocking)
+        document_id, approval_id, version_id = None, None, None
+        try:
+            document_id, approval_id, version_id = _get_vos_links(user.id, phase_id)
+        except Exception:
+            pass
+
         if rec is None:
             registry.append({
                 'phase_key': phase_key,
@@ -155,6 +196,10 @@ def list_deliverables():
                 'source_version': None,
                 'created_at': None,
                 'updated_at': None,
+                # P4-1: VOS links
+                'document_id': document_id,
+                'approval_id': approval_id,
+                'version_id': version_id,
             })
             continue
 
@@ -201,6 +246,10 @@ def list_deliverables():
             'source_version': state.get('source_version', {}).get('inputs_hash'),
             'created_at': created_at.isoformat() if created_at else None,
             'updated_at': updated_at.isoformat() if updated_at else None,
+            # P4-1: VOS links
+            'document_id': document_id,
+            'approval_id': approval_id,
+            'version_id': version_id,
         })
 
     return jsonify({
@@ -289,6 +338,7 @@ def approve_deliverable(phase_key: str):
         from src.models.venture_record import VentureRecord
         _vos = VentureOperatingRecordService()
         _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _phase_id = int(phase_key.split('_')[1])
         _vos.record_deliverable_approved(
             user.id,
             _v.id if _v else None,
@@ -296,6 +346,7 @@ def approve_deliverable(phase_key: str):
             getattr(rec, 'id', None),
             approval_note=data.get('approval_note') or data.get('note') or '',
             evidence_count=evidence_count,
+            phase=_phase_id,  # P4-1: pass phase so DocumentRecord can be found/created by phase
         )
     except Exception:
         logger.warning('[Deliverables] VOS approve wiring failed user_id=%d', user.id)
@@ -482,3 +533,199 @@ def export_deliverable(phase_key: str):
         logger.warning('[Deliverables] VOS export wiring failed user_id=%d', user.id)
 
     return resp
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/export/venture-snapshot   P4-2: CEO-grade machine-readable export
+# ---------------------------------------------------------------------------
+@deliverables_bp.route('/export/venture-snapshot', methods=['GET'])
+@limiter.limit('60 per hour')
+def venture_snapshot_export():
+    """
+    P4-2: CEO-grade Initial Venture Orientation Snapshot.
+
+    Machine-readable JSON export of the full venture picture:
+      - known_facts, assumptions, missing_evidence
+      - evidence_quality, blockers (top 5)
+      - what_changed_recently (last 14 days)
+      - next_responsible_action, what_not_to_do_yet
+      - deliverables (phase-by-phase: id, status, external_ready, document_id, approval_id, version_id)
+      - traceability (source_ids, evidence_ids, approved_at, approval_id)
+      - snapshot_at, venture_mode, current_phase
+
+    Rules:
+      - Missing evidence is never hidden — missing_evidence list is always included.
+      - Deliverables from DRAFT_COMPLETE phases are never marked external_ready.
+      - Cannot be used as investor-ready while blockers or missing critical evidence.
+    """
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.services.venture_cockpit_service import VentureCockpitService
+    from src.services.venture_state_service import VentureStateService
+    from src.models.ecosystem import EvidenceLedgerEntry
+    from src.models.vos_records import AssumptionRecord
+
+    cockpit = VentureCockpitService().build(user.id)
+    state = VentureStateService().get_or_compute(user.id)
+
+    # ── known facts ──────────────────────────────────────────────────────────
+    known_facts = []
+    try:
+        entries = (
+            EvidenceLedgerEntry.query
+            .filter_by(user_id=user.id)
+            .filter(EvidenceLedgerEntry.strength.in_(['DIRECT', 'BEHAVIORAL']))
+            .order_by(EvidenceLedgerEntry.created_at.desc())
+            .limit(20)
+            .all()
+        )
+        for e in entries:
+            known_facts.append({
+                'evidence_id': e.id,
+                'phase': getattr(e, 'phase', None),
+                'title': (getattr(e, 'description', '') or '')[:80],
+                'summary': (getattr(e, 'description', '') or '')[:200],
+                'quality': getattr(e, 'strength', None),
+                'source_type': getattr(e, 'evidence_type', None),
+                'created_at': e.created_at.isoformat() if getattr(e, 'created_at', None) else None,
+            })
+    except Exception:
+        pass
+
+    # ── assumptions ──────────────────────────────────────────────────────────
+    assumptions = []
+    try:
+        arecs = (
+            AssumptionRecord.query
+            .filter_by(user_id=user.id)
+            .order_by(AssumptionRecord.id.desc())
+            .limit(20)
+            .all()
+        )
+        for a in arecs:
+            assumptions.append({
+                'assumption_id': a.id,
+                'phase': getattr(a, 'phase', None),
+                'description': (getattr(a, 'assumption_text', '') or '')[:200],
+                'status': getattr(a, 'status', None),
+            })
+    except Exception:
+        pass
+
+    # ── missing evidence (phase gaps) ────────────────────────────────────────
+    missing_evidence = []
+    deliverables_map = state.get('deliverables', {})
+    for phase_key_iter, dlv_data in deliverables_map.items():
+        if isinstance(dlv_data, dict):
+            stale_reasons = dlv_data.get('stale_reasons', [])
+            eff = dlv_data.get('effective_status', 'INTERNAL')
+            if eff in ('INTERNAL', 'MISSING', 'STALE') or stale_reasons:
+                missing_evidence.append({
+                    'phase_key': phase_key_iter,
+                    'effective_status': eff,
+                    'stale_reasons': stale_reasons,
+                })
+
+    # ── evidence quality ─────────────────────────────────────────────────────
+    evidence_quality = cockpit.get('evidence_quality', {})
+
+    # ── blockers ─────────────────────────────────────────────────────────────
+    blockers = cockpit.get('top_blockers', [])
+
+    # ── what changed recently (14 days) ──────────────────────────────────────
+    what_changed = []
+    try:
+        from src.routes.venture_changes import _build_change_feed
+        what_changed = _build_change_feed(user.id, limit=10, days=14)
+    except Exception:
+        pass
+
+    # ── next responsible action ───────────────────────────────────────────────
+    next_action = cockpit.get('next_action')
+
+    # ── what not to do yet ────────────────────────────────────────────────────
+    what_not_to_do = cockpit.get('do_not_do_warnings', [])
+
+    # ── deliverables with VOS links ───────────────────────────────────────────
+    deliverables_list = []
+    for phase_key_iter, (mod_path, cls_name, lbl) in _PHASE_MAP.items():
+        phase_id = int(phase_key_iter.split('_')[1])
+        document_id, approval_id, version_id = None, None, None
+        try:
+            document_id, approval_id, version_id = _get_vos_links(user.id, phase_id)
+        except Exception:
+            pass
+        dlv_data = deliverables_map.get(phase_key_iter, {})
+        eff_status = dlv_data.get('effective_status', 'INTERNAL') if isinstance(dlv_data, dict) else 'INTERNAL'
+        raw_status = dlv_data.get('status', eff_status) if isinstance(dlv_data, dict) else eff_status
+        # Cannot be external_ready unless phase is validated
+        phase_gates = state.get('phase_gates', {})
+        _PHASE_GATE_KEYS = {
+            1: 'self_discovery', 2: 'idea_discovery', 3: 'market_research',
+            4: 'business_pillars', 5: 'concept_testing',
+            6: 'business_development', 7: 'prototype_testing',
+        }
+        gate_key = _PHASE_GATE_KEYS.get(phase_id)
+        gate_status = phase_gates.get(gate_key, {}).get('status', 'NOT_STARTED')
+        external_ready = raw_status == 'APPROVED' and gate_status == 'VALIDATED_COMPLETE'
+        deliverables_list.append({
+            'phase_key': phase_key_iter,
+            'phase_id': phase_id,
+            'label': lbl,
+            'status': raw_status,
+            'effective_status': eff_status,
+            'external_ready': external_ready,
+            'document_id': document_id,
+            'approval_id': approval_id,
+            'version_id': version_id,
+            'stale_reasons': dlv_data.get('stale_reasons', []) if isinstance(dlv_data, dict) else [],
+        })
+
+    # ── traceability metadata ─────────────────────────────────────────────────
+    from datetime import datetime, timezone
+    traceability = {
+        'snapshot_at': datetime.now(timezone.utc).isoformat(),
+        'venture_id': cockpit.get('venture_id'),
+        'current_phase': cockpit.get('current_phase'),
+        'current_phase_id': cockpit.get('current_phase_id'),
+        'venture_mode': cockpit.get('venture_mode'),
+        'validated_phase_count': cockpit.get('validated_phase_count', 0),
+        'draft_phase_count': cockpit.get('draft_phase_count', 0),
+        'evidence_record_count': len(known_facts),
+        'assumption_count': len(assumptions),
+        'missing_evidence_count': len(missing_evidence),
+    }
+
+    # ── investor-ready guard ─────────────────────────────────────────────────
+    investor_ready_blocked = bool(
+        blockers or
+        missing_evidence or
+        cockpit.get('validated_phase_count', 0) < 3
+    )
+
+    snapshot = {
+        'traceability': traceability,
+        'venture_mode': cockpit.get('venture_mode'),
+        'current_phase': cockpit.get('current_phase'),
+        'current_phase_id': cockpit.get('current_phase_id'),
+        'evidence_quality': evidence_quality,
+        'known_facts': known_facts,
+        'assumptions': assumptions,
+        'missing_evidence': missing_evidence,
+        'blockers': blockers,
+        'what_changed_recently': what_changed,
+        'next_responsible_action': next_action,
+        'what_not_to_do_yet': what_not_to_do,
+        'deliverables': deliverables_list,
+        'investor_ready_blocked': investor_ready_blocked,
+        'investor_ready_blocked_reason': (
+            'Missing evidence, active blockers, or insufficient validated phases'
+            if investor_ready_blocked else None
+        ),
+        'snapshot_at': traceability['snapshot_at'],
+    }
+
+    return jsonify({'snapshot': snapshot}), 200
+

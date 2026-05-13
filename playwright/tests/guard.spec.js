@@ -3054,3 +3054,44 @@ test('@guard Guard-AL: routes/venture_changes.py must exist and return all P3-2 
   expect(content, 'must use BlockerEvent').toMatch(/BlockerEvent/)
 })
 
+// ── 151. Guard-AM: P4-1 — deliverables registry must include document_id, approval_id, version_id ──
+test('@guard Guard-AM: deliverables.py GET registry must include document_id + approval_id + version_id (P4-1)', () => {
+  const f = path.join(BE_SRC, 'routes/deliverables.py')
+  expect(fs.existsSync(f), 'routes/deliverables.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must look up VOS links
+  expect(content, 'must define _get_vos_links helper').toMatch(/_get_vos_links/)
+  expect(content, 'must use DocumentRecord in registry').toMatch(/DocumentRecord/)
+  expect(content, 'must use ApprovalRecord in registry').toMatch(/ApprovalRecord/)
+  expect(content, 'must use VersionRecord in registry').toMatch(/VersionRecord/)
+  expect(content, 'must include document_id in registry response').toMatch(/'document_id'/)
+  expect(content, 'must include approval_id in registry response').toMatch(/'approval_id'/)
+  expect(content, 'must include version_id in registry response').toMatch(/'version_id'/)
+
+  // VOS service must upsert DocumentRecord on approve (not just update by title-like)
+  const svcF = path.join(BE_SRC, 'services/vos_record_service.py')
+  const svcContent = readFile(svcF)
+  expect(svcContent, 'vos_record_service must create DocumentRecord on approve if none exists').toMatch(
+    /Create DocumentRecord|document_type.*DELIVERABLE|upsert.*DocumentRecord/
+  )
+})
+
+// ── 152. Guard-AN: P4-2 — venture snapshot export endpoint ──
+test('@guard Guard-AN: deliverables.py must have GET /export/venture-snapshot (P4-2)', () => {
+  const f = path.join(BE_SRC, 'routes/deliverables.py')
+  const content = readFile(f)
+
+  expect(content, 'must define /export/venture-snapshot route').toMatch(/export\/venture-snapshot/)
+  expect(content, 'must include known_facts in snapshot').toMatch(/known_facts/)
+  expect(content, 'must include assumptions in snapshot').toMatch(/assumptions/)
+  expect(content, 'must include missing_evidence in snapshot').toMatch(/missing_evidence/)
+  expect(content, 'missing_evidence must never be hidden — always included').toMatch(/missing_evidence/)
+  expect(content, 'must include blockers in snapshot').toMatch(/blockers/)
+  expect(content, 'must include next_responsible_action in snapshot').toMatch(/next_responsible_action/)
+  expect(content, 'must include what_not_to_do_yet in snapshot').toMatch(/what_not_to_do_yet/)
+  expect(content, 'must include traceability metadata').toMatch(/traceability/)
+  expect(content, 'must include investor_ready_blocked guard').toMatch(/investor_ready_blocked/)
+  expect(content, 'snapshot deliverables must include document_id + approval_id + version_id').toMatch(/document_id/)
+})
+

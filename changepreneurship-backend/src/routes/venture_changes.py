@@ -220,3 +220,10 @@ def _evidence_next_hint(strength: str) -> str:
     if strength == 'BELIEF':
         return 'Belief-level evidence noted — plan outreach to upgrade to DIRECT evidence.'
     return 'Evidence noted — consider linking to a specific phase assumption.'
+
+
+# P4-2: Public helper so snapshot export can call the change feed
+def _build_change_feed(user_id: int, limit: int = 10, days: int = 14):
+    """Thin wrapper around _collect_changes for use by other routes (e.g. snapshot export)."""
+    since = datetime.utcnow() - timedelta(days=days)
+    return _collect_changes(user_id, since=since, limit=limit)

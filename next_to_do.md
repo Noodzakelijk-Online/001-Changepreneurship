@@ -186,110 +186,18 @@ Guard 148, Action-lifecycle 23, Platform 17, Ecosystem 47+1skip all pass.
 
 ---
 
-# P3 - CEO-Grade Venture Cockpit
+# P3 - CEO-Grade Venture Cockpit ✅ DONE (commit 5b82add)
 
-## Task P3-1 - Replace Generic Dashboard With Venture Cockpit
+## Task P3-1 - Replace Generic Dashboard With Venture Cockpit ✅ DONE
 
-### Problem
+GET /api/v1/venture/cockpit — VentureCockpitService, Guard-AK (149), Ecosystem Suite 12 (3 tests)
 
-The dashboard loads and reads canonical state, but it still feels like connected modules rather than a CEO-doc venture cockpit.
+## Task P3-2 - Add Backend "What Changed" Feed ✅ DONE
 
-The CEO doc expects the user to understand within 30 seconds:
+GET /api/v1/venture/changes — change feed from Evidence/Action/Blocker/Assumption, Guard-AL (150), Ecosystem Suite 13 (4 tests)
 
-- where the venture is
-- what is proven
-- what is draft
-- what is blocked
-- what changed
-- what to do next
-- what not to do yet
+Baseline: Guard 150, Action-lifecycle 23, Platform 17, Ecosystem 54+1skip
 
-### Required Solution
-
-Build a cockpit model backed by canonical APIs.
-
-First viewport should show:
-
-- current phase/state
-- validated vs draft phase count
-- top blockers
-- next responsible action
-- evidence quality summary
-- stale deliverables
-- external-ready deliverables
-- recent changes
-- "do not do yet" warning
-
-### Data Source Rules
-
-- Progress/gates: `VentureStateService`
-- Evidence: `EvidenceLedgerEntry` and evidence summary
-- Actions/tasks: `UserAction` and VOS `TaskRecord`
-- Documents: deliverables registry and VOS `DocumentRecord`
-- Risks/decisions: VOS records
-- No frontend-only completion calculation.
-
-### Acceptance Criteria
-
-- User can identify next responsible action in under 30 seconds.
-- Dashboard does not show generic motivational cards as primary content.
-- Dashboard explains consequences, not just status.
-- Dashboard does not contradict Mind Map, Value Zone, or phase gates.
-
-### Definition Of Done
-
-- Add or update runtime test for dashboard cockpit content.
-- Guard prevents dashboard from using raw `Assessment.is_completed`/local completion truth.
-- Ecosystem suite remains green.
-
-## Task P3-2 - Add Backend "What Changed" Feed
-
-### Problem
-
-The user needs to know not only current state, but what changed and why.
-
-Without a change feed, the platform feels static and users cannot understand cause/effect.
-
-### Required Solution
-
-Create a backend change feed from canonical events:
-
-- new evidence
-- action outcome
-- deliverable approval/staleness
-- phase gate status change
-- source_version change
-- VOS decision/risk/task update
-
-Endpoint suggestion:
-
-```text
-GET /api/v1/venture/changes
-```
-
-Response should include:
-
-- `change_type`
-- `title`
-- `summary`
-- `source_type`
-- `source_id`
-- `affected_phase`
-- `affected_deliverable_id`
-- `created_at`
-- `severity`
-- `next_action_hint`
-
-### Acceptance Criteria
-
-- Dashboard can show recent meaningful changes.
-- Mind Map and Value Zone can reuse the same feed.
-- Feed items link back to canonical records.
-
-### Definition Of Done
-
-- Ecosystem test verifies change feed after adding evidence and recording action outcome.
-- Dashboard renders at least top 3 changes.
 
 ---
 

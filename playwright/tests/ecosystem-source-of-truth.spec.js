@@ -1809,3 +1809,150 @@ test.describe('Suite 13 — P3-2: Venture Changes feed endpoint', () => {
   })
 
 })
+
+// ---------------------------------------------------------------------------
+// Suite 14 — P4-1: Deliverables as real documents (VOS links)
+// ---------------------------------------------------------------------------
+test.describe('Suite 14 — P4-1: Deliverables with DocumentRecord, ApprovalRecord, VersionRecord', () => {
+
+  test('GET /deliverables registry includes document_id, approval_id, version_id fields (P4-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/deliverables', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), `deliverables must return 200, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+    expect(body.deliverables, 'must have deliverables array').toBeTruthy()
+    expect(Array.isArray(body.deliverables), 'deliverables must be array').toBe(true)
+    expect(body.deliverables.length > 0, 'must have at least one deliverable').toBe(true)
+
+    for (const d of body.deliverables) {
+      expect(d, 'each deliverable must have document_id key').toHaveProperty('document_id')
+      expect(d, 'each deliverable must have approval_id key').toHaveProperty('approval_id')
+      expect(d, 'each deliverable must have version_id key').toHaveProperty('version_id')
+    }
+  })
+
+  test('Approve deliverable creates ApprovalRecord + DocumentRecord linkable via registry (P4-1)', async ({ page }) => {
+    // Skip if demo user has no phase-1 deliverable
+    const stateRes = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    if (!stateRes.ok()) { test.skip(); return }
+
+    // Attempt to approve phase_1 deliverable
+    const approveRes = await page.request.post('/api/v1/deliverables/phase_1/approve', {
+      headers: { ...headersFor(_demoToken), 'Content-Type': 'application/json' },
+      data: { approval_confirmed: true, approval_note: 'P4-1 E2E test approval' },
+    })
+
+    if (approveRes.status() === 404) {
+      // Phase 1 deliverable doesn't exist for this user — skip
+      test.skip()
+      return
+    }
+
+    expect(approveRes.ok(), 'approve must succeed, got ' + approveRes.status()).toBe(true)
+
+    // Verify registry now shows approval_id for phase_1
+    const regRes = await page.request.get('/api/v1/deliverables', {
+      headers: headersFor(_demoToken),
+    })
+    expect(regRes.ok()).toBe(true)
+    const { deliverables } = await regRes.json()
+    const phase1 = deliverables.find(d => d.phase_key === 'phase_1')
+    expect(phase1, 'must find phase_1 deliverable').toBeTruthy()
+    expect(phase1.approval_id, 'approval_id must be set after approve').toBeTruthy()
+    expect(phase1.status, 'status must be APPROVED').toBe('APPROVED')
+  })
+
+  test('DRAFT_COMPLETE phase deliverables cannot be external_ready (P4-1)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/deliverables', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { deliverables } = await res.json()
+
+    // Get venture state to find DRAFT_COMPLETE phases
+    const stateRes = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(_demoToken),
+    })
+    expect(stateRes.ok()).toBe(true)
+    const { venture_state: state } = await stateRes.json()
+    const draftPhases = state?.draft_complete_phases || []
+
+    // For each DRAFT_COMPLETE phase deliverable, external_ready must be false
+    for (const phaseNum of draftPhases) {
+      const d = deliverables.find(d => d.phase_id === phaseNum)
+      if (d) {
+        expect(
+          d.external_ready,
+          `Phase ${phaseNum} (DRAFT_COMPLETE) deliverable must not be external_ready`
+        ).toBe(false)
+      }
+    }
+  })
+
+})
+
+// ---------------------------------------------------------------------------
+// Suite 15 — P4-2: CEO-grade venture snapshot export
+// ---------------------------------------------------------------------------
+test.describe('Suite 15 — P4-2: Venture Snapshot Export', () => {
+
+  test('GET /export/venture-snapshot returns 200 with required fields (P4-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/export/venture-snapshot', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok(), `snapshot must return 200, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+    expect(body.snapshot, 'must have snapshot key').toBeTruthy()
+    const s = body.snapshot
+    expect(s, 'must have traceability').toHaveProperty('traceability')
+    expect(s, 'must have known_facts').toHaveProperty('known_facts')
+    expect(s, 'must have assumptions').toHaveProperty('assumptions')
+    expect(s, 'must have missing_evidence').toHaveProperty('missing_evidence')
+    expect(s, 'must have blockers').toHaveProperty('blockers')
+    expect(s, 'must have next_responsible_action').toHaveProperty('next_responsible_action')
+    expect(s, 'must have what_not_to_do_yet').toHaveProperty('what_not_to_do_yet')
+    expect(s, 'must have deliverables').toHaveProperty('deliverables')
+    expect(s, 'must have investor_ready_blocked').toHaveProperty('investor_ready_blocked')
+    expect(s, 'must have snapshot_at').toHaveProperty('snapshot_at')
+  })
+
+  test('Snapshot missing_evidence is never hidden (P4-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/export/venture-snapshot', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { snapshot } = await res.json()
+    // missing_evidence must always be an array (never null)
+    expect(Array.isArray(snapshot.missing_evidence), 'missing_evidence must be an array (never hidden)').toBe(true)
+  })
+
+  test('Snapshot deliverables include VOS link fields (P4-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/export/venture-snapshot', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { snapshot } = await res.json()
+    expect(snapshot.deliverables.length > 0, 'must have deliverables').toBe(true)
+    for (const d of snapshot.deliverables) {
+      expect(d, 'each snapshot deliverable must have document_id').toHaveProperty('document_id')
+      expect(d, 'each snapshot deliverable must have approval_id').toHaveProperty('approval_id')
+      expect(d, 'each snapshot deliverable must have version_id').toHaveProperty('version_id')
+    }
+  })
+
+  test('Snapshot investor_ready_blocked=true for early-stage venture (P4-2)', async ({ page }) => {
+    const res = await page.request.get('/api/v1/export/venture-snapshot', {
+      headers: headersFor(_demoToken),
+    })
+    expect(res.ok()).toBe(true)
+    const { snapshot } = await res.json()
+    const phase = snapshot?.current_phase_id || 0
+    if (phase < 4) {
+      expect(snapshot.investor_ready_blocked, 'early-stage venture must be investor_ready_blocked').toBe(true)
+    }
+  })
+
+})

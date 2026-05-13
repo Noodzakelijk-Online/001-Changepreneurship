@@ -705,7 +705,12 @@ class VentureOperatingRecordService:
         evidence_count: int = 0,
         phase: int | None = None,
     ) -> None:
-        """Create an ApprovalRecord when a deliverable is approved."""
+        """
+        P1-2/P4-1: Create ApprovalRecord + upsert DocumentRecord when a deliverable is approved.
+
+        P4-1: DocumentRecord is upserted by (user_id, phase, document_type='DELIVERABLE')
+        so _get_vos_links() can reliably find it by phase.
+        """
         try:
             from src.models.vos_records import ApprovalRecord, DocumentRecord
             from src.models.assessment import db
@@ -724,16 +729,45 @@ class VentureOperatingRecordService:
             )
             db.session.add(approval)
 
-            # Also mark any matching DocumentRecord as APPROVED
-            doc = DocumentRecord.query.filter_by(
-                user_id=user_id, document_type='DELIVERABLE',
-            ).filter(
-                DocumentRecord.title.like(f'%{phase_key}%')
-            ).first()
+            # P4-1: Upsert DocumentRecord by (user_id, phase, document_type='DELIVERABLE')
+            # so _get_vos_links() can find it reliably
+            doc = None
+            if phase is not None:
+                doc = DocumentRecord.query.filter_by(
+                    user_id=user_id,
+                    phase=phase,
+                    document_type='DELIVERABLE',
+                ).first()
+
+            # Fallback: title-like match (legacy)
+            if doc is None:
+                doc = DocumentRecord.query.filter_by(
+                    user_id=user_id, document_type='DELIVERABLE',
+                ).filter(
+                    DocumentRecord.title.like(f'%{phase_key}%')
+                ).first()
+
             if doc:
                 doc.status = 'APPROVED'
                 doc.approved_at = datetime.utcnow()
                 doc.updated_at = datetime.utcnow()
+                if phase is not None:
+                    doc.phase = phase
+            else:
+                # P4-1: Create DocumentRecord if none exists
+                doc = DocumentRecord(
+                    user_id=user_id,
+                    venture_id=venture_id,
+                    phase=phase,
+                    document_type='DELIVERABLE',
+                    title=f'{phase_key.replace("_", " ").title()} Deliverable',
+                    status='APPROVED',
+                    source_ids=[deliverable_id] if deliverable_id else [],
+                    evidence_ids=[],
+                    external_ready=False,
+                    approved_at=datetime.utcnow(),
+                )
+                db.session.add(doc)
 
             db.session.commit()
             logger.info('[VOS] ApprovalRecord DELIVERABLE for user=%d phase=%s', user_id, phase_key)
