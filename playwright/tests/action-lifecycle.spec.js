@@ -33,6 +33,27 @@ let _draftToken = null
 try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').trim() } catch (_) {}
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
+
+/**
+ * N0-1 pattern: direct Bearer token from file — no sessionStorage read.
+ * API tests must use this instead of reading from page.evaluate/sessionStorage.
+ */
+function headersFor(token = null) {
+  const t = token || _draftToken
+  if (!t) throw new Error('No draft token — run seed_demo_full.py and ensure global-setup ran')
+  return { Authorization: `Bearer ${t}` }
+}
+
+/**
+ * Backward-compatible synchronous authHeaders — now uses headersFor() directly.
+ * The `page` argument is accepted but IGNORED (no sessionStorage read).
+ * Existing `await authHeaders(page)` call-sites continue to work because
+ * `await` on a non-Promise simply returns the value.
+ */
+function authHeaders(_pageIgnored = null) {
+  return headersFor()
+}
+
 async function withToken(page, token) {
   if (!token) throw new Error('No draft session token — run seed_demo_full.py')
   await page.addInitScript((t) => {
@@ -40,31 +61,27 @@ async function withToken(page, token) {
   }, token)
 }
 
-async function authHeaders(page) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem('changepreneurship_session_token')
-  )
-  if (!token) throw new Error('No session token in sessionStorage')
-  return { Authorization: `Bearer ${token}` }
-}
-
 async function apiGet(page, path) {
-  const res = await page.request.get(`/api${path}`, { headers: await authHeaders(page) })
+  const res = await page.request.get(`/api${path}`, { headers: headersFor() })
   return { ok: res.ok(), status: res.status(), body: await res.json().catch(() => ({})) }
 }
 
 async function apiPost(page, path, data = {}) {
   const res = await page.request.post(`/api${path}`, {
-    headers: await authHeaders(page),
+    headers: headersFor(),
     data,
   })
   return { ok: res.ok(), status: res.status(), body: await res.json().catch(() => ({})) }
 }
 
+/**
+ * For pure API tests, navigation is no longer needed for auth.
+ * withToken is kept for any future UI-navigation tests.
+ */
 async function setup(page) {
+  // N0-1: API calls use headersFor() directly — no page navigation needed for auth.
+  // withToken is still injected for any test that later calls page.goto().
   await withToken(page, _draftToken)
-  await page.goto('/dashboard')
-  await page.waitForURL(/dashboard/, { timeout: 15_000 })
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -172,7 +189,7 @@ let _seedExecutedId = null
 
 async function seedLifecycleFixture(page) {
   const res = await page.request.post('/api/v1/test/seed-action-lifecycle', {
-    headers: await authHeaders(page),
+    headers: headersFor(),
   })
   if (!res.ok()) {
     throw new Error(`seed-action-lifecycle failed: ${res.status()} ${await res.text()}`)
@@ -192,9 +209,7 @@ test.describe('Suite 3 — Approve → Execute → Outcome', () => {
   test.beforeAll(async ({ browser }) => {
     const ctx = await browser.newContext()
     const page = await ctx.newPage()
-    await withToken(page, _draftToken)
-    await page.goto('/dashboard')
-    await page.waitForURL(/dashboard/, { timeout: 15_000 })
+    // N0-1: headersFor() supplies Bearer token directly — no page navigation needed for auth.
     await seedLifecycleFixture(page)
     await ctx.close()
   })
@@ -297,9 +312,7 @@ test.describe('Suite 4 — Full action lifecycle loop', () => {
   test.beforeAll(async ({ browser }) => {
     const ctx = await browser.newContext()
     const page = await ctx.newPage()
-    await withToken(page, _draftToken)
-    await page.goto('/dashboard')
-    await page.waitForURL(/dashboard/, { timeout: 15_000 })
+    // N0-1: headersFor() supplies Bearer token directly — no page navigation needed for auth.
     await seedLifecycleFixture(page)
     await ctx.close()
   })
@@ -368,9 +381,7 @@ test.describe('Suite 5 — S2-4: Outcome types → EvidenceLedgerEntry auto-crea
   test.beforeAll(async ({ browser }) => {
     const ctx = await browser.newContext()
     const page = await ctx.newPage()
-    await withToken(page, _draftToken)
-    await page.goto('/dashboard')
-    await page.waitForURL(/dashboard/, { timeout: 15_000 })
+    // N0-1: headersFor() supplies Bearer token directly — no page navigation needed for auth.
     const seed = await seedLifecycleFixture(page)
     _suite5ExecutedId = seed.executed_action_id
     await ctx.close()

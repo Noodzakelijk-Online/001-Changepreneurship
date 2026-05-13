@@ -30,6 +30,27 @@ try { _demoToken = readFileSync('/tmp/playwright-token.txt', 'utf-8').trim() } c
 try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').trim() } catch (_) {}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * N0-2 pattern: direct Bearer token from file — no sessionStorage read.
+ * API tests must use headersFor() instead of reading from page.evaluate/sessionStorage.
+ */
+function headersFor(token = null) {
+  const t = token || _demoToken
+  if (!t) throw new Error('No token — run seed_demo_full.py and ensure global-setup ran')
+  return { Authorization: `Bearer ${t}` }
+}
+
+/**
+ * Backward-compatible synchronous authHeaders — now uses headersFor() directly.
+ * The `page` argument is accepted but IGNORED (no sessionStorage read).
+ * Existing `await authHeaders(page)` call-sites continue to work because
+ * `await` on a non-Promise simply returns the value.
+ */
+function authHeaders(_pageIgnored = null) {
+  return headersFor()
+}
+
 async function withToken(page, token) {
   if (!token) throw new Error('No session token — run seed_demo_full.py and ensure global-setup ran')
   await page.addInitScript((t) => {
@@ -37,17 +58,9 @@ async function withToken(page, token) {
   }, token)
 }
 
-async function authHeaders(page) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem('changepreneurship_session_token')
-  )
-  if (!token) throw new Error('No session token in sessionStorage')
-  return { Authorization: `Bearer ${token}` }
-}
-
-async function apiGet(page, path) {
-  const res = await page.request.get(`/api${path}`, { headers: await authHeaders(page) })
-  if (!res.ok()) throw new Error(`GET /api${path} returned ${res.status()}`)
+async function apiGet(page, path, token = null) {
+  const res = await page.request.get(`/api${path}`, { headers: headersFor(token) })
+  if (!res.ok()) throw new Error(`GET /api${path} returned ${res.status()}: ${await res.text()}`)
   return res.json()
 }
 
@@ -57,9 +70,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('venture/state and venture/profile agree on completed_phases count', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const [stateJson, profileRes] = await Promise.all([
       apiGet(page, '/v1/venture/state'),
@@ -77,9 +87,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('venture/profile must expose draft_phases as separate field', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const profileRes = await apiGet(page, '/v1/ventures/profile')
 
@@ -97,9 +104,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('assessment /phases canonical_status must agree with venture/state phase_gates', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const [stateJson, phasesRes] = await Promise.all([
       apiGet(page, '/v1/venture/state'),
@@ -133,9 +137,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('assessment /phases validated_complete flag must only be true for VALIDATED_COMPLETE phases', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const phasesRes = await apiGet(page, '/assessment/phases')
     const phases = phasesRes?.phases ?? []
@@ -153,9 +154,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('evidence entries must have canonical evidence_status field', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const evidenceRes = await apiGet(page, '/v1/evidence')
     const entries = evidenceRes?.entries ?? []
@@ -178,9 +176,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('evidence DIRECT strength must get VALIDATING status (not VALIDATED)', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const evidenceRes = await apiGet(page, '/v1/evidence')
     const directEntries = (evidenceRes?.entries ?? []).filter(
@@ -197,9 +192,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('evidence BELIEF strength must get WEAK status', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const evidenceRes = await apiGet(page, '/v1/evidence')
     const beliefEntries = (evidenceRes?.entries ?? []).filter(
@@ -216,9 +208,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('externally validated evidence must get VALIDATED status regardless of strength', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const evidenceRes = await apiGet(page, '/v1/evidence')
     const extValidated = (evidenceRes?.entries ?? []).filter(
@@ -235,11 +224,8 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('DRAFT_COMPLETE phases must NOT count in venture/state validated_complete_phases', async ({ page }) => {
     if (!_draftToken) test.skip()
-    await withToken(page, _draftToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
-    const stateJson = await apiGet(page, '/v1/venture/state')
+    const stateJson = await apiGet(page, '/v1/venture/state', _draftToken)
     const stateRes = stateJson?.venture_state ?? stateJson
     const validatedPhases = stateRes?.validated_complete_phases ?? []
     const draftPhases = stateRes?.draft_complete_phases ?? []
@@ -264,9 +250,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('mind-map API response must not have evidence nodes with VALIDATED status from BELIEF evidence', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const [mindMapRes, evidenceRes] = await Promise.all([
       apiGet(page, '/v1/mind-map'),
@@ -313,9 +296,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
      * This contradicts VentureState and is an unacceptable cross-surface inconsistency.
      */
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const [stateJson, mindMapRes] = await Promise.all([
       apiGet(page, '/v1/venture/state'),
@@ -370,9 +350,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
   test('venture/state completed_phases count must agree with assessment /phases validated_complete count', async ({ page }) => {
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const [stateJson, phasesRes] = await Promise.all([
       apiGet(page, '/v1/venture/state'),
@@ -397,12 +374,8 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
      * This test catches the ModuleNotFoundError: No module named 'src.extensions' bug.
      */
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
-    const headers = await authHeaders(page)
-    const syncRes = await page.request.post('/api/v1/venture/state/sync', { headers })
+    const syncRes = await page.request.post('/api/v1/venture/state/sync', { headers: headersFor() })
 
     // Must not crash — any 5xx means the service failed at import/runtime
     expect(
@@ -448,12 +421,8 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
      * with HTTP 200 — making it impossible to detect the failure from the outside.
      */
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
-    const headers = await authHeaders(page)
-    const syncRes = await page.request.post('/api/v1/venture/state/sync', { headers })
+    const syncRes = await page.request.post('/api/v1/venture/state/sync', { headers: headersFor() })
     const syncJson = await syncRes.json()
 
     // The old broken pattern: sync_results is a flat dict with error key
@@ -473,9 +442,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
      * that is a counting/filter bug.
      */
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const [stateJson, evidenceRes] = await Promise.all([
       apiGet(page, '/v1/venture/state'),
@@ -523,9 +489,6 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
      * The gate evaluator and the evidence list must agree on the strength label.
      */
     if (!_demoToken) test.skip()
-    await withToken(page, _demoToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const evidenceRes = await apiGet(page, '/v1/evidence')
     const entries = evidenceRes?.entries ?? []
@@ -546,13 +509,10 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
      * the N must match what the evidence ledger actually returns.
      */
     if (!_draftToken) test.skip()
-    await withToken(page, _draftToken)
-    await page.goto('/dashboard')
-    await page.waitForLoadState('networkidle')
 
     const [stateJson, evidenceRes] = await Promise.all([
-      apiGet(page, '/v1/venture/state'),
-      apiGet(page, '/v1/evidence'),
+      apiGet(page, '/v1/venture/state', _draftToken),
+      apiGet(page, '/v1/evidence', _draftToken),
     ])
     const stateRes = stateJson?.venture_state ?? stateJson
     const entries = evidenceRes?.entries ?? []

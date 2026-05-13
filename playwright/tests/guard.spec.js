@@ -2811,3 +2811,65 @@ test('@guard Guard-AB: ecosystem-source-of-truth.spec.js must use headersFor() n
   ).toMatch(/_currentToken/)
 })
 
+// ── 141. Guard-AC: action-lifecycle.spec.js must NOT read sessionStorage for auth ──
+test('@guard Guard-AC: action-lifecycle.spec.js must use headersFor() not sessionStorage read (next_to_do N0-1)', () => {
+  const f = path.join(PLAYWRIGHT_DIR, 'tests/action-lifecycle.spec.js')
+  expect(fs.existsSync(f), 'action-lifecycle.spec.js must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must define headersFor() for direct token auth
+  expect(
+    content,
+    'Guard-AC: must define headersFor() helper for direct token auth'
+  ).toMatch(/function headersFor\s*\(/)
+
+  // Must NOT read auth token from sessionStorage in any helper
+  expect(
+    content,
+    'Guard-AC: authHeaders/apiGet/apiPost must NOT call page.evaluate/sessionStorage for the token'
+  ).not.toMatch(/sessionStorage\.getItem\s*\(\s*['"]changepreneurship_session_token['"]\s*\)/)
+
+  // apiGet must use headersFor(), not await authHeaders(page)
+  expect(
+    content,
+    'Guard-AC: apiGet must use headersFor() directly, not await authHeaders(page)'
+  ).toMatch(/headers:\s*headersFor\s*\(\s*\)/)
+
+  // authHeaders must be synchronous (function, not async function)
+  expect(
+    content,
+    'Guard-AC: authHeaders must be synchronous (not async) — no sessionStorage read needed'
+  ).toMatch(/^function authHeaders/m)
+})
+
+// ── 142. Guard-AD: platform-source-of-truth.spec.js must NOT read sessionStorage for auth ──
+test('@guard Guard-AD: platform-source-of-truth.spec.js must use headersFor() not sessionStorage read (next_to_do N0-2)', () => {
+  const f = path.join(PLAYWRIGHT_DIR, 'tests/platform-source-of-truth.spec.js')
+  expect(fs.existsSync(f), 'platform-source-of-truth.spec.js must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // Must define headersFor() for direct token auth
+  expect(
+    content,
+    'Guard-AD: must define headersFor() helper for direct token auth'
+  ).toMatch(/function headersFor\s*\(/)
+
+  // Must NOT read auth token from sessionStorage in any helper
+  expect(
+    content,
+    'Guard-AD: authHeaders/apiGet must NOT call page.evaluate/sessionStorage for the token'
+  ).not.toMatch(/sessionStorage\.getItem\s*\(\s*['"]changepreneurship_session_token['"]\s*\)/)
+
+  // apiGet must use headersFor(), not await authHeaders(page)
+  expect(
+    content,
+    'Guard-AD: apiGet must use headersFor() directly, not await authHeaders(page)'
+  ).toMatch(/headers:\s*headersFor\s*\(/)
+
+  // authHeaders must be synchronous (function, not async function)
+  expect(
+    content,
+    'Guard-AD: authHeaders must be synchronous (not async) — no sessionStorage read needed'
+  ).toMatch(/^function authHeaders/m)
+})
+
