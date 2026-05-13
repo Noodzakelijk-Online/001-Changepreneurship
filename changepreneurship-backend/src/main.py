@@ -16,6 +16,8 @@ from src.models.data_consent_log import DataConsentLog  # noqa: F401
 from src.models.venture import Venture  # noqa: F401
 from src.models.market_research import CompetitorEntry, MarketContext, MarketValidityReport  # noqa: F401
 from src.models.ecosystem import VentureStateSnapshot, PhaseInvalidationLog, EvidenceLedgerEntry  # noqa: F401 Sprint E1
+from src.models.sandbox_execution_log import SandboxExecutionLog  # noqa: F401 P2-2
+from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
 from src.utils.limiter import limiter
 from src.routes.user import user_bp
 from src.routes.auth import auth_bp
@@ -52,6 +54,9 @@ from src.routes.value_zone_v1 import value_zone_v1_bp  # Sprint S2
 from src.routes.mind_map_v1 import mind_map_v1_bp  # Sprint S2
 from src.routes.onboarding_v1 import onboarding_v1_bp  # Sprint S3
 from src.routes.vos import vos_bp  # Sprint S4-2
+if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
+        os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
+    from src.routes.sandbox import sandbox_bp as _sandbox_bp  # noqa: E402
 if os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes"):
     from src.routes.test_helpers import test_helpers_bp as _test_helpers_bp  # noqa: E402
 
@@ -169,6 +174,12 @@ app.register_blueprint(value_zone_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(mind_map_v1_bp, url_prefix="/api/v1")  # Sprint S2
 app.register_blueprint(onboarding_v1_bp, url_prefix="/api/v1")  # Sprint S3
 app.register_blueprint(vos_bp, url_prefix="/api/v1")            # Sprint S4-2
+if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
+        os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
+    try:
+        app.register_blueprint(_sandbox_bp, url_prefix='/api/v1')  # P2-2 sandbox executor
+    except Exception:
+        pass
 if os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes"):
     app.register_blueprint(_test_helpers_bp, url_prefix="/api/v1")  # E2E test helpers only
 

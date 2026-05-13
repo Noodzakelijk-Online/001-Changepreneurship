@@ -103,7 +103,12 @@ AUTO_APPROVE = {
 # P0-2: Action types with real live executors (external integration, real send).
 # Only types in this set may transition APPROVED → EXECUTING → EXECUTED automatically.
 # Currently EMPTY because no real external integrations are wired.
+# P2-2: SANDBOX_OUTREACH added when SANDBOX_EXECUTOR_ENABLED=true.
+import os as _os
 LIVE_EXECUTABLE_TYPES: set[str] = set()
+if _os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
+        _os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
+    LIVE_EXECUTABLE_TYPES = {'SANDBOX_OUTREACH'}
 
 # P0-2: Action types the user must execute manually.
 # System generates a draft/instructions artifact then waits for explicit confirmation.

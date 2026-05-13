@@ -101,3 +101,57 @@ def seed_action_lifecycle():
         'proposed_action': proposed.to_dict(),
         'executed_action': executed.to_dict(),
     }), 201
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/test/seed-sandbox-lifecycle  — P2-2
+# ---------------------------------------------------------------------------
+@test_helpers_bp.route('/test/seed-sandbox-lifecycle', methods=['POST'])
+def seed_sandbox_lifecycle():
+    """
+    P2-2: Create a SANDBOX_OUTREACH action in PROPOSED state for sandbox executor tests.
+
+    Returns: { sandbox_action_id, sandbox_action }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.models.user_action import UserAction
+    from src.models.assessment import db
+
+    _OPEN = ('PROPOSED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'STALE')
+
+    # Cancel all open SANDBOX_OUTREACH actions for clean slate
+    open_sandbox = UserAction.query.filter(
+        UserAction.user_id == user.id,
+        UserAction.action_type == 'SANDBOX_OUTREACH',
+        UserAction.approval_status.in_(_OPEN),
+    ).all()
+    for a in open_sandbox:
+        if a.can_transition_to('CANCELLED'):
+            a.transition('CANCELLED', actor='test_seed', data={'reason': 'sandbox_seed_reset'})
+    if open_sandbox:
+        db.session.commit()
+
+    action = UserAction(
+        user_id=user.id,
+        action_type='SANDBOX_OUTREACH',
+        title='E2E seed: Sandbox outreach — live executor test',
+        phase_id='market_research',
+        source='venture_state',
+        source_version='e2e_sandbox_v1',
+        rationale='P2-2 sandbox executor E2E test fixture.',
+        approval_status='PROPOSED',
+        proposed_at=datetime.utcnow(),
+        action_data={'target': 'sandbox', 'content': 'Sandbox outreach test payload'},
+    )
+    db.session.add(action)
+    db.session.commit()
+
+    logger.info('[TestHelpers] seed-sandbox-lifecycle: user_id=%d action_id=%d', user.id, action.id)
+
+    return jsonify({
+        'sandbox_action_id': action.id,
+        'sandbox_action': action.to_dict(),
+    }), 201

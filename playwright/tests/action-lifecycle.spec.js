@@ -656,3 +656,96 @@ test.describe('P2-1: execution_policy in execute response', () => {
 
 })
 
+// ---------------------------------------------------------------------------
+// P2-2: Sandbox executor — APPROVED → EXECUTING → EXECUTED (live path)
+// ---------------------------------------------------------------------------
+test.describe('P2-2: Sandbox executor live path', () => {
+
+  test('SANDBOX_OUTREACH goes APPROVED → EXECUTED via sandbox executor (P2-2)', async ({ page }) => {
+    const seedRes = await page.request.post('/api/v1/test/seed-sandbox-lifecycle', {
+      headers: headersFor(),
+    })
+    expect(seedRes.ok(), `seed-sandbox-lifecycle must succeed, got ${seedRes.status()}`).toBe(true)
+    const seedBody = await seedRes.json()
+    const actionId = seedBody.sandbox_action_id
+    expect(actionId, 'seed must return sandbox_action_id').toBeTruthy()
+
+    // Approve
+    const approveRes = await page.request.post(`/api/v1/actions/${actionId}/approve`, {
+      headers: headersFor(),
+    })
+    expect(approveRes.ok(), `approve must succeed, got ${approveRes.status()}`).toBe(true)
+    const approveBody = await approveRes.json()
+    expect(approveBody.action?.approval_status, 'must be APPROVED after approve').toBe('APPROVED')
+
+    // Execute — must go directly to EXECUTED (no manual confirmation needed)
+    const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+    })
+    expect(execRes.ok(), `execute must succeed, got ${execRes.status()}`).toBe(true)
+
+    const body = await execRes.json()
+    const resultAction = body.action
+
+    expect(
+      resultAction?.approval_status,
+      `P2-2: sandbox executor must produce EXECUTED. Got: ${resultAction?.approval_status}`
+    ).toBe('EXECUTED')
+
+    const artifact = body.artifact
+    expect(artifact, 'execute response must include artifact').toBeTruthy()
+    expect(artifact.execution_mode, 'execution_mode must be LIVE_EXTERNAL_SEND').toBe('LIVE_EXTERNAL_SEND')
+    expect(artifact.executor_type, 'executor_type must be SANDBOX_WEBHOOK').toBe('SANDBOX_WEBHOOK')
+    expect(artifact.external_request_id, 'must have external_request_id').toBeTruthy()
+    expect(artifact.external_receipt_id, 'must have external_receipt_id').toBeTruthy()
+    expect(artifact.content_hash, 'must have content_hash').toBeTruthy()
+    expect(artifact.execution_started_at, 'must have execution_started_at').toBeTruthy()
+    expect(artifact.execution_finished_at, 'must have execution_finished_at').toBeTruthy()
+    expect(artifact.approval_id, 'must have approval_id').toBeTruthy()
+    expect(artifact.result_summary, 'must have result_summary').toBeTruthy()
+    expect(artifact.manual_confirmation_required, 'manual_confirmation_required must be false').toBe(false)
+  })
+
+  test('Sandbox executor: same action cannot execute twice (idempotency) (P2-2)', async ({ page }) => {
+    const seedRes = await page.request.post('/api/v1/test/seed-sandbox-lifecycle', {
+      headers: headersFor(),
+    })
+    if (!seedRes.ok()) { test.skip(); return }
+    const seedBody = await seedRes.json()
+    const actionId = seedBody.sandbox_action_id
+
+    await page.request.post(`/api/v1/actions/${actionId}/approve`, { headers: headersFor() })
+
+    const exec1 = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+    })
+    expect(exec1.ok(), 'first execute must succeed').toBe(true)
+    const body1 = await exec1.json()
+    expect(body1.action?.approval_status, 'must be EXECUTED after first execute').toBe('EXECUTED')
+
+    const exec2 = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+    })
+    expect(exec2.ok(), 'second execute must fail — action already EXECUTED').toBe(false)
+    expect([400, 409, 422]).toContain(exec2.status())
+  })
+
+  test('VALIDATION_OUTREACH still → MANUAL_SEND_REQUIRED (sandbox does not affect other types) (P2-2)', async ({ page }) => {
+    const seed = await seedLifecycleFixture(page)
+    const actionId = seed.proposed_action_id
+
+    await page.request.post(`/api/v1/actions/${actionId}/approve`, { headers: headersFor() })
+
+    const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+    })
+    expect(execRes.ok(), 'execute must succeed').toBe(true)
+    const body = await execRes.json()
+
+    expect(
+      body.action?.approval_status,
+      'VALIDATION_OUTREACH must still be MANUAL_SEND_REQUIRED'
+    ).toBe('MANUAL_SEND_REQUIRED')
+  })
+
+})

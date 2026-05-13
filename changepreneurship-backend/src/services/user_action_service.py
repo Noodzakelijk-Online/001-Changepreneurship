@@ -411,10 +411,35 @@ class UserActionService:
 
     def _run_live_executor(self, action: UserAction, user_id: int) -> dict:
         """
-        P0-2: Dispatch to a real external integration.
-        In MVP this should never be called (LIVE_EXECUTABLE_TYPES is empty).
-        Raises ActionExecutionError if called unexpectedly.
+        P0-2/P2-2: Dispatch to a real external integration.
+
+        P2-2: Routes SANDBOX_OUTREACH → SandboxWebhookExecutor.
+        All other types raise — add to LIVE_EXECUTABLE_TYPES only when wired.
         """
+        from src.models.user_action import LIVE_EXECUTABLE_TYPES
+
+        if action.action_type == 'SANDBOX_OUTREACH':
+            from src.services.sandbox_webhook_executor import SandboxWebhookExecutor
+            from src.models.venture_record import VentureRecord
+            venture = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
+            venture_id = venture.id if venture else None
+
+            # Find connection_id from policy if available (non-critical)
+            connection_id = None
+            try:
+                from src.services.action_execution_policy import ActionExecutionPolicyService
+                policy = ActionExecutionPolicyService().evaluate(action, user_id)
+                connection_id = policy.get('connection_id')
+            except Exception:
+                pass
+
+            return SandboxWebhookExecutor().execute(
+                action=action,
+                user_id=user_id,
+                venture_id=venture_id,
+                connection_id=connection_id,
+            )
+
         raise ValueError(
             f'No live executor registered for {action.action_type}. '
             'Add to LIVE_EXECUTABLE_TYPES only when a real integration is wired.'

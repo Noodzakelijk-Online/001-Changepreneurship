@@ -2940,3 +2940,72 @@ test('@guard Guard-AG: action_execution_policy.py must NOT add types to LIVE_EXE
   )
 })
 
+// ── 146. Guard-AH: SandboxWebhookExecutor must exist with idempotency check (P2-2) ──
+test('@guard Guard-AH: sandbox_webhook_executor.py must exist with idempotency + all P2-2 fields (P2-2)', () => {
+  const f = path.join(BE_SRC, 'services/sandbox_webhook_executor.py')
+  expect(fs.existsSync(f), 'services/sandbox_webhook_executor.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'must define SandboxWebhookExecutor').toMatch(/class SandboxWebhookExecutor/)
+  expect(content, 'must store connection_id').toMatch(/connection_id/)
+  expect(content, 'must set execution_mode = LIVE_EXTERNAL_SEND').toMatch(/LIVE_EXTERNAL_SEND/)
+  expect(content, 'must store content_hash').toMatch(/content_hash/)
+  expect(content, 'must store external_request_id').toMatch(/external_request_id/)
+  expect(content, 'must store external_receipt_id').toMatch(/external_receipt_id/)
+  expect(content, 'must store execution_started_at').toMatch(/execution_started_at/)
+  expect(content, 'must store approval_id').toMatch(/approval_id/)
+  expect(content, 'must store result_summary').toMatch(/result_summary/)
+  expect(content, 'must have idempotency check').toMatch(/already executed|Cannot execute twice|existing/)
+  expect(content, 'live execution must set manual_confirmation_required=False').toMatch(
+    /manual_confirmation_required.*False/
+  )
+})
+
+// ── 147. Guard-AI: SandboxExecutionLog model must exist with required columns (P2-2) ──
+test('@guard Guard-AI: sandbox_execution_log.py model must exist with all P2-2 audit columns (P2-2)', () => {
+  const f = path.join(BE_SRC, 'models/sandbox_execution_log.py')
+  expect(fs.existsSync(f), 'models/sandbox_execution_log.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  expect(content, 'must define SandboxExecutionLog').toMatch(/class SandboxExecutionLog/)
+  expect(content, 'must have connection_id column').toMatch(/connection_id/)
+  expect(content, 'must have executor_type column').toMatch(/executor_type/)
+  expect(content, 'must have execution_mode column').toMatch(/execution_mode/)
+  expect(content, 'must have content_hash column').toMatch(/content_hash/)
+  expect(content, 'must have external_request_id column').toMatch(/external_request_id/)
+  expect(content, 'must have external_receipt_id column').toMatch(/external_receipt_id/)
+  expect(content, 'must have approval_id column').toMatch(/approval_id/)
+  expect(content, 'must have result_summary column').toMatch(/result_summary/)
+  expect(content, 'must have status column').toMatch(/status/)
+})
+
+// ── 148. Guard-AJ: SANDBOX_OUTREACH must only be in LIVE_EXECUTABLE_TYPES when env enabled (P2-2) ──
+test('@guard Guard-AJ: SANDBOX_OUTREACH must only enter LIVE_EXECUTABLE_TYPES via env guard (P2-2)', () => {
+  const f = path.join(BE_SRC, 'models/user_action.py')
+  expect(fs.existsSync(f), 'models/user_action.py must exist').toBeTruthy()
+  const content = readFile(f)
+
+  // LIVE_EXECUTABLE_TYPES must start as empty set (not pre-populated)
+  expect(
+    content,
+    'LIVE_EXECUTABLE_TYPES must start as empty set()'
+  ).toMatch(/LIVE_EXECUTABLE_TYPES\s*(?::\s*set\[str\])?\s*=\s*set\(\)/)
+
+  // SANDBOX_OUTREACH must be inside an env-gated block (getenv must appear before SANDBOX_OUTREACH)
+  const getenvIdx = content.indexOf('getenv')
+  const sandboxIdx = content.indexOf("'SANDBOX_OUTREACH'")
+  expect(getenvIdx, 'getenv must appear before SANDBOX_OUTREACH assignment').toBeGreaterThan(-1)
+  expect(sandboxIdx, 'SANDBOX_OUTREACH must be present').toBeGreaterThan(-1)
+  expect(
+    getenvIdx < sandboxIdx,
+    'SANDBOX_OUTREACH must appear after getenv guard (env-gated)'
+  ).toBe(true)
+
+  // _run_live_executor must route SANDBOX_OUTREACH to SandboxWebhookExecutor
+  const svcF = path.join(BE_SRC, 'services/user_action_service.py')
+  const svcContent = readFile(svcF)
+  expect(svcContent, '_run_live_executor must handle SANDBOX_OUTREACH').toMatch(
+    /SANDBOX_OUTREACH[\s\S]{0,300}SandboxWebhookExecutor|SandboxWebhookExecutor[\s\S]{0,300}SANDBOX_OUTREACH/
+  )
+})
+
