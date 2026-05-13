@@ -276,7 +276,7 @@ function PhaseDataPreview({ phase, data }) {
         {data.decision && <p className="text-xs text-slate-400">{data.decision?.replace(/_/g, ' ')}</p>}
       </div>
     )
-    default: return <p className="text-xs text-slate-500 mt-1">Completed</p>
+    default: return null
   }
 }
 

@@ -2263,8 +2263,9 @@ test.describe('Suite 19 -- P7-2: Venture Safety Guidance', () => {
   })
 
   test('Early phase user receives DO_NOT_LAUNCH_YET warning (P7-2)', async ({ page }) => {
+    if (!_draftToken) return test.skip()
     const res = await page.request.get('/api/v1/venture/safety', {
-      headers: headersFor(_demoToken),
+      headers: headersFor(_draftToken),
     })
     expect(res.ok()).toBe(true)
     const { safety } = await res.json()
@@ -2873,6 +2874,87 @@ test.describe('Suite 25 -- P7-1: FounderOperatingMatrixService', () => {
     if (state.next_required_action) {
       expect(state.next_required_action.founder_matrix.safety_modifiers)
         .toEqual(expect.arrayContaining(['recommend_no_code_manual_validation', 'spend_gate_required']))
+    }
+  })
+
+})
+
+// =============================================================================
+// Suite 26 -- QF: Source-of-Truth DoD Tests
+// =============================================================================
+test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
+
+  // ── QF-0: Cross-surface count agreement ─────────────────────────────────────
+  test('QF-0: dashboard "phases completed" count matches venture_state.phase_summary.validated_complete_count', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    // 1. Get canonical count from API
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
+    expect(stateRes.ok(), `venture/state must return 200, got ${stateRes.status()}`).toBe(true)
+    const state = (await stateRes.json()).venture_state
+    const validatedCount = state.phase_summary.validated_complete_count
+    expect(typeof validatedCount, 'validated_complete_count must be a number').toBe('number')
+    expect(validatedCount, 'validated_complete_count must be 0–7').toBeGreaterThanOrEqual(0)
+    expect(validatedCount, 'validated_complete_count must be 0–7').toBeLessThanOrEqual(7)
+
+    // 2. Navigate to dashboard and confirm UI matches
+    await withToken(page, _demoToken)
+    await page.goto('/dashboard')
+    await page.waitForLoadState('networkidle')
+
+    // Dashboard renders "{count}/7" next to "phases completed" label
+    const phasesCard = page.locator('div').filter({ has: page.locator('p', { hasText: 'phases completed' }) }).last()
+    await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
+    await expect(phasesCard).toContainText(`${validatedCount}/7`)
+  })
+
+  // ── QF-8: phase_summary uses canonical validated/draft vocabulary ─────────
+  test('QF-8: phase_summary counts sum to 7 and separate validated from draft', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
+    expect(stateRes.ok()).toBe(true)
+    const ps = (await stateRes.json()).venture_state?.phase_summary
+
+    expect(ps, 'phase_summary must be present').toBeTruthy()
+    expect(typeof ps.validated_complete_count, 'validated_complete_count required').toBe('number')
+    expect(typeof ps.draft_complete_count,     'draft_complete_count required').toBe('number')
+    expect(typeof ps.in_progress_count,        'in_progress_count required').toBe('number')
+    expect(typeof ps.not_started_count,        'not_started_count required').toBe('number')
+
+    // All counts must sum to 7 (total phases in platform)
+    const total = (ps.validated_complete_count ?? 0)
+                + (ps.draft_complete_count ?? 0)
+                + (ps.blocked_count ?? 0)
+                + (ps.in_progress_count ?? 0)
+                + (ps.not_started_count ?? 0)
+    expect(total, `phase_summary counts must sum to 7, got ${total}`).toBe(7)
+
+    // Validated and draft must never exceed total individually
+    expect(ps.validated_complete_count, 'validated must be ≤ 7').toBeLessThanOrEqual(7)
+    expect(
+      ps.validated_complete_count + ps.draft_complete_count,
+      'validated + draft must not exceed 7'
+    ).toBeLessThanOrEqual(7)
+  })
+
+  // ── QF-9: not_ready_for canonical structure ───────────────────────────────
+  test('QF-9: venture_state.not_ready_for is a canonical array with all required contract fields', async ({ page }) => {
+    if (!_demoToken) test.skip()
+
+    const stateRes = await page.request.get('/api/v1/venture/state', { headers: headersFor() })
+    expect(stateRes.ok()).toBe(true)
+    const state = (await stateRes.json()).venture_state
+
+    expect(Array.isArray(state.not_ready_for), 'not_ready_for must be an array').toBe(true)
+    for (const w of state.not_ready_for) {
+      expect(w.code,     `entry must have code`).toBeTruthy()
+      expect(w.activity, `entry (${w.code}) must have activity`).toBeTruthy()
+      expect(w.severity, `entry (${w.code}) must have severity`).toBeTruthy()
+      expect(w.reason,   `entry (${w.code}) must have reason`).toBeTruthy()
+      expect(Array.isArray(w.depends_on), `entry (${w.code}) depends_on must be array`).toBe(true)
+      expect(w.cleared_by, `entry (${w.code}) must have cleared_by`).toBeTruthy()
+      expect(['HIGH', 'MEDIUM', 'LOW'], `entry (${w.code}) severity must be HIGH/MEDIUM/LOW`).toContain(w.severity)
     }
   })
 
