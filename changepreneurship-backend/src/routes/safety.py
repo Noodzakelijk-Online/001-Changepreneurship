@@ -252,6 +252,25 @@ def create_connection():
 
     db.session.add(conn)
     db.session.commit()
+
+    # P1-2: Record IntegrationRecord (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
+        _vos.record_integration_connected(
+            user_id,
+            _v.id if _v else None,
+            platform=conn.platform,
+            connection_id=conn.id,
+            permission_level=conn.permission_level,
+            has_token=bool(data.get('access_token')),
+        )
+    except Exception:
+        import logging as _logging
+        _logging.getLogger(__name__).warning('[Safety] VOS integration wiring failed user_id=%d', user_id)
+
     return jsonify({
         'message': 'Connection created',
         'connection': conn.to_dict(),
@@ -285,8 +304,28 @@ def revoke_connection(connection_id):
     if conn.connection_status == STATUS_REVOKED:
         return jsonify({'message': 'Connection already revoked'}), 200
 
+    _platform = conn.platform
+    _conn_id = conn.id
     conn.revoke()
     db.session.commit()
+
+    # P1-2: Record IntegrationRecord revoked (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
+        _vos.record_integration_revoked(
+            user_id,
+            _v.id if _v else None,
+            platform=_platform,
+            connection_id=_conn_id,
+            reason='REVOKED',
+        )
+    except Exception:
+        import logging as _logging
+        _logging.getLogger(__name__).warning('[Safety] VOS integration revoke wiring failed user_id=%d', user_id)
+
     return jsonify({'message': 'Connection revoked', 'connection': conn.to_dict()}), 200
 
 
@@ -306,8 +345,28 @@ def delete_connection(connection_id):
             'error': 'Revoke the connection before deleting it'
         }), 409
 
+    _platform = conn.platform
+    _conn_id = conn.id
     db.session.delete(conn)
     db.session.commit()
+
+    # P1-2: Record IntegrationRecord deleted (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
+        _vos.record_integration_revoked(
+            user_id,
+            _v.id if _v else None,
+            platform=_platform,
+            connection_id=_conn_id,
+            reason='DELETED',
+        )
+    except Exception:
+        import logging as _logging
+        _logging.getLogger(__name__).warning('[Safety] VOS integration delete wiring failed user_id=%d', user_id)
+
     return jsonify({'message': 'Connection deleted'}), 200
 
 

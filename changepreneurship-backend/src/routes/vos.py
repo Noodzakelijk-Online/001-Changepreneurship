@@ -77,14 +77,36 @@ def vos_summary():
         'approvals', 'versions',
     ]
     summary['missing_record_types'] = []
-    # P0-4: honesty fields — v1_full requires all record types to have write paths
+
+    # P1-1: per-family operational status audit
+    try:
+        record_operational_status = _vos_service.compute_operational_status(user.id, venture_id)
+    except Exception:
+        logger.exception('[VOS] operational status computation failed user_id=%d', user.id)
+        record_operational_status = []
+    summary['record_operational_status'] = record_operational_status
+
+    # Compute missing_write_paths dynamically from operational status
+    missing_write_paths = [
+        s['record_type']
+        for s in record_operational_status
+        if not s.get('write_path_exists', False)
+    ]
+    summary['missing_write_paths'] = missing_write_paths
+
+    # P0-4: honesty fields
     summary['maturity'] = 'structural'
-    summary['missing_write_paths'] = ['relationships', 'integrations', 'versions']
-    summary['not_full_reason'] = (
-        'VOS is v1_structural: all 12 record types have structural support (models + read '
-        'endpoints). v1_full requires all record types to have product-event write paths. '
-        'relationships, integrations, and versions do not yet have write paths.'
-    )
+    if missing_write_paths:
+        summary['not_full_reason'] = (
+            f'VOS is v1_structural: all 12 record types have structural support (models + read '
+            f'endpoints). v1_full requires all record types to have product-event write paths. '
+            f'Missing write paths: {", ".join(missing_write_paths)}.'
+        )
+    else:
+        summary['not_full_reason'] = (
+            'VOS is v1_structural with all write paths wired. '
+            'v1_full upgrade requires all 12 record types to have write-path tests passing.'
+        )
     return jsonify({'vos': summary}), 200
 
 

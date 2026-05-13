@@ -352,6 +352,26 @@ def approve_deliverable(phase_key: str):
     except Exception:
         logger.warning('[Deliverables] VOS approve wiring failed user_id=%d', user.id)
 
+    # P1-3: Record VersionRecord for this approval (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos2 = VentureOperatingRecordService()
+        _v2 = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _phase_int2 = int(phase_key.split('_')[1]) if '_' in phase_key else None
+        _vos2.record_version_created(
+            user.id,
+            _v2.id if _v2 else None,
+            target_type='deliverable',
+            target_id=getattr(rec, 'id', None),
+            source_version=f'{phase_key}_approved_{approved_at.strftime("%Y%m%dT%H%M%S")}',
+            previous_source_version=None,
+            change_reason='APPROVED',
+            phase=_phase_int2,
+        )
+    except Exception:
+        logger.warning('[Deliverables] VOS version record wiring failed user_id=%d', user.id)
+
     return jsonify({
         'phase_key': phase_key,
         'label': label,
@@ -532,6 +552,27 @@ def export_deliverable(phase_key: str):
         )
     except Exception:
         logger.warning('[Deliverables] VOS export wiring failed user_id=%d', user.id)
+
+    # P1-3: Record VersionRecord for this export (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _now = datetime.now(timezone.utc)
+        _vos3 = VentureOperatingRecordService()
+        _v3 = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _phase_int3 = int(phase_key.split('_')[1]) if '_' in phase_key else None
+        _vos3.record_version_created(
+            user.id,
+            _v3.id if _v3 else None,
+            target_type='deliverable_export',
+            target_id=getattr(rec, 'id', None),
+            source_version=f'{phase_key}_exported_{_now.strftime("%Y%m%dT%H%M%S")}',
+            previous_source_version=None,
+            change_reason='EXPORTED',
+            phase=_phase_int3,
+        )
+    except Exception:
+        logger.warning('[Deliverables] VOS version export wiring failed user_id=%d', user.id)
 
     return resp
 

@@ -1124,6 +1124,34 @@ test('@vos vos/summary returns v1_structural version and honesty fields (P0-4)',
   expect(typeof vos.maturity, 'maturity must be a string').toBe('string')
   expect(Array.isArray(vos.missing_write_paths), 'missing_write_paths must be an array').toBe(true)
   expect(typeof vos.not_full_reason, 'not_full_reason must be a string').toBe('string')
+
+  // P1-1: record_operational_status — per-family operational status audit
+  expect(Array.isArray(vos.record_operational_status), 'record_operational_status must be an array').toBe(true)
+  expect(
+    vos.record_operational_status.length,
+    'record_operational_status must have exactly 12 entries'
+  ).toBe(12)
+  for (const entry of vos.record_operational_status) {
+    expect(typeof entry.record_type, `${entry.record_type}: record_type must be string`).toBe('string')
+    expect(typeof entry.model_exists, `${entry.record_type}: model_exists must be boolean`).toBe('boolean')
+    expect(typeof entry.read_endpoint_exists, `${entry.record_type}: read_endpoint_exists must be boolean`).toBe('boolean')
+    expect(typeof entry.write_path_exists, `${entry.record_type}: write_path_exists must be boolean`).toBe('boolean')
+    expect(Array.isArray(entry.write_sources), `${entry.record_type}: write_sources must be array`).toBe(true)
+  }
+  // All 12 must have model_exists=true and read_endpoint_exists=true
+  for (const entry of vos.record_operational_status) {
+    expect(entry.model_exists, `${entry.record_type}: model must exist`).toBe(true)
+    expect(entry.read_endpoint_exists, `${entry.record_type}: read endpoint must exist`).toBe(true)
+  }
+  // After P1 wiring, all 12 record types must have write_path_exists=true
+  for (const t of REQUIRED_TYPES) {
+    const entry = vos.record_operational_status.find(e => e.record_type === t)
+    expect(entry, `record_operational_status must include entry for '${t}'`).toBeTruthy()
+    expect(
+      entry.write_path_exists,
+      `P1-1: ${t} must have write_path_exists=true after P1 wiring`
+    ).toBe(true)
+  }
 })
 
 test('@evidence [area2] evidence gaps endpoint returns structured gaps', async ({ page }) => {

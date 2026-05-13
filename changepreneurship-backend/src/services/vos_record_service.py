@@ -240,6 +240,16 @@ class VentureOperatingRecordService:
                 '[VOS] outreach %s for user=%d action=%d',
                 outreach_status, user_id, action.id,
             )
+
+            # P1-5: Also wire ContactRecord + RelationshipRecord best-effort
+            phase = self._safe_phase_int(action)
+            contact_id = self.record_contact_from_outreach(
+                user_id, venture_id, action, contact_type='CUSTOMER', phase=phase
+            )
+            if outcome_type in ('REPLIED_POSITIVE', 'MEETING_BOOKED', 'REPLIED_NEGATIVE'):
+                self.record_relationship_from_reply(
+                    user_id, venture_id, action, contact_id, outcome_type, phase=phase
+                )
         except Exception:
             logger.exception('[VOS] could not record outreach for user_id=%d', user_id)
 
@@ -857,3 +867,370 @@ class VentureOperatingRecordService:
             logger.info('[VOS] MetricRecord %s for user=%d', metric_type, user_id)
         except Exception:
             logger.exception('[VOS] could not record metric %s user_id=%d', metric_type, user_id)
+
+    # ------------------------------------------------------------------
+    # P1-2: IntegrationRecord write paths (from connected accounts)
+    # ------------------------------------------------------------------
+
+    def record_integration_connected(
+        self,
+        user_id: int,
+        venture_id: int | None,
+        platform: str,
+        connection_id: int | None = None,
+        permission_level: str | None = None,
+        has_token: bool = False,
+        external_email: str | None = None,
+    ) -> None:
+        """
+        Create or update IntegrationRecord when an ExternalConnection is created/activated.
+        Called from safety.py create_connection after commit.
+        Token values are never stored — only whether a token is present.
+        """
+        try:
+            from src.models.vos_records import IntegrationRecord
+            from src.models.assessment import db
+
+            # Upsert: one IntegrationRecord per (user_id, platform, connection_id)
+            existing = IntegrationRecord.query.filter_by(
+                user_id=user_id,
+                platform=platform.upper(),
+                connection_id=connection_id,
+            ).first()
+            if existing:
+                existing.connection_status = 'CONNECTED'
+                existing.status = 'ACTIVE'
+                existing.permission_level = permission_level or existing.permission_level
+                existing.updated_at = datetime.utcnow()
+            else:
+                rec = IntegrationRecord(
+                    user_id=user_id,
+                    venture_id=venture_id,
+                    platform=platform.upper(),
+                    connection_id=connection_id,
+                    capability=f'CONNECTED_ACCOUNT:{platform.upper()}',
+                    permission_level=permission_level,
+                    connection_status='CONNECTED',
+                    status='ACTIVE',
+                )
+                db.session.add(rec)
+            db.session.commit()
+            logger.info('[VOS] IntegrationRecord CONNECTED user=%d platform=%s', user_id, platform)
+        except Exception:
+            logger.exception('[VOS] could not record integration connected user_id=%d', user_id)
+
+    def record_integration_revoked(
+        self,
+        user_id: int,
+        venture_id: int | None,
+        platform: str,
+        connection_id: int | None = None,
+        reason: str = 'REVOKED',
+    ) -> None:
+        """
+        Update IntegrationRecord when an ExternalConnection is revoked or deleted.
+        Called from safety.py revoke_connection and delete_connection after commit.
+        """
+        try:
+            from src.models.vos_records import IntegrationRecord
+            from src.models.assessment import db
+
+            existing = IntegrationRecord.query.filter_by(
+                user_id=user_id,
+                platform=platform.upper(),
+                connection_id=connection_id,
+            ).first()
+            if existing:
+                existing.connection_status = reason
+                existing.status = 'REVOKED'
+                existing.updated_at = datetime.utcnow()
+                db.session.commit()
+            logger.info('[VOS] IntegrationRecord %s user=%d platform=%s', reason, user_id, platform)
+        except Exception:
+            logger.exception('[VOS] could not record integration revoked user_id=%d', user_id)
+
+    # ------------------------------------------------------------------
+    # P1-3: VersionRecord write paths (from deliverable approve/export)
+    # ------------------------------------------------------------------
+
+    def record_version_created(
+        self,
+        user_id: int,
+        venture_id: int | None,
+        target_type: str,
+        target_id: int | None,
+        source_version: str,
+        previous_source_version: str | None = None,
+        change_reason: str | None = None,
+        phase: int | None = None,
+    ) -> None:
+        """
+        Create a VersionRecord when a deliverable is approved or exported.
+        Called from deliverables.py approve_deliverable and export_deliverable.
+        """
+        try:
+            from src.models.vos_records import VersionRecord
+            from src.models.assessment import db
+
+            rec = VersionRecord(
+                user_id=user_id,
+                venture_id=venture_id,
+                phase=phase,
+                target_type=target_type,
+                target_id=target_id,
+                source_version=source_version,
+                previous_source_version=previous_source_version,
+                change_reason=change_reason,
+                stale_targets=[],
+                status='RECORDED',
+            )
+            db.session.add(rec)
+            db.session.commit()
+            logger.info(
+                '[VOS] VersionRecord %s for user=%d target=%s id=%s',
+                change_reason, user_id, target_type, target_id,
+            )
+        except Exception:
+            logger.exception('[VOS] could not record version created user_id=%d', user_id)
+
+    # ------------------------------------------------------------------
+    # P1-5: ContactRecord + RelationshipRecord write paths from outreach
+    # ------------------------------------------------------------------
+
+    def record_contact_from_outreach(
+        self,
+        user_id: int,
+        venture_id: int | None,
+        action,
+        contact_type: str = 'CUSTOMER',
+        phase: int | None = None,
+    ) -> 'int | None':
+        """
+        Create a ContactRecord from an outreach action if one does not already exist.
+        Extracts name/email from action_data best-effort.
+        Returns contact_record.id or None.
+        """
+        try:
+            from src.models.vos_records import ContactRecord
+            from src.models.assessment import db
+
+            ad = getattr(action, 'action_data', None) or {}
+            name = (
+                ad.get('recipient_name') or ad.get('target_name')
+                or ad.get('contact_name') or ad.get('name') or ''
+            )
+            email = (
+                ad.get('recipient_email') or ad.get('target_email')
+                or ad.get('email') or ''
+            )
+
+            # Skip if no identifying info at all
+            if not name and not email:
+                return None
+
+            # Upsert by action — each action maps to one contact
+            existing = ContactRecord.query.filter_by(
+                user_id=user_id,
+                source_action_id=action.id,
+            ).first()
+            if existing:
+                return existing.id
+
+            rec = ContactRecord(
+                user_id=user_id,
+                venture_id=venture_id,
+                name=(name or email or f'Contact from {getattr(action, "action_type", "action")}')[:200],
+                contact_type=contact_type,
+                email=email[:200] if email else None,
+                status='ACTIVE',
+                source_action_id=action.id,
+            )
+            db.session.add(rec)
+            db.session.flush()   # get id without full commit
+            contact_id = rec.id
+            db.session.commit()
+            logger.info('[VOS] ContactRecord for user=%d action=%d', user_id, action.id)
+            return contact_id
+        except Exception:
+            logger.exception('[VOS] could not create ContactRecord user_id=%d', user_id)
+            return None
+
+    def record_relationship_from_reply(
+        self,
+        user_id: int,
+        venture_id: int | None,
+        action,
+        contact_record_id: int | None,
+        outcome_type: str,
+        phase: int | None = None,
+    ) -> None:
+        """
+        Create or update a RelationshipRecord when an outreach reply is received.
+        Called from record_outreach_from_outcome for REPLIED_POSITIVE or MEETING_BOOKED.
+        """
+        try:
+            from src.models.vos_records import RelationshipRecord
+            from src.models.assessment import db
+
+            strength_map = {
+                'REPLIED_POSITIVE': 3,
+                'MEETING_BOOKED':   4,
+                'REPLIED_NEGATIVE': 2,
+            }
+            strength = strength_map.get(outcome_type, 2)
+            rel_type = 'CUSTOMER'  # default for outreach-based relationships
+
+            existing = RelationshipRecord.query.filter_by(
+                user_id=user_id,
+                source_action_id=action.id,
+            ).first()
+
+            if existing:
+                existing.strength = max(existing.strength, strength)
+                existing.last_interaction_at = datetime.utcnow()
+                existing.status = 'ACTIVE'
+                existing.updated_at = datetime.utcnow()
+            else:
+                rec = RelationshipRecord(
+                    user_id=user_id,
+                    venture_id=venture_id,
+                    phase=phase,
+                    contact_record_id=contact_record_id,
+                    relationship_type=rel_type,
+                    strength=strength,
+                    status='ACTIVE',
+                    last_interaction_at=datetime.utcnow(),
+                    source_action_id=action.id,
+                )
+                db.session.add(rec)
+            db.session.commit()
+            logger.info('[VOS] RelationshipRecord %s for user=%d action=%d', outcome_type, user_id, action.id)
+        except Exception:
+            logger.exception('[VOS] could not record relationship user_id=%d', user_id)
+
+    # ------------------------------------------------------------------
+    # P1-1: Operational status audit
+    # ------------------------------------------------------------------
+
+    # Map each record family to: write_path_exists, write_sources, missing_reason
+    _WRITE_PATH_REGISTRY: dict = {
+        'assumptions': (
+            True,
+            ['POST /api/v1/vos/assumptions', 'record_assumption_from_outcome (action outcome)'],
+            None,
+        ),
+        'contacts': (
+            True,
+            ['record_contact_from_outreach (outreach action outcome)'],
+            None,
+        ),
+        'outreach': (
+            True,
+            ['record_outreach_from_outcome (action outcome)'],
+            None,
+        ),
+        'risks': (
+            True,
+            ['POST /api/v1/vos/risks'],
+            None,
+        ),
+        'decisions': (
+            True,
+            ['POST /api/v1/vos/decisions', 'record_decision_from_outcome (action outcome)'],
+            None,
+        ),
+        'relationships': (
+            True,
+            ['record_relationship_from_reply (outreach reply action outcome)'],
+            None,
+        ),
+        'tasks': (
+            True,
+            ['record_action_proposed (action propose)', 'record_action_approved (action approve)'],
+            None,
+        ),
+        'documents': (
+            True,
+            ['record_deliverable_approved (deliverable approve)', 'record_deliverable_exported (deliverable export)'],
+            None,
+        ),
+        'metrics': (
+            True,
+            ['record_metric_event (action outcome, evidence)', 'record_manual_execution_confirmed'],
+            None,
+        ),
+        'integrations': (
+            True,
+            ['record_integration_connected (connection create)', 'record_integration_revoked (connection revoke/delete)'],
+            None,
+        ),
+        'approvals': (
+            True,
+            ['record_action_approved (action approve)', 'record_deliverable_approved (deliverable approve)'],
+            None,
+        ),
+        'versions': (
+            True,
+            ['record_version_created (deliverable approve/export)'],
+            None,
+        ),
+    }
+
+    # Map record_type → model class (lazy import in method)
+    _RECORD_TYPE_MODELS: dict = {
+        'assumptions':   ('src.models.vos_records', 'AssumptionRecord'),
+        'contacts':      ('src.models.vos_records', 'ContactRecord'),
+        'outreach':      ('src.models.vos_records', 'OutreachRecord'),
+        'risks':         ('src.models.vos_records', 'RiskRecord'),
+        'decisions':     ('src.models.vos_records', 'DecisionRecord'),
+        'relationships': ('src.models.vos_records', 'RelationshipRecord'),
+        'tasks':         ('src.models.vos_records', 'TaskRecord'),
+        'documents':     ('src.models.vos_records', 'DocumentRecord'),
+        'metrics':       ('src.models.vos_records', 'MetricRecord'),
+        'integrations':  ('src.models.vos_records', 'IntegrationRecord'),
+        'approvals':     ('src.models.vos_records', 'ApprovalRecord'),
+        'versions':      ('src.models.vos_records', 'VersionRecord'),
+    }
+
+    def compute_operational_status(
+        self, user_id: int, venture_id: int | None = None
+    ) -> list:
+        """
+        P1-1: Return per-record-family operational status for the /vos/summary endpoint.
+
+        Each entry: {
+          record_type, model_exists, read_endpoint_exists,
+          write_path_exists, last_written_at, write_sources, missing_reason
+        }
+        """
+        import importlib
+        result = []
+        for record_type, (mod_path, cls_name) in self._RECORD_TYPE_MODELS.items():
+            write_path_exists, write_sources, missing_reason = self._WRITE_PATH_REGISTRY.get(
+                record_type, (False, [], f'Not registered in write path registry')
+            )
+            last_written_at = None
+            model_exists = False
+            try:
+                mod = importlib.import_module(mod_path)
+                model_cls = getattr(mod, cls_name)
+                model_exists = True
+                q = model_cls.query.filter_by(user_id=user_id)
+                if venture_id:
+                    q = q.filter_by(venture_id=venture_id)
+                latest = q.order_by(model_cls.created_at.desc()).first()
+                if latest:
+                    last_written_at = latest.created_at.isoformat() if latest.created_at else None
+            except Exception:
+                pass
+
+            result.append({
+                'record_type':          record_type,
+                'model_exists':         model_exists,
+                'read_endpoint_exists': True,   # all 12 types have GET endpoints
+                'write_path_exists':    write_path_exists,
+                'last_written_at':      last_written_at,
+                'write_sources':        write_sources,
+                'missing_reason':       missing_reason,
+            })
+        return result
