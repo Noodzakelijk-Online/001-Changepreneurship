@@ -201,109 +201,25 @@ Baseline: Guard 150, Action-lifecycle 23, Platform 17, Ecosystem 54+1skip
 
 ---
 
-# P4 - Deliverables As Real Documents
+# P4 - Deliverables As Real Documents ✅ DONE (commit dae663d)
 
-## Task P4-1 - Connect Deliverables To `DocumentRecord`, `ApprovalRecord`, And `VersionRecord`
+## Task P4-1 - Connect Deliverables To `DocumentRecord`, `ApprovalRecord`, And `VersionRecord` ✅
 
-### Problem
+- `_get_vos_links(user_id, phase_id)` helper in deliverables.py
+- registry includes `document_id`, `approval_id`, `version_id` per phase
+- approve endpoint passes `phase=phase_id` to VOS service
+- `record_deliverable_approved()` upserts DocumentRecord by phase, creates if missing
+- Guard 151 (Guard-AM) + Ecosystem Suite 14 (3 tests) green
 
-Deliverables registry exists and is useful, but deliverables are still mostly computed API objects.
+## Task P4-2 - Build One CEO-Grade Export ✅
 
-CEO-doc deliverables need lifecycle:
-
-- draft
-- internal
-- approved
-- external-ready
-- stale
-- blocked
-- versioned
-- traceable to evidence/source
-
-### Required Solution
-
-Use VOS records to make deliverables real operating records:
-
-- registry item -> `DocumentRecord`
-- approval -> `ApprovalRecord`
-- source version/staleness -> `VersionRecord`
-
-### Implementation Logic
-
-When `/api/v1/deliverables` builds registry:
-
-- include linked document id if exists
-- include source ids/evidence ids
-- include approval id/status if exists
-- include current source_version
-- include stale reasons
-
-When deliverable is approved:
-
-- require explicit `approval_confirmed`
-- create `ApprovalRecord`
-- update or create `DocumentRecord`
-
-When source_version changes:
-
-- mark dependent document stale
-- create `VersionRecord`
-
-### Acceptance Criteria
-
-- Approved deliverable has approval record.
-- Stale deliverable has version/change reason.
-- `DRAFT_COMPLETE` phase deliverables cannot be external-ready.
-- External-ready requires validated source and approval.
-
-### Definition Of Done
-
-- Runtime tests cover approve -> ApprovalRecord.
-- Runtime tests cover source change -> stale DocumentRecord/VersionRecord.
-- Existing deliverable tests remain green.
-
-## Task P4-2 - Build One CEO-Grade Export
-
-### Problem
-
-Export exists in v0 form, but the CEO doc expects deliverables that are actually usable outside the app.
-
-### Required Solution
-
-Build one high-quality export first.
-
-Recommended first export:
-
-- Initial Venture Orientation Snapshot
-
-Then next:
-
-- Market Validity Report
-
-Export must include:
-
-- known facts
-- assumptions
-- missing evidence
-- evidence quality
-- blockers
-- what changed recently
-- next responsible action
-- what not to do yet
-- source ids/evidence ids
-- approval/external-ready status
-
-### Acceptance Criteria
-
-- Export cannot hide missing evidence.
-- Export cannot be external-ready while source phase is draft or blocked.
-- Export includes traceability metadata.
-
-### Definition Of Done
-
-- Export JSON endpoint passes runtime test.
-- If HTML/PDF exists, it renders without false external-ready claims.
-- Approval and document records are linked.
+- `GET /api/v1/export/venture-snapshot`: full machine-readable snapshot
+- known_facts, assumptions, missing_evidence (never hidden), evidence_quality
+- blockers, what_changed_recently (14d), next_responsible_action, what_not_to_do_yet
+- deliverables with document_id/approval_id/version_id, traceability metadata
+- investor_ready_blocked guard (missing evidence | blockers | <3 validated phases)
+- `_build_change_feed()` helper exported from venture_changes.py
+- Guard 152 (Guard-AN) + Ecosystem Suite 15 (4 tests) green
 
 ---
 
