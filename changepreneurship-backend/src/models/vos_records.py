@@ -252,3 +252,399 @@ class DecisionRecord(db.Model):
 
     def __repr__(self):
         return f'<DecisionRecord user={self.user_id} type={self.decision_type} status={self.status}>'
+
+
+class RelationshipRecord(db.Model):
+    """
+    A tracked relationship between the founder and a contact.
+    Lifecycle tracks how strong and active the relationship is.
+
+    Status: ACTIVE → COLD | DORMANT | CLOSED
+    """
+    __tablename__ = 'relationship_record'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    venture_id = db.Column(db.Integer, db.ForeignKey('venture_record.id', ondelete='SET NULL'), nullable=True)
+    phase = db.Column(db.Integer, nullable=True)
+
+    contact_record_id = db.Column(
+        db.Integer, db.ForeignKey('contact_record.id', ondelete='SET NULL'), nullable=True
+    )
+    relationship_type = db.Column(db.String(50), nullable=True)   # CUSTOMER | MENTOR | INVESTOR | PARTNER | CHAMPION
+    strength = db.Column(db.Integer, nullable=False, default=3)   # 1=weak … 5=strong
+    status = db.Column(db.String(30), nullable=False, default='ACTIVE')
+    last_interaction_at = db.Column(db.DateTime, nullable=True)
+    next_follow_up_at = db.Column(db.DateTime, nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    source_action_id = db.Column(
+        db.Integer, db.ForeignKey('user_action.id', ondelete='SET NULL'), nullable=True
+    )
+    source_evidence_id = db.Column(
+        db.Integer, db.ForeignKey('evidence_ledger_entry.id', ondelete='SET NULL'), nullable=True
+    )
+    source_version = db.Column(db.String(100), nullable=True)
+
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'venture_id': self.venture_id,
+            'phase': self.phase,
+            'contact_record_id': self.contact_record_id,
+            'relationship_type': self.relationship_type,
+            'strength': self.strength,
+            'status': self.status,
+            'last_interaction_at': self.last_interaction_at.isoformat() if self.last_interaction_at else None,
+            'next_follow_up_at': self.next_follow_up_at.isoformat() if self.next_follow_up_at else None,
+            'notes': self.notes,
+            'source_action_id': self.source_action_id,
+            'source_evidence_id': self.source_evidence_id,
+            'source_version': self.source_version,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f'<RelationshipRecord user={self.user_id} type={self.relationship_type} status={self.status}>'
+
+
+class TaskRecord(db.Model):
+    """
+    A tracked task derived from a proposed or in-flight action.
+    Created when an action is proposed or manually being executed.
+
+    Status: PROPOSED → APPROVED → IN_PROGRESS → COMPLETED | BLOCKED | CANCELLED
+    """
+    __tablename__ = 'task_record'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    venture_id = db.Column(db.Integer, db.ForeignKey('venture_record.id', ondelete='SET NULL'), nullable=True)
+    phase = db.Column(db.Integer, nullable=True)
+
+    task_type = db.Column(db.String(50), nullable=True)   # ACTION | MANUAL_EXECUTION | FOLLOW_UP | REVIEW
+    title = db.Column(db.String(300), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    priority = db.Column(db.Integer, nullable=False, default=3)   # 1=low … 5=critical
+    status = db.Column(db.String(30), nullable=False, default='PROPOSED')
+    due_at = db.Column(db.DateTime, nullable=True)
+    completed_at = db.Column(db.DateTime, nullable=True)
+    blocked_reason = db.Column(db.Text, nullable=True)
+    source_action_id = db.Column(
+        db.Integer, db.ForeignKey('user_action.id', ondelete='SET NULL'), nullable=True
+    )
+    source_evidence_id = db.Column(
+        db.Integer, db.ForeignKey('evidence_ledger_entry.id', ondelete='SET NULL'), nullable=True
+    )
+    source_version = db.Column(db.String(100), nullable=True)
+
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'venture_id': self.venture_id,
+            'phase': self.phase,
+            'task_type': self.task_type,
+            'title': self.title,
+            'description': self.description,
+            'priority': self.priority,
+            'status': self.status,
+            'due_at': self.due_at.isoformat() if self.due_at else None,
+            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
+            'blocked_reason': self.blocked_reason,
+            'source_action_id': self.source_action_id,
+            'source_evidence_id': self.source_evidence_id,
+            'source_version': self.source_version,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f'<TaskRecord user={self.user_id} type={self.task_type} status={self.status}>'
+
+
+class DocumentRecord(db.Model):
+    """
+    A generated or approved deliverable document.
+    Created when a deliverable is generated/exported or approved.
+
+    Status: DRAFT → GENERATED → APPROVED | STALE | REJECTED
+    """
+    __tablename__ = 'document_record'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    venture_id = db.Column(db.Integer, db.ForeignKey('venture_record.id', ondelete='SET NULL'), nullable=True)
+    phase = db.Column(db.Integer, nullable=True)
+
+    document_type = db.Column(db.String(50), nullable=True)   # DELIVERABLE | EXPORT | REPORT | TEMPLATE
+    title = db.Column(db.String(300), nullable=False)
+    status = db.Column(db.String(30), nullable=False, default='DRAFT')
+    source_ids = db.Column(db.JSON, nullable=False, default=list)     # action/deliverable ids that generated this
+    evidence_ids = db.Column(db.JSON, nullable=False, default=list)   # evidence that underpins this document
+    approved_at = db.Column(db.DateTime, nullable=True)
+    external_ready = db.Column(db.Boolean, nullable=False, default=False)
+    stale_reason = db.Column(db.Text, nullable=True)
+    source_action_id = db.Column(
+        db.Integer, db.ForeignKey('user_action.id', ondelete='SET NULL'), nullable=True
+    )
+    source_evidence_id = db.Column(
+        db.Integer, db.ForeignKey('evidence_ledger_entry.id', ondelete='SET NULL'), nullable=True
+    )
+    source_version = db.Column(db.String(100), nullable=True)
+
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'venture_id': self.venture_id,
+            'phase': self.phase,
+            'document_type': self.document_type,
+            'title': self.title,
+            'status': self.status,
+            'source_ids': self.source_ids or [],
+            'evidence_ids': self.evidence_ids or [],
+            'approved_at': self.approved_at.isoformat() if self.approved_at else None,
+            'external_ready': self.external_ready,
+            'stale_reason': self.stale_reason,
+            'source_action_id': self.source_action_id,
+            'source_evidence_id': self.source_evidence_id,
+            'source_version': self.source_version,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f'<DocumentRecord user={self.user_id} type={self.document_type} status={self.status}>'
+
+
+class MetricRecord(db.Model):
+    """
+    A single measured data point for venture activity or outcome.
+    Created when meaningful product events occur (action completed, evidence added, etc.).
+    """
+    __tablename__ = 'metric_record'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    venture_id = db.Column(db.Integer, db.ForeignKey('venture_record.id', ondelete='SET NULL'), nullable=True)
+    phase = db.Column(db.Integer, nullable=True)
+
+    metric_type = db.Column(db.String(100), nullable=False)    # ACTIONS_COMPLETED | EVIDENCE_ADDED | PHASE_DURATION | ...
+    metric_value = db.Column(db.Float, nullable=False, default=0.0)
+    cohort_key = db.Column(db.String(100), nullable=True)      # e.g. 'phase_1_week_2'
+    event_source = db.Column(db.String(100), nullable=True)    # action_type or endpoint that triggered this
+    recorded_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    status = db.Column(db.String(30), nullable=False, default='RECORDED')
+    source_action_id = db.Column(
+        db.Integer, db.ForeignKey('user_action.id', ondelete='SET NULL'), nullable=True
+    )
+    source_evidence_id = db.Column(
+        db.Integer, db.ForeignKey('evidence_ledger_entry.id', ondelete='SET NULL'), nullable=True
+    )
+    source_version = db.Column(db.String(100), nullable=True)
+
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'venture_id': self.venture_id,
+            'phase': self.phase,
+            'metric_type': self.metric_type,
+            'metric_value': self.metric_value,
+            'cohort_key': self.cohort_key,
+            'event_source': self.event_source,
+            'recorded_at': self.recorded_at.isoformat() if self.recorded_at else None,
+            'status': self.status,
+            'source_action_id': self.source_action_id,
+            'source_evidence_id': self.source_evidence_id,
+            'source_version': self.source_version,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f'<MetricRecord user={self.user_id} type={self.metric_type} value={self.metric_value}>'
+
+
+class IntegrationRecord(db.Model):
+    """
+    A tracked external platform connection used by the venture.
+    Created/updated when an ExternalConnection is created, activated, or used.
+
+    Status: CONNECTED → ACTIVE | INACTIVE | REVOKED | ERROR
+    """
+    __tablename__ = 'integration_record'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    venture_id = db.Column(db.Integer, db.ForeignKey('venture_record.id', ondelete='SET NULL'), nullable=True)
+    phase = db.Column(db.Integer, nullable=True)
+
+    platform = db.Column(db.String(100), nullable=False)         # GMAIL | LINKEDIN | NOTION | SLACK | ...
+    connection_id = db.Column(db.Integer, nullable=True)         # ExternalConnection.id if linked
+    capability = db.Column(db.String(100), nullable=True)        # SEND_EMAIL | POST | READ | WRITE
+    permission_level = db.Column(db.String(50), nullable=True)   # READ_ONLY | READ_WRITE | FULL
+    connection_status = db.Column(db.String(30), nullable=False, default='CONNECTED')
+    status = db.Column(db.String(30), nullable=False, default='ACTIVE')
+    last_used_at = db.Column(db.DateTime, nullable=True)
+    source_action_id = db.Column(
+        db.Integer, db.ForeignKey('user_action.id', ondelete='SET NULL'), nullable=True
+    )
+    source_evidence_id = db.Column(
+        db.Integer, db.ForeignKey('evidence_ledger_entry.id', ondelete='SET NULL'), nullable=True
+    )
+    source_version = db.Column(db.String(100), nullable=True)
+
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'venture_id': self.venture_id,
+            'phase': self.phase,
+            'platform': self.platform,
+            'connection_id': self.connection_id,
+            'capability': self.capability,
+            'permission_level': self.permission_level,
+            'connection_status': self.connection_status,
+            'status': self.status,
+            'last_used_at': self.last_used_at.isoformat() if self.last_used_at else None,
+            'source_action_id': self.source_action_id,
+            'source_evidence_id': self.source_evidence_id,
+            'source_version': self.source_version,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f'<IntegrationRecord user={self.user_id} platform={self.platform} status={self.status}>'
+
+
+class ApprovalRecord(db.Model):
+    """
+    A formal approval or revocation of an action, deliverable, or other target.
+    Created when a user approves an action or deliverable.
+
+    Status: PENDING → APPROVED | REJECTED | REVOKED
+    """
+    __tablename__ = 'approval_record'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    venture_id = db.Column(db.Integer, db.ForeignKey('venture_record.id', ondelete='SET NULL'), nullable=True)
+    phase = db.Column(db.Integer, nullable=True)
+
+    approval_type = db.Column(db.String(50), nullable=True)       # ACTION | DELIVERABLE | PHASE_UNLOCK | EXTERNAL
+    target_type = db.Column(db.String(50), nullable=True)         # user_action | document_record | phase
+    target_id = db.Column(db.Integer, nullable=True)
+    approved_by_user_id = db.Column(
+        db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True
+    )
+    status = db.Column(db.String(30), nullable=False, default='PENDING')
+    approval_note = db.Column(db.Text, nullable=True)
+    approved_at = db.Column(db.DateTime, nullable=True)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+    source_action_id = db.Column(
+        db.Integer, db.ForeignKey('user_action.id', ondelete='SET NULL'), nullable=True
+    )
+    source_evidence_id = db.Column(
+        db.Integer, db.ForeignKey('evidence_ledger_entry.id', ondelete='SET NULL'), nullable=True
+    )
+    source_version = db.Column(db.String(100), nullable=True)
+
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'venture_id': self.venture_id,
+            'phase': self.phase,
+            'approval_type': self.approval_type,
+            'target_type': self.target_type,
+            'target_id': self.target_id,
+            'approved_by_user_id': self.approved_by_user_id,
+            'status': self.status,
+            'approval_note': self.approval_note,
+            'approved_at': self.approved_at.isoformat() if self.approved_at else None,
+            'revoked_at': self.revoked_at.isoformat() if self.revoked_at else None,
+            'source_action_id': self.source_action_id,
+            'source_evidence_id': self.source_evidence_id,
+            'source_version': self.source_version,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f'<ApprovalRecord user={self.user_id} type={self.approval_type} status={self.status}>'
+
+
+class VersionRecord(db.Model):
+    """
+    A recorded state transition — tracks when source_version changes and what becomes stale.
+    Created when venture state source_version changes or a deliverable/action becomes stale.
+
+    Status: RECORDED → ACKNOWLEDGED | SUPERSEDED
+    """
+    __tablename__ = 'version_record'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    venture_id = db.Column(db.Integer, db.ForeignKey('venture_record.id', ondelete='SET NULL'), nullable=True)
+    phase = db.Column(db.Integer, nullable=True)
+
+    target_type = db.Column(db.String(50), nullable=True)              # venture_state | action | deliverable | document
+    target_id = db.Column(db.Integer, nullable=True)
+    source_version = db.Column(db.String(100), nullable=False)         # the new version
+    previous_source_version = db.Column(db.String(100), nullable=True) # what it replaced
+    change_reason = db.Column(db.Text, nullable=True)
+    stale_targets = db.Column(db.JSON, nullable=False, default=list)   # list of {type, id} that became stale
+    status = db.Column(db.String(30), nullable=False, default='RECORDED')
+    source_action_id = db.Column(
+        db.Integer, db.ForeignKey('user_action.id', ondelete='SET NULL'), nullable=True
+    )
+    source_evidence_id = db.Column(
+        db.Integer, db.ForeignKey('evidence_ledger_entry.id', ondelete='SET NULL'), nullable=True
+    )
+
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'venture_id': self.venture_id,
+            'phase': self.phase,
+            'target_type': self.target_type,
+            'target_id': self.target_id,
+            'source_version': self.source_version,
+            'previous_source_version': self.previous_source_version,
+            'change_reason': self.change_reason,
+            'stale_targets': self.stale_targets or [],
+            'status': self.status,
+            'source_action_id': self.source_action_id,
+            'source_evidence_id': self.source_evidence_id,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self):
+        return f'<VersionRecord user={self.user_id} target={self.target_type} version={self.source_version}>'

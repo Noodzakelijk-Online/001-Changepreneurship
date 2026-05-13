@@ -283,6 +283,23 @@ def approve_deliverable(phase_key: str):
     db.session.commit()
     trigger_state_refresh(user.id)
 
+    # P1-2: Record ApprovalRecord for the deliverable (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _vos.record_deliverable_approved(
+            user.id,
+            _v.id if _v else None,
+            phase_key,
+            getattr(rec, 'id', None),
+            approval_note=data.get('approval_note') or data.get('note') or '',
+            evidence_count=evidence_count,
+        )
+    except Exception:
+        logger.warning('[Deliverables] VOS approve wiring failed user_id=%d', user.id)
+
     return jsonify({
         'phase_key': phase_key,
         'label': label,
@@ -448,4 +465,20 @@ def export_deliverable(phase_key: str):
     resp.headers['Content-Disposition'] = (
         f'attachment; filename="{phase_key}_{label.lower().replace(" ", "_")}.html"'
     )
+
+    # P1-2: Record DocumentRecord GENERATED (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _vos.record_deliverable_exported(
+            user.id,
+            _v.id if _v else None,
+            phase_key,
+            label,
+        )
+    except Exception:
+        logger.warning('[Deliverables] VOS export wiring failed user_id=%d', user.id)
+
     return resp

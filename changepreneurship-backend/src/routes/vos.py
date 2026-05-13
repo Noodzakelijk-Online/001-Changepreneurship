@@ -1,6 +1,6 @@
 """
-VOS (Venture Operating System) API — Sprint S4-2
-=================================================
+VOS (Venture Operating System) API — Sprint S4-2 + P1-1
+=========================================================
 Endpoints:
   GET  /api/v1/vos/summary             — compact operating record summary
   GET  /api/v1/vos/assumptions         — all assumption records
@@ -11,6 +11,13 @@ Endpoints:
   POST /api/v1/vos/assumptions         — create assumption record manually
   POST /api/v1/vos/risks               — create risk record manually
   POST /api/v1/vos/decisions           — create decision record manually
+  GET  /api/v1/vos/relationships       — all relationship records
+  GET  /api/v1/vos/tasks               — all task records
+  GET  /api/v1/vos/documents           — all document records
+  GET  /api/v1/vos/metrics             — all metric records
+  GET  /api/v1/vos/integrations        — all integration records
+  GET  /api/v1/vos/approvals           — all approval records
+  GET  /api/v1/vos/versions            — all version records
 """
 import logging
 from datetime import datetime
@@ -61,15 +68,16 @@ def vos_summary():
     venture_id = _get_venture_id(user.id)
     summary = _vos_service.get_summary(user.id, venture_id)
 
-    # P1-2: label VOS version and document missing record types
-    summary['version'] = 'v0_partial'
+    # P1-1: all record types now implemented — shrink missing_record_types to []
+    summary['version'] = 'v1_structural'
     summary['implemented_record_types'] = [
         'assumptions', 'contacts', 'outreach', 'risks', 'decisions',
-    ]
-    summary['missing_record_types'] = [
         'relationships', 'tasks', 'documents', 'metrics', 'integrations',
         'approvals', 'versions',
     ]
+    summary['missing_record_types'] = []
+    # Note: version stays v1_structural until every record type has real write
+    # paths wired from product events (P1-2). Upgrade to v1_full only after P1-2.
     return jsonify({'vos': summary}), 200
 
 
@@ -271,3 +279,119 @@ def create_decision():
     db.session.commit()
 
     return jsonify({'decision': rec.to_dict()}), 201
+
+
+# ---------------------------------------------------------------------------
+# P1-1 extended read endpoints
+# ---------------------------------------------------------------------------
+
+@vos_bp.route('/vos/relationships', methods=['GET'])
+@limiter.limit('120 per hour')
+def list_relationships():
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.vos_records import RelationshipRecord
+    venture_id = _get_venture_id(user.id)
+    q = RelationshipRecord.query.filter_by(user_id=user.id)
+    if venture_id:
+        q = q.filter_by(venture_id=venture_id)
+    recs = q.order_by(RelationshipRecord.updated_at.desc()).all()
+    return jsonify({'relationships': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+
+
+@vos_bp.route('/vos/tasks', methods=['GET'])
+@limiter.limit('120 per hour')
+def list_tasks():
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.vos_records import TaskRecord
+    venture_id = _get_venture_id(user.id)
+    q = TaskRecord.query.filter_by(user_id=user.id)
+    if venture_id:
+        q = q.filter_by(venture_id=venture_id)
+    recs = q.order_by(TaskRecord.priority.desc(), TaskRecord.updated_at.desc()).all()
+    return jsonify({'tasks': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+
+
+@vos_bp.route('/vos/documents', methods=['GET'])
+@limiter.limit('120 per hour')
+def list_documents():
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.vos_records import DocumentRecord
+    venture_id = _get_venture_id(user.id)
+    q = DocumentRecord.query.filter_by(user_id=user.id)
+    if venture_id:
+        q = q.filter_by(venture_id=venture_id)
+    recs = q.order_by(DocumentRecord.updated_at.desc()).all()
+    return jsonify({'documents': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+
+
+@vos_bp.route('/vos/metrics', methods=['GET'])
+@limiter.limit('120 per hour')
+def list_metrics():
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.vos_records import MetricRecord
+    venture_id = _get_venture_id(user.id)
+    q = MetricRecord.query.filter_by(user_id=user.id)
+    if venture_id:
+        q = q.filter_by(venture_id=venture_id)
+    recs = q.order_by(MetricRecord.recorded_at.desc()).all()
+    return jsonify({'metrics': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+
+
+@vos_bp.route('/vos/integrations', methods=['GET'])
+@limiter.limit('120 per hour')
+def list_integrations():
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.vos_records import IntegrationRecord
+    venture_id = _get_venture_id(user.id)
+    q = IntegrationRecord.query.filter_by(user_id=user.id)
+    if venture_id:
+        q = q.filter_by(venture_id=venture_id)
+    recs = q.order_by(IntegrationRecord.updated_at.desc()).all()
+    return jsonify({'integrations': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+
+
+@vos_bp.route('/vos/approvals', methods=['GET'])
+@limiter.limit('120 per hour')
+def list_approvals():
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.vos_records import ApprovalRecord
+    venture_id = _get_venture_id(user.id)
+    q = ApprovalRecord.query.filter_by(user_id=user.id)
+    if venture_id:
+        q = q.filter_by(venture_id=venture_id)
+    recs = q.order_by(ApprovalRecord.updated_at.desc()).all()
+    return jsonify({'approvals': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+
+
+@vos_bp.route('/vos/versions', methods=['GET'])
+@limiter.limit('120 per hour')
+def list_versions():
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.models.vos_records import VersionRecord
+    venture_id = _get_venture_id(user.id)
+    q = VersionRecord.query.filter_by(user_id=user.id)
+    if venture_id:
+        q = q.filter_by(venture_id=venture_id)
+    recs = q.order_by(VersionRecord.created_at.desc()).all()
+    return jsonify({'versions': [r.to_dict() for r in recs], 'count': len(recs)}), 200

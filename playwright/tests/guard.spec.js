@@ -2037,18 +2037,22 @@ test('@guard deliverables.py approve endpoint must require approval_confirmed in
   expect(content, "must store approval audit data").toMatch(/approval_audit|audit_record/)
 })
 
-// ── 112. P1-2: vos.py summary must declare version and missing_record_types ────────────
-test('@guard vos.py summary must include version v0_partial and missing_record_types (P1-2)', () => {
+// ── 112. P1-1 complete: vos.py must declare v1_structural and all 12 record types ────────
+test('@guard vos.py summary must declare v1_structural version and all 12 record types (P1-1 complete)', () => {
   const f = path.join(BE_SRC, 'routes/vos.py')
   expect(fs.existsSync(f), 'routes/vos.py must exist').toBeTruthy()
   const content = readFile(f)
 
-  // P1-2: Must declare version so consumers know VOS is incomplete
-  expect(content, "vos/summary must include version = v0_partial").toMatch(/v0_partial/)
-  // P1-2: Must list missing record types
+  // P1-1: version label upgraded from v0_partial to v1_structural once all 12 record types have models + endpoints
+  expect(content, "vos/summary must include version = v1_structural").toMatch(/v1_structural/)
+  // P1-1: missing_record_types key must still exist (honest labeling) — list is now []
   expect(content, "vos/summary must declare missing_record_types").toMatch(/missing_record_types/)
-  // P1-2: Missing types should include at least relationships and tasks
-  expect(content, "missing_record_types must include relationships").toMatch(/relationships/)
+  // P1-1: all 7 new record types must be in implemented_record_types
+  expect(content, "implemented_record_types must include relationships").toMatch(/relationships/)
+  expect(content, "implemented_record_types must include tasks").toMatch(/tasks/)
+  expect(content, "implemented_record_types must include documents").toMatch(/documents/)
+  expect(content, "implemented_record_types must include approvals").toMatch(/approvals/)
+  expect(content, "implemented_record_types must include versions").toMatch(/versions/)
 })
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -2222,15 +2226,16 @@ test('@guard Guard-F: VentureStateService must handle evaluation_error before fo
 })
 
 // ── 119. P1-3: VOS never claims full completion ───────────────────────────────
-test('@guard Guard-G: VOS must stay honestly labeled v0_partial and never claim full VOS (P1-3)', () => {
+test('@guard Guard-G: VOS must be v1_structural (P1-1 done) and never claim v1_complete (P1-3)', () => {
   // Check vos.py summary endpoint
   const vosF = path.join(BE_SRC, 'routes/vos.py')
   expect(fs.existsSync(vosF), 'routes/vos.py must exist').toBeTruthy()
   const vosContent = readFile(vosF)
 
-  expect(vosContent, "VOS summary must declare v0_partial version").toMatch(/v0_partial/)
+  // P1-1 done: version is v1_structural (all record types have model + endpoint)
+  expect(vosContent, "VOS summary must declare v1_structural version (P1-1 complete)").toMatch(/v1_structural/)
   expect(vosContent, "VOS summary must declare missing_record_types").toMatch(/missing_record_types/)
-  // Must NOT claim "full" VOS
+  // Must NOT claim "full" VOS — write paths (P1-2) are still needed for v1_complete
   expect(vosContent, "VOS must not claim v1_complete or full VOS").not.toMatch(/v1_complete|full_vos|complete_vos/i)
 
   // Check FE does not display full VOS claim

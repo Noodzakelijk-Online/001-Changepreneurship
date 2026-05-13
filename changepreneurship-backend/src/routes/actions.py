@@ -99,6 +99,16 @@ def propose_action():
     if action.approval_status == 'APPROVED':
         _queue_worker.enqueue(action.id)
 
+    # P1-2: Record TaskRecord PROPOSED (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _vos.record_action_proposed(user.id, _v.id if _v else None, action)
+    except Exception:
+        logger.warning('[Actions] VOS propose wiring failed user_id=%d', user.id)
+
     return jsonify({'action': action.to_dict()}), 201
 
 
@@ -123,6 +133,17 @@ def approve_action(action_id):
         return jsonify({'error': str(exc)}), 400
 
     # P0-1: No longer enqueues — APPROVED actions wait for user to call execute
+
+    # P1-2: Record TaskRecord APPROVED + ApprovalRecord (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _vos.record_action_approved(user.id, _v.id if _v else None, action)
+    except Exception:
+        logger.warning('[Actions] VOS approve wiring failed user_id=%d', user.id)
+
     return jsonify({'action': action.to_dict()}), 200
 
 
@@ -336,6 +357,17 @@ def record_outcome(action_id):
             _vos.record_outreach_from_outcome(
                 user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
             )
+        # P1-2: MetricRecord for any evidence-creating outcome
+        if should_create_evidence:
+            _vos.record_metric_event(
+                user.id, _venture_id,
+                metric_type='OUTCOME_WITH_EVIDENCE',
+                metric_value=1.0,
+                event_source=outcome_type,
+                source_action_id=action.id,
+                source_evidence_id=_ev_id,
+                phase=getattr(action, 'phase_id', None),
+            )
     except Exception:
         logger.warning('[Actions] VOS record update failed for user_id=%d', user.id)
 
@@ -514,6 +546,19 @@ def execute_action(action_id):
 
     try:
         result = _action_service.prepare_execution(action_id=action_id, user_id=user.id)
+
+        # P1-2: Record TaskRecord IN_PROGRESS when execution transitions to MANUAL_SEND_REQUIRED
+        action_after = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+        if action_after and getattr(action_after, 'approval_status', '') == 'MANUAL_SEND_REQUIRED':
+            try:
+                from src.services.vos_record_service import VentureOperatingRecordService
+                from src.models.venture_record import VentureRecord
+                _vos = VentureOperatingRecordService()
+                _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+                _vos.record_manual_execution_started(user.id, _v.id if _v else None, action_after)
+            except Exception:
+                logger.warning('[Actions] VOS execute wiring failed user_id=%d', user.id)
+
         return jsonify(result), 200
     except ValueError as exc:
         msg = str(exc)
@@ -569,6 +614,20 @@ def confirm_manual_execution(action_id):
             sent_at=sent_at,
             notes=notes,
         )
+
+        # P1-2: Record TaskRecord COMPLETED + MetricRecord (non-blocking)
+        try:
+            from src.models.user_action import UserAction
+            from src.services.vos_record_service import VentureOperatingRecordService
+            from src.models.venture_record import VentureRecord
+            action_obj = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+            if action_obj:
+                _vos = VentureOperatingRecordService()
+                _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+                _vos.record_manual_execution_confirmed(user.id, _v.id if _v else None, action_obj, result_summary)
+        except Exception:
+            logger.warning('[Actions] VOS confirm wiring failed user_id=%d', user.id)
+
         return jsonify(result), 200
     except ValueError as exc:
         msg = str(exc)

@@ -26,3 +26,9 @@ changepreneurship-enhanced/build/
 .DS_Store
 .vscode/
 .idea/
+
+# Playwright generated artefacts (never product/source changes)
+playwright/playwright-report/
+playwright/test-results/
+playwright/blob-report/
+playwright/.cache/
