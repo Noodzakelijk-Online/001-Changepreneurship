@@ -48,6 +48,9 @@ test.describe('Suite A — POST-JOURNEY: /api/v1/post-journey/decision', () => {
     expect(body, 'must have graduation_status').toHaveProperty('graduation_status')
     expect(body, 'must have recommended_mode').toHaveProperty('recommended_mode')
     expect(body, 'must have next_responsible_action').toHaveProperty('next_responsible_action')
+    expect(body, 'must have next_30_60_90').toHaveProperty('next_30_60_90')
+    expect(body, 'must have readiness').toHaveProperty('readiness')
+    expect(body, 'must have business_prototype_test_report').toHaveProperty('business_prototype_test_report')
     expect(body, 'must have evidence_basis').toHaveProperty('evidence_basis')
     expect(body, 'must have risk_basis').toHaveProperty('risk_basis')
   })
@@ -71,10 +74,15 @@ test.describe('Suite A — POST-JOURNEY: /api/v1/post-journey/decision', () => {
     const body = await res.json()
     const VALID_STATUSES = [
       'GRADUATED_READY_TO_OPERATE',
-      'GRADUATED_READY_TO_SCALE',
-      'GRADUATED_CONSIDER_PIVOT',
-      'GRADUATED_CONSIDER_CLOSING',
-      'GRADUATED_MONITOR',
+      'GRADUATED_READY_TO_SEEK_FUNDING',
+      'GRADUATED_FUNDING_PREP_REQUIRED',
+      'GRADUATED_READY_TO_PILOT',
+      'GRADUATED_STABLE_SMALL_VENTURE',
+      'GRADUATED_FIX_OPERATIONS_FIRST',
+      'PAUSED_STABILIZATION_REQUIRED',
+      'PIVOT_REQUIRED',
+      'REJECTED_NOT_VIABLE_CURRENT_FORM',
+      'POST_JOURNEY_REVIEW_REQUIRED',
     ]
     expect(VALID_STATUSES, `graduation_status must be a known status, got: ${body.graduation_status}`)
       .toContain(body.graduation_status)
@@ -93,8 +101,26 @@ test.describe('Suite A — POST-JOURNEY: /api/v1/post-journey/decision', () => {
     expect(nra, 'nra must have why_now').toHaveProperty('why_now')
     expect(nra, 'nra must have expected_effect').toHaveProperty('expected_effect')
     expect(nra, 'nra must have url').toHaveProperty('url')
+    expect(nra.type, 'post-journey NRA must not be legacy report review').not.toBe('REVIEW_INSIGHTS')
+    expect(nra.url, 'post-journey NRA must not use AI Insights as primary URL').not.toBe('/ai-insights')
     expect(typeof nra.requires_approval, 'requires_approval must be bool').toBe('boolean')
     expect(typeof nra.priority, 'priority must be number').toBe('number')
+  })
+
+  test('decision embeds 30/60/90 roadmap and readiness contract', async ({ page }) => {
+    const res = await page.request.get('/api/v1/post-journey/decision', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const body = await res.json()
+
+    expect(body.next_30_60_90, 'decision must embed roadmap').toBeTruthy()
+    expect(body.next_30_60_90, 'roadmap must have days_0_30').toHaveProperty('days_0_30')
+    expect(body.next_30_60_90, 'roadmap must have days_31_60').toHaveProperty('days_31_60')
+    expect(body.next_30_60_90, 'roadmap must have days_61_90').toHaveProperty('days_61_90')
+    expect(body.readiness, 'readiness must have operations').toHaveProperty('operations')
+    expect(body.readiness, 'readiness must have funding').toHaveProperty('funding')
+    expect(body.readiness, 'readiness must have export').toHaveProperty('export')
   })
 
   test('evidence_basis is a non-empty array of strings', async ({ page }) => {
@@ -178,7 +204,9 @@ test.describe('Suite B — POST-JOURNEY: /api/v1/post-journey/roadmap', () => {
       expect(item, 'item must have title').toHaveProperty('title')
       expect(item, 'item must have why').toHaveProperty('why')
       expect(item, 'item must have period').toHaveProperty('period')
+      expect(item, 'item must have source').toHaveProperty('source')
       expect(item, 'item must have success_metric').toHaveProperty('success_metric')
+      expect(item, 'item must have risk_reduced').toHaveProperty('risk_reduced')
     }
   })
 
@@ -276,6 +304,8 @@ test.describe('Suite D — POST-JOURNEY: /api/v1/post-journey/export-package', (
     expect(body, 'must have generated_at').toHaveProperty('generated_at')
     expect(body, 'must have post_journey_decision').toHaveProperty('post_journey_decision')
     expect(body, 'must have roadmap').toHaveProperty('roadmap')
+    expect(body, 'must have artifacts').toHaveProperty('artifacts')
+    expect(body, 'must have export_readiness').toHaveProperty('export_readiness')
   })
 
   test('export bundle decision matches standalone decision', async ({ page }) => {
@@ -291,6 +321,21 @@ test.describe('Suite D — POST-JOURNEY: /api/v1/post-journey/export-package', (
 
     expect(exportBody.post_journey_decision.graduation_status).toBe(decision.graduation_status)
     expect(exportBody.post_journey_decision.recommended_mode).toBe(decision.recommended_mode)
+  })
+
+  test('export bundle artifacts have readiness labels', async ({ page }) => {
+    const res = await page.request.get('/api/v1/post-journey/export-package', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const body = await res.json()
+    const allowed = ['EXTERNAL_READY', 'INTERNAL_ONLY', 'NEEDS_REVIEW', 'STALE', 'BLOCKED']
+    expect(Array.isArray(body.artifacts), 'artifacts must be array').toBe(true)
+    expect(body.artifacts.length, 'artifacts must not be empty').toBeGreaterThan(0)
+    for (const artifact of body.artifacts) {
+      expect(artifact, 'artifact must have readiness_label').toHaveProperty('readiness_label')
+      expect(allowed, `invalid readiness label for ${artifact.artifact_id}`).toContain(artifact.readiness_label)
+    }
   })
 })
 
@@ -370,6 +415,7 @@ test.describe('Suite F — POST-JOURNEY: venture_state NRA for graduated user', 
         'CREATE_90_DAY_OPERATING_PLAN', 'APPROVE_OPERATING_MODE',
         'CHOOSE_GRADUATION_MODE', 'REVIEW_FUNDING_READINESS',
         'DEFINE_PIVOT_HYPOTHESIS', 'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+        'REVIEW_CLOSURE_OR_PIVOT', 'REGENERATE_PHASE7_REPORT',
       ]
       // If journey_stage is POST_JOURNEY, type must be a post-journey type
       if (nra.journey_stage === 'POST_JOURNEY') {
@@ -392,6 +438,103 @@ test.describe('Suite F — POST-JOURNEY: venture_state NRA for graduated user', 
       // (not IN_PROGRESS which would indicate the circular dependency bug)
       expect(nra.journey_stage, 'NRA journey_stage must not be stuck at IN_PROGRESS')
         .not.toBe('IN_PROGRESS')
+    }
+  })
+})
+
+// =============================================================================
+// Suite G — Post-Journey Status Matrix
+// =============================================================================
+test.describe('Suite G — POST-JOURNEY: decision matrix scenarios', () => {
+
+  async function scenario(page, name) {
+    const res = await page.request.post('/api/v1/test/post-journey-scenario', {
+      headers: {
+        ...headersFor(),
+        'Content-Type': 'application/json',
+      },
+      data: { scenario: name },
+    })
+    expect(res.ok(), `scenario ${name} must return 200, got ${res.status()}`).toBe(true)
+    return res.json()
+  }
+
+  test('early user stays IN_PROGRESS and does not receive a terminal operating mode', async ({ page }) => {
+    const body = await scenario(page, 'early')
+    const decision = body.decision
+
+    expect(decision.journey_stage).toBe('IN_PROGRESS')
+    expect(decision.validated_count).toBeLessThan(7)
+    expect(decision.graduation_status).toBeFalsy()
+    expect(decision.next_responsible_action, 'early users must not receive post-journey NRA').toBeFalsy()
+  })
+
+  test('STOP route produces closure/pivot guidance, not AI-insights dead end', async ({ page }) => {
+    const body = await scenario(page, 'stop')
+    const decision = body.decision
+
+    expect(decision.journey_stage).toBe('POST_JOURNEY')
+    expect(decision.graduation_status).toBe('REJECTED_NOT_VIABLE_CURRENT_FORM')
+    expect(decision.recommended_mode).toBe('new_venture')
+    expect(decision.next_responsible_action.type).toBe('REVIEW_CLOSURE_OR_PIVOT')
+    expect(decision.next_responsible_action.url).not.toBe('/ai-insights')
+    expect(decision.what_this_means).toContain('closed or substantially reworked')
+    expect(decision.evidence_basis.length).toBeGreaterThan(0)
+  })
+
+  test('FIX_OPERATIONS route produces operational repair plan', async ({ page }) => {
+    const body = await scenario(page, 'fix_operations')
+    const decision = body.decision
+    const roadmapItems = [
+      ...decision.next_30_60_90.days_0_30,
+      ...decision.next_30_60_90.days_31_60,
+      ...decision.next_30_60_90.days_61_90,
+    ]
+
+    expect(decision.graduation_status).toBe('GRADUATED_FIX_OPERATIONS_FIRST')
+    expect(decision.recommended_mode).toBe('optimization')
+    expect(decision.next_responsible_action.type).toBe('DOCUMENT_OPERATING_PROCEDURES')
+    expect(decision.readiness.operations).not.toBe('BLOCKED')
+    expect(roadmapItems.some(i => i.risk_reduced === 'operational_failure')).toBe(true)
+  })
+
+  test('funding-ready route requires explicit funding readiness action', async ({ page }) => {
+    const body = await scenario(page, 'funding_ready')
+    const decision = body.decision
+
+    expect(decision.graduation_status).toBe('GRADUATED_READY_TO_SEEK_FUNDING')
+    expect(decision.recommended_mode).toBe('funding')
+    expect(decision.readiness.funding).toBe('READY')
+    expect(decision.next_responsible_action.type).toBe('REVIEW_FUNDING_READINESS')
+    expect(decision.next_responsible_action.requires_approval).toBe(true)
+  })
+
+  test('funding intent with weak evidence becomes funding prep required', async ({ page }) => {
+    const body = await scenario(page, 'funding_prep_required')
+    const decision = body.decision
+
+    expect(decision.phase7_decision).toBe('SEEK_FUNDING')
+    expect(decision.graduation_status).toBe('GRADUATED_FUNDING_PREP_REQUIRED')
+    expect(decision.recommended_mode).toBe('funding')
+    expect(decision.readiness.funding).toBe('NEEDS_REVIEW')
+    expect(decision.mode_reason).toContain('not yet sufficient')
+  })
+
+  test('all terminal scenarios expose rich output contract', async ({ page }) => {
+    for (const name of ['stop', 'fix_operations', 'funding_ready', 'funding_prep_required', 'scale_carefully']) {
+      const body = await scenario(page, name)
+      const decision = body.decision
+
+      expect(decision.journey_stage, `${name} must be post-journey`).toBe('POST_JOURNEY')
+      expect(decision.next_responsible_action?.type, `${name} must have actionable NRA`).toBeTruthy()
+      expect(decision.next_responsible_action?.type, `${name} must not fall back to AI review`).not.toBe('REVIEW_INSIGHTS')
+      expect(decision.next_responsible_action?.url, `${name} must not route to AI Insights`).not.toBe('/ai-insights')
+      expect(decision.business_prototype_test_report?.artifact_type, `${name} must include Phase 7 report`).toBe('BUSINESS_PROTOTYPE_TEST_REPORT')
+      expect(decision.next_30_60_90?.total_items, `${name} must include roadmap`).toBeGreaterThan(0)
+      expect(decision.what_this_means, `${name} must explain meaning`).toBeTruthy()
+      expect(decision.what_this_does_not_mean, `${name} must explain limits`).toBeTruthy()
+      expect(decision.readiness, `${name} must include readiness`).toHaveProperty('export')
+      expect(Array.isArray(decision.deliverable_basis), `${name} must include deliverable basis`).toBe(true)
     }
   })
 })

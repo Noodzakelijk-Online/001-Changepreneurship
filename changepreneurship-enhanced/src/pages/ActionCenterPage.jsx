@@ -37,6 +37,14 @@ const ACTION_META = {
   DRAFT_OUTREACH:              { label: 'Draft Outreach Email',    icon: MessageSquare, color: 'blue' },
   DRAFT_FOLLOWUP:              { label: 'Draft Follow-up',         icon: MessageSquare, color: 'slate' },
   IMPROVE_PROFILE_SUGGESTION:  { label: 'Profile Improvement',     icon: Star,          color: 'yellow' },
+  CREATE_90_DAY_OPERATING_PLAN:{ label: '90-Day Operating Plan',   icon: ClipboardList, color: 'indigo' },
+  APPROVE_OPERATING_MODE:      { label: 'Approve Operating Mode',  icon: CheckCheck,    color: 'emerald' },
+  DOCUMENT_OPERATING_PROCEDURES:{ label: 'Operating Procedures',   icon: FileText,      color: 'slate' },
+  REVIEW_FUNDING_READINESS:    { label: 'Funding Readiness',       icon: Star,          color: 'purple' },
+  DEFINE_PIVOT_HYPOTHESIS:     { label: 'Pivot Hypothesis',        icon: Zap,           color: 'orange' },
+  REVIEW_CLOSURE_OR_PIVOT:     { label: 'Closure / Pivot Review',  icon: AlertTriangle, color: 'orange' },
+  SCHEDULE_ACCOUNTABILITY_CHECKIN: { label: 'Accountability Check-in', icon: Clock,     color: 'cyan' },
+  REGENERATE_PHASE7_REPORT:    { label: 'Regenerate Phase 7',      icon: RefreshCw,     color: 'slate' },
   // P2-5: Sandbox executor type — internal test delivery only
   SANDBOX_OUTREACH:            { label: 'Sandbox Outreach [TEST]',  icon: Zap,           color: 'cyan'  },
 }
@@ -741,6 +749,19 @@ export default function ActionCenterPage() {
     a.approval_status !== 'PROPOSED' && a.approval_status !== 'REVIEWED'
   )
   const pendingCount  = pending.length
+  const postJourneyProposal = stateActions.find(a =>
+    a.journey_stage === 'POST_JOURNEY'
+    || a.source === 'POST_JOURNEY_DECISION_ENGINE'
+    || [
+      'CREATE_90_DAY_OPERATING_PLAN',
+      'APPROVE_OPERATING_MODE',
+      'REVIEW_FUNDING_READINESS',
+      'DEFINE_PIVOT_HYPOTHESIS',
+      'REVIEW_CLOSURE_OR_PIVOT',
+      'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+      'REGENERATE_PHASE7_REPORT',
+    ].includes(a.type)
+  )
 
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-white">
@@ -909,6 +930,40 @@ export default function ActionCenterPage() {
             <div className="flex items-center gap-2 py-8 justify-center text-slate-600">
               <Loader2 className="h-5 w-5 animate-spin" />
               <span className="text-sm">Loading actions...</span>
+            </div>
+          ) : pendingCount === 0 && postJourneyProposal ? (
+            <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-5">
+              <div className="flex items-start gap-3">
+                <Zap className="h-5 w-5 text-indigo-300 mt-0.5 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-indigo-300 uppercase tracking-wider mb-1">
+                    Proposed next operating action
+                  </p>
+                  <p className="text-sm font-semibold text-white">
+                    {postJourneyProposal.title || postJourneyProposal.message || 'Create your next operating action'}
+                  </p>
+                  {(postJourneyProposal.why_now || postJourneyProposal.description) && (
+                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                      {postJourneyProposal.why_now || postJourneyProposal.description}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2 mt-4">
+                    <button
+                      onClick={handleSyncFromState}
+                      disabled={syncing}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-xs text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-40"
+                    >
+                      {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />}
+                      Create approval item
+                    </button>
+                    {postJourneyProposal.url && (
+                      <Link to={postJourneyProposal.url} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10">
+                        Open context <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
           ) : pendingCount === 0 ? (
             <div className="rounded-xl border border-white/8 bg-white/[0.02] p-8 text-center">

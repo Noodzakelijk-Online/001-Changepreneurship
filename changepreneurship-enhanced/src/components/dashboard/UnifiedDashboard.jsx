@@ -144,9 +144,6 @@ function RunwayWidget() {
 // ── Sprint P1: Cockpit Hero (next required action) ───────────────────────────
 function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
   if (!nextAction && !blockers?.length) return null
-  // VentureGuidancePanel below already handles graduation (CHOOSE_GRADUATION_MODE).
-  // Suppress the stale venture_state REVIEW_INSIGHTS hero so it doesn't duplicate/contradict.
-  if (nextAction?.type === 'REVIEW_INSIGHTS') return null
   const hasHardBlock = blockers?.some(b => b.type === 'HARD_BLOCK')
   const actionPath = resolveActionPath(nextAction, null)
   return (

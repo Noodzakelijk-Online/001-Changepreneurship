@@ -14,16 +14,23 @@ import {
 
 export default function GraduationPage() {
   const [data, setData] = useState(null)
+  const [decision, setDecision] = useState(null)
   const [loading, setLoading] = useState(true)
   const [checking, setChecking] = useState(false)
   const [err, setErr] = useState('')
 
   async function load() {
     setLoading(true)
-    const res = await apiService.request('/v1/venture/graduation-status')
+    const [res, decisionRes] = await Promise.all([
+      apiService.request('/v1/venture/graduation-status'),
+      apiService.request('/v1/post-journey/decision'),
+    ])
     setLoading(false)
     if (res.success) setData(res.data)
     else setErr('Could not load graduation status.')
+    if (decisionRes.success && decisionRes.data?.journey_stage === 'POST_JOURNEY') {
+      setDecision(decisionRes.data)
+    }
   }
 
   async function evaluate() {
@@ -57,7 +64,39 @@ export default function GraduationPage() {
         </div>
 
         {/* Graduated banner */}
-        {graduated && (
+        {decision && (
+          <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-6 mb-8">
+            <div className="flex items-start gap-3">
+              <Trophy className="h-6 w-6 text-indigo-300 mt-0.5 shrink-0" />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-indigo-300 uppercase tracking-wider mb-1">
+                  {decision.graduation_label || decision.graduation_status}
+                </p>
+                <h2 className="text-lg font-bold text-white">{decision.mode_label}</h2>
+                <p className="text-sm text-slate-400 mt-2 leading-relaxed">{decision.mode_reason}</p>
+                {decision.next_responsible_action && (
+                  <div className="mt-4 rounded-lg border border-white/8 bg-white/[0.03] p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-600 mb-1">Next responsible action</p>
+                    <p className="text-sm font-semibold text-white">{decision.next_responsible_action.title}</p>
+                    {decision.next_responsible_action.why_now && (
+                      <p className="text-xs text-slate-400 mt-1">{decision.next_responsible_action.why_now}</p>
+                    )}
+                  </div>
+                )}
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Link to="/post-journey" className="px-4 py-2 rounded-xl bg-indigo-500/20 border border-indigo-500/30 text-sm text-indigo-200 hover:bg-indigo-500/30 transition-colors">
+                    Open Post-Journey Cockpit
+                  </Link>
+                  <Link to="/action-center" className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-300 hover:bg-white/10 transition-colors">
+                    Action Center
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {graduated && !decision && (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-6 mb-8 text-center">
             <Trophy className="h-10 w-10 text-amber-400 mx-auto mb-3" />
             <h2 className="text-lg font-bold text-amber-300 mb-1">Congratulations — You've Graduated!</h2>

@@ -366,11 +366,21 @@ class PostJourneyRoadmapService:
         state: Dict[str, Any],
         phase7_report: Optional[Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
-        """Light personalisation: inject Phase 7 specifics where available."""
+        """Light personalisation: inject normalized Phase 7 specifics where available."""
         if not phase7_report:
             return items
-        what_broke = phase7_report.get('result_data', {}).get('what_broke', '')
-        what_worked = phase7_report.get('result_data', {}).get('what_worked', '')
+        what_broke = self._first_text(
+            phase7_report.get('what_broke')
+            or (phase7_report.get('result_data') or {}).get('what_broke')
+        )
+        what_worked = self._first_text(
+            phase7_report.get('what_worked')
+            or (phase7_report.get('result_data') or {}).get('what_worked')
+        )
+        what_must_change = self._first_text(
+            phase7_report.get('what_must_change')
+            or (phase7_report.get('result_data') or {}).get('what_must_change')
+        )
         personalised = []
         for item in items:
             entry = dict(item)
@@ -378,8 +388,20 @@ class PostJourneyRoadmapService:
                 entry['why'] = entry['why'] + f' Phase 7 finding: "{str(what_broke)[:120]}"'
             if what_worked and 'what_worked' in str(item.get('source', [])):
                 entry['why'] = entry['why'] + f' Build on: "{str(what_worked)[:120]}"'
+            if what_must_change and 'what_must_change' in str(item.get('source', [])):
+                entry['why'] = entry['why'] + f' Required change: "{str(what_must_change)[:120]}"'
             personalised.append(entry)
         return personalised
+
+    @staticmethod
+    def _first_text(value: Any) -> str:
+        if value is None:
+            return ''
+        if isinstance(value, list):
+            return str(value[0]) if value else ''
+        if isinstance(value, tuple):
+            return str(value[0]) if value else ''
+        return str(value)
 
     @staticmethod
     def _empty_roadmap(mode_id: str) -> Dict[str, Any]:

@@ -39,6 +39,7 @@ const MODE_META = {
 const STATUS_COLORS = {
   GRADUATED_READY_TO_OPERATE:       'emerald',
   GRADUATED_READY_TO_SEEK_FUNDING:  'violet',
+  GRADUATED_FUNDING_PREP_REQUIRED:  'amber',
   GRADUATED_READY_TO_PILOT:         'sky',
   GRADUATED_STABLE_SMALL_VENTURE:   'amber',
   GRADUATED_FIX_OPERATIONS_FIRST:   'orange',
@@ -220,6 +221,73 @@ function RiskBasis({ items }) {
   )
 }
 
+function ReadinessPanel({ readiness }) {
+  if (!readiness) return null
+  const entries = Object.entries(readiness)
+  if (!entries.length) return null
+  return (
+    <div className="rounded-xl border border-white/8 bg-white/[0.015] p-4">
+      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Readiness</p>
+      <div className="grid grid-cols-2 gap-2">
+        {entries.map(([key, value]) => (
+          <div key={key} className="rounded-lg border border-white/8 bg-white/[0.025] px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-slate-600">{key.replace(/_/g, ' ')}</p>
+            <p className="text-xs font-semibold text-slate-200 mt-0.5">{String(value).replace(/_/g, ' ')}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function PrototypeReport({ report }) {
+  if (!report) return null
+  const list = (value) => Array.isArray(value) ? value : (value ? [value] : [])
+  const sections = [
+    ['What worked', list(report.what_worked)],
+    ['What broke', list(report.what_broke)],
+    ['What must change', list(report.what_must_change)],
+    ['Operational lessons', list(report.operational_lessons)],
+  ].filter(([, items]) => items.length > 0)
+  return (
+    <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-5">
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div>
+          <p className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">Business Prototype Test Report</p>
+          <p className="text-sm text-slate-400 mt-1">
+            Phase 7 output that drives the operating mode and 90-day plan.
+          </p>
+        </div>
+        {report.scale_score != null && (
+          <span className="rounded-full border border-cyan-500/20 bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-300">
+            Scale {report.scale_score}/100
+          </span>
+        )}
+      </div>
+
+      {report.financial_reality_check && (
+        <div className="mb-3 rounded-lg border border-white/8 bg-white/[0.025] p-3">
+          <p className="text-[10px] uppercase tracking-wider text-slate-600 mb-1">Financial reality check</p>
+          <p className="text-xs text-slate-300">{report.financial_reality_check}</p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {sections.map(([title, items]) => (
+          <div key={title} className="rounded-lg border border-white/8 bg-white/[0.025] p-3">
+            <p className="text-[10px] uppercase tracking-wider text-slate-600 mb-2">{title}</p>
+            <ul className="space-y-1">
+              {items.slice(0, 4).map((item, i) => (
+                <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function PostJourneyCockpitPage() {
   const [decision, setDecision] = useState(null)
@@ -361,6 +429,23 @@ export default function PostJourneyCockpitPage() {
                 </div>
               )}
 
+              {(decision.what_this_means || decision.what_this_does_not_mean) && (
+                <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {decision.what_this_means && (
+                    <div className="rounded-lg border border-white/8 bg-white/[0.025] p-3">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-600 mb-1">What this means</p>
+                      <p className="text-xs text-slate-300">{decision.what_this_means}</p>
+                    </div>
+                  )}
+                  {decision.what_this_does_not_mean && (
+                    <div className="rounded-lg border border-amber-500/15 bg-amber-500/5 p-3">
+                      <p className="text-[10px] uppercase tracking-wider text-amber-500 mb-1">What this does not mean</p>
+                      <p className="text-xs text-slate-300">{decision.what_this_does_not_mean}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {decision.phase7_decision && (
                 <div className="mt-3 flex items-center gap-2">
                   <span className="text-xs text-slate-600">Phase 7 decision:</span>
@@ -374,6 +459,8 @@ export default function PostJourneyCockpitPage() {
             {/* ── Next responsible action ── */}
             <NextActionCard action={decision.next_responsible_action} modeColor={color} />
 
+            <PrototypeReport report={decision.business_prototype_test_report} />
+
             {/* ── Evidence + Risk ── */}
             {((decision.evidence_basis?.length > 0) || (decision.risk_basis?.length > 0)) && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -381,6 +468,8 @@ export default function PostJourneyCockpitPage() {
                 <RiskBasis items={decision.risk_basis} />
               </div>
             )}
+
+            <ReadinessPanel readiness={decision.readiness} />
 
             {/* ── Mode switcher ── */}
             <div>
@@ -511,6 +600,16 @@ export default function PostJourneyCockpitPage() {
                     Generated at {exportData.generated_at?.split('T')[0]}. 
                     Contains: venture summary, phase gates, deliverables, post-journey decision, roadmap, founder matrix, evidence summary.
                   </p>
+                  {exportData.artifacts?.length > 0 && (
+                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {exportData.artifacts.slice(0, 8).map(item => (
+                        <div key={item.artifact_id} className="rounded-lg border border-white/8 bg-black/10 px-3 py-2">
+                          <p className="text-xs font-medium text-slate-200">{item.title}</p>
+                          <p className="text-[10px] text-slate-500 mt-0.5">{item.readiness_label?.replace(/_/g, ' ')}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

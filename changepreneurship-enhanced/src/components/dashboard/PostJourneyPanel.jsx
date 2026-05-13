@@ -35,7 +35,7 @@ const OPERATING_MODES = {
     actions: [
       { label: 'Systematize delivery pipeline', link: '/venture-profile' },
       { label: 'Document operating procedures', link: '/action-center' },
-      { label: 'Set 90-day operational metrics', link: '/ai-insights' },
+      { label: 'Approve 90-day operating plan', link: '/post-journey' },
     ],
     description: 'Your venture has sufficient traction to operate at scale. Focus on building repeatable processes, hiring key roles, and systematizing delivery before accelerating growth.',
   },
@@ -95,7 +95,7 @@ const OPERATING_MODES = {
     actions: [
       { label: 'Revisit Phase 5 concept testing', link: '/assessment/product-concept-testing' },
       { label: 'Draft user feedback outreach', link: '/action-center' },
-      { label: 'Review AI insights report', link: '/ai-insights' },
+      { label: 'Review product iteration plan', link: '/post-journey' },
     ],
     description: 'Product-market fit is incomplete. Run another iteration cycle with focused user feedback before investing in operations.',
   },
@@ -105,7 +105,7 @@ const OPERATING_MODES = {
     icon: BarChart3,
     color: 'cyan',
     actions: [
-      { label: 'Set steady-state KPIs', link: '/ai-insights' },
+      { label: 'Set steady-state KPIs', link: '/post-journey' },
       { label: 'Systematize customer success', link: '/action-center' },
       { label: 'Monitor venture profile', link: '/venture-profile' },
     ],
@@ -118,7 +118,7 @@ const OPERATING_MODES = {
     color: 'orange',
     actions: [
       { label: 'Restart from Phase 2: Idea Discovery', link: '/assessment/idea-discovery' },
-      { label: 'Review all phase insights', link: '/ai-insights' },
+      { label: 'Review pivot operating plan', link: '/post-journey' },
       { label: 'Discuss pivot with a mentor', link: '/action-center' },
     ],
     description: 'The current venture direction has fundamental blockers. Use your accumulated insights as a foundation for a strategic pivot — you are not starting from zero.',
@@ -140,7 +140,7 @@ const OPERATING_MODES = {
     icon: XCircle,
     color: 'red',
     actions: [
-      { label: 'Review key learnings in AI Insights', link: '/ai-insights' },
+      { label: 'Review closure or pivot plan', link: '/post-journey' },
       { label: 'Talk to a mentor about next steps', link: '/dashboard' },
     ],
     description: 'Evidence indicates this venture is not viable in its current form. Use the platform\'s learnings as a foundation for what comes next.',

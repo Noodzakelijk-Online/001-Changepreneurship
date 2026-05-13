@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 GRADUATION_STATUS_LABELS: Dict[str, str] = {
     'GRADUATED_READY_TO_OPERATE':         'Graduated — Ready to Operate',
     'GRADUATED_READY_TO_SEEK_FUNDING':    'Graduated — Ready to Seek Funding',
+    'GRADUATED_FUNDING_PREP_REQUIRED':    'Graduated — Funding Prep Required',
     'GRADUATED_READY_TO_PILOT':           'Graduated — Ready to Pilot',
     'GRADUATED_STABLE_SMALL_VENTURE':     'Graduated — Stable Small Venture',
     'GRADUATED_FIX_OPERATIONS_FIRST':     'Graduated — Fix Operations First',
@@ -72,6 +73,15 @@ _STATUS_TO_MODE: Dict[str, Dict[str, str]] = {
             'grant bodies, or partners. Prepare materials and readiness checks first.'
         ),
         'primary_url': '/venture-profile',
+    },
+    'GRADUATED_FUNDING_PREP_REQUIRED': {
+        'mode_id': 'funding',
+        'mode_label': 'Funding Prep Mode',
+        'description': (
+            'The venture may be moving toward funding, but readiness checks and '
+            'artifact review are required before any external outreach.'
+        ),
+        'primary_url': '/post-journey',
     },
     'GRADUATED_READY_TO_PILOT': {
         'mode_id': 'growth',
@@ -125,7 +135,7 @@ _STATUS_TO_MODE: Dict[str, Dict[str, str]] = {
             'Evidence indicates the venture is not viable in its current form. '
             'Preserve learnings and evaluate whether to pivot or close.'
         ),
-        'primary_url': '/ai-insights',
+        'primary_url': '/post-journey',
     },
     'POST_JOURNEY_REVIEW_REQUIRED': {
         'mode_id': 'accountability',
@@ -163,7 +173,7 @@ _STATUS_TO_NEXT_ACTION: Dict[str, Dict[str, Any]] = {
         ),
         'expected_effect': 'Identifies gaps before approaching investors, banks, or grant bodies.',
         'url': '/post-journey',
-        'requires_approval': False,
+        'requires_approval': True,
     },
     'GRADUATED_FIX_OPERATIONS_FIRST': {
         'type': 'DOCUMENT_OPERATING_PROCEDURES',
@@ -196,12 +206,23 @@ _STATUS_TO_NEXT_ACTION: Dict[str, Dict[str, Any]] = {
         'url': '/assessment/idea-discovery',
         'requires_approval': False,
     },
+    'GRADUATED_FUNDING_PREP_REQUIRED': {
+        'type': 'REVIEW_FUNDING_READINESS',
+        'title': 'Complete funding readiness review before outreach',
+        'why_now': (
+            'Phase 7 points toward funding, but the platform still needs to verify '
+            'evidence strength and export readiness before external claims.'
+        ),
+        'expected_effect': 'Prevents premature funding outreach and identifies missing investor-readiness material.',
+        'url': '/post-journey',
+        'requires_approval': True,
+    },
     'REJECTED_NOT_VIABLE_CURRENT_FORM': {
         'type': 'REVIEW_CLOSURE_OR_PIVOT',
         'title': 'Review learnings and decide: pivot or close',
         'why_now': 'Evidence indicates this venture is not viable in its current form.',
         'expected_effect': 'Preserves learnings and creates a structured next-step plan.',
-        'url': '/ai-insights',
+        'url': '/post-journey',
         'requires_approval': False,
     },
     'PAUSED_STABILIZATION_REQUIRED': {
@@ -232,20 +253,30 @@ class PostJourneyDecisionService:
     from canonical venture state and Phase 7 report.
     """
 
-    def compute(self, user_id: int, state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def compute(
+        self,
+        user_id: int,
+        state: Optional[Dict[str, Any]] = None,
+        phase7_report_override: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         Public entry point. Never raises.
         Returns full post-journey decision dict.
         """
         try:
-            return self._compute(user_id, state)
+            return self._compute(user_id, state, phase7_report_override)
         except Exception:
             logger.exception('[PostJourneyDecision] compute failed for user_id=%d', user_id)
             return self._fallback(user_id)
 
     # -------------------------------------------------------------------------
 
-    def _compute(self, user_id: int, state: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    def _compute(
+        self,
+        user_id: int,
+        state: Optional[Dict[str, Any]],
+        phase7_report_override: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         if state is None:
             from src.services.venture_state_service import VentureStateService
             state = VentureStateService().get_or_compute(user_id)
@@ -269,6 +300,9 @@ class PostJourneyDecisionService:
 
         # Step 1: hard blocker check
         hard_blockers = [b for b in blockers if b.get('level', 0) >= 4]
+        phase7_report: Optional[Dict[str, Any]] = None
+        phase7_decision: Optional[str] = None
+
         if hard_blockers:
             graduation_status = 'PAUSED_STABILIZATION_REQUIRED'
             mode_reason = (
@@ -276,10 +310,13 @@ class PostJourneyDecisionService:
                 "Resolve before continuing."
             )
             evidence_basis = [f"Blocker: {b.get('type')}" for b in hard_blockers[:3]]
-            phase7_decision = None
         else:
             # Step 2: Phase 7 report decision
-            phase7_report = self._get_phase7_report(user_id)
+            phase7_report = (
+                phase7_report_override
+                if phase7_report_override is not None
+                else self.get_phase7_report(user_id)
+            )
             phase7_decision = phase7_report.get('decision') if phase7_report else None
 
             if phase7_report is None:
@@ -293,6 +330,17 @@ class PostJourneyDecisionService:
                 graduation_status = _PHASE7_TO_STATUS.get(phase7_decision, 'GRADUATED_READY_TO_OPERATE')
                 mode_reason = self._build_mode_reason(graduation_status, phase7_report, founder_matrix)
                 evidence_basis = self._build_evidence_basis(phase7_report, state)
+
+                if graduation_status == 'GRADUATED_READY_TO_SEEK_FUNDING':
+                    ev = state.get('evidence_summary') or {}
+                    direct_behavioral = (ev.get('direct_count') or 0) + (ev.get('behavioral_count') or 0)
+                    scale_score = phase7_report.get('scale_score') or 0
+                    if direct_behavioral < 3 or scale_score < 70:
+                        graduation_status = 'GRADUATED_FUNDING_PREP_REQUIRED'
+                        mode_reason = (
+                            'Phase 7 points toward funding, but evidence strength or scale readiness '
+                            'is not yet sufficient for responsible external outreach.'
+                        )
 
         mode_info = _STATUS_TO_MODE.get(graduation_status, _STATUS_TO_MODE['GRADUATED_READY_TO_OPERATE'])
         next_action_template = _STATUS_TO_NEXT_ACTION.get(
@@ -311,6 +359,9 @@ class PostJourneyDecisionService:
 
         # Risk basis
         risk_basis = self._build_risk_basis(graduation_status, state, founder_matrix)
+        deliverable_basis = self._build_deliverable_basis(state)
+        readiness = self._build_readiness(graduation_status, state, phase7_report, hard_blockers)
+        roadmap = self._build_roadmap(user_id, mode_info['mode_id'], state, phase7_report)
 
         return {
             'journey_stage':         'POST_JOURNEY',
@@ -320,11 +371,18 @@ class PostJourneyDecisionService:
             'mode_label':            mode_info['mode_label'],
             'mode_description':      mode_info['description'],
             'mode_reason':           mode_reason,
+            'confidence':            self._confidence(phase7_report, evidence_basis, risk_basis),
+            'what_this_means':       self._what_this_means(graduation_status, mode_info['mode_label']),
+            'what_this_does_not_mean': self._what_this_does_not_mean(graduation_status),
             'primary_url':           mode_info['primary_url'],
             'phase7_decision':       phase7_decision,
+            'business_prototype_test_report': phase7_report,
             'next_responsible_action': next_action,
+            'next_30_60_90':         roadmap,
             'evidence_basis':        evidence_basis,
             'risk_basis':            risk_basis,
+            'deliverable_basis':     deliverable_basis,
+            'readiness':             readiness,
             'validated_count':       validated_count,
             'source_version': {
                 'schema_version': 'post_journey_decision_v1',
@@ -333,8 +391,8 @@ class PostJourneyDecisionService:
 
     # -------------------------------------------------------------------------
 
-    def _get_phase7_report(self, user_id: int) -> Optional[Dict[str, Any]]:
-        """Fetch latest Phase 7 prototype test report for the user."""
+    def get_phase7_report(self, user_id: int) -> Optional[Dict[str, Any]]:
+        """Fetch and normalize the latest Phase 7 prototype test report for the user."""
         try:
             from src.models.prototype_testing import PrototypeTestResult
             rec = (
@@ -346,18 +404,40 @@ class PostJourneyDecisionService:
             if rec is None:
                 return None
             rd = getattr(rec, 'result_data', None) or {}
+            prototype = rd.get('prototype_summary') or {}
             return {
+                'artifact_type':      'BUSINESS_PROTOTYPE_TEST_REPORT',
+                'title':              rd.get('title') or 'Business Prototype Test Report',
                 'decision':           rd.get('decision') or getattr(rec, 'decision', None),
                 'scale_score':        getattr(rec, 'scale_score', None),
-                'scale_readiness':    getattr(rec, 'scale_readiness', None),
+                'scale_readiness':    getattr(rec, 'scale_readiness', None) or rd.get('scale_readiness'),
                 'ready_to_scale':     getattr(rec, 'ready_to_scale', None),
+                'prototype_or_pilot_summary': prototype,
+                'traction_evidence':  self._as_list(prototype.get('traction_type')),
+                'sales_or_customer_response': self._as_list(prototype.get('revenue_status')),
+                'operational_lessons': self._as_list(rd.get('operational_lessons')),
+                'financial_reality_check': rd.get('financial_reality') or '',
+                'founder_execution_analysis': rd.get('founder_analysis') or '',
+                'what_worked':        self._as_list(rd.get('what_worked')),
+                'what_broke':         self._as_list(rd.get('what_broke')),
+                'what_must_change':   self._as_list(rd.get('what_must_change')),
+                'recommended_next_mode': rd.get('recommended_mode'),
+                'next_90_day_plan':   self._as_list(rd.get('next_90_day_plan')),
+                'evidence_basis':     self._as_list(rd.get('evidence_basis')),
+                'blockers':           self._as_list(prototype.get('blockers') or rd.get('blockers')),
+                'confidence':         rd.get('confidence') or 'MEDIUM',
                 'insights':           rd.get('insights', []),
                 'generated_at':       rec.generated_at.isoformat() if rec.generated_at else None,
                 'id':                 rec.id,
+                'result_data':        rd,
             }
         except Exception:
             logger.warning('[PostJourneyDecision] phase7 report lookup failed for user_id=%d', user_id)
             return None
+
+    # Backwards-compatible private alias for older callers/tests.
+    def _get_phase7_report(self, user_id: int) -> Optional[Dict[str, Any]]:
+        return self.get_phase7_report(user_id)
 
     def _build_mode_reason(
         self,
@@ -413,6 +493,10 @@ class PostJourneyDecisionService:
         basis = []
         if phase7_report.get('scale_score') is not None:
             basis.append(f"Phase 7 scale score: {phase7_report['scale_score']}/100")
+        for item in phase7_report.get('what_worked') or []:
+            basis.append(f"Worked: {item}")
+        for item in phase7_report.get('what_broke') or []:
+            basis.append(f"Needs attention: {item}")
         for insight in (phase7_report.get('insights') or [])[:3]:
             basis.append(f"Phase 7 insight: {insight}")
         ev = state.get('evidence_summary', {})
@@ -442,6 +526,106 @@ class PostJourneyDecisionService:
             risks.append("Funding readiness must be verified — do not approach investors without a readiness check")
         return risks
 
+    def _build_deliverable_basis(self, state: Dict[str, Any]) -> list:
+        deliverables = state.get('deliverables') or {}
+        basis = []
+        for key, value in deliverables.items():
+            status = value.get('effective_status') or value.get('status') or 'UNKNOWN'
+            exists = bool(value.get('exists'))
+            basis.append({
+                'artifact': key,
+                'exists': exists,
+                'status': status,
+                'confidence_score': value.get('confidence_score'),
+            })
+        return basis
+
+    def _build_readiness(
+        self,
+        graduation_status: str,
+        state: Dict[str, Any],
+        phase7_report: Optional[Dict[str, Any]],
+        hard_blockers: list,
+    ) -> Dict[str, str]:
+        evidence = state.get('evidence_summary') or {}
+        direct = evidence.get('direct_count', 0) or 0
+        behavioral = evidence.get('behavioral_count', 0) or 0
+        stale = state.get('stale_evidence') or []
+        scale_score = (phase7_report or {}).get('scale_score') or 0
+
+        operations = 'BLOCKED' if hard_blockers else ('READY' if scale_score >= 60 else 'WATCH')
+        growth = 'READY' if scale_score >= 75 and not stale else ('WATCH' if scale_score >= 55 else 'NEEDS_REVIEW')
+        funding = 'READY' if (
+            graduation_status == 'GRADUATED_READY_TO_SEEK_FUNDING'
+            and direct + behavioral >= 3
+            and scale_score >= 70
+            and not hard_blockers
+        ) else 'NEEDS_REVIEW'
+        export = 'EXTERNAL_READY' if direct + behavioral >= 3 and not stale and not hard_blockers else 'INTERNAL_ONLY'
+
+        return {
+            'operations': operations,
+            'growth': growth,
+            'funding': funding,
+            'export': export,
+        }
+
+    def _build_roadmap(
+        self,
+        user_id: int,
+        mode_id: str,
+        state: Dict[str, Any],
+        phase7_report: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        try:
+            from src.services.post_journey_roadmap_service import PostJourneyRoadmapService
+            return PostJourneyRoadmapService().build(user_id, mode_id, state=state, phase7_report=phase7_report)
+        except Exception:
+            logger.warning('[PostJourneyDecision] roadmap build failed for user_id=%d', user_id)
+            return {'days_0_30': [], 'days_31_60': [], 'days_61_90': [], 'total_items': 0}
+
+    @staticmethod
+    def _confidence(phase7_report: Optional[Dict[str, Any]], evidence_basis: list, risk_basis: list) -> str:
+        if not phase7_report:
+            return 'LOW'
+        if len(evidence_basis) >= 4 and len(risk_basis) <= 1:
+            return 'HIGH'
+        if len(evidence_basis) >= 2:
+            return 'MEDIUM'
+        return 'LOW'
+
+    @staticmethod
+    def _what_this_means(graduation_status: str, mode_label: str) -> str:
+        if graduation_status.startswith('GRADUATED'):
+            return f'The venture has completed the core journey and should now operate in {mode_label} with a concrete operating plan.'
+        if graduation_status.startswith('PAUSED'):
+            return 'The venture should not progress into higher-risk work until the blocking condition is addressed.'
+        if graduation_status == 'PIVOT_REQUIRED':
+            return 'The current evidence points to a strategic change of direction before more execution spend.'
+        if graduation_status == 'REJECTED_NOT_VIABLE_CURRENT_FORM':
+            return 'The current venture form should be closed or substantially reworked before further investment.'
+        return 'The platform needs a post-journey review before it can select a reliable operating mode.'
+
+    @staticmethod
+    def _what_this_does_not_mean(graduation_status: str) -> str:
+        if graduation_status == 'GRADUATED_READY_TO_SEEK_FUNDING':
+            return 'This does not mean outreach should be sent automatically; funding materials still require user approval.'
+        if graduation_status.startswith('GRADUATED'):
+            return 'This does not mean every artifact is investor-ready or that scaling is risk-free.'
+        if graduation_status in ('PIVOT_REQUIRED', 'REJECTED_NOT_VIABLE_CURRENT_FORM'):
+            return 'This does not erase the learning gathered so far; it preserves it for a better next move.'
+        return 'This does not mean the journey failed; it means the next decision needs stronger evidence or review.'
+
+    @staticmethod
+    def _as_list(value: Any) -> list:
+        if value is None or value == '':
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, tuple):
+            return list(value)
+        return [str(value)]
+
     @staticmethod
     def _fallback(user_id: int) -> Dict[str, Any]:
         return {
@@ -452,15 +636,27 @@ class PostJourneyDecisionService:
             'mode_label': 'Review Required',
             'mode_description': 'Post-journey decision service encountered an error. Please refresh.',
             'mode_reason': 'System error during post-journey computation.',
-            'primary_url': '/venture-profile',
+            'confidence': 'LOW',
+            'what_this_means': 'The system needs a review before selecting a reliable operating mode.',
+            'what_this_does_not_mean': 'This does not mean the venture is complete or ready for external claims.',
+            'primary_url': '/post-journey',
             'phase7_decision': None,
+            'business_prototype_test_report': None,
             'next_responsible_action': {
                 **_STATUS_TO_NEXT_ACTION['POST_JOURNEY_REVIEW_REQUIRED'],
                 'priority': 0,
                 'source': 'POST_JOURNEY_DECISION_ENGINE',
             },
+            'next_30_60_90': {'days_0_30': [], 'days_31_60': [], 'days_61_90': [], 'total_items': 0},
             'evidence_basis': [],
             'risk_basis': ['Post-journey decision service error'],
+            'deliverable_basis': [],
+            'readiness': {
+                'operations': 'NEEDS_REVIEW',
+                'growth': 'NEEDS_REVIEW',
+                'funding': 'NEEDS_REVIEW',
+                'export': 'INTERNAL_ONLY',
+            },
             'validated_count': 7,
             'source_version': {'schema_version': 'post_journey_decision_v1'},
         }

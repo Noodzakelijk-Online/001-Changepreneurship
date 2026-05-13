@@ -69,7 +69,9 @@ def get_post_journey_roadmap():
         from src.services.venture_state_service import VentureStateService
 
         state = VentureStateService().get_or_compute(user.id)
-        decision = PostJourneyDecisionService().compute(user.id, state=state)
+        decision_service = PostJourneyDecisionService()
+        decision = decision_service.compute(user.id, state=state)
+        phase7_report = decision.get('business_prototype_test_report') or decision_service.get_phase7_report(user.id)
 
         if mode_id is None:
             mode_id = decision.get('recommended_mode', 'operations')
@@ -78,6 +80,7 @@ def get_post_journey_roadmap():
             user_id=user.id,
             mode_id=mode_id,
             state=state,
+            phase7_report=phase7_report,
         )
 
         return jsonify({
@@ -162,9 +165,11 @@ def get_export_package():
         from src.services.post_journey_roadmap_service import PostJourneyRoadmapService
 
         state = VentureStateService().get_or_compute(user.id)
-        decision = PostJourneyDecisionService().compute(user.id, state=state)
+        decision_service = PostJourneyDecisionService()
+        decision = decision_service.compute(user.id, state=state)
         mode_id = decision.get('recommended_mode', 'operations')
-        roadmap = PostJourneyRoadmapService().build(user.id, mode_id, state=state)
+        phase7_report = decision.get('business_prototype_test_report') or decision_service.get_phase7_report(user.id)
+        roadmap = PostJourneyRoadmapService().build(user.id, mode_id, state=state, phase7_report=phase7_report)
 
         # Build clean phase gates summary for export
         phase_gates = state.get('phase_gates', {})
@@ -178,15 +183,17 @@ def get_export_package():
             for pid, g in phase_gates.items()
         }
 
-        # Deliverables summary
+        # Deliverables summary with export readiness labels.
         deliverables = {
             dk: {
                 'exists': dv.get('exists'),
                 'status': dv.get('effective_status') or dv.get('status'),
                 'confidence_score': dv.get('confidence_score'),
+                'readiness_label': _artifact_readiness(dv, state, decision),
             }
             for dk, dv in (state.get('deliverables') or {}).items()
         }
+        artifacts = _build_export_artifacts(state, decision, roadmap, phase7_report, deliverables)
 
         founder_matrix = state.get('founder_matrix', {})
         founder_matrix_summary = {
@@ -207,6 +214,9 @@ def get_export_package():
             'validated_count': state.get('validated_complete_count', 0),
             'evidence_summary': state.get('evidence_summary'),
             'deliverables_summary': deliverables,
+            'artifacts': artifacts,
+            'business_prototype_test_report': phase7_report,
+            'export_readiness': _export_readiness(artifacts),
             'founder_matrix_summary': founder_matrix_summary,
             'post_journey_decision': decision,
             'roadmap': roadmap,
@@ -216,3 +226,72 @@ def get_export_package():
     except Exception:
         logger.exception('[PostJourney] export-package failed for user_id=%d', user.id)
         return jsonify({'error': 'export_package_failed'}), 500
+
+
+def _artifact_readiness(deliverable: dict, state: dict, decision: dict) -> str:
+    status = deliverable.get('effective_status') or deliverable.get('status')
+    evidence = state.get('evidence_summary') or {}
+    direct = (evidence.get('direct_count') or 0) + (evidence.get('behavioral_count') or 0)
+    has_blocker = any((b.get('level') or 0) >= 4 for b in (state.get('blockers') or []))
+
+    if has_blocker:
+        return 'BLOCKED'
+    if status in ('STALE', 'INVALIDATED'):
+        return 'STALE'
+    if not deliverable.get('exists') or status in (None, 'MISSING'):
+        return 'BLOCKED'
+    if status == 'APPROVED' and direct >= 2 and decision.get('journey_stage') == 'POST_JOURNEY':
+        return 'EXTERNAL_READY'
+    if status in ('APPROVED', 'DRAFT'):
+        return 'INTERNAL_ONLY'
+    return 'NEEDS_REVIEW'
+
+
+def _build_export_artifacts(
+    state: dict,
+    decision: dict,
+    roadmap: dict,
+    phase7_report: dict,
+    deliverables: dict,
+) -> list:
+    def artifact(artifact_id, title, readiness, source, warnings=None):
+        return {
+            'artifact_id': artifact_id,
+            'title': title,
+            'readiness_label': readiness,
+            'source': source,
+            'warnings': warnings or [],
+        }
+
+    readiness = decision.get('readiness') or {}
+    phase7_ready = 'EXTERNAL_READY' if phase7_report and readiness.get('export') == 'EXTERNAL_READY' else 'INTERNAL_ONLY'
+    if not phase7_report:
+        phase7_ready = 'BLOCKED'
+
+    return [
+        artifact('venture_snapshot', 'Venture Snapshot', 'INTERNAL_ONLY', 'venture_state'),
+        artifact('founder_readiness_summary', 'Founder Readiness Summary', 'INTERNAL_ONLY', 'founder_matrix'),
+        artifact('clarified_venture_concept', 'Clarified Venture Concept', deliverables.get('venture_concept', {}).get('readiness_label', 'NEEDS_REVIEW'), 'deliverables'),
+        artifact('market_validity_report', 'Market Validity Report', deliverables.get('market_validity_report', {}).get('readiness_label', 'NEEDS_REVIEW'), 'deliverables'),
+        artifact('business_pillars_blueprint', 'Business Pillars Blueprint', deliverables.get('business_pillars_blueprint', {}).get('readiness_label', 'NEEDS_REVIEW'), 'deliverables'),
+        artifact('concept_test_result', 'Concept Test Result', deliverables.get('concept_test_result', {}).get('readiness_label', 'NEEDS_REVIEW'), 'deliverables'),
+        artifact('venture_environment', 'Venture Environment', deliverables.get('venture_environment', {}).get('readiness_label', 'NEEDS_REVIEW'), 'deliverables'),
+        artifact('business_prototype_test_report', 'Business Prototype Test Report', phase7_ready, 'phase7_report'),
+        artifact('risk_register', 'Risk Register', 'INTERNAL_ONLY', 'venture_state.risk_basis', decision.get('risk_basis') or []),
+        artifact('roadmap_30_60_90', '30/60/90 Roadmap', 'INTERNAL_ONLY' if roadmap else 'BLOCKED', 'post_journey_roadmap'),
+        artifact('evidence_ledger_summary', 'Evidence Ledger Summary', 'INTERNAL_ONLY', 'evidence_summary'),
+        artifact('graduation_verdict', 'Graduation Verdict', 'INTERNAL_ONLY', 'post_journey_decision'),
+    ]
+
+
+def _export_readiness(artifacts: list) -> dict:
+    counts = {}
+    for item in artifacts:
+        label = item.get('readiness_label', 'NEEDS_REVIEW')
+        counts[label] = counts.get(label, 0) + 1
+    return {
+        'counts': counts,
+        'has_external_ready': counts.get('EXTERNAL_READY', 0) > 0,
+        'has_blockers': counts.get('BLOCKED', 0) > 0,
+        'allowed_labels': ['EXTERNAL_READY', 'INTERNAL_ONLY', 'NEEDS_REVIEW', 'STALE', 'BLOCKED'],
+    }

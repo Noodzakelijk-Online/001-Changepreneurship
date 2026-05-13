@@ -1151,7 +1151,7 @@ class VentureStateService:
         completed = sum(1 for g in phase_gates.values() if g['status'] == 'VALIDATED_COMPLETE')
         if completed == len(PHASES):
             # P0: All 7 phases validated — delegate to PostJourneyDecisionService
-            # instead of the dead-end REVIEW_INSIGHTS placeholder.
+            # instead of the old dead-end report placeholder.
             # IMPORTANT: pass a minimal state dict directly to avoid circular call
             # (PostJourneyDecisionService.compute calls get_or_compute which reads
             #  stale cache if we are currently mid-compute).
@@ -1191,14 +1191,25 @@ class VentureStateService:
             except Exception:
                 logger.exception(
                     '[VentureState] PostJourneyDecisionService failed for user_id=%d, '
-                    'falling back to REVIEW_INSIGHTS', user_id
+                    'falling back to POST_JOURNEY_REVIEW_REQUIRED', user_id
                 )
                 return {
-                    'type': 'REVIEW_INSIGHTS',
-                    'priority': 'INFO',
+                    'type': 'POST_JOURNEY_REVIEW_REQUIRED',
+                    'priority': 0,
                     'phase': None,
-                    'message': 'All phases validated. Review your AI Insights Report.',
-                    'url': '/ai-insights',
+                    'journey_stage': 'POST_JOURNEY',
+                    'graduation_status': 'POST_JOURNEY_REVIEW_REQUIRED',
+                    'graduation_label': 'Post-Journey Review Required',
+                    'recommended_mode': 'accountability',
+                    'mode_label': 'Review Required',
+                    'title': 'Review your post-journey operating decision',
+                    'message': (
+                        'All phases are validated, but the platform could not compute '
+                        'your operating mode. Review Phase 7 and regenerate the post-journey decision.'
+                    ),
+                    'url': '/post-journey',
+                    'requires_approval': False,
+                    'source': 'VENTURE_STATE_FALLBACK',
                 }
 
         return None

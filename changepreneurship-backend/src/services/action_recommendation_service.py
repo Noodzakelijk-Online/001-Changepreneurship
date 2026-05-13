@@ -42,7 +42,7 @@ class ActionRecommendationService:
 
         # ── Priority 1: Next required action from venture state ────────────────
         next_action = snapshot_data.get('next_required_action')
-        if next_action and next_action.get('type') not in ('REVIEW_INSIGHTS', None):
+        if next_action and next_action.get('type') is not None:
             recommendations.append({
                 'priority': 1,
                 'type': 'REQUIRED_NEXT_STEP',

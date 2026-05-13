@@ -434,9 +434,18 @@ export default function VentureProfilePage() {
               <span className="text-[10px] text-slate-600">Score out of 100 · status reflects current readiness signal</span>
             </div>
             {/* Legend */}
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {[['Strong','emerald'],['Adequate','sky'],['Watch','yellow'],['Warning','orange'],['Blocked','red']].map(([lbl, c]) => (
-                <span key={lbl} className={`text-[10px] px-2 py-0.5 rounded-full border bg-${c}-500/10 border-${c}-500/20 text-${c}-400`}>{lbl}</span>
+            <div className="mb-3 grid grid-cols-1 sm:grid-cols-5 gap-1.5">
+              {[
+                ['1', 'Strong', 'supports progress', 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'],
+                ['2', 'Watch', 'monitor closely', 'bg-sky-500/10 border-sky-500/20 text-sky-300'],
+                ['3', 'Constraint', 'changes pacing', 'bg-yellow-500/10 border-yellow-500/20 text-yellow-300'],
+                ['4', 'Blocker', 'fix before risk', 'bg-orange-500/10 border-orange-500/20 text-orange-300'],
+                ['5', 'Critical', 'pause or support', 'bg-red-500/10 border-red-500/20 text-red-300'],
+              ].map(([level, label, meaning, cls]) => (
+                <span key={level} className={`text-[10px] px-2 py-1 rounded-lg border ${cls}`}>
+                  <strong>{level} = {label}</strong><br />
+                  <span className="text-[9px] opacity-80">{meaning}</span>
+                </span>
               ))}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -466,6 +475,24 @@ export default function VentureProfilePage() {
                     )}
                     {info.description && (
                       <p className="text-[10px] text-slate-600 leading-snug">{info.description}</p>
+                    )}
+                    {dim?.meaning && (
+                      <p className="text-[11px] text-slate-300 mt-2 leading-snug">{dim.meaning}</p>
+                    )}
+                    {dim?.impact_on_route && (
+                      <p className="text-[10px] text-indigo-300/80 mt-1 leading-snug">
+                        Route impact: {dim.impact_on_route}
+                      </p>
+                    )}
+                    {dim?.recommended_action && (
+                      <p className="text-[10px] text-emerald-300/80 mt-1 leading-snug">
+                        Next action: {dim.recommended_action}
+                      </p>
+                    )}
+                    {dim?.evidence_basis?.length > 0 && (
+                      <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                        Evidence: {dim.evidence_basis.slice(0, 2).join(', ')}
+                      </p>
                     )}
                     {blocker?.reason && (
                       <p className="text-[11px] text-orange-400/70 mt-1 leading-snug">⚠ {blocker.reason}</p>

@@ -488,8 +488,6 @@ def sync_from_venture_state():
             # User is continuing or starting an in-progress phase (internal, no send)
             'CONTINUE_PHASE':        'CONTINUE_PHASE',
             'START_PHASE':           'CONTINUE_PHASE',
-            # All validated — review deliverables
-            'REVIEW_INSIGHTS':       'SYNC_CANONICAL_ARTIFACT',
             # P0: post-journey action types pass through as-is
             'CREATE_90_DAY_OPERATING_PLAN':  'CREATE_90_DAY_OPERATING_PLAN',
             'APPROVE_OPERATING_MODE':        'APPROVE_OPERATING_MODE',
@@ -512,7 +510,6 @@ def sync_from_venture_state():
             'ADD_REQUIRED_EVIDENCE':  f"Add required evidence for Phase {nra.get('phase', '')}",
             'RESOLVE_BLOCKER':        f"Resolve blocker blocking Phase {nra.get('phase', '')}",
             'CONTINUE_PHASE':         f"Continue Phase {nra.get('phase', '')}: {nra.get('message', '')}",
-            'SYNC_CANONICAL_ARTIFACT': 'Review your venture insights and deliverables',
             # P0 post-journey
             'CREATE_90_DAY_OPERATING_PLAN':    nra.get('title') or 'Approve your 90-day operating plan',
             'APPROVE_OPERATING_MODE':          nra.get('title') or 'Choose and approve your operating mode',
@@ -571,13 +568,13 @@ def sync_from_venture_state():
             rationale=rationale,
             action_data=action_data,
             phase_id=phase_id,
-            source='venture_state',
+            source=nra.get('source') or 'venture_state',
             source_version=source_version,
             is_stale=False,
             approval_status='PROPOSED',
             audit_trail=[{
                 'event': 'PROPOSED',
-                'source': 'venture_state',
+                'source': nra.get('source') or 'venture_state',
                 'source_version': source_version,
                 'phase_id': phase_id,
             }],

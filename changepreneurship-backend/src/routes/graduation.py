@@ -262,7 +262,7 @@ _MODE_DATA = {
         ],
         'recommended_actions': [
             {'type': 'DOCUMENT_OPS', 'message': 'Document delivery pipeline', 'url': '/venture-profile'},
-            {'type': 'SET_METRICS', 'message': 'Define 90-day success metrics', 'url': '/ai-insights'},
+            {'type': 'CREATE_90_DAY_OPERATING_PLAN', 'message': 'Define 90-day operating metrics', 'url': '/post-journey'},
             {'type': 'CUSTOMER_SUCCESS', 'message': 'Build customer success workflow', 'url': '/action-center'},
         ],
     },
@@ -276,7 +276,7 @@ _MODE_DATA = {
             'Validate new direction with at least 3 customer interviews',
         ],
         'recommended_actions': [
-            {'type': 'DOCUMENT_LEARNINGS', 'message': 'Document pivot reasons', 'url': '/ai-insights'},
+            {'type': 'DEFINE_PIVOT_HYPOTHESIS', 'message': 'Document pivot reasons', 'url': '/post-journey'},
             {'type': 'RESTART_PHASE_2', 'message': 'Re-enter Idea Discovery', 'url': '/assessment/idea-discovery'},
             {'type': 'NEW_INTERVIEWS', 'message': 'Schedule customer interviews', 'url': '/action-center'},
         ],
@@ -307,7 +307,7 @@ _MODE_DATA = {
         ],
         'recommended_actions': [
             {'type': 'EXPORT_ALL', 'message': 'Export your venture report', 'url': '/venture-profile'},
-            {'type': 'REVIEW_LEARNINGS', 'message': 'Review key insights', 'url': '/ai-insights'},
+            {'type': 'REVIEW_CLOSURE_OR_PIVOT', 'message': 'Review key learnings and closure path', 'url': '/post-journey'},
             {'type': 'MENTOR_CONVERSATION', 'message': 'Debrief with a mentor', 'url': '/action-center'},
         ],
     },
@@ -322,7 +322,7 @@ _MODE_DATA = {
         ],
         'recommended_actions': [
             {'type': 'PREPARE_PITCH', 'message': 'Prepare investor materials', 'url': '/action-center'},
-            {'type': 'FINANCIAL_MODEL', 'message': 'Build 12-month financial model', 'url': '/ai-insights'},
+            {'type': 'REVIEW_FUNDING_READINESS', 'message': 'Review funding readiness', 'url': '/post-journey'},
             {'type': 'FIND_INVESTORS', 'message': 'Find funding-focused mentors', 'url': '/action-center'},
         ],
     },
