@@ -50,7 +50,7 @@ def get_post_journey_decision():
 # GET /api/v1/post-journey/roadmap?mode=operations
 # ---------------------------------------------------------------------------
 @post_journey_bp.route('/post-journey/roadmap', methods=['GET'])
-@limiter.limit('60 per hour')
+@limiter.limit('600 per hour')
 def get_post_journey_roadmap():
     """
     Returns 30/60/90-day roadmap for a given operating mode.

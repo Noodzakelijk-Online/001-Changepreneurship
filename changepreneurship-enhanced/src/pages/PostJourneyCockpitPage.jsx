@@ -30,9 +30,9 @@ const MODE_META = {
   operations:     { icon: Settings,    label: 'Operations Mode',   color: 'emerald',  url: '/venture-profile' },
   growth:         { icon: TrendingUp,  label: 'Growth Mode',       color: 'sky',      url: '/evidence-ledger' },
   funding:        { icon: BarChart2,   label: 'Funding Mode',      color: 'violet',   url: '/venture-profile' },
-  optimization:   { icon: Target,      label: 'Optimization Mode', color: 'amber',    url: '/assessment-history' },
+  optimization:   { icon: Target,      label: 'Optimization Mode', color: 'amber',    url: '/post-journey' },
   accountability: { icon: Shield,      label: 'Accountability',    color: 'rose',     url: '/action-center' },
-  monitoring:     { icon: Compass,     label: 'Monitoring Mode',   color: 'slate',    url: '/assessment-history' },
+  monitoring:     { icon: Compass,     label: 'Monitoring Mode',   color: 'slate',    url: '/post-journey' },
   new_venture:    { icon: Rocket,      label: 'Pivot / New Venture', color: 'fuchsia', url: '/assessment/idea-discovery' },
 }
 
@@ -65,9 +65,43 @@ function colorFor(status) {
   return STATUS_COLORS[status] || 'slate'
 }
 
+const SOURCE_TYPE_LABELS = {
+  PHASE_7_REPORT: 'Prototype test report',
+  FOUNDER_OPERATING_MATRIX: 'Founder operating matrix',
+  EVIDENCE_LEDGER: 'Evidence ledger',
+  DELIVERABLE: 'Approved deliverable',
+  PHASE_GATE: 'Phase gate status',
+  VENTURE_STATE: 'Venture state',
+}
+
+const SOURCE_FIELD_LABELS = {
+  what_broke: 'Operational issue',
+  operational_lessons: 'Operational lesson',
+  decision: 'Phase 7 decision',
+  scale_score: 'Scale score',
+  scale_readiness: 'Scale readiness',
+  traction_evidence: 'Traction signal',
+  what_worked: 'What worked',
+  what_must_change: 'Required change',
+  direct_count: 'Direct evidence count',
+  summary: 'Summary',
+}
+
+function humanSourceLabel(source) {
+  if (typeof source === 'string') return source
+  const type = SOURCE_TYPE_LABELS[source?.type] || 'Decision input'
+  const field = SOURCE_FIELD_LABELS[source?.field] || String(source?.field || '').replace(/_/g, ' ')
+  return field ? `${type}: ${field}` : type
+}
+
+function isMissingSource(summary) {
+  return /did not capture|not richly populated|missing|data-quality gap/i.test(summary || '')
+}
+
 // ── RoadmapItem component ─────────────────────────────────────────────────────
 function RoadmapItem({ item, index }) {
   const [open, setOpen] = useState(index === 0)
+  const sources = Array.isArray(item.source) ? item.source : []
   return (
     <div className="rounded-xl border border-white/8 bg-white/[0.015] overflow-hidden">
       <button
@@ -106,6 +140,40 @@ function RoadmapItem({ item, index }) {
             <div className="flex items-center gap-2">
               <Shield className="h-3.5 w-3.5 text-rose-400" />
               <span className="text-xs text-slate-500">Risk reduced: <span className="text-slate-400">{item.risk_reduced.replace(/_/g, ' ')}</span></span>
+            </div>
+          )}
+          {sources.length > 0 && (
+            <div className="rounded-lg bg-sky-500/5 border border-sky-500/15 p-3">
+              <p className="text-xs font-semibold text-sky-400 mb-2">Why the platform recommends this</p>
+              <div className="space-y-2">
+                {sources.slice(0, 3).map((source, i) => {
+                  const label = humanSourceLabel(source)
+                  const summary = typeof source === 'string' ? source : source.summary
+                  const missing = isMissingSource(summary)
+                  return (
+                    <div
+                      key={i}
+                      className={`rounded-lg border px-3 py-2 text-xs ${
+                        missing
+                          ? 'border-amber-500/20 bg-amber-500/5'
+                          : 'border-white/8 bg-black/15'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className={`text-[10px] font-semibold uppercase tracking-wider ${missing ? 'text-amber-300' : 'text-sky-300/80'}`}>
+                          {missing ? 'Missing detail to add' : label}
+                        </span>
+                      </div>
+                      {summary && <p className="text-slate-300 leading-relaxed">{summary}</p>}
+                      {missing && (
+                        <p className="mt-1 text-[11px] text-amber-200/80">
+                          Do not treat this as validated evidence until the missing detail is added.
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -242,13 +310,61 @@ function ReadinessPanel({ readiness }) {
 
 function PrototypeReport({ report }) {
   if (!report) return null
-  const list = (value) => Array.isArray(value) ? value : (value ? [value] : [])
+
+  const textify = (value) => {
+    if (value == null || value === '') return ''
+    if (typeof value === 'string') return value
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+    if (Array.isArray(value)) return value.map(textify).filter(Boolean).join('; ')
+    if (typeof value === 'object') {
+      return Object.entries(value)
+        .map(([key, val]) => `${key.replace(/_/g, ' ')}: ${textify(val)}`)
+        .filter((item) => !item.endsWith(': '))
+        .join('; ')
+    }
+    return String(value)
+  }
+
+  const list = (value) => {
+    if (Array.isArray(value)) return value.map(textify).filter(Boolean)
+    const text = textify(value)
+    return text ? [text] : []
+  }
+
+  const signalCards = [
+    ['Decision', report.decision],
+    ['Readiness', report.scale_readiness],
+    ['Ready to scale', report.ready_to_scale == null ? null : (report.ready_to_scale ? 'Yes' : 'Not yet')],
+    ['Confidence', report.confidence],
+  ].filter(([, value]) => value != null && value !== '')
+
+  const highlights = [
+    ['Prototype / Pilot Summary', report.prototype_or_pilot_summary, Rocket],
+    ['Traction Evidence', report.traction_evidence, TrendingUp],
+    ['Customer Response', report.sales_or_customer_response, Users],
+    ['Founder Execution', report.founder_execution_analysis, Target],
+  ].map(([title, value, Icon]) => {
+    const items = list(value)
+    return [title, items.length > 0 ? items : ['Not captured in the current Phase 7 report.'], Icon]
+  })
+
   const sections = [
     ['What worked', list(report.what_worked)],
     ['What broke', list(report.what_broke)],
     ['What must change', list(report.what_must_change)],
     ['Operational lessons', list(report.operational_lessons)],
   ].filter(([, items]) => items.length > 0)
+
+  const next90 = list(report.next_90_day_plan)
+  const reportNext90 = next90.length > 0
+    ? next90
+    : ['Use the generated 30/60/90 operating roadmap below; no Phase 7-specific 90-day plan was stored in this report.']
+  const evidence = list(report.evidence_basis)
+  const reportEvidence = evidence.length > 0
+    ? evidence
+    : ['Decision evidence is shown below from the canonical post-journey decision.']
+  const blockers = list(report.blockers)
+
   return (
     <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-5">
       <div className="flex items-start justify-between gap-3 mb-4">
@@ -264,6 +380,35 @@ function PrototypeReport({ report }) {
           </span>
         )}
       </div>
+
+      {signalCards.length > 0 && (
+        <div className="mb-4 grid grid-cols-2 lg:grid-cols-4 gap-2">
+          {signalCards.map(([label, value]) => (
+            <div key={label} className="rounded-lg border border-cyan-500/15 bg-black/15 px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wider text-cyan-300/60">{label}</p>
+              <p className="text-xs font-semibold text-slate-100 mt-0.5">{String(value).replace(/_/g, ' ')}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {highlights.length > 0 && (
+        <div className="mb-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+          {highlights.map(([title, items, Icon]) => (
+            <div key={title} className="rounded-lg border border-white/8 bg-white/[0.025] p-3">
+              <div className="mb-2 flex items-center gap-2">
+                <Icon className="h-3.5 w-3.5 text-cyan-300" />
+                <p className="text-[10px] uppercase tracking-wider text-slate-500">{title}</p>
+              </div>
+              <ul className="space-y-1">
+                {items.slice(0, 4).map((item, i) => (
+                  <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
 
       {report.financial_reality_check && (
         <div className="mb-3 rounded-lg border border-white/8 bg-white/[0.025] p-3">
@@ -284,6 +429,50 @@ function PrototypeReport({ report }) {
           </div>
         ))}
       </div>
+
+      {(reportNext90.length > 0 || reportEvidence.length > 0 || blockers.length > 0) && (
+        <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
+          {reportNext90.length > 0 && (
+            <div className="rounded-lg border border-emerald-500/15 bg-emerald-500/5 p-3">
+              <div className="mb-2 flex items-center gap-2">
+                <Clock className="h-3.5 w-3.5 text-emerald-300" />
+                <p className="text-[10px] uppercase tracking-wider text-emerald-300/80">Next 90 Days</p>
+              </div>
+              <ul className="space-y-1">
+                {reportNext90.slice(0, 5).map((item, i) => (
+                  <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {reportEvidence.length > 0 && (
+            <div className="rounded-lg border border-sky-500/15 bg-sky-500/5 p-3">
+              <div className="mb-2 flex items-center gap-2">
+                <Shield className="h-3.5 w-3.5 text-sky-300" />
+                <p className="text-[10px] uppercase tracking-wider text-sky-300/80">Evidence Basis</p>
+              </div>
+              <ul className="space-y-1">
+                {reportEvidence.slice(0, 5).map((item, i) => (
+                  <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {blockers.length > 0 && (
+            <div className="rounded-lg border border-amber-500/15 bg-amber-500/5 p-3">
+              <div className="mb-2 flex items-center gap-2">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-300" />
+                <p className="text-[10px] uppercase tracking-wider text-amber-300/80">Blockers</p>
+              </div>
+              <ul className="space-y-1">
+                {blockers.slice(0, 5).map((item, i) => (
+                  <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

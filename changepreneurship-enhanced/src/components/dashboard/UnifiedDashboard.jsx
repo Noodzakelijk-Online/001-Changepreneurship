@@ -45,6 +45,7 @@ import {
   CheckCheck,
   FileText,
   BookOpen,
+  Trophy,
 } from 'lucide-react'
 
 // ── Runway Widget ──────────────────────────────────────────────────────────────
@@ -141,9 +142,75 @@ function RunwayWidget() {
   )
 }
 
+// ── P9: Post-Journey Hero (shown when all 7 phases validated) ────────────────
+function PostJourneyHeroPanel({ action }) {
+  const riskBasis = action.risk_basis || []
+  const evidenceBasis = action.evidence_basis || []
+  return (
+    <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-5 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <Trophy className="h-4 w-4 text-indigo-400" />
+        <span className="text-xs font-bold uppercase tracking-wide text-indigo-400">
+          {action.graduation_label || 'Graduated'}
+        </span>
+        {action.mode_label && (
+          <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/25 font-bold">
+            {action.mode_label}
+          </span>
+        )}
+      </div>
+      <p className="text-sm font-semibold text-white mb-1">{action.title}</p>
+      {action.why_now ? (
+        <p className="text-xs text-slate-400 mb-3 leading-relaxed">
+          <span className="text-slate-300 font-medium">Why now: </span>{action.why_now}
+        </p>
+      ) : action.mode_reason ? (
+        <p className="text-xs text-slate-400 mb-3 leading-relaxed">{action.mode_reason}</p>
+      ) : null}
+      {(riskBasis.length > 0 || evidenceBasis.length > 0) && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {riskBasis.slice(0, 2).map((r, i) => (
+            <span key={`r${i}`} className="text-[10px] px-1.5 py-0.5 rounded-full border border-amber-500/20 bg-amber-500/5 text-amber-400">
+              ⚠ {String(r).slice(0, 60)}
+            </span>
+          ))}
+          {evidenceBasis.slice(0, 1).map((e, i) => (
+            <span key={`e${i}`} className="text-[10px] px-1.5 py-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/5 text-emerald-400">
+              ✓ {String(e).slice(0, 60)}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-2 flex-wrap">
+        <Link
+          to="/post-journey"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/30 transition-colors"
+        >
+          Open Post-Journey Cockpit <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+        <Link
+          to="/action-center"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white/5 border border-white/10 text-slate-400 hover:bg-white/8 transition-colors"
+        >
+          Action Center
+        </Link>
+      </div>
+    </div>
+  )
+}
+
 // ── Sprint P1: Cockpit Hero (next required action) ───────────────────────────
 function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
   if (!nextAction && !blockers?.length) return null
+
+  // P9: POST_JOURNEY users get a richer hero with operating mode context
+  if (
+    nextAction?.source === 'POST_JOURNEY_DECISION_ENGINE' ||
+    nextAction?.journey_stage === 'POST_JOURNEY'
+  ) {
+    return <PostJourneyHeroPanel action={nextAction} />
+  }
+
   const hasHardBlock = blockers?.some(b => b.type === 'HARD_BLOCK')
   const actionPath = resolveActionPath(nextAction, null)
   return (

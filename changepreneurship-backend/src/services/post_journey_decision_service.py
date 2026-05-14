@@ -99,7 +99,7 @@ _STATUS_TO_MODE: Dict[str, Dict[str, str]] = {
             'A sustainable operating state. Focus on margin, automation, '
             'delegation, and avoiding unnecessary growth pressure.'
         ),
-        'primary_url': '/assessment-history',
+        'primary_url': '/post-journey',
     },
     'GRADUATED_FIX_OPERATIONS_FIRST': {
         'mode_id': 'optimization',
@@ -108,7 +108,7 @@ _STATUS_TO_MODE: Dict[str, Dict[str, str]] = {
             'Scaling now would amplify current issues. Fix delivery, '
             'pricing, or customer segment problems before accelerating.'
         ),
-        'primary_url': '/assessment-history',
+        'primary_url': '/post-journey',
     },
     'PAUSED_STABILIZATION_REQUIRED': {
         'mode_id': 'accountability',
@@ -404,7 +404,11 @@ class PostJourneyDecisionService:
             if rec is None:
                 return None
             rd = getattr(rec, 'result_data', None) or {}
-            prototype = rd.get('prototype_summary') or {}
+            prototype = (
+                rd.get('prototype_summary')
+                or rd.get('prototype_or_pilot_summary')
+                or {}
+            )
             return {
                 'artifact_type':      'BUSINESS_PROTOTYPE_TEST_REPORT',
                 'title':              rd.get('title') or 'Business Prototype Test Report',
@@ -413,11 +417,24 @@ class PostJourneyDecisionService:
                 'scale_readiness':    getattr(rec, 'scale_readiness', None) or rd.get('scale_readiness'),
                 'ready_to_scale':     getattr(rec, 'ready_to_scale', None),
                 'prototype_or_pilot_summary': prototype,
-                'traction_evidence':  self._as_list(prototype.get('traction_type')),
-                'sales_or_customer_response': self._as_list(prototype.get('revenue_status')),
+                'traction_evidence':  self._as_list(
+                    rd.get('traction_evidence')
+                    or prototype.get('traction_evidence')
+                    or prototype.get('traction_type')
+                    or rd.get('insights')
+                ),
+                'sales_or_customer_response': self._as_list(
+                    rd.get('sales_or_customer_response')
+                    or prototype.get('sales_or_customer_response')
+                    or prototype.get('revenue_status')
+                ),
                 'operational_lessons': self._as_list(rd.get('operational_lessons')),
-                'financial_reality_check': rd.get('financial_reality') or '',
-                'founder_execution_analysis': rd.get('founder_analysis') or '',
+                'financial_reality_check': rd.get('financial_reality_check') or rd.get('financial_reality') or '',
+                'founder_execution_analysis': (
+                    rd.get('founder_execution_analysis')
+                    or rd.get('founder_analysis')
+                    or ''
+                ),
                 'what_worked':        self._as_list(rd.get('what_worked')),
                 'what_broke':         self._as_list(rd.get('what_broke')),
                 'what_must_change':   self._as_list(rd.get('what_must_change')),

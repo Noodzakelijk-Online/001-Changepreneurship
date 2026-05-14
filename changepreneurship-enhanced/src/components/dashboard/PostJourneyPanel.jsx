@@ -21,7 +21,7 @@ import { useVentureState } from '../../contexts/VentureStateContext'
 import {
   Trophy, Rocket, TrendingUp, Wrench, DollarSign, RefreshCw,
   PauseCircle, XCircle, BarChart3, Target, ClipboardList,
-  Brain, ArrowRight, Loader2, Sparkles, PlusCircle,
+  ArrowRight, Loader2, Sparkles, PlusCircle,
   CheckSquare, AlertTriangle, X,
 } from 'lucide-react'
 
@@ -292,10 +292,10 @@ export default function PostJourneyPanel() {
       <div className="flex items-center gap-2 flex-wrap border-t border-white/5 pt-4">
         <p className="text-[11px] text-slate-600 mr-1">Platform sections:</p>
         {[
-          { label: 'Venture Profile',  path: '/venture-profile',  icon: Target       },
-          { label: 'Action Center',    path: '/action-center',    icon: ClipboardList },
-          { label: 'AI Insights',      path: '/ai-insights',      icon: Brain        },
-          { label: 'Graduation',       path: '/graduation',       icon: Trophy       },
+          { label: 'Venture Profile',    path: '/venture-profile',  icon: Target       },
+          { label: 'Action Center',      path: '/action-center',    icon: ClipboardList },
+          { label: 'Post-Journey',       path: '/post-journey',     icon: Sparkles     },
+          { label: 'Graduation',         path: '/graduation',       icon: Trophy       },
         ].map(({ label, path, icon: Icon }) => (
           <Link key={path} to={path}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/8 bg-white/[0.03] text-[11px] text-slate-400 hover:text-white hover:bg-white/5 transition-colors">

@@ -160,7 +160,11 @@ const CANONICAL_OUTCOME_TYPES = [
   { value: 'NO_RESPONSE',            label: 'No response',                   positive: false },
   { value: 'MEETING_BOOKED',         label: 'Meeting booked ✓',              positive: true  },
   { value: 'INSIGHT_COLLECTED',      label: 'Key insight collected',         positive: true  },
+  { value: 'VALIDATED_ASSUMPTION',   label: 'Assumption validated',          positive: true  },
+  { value: 'VALIDATION_SIGNAL_POSITIVE', label: 'Validation signal positive', positive: true },
+  { value: 'CUSTOMER_INTEREST',      label: 'Customer interest confirmed',   positive: true  },
   { value: 'INVALIDATED_ASSUMPTION', label: 'Assumption invalidated',        positive: false },
+  { value: 'BLOCKED',                label: 'Blocked — needs follow-up',     positive: false },
 ]
 
 function OutcomeModal({ actionId, onDone, onCancel }) {
@@ -285,6 +289,153 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
   )
 }
 
+// ─── Execution artifact renderer ─────────────────────────────────────────────
+function textFrom(value) {
+  if (value == null) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) return value.map(textFrom).filter(Boolean).join(', ')
+  return value.title || value.summary || value.description || value.success_metric || JSON.stringify(value)
+}
+
+function ArtifactList({ title, items }) {
+  const safeItems = (items || []).map(textFrom).filter(Boolean)
+  if (!safeItems.length) return null
+  return (
+    <div>
+      <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1">{title}</div>
+      <ul className="space-y-1">
+        {safeItems.map((item, idx) => (
+          <li key={`${title}-${idx}`} className="flex gap-2 text-[11px] leading-relaxed text-slate-300">
+            <span className="mt-1 h-1 w-1 rounded-full bg-cyan-400/70 shrink-0" />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function OperatingPlanBlock({ label, items }) {
+  const safeItems = (items || []).filter(item => textFrom(item?.title || item))
+  if (!safeItems.length) return null
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/20 p-2">
+      <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-300 mb-1">{label}</div>
+      <div className="space-y-1.5">
+        {safeItems.map((item, idx) => {
+          const title = textFrom(item.title || item)
+          const metric = textFrom(item.success_metric)
+          const why = textFrom(item.why)
+          return (
+            <div key={`${label}-${idx}`} className="text-[11px] leading-relaxed">
+              <div className="text-white">{title}</div>
+              {why && <div className="text-slate-500">{why}</div>}
+              {metric && <div className="text-emerald-400/80">Success: {metric}</div>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function ExecutionArtifactPanel({ artifact }) {
+  if (!artifact) return null
+
+  const artifactLabel = artifact.artifact_type === 'OPERATING_ACTION_HANDOFF'
+    ? 'Operating handoff'
+    : artifact.artifact_type === 'MANUAL_CONFIRMATION'
+    ? 'Manual confirmation'
+    : artifact.artifact_type === 'MANUAL_EXECUTION_REQUIRED'
+    ? 'Manual execution required'
+    : textFrom(artifact.artifact_type || 'Execution artifact')
+
+  const plan = artifact.operating_plan || {}
+  const hasPlan = ['days_0_30', 'days_31_60', 'days_61_90'].some(k => (plan[k] || []).length > 0)
+  const title = textFrom(artifact.title)
+  const message = textFrom(artifact.message)
+  const whyNow = textFrom(artifact.why_now)
+  const expectedEffect = textFrom(artifact.expected_effect)
+  const draft = artifact.draft
+
+  return (
+    <div className="space-y-3 text-slate-300">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300">
+          {artifactLabel}
+        </span>
+        {artifact.mode_label && (
+          <span className="text-[10px] text-indigo-300 bg-indigo-500/10 border border-indigo-500/20 rounded-full px-2 py-0.5">
+            {artifact.mode_label}
+          </span>
+        )}
+        {artifact.phase7_decision && (
+          <span className="text-[10px] text-slate-400 bg-white/5 border border-white/10 rounded-full px-2 py-0.5">
+            {String(artifact.phase7_decision).replace(/_/g, ' ')}
+          </span>
+        )}
+      </div>
+
+      {(title || message) && (
+        <div>
+          {title && <div className="text-sm font-semibold text-white mb-1">{title}</div>}
+          {message && <p className="text-xs leading-relaxed text-slate-400">{message}</p>}
+        </div>
+      )}
+
+      {(whyNow || expectedEffect) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+          {whyNow && (
+            <div className="rounded-lg border border-amber-500/15 bg-amber-500/5 p-2">
+              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300 mb-1">Why now</div>
+              <p className="text-[11px] leading-relaxed text-amber-100/80">{whyNow}</p>
+            </div>
+          )}
+          {expectedEffect && (
+            <div className="rounded-lg border border-emerald-500/15 bg-emerald-500/5 p-2">
+              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-300 mb-1">Expected effect</div>
+              <p className="text-[11px] leading-relaxed text-emerald-100/80">{expectedEffect}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {hasPlan && (
+        <div>
+          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1.5">90-day operating plan</div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
+            <OperatingPlanBlock label="0-30 days" items={plan.days_0_30} />
+            <OperatingPlanBlock label="31-60 days" items={plan.days_31_60} />
+            <OperatingPlanBlock label="61-90 days" items={plan.days_61_90} />
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <ArtifactList title="Evidence basis" items={artifact.evidence_basis} />
+        <ArtifactList title="Risk basis" items={artifact.risk_basis} />
+      </div>
+      <ArtifactList title="Instructions" items={artifact.instructions} />
+
+      {draft && (
+        <div className="rounded-lg border border-white/10 bg-black/30 p-2">
+          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1">Generated draft</div>
+          <pre className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-300 font-sans">
+            {typeof draft === 'string' ? draft : JSON.stringify(draft, null, 2)}
+          </pre>
+        </div>
+      )}
+
+      {!title && !message && !hasPlan && (
+        <p className="text-xs text-slate-400">
+          {artifact.content_preview || artifact.summary || artifact.outcome || 'No execution result recorded yet'}
+        </p>
+      )}
+    </div>
+  )
+}
+
 // ─── Single action card ───────────────────────────────────────────────────────
 function ActionCard({ action, onRefresh }) {
   const meta = ACTION_META[action.action_type] || { label: action.action_type, icon: Activity, color: 'slate' }
@@ -299,7 +450,7 @@ function ActionCard({ action, onRefresh }) {
   const isPending  = action.approval_status === 'PROPOSED'
   const isApproved = action.approval_status === 'APPROVED'
   const isExecuting = action.approval_status === 'EXECUTING'
-  // P0-2: MANUAL_SEND_REQUIRED means system handed off to user — show Confirm Sent
+  // P0-2: MANUAL_SEND_REQUIRED means system handed off to user for manual completion.
   const isManualSendRequired = action.approval_status === 'MANUAL_SEND_REQUIRED'
   const isExecuted = action.approval_status === 'EXECUTED'
   const isStale    = action.is_stale || action.approval_status === 'STALE'
@@ -309,7 +460,10 @@ function ActionCard({ action, onRefresh }) {
 
   async function handleApprove() {
     setApproving(true)
-    await apiService.request(`/v1/actions/${action.id}/approve`, { method: 'POST' })
+    const approveRes = await apiService.request(`/v1/actions/${action.id}/approve`, { method: 'POST' })
+    if (approveRes.success && action.action_data?.journey_stage === 'POST_JOURNEY') {
+      await apiService.request(`/v1/actions/${action.id}/execute`, { method: 'POST' })
+    }
     setApproving(false)
     onRefresh()
   }
@@ -325,11 +479,19 @@ function ActionCard({ action, onRefresh }) {
     setExecuting(true)
     await apiService.request(`/v1/actions/${action.id}/confirm-manual-execution`, {
       method: 'POST',
-      body: JSON.stringify({ result_summary: 'Manually completed by user.' }),
+      body: JSON.stringify({
+        confirmation: true,
+        result_summary: action.title ? `Completed: ${action.title}` : 'Manually completed by user.',
+        notes: 'Confirmed from Action Center.',
+      }),
     })
     setExecuting(false)
     onRefresh()
   }
+
+  const confirmManualLabel = /OUTREACH|SEND|MESSAGE/i.test(action.action_type || '')
+    ? 'Confirm Sent'
+    : 'Confirm Completed'
 
   return (
     <>
@@ -425,11 +587,7 @@ function ActionCard({ action, onRefresh }) {
                   </div>
                 )}
                 {action.result_data.execution_mode !== 'LIVE_EXTERNAL_SEND' && (
-                  action.result_data.content_preview
-                  || action.result_data.summary
-                  || action.result_data.outcome
-                  || action.result_data.message
-                  || 'No execution result recorded yet'
+                  <ExecutionArtifactPanel artifact={action.result_data} />
                 )}
               </div>
             )}
@@ -456,7 +614,7 @@ function ActionCard({ action, onRefresh }) {
                       {approving
                         ? <Loader2 className="h-3 w-3 animate-spin" />
                         : <CheckCircle2 className="h-3 w-3" />}
-                      Approve
+                      {action.action_data?.journey_stage === 'POST_JOURNEY' ? 'Approve & Generate Plan' : 'Approve'}
                     </button>
                   </>
                 )}
@@ -488,7 +646,7 @@ function ActionCard({ action, onRefresh }) {
                       {executing
                         ? <Loader2 className="h-3 w-3 animate-spin" />
                         : <CheckCircle2 className="h-3 w-3" />}
-                      Confirm Sent
+                      {confirmManualLabel}
                     </button>
                   </>
                 )}

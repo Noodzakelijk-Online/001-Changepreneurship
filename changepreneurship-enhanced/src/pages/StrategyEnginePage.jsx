@@ -100,8 +100,157 @@ function EvidenceQualityPanel({ evidenceScore }) {
   )
 }
 
+function RoadmapPreview({ roadmap }) {
+  if (!roadmap) return null
+  const items = [
+    ...(roadmap.days_0_30 || []),
+    ...(roadmap.days_31_60 || []),
+    ...(roadmap.days_61_90 || []),
+  ].slice(0, 5)
+  if (!items.length) return null
+  return (
+    <div className="rounded-xl border border-white/8 bg-white/[0.02] p-5">
+      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Current Strategic Roadmap</p>
+      <div className="space-y-3">
+        {items.map((item, idx) => (
+          <div key={item.id || idx} className="rounded-lg border border-white/8 bg-black/20 p-3">
+            <div className="flex items-start gap-3">
+              <span className="h-5 w-5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[11px] flex items-center justify-center shrink-0">
+                {idx + 1}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-white">{item.title}</p>
+                {item.why && <p className="text-xs text-slate-400 leading-relaxed mt-1">{item.why}</p>}
+                {item.success_metric && (
+                  <p className="text-xs text-emerald-300/80 mt-2">Success: {item.success_metric}</p>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <Link to="/post-journey" className="inline-flex items-center gap-1.5 text-xs text-indigo-300 hover:underline mt-4">
+        Open full Post-Journey Cockpit <ArrowRight className="h-3.5 w-3.5" />
+      </Link>
+    </div>
+  )
+}
+
+function StrategyWarnings({ guidance }) {
+  const warnings = guidance?.do_not_do_yet || []
+  const pending = guidance?.pending_approvals || []
+  const waiting = guidance?.waiting_items || []
+  if (!warnings.length && !pending.length && !waiting.length) return null
+
+  return (
+    <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-5">
+      <p className="text-xs font-bold text-rose-300 uppercase tracking-wider mb-3">Do not do yet</p>
+      {warnings.length ? (
+        <div className="space-y-2">
+          {warnings.slice(0, 4).map((warning, idx) => (
+            <div key={idx} className="flex gap-2 text-xs text-slate-300">
+              <AlertTriangle className="h-3.5 w-3.5 text-rose-300 mt-0.5 shrink-0" />
+              <span>{typeof warning === 'string' ? warning : warning.reason || warning.title || JSON.stringify(warning)}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-slate-500">No strategic do-not-do warnings are active right now.</p>
+      )}
+
+      {(pending.length > 0 || waiting.length > 0) && (
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {pending.length > 0 && (
+            <Link to="/action-center" className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 hover:bg-amber-500/10">
+              <p className="text-[10px] uppercase tracking-wider text-amber-300 mb-1">Pending approval</p>
+              <p className="text-xs text-slate-300">{pending[0].title || `${pending.length} actions need approval`}</p>
+            </Link>
+          )}
+          {waiting.length > 0 && (
+            <Link to="/action-center" className="rounded-lg border border-sky-500/20 bg-sky-500/5 p-3 hover:bg-sky-500/10">
+              <p className="text-[10px] uppercase tracking-wider text-sky-300 mb-1">Awaiting completion/outcome</p>
+              <p className="text-xs text-slate-300">{waiting[0].title || `${waiting.length} actions need follow-up`}</p>
+            </Link>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PostJourneyStrategyPanel({ decision, roadmap, guidance }) {
+  const evidence = decision?.evidence_basis || []
+  const risks = decision?.risk_basis || []
+  const nextAction = decision?.next_responsible_action
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/5 p-5">
+        <div className="flex items-start gap-3">
+          <BarChart3 className="h-5 w-5 text-cyan-300 mt-0.5 shrink-0" />
+          <div>
+            <p className="text-xs font-bold text-cyan-300 uppercase tracking-wider">Strategic Control Room</p>
+            <h2 className="text-xl font-bold text-white mt-1">{decision.mode_label || 'Operating Mode'}</h2>
+            <p className="text-sm text-slate-300 mt-2 leading-relaxed">{decision.mode_description}</p>
+            {decision.mode_reason && <p className="text-xs text-slate-500 mt-3 leading-relaxed">{decision.mode_reason}</p>}
+          </div>
+        </div>
+      </div>
+
+      {nextAction && (
+        <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-5">
+          <p className="text-xs font-bold text-indigo-300 uppercase tracking-wider mb-2">Decision the system is asking from you</p>
+          <p className="text-base font-semibold text-white">{nextAction.title}</p>
+          {nextAction.why_now && <p className="text-sm text-slate-300 mt-2">{nextAction.why_now}</p>}
+          {nextAction.expected_effect && (
+            <div className="mt-3 rounded-lg border border-emerald-500/15 bg-emerald-500/5 p-3">
+              <p className="text-[10px] uppercase tracking-wider text-emerald-300 mb-1">Expected effect</p>
+              <p className="text-xs text-slate-300">{nextAction.expected_effect}</p>
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link to="/action-center" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-xs text-indigo-200 hover:bg-indigo-500/25">
+              Approve or execute action <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+            <Link to="/post-journey" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10">
+              See full plan <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-5">
+          <p className="text-xs font-bold text-emerald-300 uppercase tracking-wider mb-3">Evidence behind the current strategy</p>
+          {evidence.length ? evidence.slice(0, 5).map((item, idx) => (
+            <div key={idx} className="flex gap-2 mb-2 text-xs text-slate-300">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300 mt-0.5 shrink-0" />
+              <span>{item}</span>
+            </div>
+          )) : <p className="text-xs text-slate-500">No evidence basis available yet.</p>}
+        </div>
+        <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-5">
+          <p className="text-xs font-bold text-amber-300 uppercase tracking-wider mb-3">Risks this strategy is trying to reduce</p>
+          {risks.length ? risks.slice(0, 5).map((item, idx) => (
+            <div key={idx} className="flex gap-2 mb-2 text-xs text-slate-300">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-300 mt-0.5 shrink-0" />
+              <span>{item}</span>
+            </div>
+          )) : <p className="text-xs text-slate-500">No active risk basis available.</p>}
+        </div>
+      </div>
+
+      <StrategyWarnings guidance={guidance} />
+      <RoadmapPreview roadmap={roadmap} />
+    </div>
+  )
+}
+
 export default function StrategyEnginePage() {
   const [report, setReport] = useState(null)
+  const [decision, setDecision] = useState(null)
+  const [roadmap, setRoadmap] = useState(null)
+  const [guidance, setGuidance] = useState(null)
   const [loading, setLoading] = useState(true)
   const { phaseGates } = useVentureState()
   const phase3Gate = phaseGates?.market_research
@@ -110,9 +259,27 @@ export default function StrategyEnginePage() {
   // Note: DRAFT_COMPLETE does NOT unlock full strategy report — evidence validation required.
 
   useEffect(() => {
-    apiService.request('/v1/phase3/report').then(res => {
-      if (res.success) setReport(res.data?.report || null)
-    }).catch(() => {}).finally(() => setLoading(false))
+    async function load() {
+      try {
+        const decisionRes = await apiService.request('/v1/post-journey/decision')
+        if (decisionRes.success && decisionRes.data?.journey_stage === 'POST_JOURNEY') {
+          setDecision(decisionRes.data)
+          const mode = decisionRes.data?.recommended_mode || 'operations'
+          const roadmapRes = await apiService.request(`/v1/post-journey/roadmap?mode=${mode}`)
+          if (roadmapRes.success) setRoadmap(roadmapRes.data?.roadmap || null)
+          const guidanceRes = await apiService.request('/v1/venture/guidance')
+          if (guidanceRes.success) setGuidance(guidanceRes.data?.guidance || null)
+        }
+
+        const phase3Res = await apiService.request('/v1/phase3/report')
+        if (phase3Res.success) setReport(phase3Res.data?.report || null)
+      } catch {
+        // The page can still render the unlocked fallback states below.
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
   }, [])
 
   return (
@@ -130,6 +297,8 @@ export default function StrategyEnginePage() {
 
         {loading ? (
           <div className="flex items-center gap-2 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" /> Loading...</div>
+        ) : decision?.journey_stage === 'POST_JOURNEY' ? (
+          <PostJourneyStrategyPanel decision={decision} roadmap={roadmap} guidance={guidance} />
         ) : !report && !phase3Done ? (
           <div className="rounded-xl border border-white/8 bg-white/[0.03] p-8 text-center">
             <BarChart3 className="h-10 w-10 text-slate-700 mx-auto mb-3" />

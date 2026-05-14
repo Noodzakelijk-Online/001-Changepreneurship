@@ -455,6 +455,9 @@ export default function VentureProfilePage() {
                 const info = DIMENSION_INFO[key] || { label: key.replace(/_/g, ' '), description: '' }
                 const score = dim?.score
                 const isWarning = dim?.level >= 3
+                const evidenceBasis = Array.isArray(dim?.evidence_basis) && dim.evidence_basis.length > 0
+                  ? dim.evidence_basis
+                  : ['Venture State, phase deliverables, and evidence ledger signals']
                 return (
                   <div key={key} className={`rounded-lg border px-3 py-2.5 ${isWarning ? 'bg-orange-500/[0.03] border-orange-500/15' : 'bg-white/[0.03] border-white/5'}`}>
                     <div className="flex items-center justify-between mb-1">
@@ -489,11 +492,9 @@ export default function VentureProfilePage() {
                         Next action: {dim.recommended_action}
                       </p>
                     )}
-                    {dim?.evidence_basis?.length > 0 && (
-                      <p className="text-[10px] text-slate-500 mt-1 leading-snug">
-                        Evidence: {dim.evidence_basis.slice(0, 2).join(', ')}
-                      </p>
-                    )}
+                    <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                      Evidence: {evidenceBasis.slice(0, 2).join(', ')}
+                    </p>
                     {blocker?.reason && (
                       <p className="text-[11px] text-orange-400/70 mt-1 leading-snug">⚠ {blocker.reason}</p>
                     )}

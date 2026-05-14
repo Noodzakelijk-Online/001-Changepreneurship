@@ -22,6 +22,7 @@ from src.models.concept_testing import ConceptTestResult
 from src.models.business_development import VentureEnvironment
 from src.models.prototype_testing import PrototypeTestResult
 from src.models.venture_record import VentureRecord
+from src.models.user_action import UserAction
 from werkzeug.security import generate_password_hash
 
 USERNAME = 'demo_full'
@@ -557,11 +558,84 @@ def run():
             confidence_score=80,
             evidence_count_at_generation=5,
         ))
-        # Phase 7 gate needs PrototypeTestResult to validate Phase 7
+        # Phase 7 gate: PrototypeTestResult with rich result_data (P10)
+        # The result_data shape must satisfy PostJourneyDecisionService.get_phase7_report()
+        # and drive a rich roadmap + decision.
         db.session.add(PrototypeTestResult(
             user_id=uid,
             venture_id=vid,
-            result_data={'decision': 'SCALE_CAREFULLY', 'insights': ['Strong retention signals', 'Revenue growing'], 'ready_to_scale': True},
+            result_data={
+                'artifact_type': 'BUSINESS_PROTOTYPE_TEST_REPORT',
+                'title': 'Business Prototype Test Report — Changepreneurship Platform',
+                'decision': 'SCALE_CAREFULLY',
+                'confidence': 'MEDIUM',
+                'scale_readiness': 'STRONG',
+                'ready_to_scale': True,
+                'recommended_mode': 'operations',
+                'insights': [
+                    'Strong retention signals across pilot cohort (83% week-4 retention).',
+                    'Revenue growing — MRR reached €2,100 after 8-week pilot.',
+                    'Customer acquisition cost is 2.4× lifetime value at current conversion rate — must fix before scaling.',
+                ],
+                'prototype_or_pilot_summary': {
+                    'scope': '8-week guided pilot with 24 early-stage founders across Romania, Serbia, Croatia, and Bulgaria.',
+                    'offer': 'Paid founder operating system with phase gates, evidence ledger, and weekly operating guidance.',
+                    'result': '21 paying users remained active at week 4; strongest adoption came from service SMB founders and solo operators.',
+                },
+                'traction_evidence': [
+                    '83% week-4 retention across the 24-user pilot cohort.',
+                    '€2,100 MRR reached after the 8-week pilot.',
+                    '8 users paid a €49 pre-order deposit before full launch.',
+                ],
+                'sales_or_customer_response': [
+                    'NPS 62 from post-pilot survey (n=21).',
+                    'Startup Grind Bucharest signed LOI for a 20-founder cohort.',
+                    'Three Romanian founders confirmed willingness to pay around €99/month in video interviews.',
+                ],
+                'what_worked': [
+                    'Phase-by-phase progression resonated with first-time founders.',
+                    'Personalized AI guidance reduced time-to-first-decision from weeks to days.',
+                    'Evidence ledger built genuine founder confidence in their decisions.',
+                ],
+                'what_broke': [
+                    'Manual onboarding required 2-3 hours of founder support per new user.',
+                    'CAC calculation revealed paid acquisition at current conversion is not sustainable.',
+                    'Phase 3 market research step had a 34% drop-off due to unclear instructions.',
+                ],
+                'what_must_change': [
+                    'Automate onboarding with an in-product guided tour.',
+                    'Improve Phase 3 UX and add example evidence templates.',
+                    'Build a referral program to reduce CAC before paid acquisition scaling.',
+                ],
+                'operational_lessons': [
+                    'Support load peaks in the first 3 days of each phase — build self-serve FAQ first.',
+                    'Founder cohort calls 2×/week increased completion rate by 40%.',
+                ],
+                'financial_reality_check': (
+                    'Current MRR €2,100 with 21 paying users at €99/month. '
+                    'CAC via paid ads is €240 vs LTV of €396 at 4-month average retention. '
+                    'Organic CAC (referrals + content) is €38 — lean into this channel first.'
+                ),
+                'founder_execution_analysis': (
+                    'Execution quality is STRONG on product and customer communication. '
+                    'Operational leverage is LOW — founder is bottleneck for support and onboarding. '
+                    'Recommended: document and delegate support before growing past 50 users.'
+                ),
+                'evidence_basis': [
+                    'Week-4 retention: 83% across 24-user pilot cohort.',
+                    'NPS: 62 from post-pilot survey (n=21).',
+                    'LOI signed by Startup Grind Bucharest for 20-founder cohort.',
+                    'Pre-order deposit: 8 users paid €49 reservation fee.',
+                    'Video calls with 3 Romanian founders — all confirmed WTP ~€99/month.',
+                ],
+                'blockers': [],
+                'next_90_day_plan': [
+                    'Document onboarding workflow and create self-serve FAQ (0-30 days).',
+                    'Fix Phase 3 UX drop-off and add evidence templates (0-30 days).',
+                    'Launch referral program targeting existing paid users (31-60 days).',
+                    'Reach 50 paying users before activating any paid acquisition channel (61-90 days).',
+                ],
+            },
             scale_readiness='STRONG',
             scale_score=78,
             decision='SCALE_CAREFULLY',
@@ -569,9 +643,100 @@ def run():
             generated_at=now,
             deliverable_status='APPROVED',
             confidence_score=78,
-            evidence_count_at_generation=5,
+            evidence_count_at_generation=8,
         ))
         print('  Phase 4/5/6/7 deliverables seeded (APPROVED) — all phase gates will pass')
+
+        # ── P10: Seed action history with 1 completed + 1 approved + 1 proposed ──
+        # This proves the Action Center has non-empty history for the demo user.
+        from datetime import timedelta
+        action_completed = UserAction(
+            user_id=uid,
+            action_type='DOCUMENT_OPERATING_PROCEDURES',
+            title='Document delivery workflow from lead to fulfilled customer',
+            source='POST_JOURNEY_DECISION_ENGINE',
+            source_version='post_journey_decision_v1',
+            approval_status='OUTCOME_RECORDED',
+            rationale=(
+                'Phase 7 identified manual delivery as the primary operational risk. '
+                'Documenting the workflow before scaling prevents repeatable failures.'
+            ),
+            action_data={
+                'phase7_decision': 'SCALE_CAREFULLY',
+                'risk_reduced': 'delivery_failure',
+                'period': '0_30',
+            },
+            outcome_data={
+                'outcome': 'COMPLETED',
+                'summary': 'Delivery workflow documented in 4-page SOP. Onboarding reduced from 3 hrs to 45 min.',
+                'evidence_created': 'operating_procedure_v1',
+            },
+            outcome_summary='Delivery workflow SOP completed. Onboarding time reduced by 75%.',
+            outcome_type='COMPLETED',
+            proposed_at=now - timedelta(days=18),
+            approved_at=now - timedelta(days=17),
+            executed_at=now - timedelta(days=10),
+            outcome_recorded_at=now - timedelta(days=8),
+            audit_trail=[
+                {'event': 'PROPOSED',         'at': (now - timedelta(days=18)).isoformat()},
+                {'event': 'APPROVED',          'at': (now - timedelta(days=17)).isoformat()},
+                {'event': 'EXECUTING',         'at': (now - timedelta(days=12)).isoformat()},
+                {'event': 'EXECUTED',          'at': (now - timedelta(days=10)).isoformat()},
+                {'event': 'OUTCOME_RECORDED',  'at': (now - timedelta(days=8)).isoformat()},
+            ],
+        )
+        db.session.add(action_completed)
+
+        action_approved = UserAction(
+            user_id=uid,
+            action_type='RECORD_OUTCOME',
+            title='Run and record founder referral experiment',
+            source='POST_JOURNEY_DECISION_ENGINE',
+            source_version='post_journey_decision_v1',
+            approval_status='APPROVED',
+            rationale=(
+                'Organic CAC is €38 vs paid CAC of €240. '
+                'A structured referral programme is the highest-leverage growth lever before paid acquisition.'
+            ),
+            action_data={
+                'phase7_decision': 'SCALE_CAREFULLY',
+                'risk_reduced': 'unsustainable_cac',
+                'period': '31_60',
+            },
+            proposed_at=now - timedelta(days=5),
+            approved_at=now - timedelta(days=4),
+            audit_trail=[
+                {'event': 'PROPOSED', 'at': (now - timedelta(days=5)).isoformat()},
+                {'event': 'APPROVED', 'at': (now - timedelta(days=4)).isoformat()},
+            ],
+        )
+        db.session.add(action_approved)
+
+        action_proposed = UserAction(
+            user_id=uid,
+            action_type='CREATE_90_DAY_OPERATING_PLAN',
+            title='Approve your 90-day operating plan',
+            source='POST_JOURNEY_DECISION_ENGINE',
+            source_version='post_journey_decision_v1',
+            approval_status='PROPOSED',
+            rationale=(
+                'Venture is validated and operating. The next risk is execution drift without a concrete plan. '
+                'Approving a 90-day plan turns validated strategy into measurable weekly milestones.'
+            ),
+            action_data={
+                'phase7_decision': 'SCALE_CAREFULLY',
+                'journey_stage': 'POST_JOURNEY',
+                'graduation_status': 'GRADUATED_READY_TO_OPERATE',
+                'requires_approval': True,
+                'url': '/post-journey',
+            },
+            proposed_at=now - timedelta(days=1),
+            audit_trail=[
+                {'event': 'PROPOSED', 'at': (now - timedelta(days=1)).isoformat()},
+            ],
+        )
+        db.session.add(action_proposed)
+        print('  Action history seeded: 1 completed, 1 approved, 1 proposed (P10)')
 
         db.session.commit()
 

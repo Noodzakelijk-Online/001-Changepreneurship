@@ -170,9 +170,9 @@ export default function VentureGuidancePanel({ compact = false }) {
                 operations:     '/venture-profile',
                 growth:         '/evidence-ledger',
                 funding:        '/venture-profile',
-                optimization:   '/assessment-history',
+                optimization:   '/post-journey',
                 accountability:  '/action-center',
-                monitoring:     '/assessment-history',
+                monitoring:     '/post-journey',
                 new_venture:    '/mode/new_venture',
               }
               const to = modeLinks[m.id] || '/venture-profile'

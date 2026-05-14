@@ -377,6 +377,48 @@ class UserActionService:
         Uses ValidationInterviewExecutor for outreach types (produces draft, not real send).
         Returns MANUAL_EXECUTION_REQUIRED artifact — never marks as EXECUTED.
         """
+        def _text(value):
+            if value is None:
+                return ''
+            if isinstance(value, str):
+                return value.strip()
+            if isinstance(value, dict):
+                return (
+                    value.get('title')
+                    or value.get('summary')
+                    or value.get('description')
+                    or value.get('success_metric')
+                    or str(value)
+                )
+            return str(value)
+
+        def _roadmap_items(items):
+            result = []
+            for item in items or []:
+                if isinstance(item, dict):
+                    result.append({
+                        'title': _text(item.get('title')),
+                        'why': _text(item.get('why')),
+                        'success_metric': _text(item.get('success_metric')),
+                        'risk_reduced': _text(item.get('risk_reduced')),
+                    })
+                else:
+                    result.append({'title': _text(item)})
+            return [item for item in result if item.get('title')]
+
+        post_journey_action_types = {
+            'CREATE_90_DAY_OPERATING_PLAN',
+            'APPROVE_OPERATING_MODE',
+            'DOCUMENT_OPERATING_PROCEDURES',
+            'REVIEW_FUNDING_READINESS',
+            'DEFINE_PIVOT_HYPOTHESIS',
+            'REVIEW_CLOSURE_OR_PIVOT',
+            'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+            'REGENERATE_PHASE7_REPORT',
+            'GENERATE_EXPORT_PACKAGE',
+            'PREPARE_MENTOR_OUTREACH',
+        }
+
         artifact = None
         if action.action_type in ('SEND_VALIDATION_OUTREACH', 'VALIDATE_PHASE', 'VALIDATION_OUTREACH'):
             try:
@@ -411,6 +453,67 @@ class UserActionService:
                 logger.warning(
                     '[UserActionService] draft generation failed for action_id=%s', action.id
                 )
+
+        if artifact is None and action.action_type in post_journey_action_types:
+            data = action.action_data or {}
+            nra = data.get('nra') or {}
+            roadmap = data.get('next_30_60_90') or {}
+            operating_plan = {
+                'days_0_30': _roadmap_items(roadmap.get('days_0_30')),
+                'days_31_60': _roadmap_items(roadmap.get('days_31_60')),
+                'days_61_90': _roadmap_items(roadmap.get('days_61_90')),
+            }
+            title = (
+                _text(action.title)
+                or _text(data.get('title'))
+                or _text(nra.get('title'))
+                or 'Complete the next operating action'
+            )
+            message = (
+                _text(data.get('description'))
+                or _text(nra.get('description'))
+                or _text(nra.get('message'))
+                or _text(action.rationale)
+            )
+            why_now = (
+                _text(data.get('why_now'))
+                or _text(nra.get('why_now'))
+                or _text(nra.get('reason'))
+                or _text(action.rationale)
+            )
+            expected_effect = (
+                _text(data.get('expected_effect'))
+                or _text(nra.get('expected_effect'))
+                or _text(nra.get('expected_outcome'))
+            )
+            evidence_basis = [_text(item) for item in (data.get('evidence_basis') or [])]
+            risk_basis = [_text(item) for item in (data.get('risk_basis') or [])]
+
+            artifact = {
+                'artifact_type': 'OPERATING_ACTION_HANDOFF',
+                'execution_mode': 'MANUAL_SEND_REQUIRED',
+                'manual_confirmation_required': True,
+                'action_type': action.action_type,
+                'title': title,
+                'message': message,
+                'why_now': why_now,
+                'expected_effect': expected_effect,
+                'recommended_mode': data.get('recommended_mode'),
+                'mode_label': data.get('mode_label'),
+                'graduation_status': data.get('graduation_status'),
+                'phase7_decision': data.get('phase7_decision'),
+                'operating_plan': operating_plan,
+                'evidence_basis': [item for item in evidence_basis if item][:5],
+                'risk_basis': [item for item in risk_basis if item][:5],
+                'instructions': [
+                    'Review the action, operating plan, evidence basis, and risk basis.',
+                    'Complete the work manually or approve the internal operating decision.',
+                    'Return here and click "Confirm Completed" when the action is done.',
+                    'Record the outcome so the venture state can learn from the result.',
+                ],
+                'next_step': 'After completion, record the outcome in Action Center.',
+                'content_preview': f'{title}. {why_now or message}',
+            }
 
         if artifact is None:
             artifact = {

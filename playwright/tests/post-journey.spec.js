@@ -207,7 +207,34 @@ test.describe('Suite B — POST-JOURNEY: /api/v1/post-journey/roadmap', () => {
       expect(item, 'item must have source').toHaveProperty('source')
       expect(item, 'item must have success_metric').toHaveProperty('success_metric')
       expect(item, 'item must have risk_reduced').toHaveProperty('risk_reduced')
+      expect(Array.isArray(item.source), 'item source must be an array').toBe(true)
+      expect(item.source.length, 'item source must not be empty').toBeGreaterThan(0)
+      for (const source of item.source) {
+        expect(source, 'source must have type').toHaveProperty('type')
+        expect(source, 'source must have field').toHaveProperty('field')
+        expect(source, 'source must have summary').toHaveProperty('summary')
+        expect(String(source.summary).length, 'source summary must not be empty').toBeGreaterThan(0)
+      }
     }
+  })
+
+  test('roadmap source summaries include actual venture or Phase 7 data', async ({ page }) => {
+    const res = await page.request.get('/api/v1/post-journey/roadmap', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const body = await res.json()
+    const r = body.roadmap
+    const allItems = [...r.days_0_30, ...r.days_31_60, ...r.days_61_90]
+    const summaries = allItems.flatMap(item => item.source || []).map(source => source.summary || '')
+    const joined = summaries.join('\n')
+
+    expect(
+      summaries.some(s => /Phase 7|Evidence ledger|Founder matrix|Deliverable|scale score|decision|did not capture|currently/i.test(s)),
+      'roadmap source summaries must reference real decision inputs'
+    ).toBe(true)
+    expect(joined, 'roadmap source summaries must not expose internal "was considered" placeholders')
+      .not.toMatch(/was considered/i)
   })
 
   test('total_items matches sum of all period items', async ({ page }) => {
@@ -370,6 +397,31 @@ test.describe('Suite E — POST-JOURNEY: /post-journey UI', () => {
     ).toBe(true)
   })
 
+  test('post-journey page renders required product sections', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await page.goto('/post-journey')
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(1500)
+
+    const bodyText = await page.locator('body').innerText()
+    for (const required of [
+      /Business Prototype Test Report/i,
+      /Prototype \/ Pilot Summary/i,
+      /Traction Evidence/i,
+      /Customer Response/i,
+      /Founder Execution/i,
+      /Next responsible action/i,
+      /30\/60\/90-Day Roadmap/i,
+      /Next 90 Days/i,
+      /Readiness/i,
+      /Evidence Basis/i,
+      /Decision evidence basis/i,
+      /Why the platform recommends this/i,
+    ]) {
+      expect(bodyText, `post-journey cockpit must show ${required}`).toMatch(required)
+    }
+  })
+
   test('post-journey page does not show raw JSON or stack trace', async ({ page }) => {
     await withToken(page, _demoToken)
     await page.goto('/post-journey')
@@ -391,6 +443,20 @@ test.describe('Suite E — POST-JOURNEY: /post-journey UI', () => {
     // Could be hidden on mobile — check presence, not visibility
     const count = await link.count()
     expect(count, 'SideNav must have a Post-Journey link').toBeGreaterThanOrEqual(1)
+  })
+
+  test('post-journey export UI shows artifact readiness labels', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await page.goto('/post-journey')
+    await page.waitForLoadState('networkidle')
+
+    await page.getByRole('button', { name: /export package/i }).click()
+    await expect(page.getByText(/Export package ready/i)).toBeVisible({ timeout: 10_000 })
+
+    const bodyText = await page.locator('body').innerText()
+    expect(bodyText, 'export UI must show readiness labels').toMatch(
+      /EXTERNAL READY|INTERNAL ONLY|NEEDS REVIEW|STALE|BLOCKED/i
+    )
   })
 })
 
@@ -535,6 +601,338 @@ test.describe('Suite G — POST-JOURNEY: decision matrix scenarios', () => {
       expect(decision.what_this_does_not_mean, `${name} must explain limits`).toBeTruthy()
       expect(decision.readiness, `${name} must include readiness`).toHaveProperty('export')
       expect(Array.isArray(decision.deliverable_basis), `${name} must include deliverable basis`).toBe(true)
+    }
+  })
+})
+
+// =============================================================================
+// Suite H — Post-Journey Action Approval Persistence (P5/P11)
+// =============================================================================
+test.describe('Suite H — POST-JOURNEY: action approval persistence', () => {
+
+  let _proposedActionId = null
+
+  test('sync-from-state creates a proposed post-journey action', async ({ page }) => {
+    // Sync the venture state NRA into the action center (idempotent)
+    const syncRes = await page.request.post('/api/v1/actions/sync-from-state', {
+      headers: headersFor(),
+    })
+    // May return 201 (created) or 200 (reused existing) — both are healthy.
+    expect([200, 201], `sync must return 200/201, got ${syncRes.status()}`).toContain(syncRes.status())
+  })
+
+  test('action center contains at least one post-journey proposed action', async ({ page }) => {
+    const res = await page.request.get('/api/v1/actions/pending', {
+      headers: headersFor(),
+    })
+    expect(res.ok(), `actions list must return 200, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+    const actions = body.pending || body.actions || body.items || []
+
+    const postJourneyAction = actions.find(a =>
+      a.source === 'POST_JOURNEY_DECISION_ENGINE' ||
+      a.action_type === 'CREATE_90_DAY_OPERATING_PLAN' ||
+      (a.action_data || {}).journey_stage === 'POST_JOURNEY'
+    )
+    expect(postJourneyAction, 'must have at least one post-journey PROPOSED action').toBeTruthy()
+    _proposedActionId = postJourneyAction?.id
+  })
+
+  test('approving post-journey action persists APPROVED status', async ({ page }) => {
+    await page.request.post('/api/v1/actions/sync-from-state', { headers: headersFor() })
+
+    // Get the proposed action id if previous test set it
+    if (!_proposedActionId) {
+      const listRes = await page.request.get('/api/v1/actions/pending', {
+        headers: headersFor(),
+      })
+      if (listRes.ok()) {
+        const body = await listRes.json()
+        const actions = body.pending || body.actions || body.items || []
+        const found = actions.find(a =>
+          a.source === 'POST_JOURNEY_DECISION_ENGINE' ||
+          a.action_type === 'CREATE_90_DAY_OPERATING_PLAN'
+        )
+        _proposedActionId = found?.id
+      }
+    }
+
+    if (!_proposedActionId) {
+      const historyRes = await page.request.get('/api/v1/actions/history?limit=100', {
+        headers: headersFor(),
+      })
+      expect(historyRes.ok()).toBe(true)
+      const historyBody = await historyRes.json()
+      const actions = historyBody.history || historyBody.actions || historyBody.items || []
+      const approved = actions.find(a =>
+        a.source === 'POST_JOURNEY_DECISION_ENGINE' &&
+        a.action_type === 'CREATE_90_DAY_OPERATING_PLAN' &&
+        a.approval_status === 'APPROVED'
+      )
+      expect(approved, 'post-journey action must be proposed or already approved').toBeTruthy()
+      return
+    }
+
+    const approveRes = await page.request.post(
+      `/api/v1/actions/${_proposedActionId}/approve`,
+      { headers: headersFor() }
+    )
+    if (!approveRes.ok()) {
+      const historyRes = await page.request.get('/api/v1/actions/history?limit=100', {
+        headers: headersFor(),
+      })
+      expect(historyRes.ok(), `approve failed with ${approveRes.status()} and history lookup must succeed`).toBe(true)
+      const historyBody = await historyRes.json()
+      const actions = historyBody.history || historyBody.actions || historyBody.items || []
+      const alreadyApproved = actions.find(a =>
+        a.id === _proposedActionId &&
+        a.approval_status === 'APPROVED'
+      )
+      expect(alreadyApproved, `approve must succeed or the action must already be APPROVED, got ${approveRes.status()}`).toBeTruthy()
+      return
+    }
+
+    const body = await approveRes.json()
+    const action = body.action || body
+    expect(
+      action.approval_status,
+      'action must be APPROVED after approve call'
+    ).toBe('APPROVED')
+  })
+
+  test('second sync-from-state does not duplicate the approved action', async ({ page }) => {
+    const beforeRes = await page.request.get('/api/v1/actions/history?limit=100', { headers: headersFor() })
+    expect(beforeRes.ok()).toBe(true)
+    const beforeBody = await beforeRes.json()
+    const beforeActions = beforeBody.history || beforeBody.actions || beforeBody.items || []
+    const beforePlanCount = beforeActions.filter(a =>
+      a.action_type === 'CREATE_90_DAY_OPERATING_PLAN' &&
+      a.source === 'POST_JOURNEY_DECISION_ENGINE'
+    ).length
+
+    // Re-run sync — idempotent; must not create a second CREATE_90_DAY_OPERATING_PLAN
+    await page.request.post('/api/v1/actions/sync-from-state', { headers: headersFor() })
+
+    const listRes = await page.request.get('/api/v1/actions/history?limit=100', { headers: headersFor() })
+    expect(listRes.ok()).toBe(true)
+    const body = await listRes.json()
+    const actions = body.history || body.actions || body.items || []
+
+    const planActions = actions.filter(a =>
+      a.action_type === 'CREATE_90_DAY_OPERATING_PLAN' &&
+      a.source === 'POST_JOURNEY_DECISION_ENGINE'
+    )
+    expect(planActions.length, 'sync must be idempotent — no duplicate actions').toBe(beforePlanCount)
+  })
+
+  test('Action Center UI shows post-journey proposed action for graduated user', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await page.goto('/action-center')
+    await page.waitForLoadState('networkidle')
+
+    const url = page.url()
+    expect(url, 'must not redirect to login').not.toContain('/login')
+
+    const body = await page.locator('body').innerHTML()
+    // Action center must not be empty for a graduated user
+    expect(body, 'action center must not show "all caught up" for graduated user with pending action').not.toMatch(
+      /all caught up.*no actions/i
+    )
+    // Must reference the operating decision
+    expect(body, 'action center must reference post-journey operating context').toMatch(
+      /Operating|Post.?Journey|90.?day|operating plan|Cockpit/i
+    )
+  })
+})
+
+// =============================================================================
+// Suite I — Cross-Surface Consistency
+// =============================================================================
+test.describe('Suite I — POST-JOURNEY: ecosystem surfaces share one truth', () => {
+
+  test('dashboard, cockpit, graduation, action center, and venture map reflect canonical post-journey decision', async ({ page }) => {
+    const res = await page.request.get('/api/v1/post-journey/decision', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const decision = await res.json()
+    expect(decision.journey_stage).toBe('POST_JOURNEY')
+
+    const modeLabel = decision.mode_label
+    const nextTitle = decision.next_responsible_action?.title
+    expect(modeLabel, 'decision must expose mode label').toBeTruthy()
+    expect(nextTitle, 'decision must expose next action title').toBeTruthy()
+
+    await page.request.post('/api/v1/actions/sync-from-state', { headers: headersFor() })
+    await withToken(page, _demoToken)
+
+    const surfaces = [
+      { path: '/dashboard', mustInclude: [modeLabel, nextTitle], mustNotInclude: [/Continue current phase task/i, /Review your AI Insights Report/i] },
+      { path: '/post-journey', mustInclude: [modeLabel, nextTitle], mustNotInclude: [/Review your AI Insights Report/i] },
+      { path: '/strategy-engine', mustInclude: [modeLabel, nextTitle, /Strategic Control Room/i, /Do not do yet/i], mustNotInclude: [/Review your AI Insights Report/i] },
+      { path: '/graduation', mustInclude: [modeLabel], mustNotInclude: [/\/mode\/continue/i, /\/mode\/pivot/i, /Review your AI Insights Report/i] },
+      { path: '/action-center', mustInclude: [nextTitle], mustNotInclude: [/All caught up\s+Actions are generated automatically/i, /Review your AI Insights Report/i] },
+      { path: '/mind-mapping', mustInclude: [/Venture Map/i], mustNotInclude: [/Review your AI Insights Report/i] },
+    ]
+
+    for (const surface of surfaces) {
+      await page.goto(surface.path)
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(1000)
+
+      const bodyText = await page.locator('body').innerText()
+      for (const required of surface.mustInclude) {
+        if (required instanceof RegExp) {
+          expect(bodyText, `${surface.path} must include ${required}`).toMatch(required)
+        } else {
+          expect(bodyText, `${surface.path} must include "${required}"`).toContain(required)
+        }
+      }
+      for (const forbidden of surface.mustNotInclude) {
+        expect(bodyText, `${surface.path} must not include ${forbidden}`).not.toMatch(forbidden)
+      }
+    }
+  })
+})
+
+// =============================================================================
+// Suite J — Venture Profile / Founder Matrix Product Depth
+// =============================================================================
+test.describe('Suite J — VENTURE PROFILE: founder matrix is explainable', () => {
+
+  test('Founder Operating Matrix renders legend, route impact, next action, and evidence basis', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await page.goto('/venture-profile')
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(1500)
+
+    const bodyText = await page.locator('body').innerText()
+    for (const required of [
+      /Founder Operating Matrix/i,
+      /1\s*=\s*Strong/i,
+      /2\s*=\s*Watch/i,
+      /3\s*=\s*Constraint/i,
+      /4\s*=\s*Blocker/i,
+      /5\s*=\s*Critical/i,
+      /Route impact:/i,
+      /Next action:/i,
+      /Evidence:/i,
+      /Founder Type Overlay/i,
+    ]) {
+      expect(bodyText, `venture profile must explain founder matrix with ${required}`).toMatch(required)
+    }
+  })
+})
+
+// =============================================================================
+// Suite K — Post-Journey Action Lifecycle
+// =============================================================================
+test.describe('Suite K — POST-JOURNEY: operating action closes the loop', () => {
+
+  const POST_JOURNEY_ACTION_TYPES = [
+    'CREATE_90_DAY_OPERATING_PLAN',
+    'APPROVE_OPERATING_MODE',
+    'DOCUMENT_OPERATING_PROCEDURES',
+    'REVIEW_FUNDING_READINESS',
+    'DEFINE_PIVOT_HYPOTHESIS',
+    'REVIEW_CLOSURE_OR_PIVOT',
+    'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+    'GENERATE_EXPORT_PACKAGE',
+    'PREPARE_MENTOR_OUTREACH',
+    'REGENERATE_PHASE7_REPORT',
+  ]
+
+  async function latestPostJourneyAction(page) {
+    const historyRes = await page.request.get('/api/v1/actions/history?limit=100', {
+      headers: headersFor(),
+    })
+    expect(historyRes.ok(), `history must return 200, got ${historyRes.status()}`).toBe(true)
+    const historyBody = await historyRes.json()
+    const actions = historyBody.history || historyBody.actions || historyBody.items || []
+    const open = actions.find(a =>
+      POST_JOURNEY_ACTION_TYPES.includes(a.action_type) &&
+      ['PROPOSED', 'APPROVED', 'MANUAL_SEND_REQUIRED', 'EXECUTED'].includes(a.approval_status)
+    )
+    if (open) return open
+    return actions.find(a => POST_JOURNEY_ACTION_TYPES.includes(a.action_type))
+  }
+
+  test('approve -> execute -> confirm -> outcome creates a real post-journey learning loop', async ({ page }) => {
+    const syncRes = await page.request.post('/api/v1/actions/sync-from-state', {
+      headers: headersFor(),
+    })
+    expect([200, 201], `sync must return 200/201, got ${syncRes.status()}`).toContain(syncRes.status())
+    let syncBody = await syncRes.json()
+    let action = syncBody.action || await latestPostJourneyAction(page)
+
+    expect(action, 'must have a post-journey action to execute').toBeTruthy()
+    expect(POST_JOURNEY_ACTION_TYPES, `unexpected post-journey action type ${action.action_type}`)
+      .toContain(action.action_type)
+
+    if (action.approval_status === 'PROPOSED') {
+      const approveRes = await page.request.post(`/api/v1/actions/${action.id}/approve`, {
+        headers: headersFor(),
+      })
+      expect(approveRes.ok(), `approve must succeed, got ${approveRes.status()}`).toBe(true)
+      action = (await approveRes.json()).action
+      expect(action.approval_status).toBe('APPROVED')
+    }
+
+    if (action.approval_status === 'APPROVED') {
+      const executeRes = await page.request.post(`/api/v1/actions/${action.id}/execute`, {
+        headers: headersFor(),
+      })
+      expect(executeRes.ok(), `execute must succeed, got ${executeRes.status()}`).toBe(true)
+      const executeBody = await executeRes.json()
+      action = executeBody.action
+      const artifact = executeBody.artifact || action.result_data
+      expect(artifact, 'execute must return an artifact').toBeTruthy()
+      expect(artifact.artifact_type, 'post-journey execute must return operating handoff artifact')
+        .toBe('OPERATING_ACTION_HANDOFF')
+      expect(artifact.manual_confirmation_required, 'manual artifact must require explicit user confirmation').toBe(true)
+      expect(artifact.operating_plan, 'artifact must include 90-day operating plan context').toBeTruthy()
+      expect(Array.isArray(artifact.instructions), 'artifact must include instructions').toBe(true)
+      expect(action.approval_status).toBe('MANUAL_SEND_REQUIRED')
+    }
+
+    if (action.approval_status === 'MANUAL_SEND_REQUIRED') {
+      const confirmRes = await page.request.post(`/api/v1/actions/${action.id}/confirm-manual-execution`, {
+        headers: {
+          ...headersFor(),
+          'Content-Type': 'application/json',
+        },
+        data: {
+          confirmation: true,
+          result_summary: 'E2E completed post-journey operating handoff.',
+          notes: 'post-journey lifecycle test',
+        },
+      })
+      expect(confirmRes.ok(), `manual confirmation must succeed, got ${confirmRes.status()}`).toBe(true)
+      action = (await confirmRes.json()).action
+      expect(action.approval_status).toBe('EXECUTED')
+    }
+
+    if (action.approval_status === 'EXECUTED') {
+      const outcomeRes = await page.request.post(`/api/v1/actions/${action.id}/outcome`, {
+        headers: {
+          ...headersFor(),
+          'Content-Type': 'application/json',
+        },
+        data: {
+          outcome: { result: 'SUCCESS' },
+          outcome_type: 'VALIDATED_ASSUMPTION',
+          outcome_summary: 'E2E operating action converted into a weekly execution rhythm.',
+          outcome_data: { source: 'post-journey-lifecycle-e2e' },
+        },
+      })
+      expect(outcomeRes.ok(), `outcome must succeed, got ${outcomeRes.status()}`).toBe(true)
+      const outcomeBody = await outcomeRes.json()
+      expect(outcomeBody.action.approval_status, 'outcome recording must close the action loop')
+        .toBe('OUTCOME_RECORDED')
+      expect(outcomeBody.evidence_created, 'positive post-journey outcome must create evidence').toBeTruthy()
+      expect(outcomeBody.venture_state_refreshed, 'outcome must refresh venture state').toBe(true)
+    } else {
+      expect(action.approval_status, 'action must reach EXECUTED before outcome recording').toBe('EXECUTED')
     }
   })
 })

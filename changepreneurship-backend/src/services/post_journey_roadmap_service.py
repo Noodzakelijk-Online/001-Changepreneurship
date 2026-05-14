@@ -157,7 +157,7 @@ _ROADMAPS: Dict[str, List[Dict[str, Any]]] = {
             'title': 'Audit the top operational bottleneck identified in Phase 7',
             'why': 'Phase 7 identified specific operational issues. Fixing the highest-impact one first creates immediate improvement.',
             'source': ['phase7_report.what_broke', 'phase7_report.operational_lessons'],
-            'success_metric': 'Bottleneck identified, root cause clear, fix plan in place.',
+            'success_metric': 'One named bottleneck has an owner, root cause, fix deadline, and before/after metric.',
             'creates_action_type': 'DOCUMENT_OPERATING_PROCEDURES',
             'requires_approval': True,
             'linked_artifacts': ['business_prototype_test_report', 'venture_environment'],
@@ -168,7 +168,7 @@ _ROADMAPS: Dict[str, List[Dict[str, Any]]] = {
             'title': 'Review pricing logic and margin',
             'why': 'Pricing problems compound over time. Early correction is cheaper than post-scale correction.',
             'source': ['phase7_report.decision', 'business_pillars_blueprint'],
-            'success_metric': 'Pricing model reviewed; margin calculated; adjustment decision made.',
+            'success_metric': 'Current price, gross margin, delivery cost, and one pricing decision are documented.',
             'creates_action_type': 'DOCUMENT_OPERATING_PROCEDURES',
             'requires_approval': False,
             'linked_artifacts': ['business_pillars_blueprint'],
@@ -366,9 +366,12 @@ class PostJourneyRoadmapService:
         state: Dict[str, Any],
         phase7_report: Optional[Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
-        """Light personalisation: inject normalized Phase 7 specifics where available."""
-        if not phase7_report:
-            return items
+        """
+        Inject normalized venture specifics and convert source labels into
+        structured evidence references. Roadmap items should explain where they
+        came from, not just name an internal field.
+        """
+        phase7_report = phase7_report or {}
         what_broke = self._first_text(
             phase7_report.get('what_broke')
             or (phase7_report.get('result_data') or {}).get('what_broke')
@@ -390,8 +393,143 @@ class PostJourneyRoadmapService:
                 entry['why'] = entry['why'] + f' Build on: "{str(what_worked)[:120]}"'
             if what_must_change and 'what_must_change' in str(item.get('source', [])):
                 entry['why'] = entry['why'] + f' Required change: "{str(what_must_change)[:120]}"'
+            entry['source'] = self._structured_sources(entry.get('source', []), state, phase7_report)
             personalised.append(entry)
         return personalised
+
+    def _structured_sources(
+        self,
+        source_labels: Any,
+        state: Dict[str, Any],
+        phase7_report: Dict[str, Any],
+    ) -> List[Dict[str, str]]:
+        if isinstance(source_labels, str):
+            labels = [source_labels]
+        elif isinstance(source_labels, list):
+            labels = source_labels
+        elif isinstance(source_labels, tuple):
+            labels = list(source_labels)
+        else:
+            labels = []
+
+        sources = []
+        for label in labels:
+            label = str(label)
+            source_type, field = self._source_type_and_field(label)
+            sources.append({
+                'type': source_type,
+                'field': field,
+                'summary': self._source_summary(label, state, phase7_report),
+            })
+        if not sources:
+            sources.append({
+                'type': 'VENTURE_STATE',
+                'field': 'post_journey_decision',
+                'summary': 'Derived from the current canonical venture state.',
+            })
+        return sources
+
+    @staticmethod
+    def _source_type_and_field(label: str) -> tuple[str, str]:
+        if label.startswith('phase7_report.'):
+            return 'PHASE_7_REPORT', label.split('.', 1)[1]
+        if label.startswith('founder_matrix.'):
+            return 'FOUNDER_OPERATING_MATRIX', label.split('.', 1)[1]
+        if label.startswith('evidence_ledger'):
+            return 'EVIDENCE_LEDGER', label.split('.', 1)[1] if '.' in label else 'summary'
+        if label.startswith('deliverables.'):
+            return 'DELIVERABLE', label.split('.', 1)[1]
+        if label.startswith('phase_gates'):
+            return 'PHASE_GATE', label.split('.', 1)[1] if '.' in label else 'summary'
+        if label in ('venture_record', 'venture_state'):
+            return 'VENTURE_STATE', label
+        if label == 'blockers':
+            return 'VENTURE_STATE', 'blockers'
+        if label.endswith('blueprint') or label.endswith('report') or label.endswith('snapshot'):
+            return 'DELIVERABLE', label
+        return 'VENTURE_STATE', label
+
+    def _source_summary(
+        self,
+        label: str,
+        state: Dict[str, Any],
+        phase7_report: Dict[str, Any],
+    ) -> str:
+        if label.startswith('phase7_report.'):
+            field = label.split('.', 1)[1]
+            value = phase7_report.get(field)
+            if value is None and phase7_report.get('result_data'):
+                value = phase7_report['result_data'].get(field)
+            text = self._first_text(value)
+            if text:
+                return str(text)[:220]
+            if field == 'scale_score':
+                score = phase7_report.get('scale_score')
+                return f'Phase 7 scale score is {score}/100.' if score is not None else 'Phase 7 scale score is not available.'
+            if field == 'decision':
+                decision = phase7_report.get('decision')
+                return f'Phase 7 decision is {decision}.' if decision else 'Phase 7 decision is not available.'
+            field_label = field.replace('_', ' ')
+            return (
+                f'Phase 7 did not capture a specific "{field_label}" note. '
+                'Before marking this task complete, add the missing prototype-test detail or write your own finding.'
+            )
+
+        if label.startswith('evidence_ledger'):
+            ev = state.get('evidence_summary') or {}
+            total = ev.get('total', 0) or 0
+            direct = ev.get('direct_count', 0) or 0
+            behavioral = ev.get('behavioral_count', 0) or 0
+            return f'Evidence ledger has {total} entries: {direct} direct and {behavioral} behavioral.'
+
+        if label.startswith('founder_matrix.'):
+            field = label.split('.', 1)[1]
+            fm = state.get('founder_matrix') or {}
+            value = fm.get(field)
+            if value:
+                return str(value)[:220]
+            primary = fm.get('primary_overlay')
+            overlay = ((fm.get('overlay_details') or {}).get(primary) or {})
+            if overlay.get('label'):
+                return f'Founder matrix primary overlay: {overlay["label"]}.'
+            return (
+                f'Founder matrix has no explicit "{field.replace("_", " ")}" note. '
+                'Use this task to confirm whether founder capacity is a constraint.'
+            )
+
+        if label.startswith('deliverables.'):
+            key = label.split('.', 1)[1]
+            dlv = (state.get('deliverables') or {}).get(key) or {}
+            status = dlv.get('effective_status') or dlv.get('status') or 'UNKNOWN'
+            title = dlv.get('title') or key.replace('_', ' ')
+            return f'{title} is currently {status}; use it as the source artifact for this task.'
+
+        if label == 'blockers':
+            blockers = state.get('blockers') or []
+            if blockers:
+                first = blockers[0]
+                return f'Active blocker: {first.get("type", "UNKNOWN")} at level {first.get("level", "?")}.'
+            return 'No active hard blocker is present.'
+
+        if label.startswith('phase_gates') or label == 'phase_gates':
+            gates = state.get('phase_gates') or {}
+            validated = sum(1 for g in gates.values() if g.get('status') == 'VALIDATED_COMPLETE')
+            return f'{validated}/7 phase gates are validated.'
+
+        if label in ('venture_record', 'venture_state'):
+            summary = state.get('venture_summary') or {}
+            concept = summary.get('venture_name') or summary.get('value_proposition') or summary.get('core_problem')
+            return str(concept)[:220] if concept else 'Derived from the current canonical venture state.'
+
+        deliverables = state.get('deliverables') or {}
+        status = (deliverables.get(label) or {}).get('effective_status') or (deliverables.get(label) or {}).get('status')
+        if status:
+            return f'Deliverable {label} status is {status}.'
+
+        return (
+            f'Source "{label}" is not richly populated yet. '
+            'Treat this as a data-quality gap and add a concrete note before completing the task.'
+        )
 
     @staticmethod
     def _first_text(value: Any) -> str:

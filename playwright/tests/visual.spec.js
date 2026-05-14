@@ -101,3 +101,62 @@ test('@visual authenticated pages use dark design', async ({ page }) => {
   expect(bg).not.toBe('rgb(248, 250, 252)') // slate-50
   expect(bg).not.toBe('rgb(249, 250, 251)') // gray-50
 })
+
+// ─── @visual — post-journey pages (P11) ──────────────────────────────────────
+test('@visual post-journey cockpit renders for graduated user', async ({ page }) => {
+  await login(page)
+  await page.goto('/post-journey')
+  // Wait for main content to load (decision card or loading state resolves)
+  await page.waitForLoadState('networkidle')
+  // Page must not be blank or a redirect to /login
+  const url = page.url()
+  expect(url, 'must stay on post-journey, not redirect to login').not.toContain('/login')
+  // Should contain the cockpit heading or a key landmark
+  const body = await page.locator('body').innerHTML()
+  expect(body, 'page must render post-journey cockpit content').toMatch(
+    /Post.?Journey|Graduated|Operating Mode|Cockpit/i
+  )
+  // Background must still be dark
+  const bg = await page.evaluate(() => window.getComputedStyle(document.body).backgroundColor)
+  expect(bg).not.toBe('rgb(255, 255, 255)')
+})
+
+test('@visual graduation page shows canonical decision for graduated user', async ({ page }) => {
+  await login(page)
+  await page.goto('/graduation')
+  await page.waitForLoadState('networkidle')
+  const url = page.url()
+  expect(url, 'must stay on graduation page').not.toContain('/login')
+  const body = await page.locator('body').innerHTML()
+  // Must show the post-journey decision (not raw old criteria as primary verdict)
+  expect(body, 'page must show graduation or post-journey decision content').toMatch(
+    /Graduated|Post.?Journey|Operating Mode|Graduation/i
+  )
+  // Old mode/continue and mode/pivot URLs must not be present as primary CTAs
+  expect(body, 'must not have old mode/continue CTA').not.toContain('/mode/continue')
+  expect(body, 'must not have old mode/pivot CTA').not.toContain('/mode/pivot')
+})
+
+test('@visual dashboard hero is post-journey-aware for graduated user', async ({ page }) => {
+  await login(page)
+  await page.goto('/dashboard')
+  await page.waitForLoadState('networkidle')
+  const body = await page.locator('body').innerHTML()
+  // The hero section must reference the cockpit for graduated users
+  expect(body, 'dashboard must link to post-journey cockpit for graduated user').toMatch(
+    /[Pp]ost.?[Jj]ourney|Graduated|Operating Mode/i
+  )
+})
+
+test('@visual venture profile explains founder matrix', async ({ page }) => {
+  await login(page)
+  await page.goto('/venture-profile')
+  await page.waitForLoadState('networkidle')
+  await page.waitForTimeout(750)
+
+  const bodyText = await page.locator('body').innerText()
+  expect(bodyText, 'must show founder matrix').toMatch(/Founder Operating Matrix/i)
+  expect(bodyText, 'must show matrix legend').toMatch(/1\s*=\s*Strong/i)
+  expect(bodyText, 'must show route impact explanations').toMatch(/Route impact:/i)
+  expect(bodyText, 'must show next action explanations').toMatch(/Next action:/i)
+})

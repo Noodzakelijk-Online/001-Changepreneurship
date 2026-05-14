@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const FE_SRC = '/workspace/changepreneurship-enhanced/src'
+const FE_ROOT = '/workspace/changepreneurship-enhanced'
 const BE_SRC = '/workspace/changepreneurship-backend/src'
 const BE_ROOT = '/workspace/changepreneurship-backend'
 const PLAYWRIGHT_DIR = '/app'
@@ -3368,4 +3369,88 @@ test('@guard Guard-AY: P6-1 — PHASE_GATE_MATRIX.md must exist in repo root (P6
     expect(guidance).toContain("state.get('not_ready_for', [])")
     expect(cockpit).toContain("state.get('not_ready_for')")
   })
+
+// ── P9-P11: Post-Journey Guards ──────────────────────────────────────────────
+
+test('@guard Guard-BO (179): venture_state_service post-journey fallback uses POST_JOURNEY_REVIEW_REQUIRED not REVIEW_INSIGHTS', async () => {
+  const src = await fs.promises.readFile(
+    path.join(BE_ROOT, 'src/services/venture_state_service.py'), 'utf8')
+  expect(src, 'fallback must use POST_JOURNEY_REVIEW_REQUIRED').toContain('POST_JOURNEY_REVIEW_REQUIRED')
+  expect(src, 'must not use REVIEW_INSIGHTS as canonical post-journey action').not.toContain('REVIEW_INSIGHTS')
+})
+
+test('@guard Guard-BP (180): venture_state_service post-journey fallback URL is /post-journey not /ai-insights', async () => {
+  const src = await fs.promises.readFile(
+    path.join(BE_ROOT, 'src/services/venture_state_service.py'), 'utf8')
+  // The post-journey block must link to /post-journey
+  expect(src, 'post-journey fallback must link to /post-journey').toContain("'url': '/post-journey'")
+  // Must never send post-journey users to /ai-insights
+  const postJourneyBlock = src.match(/POST_JOURNEY_REVIEW_REQUIRED[\s\S]{0,400}/)
+  if (postJourneyBlock) {
+    expect(postJourneyBlock[0], 'post-journey block must not use /ai-insights').not.toContain('/ai-insights')
+  }
+})
+
+test('@guard Guard-BQ (181): post-journey roadmap items use structured source objects', async () => {
+  const src = await fs.promises.readFile(
+    path.join(BE_ROOT, 'src/services/post_journey_roadmap_service.py'), 'utf8')
+  // Every dict that has a 'period' key must also have a 'source' key nearby
+  const itemBlocks = src.match(/'period'\s*:/g)
+  expect(itemBlocks, 'roadmap service must define period-based items').toBeTruthy()
+  expect(src, 'roadmap service must include source field on items').toContain("'source'")
+  expect(src, 'roadmap service must not omit source from any item template').toMatch(/'source'\s*:/)
+  expect(src, 'roadmap service must convert labels to structured source objects').toContain('_structured_sources')
+  expect(src, 'structured source must expose type').toContain("'type'")
+  expect(src, 'structured source must expose field').toContain("'field'")
+  expect(src, 'structured source must expose summary').toContain("'summary'")
+})
+
+test('@guard Guard-BR (182): post_journey export artifacts each include readiness_label', async () => {
+  const src = await fs.promises.readFile(
+    path.join(BE_ROOT, 'src/routes/post_journey.py'), 'utf8')
+  expect(src, 'export must include readiness_label field').toContain('readiness_label')
+  // _build_export_artifacts or equivalent must set it
+  expect(src, 'must define _export_readiness or readiness label logic').toMatch(
+    /_export_readiness|readiness_label\s*=|'readiness_label'\s*:/
+  )
+})
+
+test('@guard Guard-BS (183): PostJourneyPanel quick nav must not link to /ai-insights', async () => {
+  const src = await fs.promises.readFile(
+    path.join(FE_ROOT, 'src/components/dashboard/PostJourneyPanel.jsx'), 'utf8')
+  // ai-insights must not appear in quick nav section
+  const quickNavMatch = src.match(/quickNav|quick_nav|Quick Nav|platform.*sections[\s\S]{0,800}/)
+  if (quickNavMatch) {
+    expect(quickNavMatch[0], 'quick nav must not reference /ai-insights').not.toContain('/ai-insights')
+  }
+  expect(src, 'file must not reference /ai-insights at all').not.toContain('/ai-insights')
+})
+
+test('@guard Guard-BT (184): UnifiedDashboard CockpitHeroPanel delegates to PostJourneyHeroPanel for POST_JOURNEY source', async () => {
+  const src = await fs.promises.readFile(
+    path.join(FE_ROOT, 'src/components/dashboard/UnifiedDashboard.jsx'), 'utf8')
+  expect(src, 'must define PostJourneyHeroPanel component').toContain('PostJourneyHeroPanel')
+  expect(src, 'must check for POST_JOURNEY_DECISION_ENGINE source').toContain('POST_JOURNEY_DECISION_ENGINE')
+  expect(src, 'CockpitHeroPanel must delegate to PostJourneyHeroPanel').toMatch(
+    /source.*POST_JOURNEY_DECISION_ENGINE|POST_JOURNEY_DECISION_ENGINE.*source/
+  )
+})
+
+test('@guard Guard-BU (185): post-journey decision service never emits REVIEW_INSIGHTS as graduation_status', async () => {
+  const src = await fs.promises.readFile(
+    path.join(BE_ROOT, 'src/services/post_journey_decision_service.py'), 'utf8')
+  expect(src, 'must not use REVIEW_INSIGHTS as a graduation_status value').not.toContain('REVIEW_INSIGHTS')
+  // All terminal graduation_status values must be from the approved set
+  for (const status of [
+    'GRADUATED_READY_TO_OPERATE',
+    'GRADUATED_READY_TO_SEEK_FUNDING',
+    'GRADUATED_FIX_OPERATIONS_FIRST',
+    'GRADUATED_STABLE_SMALL_VENTURE',
+    'PIVOT_REQUIRED',
+    'REJECTED_NOT_VIABLE_CURRENT_FORM',
+    'POST_JOURNEY_REVIEW_REQUIRED',
+  ]) {
+    expect(src, `must include graduation_status ${status}`).toContain(status)
+  }
+})
 
