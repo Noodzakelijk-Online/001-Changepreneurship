@@ -986,3 +986,196 @@ Docker E2E status:
 docker compose --profile e2e run --rm playwright npx playwright test tests/post-journey.spec.js --project=chromium
 docker compose --profile e2e run --rm playwright npx playwright test tests/visual.spec.js --project=chromium
 ```
+
+---
+
+# GPT Implementation Pass — Strategic Roadmap Depth
+
+## Problem Addressed
+
+The post-journey 0/30/60/90 output still felt too shallow for a paid founder product.
+
+The CEO document repeatedly frames the platform as a personalized decision-and-execution system, not a report generator:
+
+- it should help the user know what to do next and why
+- risks should become checkpoints, warnings, blockers, and concrete next actions
+- the platform should turn evidence into right action at the right time
+- post-journey work should include real-world execution, follow-up, mentors, documents, operations, funding, and growth support
+
+The previous roadmap had `title`, `why`, and `success_metric`, but that was still too close to a checklist. A founder could still ask: "OK, but what exactly do I do now, what output proves it, and what decision follows?"
+
+## What Was Changed
+
+### 1. Roadmap items now include operating strategy fields
+
+Files:
+
+- `changepreneurship-backend/src/services/post_journey_roadmap_service.py`
+
+Each roadmap item is now enriched with:
+
+- `strategic_objective`
+- `concrete_output`
+- `action_steps`
+- `decision_gate`
+- `owner`
+- `cadence`
+- `inputs_needed`
+- `do_not_do`
+- `evidence_to_collect`
+
+Logic:
+
+- pricing risk produces a pricing/margin decision plan
+- operational risk produces a bottleneck repair plan
+- funding risk produces a funding readiness pack
+- growth risk produces a channel experiment plan
+- pivot risk produces a revised hypothesis validation plan
+- accountability/blocker risk produces a founder rhythm/stabilization plan
+- generic fallback still produces a measurable operating action, not empty copy
+
+Acceptance:
+
+- Every 30/60/90 item must tell the founder:
+  - what strategic outcome this action serves
+  - what concrete artifact/output to produce
+  - what steps to execute
+  - what decision gate follows
+  - what not to do yet
+  - what evidence to collect back into the ecosystem
+
+### 2. Post-Journey Cockpit renders the richer strategy
+
+Files:
+
+- `changepreneurship-enhanced/src/pages/PostJourneyCockpitPage.jsx`
+
+The expanded roadmap item now shows:
+
+- Strategic objective
+- Concrete output
+- Action steps
+- Success metric
+- Decision gate
+- Owner and cadence
+- Inputs needed
+- Evidence to collect
+- Do not do yet
+- Why the platform recommends this
+
+Acceptance:
+
+- A founder should be able to execute the first roadmap item without asking another person to translate it.
+- Missing evidence remains visible as missing evidence; it is not disguised as proof.
+
+### 3. Action Center handoff preserves roadmap depth
+
+Files:
+
+- `changepreneurship-backend/src/services/user_action_service.py`
+- `changepreneurship-enhanced/src/pages/ActionCenterPage.jsx`
+
+The `OPERATING_ACTION_HANDOFF` artifact now carries the richer roadmap fields into the Action Center.
+
+The handoff UI now renders:
+
+- objective
+- output
+- first action steps
+- success metric
+- decision gate
+- evidence to collect
+- do-not-do constraints
+
+Acceptance:
+
+- Clicking approve/generate plan must create a usable execution artifact, not just change action status.
+- The artifact must preserve the strategy from the canonical post-journey roadmap.
+
+### 4. Strategy Engine roadmap preview now has a job
+
+Files:
+
+- `changepreneurship-enhanced/src/pages/StrategyEnginePage.jsx`
+
+The strategy preview now includes:
+
+- objective
+- output
+- first action
+- success metric
+- decision gate
+
+Acceptance:
+
+- Strategy Engine should be useful to a graduated founder, not only a Phase 3 report viewer.
+
+### 5. Tests now enforce roadmap depth
+
+Files:
+
+- `changepreneurship-backend/tests/test_post_journey.py`
+- `playwright/tests/post-journey.spec.js`
+
+Added contract checks:
+
+- every roadmap item has the new strategy fields
+- `action_steps` and `evidence_to_collect` are non-empty arrays
+- cockpit UI exposes Strategic objective, Concrete output, Action steps, Decision gate, Evidence to collect, and Do not do yet
+- operating action handoff artifact includes strategy, concrete output, decision gate, and action steps
+
+## Required Verification
+
+Run:
+
+```text
+python -m py_compile changepreneurship-backend/src/services/post_journey_roadmap_service.py changepreneurship-backend/src/services/user_action_service.py
+cd changepreneurship-enhanced && npm run build
+docker compose exec -T backend pytest tests/test_post_journey.py -q
+docker compose --profile e2e run --rm playwright npx playwright test tests/post-journey.spec.js --project=chromium
+```
+
+DoD:
+
+- backend roadmap contract passes
+- frontend build passes
+- Docker backend tests pass
+- Docker Playwright post-journey suite passes
+- finished user receives a real strategy/execution plan, not only generic 0/30/60/90 task names
+
+## Verification Completed
+
+Executed after the Strategic Roadmap Depth pass:
+
+```text
+python -m py_compile changepreneurship-backend/src/routes/actions.py changepreneurship-backend/src/services/post_journey_roadmap_service.py changepreneurship-backend/src/services/user_action_service.py
+passed
+
+cd changepreneurship-enhanced && npm run build
+passed
+
+docker compose build backend frontend
+passed
+
+docker compose up -d backend frontend
+passed
+
+docker compose exec -T backend pytest tests/test_post_journey.py -q
+32 passed
+
+docker compose --profile e2e run --rm playwright npx playwright test tests/post-journey.spec.js --project=chromium --reporter=list
+42 passed
+
+docker compose --profile e2e run --rm playwright npx playwright test tests/visual.spec.js --project=chromium --reporter=list
+9 passed
+```
+
+Issues found and fixed during verification:
+
+- Running containers initially served old roadmap code, so Docker E2E correctly failed on missing strategy fields. Rebuilt and restarted backend/frontend.
+- Action Center could reuse an older post-journey action whose `action_data` had no 90-day plan. `/actions/sync-from-state` now refreshes post-journey decisions through `PostJourneyDecisionService`, adds a post-journey action contract version to `source_version`, and marks stale any open post-journey action missing a roadmap plan.
+- Strategy Engine hid the `Do not do yet` section when no active warnings existed. It now always shows the section for post-journey strategy, even when the current state has no active warnings.
+
+Current status:
+
+**Strategic Roadmap Depth is implemented and Docker-verified.**

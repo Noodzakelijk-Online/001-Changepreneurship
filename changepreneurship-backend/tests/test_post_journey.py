@@ -353,10 +353,28 @@ class TestRoadmapItemContract:
         for item in all_items:
             for field in ['id', 'period', 'title', 'why', 'source',
                           'success_metric', 'creates_action_type',
-                          'requires_approval', 'risk_reduced']:
+                          'requires_approval', 'risk_reduced',
+                          'strategic_objective', 'concrete_output',
+                          'action_steps', 'decision_gate', 'inputs_needed',
+                          'do_not_do', 'evidence_to_collect']:
                 assert field in item, (
                     f"Roadmap item '{item.get('title', '?')}' is missing required field '{field}'"
                 )
+            assert str(item['strategic_objective']).strip(), (
+                f"Roadmap item '{item.get('title', '?')}' strategic_objective must not be empty"
+            )
+            assert str(item['concrete_output']).strip(), (
+                f"Roadmap item '{item.get('title', '?')}' concrete_output must not be empty"
+            )
+            assert str(item['decision_gate']).strip(), (
+                f"Roadmap item '{item.get('title', '?')}' decision_gate must not be empty"
+            )
+            assert isinstance(item['action_steps'], list) and item['action_steps'], (
+                f"Roadmap item '{item.get('title', '?')}' action_steps must not be empty"
+            )
+            assert isinstance(item['evidence_to_collect'], list) and item['evidence_to_collect'], (
+                f"Roadmap item '{item.get('title', '?')}' evidence_to_collect must not be empty"
+            )
             assert isinstance(item['source'], list), (
                 f"Roadmap item '{item.get('title', '?')}' source must be a list"
             )

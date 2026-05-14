@@ -207,6 +207,22 @@ test.describe('Suite B — POST-JOURNEY: /api/v1/post-journey/roadmap', () => {
       expect(item, 'item must have source').toHaveProperty('source')
       expect(item, 'item must have success_metric').toHaveProperty('success_metric')
       expect(item, 'item must have risk_reduced').toHaveProperty('risk_reduced')
+      expect(item, 'item must have strategic_objective').toHaveProperty('strategic_objective')
+      expect(item, 'item must have concrete_output').toHaveProperty('concrete_output')
+      expect(item, 'item must have action_steps').toHaveProperty('action_steps')
+      expect(item, 'item must have decision_gate').toHaveProperty('decision_gate')
+      expect(item, 'item must have inputs_needed').toHaveProperty('inputs_needed')
+      expect(item, 'item must have do_not_do').toHaveProperty('do_not_do')
+      expect(item, 'item must have evidence_to_collect').toHaveProperty('evidence_to_collect')
+      expect(String(item.strategic_objective).length, 'strategic objective must not be empty').toBeGreaterThan(10)
+      expect(String(item.concrete_output).length, 'concrete output must not be empty').toBeGreaterThan(10)
+      expect(String(item.decision_gate).length, 'decision gate must not be empty').toBeGreaterThan(10)
+      expect(Array.isArray(item.action_steps), 'action_steps must be an array').toBe(true)
+      expect(item.action_steps.length, 'action_steps must not be empty').toBeGreaterThan(0)
+      expect(Array.isArray(item.inputs_needed), 'inputs_needed must be an array').toBe(true)
+      expect(Array.isArray(item.do_not_do), 'do_not_do must be an array').toBe(true)
+      expect(Array.isArray(item.evidence_to_collect), 'evidence_to_collect must be an array').toBe(true)
+      expect(item.evidence_to_collect.length, 'evidence_to_collect must not be empty').toBeGreaterThan(0)
       expect(Array.isArray(item.source), 'item source must be an array').toBe(true)
       expect(item.source.length, 'item source must not be empty').toBeGreaterThan(0)
       for (const source of item.source) {
@@ -417,6 +433,12 @@ test.describe('Suite E — POST-JOURNEY: /post-journey UI', () => {
       /Evidence Basis/i,
       /Decision evidence basis/i,
       /Why the platform recommends this/i,
+      /Strategic objective/i,
+      /Concrete output/i,
+      /Action steps/i,
+      /Decision gate/i,
+      /Evidence to collect/i,
+      /Do not do yet/i,
     ]) {
       expect(bodyText, `post-journey cockpit must show ${required}`).toMatch(required)
     }
@@ -891,6 +913,16 @@ test.describe('Suite K — POST-JOURNEY: operating action closes the loop', () =
         .toBe('OPERATING_ACTION_HANDOFF')
       expect(artifact.manual_confirmation_required, 'manual artifact must require explicit user confirmation').toBe(true)
       expect(artifact.operating_plan, 'artifact must include 90-day operating plan context').toBeTruthy()
+      const firstPlanItem = [
+        ...(artifact.operating_plan.days_0_30 || []),
+        ...(artifact.operating_plan.days_31_60 || []),
+        ...(artifact.operating_plan.days_61_90 || []),
+      ][0]
+      expect(firstPlanItem, 'artifact must include at least one operating plan item').toBeTruthy()
+      expect(firstPlanItem.strategic_objective, 'artifact plan item must include strategy').toBeTruthy()
+      expect(firstPlanItem.concrete_output, 'artifact plan item must include concrete output').toBeTruthy()
+      expect(firstPlanItem.decision_gate, 'artifact plan item must include decision gate').toBeTruthy()
+      expect(Array.isArray(firstPlanItem.action_steps), 'artifact plan item must include action steps').toBe(true)
       expect(Array.isArray(artifact.instructions), 'artifact must include instructions').toBe(true)
       expect(action.approval_status).toBe('MANUAL_SEND_REQUIRED')
     }

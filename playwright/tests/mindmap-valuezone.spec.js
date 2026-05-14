@@ -269,6 +269,7 @@ test('@vz-page ValueZonePage renders status from /v1/value-zone', async ({ page 
 
 test('@mm-page MindMappingPage renders nodes from /v1/mind-map', async ({ page }) => {
   await login(page)
+  await page.setViewportSize({ width: 1920, height: 900 })
   await page.goto('/mind-mapping')
   await page.waitForLoadState('networkidle')
 
@@ -276,11 +277,26 @@ test('@mm-page MindMappingPage renders nodes from /v1/mind-map', async ({ page }
   const pageBody = await page.locator('body').innerText()
   const hasContent =
     pageBody.toLowerCase().includes('venture map') ||
+    pageBody.toLowerCase().includes('venture flowchart') ||
+    pageBody.toLowerCase().includes('dependency lanes') ||
     pageBody.toLowerCase().includes('mind map') ||
     pageBody.toLowerCase().includes('venture nodes') ||
     pageBody.toLowerCase().includes('no venture data') ||
     pageBody.toLowerCase().includes('start phase')
   expect(hasContent, 'MindMappingPage must render some content').toBe(true)
+
+  const shell = page.getByTestId('mind-map-page-shell')
+  const canvas = page.getByTestId('venture-flowchart-canvas')
+  if (await canvas.count()) {
+    const shellBox = await shell.boundingBox()
+    const canvasBox = await canvas.boundingBox()
+    expect(shellBox?.width || 0, 'mind map shell should use desktop width').toBeGreaterThan(1300)
+    expect(canvasBox?.width || 0, 'flowchart canvas should scale with browser width').toBeGreaterThan(1200)
+    const hasHorizontalDocumentScroll = await page.evaluate(() =>
+      document.documentElement.scrollWidth > document.documentElement.clientWidth + 8
+    )
+    expect(hasHorizontalDocumentScroll, 'page must not create document-level horizontal scrolling').toBe(false)
+  }
 })
 
 // ── E2E real flow: AI evidence → add DIRECT → VZ improves ────────────────────

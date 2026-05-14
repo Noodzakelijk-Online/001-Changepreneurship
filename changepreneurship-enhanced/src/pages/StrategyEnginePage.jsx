@@ -121,8 +121,20 @@ function RoadmapPreview({ roadmap }) {
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-white">{item.title}</p>
                 {item.why && <p className="text-xs text-slate-400 leading-relaxed mt-1">{item.why}</p>}
+                {item.strategic_objective && (
+                  <p className="text-xs text-cyan-300/80 mt-2">Objective: {item.strategic_objective}</p>
+                )}
+                {item.concrete_output && (
+                  <p className="text-xs text-indigo-300/80 mt-1">Output: {item.concrete_output}</p>
+                )}
+                {Array.isArray(item.action_steps) && item.action_steps.length > 0 && (
+                  <p className="text-xs text-slate-400 mt-1">First action: {item.action_steps[0]}</p>
+                )}
                 {item.success_metric && (
                   <p className="text-xs text-emerald-300/80 mt-2">Success: {item.success_metric}</p>
+                )}
+                {item.decision_gate && (
+                  <p className="text-xs text-amber-300/80 mt-1">Decision gate: {item.decision_gate}</p>
                 )}
               </div>
             </div>
@@ -140,7 +152,6 @@ function StrategyWarnings({ guidance }) {
   const warnings = guidance?.do_not_do_yet || []
   const pending = guidance?.pending_approvals || []
   const waiting = guidance?.waiting_items || []
-  if (!warnings.length && !pending.length && !waiting.length) return null
 
   return (
     <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-5">
@@ -284,7 +295,7 @@ export default function StrategyEnginePage() {
 
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-white">
-      <div className="max-w-3xl mx-auto px-4 py-10">
+      <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 xl:px-8 py-8">
         <div className="flex items-center gap-3 mb-8">
           <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 p-2.5">
             <BarChart3 className="h-5 w-5 text-blue-400" />

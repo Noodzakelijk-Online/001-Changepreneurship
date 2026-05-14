@@ -399,7 +399,16 @@ class UserActionService:
                     result.append({
                         'title': _text(item.get('title')),
                         'why': _text(item.get('why')),
+                        'strategic_objective': _text(item.get('strategic_objective')),
+                        'concrete_output': _text(item.get('concrete_output')),
                         'success_metric': _text(item.get('success_metric')),
+                        'decision_gate': _text(item.get('decision_gate')),
+                        'owner': _text(item.get('owner')),
+                        'cadence': _text(item.get('cadence')),
+                        'action_steps': [_text(step) for step in (item.get('action_steps') or []) if _text(step)],
+                        'inputs_needed': [_text(step) for step in (item.get('inputs_needed') or []) if _text(step)],
+                        'do_not_do': [_text(step) for step in (item.get('do_not_do') or []) if _text(step)],
+                        'evidence_to_collect': [_text(step) for step in (item.get('evidence_to_collect') or []) if _text(step)],
                         'risk_reduced': _text(item.get('risk_reduced')),
                     })
                 else:

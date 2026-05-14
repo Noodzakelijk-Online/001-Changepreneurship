@@ -98,6 +98,31 @@ function isMissingSource(summary) {
   return /did not capture|not richly populated|missing|data-quality gap/i.test(summary || '')
 }
 
+function RoadmapList({ title, items, tone = 'slate' }) {
+  const safeItems = (items || []).filter(Boolean)
+  if (!safeItems.length) return null
+  const toneClass = {
+    slate: 'text-slate-400',
+    emerald: 'text-emerald-300',
+    amber: 'text-amber-300',
+    rose: 'text-rose-300',
+    cyan: 'text-cyan-300',
+  }[tone] || 'text-slate-400'
+  return (
+    <div>
+      <p className={`text-[10px] font-semibold uppercase tracking-wider mb-1 ${toneClass}`}>{title}</p>
+      <ul className="space-y-1">
+        {safeItems.map((item, i) => (
+          <li key={`${title}-${i}`} className="flex gap-2 text-xs text-slate-300 leading-relaxed">
+            <span className={`mt-1.5 h-1 w-1 rounded-full shrink-0 ${tone === 'rose' ? 'bg-rose-300' : tone === 'amber' ? 'bg-amber-300' : 'bg-cyan-300'}`} />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 // ── RoadmapItem component ─────────────────────────────────────────────────────
 function RoadmapItem({ item, index }) {
   const [open, setOpen] = useState(index === 0)
@@ -130,12 +155,46 @@ function RoadmapItem({ item, index }) {
           <div className="pt-3">
             <p className="text-xs text-slate-300 leading-relaxed">{item.why}</p>
           </div>
+          {(item.strategic_objective || item.concrete_output) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {item.strategic_objective && (
+                <div className="border-l border-cyan-400/30 pl-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300 mb-1">Strategic objective</p>
+                  <p className="text-xs text-slate-300 leading-relaxed">{item.strategic_objective}</p>
+                </div>
+              )}
+              {item.concrete_output && (
+                <div className="border-l border-indigo-400/30 pl-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300 mb-1">Concrete output</p>
+                  <p className="text-xs text-slate-300 leading-relaxed">{item.concrete_output}</p>
+                </div>
+              )}
+            </div>
+          )}
+          <RoadmapList title="Action steps" items={item.action_steps} tone="cyan" />
           {item.success_metric && (
             <div className="rounded-lg bg-emerald-500/5 border border-emerald-500/15 p-3">
               <p className="text-xs font-semibold text-emerald-400 mb-0.5">Success metric</p>
               <p className="text-xs text-slate-300">{item.success_metric}</p>
             </div>
           )}
+          {item.decision_gate && (
+            <div className="rounded-lg bg-amber-500/5 border border-amber-500/15 p-3">
+              <p className="text-xs font-semibold text-amber-300 mb-0.5">Decision gate</p>
+              <p className="text-xs text-slate-300">{item.decision_gate}</p>
+            </div>
+          )}
+          {(item.owner || item.cadence) && (
+            <div className="flex flex-wrap gap-2 text-[11px]">
+              {item.owner && <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-slate-400">Owner: <span className="text-slate-200">{item.owner}</span></span>}
+              {item.cadence && <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-slate-400">Cadence: <span className="text-slate-200">{item.cadence}</span></span>}
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <RoadmapList title="Inputs needed" items={item.inputs_needed} />
+            <RoadmapList title="Evidence to collect" items={item.evidence_to_collect} tone="emerald" />
+          </div>
+          <RoadmapList title="Do not do yet" items={item.do_not_do} tone="rose" />
           {item.risk_reduced && (
             <div className="flex items-center gap-2">
               <Shield className="h-3.5 w-3.5 text-rose-400" />
@@ -555,7 +614,7 @@ export default function PostJourneyCockpitPage() {
 
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-white">
-      <div className="max-w-3xl mx-auto px-4 py-8 space-y-8">
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-8 space-y-8">
 
         {/* ── Header ── */}
         <div className="flex items-start gap-4">
@@ -708,7 +767,7 @@ export default function PostJourneyCockpitPage() {
               </div>
 
               {roadmap && (
-                <div className="space-y-6">
+                <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
                   <RoadmapPeriod
                     title="Days 0–30"
                     items={roadmap.days_0_30}

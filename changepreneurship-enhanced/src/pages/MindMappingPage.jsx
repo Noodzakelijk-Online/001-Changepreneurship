@@ -121,6 +121,244 @@ function CompactNode({ node, selected, onSelect }) {
   )
 }
 
+const FLOW_COLUMNS = [
+  {
+    id: 'founder',
+    title: 'Founder base',
+    subtitle: 'Who is building',
+    nodeIds: ['founder_profile'],
+  },
+  {
+    id: 'thesis',
+    title: 'Venture thesis',
+    subtitle: 'What exists and why',
+    nodeIds: ['venture_concept', 'problem'],
+  },
+  {
+    id: 'market',
+    title: 'Market proof',
+    subtitle: 'Who cares and what is validated',
+    nodeIds: ['target_customer', 'value_proposition', 'market_verdict'],
+  },
+  {
+    id: 'system',
+    title: 'Operating system',
+    subtitle: 'How the venture can run',
+    types: ['BUSINESS_PILLAR'],
+  },
+]
+
+function FlowBlock({ node, selected, onSelect, incomingCount, outgoingCount }) {
+  const typeCfg = NODE_TYPE_CONFIG[node.type] || { icon: Circle, color: 'indigo' }
+  const c = COLOR_CLASSES[typeCfg.color] || COLOR_CLASSES.indigo
+  const Icon = typeCfg.icon
+  const badgeClass = STATUS_BADGE[node.status] || STATUS_BADGE.MISSING
+  const isBlocked = node.status === 'BLOCKED'
+  const isMissing = node.status === 'MISSING' || !node.value
+
+  return (
+    <button
+      onClick={() => onSelect(node)}
+      className={`relative w-full text-left rounded-xl border p-3 transition-all ${
+        selected
+          ? 'ring-2 ring-cyan-400/50 border-cyan-400/30 bg-cyan-500/10'
+          : `${c.border} ${c.bg} hover:bg-white/[0.045]`
+      }`}
+    >
+      <div className="flex items-start gap-2.5">
+        <div className={`mt-0.5 rounded-lg p-2 ${c.icon} bg-black/20 border border-white/8`}>
+          <Icon className="h-4 w-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+            <p className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">{node.label}</p>
+            <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded border ${badgeClass}`}>
+              {node.status}
+            </span>
+          </div>
+          <p className={`text-xs leading-relaxed ${isMissing ? 'text-slate-500 italic' : 'text-white'}`}>
+            {node.value || node.missing?.[0] || 'Not defined yet.'}
+          </p>
+          {(incomingCount > 0 || outgoingCount > 0) && (
+            <div className="mt-2 flex items-center gap-2 text-[10px] text-slate-600">
+              {incomingCount > 0 && <span>{incomingCount} in</span>}
+              {outgoingCount > 0 && <span>{outgoingCount} out</span>}
+            </div>
+          )}
+        </div>
+      </div>
+      {isBlocked && (
+        <div className="absolute -top-2 -right-2 rounded-full bg-red-500/15 border border-red-500/30 p-1">
+          <Lock className="h-3 w-3 text-red-300" />
+        </div>
+      )}
+    </button>
+  )
+}
+
+function FlowArrow({ vertical = false }) {
+  return vertical ? (
+    <div className="flex justify-center py-1">
+      <div className="h-6 w-px bg-gradient-to-b from-cyan-500/60 to-indigo-500/20 relative">
+        <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 h-2 w-2 rotate-45 border-b border-r border-cyan-400/60" />
+      </div>
+    </div>
+  ) : (
+    <div className="hidden lg:flex items-center justify-center px-1">
+      <div className="w-8 h-px bg-gradient-to-r from-cyan-500/60 to-indigo-500/20 relative">
+        <div className="absolute -right-1 -top-[3px] h-2 w-2 rotate-45 border-t border-r border-cyan-400/60" />
+      </div>
+    </div>
+  )
+}
+
+function VentureFlowchart({ nodes, edges, selectedNode, onSelectNode }) {
+  const nodeMap = Object.fromEntries(nodes.map(n => [n.id, n]))
+  const usedIds = new Set()
+  const columns = FLOW_COLUMNS.map(column => {
+    const columnNodes = nodes.filter(node => {
+      const byId = column.nodeIds?.includes(node.id)
+      const byType = column.types?.includes(node.type)
+      if (byId || byType) {
+        usedIds.add(node.id)
+        return true
+      }
+      return false
+    })
+    return { ...column, nodes: columnNodes }
+  })
+
+  const remainingCore = nodes.filter(n => CORE_TYPES.has(n.type) && !usedIds.has(n.id))
+  if (remainingCore.length > 0) {
+    columns.push({
+      id: 'other',
+      title: 'Other venture nodes',
+      subtitle: 'Additional mapped facts',
+      nodes: remainingCore,
+    })
+  }
+
+  const visibleNodeIds = new Set(columns.flatMap(c => c.nodes.map(n => n.id)))
+  const coreEdges = edges.filter(e => visibleNodeIds.has(e.from) && visibleNodeIds.has(e.to))
+  const evidenceEdges = edges.filter(e => e.type === 'VALIDATED_BY')
+  const incomingByNode = coreEdges.reduce((acc, edge) => {
+    acc[edge.to] = (acc[edge.to] || 0) + 1
+    return acc
+  }, {})
+  const outgoingByNode = coreEdges.reduce((acc, edge) => {
+    acc[edge.from] = (acc[edge.from] || 0) + 1
+    return acc
+  }, {})
+
+  return (
+    <div className="mb-8">
+      <div className="mb-4 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Venture Flowchart</p>
+          <p className="text-sm text-slate-500 mt-1">
+            A 2D dependency flow: founder → thesis → market proof → operating system.
+          </p>
+        </div>
+        <div className="hidden sm:flex items-center gap-2 text-[10px] text-slate-600">
+          <span className="h-2 w-2 rounded-full bg-emerald-500" /> validated
+          <span className="h-2 w-2 rounded-full bg-yellow-500" /> draft
+          <span className="h-2 w-2 rounded-full bg-red-500" /> blocked
+        </div>
+      </div>
+
+      <div
+        data-testid="venture-flowchart-canvas"
+        className="rounded-2xl border border-cyan-500/10 bg-cyan-500/[0.025] p-4 2xl:p-5"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4">
+          {columns.slice(0, 4).map((column, index) => (
+            <div key={column.id} className="relative min-w-0 rounded-xl border border-white/[0.06] bg-black/20 p-3">
+              {index < 3 && (
+                <div className="hidden 2xl:block absolute top-1/2 -right-3 z-10 h-px w-6 bg-gradient-to-r from-cyan-400/70 to-indigo-400/20">
+                  <div className="absolute -right-0.5 -top-[3px] h-2 w-2 rotate-45 border-t border-r border-cyan-400/60" />
+                </div>
+              )}
+              <div className="mb-3 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white">{column.title}</p>
+                  <p className="text-[11px] text-slate-600">{column.subtitle}</p>
+                </div>
+                <span className="rounded-full border border-cyan-500/15 bg-cyan-500/5 px-2 py-0.5 text-[10px] text-cyan-300/70">
+                  {index + 1}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {column.nodes.length > 0 ? column.nodes.slice(0, 5).map(node => (
+                  <FlowBlock
+                    key={node.id}
+                    node={node}
+                    selected={selectedNode?.id === node.id}
+                    onSelect={onSelectNode}
+                    incomingCount={incomingByNode[node.id] || 0}
+                    outgoingCount={outgoingByNode[node.id] || 0}
+                  />
+                )) : (
+                  <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.015] p-4 text-xs text-slate-600">
+                    Not mapped yet.
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {coreEdges.length > 0 && (
+        <div className="mt-3 rounded-xl border border-white/[0.06] bg-white/[0.015] p-3">
+          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-2">Dependency lanes</p>
+          <div className="grid md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2">
+            {coreEdges.slice(0, 8).map(edge => {
+              const rel = EDGE_LABELS[edge.type] || { label: edge.type, color: 'text-slate-400' }
+              const from = nodeMap[edge.from]
+              const to = nodeMap[edge.to]
+              return (
+                <button
+                  key={edge.id}
+                  onClick={() => to && onSelectNode(to)}
+                  className="flex items-center gap-2 rounded-lg border border-white/[0.05] bg-black/20 px-3 py-2 text-left hover:bg-white/[0.04]"
+                >
+                  <span className="text-[11px] text-slate-400 truncate">{from?.label || edge.from}</span>
+                  <span className={`text-[10px] font-semibold shrink-0 ${rel.color}`}>{rel.label}</span>
+                  <ArrowRight className="h-3 w-3 text-slate-700 shrink-0" />
+                  <span className="text-[11px] text-slate-300 truncate">{to?.label || edge.to}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {evidenceEdges.length > 0 && (
+        <div className="mt-3 rounded-xl border border-emerald-500/10 bg-emerald-500/[0.025] p-3">
+          <p className="text-[10px] font-bold text-emerald-300/80 uppercase tracking-wider mb-2">Evidence connections</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5 gap-2">
+            {evidenceEdges.slice(0, 10).map(edge => {
+              const evidence = nodeMap[edge.from] || nodeMap[edge.to]
+              const target = nodeMap[edge.to]
+              return (
+                <button
+                  key={edge.id}
+                  onClick={() => target && onSelectNode(target)}
+                  className="min-w-0 rounded-lg border border-emerald-500/10 bg-black/20 px-3 py-2 text-left hover:bg-emerald-500/5"
+                >
+                  <p className="text-[10px] text-emerald-300 uppercase tracking-wider">Validated by evidence</p>
+                  <p className="text-xs text-slate-300 truncate mt-0.5">{target?.label || edge.to}</p>
+                  {evidence?.value && <p className="text-[11px] text-slate-600 truncate mt-1">{evidence.value}</p>}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // Edge relation labels
 const EDGE_LABELS = {
   DEPENDS_ON:   { label: 'Depends on',   color: 'text-slate-400' },
@@ -379,10 +617,10 @@ export default function MindMappingPage() {
         />
       )}
 
-      <div className="max-w-3xl mx-auto px-4 py-10">
+      <div data-testid="mind-map-page-shell" className="w-full max-w-[1800px] mx-auto px-4 sm:px-6 xl:px-8 py-8">
 
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/20 p-2.5">
               <Compass className="h-5 w-5 text-indigo-400" />
@@ -410,32 +648,36 @@ export default function MindMappingPage() {
         )}
 
         {/* P4-2: Guidance panel — compact, same source as dashboard */}
-        <div className="mb-6">
-          <VentureGuidancePanel compact />
-        </div>
-
-        {/* Summary bar */}
-        {data && (
-          <div className="flex flex-wrap items-center gap-4 mb-6 p-4 rounded-xl border border-white/[0.05] bg-white/[0.02]">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="text-xs text-slate-400">{summary.validated_nodes} validated</span>
-            </div>
-            {summary.blocked_nodes > 0 && (
-              <div className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-red-500" />
-                <span className="text-xs text-slate-400">{summary.blocked_nodes} blocked</span>
-              </div>
-            )}
-            {summary.stale_nodes > 0 && (
-              <div className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-orange-500" />
-                <span className="text-xs text-slate-400">{summary.stale_nodes} stale</span>
-              </div>
-            )}
-            <span className="text-xs text-slate-600 ml-auto">{summary.total_nodes} total nodes</span>
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_420px] gap-5 mb-6">
+          <div className="min-w-0">
+            <VentureGuidancePanel compact />
           </div>
-        )}
+          {/* Summary bar */}
+          {data && (
+            <div className="rounded-xl border border-white/[0.05] bg-white/[0.02] p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 mb-3">Map health</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span className="text-xs text-slate-400">{summary.validated_nodes} validated</span>
+                </div>
+                <div className="text-xs text-slate-600 text-right">{summary.total_nodes} total nodes</div>
+                {summary.blocked_nodes > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-red-500" />
+                    <span className="text-xs text-slate-400">{summary.blocked_nodes} blocked</span>
+                  </div>
+                )}
+                {summary.stale_nodes > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-orange-500" />
+                    <span className="text-xs text-slate-400">{summary.stale_nodes} stale</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Critical gap */}
         {summary.critical_gap && (
@@ -492,24 +734,14 @@ export default function MindMappingPage() {
           </div>
         )}
 
-        {/* Core nodes */}
+        {/* 2D Venture flowchart */}
         {coreNodes.length > 0 && (
-          <div className="mb-6">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">
-              Venture Nodes
-              <span className="ml-2 font-normal text-slate-700">click to inspect</span>
-            </p>
-            <div className="grid sm:grid-cols-2 gap-3">
-              {coreNodes.map(node => (
-                <NodeCard
-                  key={node.id}
-                  node={node}
-                  selected={selectedNode?.id === node.id}
-                  onSelect={handleSelectNode}
-                />
-              ))}
-            </div>
-          </div>
+          <VentureFlowchart
+            nodes={nodes}
+            edges={edges}
+            selectedNode={selectedNode}
+            onSelectNode={handleSelectNode}
+          />
         )}
 
         {/* Evidence */}
@@ -518,7 +750,7 @@ export default function MindMappingPage() {
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
               Evidence ({evidenceNodes.length})
             </p>
-            <div className="space-y-1">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2">
               {evidenceNodes.map(n => (
                 <CompactNode
                   key={n.id}
@@ -531,40 +763,13 @@ export default function MindMappingPage() {
           </div>
         )}
 
-        {/* Edge relations */}
-        {edges.length > 0 && (
-          <div className="mb-6">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
-              Relations ({edges.length})
-            </p>
-            <div className="rounded-xl border border-white/[0.05] bg-white/[0.01] p-3 space-y-1.5">
-              {edges.slice(0, 20).map(edge => {
-                const rel = EDGE_LABELS[edge.type] || { label: edge.type, color: 'text-slate-400' }
-                return (
-                  <div key={edge.id} className="flex items-center gap-2 text-[11px]">
-                    <span className="text-slate-600 w-28 truncate">{edge.from.replace(/_\d+$/, '')}</span>
-                    <span className={`font-medium ${rel.color}`}>{rel.label}</span>
-                    <span className="text-slate-500 flex-1 truncate">{edge.to.replace(/_\d+$/, '')}</span>
-                    {edge.strength && (
-                      <span className="text-slate-700 text-[9px]">{edge.strength}</span>
-                    )}
-                  </div>
-                )
-              })}
-              {edges.length > 20 && (
-                <p className="text-[10px] text-slate-700 mt-1">+{edges.length - 20} more relations</p>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Competitors */}
         {competitorNodes.length > 0 && (
           <div className="mb-6">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
               Competitors ({competitorNodes.length})
             </p>
-            <div className="space-y-1">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2">
               {competitorNodes.map(n => (
                 <CompactNode
                   key={n.id}
@@ -583,7 +788,7 @@ export default function MindMappingPage() {
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
               Assumptions ({assumptionNodes.length})
             </p>
-            <div className="space-y-1">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2">
               {assumptionNodes.map(n => (
                 <CompactNode
                   key={n.id}

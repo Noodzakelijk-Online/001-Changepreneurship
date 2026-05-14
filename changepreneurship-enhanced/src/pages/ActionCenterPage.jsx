@@ -327,11 +327,33 @@ function OperatingPlanBlock({ label, items }) {
           const title = textFrom(item.title || item)
           const metric = textFrom(item.success_metric)
           const why = textFrom(item.why)
+          const objective = textFrom(item.strategic_objective)
+          const output = textFrom(item.concrete_output)
+          const decisionGate = textFrom(item.decision_gate)
+          const steps = item.action_steps || []
+          const evidence = item.evidence_to_collect || []
+          const dont = item.do_not_do || []
           return (
             <div key={`${label}-${idx}`} className="text-[11px] leading-relaxed">
               <div className="text-white">{title}</div>
               {why && <div className="text-slate-500">{why}</div>}
+              {objective && <div className="mt-1 text-cyan-300/80">Objective: {objective}</div>}
+              {output && <div className="text-indigo-300/80">Output: {output}</div>}
+              {steps.length > 0 && (
+                <ol className="mt-1 space-y-0.5 text-slate-400 list-decimal list-inside">
+                  {steps.slice(0, 3).map((step, stepIdx) => (
+                    <li key={`${label}-${idx}-step-${stepIdx}`}>{textFrom(step)}</li>
+                  ))}
+                </ol>
+              )}
               {metric && <div className="text-emerald-400/80">Success: {metric}</div>}
+              {decisionGate && <div className="text-amber-300/80">Decision gate: {decisionGate}</div>}
+              {evidence.length > 0 && (
+                <div className="text-emerald-300/70">Evidence to collect: {evidence.slice(0, 2).map(textFrom).join('; ')}</div>
+              )}
+              {dont.length > 0 && (
+                <div className="text-rose-300/70">Do not do yet: {dont.slice(0, 2).map(textFrom).join('; ')}</div>
+              )}
             </div>
           )
         })}
@@ -923,7 +945,7 @@ export default function ActionCenterPage() {
 
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-white">
-      <div className="max-w-3xl mx-auto px-4 py-10">
+      <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 xl:px-8 py-8">
 
         {/* Header */}
         <div className="mb-8">

@@ -467,13 +467,39 @@ def sync_from_venture_state():
         if not state:
             return jsonify({'error': 'Venture state not available yet'}), 422
 
+        # Post-journey actions must use the live PostJourneyDecisionService
+        # contract, not a potentially cached VentureState snapshot. Otherwise
+        # the Action Center can keep serving an old 90-day plan after the
+        # roadmap/action schema changes.
+        phase_gates_for_sync = state.get('phase_gates') or {}
+        validated_count_for_sync = sum(
+            1 for gate in phase_gates_for_sync.values()
+            if (gate or {}).get('status') == 'VALIDATED_COMPLETE'
+        )
+        if (
+            state.get('journey_stage') == 'POST_JOURNEY'
+            or state.get('validated_count') == 7
+            or validated_count_for_sync >= 7
+        ):
+            try:
+                from src.services.post_journey_decision_service import PostJourneyDecisionService
+                decision = PostJourneyDecisionService().compute(user.id, state=state)
+                if decision.get('journey_stage') == 'POST_JOURNEY':
+                    state = {**state, **decision}
+            except Exception:
+                logger.warning('[Actions] post-journey decision refresh failed during sync user_id=%d', user.id)
+
         nra = state.get('next_required_action')
+        if state.get('journey_stage') == 'POST_JOURNEY':
+            nra = state.get('next_responsible_action') or nra
         if not nra:
             return jsonify({'error': 'No next required action found in venture state'}), 404
 
         action_type = nra.get('type', 'VALIDATE_PHASE')
         phase_id = nra.get('phase_id') or nra.get('phase')
-        source_version = (state.get('source_version') or {}).get('inputs_hash')
+        base_source_version = (state.get('source_version') or {}).get('inputs_hash')
+        action_contract_version = 'post_journey_action_contract_v2' if state.get('journey_stage') == 'POST_JOURNEY' else 'action_contract_v1'
+        source_version = f'{base_source_version or "no-input-hash"}:{action_contract_version}'
         rationale = nra.get('message', 'Action required by your venture state.')
 
         # S2-2: Map VentureState action types → canonical CEO-doc UserAction types.
@@ -538,7 +564,13 @@ def sync_from_venture_state():
         created = True
 
         if existing:
-            if existing.source_version == source_version and not existing.is_stale:
+            existing_data = existing.action_data or {}
+            existing_plan = existing_data.get('next_30_60_90') or {}
+            post_journey_plan_missing = (
+                state.get('journey_stage') == 'POST_JOURNEY'
+                and not (existing_plan.get('total_items') or existing_plan.get('days_0_30'))
+            )
+            if existing.source_version == source_version and not existing.is_stale and not post_journey_plan_missing:
                 # Idempotent: same venture state version, return as-is
                 return jsonify({'action': existing.to_dict(), 'created': False, 'stale_replaced': False}), 200
             else:

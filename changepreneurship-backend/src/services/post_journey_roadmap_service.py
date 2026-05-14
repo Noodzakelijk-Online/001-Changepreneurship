@@ -7,6 +7,8 @@ Phase 7 report, and founder matrix.
 Every roadmap item has:
   - id, period, title, why, source, success_metric, creates_action_type,
     requires_approval, linked_artifacts, risk_reduced
+  - strategic_objective, concrete_output, action_steps, decision_gate,
+    owner, cadence, inputs_needed, do_not_do, evidence_to_collect
 
 CEO §2.4: "The user knows the next 30, 60, and 90 days of work."
 """
@@ -342,9 +344,10 @@ class PostJourneyRoadmapService:
         template_key = mode_id if mode_id in _ROADMAPS else 'operations'
         items = list(_ROADMAPS[template_key])
 
-        # Personalise items from context signals
-        if state:
-            items = self._personalise(items, state, phase7_report)
+        # Personalise items from context signals and convert internal source
+        # labels into user-facing evidence references.
+        items = self._personalise(items, state or {}, phase7_report)
+        items = [self._enrich_strategy_item(item, template_key) for item in items]
 
         days_0_30  = [i for i in items if i['period'] == '0_30']
         days_31_60 = [i for i in items if i['period'] == '31_60']
@@ -396,6 +399,165 @@ class PostJourneyRoadmapService:
             entry['source'] = self._structured_sources(entry.get('source', []), state, phase7_report)
             personalised.append(entry)
         return personalised
+
+    def _enrich_strategy_item(self, item: Dict[str, Any], mode_id: str) -> Dict[str, Any]:
+        """
+        Turn a roadmap checklist item into a founder-operating plan item.
+
+        CEO direction: the roadmap should tell the user what to do next, why it
+        matters, what output proves it is done, what decision follows, and what
+        evidence should be collected. This keeps the 30/60/90 plan from becoming
+        a shallow list of generic tasks.
+        """
+        entry = dict(item)
+        risk = str(entry.get('risk_reduced') or '').lower()
+        action_type = str(entry.get('creates_action_type') or '').upper()
+        title = str(entry.get('title') or '').lower()
+
+        strategy = self._strategy_blueprint(mode_id, risk, action_type, title)
+        for key, value in strategy.items():
+            if key not in entry or entry.get(key) in (None, '', []):
+                entry[key] = value
+        return entry
+
+    def _strategy_blueprint(
+        self,
+        mode_id: str,
+        risk: str,
+        action_type: str,
+        title: str,
+    ) -> Dict[str, Any]:
+        if 'pricing' in risk or 'pricing' in title:
+            return {
+                'strategic_objective': 'Protect the venture from margin erosion before scaling demand.',
+                'concrete_output': 'A one-page pricing and margin decision with current price, delivery cost, gross margin, and next pricing experiment.',
+                'action_steps': [
+                    'List the current offer, price, customer segment, and delivery promise.',
+                    'Calculate direct delivery cost, founder time cost, and approximate gross margin.',
+                    'Compare pricing against the strongest customer evidence and the value delivered.',
+                    'Choose one decision: keep price, increase price, change packaging, or run a pricing test.',
+                    'Record the decision and the evidence that would make you reverse it.',
+                ],
+                'decision_gate': 'Do not scale acquisition until margin is known and the next pricing decision is documented.',
+                'owner': 'Founder',
+                'cadence': 'One review now, then weekly until pricing is stable.',
+                'inputs_needed': ['Business pillars blueprint', 'Phase 7 financial reality check', 'recent customer willingness-to-pay evidence'],
+                'do_not_do': ['Do not discount to create fake traction.', 'Do not buy traffic before knowing whether delivery is profitable.'],
+                'evidence_to_collect': ['price paid or refused', 'delivery time per customer', 'gross margin estimate', 'customer reason for accepting or rejecting price'],
+            }
+
+        if 'operational' in risk or 'delivery' in risk or 'bottleneck' in title or 'workflow' in title:
+            return {
+                'strategic_objective': 'Make the venture operationally repeatable enough that growth does not break delivery.',
+                'concrete_output': 'A bottleneck repair brief with root cause, owner, deadline, fix, and before/after metric.',
+                'action_steps': [
+                    'Map the customer journey from first contact to delivered outcome.',
+                    'Name the single bottleneck that creates the most delay, rework, or founder stress.',
+                    'Write the root cause and choose one small fix that can be tested within two weeks.',
+                    'Assign an owner, deadline, and measurement method.',
+                    'Run the fix and compare the before/after metric before moving to a larger change.',
+                ],
+                'decision_gate': 'Move to growth only if the bottleneck improves without creating a new delivery failure.',
+                'owner': 'Founder or operations owner',
+                'cadence': 'Weekly operating review.',
+                'inputs_needed': ['Phase 7 what broke', 'operational lessons', 'delivery workflow notes', 'customer support/friction notes'],
+                'do_not_do': ['Do not hire, automate, or scale around a workflow you have not mapped.', 'Do not treat a one-off workaround as a process.'],
+                'evidence_to_collect': ['before/after cycle time', 'number of manual steps removed', 'customer complaint or satisfaction signal', 'founder time saved'],
+            }
+
+        if 'funding' in risk or 'pitch' in risk or 'FUNDING' in action_type:
+            return {
+                'strategic_objective': 'Prepare external funding conversations only when the venture story is clear and evidence-backed.',
+                'concrete_output': 'A funding readiness pack: one-pager, evidence gaps, target source list, and outreach decision.',
+                'action_steps': [
+                    'Review the export package and mark what is external-ready versus internal-only.',
+                    'Write the venture one-pager in plain language: problem, customer, proof, model, ask.',
+                    'Identify the top three evidence gaps a funder or advisor would challenge.',
+                    'Build a targeted list of relevant funders, grants, accelerators, or mentors.',
+                    'Run the pack past one trusted reviewer before sending outreach.',
+                ],
+                'decision_gate': 'Start outreach only when the one-pager and proof gaps have been reviewed by a real advisor or mentor.',
+                'owner': 'Founder',
+                'cadence': 'Two focused preparation blocks per week until outreach starts.',
+                'inputs_needed': ['export package', 'market validity report', 'business pillars blueprint', 'Phase 7 traction evidence'],
+                'do_not_do': ['Do not send generic investor emails.', 'Do not pitch before evidence gaps are named and honestly framed.'],
+                'evidence_to_collect': ['reviewer feedback', 'funder fit rationale', 'outreach response', 'questions or objections received'],
+            }
+
+        if 'growth' in risk or 'channel' in risk or 'acquisition' in title:
+            return {
+                'strategic_objective': 'Find one repeatable acquisition motion before spreading effort across channels.',
+                'concrete_output': 'A channel experiment brief with hypothesis, audience, offer, metric, budget/time box, and learning decision.',
+                'action_steps': [
+                    'Select one customer segment and one acquisition channel to test first.',
+                    'Write the hypothesis: if we do X for Y audience, we expect Z signal.',
+                    'Define the minimum success metric before running the experiment.',
+                    'Run the smallest real-world test that produces behavioral evidence.',
+                    'Decide whether to double down, revise, or stop the channel.',
+                ],
+                'decision_gate': 'Do not double down until the channel produces measurable customer behavior, not only positive opinions.',
+                'owner': 'Founder or growth owner',
+                'cadence': 'Experiment review every two weeks.',
+                'inputs_needed': ['market validity report', 'Phase 7 traction evidence', 'customer segment definition'],
+                'do_not_do': ['Do not run three channels at once without a learning plan.', 'Do not call impressions or likes customer validation.'],
+                'evidence_to_collect': ['conversion rate', 'qualified leads', 'cost per signal', 'customer objections', 'sales or signup behavior'],
+            }
+
+        if 'pivot' in risk or 'PIVOT' in action_type or 'new_venture' == mode_id:
+            return {
+                'strategic_objective': 'Convert Phase 7 learning into a sharper venture hypothesis instead of repeating the same pattern.',
+                'concrete_output': 'A revised hypothesis with problem, customer, value proposition, kill criteria, and first validation script.',
+                'action_steps': [
+                    'Summarize what failed or stayed unproven in the current venture version.',
+                    'Write the revised customer, problem, and value proposition in one paragraph.',
+                    'Define the evidence that would validate or invalidate the pivot.',
+                    'Talk to five target customers or stakeholders before rebuilding the product.',
+                    'Choose whether to re-enter Phase 2, revise again, or stop.',
+                ],
+                'decision_gate': 'Do not rebuild product or brand until the revised hypothesis has direct customer evidence.',
+                'owner': 'Founder',
+                'cadence': 'Validation review after every five conversations.',
+                'inputs_needed': ['Phase 7 what broke', 'what must change', 'market validity report', 'evidence ledger'],
+                'do_not_do': ['Do not rename the same weak idea and call it a pivot.', 'Do not build a new prototype before testing the new hypothesis.'],
+                'evidence_to_collect': ['customer interview notes', 'problem severity signal', 'willingness to try or pay', 'clear invalidation signal'],
+            }
+
+        if 'accountability' in risk or 'checkin' in title or 'blocker' in risk:
+            return {
+                'strategic_objective': 'Stabilize founder capacity and decision rhythm before increasing venture complexity.',
+                'concrete_output': 'A weekly accountability rhythm with blocker list, owner, next action, and review date.',
+                'action_steps': [
+                    'List the blocker or capacity constraint that stops responsible progress.',
+                    'Choose one accountable person, mentor, or check-in mechanism.',
+                    'Define what must be true by the next review for the blocker to be reduced.',
+                    'Schedule the first four check-ins or review points.',
+                    'Record whether the rhythm changed behavior, not only whether meetings happened.',
+                ],
+                'decision_gate': 'Do not unlock more complex execution until the blocker has an owner and a review rhythm.',
+                'owner': 'Founder plus accountability partner where possible',
+                'cadence': 'Weekly check-in.',
+                'inputs_needed': ['founder matrix', 'active blockers', 'phase gate status'],
+                'do_not_do': ['Do not add more tasks while the blocker has no owner.', 'Do not treat motivation as a plan.'],
+                'evidence_to_collect': ['check-in completion', 'blocker status change', 'missed commitments', 'capacity improvement signal'],
+            }
+
+        return {
+            'strategic_objective': 'Turn the current venture state into one concrete, evidence-producing operating action.',
+            'concrete_output': 'A completed action brief with reason, output, owner, metric, evidence collected, and next decision.',
+            'action_steps': [
+                'Review why this action is recommended and which risk it reduces.',
+                'Define the smallest output that proves the action is complete.',
+                'Execute the action with a clear owner and deadline.',
+                'Collect evidence from the result, not from internal opinion.',
+                'Record the outcome so the venture state can update the next recommendation.',
+            ],
+            'decision_gate': 'Continue only when the action produces an observable result or a clearly documented learning.',
+            'owner': 'Founder',
+            'cadence': 'Review at the end of the current roadmap period.',
+            'inputs_needed': ['venture state', 'phase deliverables', 'evidence ledger'],
+            'do_not_do': ['Do not treat completion as learning unless an outcome is recorded.'],
+            'evidence_to_collect': ['outcome summary', 'customer or stakeholder response', 'metric movement', 'decision made'],
+        }
 
     def _structured_sources(
         self,
