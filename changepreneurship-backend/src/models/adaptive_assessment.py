@@ -136,40 +136,105 @@ class AdaptiveAssessmentEngine:
             }
         }
     
-    def determine_user_path(self, user_responses: Dict[str, Any]) -> str:
-        """Determine the optimal assessment path for a user"""
-        path_scores = {}
-        
+    def determine_user_path(self, user_responses: Dict[str, Any], user_id: Optional[int] = None) -> str:
+        """Determine the optimal assessment path.
+
+        Scores each path against trigger_conditions from self-reported responses,
+        then applies venture-state signal boosts (evidence count, phases completed)
+        when user_id is provided — fulfilling the CEO requirement that user type
+        be inferred from answers, connected data, venture evidence, and behaviour.
+        """
+        path_scores: Dict[str, int] = {}
         for path_name, path_config in self.user_paths.items():
             score = 0
             for condition in path_config['trigger_conditions']:
                 if self._evaluate_condition(condition, user_responses):
                     score += 1
             path_scores[path_name] = score
-        
-        # Return path with highest score, default to beginner
+
+        # Merge venture-state signals when user context is available
+        if user_id is not None:
+            for path_name, boost in self._venture_state_boosts(user_id).items():
+                path_scores[path_name] = path_scores.get(path_name, 0) + boost
+
         if not path_scores or max(path_scores.values()) == 0:
             return 'beginner_entrepreneur'
-        
         return max(path_scores, key=path_scores.get)
+
+    def _venture_state_boosts(self, user_id: int) -> Dict[str, int]:
+        """Derive path score boosts from VentureStateSnapshot (evidence, phase progress)."""
+        boosts: Dict[str, int] = {p: 0 for p in self.user_paths}
+        try:
+            from src.models.ecosystem import VentureStateSnapshot
+            snapshot = self.db.query(VentureStateSnapshot).filter_by(user_id=user_id).first()
+            if not snapshot or not snapshot.snapshot_data:
+                return boosts
+            data = snapshot.snapshot_data
+            evidence_total = (
+                data.get('evidence_summary', {}).get('total', 0)
+                or data.get('evidence', {}).get('total', 0)
+            )
+            phases_completed = sum(
+                1 for g in data.get('phase_gates', {}).values()
+                if isinstance(g, dict) and g.get('status') in ('VALIDATED_COMPLETE', 'COMPLETED')
+            )
+            # Real evidence signals experience beyond self-reported answers
+            if evidence_total >= 3:
+                boosts['experienced_professional'] += 1
+            if evidence_total >= 8:
+                boosts['serial_entrepreneur'] += 1
+                boosts['industry_specialist'] += 1
+            # Phase progress signals seriousness/experience
+            if phases_completed >= 2:
+                boosts['experienced_professional'] += 1
+            if phases_completed >= 4:
+                boosts['serial_entrepreneur'] += 1
+            if phases_completed >= 5:
+                boosts['serial_entrepreneur'] += 1
+        except Exception:
+            pass
+        return boosts
     
     def _evaluate_condition(self, condition: str, responses: Dict[str, Any]) -> bool:
-        """Evaluate a condition string against user responses"""
+        """Safely evaluate a simple 'key op value' condition against user responses."""
+        import re
         try:
-            # Simple condition evaluation (in production, use safer evaluation)
-            for key, value in responses.items():
-                condition = condition.replace(key, f'"{value}"' if isinstance(value, str) else str(value))
-            return eval(condition)
-        except:
+            m = re.match(
+                r'^(\w+)\s*(>=|<=|!=|==|>|<)\s*(?:"([^"]*)"|(\'[^\']*\')|(-?\d+(?:\.\d+)?))$',
+                condition.strip(),
+            )
+            if not m:
+                return False
+            key = m.group(1)
+            op_str = m.group(2)
+            # quoted string value or numeric value
+            raw_val = m.group(3) if m.group(3) is not None else (
+                m.group(4).strip("'") if m.group(4) is not None else m.group(5)
+            )
+            if key not in responses:
+                return False
+            user_val = responses[key]
+            _ops = {
+                '>=': lambda a, b: a >= b, '<=': lambda a, b: a <= b,
+                '!=': lambda a, b: a != b, '==': lambda a, b: a == b,
+                '>': lambda a, b: a > b, '<': lambda a, b: a < b,
+            }
+            op_fn = _ops.get(op_str)
+            if not op_fn:
+                return False
+            try:
+                return op_fn(float(user_val), float(raw_val))
+            except (ValueError, TypeError):
+                return op_fn(str(user_val).lower(), str(raw_val).lower())
+        except Exception:
             return False
     
     def get_next_questions(self, user_id: int, current_responses: Dict[str, Any]) -> List[Dict]:
         """Get the next set of questions for a user"""
-        # Get user's assessment path
+        # Get or create user assessment path
         user_path = self.db.query(UserAssessmentPath).filter_by(user_id=user_id).first()
         if not user_path:
-            # Create new path
-            path_type = self.determine_user_path(current_responses)
+            path_type = self.determine_user_path(current_responses, user_id=user_id)
             user_path = UserAssessmentPath(
                 user_id=user_id,
                 path_type=path_type,
@@ -177,6 +242,14 @@ class AdaptiveAssessmentEngine:
             )
             self.db.add(user_path)
             self.db.commit()
+        else:
+            # Dynamic re-evaluation: re-derive path from current evidence on every call
+            new_path_type = self.determine_user_path(current_responses, user_id=user_id)
+            if new_path_type != user_path.path_type:
+                user_path.path_type = new_path_type
+                user_path.path_config = self.user_paths[new_path_type]
+                user_path.estimated_completion_time = self.user_paths[new_path_type]['estimated_time']
+                self.db.commit()
         
         # Get questions based on path configuration
         path_config = user_path.path_config
@@ -240,15 +313,12 @@ class AdaptiveAssessmentEngine:
                 return None
         
         try:
-            # Execute pre-population logic
-            logic = question.pre_populate_logic
-            for key, value in responses.items():
-                logic = logic.replace(key, f'"{value}"' if isinstance(value, str) else str(value))
-            
-            # Simple logic evaluation (in production, use safer evaluation)
-            result = eval(logic)
-            return str(result) if result is not None else None
-        except:
+            # Safe: only support direct key reference (most common pre-population case)
+            logic = question.pre_populate_logic.strip().strip('"\'')
+            if logic in responses:
+                return str(responses[logic])
+            return None
+        except Exception:
             return None
     
     def save_response(self, user_id: int, question_id: str, response_value: str, 
