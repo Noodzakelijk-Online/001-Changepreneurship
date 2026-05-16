@@ -326,6 +326,36 @@ _MODE_DATA = {
             {'type': 'FIND_INVESTORS', 'message': 'Find funding-focused mentors', 'url': '/action-center'},
         ],
     },
+    'optimization': {
+        'title': 'Optimization Mode',
+        'description': 'Fix operational inefficiencies before scaling. Address pricing, delivery, and margin issues.',
+        'focus_areas': [
+            'Audit and fix the top operational bottleneck from Phase 7',
+            'Review pricing logic and gross margin',
+            'Run customer interviews on friction points',
+            'Evaluate whether operations are now stable enough for growth',
+        ],
+        'recommended_actions': [
+            {'type': 'DOCUMENT_OPERATING_PROCEDURES', 'message': 'Audit operational bottleneck', 'url': '/post-journey'},
+            {'type': 'RECORD_OUTCOME', 'message': 'Run customer friction interviews', 'url': '/action-center'},
+            {'type': 'APPROVE_OPERATING_MODE', 'message': 'Evaluate growth readiness', 'url': '/post-journey'},
+        ],
+    },
+    'monitoring': {
+        'title': 'Monitoring Mode',
+        'description': 'Maintain venture health with regular KPI reviews and runway checks.',
+        'focus_areas': [
+            'Define 3-5 monthly monitoring KPIs with baselines',
+            'Review runway and monthly burn rate',
+            'Run a 30-day retrospective on KPI performance',
+            'Decide whether to maintain, optimize, or grow after 90 days',
+        ],
+        'recommended_actions': [
+            {'type': 'SCHEDULE_ACCOUNTABILITY_CHECKIN', 'message': 'Set up monthly KPI monitoring', 'url': '/action-center'},
+            {'type': 'RECORD_OUTCOME', 'message': 'Review financial runway', 'url': '/post-journey'},
+            {'type': 'APPROVE_OPERATING_MODE', 'message': 'Plan next operating decision', 'url': '/post-journey'},
+        ],
+    },
 }
 
 

@@ -16,22 +16,26 @@ import {
   AlertTriangle, BookOpen, GraduationCap, ClipboardList,
 } from 'lucide-react'
 
-const VALID_MODES = ['continue', 'pivot', 'pause', 'stop', 'scale']
+const VALID_MODES = ['continue', 'pivot', 'pause', 'stop', 'scale', 'optimization', 'monitoring']
 
 const MODE_ICONS = {
-  continue: Rocket,
-  pivot:    RefreshCw,
-  pause:    PauseCircle,
-  stop:     XCircle,
-  scale:    TrendingUp,
+  continue:     Rocket,
+  pivot:        RefreshCw,
+  pause:        PauseCircle,
+  stop:         XCircle,
+  scale:        TrendingUp,
+  optimization: Zap,
+  monitoring:   Target,
 }
 
 const MODE_COLORS = {
-  continue: { border: 'border-indigo-500/25', bg: 'bg-indigo-500/5',  icon: 'text-indigo-400',  badge: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-300' },
-  pivot:    { border: 'border-orange-500/25', bg: 'bg-orange-500/5',  icon: 'text-orange-400',  badge: 'bg-orange-500/10 border-orange-500/20 text-orange-300' },
-  pause:    { border: 'border-slate-500/25',  bg: 'bg-slate-500/5',   icon: 'text-slate-400',   badge: 'bg-slate-500/10 border-slate-500/20 text-slate-300' },
-  stop:     { border: 'border-red-500/25',    bg: 'bg-red-500/5',     icon: 'text-red-400',     badge: 'bg-red-500/10 border-red-500/20 text-red-300' },
-  scale:    { border: 'border-emerald-500/25',bg: 'bg-emerald-500/5', icon: 'text-emerald-400', badge: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300' },
+  continue:     { border: 'border-indigo-500/25',  bg: 'bg-indigo-500/5',  icon: 'text-indigo-400',  badge: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-300' },
+  pivot:        { border: 'border-orange-500/25',  bg: 'bg-orange-500/5',  icon: 'text-orange-400',  badge: 'bg-orange-500/10 border-orange-500/20 text-orange-300' },
+  pause:        { border: 'border-slate-500/25',   bg: 'bg-slate-500/5',   icon: 'text-slate-400',   badge: 'bg-slate-500/10 border-slate-500/20 text-slate-300' },
+  stop:         { border: 'border-red-500/25',     bg: 'bg-red-500/5',     icon: 'text-red-400',     badge: 'bg-red-500/10 border-red-500/20 text-red-300' },
+  scale:        { border: 'border-emerald-500/25', bg: 'bg-emerald-500/5', icon: 'text-emerald-400', badge: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300' },
+  optimization: { border: 'border-yellow-500/25',  bg: 'bg-yellow-500/5',  icon: 'text-yellow-400',  badge: 'bg-yellow-500/10 border-yellow-500/20 text-yellow-300' },
+  monitoring:   { border: 'border-sky-500/25',     bg: 'bg-sky-500/5',     icon: 'text-sky-400',     badge: 'bg-sky-500/10 border-sky-500/20 text-sky-300' },
 }
 
 export default function OperatingModePage() {

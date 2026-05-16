@@ -17,12 +17,102 @@ import { Link } from 'react-router-dom'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext' // Sprint E6
 import VentureGuidancePanel from '../components/VentureGuidancePanel'
+import MentorSearchPanel from '../components/MentorSearchPanel.jsx' // TASK-11
 import {
   ClipboardList, CheckCircle2, XCircle, Clock, Zap, Send,
   Search, FileText, Users, ChevronDown, ChevronUp, RefreshCw,
-  ExternalLink, AlertTriangle, CheckCheck, Activity, Loader2,
-  ArrowRight, Info, MessageSquare, Star, X,
+  AlertTriangle, CheckCheck, Activity, Loader2,
+  ArrowRight, Info, MessageSquare, Star, X, ExternalLink, PlayCircle,
 } from 'lucide-react'
+
+// ─── S3-1: Post-approval state banner ────────────────────────────────────────
+const POST_APPROVAL_META = {
+  MANUAL_SEND_REQUIRED: {
+    border: 'border-amber-500/30',
+    bg: 'bg-amber-500/8',
+    text: 'text-amber-300',
+    icon: Send,
+    heading: 'Manual action required',
+  },
+  DRAFT_ARTIFACT_READY: {
+    border: 'border-sky-500/30',
+    bg: 'bg-sky-500/8',
+    text: 'text-sky-300',
+    icon: FileText,
+    heading: 'Draft artifact ready',
+  },
+  PLAN_ACTIVATION_REQUIRED: {
+    border: 'border-indigo-500/30',
+    bg: 'bg-indigo-500/8',
+    text: 'text-indigo-300',
+    icon: PlayCircle,
+    heading: 'Operating plan activated',
+  },
+  OUTCOME_RECORDING_REQUIRED: {
+    border: 'border-emerald-500/30',
+    bg: 'bg-emerald-500/8',
+    text: 'text-emerald-300',
+    icon: CheckCheck,
+    heading: 'Record what happened',
+  },
+  APPROVED_READY_TO_EXECUTE: {
+    border: 'border-violet-500/30',
+    bg: 'bg-violet-500/8',
+    text: 'text-violet-300',
+    icon: Zap,
+    heading: 'Ready to execute',
+  },
+}
+
+function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
+  if (!state?.status) return null
+  const m = POST_APPROVAL_META[state.status] || POST_APPROVAL_META.APPROVED_READY_TO_EXECUTE
+  const IconComp = m.icon
+  return (
+    <div className={`mt-3 rounded-lg border ${m.border} ${m.bg} p-3`} data-testid="post-approval-banner">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2">
+          <IconComp className={`h-4 w-4 mt-0.5 shrink-0 ${m.text}`} />
+          <div>
+            <p className={`text-xs font-semibold ${m.text}`}>{m.heading}</p>
+            {state.label && <p className="text-xs text-slate-300 mt-0.5">{state.label}</p>}
+            {state.description && (
+              <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">{state.description}</p>
+            )}
+            {state.next_step && (
+              <p className="text-[11px] text-slate-300 mt-1">
+                <span className="text-slate-500">Next: </span>{state.next_step}
+              </p>
+            )}
+            <div className="flex items-center gap-2 mt-2">
+              {state.outcome_url && (
+                <Link
+                  to={state.outcome_url}
+                  className={`flex items-center gap-1 text-[11px] font-medium ${m.text} hover:underline`}
+                >
+                  <ArrowRight className="h-3 w-3" />
+                  {state.outcome_url === '/post-journey' ? 'Open Operating Plan' : 'View deliverable'}
+                </Link>
+              )}
+              {state.status === 'OUTCOME_RECORDING_REQUIRED' && onRecordOutcome && (
+                <button
+                  onClick={onRecordOutcome}
+                  className={`flex items-center gap-1 text-[11px] font-medium ${m.text} hover:underline`}
+                >
+                  <CheckCheck className="h-3 w-3" />
+                  Record outcome
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        <button onClick={onDismiss} className="shrink-0 text-slate-600 hover:text-slate-400 transition-colors">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  )
+}
 
 // ─── Action type labels + icons ──────────────────────────────────────────────
 const ACTION_META = {
@@ -464,10 +554,12 @@ function ActionCard({ action, onRefresh }) {
   const IconComp = meta.icon
   const iconCls  = ICON_COLORS[meta.color] || ICON_COLORS.slate
 
-  const [approving, setApproving]     = useState(false)
-  const [showReject, setShowReject]   = useState(false)
-  const [showOutcome, setShowOutcome] = useState(false)
-  const [expanded, setExpanded]       = useState(false)
+  const [approving, setApproving]         = useState(false)
+  const [showReject, setShowReject]       = useState(false)
+  const [showOutcome, setShowOutcome]     = useState(false)
+  const [expanded, setExpanded]           = useState(false)
+  // S3-1: post-approval state
+  const [postApprovalState, setPostApprovalState] = useState(null)
 
   const isPending  = action.approval_status === 'PROPOSED'
   const isApproved = action.approval_status === 'APPROVED'
@@ -483,8 +575,13 @@ function ActionCard({ action, onRefresh }) {
   async function handleApprove() {
     setApproving(true)
     const approveRes = await apiService.request(`/v1/actions/${action.id}/approve`, { method: 'POST' })
-    if (approveRes.success && action.action_data?.journey_stage === 'POST_JOURNEY') {
-      await apiService.request(`/v1/actions/${action.id}/execute`, { method: 'POST' })
+    if (approveRes.success) {
+      // S3-1: capture and display post-approval state
+      const pas = approveRes.data?.post_approval_state
+      if (pas?.status) setPostApprovalState(pas)
+      if (action.action_data?.journey_stage === 'POST_JOURNEY') {
+        await apiService.request(`/v1/actions/${action.id}/execute`, { method: 'POST' })
+      }
     }
     setApproving(false)
     onRefresh()
@@ -691,6 +788,17 @@ function ActionCard({ action, onRefresh }) {
             </div>
           </div>
         </div>
+
+        {/* S3-1: Post-approval result banner */}
+        {postApprovalState && (
+          <div className="px-1">
+            <PostApprovalBanner
+              state={postApprovalState}
+              onDismiss={() => setPostApprovalState(null)}
+              onRecordOutcome={() => { setShowOutcome(true); setPostApprovalState(null) }}
+            />
+          </div>
+        )}
       </div>
 
       {showReject && (
@@ -708,112 +816,6 @@ function ActionCard({ action, onRefresh }) {
         />
       )}
     </>
-  )
-}
-
-// ─── Mentor search panel ──────────────────────────────────────────────────────
-function MentorSearchPanel({ onRefresh }) {
-  const [query, setQuery]     = useState('')
-  const [loading, setLoading] = useState(false)
-  const [results, setResults] = useState(null)
-  const [err, setErr]         = useState('')
-
-  async function search(e) {
-    e.preventDefault()
-    if (!query.trim()) return
-    setLoading(true); setErr(''); setResults(null)
-    const res = await apiService.request(`/v1/actions/mentors?q=${encodeURIComponent(query)}`)
-    setLoading(false)
-    if (res.success) {
-      setResults(res.data)
-      onRefresh() // SEARCH_MENTORS action is auto-created by the endpoint
-    } else {
-      setErr(res.error || res.data?.error || 'Mentor integration is not configured.')
-    }
-  }
-
-  return (
-    <div className="rounded-xl border border-cyan-500/15 bg-cyan-500/5 p-4">
-      <div className="flex items-center gap-2 mb-3">
-        <Users className="h-4 w-4 text-cyan-400" />
-        <span className="text-sm font-semibold text-cyan-300">Find a Mentor</span>
-        <span className="text-[10px] text-slate-500 ml-auto">via MicroMentor</span>
-      </div>
-      <form onSubmit={search} className="flex gap-2">
-        <input
-          type="text"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          placeholder="e.g. SaaS, fundraising, B2B sales..."
-          className="flex-1 bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 focus:outline-none focus:border-cyan-500/40 placeholder:text-slate-600"
-        />
-        <button
-          type="submit"
-          disabled={loading || !query.trim()}
-          className="px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-sm text-cyan-300 hover:bg-cyan-500/30 disabled:opacity-40 flex items-center gap-1.5"
-        >
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-          Search
-        </button>
-      </form>
-      {err && <p className="text-xs text-red-400 mt-2">{err}</p>}
-      {results?.mentors?.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {results.mentors.slice(0, 5).map((m, i) => (
-            <div key={m.id || i} className="flex items-start gap-3 p-3 rounded-lg bg-white/5 border border-white/8">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-500/30 to-indigo-500/30 flex items-center justify-center text-xs font-bold text-white shrink-0">
-                {(m.name || '?')[0].toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                  <p className="text-xs font-semibold text-white truncate">{m.name}</p>
-                  {m.match_score >= 0.85 && (
-                    <span className="text-[9px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full">
-                      Strong match
-                    </span>
-                  )}
-                </div>
-                {Array.isArray(m.expertise) && m.expertise.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mb-1">
-                    {m.expertise.slice(0, 3).map((tag, ti) => (
-                      <span key={ti} className="text-[9px] text-cyan-400/80 bg-cyan-500/8 border border-cyan-500/15 px-1.5 py-0.5 rounded-full">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {m.bio && (
-                  <p className="text-[11px] text-slate-500 leading-snug line-clamp-2">{m.bio}</p>
-                )}
-                <div className="flex items-center gap-3 mt-1">
-                  {m.location && (
-                    <span className="text-[10px] text-slate-600">{m.location}</span>
-                  )}
-                  {m.availability && (
-                    <span className="text-[10px] text-slate-500">{m.availability}</span>
-                  )}
-                </div>
-              </div>
-              {m.profile_url && (
-                <a href={m.profile_url} target="_blank" rel="noopener noreferrer"
-                  className="text-cyan-500 hover:text-cyan-400 mt-1">
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
-            </div>
-          ))}
-          {results.action_created && (
-            <p className="text-[11px] text-slate-600 mt-1 flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3 text-emerald-500/50" />
-              Search logged as an action
-            </p>
-          )}
-        </div>
-      )}
-      {results?.mentors?.length === 0 && (
-        <p className="text-xs text-slate-500 mt-2">No mentors found for "{query}". Try broader keywords.</p>
-      )}
-    </div>
   )
 }
 
@@ -866,7 +868,7 @@ export default function ActionCenterPage() {
   const [syncResult, setSyncResult]       = useState(null)  // Sprint 1: result of sync
 
   // Sprint E6: refresh venture state after outcome
-  const { refresh: refreshVentureState } = useVentureState()
+  const { ventureState, refresh: refreshVentureState } = useVentureState()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -1017,6 +1019,14 @@ export default function ActionCenterPage() {
         {/* P4-2: Guidance panel — compact, same source as dashboard and mind map */}
         <div className="mb-6">
           <VentureGuidancePanel compact />
+        </div>
+
+        {/* TASK-11: Mentor Search Panel */}
+        <div className="mb-6">
+          <MentorSearchPanel
+            blockers={(ventureState?.blockers || []).slice(0, 3)}
+            userType={ventureState?.user_type || 'STANDARD'}
+          />
         </div>
 
         {/* Sprint E6: Recommended Action Hero */}

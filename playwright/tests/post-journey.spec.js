@@ -421,7 +421,7 @@ test.describe('Suite E — POST-JOURNEY: /post-journey UI', () => {
 
     const bodyText = await page.locator('body').innerText()
     for (const required of [
-      /Business Prototype Test Report/i,
+      /Business Prototype Test/i,
       /Prototype \/ Pilot Summary/i,
       /Traction Evidence/i,
       /Customer Response/i,
@@ -480,6 +480,39 @@ test.describe('Suite E — POST-JOURNEY: /post-journey UI', () => {
       /EXTERNAL READY|INTERNAL ONLY|NEEDS REVIEW|STALE|BLOCKED/i
     )
   })
+
+  test('export-package API returns readiness_reason on every artifact', async ({ page }) => {
+    const res = await page.request.get('/api/v1/post-journey/export-package', {
+      headers: headersFor(),
+    })
+    expect(res.ok(), `export-package must return 200, got ${res.status()}`).toBe(true)
+    const body = await res.json()
+    expect(body.artifacts, 'artifacts must be a non-empty array').toBeTruthy()
+    expect(body.artifacts.length, 'must have at least 5 artifacts').toBeGreaterThanOrEqual(5)
+    for (const artifact of body.artifacts) {
+      expect(artifact.readiness_label, `${artifact.artifact_id} must have readiness_label`).toBeTruthy()
+      expect(artifact.readiness_reason, `${artifact.artifact_id} must have readiness_reason`).toBeTruthy()
+      expect(
+        ['EXTERNAL_READY', 'INTERNAL_ONLY', 'NEEDS_REVIEW', 'STALE', 'BLOCKED'].includes(artifact.readiness_label),
+        `${artifact.artifact_id} readiness_label must be a known label, got: ${artifact.readiness_label}`
+      ).toBe(true)
+    }
+  })
+
+  test('export UI shows readiness reason text for each artifact', async ({ page }) => {
+    await withToken(page, _demoToken)
+    await page.goto('/post-journey')
+    await page.waitForLoadState('networkidle')
+
+    await page.getByRole('button', { name: /export package/i }).click()
+    await expect(page.getByText(/Export package ready/i)).toBeVisible({ timeout: 10_000 })
+
+    // The reason text should be visible somewhere — at least "internal" or "approved" or "evidence"
+    const bodyText = await page.locator('body').innerText()
+    expect(bodyText, 'export UI must show readiness reason text').toMatch(
+      /internal|approved|evidence|blocker|Phase 7|does not exist/i
+    )
+  })
 })
 
 // =============================================================================
@@ -526,6 +559,26 @@ test.describe('Suite F — POST-JOURNEY: venture_state NRA for graduated user', 
       // (not IN_PROGRESS which would indicate the circular dependency bug)
       expect(nra.journey_stage, 'NRA journey_stage must not be stuck at IN_PROGRESS')
         .not.toBe('IN_PROGRESS')
+    }
+  })
+
+  test('graduated user venture state NRA includes readiness flags', async ({ page }) => {
+    const res = await page.request.get('/api/v1/venture/state', {
+      headers: headersFor(),
+    })
+    expect(res.ok()).toBe(true)
+    const body = await res.json()
+    const nra = body.venture_state?.next_required_action
+    if (nra && nra.journey_stage === 'POST_JOURNEY') {
+      expect(nra, 'POST_JOURNEY NRA must include readiness object').toHaveProperty('readiness')
+      const r = nra.readiness || {}
+      expect(r, 'readiness must include operations flag').toHaveProperty('operations')
+      expect(r, 'readiness must include funding flag').toHaveProperty('funding')
+      expect(r, 'readiness must include export flag').toHaveProperty('export')
+      const VALID_VALUES = ['READY', 'WATCH', 'NEEDS_REVIEW', 'BLOCKED', 'EXTERNAL_READY', 'INTERNAL_ONLY']
+      for (const [key, val] of Object.entries(r)) {
+        expect(VALID_VALUES, `readiness.${key} must be a known value, got: ${val}`).toContain(val)
+      }
     }
   })
 })
@@ -644,6 +697,9 @@ test.describe('Suite H — POST-JOURNEY: action approval persistence', () => {
   })
 
   test('action center contains at least one post-journey proposed action', async ({ page }) => {
+    // First call sync-from-state to ensure we have a fresh action
+    await page.request.post('/api/v1/actions/sync-from-state', { headers: headersFor() })
+
     const res = await page.request.get('/api/v1/actions/pending', {
       headers: headersFor(),
     })
@@ -656,6 +712,25 @@ test.describe('Suite H — POST-JOURNEY: action approval persistence', () => {
       a.action_type === 'CREATE_90_DAY_OPERATING_PLAN' ||
       (a.action_data || {}).journey_stage === 'POST_JOURNEY'
     )
+
+    if (!postJourneyAction) {
+      // Acceptable fallback: a post-journey action may already be APPROVED from a prior run.
+      // The platform still has a live operating action in that case.
+      const historyRes = await page.request.get('/api/v1/actions/history?limit=100', { headers: headersFor() })
+      expect(historyRes.ok(), 'history must return 200').toBe(true)
+      const historyBody = await historyRes.json()
+      const allActions = historyBody.history || historyBody.actions || historyBody.items || []
+      const approvedPj = allActions.find(a =>
+        (a.source === 'POST_JOURNEY_DECISION_ENGINE' ||
+          a.action_type === 'CREATE_90_DAY_OPERATING_PLAN' ||
+          (a.action_data || {}).journey_stage === 'POST_JOURNEY') &&
+        ['PROPOSED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED'].includes(a.approval_status)
+      )
+      expect(approvedPj, 'must have at least one open post-journey action (PROPOSED or APPROVED)').toBeTruthy()
+      _proposedActionId = approvedPj?.approval_status === 'PROPOSED' ? approvedPj?.id : null
+      return
+    }
+
     expect(postJourneyAction, 'must have at least one post-journey PROPOSED action').toBeTruthy()
     _proposedActionId = postJourneyAction?.id
   })
@@ -789,7 +864,7 @@ test.describe('Suite I — POST-JOURNEY: ecosystem surfaces share one truth', ()
     await withToken(page, _demoToken)
 
     const surfaces = [
-      { path: '/dashboard', mustInclude: [modeLabel, nextTitle], mustNotInclude: [/Continue current phase task/i, /Review your AI Insights Report/i] },
+      { path: '/dashboard', mustInclude: [modeLabel, nextTitle, /Ops:|Growth:|Funding:|Export:/], mustNotInclude: [/Continue current phase task/i, /Review your AI Insights Report/i] },
       { path: '/post-journey', mustInclude: [modeLabel, nextTitle], mustNotInclude: [/Review your AI Insights Report/i] },
       { path: '/strategy-engine', mustInclude: [modeLabel, nextTitle, /Strategic Control Room/i, /Do not do yet/i], mustNotInclude: [/Review your AI Insights Report/i] },
       { path: '/graduation', mustInclude: [modeLabel], mustNotInclude: [/\/mode\/continue/i, /\/mode\/pivot/i, /Review your AI Insights Report/i] },

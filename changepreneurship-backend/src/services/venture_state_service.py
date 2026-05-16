@@ -212,7 +212,7 @@ class VentureStateService:
             ),
             'current_phase': current_phase_num,
             'current_phase_id': current_phase_id,
-            'next_recommended_phase': self._next_recommended_phase(phase_gates),
+            'next_recommended_phase': self._next_recommended_phase(phase_gates, user_id=user_id),
         }
 
         # T3: source_version — lets frontend know what state snapshot it is rendering
@@ -268,6 +268,8 @@ class VentureStateService:
             'missing_evidence': missing_evidence,
             'evidence_summary': evidence_summary,
             'next_required_action': next_action,
+            # S1-2: canonical alias — all pages must read from this key
+            'next_responsible_action': next_action,
             'not_ready_for': not_ready_for,
             'routing_decision': routing_decision,
             'venture_summary': venture_summary,
@@ -1052,6 +1054,17 @@ class VentureStateService:
                 ['founder_matrix'],
                 'Get professional/compliance review before regulated launch, claims, or data handling.',
             )
+            # TASK-21: surfaced as a referral warning with a direct action URL (CEO §1.5)
+            warnings.append({
+                'code': 'GET_PROFESSIONAL_ADVICE_FIRST',
+                'activity': 'regulated_build_or_launch',
+                'severity': 'HIGH',
+                'reason': 'Your venture operates in a regulated sector. Professional advice is required before building or launching.',
+                'depends_on': ['founder_matrix'],
+                'cleared_by': 'Add PROFESSIONAL_ADVICE evidence entry after speaking with a specialist.',
+                'referral_type': 'REGULATORY',
+                'referral_url': '/get-professional-help?type=REGULATORY',
+            })
 
         return warnings
 
@@ -1070,81 +1083,141 @@ class VentureStateService:
         """
         Returns the single highest-priority action the user should take now.
 
+        S1-2: Always returns the canonical NRA shape:
+          id, type, title, why_now, expected_effect, url,
+          requires_approval, source, blocks, unlocks
+        plus legacy fields (priority, phase, message) for backwards compat.
+
         CEO Priority order:
           1. HARD_STOP blocker
           2. HARD_BLOCK blocker
           3. Missing evidence blocking a gate
           4. In-progress phase continuation
           5. Next unlocked phase
-          6. Stale evidence refresh
+          6. Post-journey operating decision
         """
+        def _nra(
+            type_: str,
+            title: str,
+            url: str,
+            why_now: str,
+            expected_effect: str,
+            requires_approval: bool = False,
+            blocks: list = None,
+            unlocks: list = None,
+            **extra,
+        ) -> Dict[str, Any]:
+            """Build canonical next-responsible-action object."""
+            import hashlib, json as _json
+            stable_key = f"{type_}:{extra.get('phase_id') or extra.get('phase', '')}"
+            nra_id = hashlib.md5(stable_key.encode()).hexdigest()[:12]
+            return {
+                'id': nra_id,
+                'type': type_,
+                'title': title,
+                'why_now': why_now,
+                'expected_effect': expected_effect,
+                'url': url,
+                'requires_approval': requires_approval,
+                'source': 'venture_state',
+                'blocks': blocks or [],
+                'unlocks': unlocks or [],
+                # Legacy compat fields
+                'message': title,
+                'priority': extra.pop('priority', 'NORMAL'),
+                **extra,
+            }
+
         # Priority 1-2: Hard blockers
         hard = [b for b in blockers if b['level'] >= 4]
         if hard:
             b = hard[0]
-            return {
-                'type': 'RESOLVE_BLOCKER',
-                'priority': 'CRITICAL',
-                'phase': current_phase_num,
-                'message': f"Resolve blocker: {b['type']}. {b.get('unlock_condition', '')}",
-                'url': '/assessment',
-                'blocker_id': b.get('id'),
-            }
+            blocker_type = b.get('type', 'UNKNOWN')
+            return _nra(
+                'RESOLVE_BLOCKER',
+                title=f"Resolve blocker: {blocker_type}",
+                url='/assessment',
+                why_now=b.get('unlock_condition', 'This blocker prevents all further progress.'),
+                expected_effect='Unblocks your current phase and allows the journey to continue.',
+                requires_approval=False,
+                priority='CRITICAL',
+                phase=current_phase_num,
+                blocker_id=b.get('id'),
+                blocks=[f'phase_{current_phase_num}'],
+                unlocks=['next_phase_access'],
+            )
 
         # Priority 3: Missing evidence blocking Phase 4
         if not evidence_summary.get('has_direct_evidence'):
             gate4 = phase_gates.get('business_pillars', {})
             if gate4.get('locked') and 'direct customer evidence' in (gate4.get('lock_reason') or ''):
-                return {
-                    'type': 'ADD_DIRECT_EVIDENCE',
-                    'priority': 'HIGH',
-                    'phase': 3,
-                    'message': (
-                        'Add at least one customer interview or direct market signal '
-                        'to unlock Phase 4: Business Pillars.'
-                    ),
-                    'url': '/assessment',
-                }
+                return _nra(
+                    'ADD_DIRECT_EVIDENCE',
+                    title='Add direct customer evidence to unlock Phase 4',
+                    url='/evidence-ledger',
+                    why_now='Phase 4 (Business Pillars) requires at least one direct customer signal before you can proceed.',
+                    expected_effect='Unlocks Phase 4: Business Pillars Blueprint.',
+                    requires_approval=False,
+                    priority='HIGH',
+                    phase=3,
+                    unlocks=['business_pillars'],
+                )
 
         # Priority 3b: DRAFT_COMPLETE phase needs validation (evidence/content)
         for pid in PHASE_IDS:
             gate = phase_gates[pid]
             if gate['status'] == 'DRAFT_COMPLETE' and gate.get('validation_missing'):
                 missing_hint = gate['validation_missing'][0] if gate['validation_missing'] else 'Add required evidence'
-                return {
-                    'type': 'VALIDATE_PHASE',
-                    'priority': 'HIGH',
-                    'phase': gate['order'],
-                    'phase_id': pid,
-                    'message': f"Phase {gate['order']} needs validation: {missing_hint}",
-                    'url': '/evidence',
-                }
+                phase_num = gate['order']
+                return _nra(
+                    'VALIDATE_PHASE',
+                    title=f"Validate Phase {phase_num}: add required evidence",
+                    url='/evidence-ledger',
+                    why_now=f"Phase {phase_num} is draft-complete but needs validation: {missing_hint}",
+                    expected_effect=f"Advances Phase {phase_num} from Draft to Validated and unlocks the next phase.",
+                    requires_approval=False,
+                    priority='HIGH',
+                    phase=phase_num,
+                    phase_id=pid,
+                    unlocks=[f'phase_{phase_num + 1}' if phase_num < 7 else 'post_journey'],
+                )
 
         # Priority 4: In-progress phase
         for pid in PHASE_IDS:
             gate = phase_gates[pid]
             if gate['status'] == 'IN_PROGRESS':
-                return {
-                    'type': 'CONTINUE_PHASE',
-                    'priority': 'HIGH',
-                    'phase': gate['order'],
-                    'phase_id': pid,
-                    'message': f"Continue {gate['name']} ({gate['progress_percentage']:.0f}% complete).",
-                    'url': '/assessment',
-                }
+                phase_num = gate['order']
+                pct = gate.get('progress_percentage', 0)
+                return _nra(
+                    'CONTINUE_PHASE',
+                    title=f"Continue Phase {phase_num}: {gate['name']}",
+                    url='/assessment',
+                    why_now=f"Phase {phase_num} is {pct:.0f}% complete. Finishing it unlocks your next phase.",
+                    expected_effect=f"Completes Phase {phase_num} assessment and generates your {gate['name']} deliverable.",
+                    requires_approval=False,
+                    priority='HIGH',
+                    phase=phase_num,
+                    phase_id=pid,
+                    unlocks=[f'phase_{phase_num + 1}' if phase_num < 7 else 'post_journey'],
+                )
 
         # Priority 5: Next unlocked not-started phase
         for pid in PHASE_IDS:
             gate = phase_gates[pid]
             if gate['status'] == 'NOT_STARTED':
-                return {
-                    'type': 'START_PHASE',
-                    'priority': 'NORMAL',
-                    'phase': gate['order'],
-                    'phase_id': pid,
-                    'message': f"Start Phase {gate['order']}: {gate['name']}.",
-                    'url': '/assessment',
-                }
+                phase_num = gate['order']
+                return _nra(
+                    'START_PHASE',
+                    title=f"Start Phase {phase_num}: {gate['name']}",
+                    url='/assessment',
+                    why_now=f"Phase {phase_num} is unlocked and ready to begin.",
+                    expected_effect=f"Produces your {gate['name']} and advances toward a validated venture.",
+                    requires_approval=False,
+                    priority='NORMAL',
+                    phase=phase_num,
+                    phase_id=pid,
+                    unlocks=[f'phase_{phase_num + 1}' if phase_num < 7 else 'post_journey'],
+                )
 
         # All phases validated-complete (not just draft)
         # T4-fix: DRAFT_COMPLETE does NOT count — founder still needs to add evidence.
@@ -1166,51 +1239,49 @@ class VentureStateService:
                 }
                 pj = PostJourneyDecisionService().compute(user_id, state=_minimal_state)
                 nra = pj.get('next_responsible_action', {})
-                return {
-                    'type': nra.get('type', 'APPROVE_OPERATING_MODE'),
-                    'priority': 0,
-                    'phase': None,
-                    'journey_stage': 'POST_JOURNEY',
-                    'graduation_status': pj.get('graduation_status'),
-                    'graduation_label': pj.get('graduation_label'),
-                    'recommended_mode': pj.get('recommended_mode'),
-                    'mode_label': pj.get('mode_label'),
-                    'mode_description': pj.get('mode_description'),
-                    'mode_reason': pj.get('mode_reason'),
-                    'phase7_decision': pj.get('phase7_decision'),
-                    'title': nra.get('title'),
-                    'message': nra.get('title') or pj.get('mode_reason', 'All phases validated — choose your operating mode.'),
-                    'why_now': nra.get('why_now'),
-                    'expected_effect': nra.get('expected_effect'),
-                    'url': nra.get('url', '/post-journey'),
-                    'requires_approval': nra.get('requires_approval', False),
-                    'evidence_basis': pj.get('evidence_basis', []),
-                    'risk_basis': pj.get('risk_basis', []),
-                    'source': 'POST_JOURNEY_DECISION_ENGINE',
-                }
+                return _nra(
+                    nra.get('type', 'APPROVE_OPERATING_MODE'),
+                    title=nra.get('title') or pj.get('mode_reason', 'Choose your operating mode.'),
+                    url=nra.get('url', '/post-journey'),
+                    why_now=nra.get('why_now') or 'All 7 phases are validated. Your venture is ready for its operating decision.',
+                    expected_effect=nra.get('expected_effect') or 'Activates your 30/60/90-day operating plan and venture operating system.',
+                    requires_approval=nra.get('requires_approval', False),
+                    priority=0,
+                    phase=None,
+                    journey_stage='POST_JOURNEY',
+                    graduation_status=pj.get('graduation_status'),
+                    graduation_label=pj.get('graduation_label'),
+                    recommended_mode=pj.get('recommended_mode'),
+                    mode_label=pj.get('mode_label'),
+                    mode_description=pj.get('mode_description'),
+                    mode_reason=pj.get('mode_reason'),
+                    phase7_decision=pj.get('phase7_decision'),
+                    evidence_basis=pj.get('evidence_basis', []),
+                    risk_basis=pj.get('risk_basis', []),
+                    readiness=pj.get('readiness', {}),
+                    source='POST_JOURNEY_DECISION_ENGINE',
+                )
             except Exception:
                 logger.exception(
                     '[VentureState] PostJourneyDecisionService failed for user_id=%d, '
                     'falling back to POST_JOURNEY_REVIEW_REQUIRED', user_id
                 )
-                return {
-                    'type': 'POST_JOURNEY_REVIEW_REQUIRED',
-                    'priority': 0,
-                    'phase': None,
-                    'journey_stage': 'POST_JOURNEY',
-                    'graduation_status': 'POST_JOURNEY_REVIEW_REQUIRED',
-                    'graduation_label': 'Post-Journey Review Required',
-                    'recommended_mode': 'accountability',
-                    'mode_label': 'Review Required',
-                    'title': 'Review your post-journey operating decision',
-                    'message': (
-                        'All phases are validated, but the platform could not compute '
-                        'your operating mode. Review Phase 7 and regenerate the post-journey decision.'
-                    ),
-                    'url': '/post-journey',
-                    'requires_approval': False,
-                    'source': 'VENTURE_STATE_FALLBACK',
-                }
+                return _nra(
+                    'POST_JOURNEY_REVIEW_REQUIRED',
+                    title='Review your post-journey operating decision',
+                    url='/post-journey',
+                    why_now='All phases are validated, but the operating mode could not be computed. Review Phase 7 and regenerate.',
+                    expected_effect='Sets your operating mode and activates your 30/60/90-day roadmap.',
+                    requires_approval=False,
+                    priority=0,
+                    phase=None,
+                    journey_stage='POST_JOURNEY',
+                    graduation_status='POST_JOURNEY_REVIEW_REQUIRED',
+                    graduation_label='Post-Journey Review Required',
+                    recommended_mode='accountability',
+                    mode_label='Review Required',
+                    source='VENTURE_STATE_FALLBACK',
+                )
 
         return None
 
@@ -1219,8 +1290,13 @@ class VentureStateService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _next_recommended_phase(phase_gates: Dict[str, Any]) -> Optional[int]:
-        """Return the order number of the next phase the founder should focus on."""
+    def _next_recommended_phase(phase_gates: Dict[str, Any], user_id: int = None) -> Optional[int]:
+        """Return the order number of the next phase the founder should focus on.
+
+        When no phases have been started yet, reads the OnboardingSnapshot's
+        recommended_starting_phase as a floor so a 'side_hustle' user is not
+        always sent back to Phase 1.
+        """
         # First DRAFT_COMPLETE that needs validation
         for pid in PHASE_IDS:
             g = phase_gates.get(pid, {})
@@ -1235,7 +1311,19 @@ class VentureStateService:
         for pid in PHASE_IDS:
             g = phase_gates.get(pid, {})
             if g.get('status') == 'NOT_STARTED' and not g.get('locked'):
-                return g['order']
+                default_phase = g['order']
+                # If user has an onboarding snapshot with a higher recommended phase, use that
+                if user_id and default_phase == 1:
+                    try:
+                        from src.models.onboarding import OnboardingSnapshot
+                        snap = OnboardingSnapshot.query.filter_by(
+                            user_id=user_id, completed=True
+                        ).first()
+                        if snap and snap.recommended_starting_phase and snap.recommended_starting_phase > 1:
+                            return snap.recommended_starting_phase
+                    except Exception:
+                        pass
+                return default_phase
         return None
 
     # ------------------------------------------------------------------

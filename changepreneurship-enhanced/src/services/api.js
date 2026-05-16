@@ -66,6 +66,16 @@ class ApiService {
       const error =
         (data && (data.error || data.message)) ||
         `HTTP ${response.status}: ${response.statusText}`;
+      // TASK-17: surface subscription gate rejections with upgrade info
+      if (response.status === 402) {
+        return {
+          success: false,
+          error,
+          requiresUpgrade: true,
+          upgradeUrl: (data && data.upgrade_url) || '/pricing',
+          minimumTier: (data && data.minimum_tier) || 'EXPLORER',
+        };
+      }
       return { success: false, error };
     }
     return { success: true, data: resultData };

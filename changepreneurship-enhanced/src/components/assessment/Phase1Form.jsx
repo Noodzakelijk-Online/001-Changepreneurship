@@ -8,9 +8,9 @@
  *  4. Shows the resulting route recommendation + readiness summary
  */
 
-import { useState } from 'react'
+import { useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CheckCircle, ArrowRight, ChevronRight, AlertTriangle, ShieldAlert, Zap, ClipboardList } from 'lucide-react'
+import { CheckCircle, ArrowRight, ChevronRight, AlertTriangle, ShieldAlert, Zap, ClipboardList, Users, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAssessment } from '../../contexts/AssessmentContext'
 import apiService from '../../services/api'
@@ -299,6 +299,78 @@ function ResultScreen({ result, onContinue }) {
   )
 }
 
+// ─── TASK-15: Routing Decision Inline Card ────────────────────────────────────
+const ROUTE_TYPE_META = {
+  STABILIZE: {
+    color: 'text-amber-300',
+    bg: 'bg-amber-500/10 border-amber-500/25',
+    icon: ShieldAlert,
+    label: 'Stabilize First',
+    cta: { text: 'View Preparation Track', to: '/prepare' },
+  },
+  VALIDATE: {
+    color: 'text-cyan-300',
+    bg: 'bg-cyan-500/10 border-cyan-500/25',
+    icon: ClipboardList,
+    label: 'Validate Before Continuing',
+    cta: null,
+  },
+  REFER: {
+    color: 'text-orange-300',
+    bg: 'bg-orange-500/10 border-orange-500/25',
+    icon: Users,
+    label: 'Seek Professional Advice',
+    cta: null,
+  },
+  PAUSE: {
+    color: 'text-yellow-300',
+    bg: 'bg-yellow-500/10 border-yellow-500/25',
+    icon: AlertTriangle,
+    label: 'Take a Moment',
+    cta: null,
+  },
+}
+
+function RoutingDecisionCard({ decision, onDismiss }) {
+  const actionType = decision.next_action?.type || 'REVIEW_CURRENT_PHASE'
+  const meta = ROUTE_TYPE_META[actionType] || null
+  if (!meta) return null
+
+  const IconComp = meta.icon
+  const rmsg = decision.reroute_message
+
+  return (
+    <div className={`rounded-xl border px-4 py-3 space-y-2 ${meta.bg}`}>
+      <div className="flex items-start gap-2.5">
+        <IconComp className={`h-4 w-4 mt-0.5 flex-shrink-0 ${meta.color}`} />
+        <div className="flex-1">
+          <p className={`text-sm font-semibold ${meta.color}`}>{meta.label}</p>
+          {rmsg?.full_text && (
+            <p className="text-xs text-gray-300 mt-1 leading-relaxed">{rmsg.full_text}</p>
+          )}
+          {rmsg?.unlock_condition && (
+            <p className="text-xs text-gray-400 mt-1">
+              <span className="font-semibold text-gray-300">Unlock condition: </span>
+              {rmsg.unlock_condition}
+            </p>
+          )}
+          <div className="flex items-center gap-3 mt-2.5 flex-wrap">
+            {meta.cta && (
+              <Link to={meta.cta.to}
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 transition-colors ${meta.color}`}>
+                {meta.cta.text}
+              </Link>
+            )}
+            <button onClick={onDismiss} className="text-xs text-gray-500 hover:text-gray-300 transition-colors">
+              Continue anyway
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── Main component ────────────────────────────────────────────────────────────
 
 export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
@@ -318,6 +390,50 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
+
+  // TASK-15: PathDecisionEngine routing state
+  const [routingDecision, setRoutingDecision] = useState(null)
+  const [routingLoading, setRoutingLoading] = useState(false)
+  const [routingDismissed, setRoutingDismissed] = useState(false)
+
+  // Significant steps that trigger routing evaluation (financial, validation, legal)
+  const ROUTING_TRIGGER_STEPS = new Set(['financial', 'validation', 'legal'])
+
+  const evaluateRouting = useCallback(async (currentFormData) => {
+    setRoutingLoading(true)
+    try {
+      const res = await apiService.request('/v1/routing/evaluate', {
+        method: 'POST',
+        body: JSON.stringify({
+          responses: {
+            ...currentFormData,
+            financial_runway_months: Number(currentFormData.financial_runway_months),
+          },
+          current_phase: 1,
+        }),
+      })
+      if (res.success && res.data) {
+        // Only surface as a blocking card if it's a genuine reroute (not CONTINUE)
+        const decision = res.data
+        if (decision.is_reroute || (decision.next_action?.type && decision.next_action.type !== 'REVIEW_CURRENT_PHASE')) {
+          setRoutingDecision(decision)
+          setRoutingDismissed(false)
+        }
+      }
+    } catch (_) {
+      // Routing failure is non-blocking — swallow silently
+    } finally {
+      setRoutingLoading(false)
+    }
+  }, [])
+
+  async function handleNext() {
+    // Evaluate routing on significant questions
+    if (ROUTING_TRIGGER_STEPS.has(current.id)) {
+      await evaluateRouting(formData)
+    }
+    setStep(s => s + 1)
+  }
 
   const current = STEPS[step]
   const totalSteps = STEPS.length
@@ -367,6 +483,11 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
       })
 
       if (!res.success) {
+        // TASK-17: Subscription gate — redirect to /pricing on 402
+        if (res.requiresUpgrade) {
+          navigate(res.upgradeUrl || '/pricing')
+          return
+        }
         throw new Error(res.error || 'Server error')
       }
 
@@ -552,6 +673,14 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
         </div>
       )}
 
+      {/* TASK-15: Inline routing decision card */}
+      {routingDecision && !routingDismissed && (
+        <RoutingDecisionCard
+          decision={routingDecision}
+          onDismiss={() => setRoutingDismissed(true)}
+        />
+      )}
+
       {/* Navigation */}
       <div className="flex items-center justify-between pt-1">
         <button
@@ -564,12 +693,15 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
 
         {step < totalSteps - 1 ? (
           <button
-            onClick={() => setStep(s => s + 1)}
-            disabled={!canProceed()}
+            onClick={handleNext}
+            disabled={!canProceed() || routingLoading}
             className="flex items-center gap-1.5 px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-black text-sm font-semibold rounded-xl disabled:opacity-30 disabled:pointer-events-none transition-colors"
           >
-            Continue
-            <ChevronRight className="w-4 h-4" />
+            {routingLoading ? (
+              <><RefreshCw className="w-4 h-4 animate-spin" /> Checking…</>
+            ) : (
+              <>Continue <ChevronRight className="w-4 h-4" /></>
+            )}
           </button>
         ) : (
           <button

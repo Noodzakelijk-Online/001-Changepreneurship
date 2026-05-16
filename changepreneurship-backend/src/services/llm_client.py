@@ -1,31 +1,46 @@
 import os
 import time
-from typing import Optional, Dict, Any
+import logging
+from typing import Optional, Dict, Any, List
 from src.utils.llm_audit_logger import LLMAuditLogger
 from src.utils.llm_cache import LLMCache
+
+logger = logging.getLogger(__name__)
 
 
 class LLMClient:
     """
     Thin abstraction over multiple LLM providers. Keeps one public method: generate(prompt, system, options).
-    Providers supported via env: LLM_PROVIDER=openai|azure-openai|anthropic|ollama|groq|mock
+    Providers supported via env: LLM_PROVIDER=openai|azure-openai|anthropic|ollama|groq|gemini|mistral|mock
+    Set LLM_PROVIDER_CHAIN=groq,gemini,mistral for automatic fallback between providers.
     """
 
     def __init__(self):
         self.provider = os.getenv("LLM_PROVIDER", "groq").strip()
         self.model = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile").strip()
         self.timeout = int(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+        self.fallback_timeout = int(os.getenv("LLM_FALLBACK_TIMEOUT_SECONDS", "10"))
         self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "1200"))
         self.temperature = float(os.getenv("LLM_TEMPERATURE", "0.2"))
         self.api_key = os.getenv("LLM_API_KEY", "")
         self.groq_api_key = os.getenv("GROQ_API_KEY", "")
+        self.gemini_api_key = os.getenv("GEMINI_API_KEY", "")
+        self.mistral_api_key = os.getenv("MISTRAL_API_KEY", "")
         self.azure_endpoint = os.getenv("AZURE_OPENAI_ENDPOINT", "")
         self.azure_api_key = os.getenv("AZURE_OPENAI_API_KEY", "")
-        
+        self.ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434")
+
         # Use mock client if key is 'mock-' prefixed or provider is 'mock'
         if self.provider == "mock" or (self.api_key and self.api_key.startswith("mock-")):
             self.provider = "mock"
-        
+
+        # Build provider chain: LLM_PROVIDER_CHAIN overrides single LLM_PROVIDER
+        chain_env = os.getenv("LLM_PROVIDER_CHAIN", "").strip()
+        if chain_env:
+            self.provider_chain: List[str] = [p.strip() for p in chain_env.split(",") if p.strip()]
+        else:
+            self.provider_chain = [self.provider]
+
         # Initialize audit logger and cache
         self.audit_logger = LLMAuditLogger()
         self.cache = LLMCache()
@@ -36,66 +51,93 @@ class LLMClient:
         system: Optional[str] = None,
         options: Optional[Dict[str, Any]] = None,
     ) -> str:
-        # Check cache first
-        cached_response = self.cache.get(self.provider, self.model, prompt, system)
+        # Check cache first (keyed on primary provider)
+        primary = self.provider_chain[0] if self.provider_chain else self.provider
+        cached_response = self.cache.get(primary, self.model, prompt, system)
         if cached_response:
             return cached_response
-        
+
         # Log request
         request_id = self.audit_logger.log_request(
-            provider=self.provider,
+            provider=primary,
             model=self.model,
             prompt=prompt,
             system_message=system,
             options=options or {}
         )
-        
+
         start_time = time.time()
-        error = None
+        last_error: Optional[Exception] = None
         response = ""
-        
-        try:
-            provider = self.provider
-            if provider == "mock":
-                response = self._generate_mock(prompt, system, options)
-            elif provider == "groq":
-                response = self._generate_groq(prompt, system, options)
-            elif provider == "openai":
-                response = self._generate_openai(prompt, system, options)
-            elif provider == "azure-openai":
-                response = self._generate_azure_openai(prompt, system, options)
-            elif provider == "anthropic":
-                response = self._generate_anthropic(prompt, system, options)
-            elif provider == "ollama":
-                response = self._generate_ollama(prompt, system, options)
-            else:
-                raise ValueError(f"Unsupported LLM provider: {provider}")
-            
-            # Cache the successful response
-            self.cache.set(
-                provider=self.provider,
-                model=self.model,
-                prompt=prompt,
-                system=system,
-                response=response,
-                metadata={"request_id": request_id}
-            )
-            
-            return response
-            
-        except Exception as e:
-            error = str(e)
-            raise
-        finally:
-            # Always log response (success or failure)
-            latency_ms = int((time.time() - start_time) * 1000)
-            self.audit_logger.log_response(
-                request_id=request_id,
-                response_text=response,
-                latency_ms=latency_ms,
-                error=error
-            )
-    
+
+        # Try each provider in chain
+        for provider in self.provider_chain:
+            try:
+                logger.info(f"[LLM] Trying provider: {provider}")
+                response = self._try_provider(provider, prompt, system, options)
+                if response:
+                    # Cache only successful responses
+                    self.cache.set(
+                        provider=provider,
+                        model=self.model,
+                        prompt=prompt,
+                        system=system,
+                        response=response,
+                        metadata={"request_id": request_id, "used_provider": provider}
+                    )
+                    latency_ms = int((time.time() - start_time) * 1000)
+                    self.audit_logger.log_response(
+                        request_id=request_id,
+                        response_text=response,
+                        latency_ms=latency_ms,
+                        error=None
+                    )
+                    return response
+            except Exception as e:
+                last_error = e
+                logger.warning(f"[LLM] Provider '{provider}' failed: {e}. Trying next.")
+                continue
+
+        # All providers failed
+        error_msg = str(last_error) if last_error else "All LLM providers failed"
+        logger.error(f"[LLM] All providers exhausted. Last error: {error_msg}")
+        latency_ms = int((time.time() - start_time) * 1000)
+        self.audit_logger.log_response(
+            request_id=request_id,
+            response_text="",
+            latency_ms=latency_ms,
+            error=error_msg
+        )
+        return ""
+
+    def _try_provider(self, provider: str, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
+        if provider == "mock":        return self._generate_mock(prompt, system, options)
+        if provider == "groq":        return self._generate_groq(prompt, system, options)
+        if provider == "gemini":      return self._generate_gemini(prompt, system, options)
+        if provider == "mistral":     return self._generate_mistral(prompt, system, options)
+        if provider == "openai":      return self._generate_openai(prompt, system, options)
+        if provider == "azure-openai":return self._generate_azure_openai(prompt, system, options)
+        if provider == "anthropic":   return self._generate_anthropic(prompt, system, options)
+        if provider == "ollama":      return self._generate_ollama(prompt, system, options)
+        raise ValueError(f"Unsupported LLM provider: {provider}")
+
+    def get_provider_status(self) -> dict:
+        """Check reachability of each provider in chain. Used by health endpoint."""
+        statuses = {}
+        for provider in self.provider_chain:
+            try:
+                if provider == "groq" and not self.groq_api_key:
+                    statuses[provider] = False; continue
+                if provider == "gemini" and not self.gemini_api_key:
+                    statuses[provider] = False; continue
+                if provider == "mistral" and not self.mistral_api_key:
+                    statuses[provider] = False; continue
+                statuses[provider] = True
+            except Exception:
+                statuses[provider] = False
+        active = next((p for p, ok in statuses.items() if ok), None)
+        return {"providers": statuses, "active_provider": active}
+
     def _generate_mock(self, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
         """Use mock client for testing without real API calls."""
         from .mock_llm_client import MockLLMClient
@@ -203,6 +245,7 @@ class LLMClient:
         import json
         import urllib.request
 
+        ollama_url = self.ollama_url
         payload = {
             "model": self.model,
             "prompt": (system + "\n\n" if system else "") + prompt,
@@ -212,7 +255,7 @@ class LLMClient:
             "stream": False,
         }
         req = urllib.request.Request(
-            url="http://localhost:11434/api/generate",
+            url=f"{ollama_url}/api/generate",
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
@@ -220,3 +263,76 @@ class LLMClient:
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             return (data.get("response") or "").strip()
+
+    def _generate_gemini(self, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
+        """Google Gemini Flash — free tier (1500 req/day). No extra libraries needed."""
+        import json
+        import urllib.request
+        import urllib.error
+
+        key = self.gemini_api_key
+        if not key:
+            raise RuntimeError("Missing GEMINI_API_KEY")
+
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-1.5-flash:generateContent?key={key}"
+        )
+        combined = f"{system}\n\n{prompt}" if system else prompt
+        payload = json.dumps({
+            "contents": [{"parts": [{"text": combined}]}],
+            "generationConfig": {
+                "temperature": (options or {}).get("temperature", self.temperature),
+                "maxOutputTokens": (options or {}).get("max_tokens", self.max_tokens),
+            },
+        }).encode()
+        req = urllib.request.Request(
+            url, data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.fallback_timeout) as resp:
+                data = json.loads(resp.read().decode())
+            return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Gemini HTTP {e.code}: {body[:200]}")
+
+    def _generate_mistral(self, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
+        """Mistral free tier — open-mistral-7b. No extra libraries needed."""
+        import json
+        import urllib.request
+        import urllib.error
+
+        key = self.mistral_api_key
+        if not key:
+            raise RuntimeError("Missing MISTRAL_API_KEY")
+
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        payload = json.dumps({
+            "model": "open-mistral-7b",
+            "messages": messages,
+            "max_tokens": (options or {}).get("max_tokens", self.max_tokens),
+            "temperature": (options or {}).get("temperature", self.temperature),
+        }).encode()
+        req = urllib.request.Request(
+            "https://api.mistral.ai/v1/chat/completions",
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.fallback_timeout) as resp:
+                data = json.loads(resp.read().decode())
+            return data["choices"][0]["message"]["content"].strip()
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Mistral HTTP {e.code}: {body[:200]}")

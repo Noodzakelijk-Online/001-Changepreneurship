@@ -10,7 +10,7 @@ import { Link } from 'react-router-dom'
 import apiService from '../services/api'
 import {
   Lightbulb, Target, TrendingUp, ArrowRight, CheckCircle2, Zap, Brain,
-  Star, AlertTriangle, RefreshCw, Loader2, Lock, Info,
+  Star, AlertTriangle, RefreshCw, Loader2, Lock, Info, Filter,
 } from 'lucide-react'
 
 // ── Status → UI config ────────────────────────────────────────────────────────
@@ -105,8 +105,9 @@ function ScoreBar({ score }) {
 
 function DimensionCard({ dim }) {
   const statusColor = DIM_STATUS_COLORS[dim.status] || 'text-slate-400'
+  const noEvidence = dim.status === 'NOT_TESTED' || dim.status === 'UNVALIDATED' || dim.status === 'NOT_MAPPED' || (dim.score != null && dim.score < 5)
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className={`rounded-xl border p-4 ${noEvidence ? 'border-red-500/30 bg-red-500/5' : 'border-white/[0.06] bg-white/[0.02]'}`}>
       <div className="flex items-start justify-between mb-2">
         <span className="text-xs font-bold text-white">{dim.label}</span>
         <span className={`text-[10px] font-semibold uppercase tracking-wide ${statusColor}`}>
@@ -114,6 +115,17 @@ function DimensionCard({ dim }) {
         </span>
       </div>
       <ScoreBar score={dim.score} />
+      {noEvidence && (
+        <div className="mt-2 flex items-center justify-between">
+          <p className="text-[11px] text-red-300 flex items-center gap-1">
+            <AlertTriangle className="h-3 w-3 text-red-400 shrink-0" />
+            No evidence — this is a hypothesis
+          </p>
+          <Link to="/evidence-ledger" className="text-[11px] text-red-400 hover:text-red-300 flex items-center gap-0.5 transition-colors">
+            Add evidence <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+      )}
       <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">{dim.why}</p>
       {dim.gaps?.length > 0 && (
         <ul className="mt-2 space-y-0.5">
@@ -146,6 +158,7 @@ export default function ValueZonePage() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(null)
+  const [dimFilter, setDimFilter] = useState('all') // 'all' | 'validated' | 'missing' | 'invalidated'
 
   const fetchValueZone = useCallback(async (force = false) => {
     if (force) setRefreshing(true)
@@ -190,13 +203,13 @@ export default function ValueZonePage() {
       <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 xl:px-8 py-8">
 
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-yellow-500/10 border border-yellow-500/20 p-2.5">
               <Lightbulb className="h-5 w-5 text-yellow-400" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-white">Value Zone</h1>
+              <h1 className="text-xl font-bold text-white">Validation Map</h1>
               <p className="text-sm text-slate-500">Where your strengths, passion, and market demand converge</p>
             </div>
           </div>
@@ -208,6 +221,14 @@ export default function ValueZonePage() {
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh
           </button>
+        </div>
+
+        {/* Onboarding banner — Validation Map purpose */}
+        <div className="mb-6 bg-indigo-500/10 border border-indigo-500/25 rounded-xl px-5 py-3 flex items-start gap-3">
+          <Info className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
+          <p className="text-xs text-indigo-200/80 leading-relaxed">
+            This map shows how well your venture's core claims are supported by real-world evidence — move claims from hypothesis to validated by adding direct or behavioral evidence.
+          </p>
         </div>
 
         {/* Error */}
@@ -250,12 +271,71 @@ export default function ValueZonePage() {
         {/* Dimensions */}
         {data?.dimensions?.length > 0 && (
           <div className="mb-6">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Dimensions</p>
-            <div className="grid sm:grid-cols-2 gap-3">
-              {data.dimensions.map(dim => (
-                <DimensionCard key={dim.id} dim={dim} />
+            {/* Filter bar */}
+            <div className="flex items-center gap-1 mb-3 flex-wrap">
+              <Filter className="h-3 w-3 text-slate-600 mr-1" />
+              {[
+                { key: 'all', label: 'All' },
+                { key: 'validated', label: 'Validated' },
+                { key: 'missing', label: 'Missing Evidence' },
+                { key: 'invalidated', label: 'Invalidated' },
+              ].map(f => (
+                <button
+                  key={f.key}
+                  onClick={() => setDimFilter(f.key)}
+                  className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${
+                    dimFilter === f.key
+                      ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300'
+                      : 'border-white/10 text-slate-500 hover:text-slate-300 hover:border-white/20'
+                  }`}
+                >
+                  {f.label}
+                </button>
               ))}
             </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {data.dimensions
+                .filter(dim => {
+                  if (dimFilter === 'all') return true
+                  if (dimFilter === 'validated') return ['VALIDATED', 'MAPPED', 'OK', 'STRONG'].includes(dim.status)
+                  if (dimFilter === 'missing') return ['NOT_TESTED', 'UNVALIDATED', 'NOT_MAPPED', 'MISSING'].includes(dim.status)
+                  if (dimFilter === 'invalidated') return ['RISK', 'HIGH_RISK', 'CONFLICTED'].includes(dim.status)
+                  return true
+                })
+                .map(dim => (
+                  <DimensionCard key={dim.id} dim={dim} />
+                ))}
+            </div>
+            {data.dimensions.filter(dim => {
+              if (dimFilter === 'all') return false
+              if (dimFilter === 'validated') return !['VALIDATED', 'MAPPED', 'OK', 'STRONG'].includes(dim.status)
+              if (dimFilter === 'missing') return !['NOT_TESTED', 'UNVALIDATED', 'NOT_MAPPED', 'MISSING'].includes(dim.status)
+              if (dimFilter === 'invalidated') return !['RISK', 'HIGH_RISK', 'CONFLICTED'].includes(dim.status)
+              return false
+            }).length > 0 && (
+              <p className="text-[11px] text-slate-600 mt-2 text-center">
+                {data.dimensions.length - data.dimensions.filter(dim => {
+                  if (dimFilter === 'validated') return ['VALIDATED', 'MAPPED', 'OK', 'STRONG'].includes(dim.status)
+                  if (dimFilter === 'missing') return ['NOT_TESTED', 'UNVALIDATED', 'NOT_MAPPED', 'MISSING'].includes(dim.status)
+                  if (dimFilter === 'invalidated') return ['RISK', 'HIGH_RISK', 'CONFLICTED'].includes(dim.status)
+                  return false
+                }).length} dimensions hidden by filter
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Empty state for new users */}
+        {data && (!data.dimensions || data.dimensions.length === 0) && (
+          <div className="mb-6 rounded-xl border border-white/[0.06] bg-white/[0.02] p-10 text-center">
+            <Target className="h-10 w-10 text-slate-700 mx-auto mb-4" />
+            <p className="text-white font-semibold mb-2">No claims yet</p>
+            <p className="text-slate-500 text-sm mb-4 max-w-sm mx-auto">
+              Complete Phase 2 (Idea Discovery) to generate your first set of venture claims.
+            </p>
+            <Link to="/assessment/idea-discovery" className="inline-flex items-center gap-1.5 text-sm text-indigo-400 hover:text-indigo-300">
+              Go to Phase 2 <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
         )}
 
@@ -298,7 +378,7 @@ export default function ValueZonePage() {
           </div>
         )}
 
-        {/* Validating evidence (DIRECT / BEHAVIORAL) */}
+        {/* Validating evidence (DIRECT / BEHAVIORAL) — S7-1: shows claim-level context */}
         {(() => {
           const validating = data?.validating_evidence?.length > 0
             ? data.validating_evidence
@@ -327,6 +407,7 @@ export default function ValueZonePage() {
                       ? 'border-emerald-500/20 bg-emerald-500/5'
                       : 'border-white/[0.05] bg-white/[0.01]'
                   }`}
+                  data-testid="claim-evidence-item"
                 >
                   {ev.stale ? (
                     <AlertTriangle className="h-3.5 w-3.5 text-orange-400 shrink-0 mt-0.5" />
@@ -354,11 +435,21 @@ export default function ValueZonePage() {
                       {ev.externally_validated && !ev.stale && (
                         <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-1 rounded">validated</span>
                       )}
+                      {/* S7-1: Show claim label if available */}
+                      {(ev.claim_label || ev.claim_key) && (
+                        <span className="text-[10px] text-indigo-300/70 bg-indigo-500/10 px-1.5 rounded border border-indigo-500/20">
+                          validates: {ev.claim_label || ev.claim_key}
+                        </span>
+                      )}
                     </div>
                     {ev.description && (
                       <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2">
                         {ev.description}
                       </p>
+                    )}
+                    {/* S7-1: Show impact sentence if available */}
+                    {ev.impact_sentence && (
+                      <p className="text-[10px] text-slate-500 mt-0.5 italic">{ev.impact_sentence}</p>
                     )}
                   </div>
                 </div>
@@ -379,6 +470,15 @@ export default function ValueZonePage() {
             <p className="text-[10px] text-slate-600 mb-3">
               Informs analysis but cannot directly validate your value zone.
             </p>
+            {/* AI_RESEARCH warning */}
+            {data.informing_evidence.some(ev => ev.strength === 'AI_RESEARCH' || ev.type === 'AI_RESEARCH') && (
+              <div className="mb-3 flex items-start gap-2 px-3 py-2 rounded-lg border border-amber-500/20 bg-amber-500/5">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-400 mt-0.5 shrink-0" />
+                <p className="text-[11px] text-amber-300/80 leading-relaxed">
+                  <strong>AI Research</strong> — generated by AI, not from real market validation. Replace with direct or behavioral evidence to validate claims.
+                </p>
+              </div>
+            )}
             <div className="space-y-2">
               {data.informing_evidence.map(ev => (
                 <div
@@ -434,13 +534,13 @@ export default function ValueZonePage() {
           </Link>
         )}
 
-        {/* Empty state */}
+        {/* Empty state when no data at all */}
         {!data && !error && !loading && (
           <div className="text-center py-16">
             <Target className="h-10 w-10 text-slate-700 mx-auto mb-4" />
-            <p className="text-slate-500 text-sm">No value zone data available.</p>
+            <p className="text-slate-500 text-sm mb-4">No validation data yet.</p>
             <Link to="/assessment/self-discovery-assessment"
-              className="mt-4 inline-flex items-center gap-1.5 text-sm text-yellow-400 hover:text-yellow-300">
+              className="inline-flex items-center gap-1.5 text-sm text-yellow-400 hover:text-yellow-300">
               Start Phase 1 <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

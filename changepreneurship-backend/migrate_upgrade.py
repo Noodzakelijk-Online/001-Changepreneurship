@@ -19,7 +19,7 @@ from sqlalchemy import text, inspect, create_engine
 from sqlalchemy.exc import ProgrammingError
 
 BASE_REVISION = "479a67b65e65"               # initial schema revision id
-HEAD_REVISION = "s31_s41_onboarding_vos"      # current head revision id
+HEAD_REVISION = "20260515_01_user_subscription"      # current head revision id
 
 def main():
     url = os.environ.get("DATABASE_URL")
@@ -119,6 +119,7 @@ def main():
             import src.models.ecosystem    # noqa: F401
             import src.models.onboarding   # noqa: F401
             import src.models.vos_records  # noqa: F401
+            import src.models.subscription  # noqa: F401
             with _app.app_context():
                 _db.create_all()
                 print("[migrate_upgrade] db.create_all() complete.")

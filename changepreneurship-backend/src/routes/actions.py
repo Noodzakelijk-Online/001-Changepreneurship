@@ -33,19 +33,37 @@ _mentor_integration = MicroMentorIntegration()
 _queue_worker = ActionQueueWorker()
 
 
+def _action_payload(action, status_code: int = 200, **extra):
+    """Return canonical action wrapper plus read-only legacy aliases."""
+    action_dict = action.to_dict() if action else None
+    payload = {'action': action_dict, **extra}
+    if action_dict:
+        payload.update({
+            'id': action_dict.get('id'),
+            'approval_status': action_dict.get('approval_status'),
+            'status': action_dict.get('approval_status'),
+            'action_type': action_dict.get('action_type'),
+        })
+    return jsonify(payload), status_code
+
+
 # ---------------------------------------------------------------------------
 # GET /api/v1/actions/pending
 # ---------------------------------------------------------------------------
 @actions_bp.route('/actions/pending', methods=['GET'])
 @limiter.limit('600 per hour')
 def get_pending_actions():
-    """List actions awaiting user approval."""
+    """List actions awaiting user approval, plus count of EXECUTED actions awaiting outcome."""
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
 
+    from src.models.user_action import UserAction
     pending = _action_service.get_pending_actions(user.id)
-    return jsonify({'pending': pending, 'count': len(pending)}), 200
+    executed_count = UserAction.query.filter_by(
+        user_id=user.id, approval_status='EXECUTED'
+    ).count()
+    return jsonify({'pending': pending, 'count': len(pending), 'executed_count': executed_count}), 200
 
 
 # ---------------------------------------------------------------------------
@@ -92,8 +110,25 @@ def propose_action():
             rationale=rationale,
             external_platform=external_platform,
         )
+        created = True
     except ValueError as exc:
-        return jsonify({'error': str(exc)}), 409
+        # Idempotent duplicate: return the existing proposed action instead of
+        # breaking repeated UI clicks or retrying E2E flows.
+        from src.models.user_action import UserAction
+        content_hash = UserAction.compute_content_hash(action_type, action_data)
+        action = (
+            UserAction.query
+            .filter_by(
+                user_id=user.id,
+                content_hash=content_hash,
+                approval_status='PROPOSED',
+            )
+            .order_by(UserAction.proposed_at.desc())
+            .first()
+        )
+        if not action:
+            return jsonify({'error': str(exc)}), 409
+        created = False
 
     # If auto-approved and has platform, enqueue
     if action.approval_status == 'APPROVED':
@@ -109,7 +144,7 @@ def propose_action():
     except Exception:
         logger.warning('[Actions] VOS propose wiring failed user_id=%d', user.id)
 
-    return jsonify({'action': action.to_dict()}), 201
+    return _action_payload(action, 201 if created else 200, duplicate=not created)
 
 
 # ---------------------------------------------------------------------------
@@ -134,17 +169,96 @@ def approve_action(action_id):
 
     # P0-1: No longer enqueues — APPROVED actions wait for user to call execute
 
-    # P1-2: Record TaskRecord APPROVED + ApprovalRecord (non-blocking)
+    # P1-2: Record TaskRecord APPROVED + ApprovalRecord + S5-2 operating plan records (non-blocking)
+    _plan_records = None
     try:
         from src.services.vos_record_service import VentureOperatingRecordService
         from src.models.venture_record import VentureRecord
         _vos = VentureOperatingRecordService()
         _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
-        _vos.record_action_approved(user.id, _v.id if _v else None, action)
+        _v_id = _v.id if _v else None
+        _vos.record_action_approved(user.id, _v_id, action)
+
+        # S5-2: For operating plan approvals, create the full set of VOS records.
+        if action.action_type in ('APPROVE_OPERATING_MODE', 'CREATE_90_DAY_OPERATING_PLAN'):
+            _roadmap_items = (action.action_data or {}).get('roadmap_items') or []
+            _mode_id = (action.action_data or {}).get('mode_id') or 'operations'
+            _plan_records = _vos.record_operating_plan_approved(
+                user.id, _v_id, action, _roadmap_items, _mode_id
+            )
     except Exception:
         logger.warning('[Actions] VOS approve wiring failed user_id=%d', user.id)
 
-    return jsonify({'action': action.to_dict()}), 200
+    # S3-1: Compute visible post-approval state so UI can show exactly what happened.
+    from src.models.user_action import REQUIRES_APPROVAL as _RA
+    _MANUAL_SEND_TYPES = {
+        'SEND_MESSAGE', 'SEND_OUTREACH', 'SEND_VALIDATION_OUTREACH',
+        'VALIDATION_OUTREACH', 'POST_CONTENT', 'SUBMIT_APPLICATION',
+    }
+    _DRAFT_ARTIFACT_TYPES = {
+        'DRAFT_DOCUMENT', 'GENERATE_MISSING_DELIVERABLE', 'DRAFT_OUTREACH',
+        'DRAFT_FOLLOWUP', 'GENERATE_EXPORT_PACKAGE',
+    }
+    _PLAN_APPROVAL_TYPES = {
+        'CREATE_90_DAY_OPERATING_PLAN', 'APPROVE_OPERATING_MODE',
+        'REVIEW_FUNDING_READINESS', 'DOCUMENT_OPERATING_PROCEDURES',
+    }
+    atype = action.action_type
+    if atype in _MANUAL_SEND_TYPES:
+        post_state = {
+            'status': 'MANUAL_SEND_REQUIRED',
+            'label': 'Manual send required',
+            'description': (
+                'The action has been approved. You must now send this message manually '
+                'using your own account or preferred tool, then record the outcome here.'
+            ),
+            'next_step': 'Record outcome after sending',
+            'outcome_url': f'/action-center?action_id={action.id}&tab=outcome',
+        }
+    elif atype in _DRAFT_ARTIFACT_TYPES:
+        post_state = {
+            'status': 'DRAFT_ARTIFACT_READY',
+            'label': 'Draft artifact ready',
+            'description': (
+                'Your approval triggered content generation. '
+                'Review the artifact and approve or revise before using externally.'
+            ),
+            'next_step': 'Review and approve the generated draft',
+            'outcome_url': f'/deliverables',
+        }
+    elif atype in _PLAN_APPROVAL_TYPES:
+        post_state = {
+            'status': 'PLAN_ACTIVATION_REQUIRED',
+            'label': 'Plan activation required',
+            'description': (
+                'The operating plan action is approved. '
+                'Open Post-Journey to activate your 30/60/90-day plan and create operating records.'
+            ),
+            'next_step': 'Activate operating plan in Post-Journey',
+            'outcome_url': '/post-journey',
+        }
+    elif action.approval_status == 'EXECUTED':
+        post_state = {
+            'status': 'OUTCOME_RECORDING_REQUIRED',
+            'label': 'Outcome recording required',
+            'description': 'This action was executed automatically. Record what happened so the platform can update your venture state.',
+            'next_step': 'Record the outcome',
+            'outcome_url': f'/action-center?action_id={action.id}&tab=outcome',
+        }
+    else:
+        post_state = {
+            'status': 'APPROVED_READY_TO_EXECUTE',
+            'label': 'Approved — ready to execute',
+            'description': 'This action is approved and ready. Click Execute when you are ready to proceed.',
+            'next_step': 'Execute the action',
+            'outcome_url': f'/action-center?action_id={action.id}',
+        }
+
+    extra_kwargs = {'post_approval_state': post_state}
+    if _plan_records:
+        extra_kwargs['plan_activated'] = _plan_records
+
+    return _action_payload(action, 200, **extra_kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -905,3 +1019,205 @@ def draft_outreach():
         'action_id': action.id if action else None,
         'requires_approval_to_send': True,
     }), 200
+
+
+# ── TASK-11: POST /api/v1/actions/mentors/request-match ──────────────────────
+@actions_bp.route('/actions/mentors/request-match', methods=['POST'])
+@limiter.limit('10 per hour')
+def request_mentor_match():
+    """
+    TASK-11: Create a SEARCH_MENTORS action auto-populated with expertise tags
+    derived from the user's type and current phase blockers.
+    CEO §12.1: "The system PROPOSES. The user APPROVES."
+    """
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    body = request.get_json(silent=True) or {}
+
+    # Derive expertise tags from user type + venture state context
+    expertise_tags = list(body.get('expertise_tags', []))
+    if not expertise_tags:
+        try:
+            from src.services.venture_state_service import VentureStateService
+            vs = VentureStateService().get_state(user.id)
+            user_type = getattr(user, 'user_type', None) or 'STANDARD'
+            # Map user type to relevant expertise
+            _TYPE_TAGS = {
+                'DEEP_TECH':       ['technology', 'deep-tech', 'innovation'],
+                'REGULATED':       ['legal', 'compliance', 'regulatory'],
+                'SOCIAL_IMPACT':   ['social-impact', 'nonprofit', 'sustainability'],
+                'LIFESTYLE':       ['lifestyle-business', 'small-business'],
+                'STANDARD':        ['entrepreneurship', 'startup', 'business-strategy'],
+            }
+            expertise_tags = _TYPE_TAGS.get(user_type, ['entrepreneurship'])
+            # Add blocker-based tags
+            blockers = (vs or {}).get('blockers', []) if isinstance(vs, dict) else []
+            for b in blockers[:3]:
+                code_val = b.get('code', '') if isinstance(b, dict) else str(b)
+                if 'financial' in code_val.lower():
+                    expertise_tags.append('finance')
+                if 'legal' in code_val.lower():
+                    expertise_tags.append('legal')
+                if 'market' in code_val.lower():
+                    expertise_tags.append('marketing')
+        except Exception:
+            expertise_tags = ['entrepreneurship']
+
+    # Deduplicate
+    expertise_tags = list(dict.fromkeys(expertise_tags))[:5]
+
+    try:
+        action = _action_service.propose_action(
+            user_id=user.id,
+            action_type='SEARCH_MENTORS',
+            action_data={
+                'expertise': expertise_tags,
+                'auto_derived': True,
+                'source': 'mentor_match_request',
+            },
+        )
+    except ValueError:
+        # Duplicate — find existing
+        from src.models.user_action import UserAction
+        content_hash = UserAction.compute_content_hash(
+            'SEARCH_MENTORS',
+            {
+                'expertise': expertise_tags,
+                'auto_derived': True,
+                'source': 'mentor_match_request',
+            },
+        )
+        action = (
+            UserAction.query
+            .filter_by(
+                user_id=user.id,
+                action_type='SEARCH_MENTORS',
+                content_hash=content_hash,
+                approval_status='PROPOSED',
+            )
+            .order_by(UserAction.proposed_at.desc())
+            .first()
+        )
+
+    return jsonify({
+        'action_id':      action.id if action else None,
+        'status':         action.approval_status if action else 'PROPOSED',
+        'expertise_tags': expertise_tags,
+        'message':        'Mentor match request created. Approve to proceed.',
+    }), 201
+
+
+# ── TASK-21: POST /api/v1/actions/request-referral ───────────────────────────
+@actions_bp.route('/actions/request-referral', methods=['POST'])
+@limiter.limit('20 per hour')
+def request_referral():
+    """
+    TASK-21: Create a PROFESSIONAL_REFERRAL action with structured search instructions.
+    CEO §1.5: "Where licensed professional judgment is required, the platform must refer, not pretend."
+    """
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    body = request.get_json(silent=True) or {}
+    referral_type = (body.get('referral_type') or '').upper()
+    context = body.get('context', '')
+
+    VALID = {'LEGAL', 'FINANCIAL', 'REGULATORY', 'PSYCHOLOGICAL', 'TAX', 'HEALTHCARE'}
+    if referral_type not in VALID:
+        return jsonify({'error': 'Invalid referral_type', 'valid': list(VALID)}), 400
+
+    search_instructions = _referral_search_instructions(referral_type, context)
+    questions = _referral_questions(referral_type, context)
+
+    try:
+        action = _action_service.propose_action(
+            user_id=user.id,
+            action_type='PROFESSIONAL_REFERRAL',
+            action_data={
+                'referral_type': referral_type,
+                'context': context,
+                'search_instructions': search_instructions,
+                'questions_to_ask': questions,
+            },
+        )
+    except ValueError:
+        from src.models.user_action import UserAction
+        content_hash = UserAction.compute_content_hash(
+            'PROFESSIONAL_REFERRAL',
+            {
+                'referral_type': referral_type,
+                'context': context,
+                'search_instructions': search_instructions,
+                'questions_to_ask': questions,
+            },
+        )
+        action = (
+            UserAction.query
+            .filter_by(
+                user_id=user.id,
+                action_type='PROFESSIONAL_REFERRAL',
+                content_hash=content_hash,
+                approval_status='PROPOSED',
+            )
+            .order_by(UserAction.proposed_at.desc())
+            .first()
+        )
+
+    return jsonify({
+        'action_id':           action.id if action else None,
+        'referral_type':       referral_type,
+        'search_instructions': search_instructions,
+        'questions_to_ask':    questions,
+        'message':             f'Professional referral action created for {referral_type} type.',
+    }), 201
+
+
+def _referral_search_instructions(referral_type: str, context: str = '') -> str:
+    _INSTRUCTIONS = {
+        'LEGAL': 'Search for a commercial lawyer or startup legal specialist. Ask about company formation, IP protection, contracts, and liability.',
+        'FINANCIAL': 'Search for a certified financial advisor or startup CFO consultant. Ask about runway, financial modelling, and funding strategy.',
+        'REGULATORY': f'Search for a regulatory compliance consultant in your sector{" (" + context[:60] + ")" if context else ""}. Ask about licensing, operating permits, and data protection.',
+        'PSYCHOLOGICAL': 'Search for a therapist, counsellor, or mental health specialist. Founder burnout and anxiety are clinical concerns, not productivity issues.',
+        'TAX': 'Search for an accountant or tax advisor with startup/SME experience. Ask about VAT registration, tax relief schemes, and correct business structure.',
+        'HEALTHCARE': 'Search for a healthcare regulatory specialist (MDR, HIPAA, GDPR for health data). Ask about device classification, clinical evidence requirements, and market authorisation.',
+    }
+    return _INSTRUCTIONS.get(referral_type, 'Search for a licensed professional with experience in your sector.')
+
+
+def _referral_questions(referral_type: str, context: str = '') -> list:
+    _QUESTIONS = {
+        'LEGAL': [
+            'What legal structure is best for my venture?',
+            'How do I protect my intellectual property?',
+            'What contracts do I need with co-founders, employees, and clients?',
+        ],
+        'FINANCIAL': [
+            'How much runway do I need before seeking investment?',
+            'What financial records should I be maintaining now?',
+            'What are the risks to my current financial model?',
+        ],
+        'REGULATORY': [
+            'Do I need a licence or registration to operate in this sector?',
+            'What data protection laws apply to my business model?',
+            'Are there sector-specific certification or compliance requirements?',
+        ],
+        'PSYCHOLOGICAL': [
+            "Is what I'm experiencing a normal founder experience or something I should address clinically?",
+            'What coping strategies work for high-stress entrepreneurial work?',
+            'When should I consider stepping back from the venture for mental health reasons?',
+        ],
+        'TAX': [
+            'What is the correct business structure for my tax situation?',
+            'Am I eligible for any startup or R&D tax relief?',
+            'When do I need to register for VAT?',
+        ],
+        'HEALTHCARE': [
+            'Does my product require regulatory approval before I can sell it?',
+            'What clinical evidence do I need to collect before launch?',
+            'How do GDPR/HIPAA requirements apply to my health data handling?',
+        ],
+    }
+    return _QUESTIONS.get(referral_type, ['What professional qualifications should I look for?', 'What are the most important questions I should ask?'])

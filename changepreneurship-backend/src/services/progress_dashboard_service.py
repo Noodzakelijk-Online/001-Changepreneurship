@@ -183,9 +183,10 @@ class ProgressDashboardService:
         if completed_count == len(PHASES):
             return {
                 'phase_id': None,
-                'action':   'All phases completed — review your AI Insights Report',
-                'reason':   'You have completed the full Changepreneurship journey',
+                'action':   'Review your post-journey operating decision',
+                'reason':   'All phases are complete. Open Post-Journey to choose your operating mode and activate your 30/60/90-day plan.',
                 'priority': 'INFO',
+                'url':      '/post-journey',
             }
 
         # Soft blockers

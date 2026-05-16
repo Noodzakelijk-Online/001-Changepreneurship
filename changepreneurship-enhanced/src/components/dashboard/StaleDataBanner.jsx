@@ -103,6 +103,17 @@ export default function StaleDataBanner() {
             </p>
           )}
 
+          {/* TASK-05: deep re-entry link for >= 2 */}
+          {level >= 2 && (
+            <Link
+              to="/welcome-back"
+              className="inline-flex items-center gap-1 text-xs text-yellow-400 hover:text-yellow-300 underline underline-offset-2 mb-2"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Get full re-entry summary
+            </Link>
+          )}
+
           {uniqueStale.length > 0 && (
             <>
               <button

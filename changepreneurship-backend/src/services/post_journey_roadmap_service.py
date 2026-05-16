@@ -272,6 +272,53 @@ _ROADMAPS: Dict[str, List[Dict[str, Any]]] = {
         },
     ],
 
+    'monitoring': [
+        {
+            'id': 'mon_30_1', 'period': '0_30',
+            'title': 'Define 3-5 monthly monitoring KPIs',
+            'why': 'Stable ventures drift without measurable signals. KPIs make invisible problems visible.',
+            'source': ['phase7_report.what_worked', 'phase7_report.scale_readiness'],
+            'success_metric': '3-5 KPIs defined with baselines; first month measured.',
+            'creates_action_type': 'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+            'requires_approval': False,
+            'linked_artifacts': ['business_prototype_test_report'],
+            'risk_reduced': 'invisible_decline',
+        },
+        {
+            'id': 'mon_30_2', 'period': '0_30',
+            'title': 'Review runway and monthly burn rate',
+            'why': 'Financial health is the most critical stability signal. Catching drift early prevents crises.',
+            'source': ['phase7_report.financial_reality_check'],
+            'success_metric': 'Runway reviewed; burn rate and income tracked; threshold alert defined.',
+            'creates_action_type': 'RECORD_OUTCOME',
+            'requires_approval': False,
+            'linked_artifacts': ['business_pillars_blueprint'],
+            'risk_reduced': 'financial_surprise',
+        },
+        {
+            'id': 'mon_60_1', 'period': '31_60',
+            'title': 'Run a 30-day retrospective on KPI performance',
+            'why': 'Monthly retrospectives catch early decline signals before they become hard blockers.',
+            'source': ['phase7_report.operational_lessons'],
+            'success_metric': 'Retrospective completed; at least one action item assigned.',
+            'creates_action_type': 'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+            'requires_approval': False,
+            'linked_artifacts': [],
+            'risk_reduced': 'stagnation',
+        },
+        {
+            'id': 'mon_90_1', 'period': '61_90',
+            'title': 'Decide: maintain, optimize, or grow',
+            'why': 'After 90 days of monitoring, the evidence supports a confident operating mode decision.',
+            'source': ['venture_state'],
+            'success_metric': 'Decision made with evidence; mode updated if needed.',
+            'creates_action_type': 'APPROVE_OPERATING_MODE',
+            'requires_approval': True,
+            'linked_artifacts': ['business_prototype_test_report'],
+            'risk_reduced': 'drift_without_direction',
+        },
+    ],
+
     'new_venture': [
         {
             'id': 'pivot_30_1', 'period': '0_30',
@@ -348,10 +395,69 @@ class PostJourneyRoadmapService:
         # labels into user-facing evidence references.
         items = self._personalise(items, state or {}, phase7_report)
         items = [self._enrich_strategy_item(item, template_key) for item in items]
+        items = [self._assign_workstream(item) for item in items]
 
         days_0_30  = [i for i in items if i['period'] == '0_30']
         days_31_60 = [i for i in items if i['period'] == '31_60']
         days_61_90 = [i for i in items if i['period'] == '61_90']
+
+        # S5-1: ensure at least 3 workstreams are covered — add cross-workstream items if needed
+        all_workstreams = {i.get('workstream') for i in items}
+        required_workstreams = {'Operations', 'Customers/Market', 'Finance/Funding',
+                                'Product/Delivery', 'Founder Capacity', 'Compliance/Review'}
+        missing = required_workstreams - all_workstreams
+        if 'Customers/Market' in missing:
+            items.append(self._assign_workstream(self._enrich_strategy_item({
+                'id': f'{template_key}_cx_1', 'period': '0_30',
+                'title': 'Conduct 3 retention or discovery conversations with real customers',
+                'why': 'Direct customer voice anchors every operating decision in real evidence.',
+                'source': [{'type': 'EVIDENCE_LEDGER', 'field': 'direct_count', 'summary': 'Direct evidence count from evidence ledger.'}],
+                'success_metric': '3 conversations completed; patterns documented; venture state updated.',
+                'creates_action_type': 'RECORD_OUTCOME',
+                'requires_approval': False,
+                'linked_artifacts': ['market_validity_report'],
+                'risk_reduced': 'losing_customer_insight',
+            }, template_key)))
+            days_0_30 = [i for i in items if i['period'] == '0_30']
+        if 'Finance/Funding' in missing:
+            items.append(self._assign_workstream(self._enrich_strategy_item({
+                'id': f'{template_key}_fin_1', 'period': '31_60',
+                'title': 'Review monthly financial position and runway',
+                'why': 'Financial health is the first signal the venture needs to change pace or strategy.',
+                'source': [{'type': 'VENTURE_STATE', 'field': 'post_journey_decision', 'summary': 'Derived from venture state.'}],
+                'success_metric': 'Monthly revenue, costs, burn rate, and runway documented and reviewed.',
+                'creates_action_type': 'RECORD_OUTCOME',
+                'requires_approval': False,
+                'linked_artifacts': ['business_pillars_blueprint'],
+                'risk_reduced': 'financial_surprise',
+            }, template_key)))
+            days_31_60 = [i for i in items if i['period'] == '31_60']
+        if 'Compliance/Review' in missing:
+            items.append(self._assign_workstream(self._enrich_strategy_item({
+                'id': f'{template_key}_comp_1', 'period': '31_60',
+                'title': 'Review compliance and regulatory requirements relevant to your venture',
+                'why': 'Legal and regulatory obligations must be understood before entering external markets.',
+                'source': [{'type': 'VENTURE_STATE', 'field': 'not_ready_for', 'summary': 'Derived from venture safety warnings.'}],
+                'success_metric': 'Compliance checklist completed; known gaps identified; professional review decision made.',
+                'creates_action_type': 'DOCUMENT_OPERATING_PROCEDURES',
+                'requires_approval': True,
+                'linked_artifacts': ['venture_environment'],
+                'risk_reduced': 'regulatory_non_compliance',
+            }, template_key)))
+            days_31_60 = [i for i in items if i['period'] == '31_60']
+        if 'Founder Capacity' in missing:
+            items.append(self._assign_workstream(self._enrich_strategy_item({
+                'id': f'{template_key}_fc_1', 'period': '0_30',
+                'title': 'Assess founder capacity and priority focus for the next 30 days',
+                'why': 'Founder time is the scarcest resource. Misalignment here multiplies all other risks.',
+                'source': [{'type': 'FOUNDER_OPERATING_MATRIX', 'field': 'time_capacity', 'summary': 'Derived from founder operating matrix.'}],
+                'success_metric': 'Top 3 founder focus areas for next 30 days written; 1 task delegated or dropped.',
+                'creates_action_type': 'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+                'requires_approval': False,
+                'linked_artifacts': [],
+                'risk_reduced': 'founder_bottleneck',
+            }, template_key)))
+            days_0_30 = [i for i in items if i['period'] == '0_30']
 
         return {
             'mode_id': mode_id,
@@ -360,7 +466,8 @@ class PostJourneyRoadmapService:
             'days_31_60':  days_31_60,
             'days_61_90':  days_61_90,
             'total_items': len(items),
-            'source_version': 'post_journey_roadmap_v1',
+            'source_version': 'post_journey_roadmap_v2',
+            'workstreams': sorted({i.get('workstream') for i in items if i.get('workstream')}),
         }
 
     def _personalise(
@@ -712,6 +819,56 @@ class PostJourneyRoadmapService:
             'days_31_60': [],
             'days_61_90': [],
             'total_items': 0,
-            'source_version': 'post_journey_roadmap_v1',
+            'source_version': 'post_journey_roadmap_v2',
+            'workstreams': [],
             'error': 'roadmap_generation_failed',
         }
+
+    @staticmethod
+    def _assign_workstream(item: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        S5-1: Tag each roadmap item with its operating workstream.
+        Workstreams: Operations, Customers/Market, Finance/Funding,
+                     Product/Delivery, Founder Capacity, Compliance/Review
+        """
+        if item.get('workstream'):
+            return item  # already assigned
+        entry = dict(item)
+        item_id = str(entry.get('id', ''))
+        action_type = str(entry.get('creates_action_type', '')).upper()
+        risk = str(entry.get('risk_reduced', '')).lower()
+        title = str(entry.get('title', '')).lower()
+
+        # Workstream assignment by action type / risk / title heuristics
+        if any(k in title for k in ('compliance', 'regulatory', 'legal', 'review required')):
+            entry['workstream'] = 'Compliance/Review'
+        elif any(k in title for k in ('customer', 'interview', 'acquisition', 'retention', 'outreach')):
+            entry['workstream'] = 'Customers/Market'
+        elif any(k in title for k in ('fund', 'financial', 'runway', 'margin', 'pricing', 'burn')):
+            entry['workstream'] = 'Finance/Funding'
+        elif any(k in title for k in ('product', 'prototype', 'mvp', 'feature', 'build', 'deliver')):
+            entry['workstream'] = 'Product/Delivery'
+        elif any(k in title for k in ('founder', 'capacity', 'wellbeing', 'delegate', 'automate',
+                                      'check-in', 'accountability', 'blocker')):
+            entry['workstream'] = 'Founder Capacity'
+        elif any(k in risk for k in ('customer', 'channel', 'acquisition', 'market')):
+            entry['workstream'] = 'Customers/Market'
+        elif any(k in risk for k in ('fund', 'financial', 'pricing')):
+            entry['workstream'] = 'Finance/Funding'
+        elif any(k in risk for k in ('bottleneck', 'founder', 'capacity')):
+            entry['workstream'] = 'Founder Capacity'
+        elif 'compliance' in risk or 'regulatory' in risk:
+            entry['workstream'] = 'Compliance/Review'
+        elif 'cx_1' in item_id or 'customer' in item_id:
+            entry['workstream'] = 'Customers/Market'
+        elif 'fin_' in item_id:
+            entry['workstream'] = 'Finance/Funding'
+        elif 'comp_' in item_id:
+            entry['workstream'] = 'Compliance/Review'
+        elif 'fc_' in item_id:
+            entry['workstream'] = 'Founder Capacity'
+        elif 'pivot' in item_id or 'new_venture' in item_id:
+            entry['workstream'] = 'Product/Delivery'
+        else:
+            entry['workstream'] = 'Operations'
+        return entry

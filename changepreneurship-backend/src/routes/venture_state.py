@@ -112,7 +112,20 @@ def get_venture_state():
 
     try:
         state = _state_svc.get_or_compute(user.id)
-        return jsonify({'venture_state': state}), 200
+        # Canonical contract is the wrapped `venture_state` object. The
+        # top-level fields below are read-only compatibility aliases for older
+        # clients/tests; they are copied from the same canonical state, never
+        # recomputed here.
+        return jsonify({
+            'venture_state': state,
+            'phase_gates': state.get('phase_gates', {}),
+            'phase_summary': state.get('phase_summary', {}),
+            'not_ready_for': state.get('not_ready_for', []),
+            'validated_complete_phases': state.get('validated_complete_phases', []),
+            'draft_complete_phases': state.get('draft_complete_phases', []),
+            'completed_phases': state.get('completed_phases', []),
+            'source_version': state.get('source_version', {}),
+        }), 200
     except Exception:
         logger.exception('[VentureState] GET failed for user_id=%d', user.id)
         return jsonify({'error': 'Failed to load venture state'}), 500

@@ -175,6 +175,27 @@ def onboarding_intake():
     except Exception:
         logger.warning('[Onboarding] could not create RiskRecords for user_id=%d', user.id)
 
+    # Detect user type from onboarding answers and persist to User model
+    detected_user_type = 'STANDARD'
+    try:
+        from src.services.user_type_detection_service import UserTypeDetectionService
+        _utype_text = ' '.join([
+            starting_point or '',
+            answers.get('q_problem', ''),
+            answers.get('q_who', ''),
+            answers.get('q_evidence', ''),
+            answers.get('q_runway', ''),
+            answers.get('q_time', ''),
+            answers.get('q_fear', ''),
+            answers.get('q_regulatory', ''),
+        ])
+        _utype_svc = UserTypeDetectionService()
+        detected_user_type = _utype_svc.detect_from_text(_utype_text)
+        if not getattr(user, 'user_type', None) or user.user_type == 'STANDARD':
+            _utype_svc.update_user_type(user, detected_user_type)
+    except Exception:
+        logger.warning('[Onboarding] user type detection failed for user_id=%d', user.id)
+
     db.session.commit()
 
     # Trigger venture state refresh (non-blocking)
@@ -184,9 +205,25 @@ def onboarding_intake():
     except Exception:
         pass
 
+    # Build a concrete first_action_path URL from initial_phase_route
+    _PHASE_ROUTE_SLUGS = {
+        1: 'self-discovery-assessment',
+        2: 'idea-discovery-assessment',
+        3: 'market-research',
+        4: 'business-pillars',
+        5: 'product-concept-testing',
+        6: 'business-development',
+        7: 'business-prototype-testing',
+    }
+    phase_num = computed.get('initial_phase_route') or recommended_phase
+    first_action_path = f'/assessment/{_PHASE_ROUTE_SLUGS.get(phase_num, "self-discovery-assessment")}'
+
     return jsonify({
         'snapshot': snapshot.to_dict(),
         'first_next_action': snapshot.first_next_action,
+        'first_action_path': first_action_path,
+        'recommended_phase': phase_num,
+        'user_type': detected_user_type,
         'venture_state_refreshed': True,
         # P5-2: enhanced snapshot fields for UI display
         'founder_readiness': computed.get('founder_readiness'),
@@ -263,11 +300,17 @@ def get_onboarding_snapshot():
             'regulatory_caution': computed.get('regulatory_caution'),
         }
 
-    return jsonify({
+    payload = {
         'completed': snapshot.completed,
         'snapshot': snapshot.to_dict(),
         **stored_snap,
-    }), 200
+    }
+    # Compatibility alias for older callers that treated the snapshot as the
+    # top-level response. Canonical data remains under `snapshot`.
+    payload.setdefault('starting_point', snapshot.starting_point)
+    payload.setdefault('recommended_phase', snapshot.recommended_starting_phase)
+    payload.setdefault('first_next_action', snapshot.first_next_action)
+    return jsonify(payload), 200
 
 
 # ─── GET /api/v1/onboarding/state ────────────────────────────────────────────

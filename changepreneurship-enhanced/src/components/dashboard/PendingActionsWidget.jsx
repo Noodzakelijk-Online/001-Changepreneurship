@@ -105,15 +105,17 @@ function ActionCard({ action, onApprove, onReject, processing }) {
 }
 
 export default function PendingActionsWidget({ onCountChange }) {
-  const [actions, setActions]     = useState([])
-  const [loading, setLoading]     = useState(true)
-  const [processing, setProcessing] = useState(null)   // id being processed
+  const [actions, setActions]         = useState([])
+  const [executedCount, setExecutedCount] = useState(0)
+  const [loading, setLoading]         = useState(true)
+  const [processing, setProcessing]   = useState(null)   // id being processed
 
   const load = useCallback(async () => {
     const res = await apiService.request('/v1/actions/pending')
     if (res.success) {
       const list = res.data?.pending || []
       setActions(list)
+      setExecutedCount(res.data?.executed_count || 0)
       onCountChange?.(list.length)
     }
     setLoading(false)
@@ -146,7 +148,7 @@ export default function PendingActionsWidget({ onCountChange }) {
 
   if (loading) return null   // silent load — no skeleton flash
 
-  if (actions.length === 0) return null   // nothing pending → don't show section
+  if (actions.length === 0 && executedCount === 0) return null   // nothing to show
 
   const visible = actions.slice(0, 2)
   const overflow = actions.length - visible.length
@@ -162,11 +164,23 @@ export default function PendingActionsWidget({ onCountChange }) {
           <div>
             <p className="text-white font-semibold text-sm">
               Action Required
-              <span className="ml-2 inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-white text-xs font-bold">
-                {actions.length}
-              </span>
+              {actions.length > 0 && (
+                <span className="ml-2 inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500 text-white text-xs font-bold">
+                  {actions.length}
+                </span>
+              )}
             </p>
-            <p className="text-gray-500 text-xs">Platform proposed actions awaiting your approval</p>
+            <p className="text-gray-500 text-xs">
+              Platform proposed actions awaiting your approval
+              {executedCount > 0 && (
+                <Link
+                  to="/action-center"
+                  className="ml-2 text-indigo-400 hover:text-indigo-300 transition-colors"
+                >
+                  · {executedCount} awaiting outcome
+                </Link>
+              )}
+            </p>
           </div>
         </div>
         <Link
@@ -178,17 +192,30 @@ export default function PendingActionsWidget({ onCountChange }) {
       </div>
 
       {/* Action cards */}
-      <div className="space-y-3">
-        {visible.map(action => (
-          <ActionCard
-            key={action.id}
-            action={action}
-            onApprove={handleApprove}
-            onReject={handleReject}
-            processing={processing}
-          />
-        ))}
-      </div>
+      {visible.length > 0 && (
+        <div className="space-y-3">
+          {visible.map(action => (
+            <ActionCard
+              key={action.id}
+              action={action}
+              onApprove={handleApprove}
+              onReject={handleReject}
+              processing={processing}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Executed-only state — no pending approvals */}
+      {actions.length === 0 && executedCount > 0 && (
+        <Link
+          to="/action-center"
+          className="flex items-center justify-between px-3 py-2 rounded-lg border border-indigo-500/20 bg-indigo-500/5 text-xs text-indigo-400 hover:bg-indigo-500/10 transition-colors"
+        >
+          <span>{executedCount} action{executedCount !== 1 ? 's' : ''} awaiting outcome recording</span>
+          <ArrowRight className="h-3 w-3" />
+        </Link>
+      )}
 
       {/* Overflow indicator */}
       {overflow > 0 && (

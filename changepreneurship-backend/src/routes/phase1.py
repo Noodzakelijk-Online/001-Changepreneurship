@@ -26,6 +26,95 @@ _rule_engine = Phase1RuleEngine()
 _narrative_service = Phase1NarrativeService()
 
 
+@phase1_bp.route('/phase1/report', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_phase1_report():
+    """
+    Return the latest Founder Readiness Profile in the flat shape expected by
+    dashboard contradiction checks, plus the full profile payload for richer UI.
+
+    This endpoint is read-only and must not compute a competing source of truth.
+    It mirrors the latest FounderReadinessProfile and includes Venture State
+    source_version where available.
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    profile = (
+        FounderReadinessProfile.query
+        .filter_by(user_id=user.id, is_latest=True)
+        .order_by(FounderReadinessProfile.version.desc())
+        .first()
+    )
+    if not profile:
+        return jsonify({
+            'report': None,
+            'message': 'Complete Phase 1 to generate a Founder Readiness Profile.',
+        }), 200
+
+    payload = profile.to_dict()
+    dimensions = payload.get('dimensions', {})
+
+    def score(name):
+        return (dimensions.get(name) or {}).get('score')
+
+    def level(name):
+        return (dimensions.get(name) or {}).get('level')
+
+    flat = {
+        'id': profile.id,
+        'version': profile.version,
+        'is_latest': profile.is_latest,
+        'overall_readiness_level': profile.overall_readiness_level,
+        'recommended_route': profile.recommended_route,
+        'founder_type': profile.founder_type,
+        'detected_scenario': profile.detected_scenario,
+        'risk_level': profile.overall_readiness_level,
+        'active_blockers': profile.active_blockers or [],
+        'compensation_rules_applied': profile.compensation_rules_applied or [],
+        'ai_narrative': profile.ai_narrative,
+        'ai_confidence': profile.ai_confidence,
+        'financial_readiness_score': score('financial_readiness'),
+        'financial_readiness_level': level('financial_readiness'),
+        'time_capacity_score': score('time_capacity'),
+        'time_capacity_level': level('time_capacity'),
+        'personal_stability_score': score('personal_stability'),
+        'personal_stability_level': level('personal_stability'),
+        'motivation_quality_score': score('motivation_quality'),
+        'motivation_quality_level': level('motivation_quality'),
+        'skills_experience_score': score('skills_experience'),
+        'skills_experience_level': level('skills_experience'),
+        'founder_idea_fit_score': score('founder_idea_fit'),
+        'founder_idea_fit_level': level('founder_idea_fit'),
+        'founder_market_fit_score': score('founder_market_fit'),
+        'founder_market_fit_level': level('founder_market_fit'),
+        'idea_clarity_score': score('idea_clarity'),
+        'idea_clarity_level': level('idea_clarity'),
+        'market_validity_score': score('market_validity'),
+        'market_validity_level': level('market_validity'),
+        'business_model_score': score('business_model'),
+        'business_model_level': level('business_model'),
+        'network_mentorship_score': score('network_mentorship'),
+        'network_mentorship_level': level('network_mentorship'),
+        'full_profile': payload,
+        'source_version': None,
+        'founder_matrix': None,
+        'created_at': profile.created_at.isoformat() if profile.created_at else None,
+        'updated_at': profile.updated_at.isoformat() if profile.updated_at else None,
+    }
+
+    try:
+        from src.services.venture_state_service import VentureStateService
+        state = VentureStateService().get_or_compute(user.id)
+        flat['source_version'] = state.get('source_version')
+        flat['founder_matrix'] = state.get('founder_matrix')
+    except Exception:
+        logger.exception("Could not attach Venture State metadata to phase1 report")
+
+    return jsonify(flat), 200
+
+
 @phase1_bp.route('/phase1/submit', methods=['POST'])
 @limiter.limit('120 per hour')
 def submit_phase1():
@@ -55,11 +144,44 @@ def submit_phase1():
         return jsonify({'error': 'Rule engine evaluation failed', 'detail': str(exc)}), 500
 
     # --- Layer 2: Persist to DB ---
+    # TASK-04: capture previous profile score BEFORE creating new version
+    _prev_financial_score: int = 50
+    _had_prev_profile: bool = False
+    try:
+        _prev = (
+            FounderReadinessProfile.query
+            .filter_by(user_id=user_id, is_latest=True)
+            .first()
+        )
+        if _prev:
+            _prev_financial_score = _prev.financial_readiness_score or 50
+            _had_prev_profile = True
+    except Exception:
+        pass  # Non-fatal — will just not trigger change impact
+
     try:
         profile = _upsert_profile(user_id, result, data)
     except Exception as exc:
         logger.exception("Failed to persist FounderReadinessProfile for user %s: %s", user_id, exc)
         return jsonify({'error': 'Failed to save assessment profile'}), 500
+
+    # TASK-04: fire change impact trigger when financial score changes materially (CEO §3.5)
+    if _had_prev_profile:
+        try:
+            from src.services.change_impact_trigger import maybe_create_change_impact
+            venture_id = getattr(profile, 'venture_id', None)
+            maybe_create_change_impact(
+                user_id=user_id,
+                venture_id=venture_id,
+                phase=1,
+                old_score=_prev_financial_score,
+                new_score=result.financial.score,
+                change_description='Financial readiness score changed on Phase 1 re-submission.',
+            )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            pass  # Non-fatal
 
     # --- Ensure Assessment record exists and is marked complete ---
     # This allows the frontend to find the assessmentId on revisit
@@ -138,7 +260,22 @@ def submit_phase1():
     except Exception:
         pass  # Non-fatal
 
-    return jsonify(_build_response(profile, result, narrative, gates, first_action)), 200
+    # --- TASK-09: build stabilization plan when hard-blocked ---
+    stabilization_plan = None
+    if result.overall_level >= LEVEL_HARD_BLOCK:
+        try:
+            from src.services.stabilization_track_service import StabilizationTrackService
+            dims = {k: {'score': getattr(getattr(result, k, None), 'score', 50)} for k in (
+                'financial', 'time_capacity', 'personal_stability'
+            )}
+            stabilization_plan = StabilizationTrackService().build_plan(
+                blockers=result.active_blockers,
+                result_dimensions=dims,
+            )
+        except Exception:
+            logger.warning('[phase1] stabilization plan build failed for user %s', user_id)
+
+    return jsonify(_build_response(profile, result, narrative, gates, first_action, stabilization_plan)), 200
 
 
 def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadinessProfile:
@@ -343,9 +480,9 @@ def _create_first_action(user_id: int, result, profile: FounderReadinessProfile)
 
 
 def _build_response(profile: FounderReadinessProfile, result, narrative: dict,
-                    gates: dict, first_action=None) -> dict:
+                    gates: dict, first_action=None, stabilization_plan=None) -> dict:
     """Assemble the final API response."""
-    return {
+    resp = {
         'profile_id': profile.id,
         'version': profile.version,
         'overall_readiness_level': result.overall_level,
@@ -386,3 +523,248 @@ def _build_response(profile: FounderReadinessProfile, result, narrative: dict,
             'action_data':     first_action.action_data,
         } if first_action else None,
     }
+    if stabilization_plan is not None:
+        resp['stabilization_plan'] = stabilization_plan
+    return resp
+
+
+@phase1_bp.route('/phase1/stabilization-plan', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_stabilization_plan():
+    """
+    TASK-09 / S8-1: Return the current user's stabilization plan derived from their
+    latest Phase 1 FounderReadinessProfile. Returns 404 if no profile exists.
+
+    S8-1 additions: diagnosis, allowed_actions, blocked_actions,
+    runway_months_estimated, low_cost_validation_steps, review_checklist.
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    profile = (
+        FounderReadinessProfile.query
+        .filter_by(user_id=user.id, is_latest=True)
+        .first()
+    )
+    if not profile:
+        return jsonify({'error': 'No Phase 1 assessment found. Complete Phase 1 first.'}), 404
+
+    from src.services.phase1_rule_engine import LEVEL_HARD_BLOCK
+    blockers = profile.active_blockers or []
+    overall_level = profile.overall_readiness_level or 0
+
+    if overall_level < LEVEL_HARD_BLOCK and not blockers:
+        return jsonify({'stabilization_needed': False, 'stabilization_plan': None}), 200
+
+    from src.services.stabilization_track_service import StabilizationTrackService
+    dims = {
+        'financial': {'score': profile.financial_readiness_score or 50},
+        'time_capacity': {'score': profile.time_capacity_score or 50},
+        'personal_stability': {'score': profile.personal_stability_score or 50},
+    }
+    raw_blockers = [{'message': b, 'code': b} if isinstance(b, str) else b for b in blockers]
+    plan = StabilizationTrackService().build_plan(
+        blockers=raw_blockers,
+        result_dimensions=dims,
+    )
+
+    # S8-1: Estimate runway months from financial score (proxy until runway recorded explicitly)
+    fin_score = profile.financial_readiness_score or 50
+    if fin_score >= 80:
+        runway_months = 12
+    elif fin_score >= 60:
+        runway_months = 6
+    elif fin_score >= 40:
+        runway_months = 3
+    elif fin_score >= 20:
+        runway_months = 1
+    else:
+        runway_months = 0
+
+    # S8-1: diagnosis — human-readable route context
+    route = profile.recommended_route or 'STABILIZE'
+    diagnosis = {
+        'route': route,
+        'overall_level': overall_level,
+        'runway_months_estimated': runway_months,
+        'runway_status': (
+            'CRITICAL' if runway_months < 1 else
+            'LOW' if runway_months < 3 else
+            'MODERATE' if runway_months < 6 else
+            'ADEQUATE'
+        ),
+        'active_blocker_count': len(blockers),
+        'summary': (
+            f'You have approximately {runway_months} month{"s" if runway_months != 1 else ""} '
+            f'of runway and {len(blockers)} active blocker{"s" if len(blockers) != 1 else ""}. '
+            'Complete stabilization tasks before advancing to venture-building phases.'
+        ),
+    }
+
+    # S8-1: Allowed safe activities (low-risk, no capital required)
+    allowed_actions = [
+        {'id': 'learn', 'label': 'Learning and research', 'description': 'Study your market, customer problems, and competitors'},
+        {'id': 'network', 'label': 'Networking and mentorship', 'description': 'Connect with mentors and potential advisors — free and high-leverage'},
+        {'id': 'journal', 'label': 'Journaling and reflection', 'description': 'Document your ideas, assumptions, and daily observations'},
+        {'id': 'low_cost_validate', 'label': 'Low-cost customer conversations', 'description': 'Talk to potential customers at zero cost — no product needed'},
+        {'id': 'skills', 'label': 'Skill development', 'description': 'Build skills directly relevant to your venture idea'},
+    ]
+
+    # S8-1: Blocked high-risk actions (cannot access until stabilization resolved)
+    blocked_actions = [
+        {'id': 'paid_ads', 'label': 'Paid advertising', 'reason': 'Requires capital you cannot safely deploy under <3 months runway'},
+        {'id': 'hire', 'label': 'Hiring or contractor spend', 'reason': 'Creates fixed obligations when runway is below safe threshold'},
+        {'id': 'product_build', 'label': 'Full product build', 'reason': 'Large time and capital commitment — de-risk with conversations first'},
+        {'id': 'investment_pitch', 'label': 'Seeking investment', 'reason': 'Investors require stable personal finance signal before committing'},
+        {'id': 'legal_entity', 'label': 'Legal entity formation', 'reason': 'Not required until you have validated demand and stable runway'},
+    ] if runway_months < 3 else []
+
+    # S8-1: Low-cost validation steps
+    low_cost_steps = [
+        {'order': 1, 'title': 'Write your riskiest assumption', 'what': 'Identify the one thing that, if wrong, kills your idea', 'cost': 'Free'},
+        {'order': 2, 'title': 'Identify 5 potential customers', 'what': 'Find and name specific people who would pay for your solution', 'cost': 'Free'},
+        {'order': 3, 'title': 'Have 3 problem-focused conversations', 'what': 'Ask about the pain — do not pitch your solution', 'cost': 'Free'},
+        {'order': 4, 'title': 'Write a 1-page concept summary', 'what': 'One page: problem, solution, who it is for, why now', 'cost': 'Free'},
+        {'order': 5, 'title': 'Get 3 reactions to your summary', 'what': 'Share with people who would use it — record their honest feedback', 'cost': 'Free'},
+    ]
+
+    # S8-1: Review checklist (before re-running Phase 1)
+    review_checklist = [
+        {'id': 'rc_1', 'item': 'Monthly income exceeds monthly expenses'},
+        {'id': 'rc_2', 'item': 'At least 3 months of expenses covered by savings or income'},
+        {'id': 'rc_3', 'item': 'No debt currently in arrears or default risk'},
+        {'id': 'rc_4', 'item': 'At least 5 hours per week available for venture work'},
+        {'id': 'rc_5', 'item': 'Not currently experiencing burnout or significant personal crisis'},
+        {'id': 'rc_6', 'item': 'Completed at least one low-cost customer conversation'},
+        {'id': 'rc_7', 'item': 'Clear on who specifically would pay for your idea'},
+    ]
+
+    return jsonify({
+        'stabilization_needed': True,
+        'stabilization_plan': plan,
+        'diagnosis': diagnosis,
+        'allowed_actions': allowed_actions,
+        'blocked_actions': blocked_actions,
+        'low_cost_validation_steps': low_cost_steps,
+        'review_checklist': review_checklist,
+        'source_version': 'stabilization_v2',
+    }), 200
+
+
+@phase1_bp.route('/phase1/runway-update', methods=['POST'])
+@limiter.limit('60 per hour')
+def update_runway():
+    """
+    S8-1: Allow user to record a new runway estimate (months of financial runway).
+    When criteria met (runway >= 3), this refreshes venture state and may
+    resolve the stabilization blocker.
+    """
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    data = request.get_json(silent=True) or {}
+    runway_months = data.get('runway_months')
+    if runway_months is None or not isinstance(runway_months, (int, float)) or runway_months < 0:
+        return jsonify({'error': 'runway_months must be a non-negative number'}), 400
+
+    profile = (
+        FounderReadinessProfile.query
+        .filter_by(user_id=user.id, is_latest=True)
+        .first()
+    )
+    if not profile:
+        return jsonify({'error': 'No Phase 1 profile found'}), 404
+
+    # Map runway months to a financial score
+    if runway_months >= 12:
+        new_fin_score = 90
+    elif runway_months >= 6:
+        new_fin_score = 75
+    elif runway_months >= 3:
+        new_fin_score = 60
+    elif runway_months >= 1:
+        new_fin_score = 35
+    else:
+        new_fin_score = 10
+
+    old_fin_score = profile.financial_readiness_score or 50
+    profile.financial_readiness_score = new_fin_score
+
+    # Check if runway update resolves the blocker (>= 3 months = meets minimum threshold)
+    blocker_resolved = runway_months >= 3
+
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'error': 'Failed to save runway update'}), 500
+
+    # Trigger state refresh (non-blocking)
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
+
+    # If materially changed, fire change impact
+    if abs(new_fin_score - old_fin_score) >= 10:
+        try:
+            from src.services.change_impact_trigger import maybe_create_change_impact
+            venture_id = getattr(profile, 'venture_id', None)
+            maybe_create_change_impact(
+                user_id=user.id,
+                venture_id=venture_id,
+                phase=1,
+                old_score=old_fin_score,
+                new_score=new_fin_score,
+                change_description=f'User updated runway estimate to {runway_months} months.',
+            )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+    return jsonify({
+        'runway_months': runway_months,
+        'blocker_resolved': blocker_resolved,
+        'new_financial_score': new_fin_score,
+        'message': (
+            'Runway updated. Re-run your Phase 1 assessment to check if blockers are resolved.'
+            if blocker_resolved
+            else 'Runway recorded. Complete stabilization tasks and reach 3+ months runway to unlock next phases.'
+        ),
+    }), 200
+
+
+# ── TASK-10: Version History ──────────────────────────────────────────────────
+@phase1_bp.route('/phase1/history', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase1_history():
+    """Return all FounderReadinessProfile versions for the authenticated user, newest first."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    profiles = (
+        FounderReadinessProfile.query
+        .filter_by(user_id=user.id)
+        .order_by(FounderReadinessProfile.version.desc())
+        .all()
+    )
+    return jsonify({
+        'phase': 1,
+        'phase_label': 'Self Discovery',
+        'deliverable': 'Founder Readiness Profile',
+        'versions': [
+            {
+                'version':         p.version,
+                'is_latest':       p.is_latest,
+                'overall_level':   p.overall_readiness_level,
+                'overall_score':   p.confidence_score,
+                'blockers':        p.active_blockers or [],
+                'created_at':      p.created_at.isoformat() if p.created_at else None,
+            }
+            for p in profiles
+        ],
+    }), 200

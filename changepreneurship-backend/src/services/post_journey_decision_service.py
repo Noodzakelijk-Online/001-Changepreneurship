@@ -93,11 +93,11 @@ _STATUS_TO_MODE: Dict[str, Dict[str, str]] = {
         'primary_url': '/evidence-ledger',
     },
     'GRADUATED_STABLE_SMALL_VENTURE': {
-        'mode_id': 'optimization',
-        'mode_label': 'Stability Mode',
+        'mode_id': 'monitoring',
+        'mode_label': 'Monitoring Mode',
         'description': (
-            'A sustainable operating state. Focus on margin, automation, '
-            'delegation, and avoiding unnecessary growth pressure.'
+            'A sustainable operating state. Track KPIs, review runway, '
+            'and monitor venture health without growth pressure.'
         ),
         'primary_url': '/post-journey',
     },

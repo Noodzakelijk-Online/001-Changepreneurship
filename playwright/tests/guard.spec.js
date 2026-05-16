@@ -1854,10 +1854,25 @@ test('@guard migrate_upgrade.py HEAD_REVISION must match the actual Alembic head
   expect(fs.existsSync(f), 'migrate_upgrade.py must exist').toBeTruthy()
   const content = readFile(f)
 
+  const versionsDir = path.join(BE_ROOT, 'migrations', 'versions')
+  const migrationFiles = collectFiles(versionsDir, ['.py'])
+  const revisions = new Set()
+  const downRevisions = new Set()
+
+  for (const mf of migrationFiles) {
+    const m = readFile(mf)
+    const rev = m.match(/revision\s*=\s*['"]([^'"]+)['"]/)
+    const down = m.match(/down_revision\s*=\s*['"]([^'"]+)['"]/)
+    if (rev) revisions.add(rev[1])
+    if (down) downRevisions.add(down[1])
+  }
+
+  const heads = [...revisions].filter(rev => !downRevisions.has(rev))
+  expect(heads, 'Alembic migration graph must have exactly one head').toHaveLength(1)
+
   // P0-1: HEAD_REVISION must be the actual head migration, not an old sprint value
-  // The actual head revision is 's31_s41_onboarding_vos' (see 20260512_02_onboarding_vos_records.py)
-  expect(content, "HEAD_REVISION must be 's31_s41_onboarding_vos'").toMatch(
-    /HEAD_REVISION\s*=\s*['"]s31_s41_onboarding_vos['"]/
+  expect(content, `HEAD_REVISION must be actual Alembic head ${heads[0]}`).toMatch(
+    new RegExp(`HEAD_REVISION\\s*=\\s*['"]${heads[0]}['"]`)
   )
   // P0-1: Fresh DB path must import onboarding model
   expect(content, "must import src.models.onboarding before db.create_all()").toMatch(
@@ -1867,9 +1882,32 @@ test('@guard migrate_upgrade.py HEAD_REVISION must match the actual Alembic head
   expect(content, "must import src.models.vos_records before db.create_all()").toMatch(
     /import src\.models\.vos_records/
   )
+  expect(content, "must import src.models.subscription before db.create_all()").toMatch(
+    /import src\.models\.subscription/
+  )
   // P0-1: Upgrade exception must re-raise (not silently swallow)
   expect(content, "Upgrade exception must call raise (not just print)").toMatch(
     /except Exception.*\n.*print.*\n.*raise/s
+  )
+})
+
+// ── 103b. S0 runtime routes must stay registered ─────────────────────────────
+test('@guard S0 runtime dashboard endpoints must be registered', () => {
+  const main = readFile(path.join(BE_SRC, 'main.py'))
+  const phase1 = readFile(path.join(BE_SRC, 'routes/phase1.py'))
+  const metrics = readFile(path.join(BE_SRC, 'routes/metrics.py'))
+
+  expect(main, '/api/v1/user/runway requires user_bp registered under /api/v1').toMatch(
+    /register_blueprint\(user_bp,\s*url_prefix=["']\/api\/v1["']/
+  )
+  expect(phase1, 'ContradictionBanner requires GET /phase1/report').toMatch(
+    /@phase1_bp\.route\(["']\/phase1\/report["'],\s*methods=\[['"]GET['"]\]\)/
+  )
+  expect(metrics, 'AdminAnalyticsPage requires GET /metrics/platform-kpis').toMatch(
+    /@metrics_bp\.route\(["']\/metrics\/platform-kpis["'],\s*methods=\[['"]GET['"]\]\)/
+  )
+  expect(metrics, 'platform-kpis must not use non-existent Assessment.updated_at').not.toMatch(
+    /Assessment\.updated_at/
   )
 })
 
@@ -3382,8 +3420,9 @@ test('@guard Guard-BO (179): venture_state_service post-journey fallback uses PO
 test('@guard Guard-BP (180): venture_state_service post-journey fallback URL is /post-journey not /ai-insights', async () => {
   const src = await fs.promises.readFile(
     path.join(BE_ROOT, 'src/services/venture_state_service.py'), 'utf8')
-  // The post-journey block must link to /post-journey
-  expect(src, 'post-journey fallback must link to /post-journey').toContain("'url': '/post-journey'")
+  // The post-journey block must link to /post-journey (either dict literal or keyword arg form)
+  const hasPostJourneyUrl = src.includes("'url': '/post-journey'") || src.includes("url='/post-journey'")
+  expect(hasPostJourneyUrl, 'post-journey fallback must link to /post-journey').toBe(true)
   // Must never send post-journey users to /ai-insights
   const postJourneyBlock = src.match(/POST_JOURNEY_REVIEW_REQUIRED[\s\S]{0,400}/)
   if (postJourneyBlock) {
@@ -3453,4 +3492,642 @@ test('@guard Guard-BU (185): post-journey decision service never emits REVIEW_IN
     expect(src, `must include graduation_status ${status}`).toContain(status)
   }
 })
+
+// ── TASK-20: Guards BV–CI (186–199) — new pages and services from TASK-03 to TASK-14 ──
+
+test('@guard Guard-BV (186): AssumptionTrackerPage routed at /assumptions in App.jsx', () => {
+  const app = fs.readFileSync(path.join(FE_SRC, 'App.jsx'), 'utf8')
+  expect(app, 'App.jsx must route /assumptions').toContain('path="/assumptions"')
+  expect(app, 'App.jsx must import AssumptionTrackerPage').toContain('AssumptionTrackerPage')
+})
+
+test('@guard Guard-BW (187): ReentryPage routed at /welcome-back in App.jsx', () => {
+  const app = fs.readFileSync(path.join(FE_SRC, 'App.jsx'), 'utf8')
+  expect(app, 'App.jsx must route /welcome-back').toContain('path="/welcome-back"')
+  expect(app, 'App.jsx must import ReentryPage').toContain('ReentryPage')
+})
+
+test('@guard Guard-BX (188): StabilizationTrackPage routed at /prepare in App.jsx', () => {
+  const app = fs.readFileSync(path.join(FE_SRC, 'App.jsx'), 'utf8')
+  expect(app, 'App.jsx must route /prepare').toContain('path="/prepare"')
+  expect(app, 'App.jsx must import StabilizationTrackPage').toContain('StabilizationTrackPage')
+})
+
+test('@guard Guard-BY (189): VentureEnvironmentPage routed at /venture-environment in App.jsx', () => {
+  const app = fs.readFileSync(path.join(FE_SRC, 'App.jsx'), 'utf8')
+  expect(app, 'App.jsx must route /venture-environment').toContain('path="/venture-environment"')
+  expect(app, 'App.jsx must import VentureEnvironmentPage').toContain('VentureEnvironmentPage')
+})
+
+test('@guard Guard-BZ (190): AdminAnalyticsPage routed at /admin/analytics in App.jsx', () => {
+  const app = fs.readFileSync(path.join(FE_SRC, 'App.jsx'), 'utf8')
+  expect(app, 'App.jsx must route /admin/analytics').toContain('path="/admin/analytics"')
+  expect(app, 'App.jsx must import AdminAnalyticsPage').toContain('AdminAnalyticsPage')
+})
+
+test('@guard Guard-CA (191): ChangeImpactBanner imported and used in UnifiedDashboard.jsx', () => {
+  const src = fs.readFileSync(path.join(FE_SRC, 'components/dashboard/UnifiedDashboard.jsx'), 'utf8')
+  expect(src, 'UnifiedDashboard must import ChangeImpactBanner').toContain('ChangeImpactBanner')
+})
+
+test('@guard Guard-CB (192): AssumptionTrackerPage calls /v1/vos/assumptions (correct URL prefix)', () => {
+  const src = fs.readFileSync(path.join(FE_SRC, 'pages/AssumptionTrackerPage.jsx'), 'utf8')
+  expect(src, 'must call /v1/vos/assumptions').toContain('/v1/vos/assumptions')
+  expect(src, 'must NOT call /v1/assumptions (wrong path)').not.toMatch(/['"`]\/v1\/assumptions['"`]/)
+})
+
+test('@guard Guard-CC (193): MentorSearchPanel calls POST /v1/actions/mentors/request-match', () => {
+  const src = fs.readFileSync(path.join(FE_SRC, 'components/MentorSearchPanel.jsx'), 'utf8')
+  expect(src, 'must call /v1/actions/mentors/request-match').toContain('/v1/actions/mentors/request-match')
+})
+
+test('@guard Guard-CD (194): phase1.py submit includes stabilization_plan in response', () => {
+  const src = fs.readFileSync(path.join(BE_SRC, 'routes/phase1.py'), 'utf8')
+  expect(src, 'must include stabilization_plan in response builder').toContain('stabilization_plan')
+})
+
+test('@guard Guard-CE (195): OperatingModePage VALID_MODES includes both optimization and monitoring', () => {
+  const src = fs.readFileSync(path.join(FE_SRC, 'pages/OperatingModePage.jsx'), 'utf8')
+  expect(src, "VALID_MODES must include 'optimization'").toContain("'optimization'")
+  expect(src, "VALID_MODES must include 'monitoring'").toContain("'monitoring'")
+})
+
+test('@guard Guard-CF (196): post_journey_decision_service.py defines both optimization and monitoring modes', () => {
+  const src = fs.readFileSync(path.join(BE_SRC, 'services/post_journey_decision_service.py'), 'utf8')
+  expect(src, "must define mode_id: 'optimization'").toContain("'mode_id': 'optimization'")
+  expect(src, "must define mode_id: 'monitoring'").toContain("'mode_id': 'monitoring'")
+})
+
+test('@guard Guard-CG (197): VersionHistoryDrawer maps phase 1 to /v1/phase1/history', () => {
+  const src = fs.readFileSync(path.join(FE_SRC, 'components/VersionHistoryDrawer.jsx'), 'utf8')
+  expect(src, 'must reference /v1/phase1/history').toContain('/v1/phase1/history')
+})
+
+test('@guard Guard-CH (198): AIInsightsPage.jsx contains AI Estimate disclaimer', () => {
+  const src = fs.readFileSync(path.join(FE_SRC, 'pages/AIInsightsPage.jsx'), 'utf8')
+  expect(src, 'must contain "AI Estimate" disclaimer text').toContain('AI Estimate')
+})
+
+test('@guard Guard-CI (199): AdminAnalyticsPage.jsx calls /v1/metrics/platform-kpis', () => {
+  const src = fs.readFileSync(path.join(FE_SRC, 'pages/AdminAnalyticsPage.jsx'), 'utf8')
+  expect(src, 'must call /v1/metrics/platform-kpis').toContain('/v1/metrics/platform-kpis')
+})
+
+// ── TASK-02/03/04: Guards CJ–CL (200–202) ──────────────────────────────────
+test('@guard Guard-CJ (200): VentureGuidanceService has _adapt_for_user_type and _LANGUAGE_MAP (TASK-02)', () => {
+  const f = path.join(BE_SRC, 'services/venture_guidance_service.py')
+  expect(fs.existsSync(f), 'venture_guidance_service.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must define _LANGUAGE_MAP').toContain('_LANGUAGE_MAP')
+  expect(content, 'must define _adapt_for_user_type').toContain('_adapt_for_user_type')
+  expect(content, '_adapt_for_user_type must set user_type_adapted').toContain('user_type_adapted')
+})
+
+test('@guard Guard-CK (201): phase2.py auto-creates AssumptionRecord with AI_RESEARCH — never VERIFIED_FACT (TASK-03)', () => {
+  const f = path.join(BE_SRC, 'routes/phase2.py')
+  expect(fs.existsSync(f), 'routes/phase2.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must create AssumptionRecord').toContain('AssumptionRecord')
+  expect(content, 'must use assumption_type AI_RESEARCH').toContain("'AI_RESEARCH'")
+  expect(content, 'must never use VERIFIED_FACT in assumption_type').not.toContain("assumption_type='VERIFIED_FACT'")
+})
+
+test('@guard Guard-CL (202): change_impact_trigger.py creates DecisionRecord with status OPEN (TASK-04)', () => {
+  const f = path.join(BE_SRC, 'services/change_impact_trigger.py')
+  expect(fs.existsSync(f), 'change_impact_trigger.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must create DecisionRecord').toContain('DecisionRecord')
+  expect(content, 'must use status OPEN').toContain("'OPEN'")
+  expect(content, 'must use decision_type CHANGE_IMPACT').toContain("'CHANGE_IMPACT'")
+})
+
+// ── TASK-19: ClosurePivotPage ─────────────────────────────────────────────────
+
+test('@guard Guard-CM (203): ClosurePivotPage.jsx exists and calls /v1/post-journey/closure-plan (TASK-19)', () => {
+  const f = path.join(FE_SRC, 'pages/ClosurePivotPage.jsx')
+  expect(fs.existsSync(f), 'ClosurePivotPage.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must call closure-plan endpoint').toContain('closure-plan')
+})
+
+test('@guard Guard-CN (204): GraduationPage.jsx links to /pivot-or-close for PIVOT/REJECTED (TASK-19)', () => {
+  const f = path.join(FE_SRC, 'pages/GraduationPage.jsx')
+  expect(fs.existsSync(f), 'GraduationPage.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must contain pivot-or-close link').toContain('pivot-or-close')
+  expect(content, 'must check PIVOT_REQUIRED').toContain('PIVOT_REQUIRED')
+})
+
+// ── TASK-21: Professional referral routing ────────────────────────────────────
+
+test('@guard Guard-CO (205): ProfessionalReferralPage.jsx exists and calls /v1/actions/request-referral (TASK-21)', () => {
+  const f = path.join(FE_SRC, 'pages/ProfessionalReferralPage.jsx')
+  expect(fs.existsSync(f), 'ProfessionalReferralPage.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must call request-referral endpoint').toContain('request-referral')
+})
+
+test('@guard Guard-CP (206): venture_state_service.py emits GET_PROFESSIONAL_ADVICE_FIRST warning (TASK-21)', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  expect(fs.existsSync(f), 'venture_state_service.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must contain GET_PROFESSIONAL_ADVICE_FIRST').toContain('GET_PROFESSIONAL_ADVICE_FIRST')
+  expect(content, 'must contain referral_url').toContain('referral_url')
+})
+
+test('@guard Guard-CQ (207): SafetyWarningsCard in UnifiedDashboard.jsx renders referral link (TASK-21)', () => {
+  const f = path.join(FE_SRC, 'components/dashboard/UnifiedDashboard.jsx')
+  expect(fs.existsSync(f), 'UnifiedDashboard.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must check referral_url').toContain('referral_url')
+  expect(content, 'must render GET_PROFESSIONAL_ADVICE_FIRST').toContain('GET_PROFESSIONAL_ADVICE_FIRST')
+})
+
+test('@guard Guard-CQ2: actions.py must never query UserAction.status', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  expect(fs.existsSync(f), 'actions.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  const badStatusLines = content
+    .split(/\r?\n/)
+    .filter(line => line.includes('status=') && !line.includes('approval_status='))
+  expect(badStatusLines, 'UserAction has approval_status, not status').toEqual([])
+  expect(content, 'UserAction has approval_status, not .status').not.toMatch(/action\.status\b/)
+  expect(content, 'referral duplicate lookup must use approval_status').toContain("approval_status='PROPOSED'")
+})
+
+// ── TASK-22: Evidence gate enforcement ───────────────────────────────────────
+
+test('@guard Guard-CR (208): phase2.py submit includes _evaluate_phase_gates (TASK-22)', () => {
+  const f = path.join(BE_SRC, 'routes/phase2.py')
+  expect(fs.existsSync(f), 'phase2.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must call _evaluate_phase_gates').toContain('_evaluate_phase_gates')
+  expect(content, 'must include gates in response').toContain("'gates'")
+})
+
+test('@guard Guard-CS (209): PhasePage.jsx shows gate warning when DRAFT_COMPLETE (TASK-22)', () => {
+  const f = path.join(FE_SRC, 'pages/PhasePage.jsx')
+  expect(fs.existsSync(f), 'PhasePage.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must check isDraftComplete').toContain('isDraftComplete')
+  expect(content, 'must render gate-warning').toContain('gate-warning')
+})
+
+// ── TASK-15: PathDecisionEngine in PhasePage ─────────────────────────────────
+
+test('@guard Guard-CT (210): PhasePage.jsx calls evaluateRouting and handles STABILIZE (TASK-15)', () => {
+  const f = path.join(FE_SRC, 'pages/PhasePage.jsx')
+  expect(fs.existsSync(f), 'PhasePage.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must call evaluateRouting').toContain('evaluateRouting')
+  expect(content, 'must handle STABILIZE navigation').toContain('STABILIZE')
+  expect(content, 'must show routing-decision-card').toContain('routing-decision-card')
+})
+
+// ── TASK-24: LandingPage CEO §3.1 audit ──────────────────────────────────────
+
+test('@guard Guard-CU (211): LandingPage.jsx contains honest feedback statement (TASK-24)', () => {
+  const f = path.join(FE_SRC, 'components/LandingPage.jsx')
+  expect(fs.existsSync(f), 'LandingPage.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must contain honest feedback statement').toContain('tell you to pause')
+})
+
+test('@guard Guard-CV (212): LandingPage.jsx CTA contains "readiness" text (TASK-24)', () => {
+  const f = path.join(FE_SRC, 'components/LandingPage.jsx')
+  expect(fs.existsSync(f), 'LandingPage.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must contain readiness CTA text').toContain('readiness check')
+})
+
+// ── TASK-17: Subscription + pricing tier model ────────────────────────────────
+
+test('@guard Guard-CW (213): subscription.py model exists with tier constants (TASK-17)', () => {
+  const f = path.join(BE_SRC, 'models/subscription.py')
+  expect(fs.existsSync(f), 'subscription.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have TIER_FREE').toContain("TIER_FREE")
+  expect(content, 'must have UserSubscription model').toContain('UserSubscription')
+  expect(content, 'must have effective_tier method').toContain('effective_tier')
+})
+
+test('@guard Guard-CX (214): subscription_service.py exists with can_access() (TASK-17)', () => {
+  const f = path.join(BE_SRC, 'services/subscription_service.py')
+  expect(fs.existsSync(f), 'subscription_service.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have can_access method').toContain('can_access')
+  expect(content, 'must have ensure_access method').toContain('ensure_access')
+})
+
+test('@guard Guard-CY (215): PricingPage.jsx exists with 4 tier cards (TASK-17)', () => {
+  const f = path.join(FE_SRC, 'pages/PricingPage.jsx')
+  expect(fs.existsSync(f), 'PricingPage.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have FREE tier').toContain('"FREE"')
+  expect(content, 'must have EXPLORER tier').toContain('"EXPLORER"')
+  expect(content, 'must have BUILDER tier').toContain('"BUILDER"')
+  expect(content, 'must have PRO tier').toContain('"PRO"')
+  expect(content, 'must have /billing link').toContain('/billing')
+})
+
+test('@guard Guard-CZ (216): App.jsx includes /pricing and /billing routes (TASK-17)', () => {
+  const f = path.join(FE_SRC, 'App.jsx')
+  expect(fs.existsSync(f), 'App.jsx must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have /pricing route').toContain('path="/pricing"')
+  expect(content, 'must have /billing route').toContain('path="/billing"')
+})
+
+// ── Sprint S1/S3/S5 guards ───────────────────────────────────────────────────
+
+test('@guard Guard-DA (217): venture_state_service produces canonical NRA with id/title/why_now/blocks/unlocks (S1-2)', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  expect(fs.existsSync(f), 'venture_state_service.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must define _nra helper').toContain("def _nra(")
+  expect(content, 'must produce id field').toContain("'id': nra_id")
+  expect(content, 'must produce title field').toContain("'title': title")
+  expect(content, 'must produce why_now field').toContain("'why_now': why_now")
+  expect(content, 'must produce blocks field').toContain("'blocks': blocks")
+  expect(content, 'must produce unlocks field').toContain("'unlocks': unlocks")
+  expect(content, 'must expose next_responsible_action alias').toContain("'next_responsible_action': next_action")
+})
+
+test('@guard Guard-DB (218): venture_state_service never says AI Insights Report as final NRA (S1-2)', () => {
+  const f = path.join(BE_SRC, 'services/venture_state_service.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must not use AI Insights dead-end').not.toMatch(/All phases validated.*AI Insights Report/i)
+})
+
+test('@guard Guard-DC (219): progress_dashboard_service never says "review your AI Insights Report" (S1-2)', () => {
+  const f = path.join(BE_SRC, 'services/progress_dashboard_service.py')
+  expect(fs.existsSync(f), 'progress_dashboard_service.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must not use AI Insights dead-end phrase').not.toMatch(/review your AI Insights Report/i)
+})
+
+test('@guard Guard-DD (220): approve_action endpoint returns post_approval_state (S3-1)', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must return post_approval_state').toContain('post_approval_state')
+  expect(content, 'must define MANUAL_SEND_REQUIRED state').toContain('MANUAL_SEND_REQUIRED')
+  expect(content, 'must define APPROVED_READY_TO_EXECUTE state').toContain('APPROVED_READY_TO_EXECUTE')
+  expect(content, 'must define PLAN_ACTIVATION_REQUIRED state').toContain('PLAN_ACTIVATION_REQUIRED')
+})
+
+test('@guard Guard-DE (221): record_outcome auto-creates EvidenceLedgerEntry for valid outcome types (S3-2)', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must create EvidenceLedgerEntry on outcome').toContain('EvidenceLedgerEntry(')
+  expect(content, 'must link evidence to action via source_action_id').toContain('source_action_id=action.id')
+  expect(content, 'must trigger venture state refresh after outcome').toContain('trigger_state_refresh')
+})
+
+test('@guard Guard-DF (222): PostJourneyRoadmapService assigns workstream to items (S5-1)', () => {
+  const f = path.join(BE_SRC, 'services/post_journey_roadmap_service.py')
+  expect(fs.existsSync(f), 'post_journey_roadmap_service.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must define _assign_workstream method').toContain('def _assign_workstream(')
+  expect(content, 'must have Operations workstream').toContain("'Operations'")
+  expect(content, 'must have Customers/Market workstream').toContain("'Customers/Market'")
+  expect(content, 'must have Finance/Funding workstream').toContain("'Finance/Funding'")
+  expect(content, 'must have Compliance/Review workstream').toContain("'Compliance/Review'")
+  expect(content, 'must have Founder Capacity workstream').toContain("'Founder Capacity'")
+  expect(content, 'roadmap returns workstreams list').toContain("'workstreams'")
+})
+
+test('@guard Guard-DG (223): VOS service has record_operating_plan_approved for S5-2', () => {
+  const f = path.join(BE_SRC, 'services/vos_record_service.py')
+  expect(fs.existsSync(f), 'vos_record_service.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have record_operating_plan_approved').toContain('def record_operating_plan_approved(')
+  expect(content, 'must create DocumentRecord').toContain("document_type='OPERATING_PLAN'")
+  expect(content, 'must create DecisionRecord').toContain("decision_type='OPERATING_MODE_SELECTED'")
+  expect(content, 'must create TaskRecord for plan items').toContain("task_type='MANUAL_EXECUTION'")
+})
+
+test('@guard Guard-DH (224): approve_action hooks S5-2 VOS for APPROVE_OPERATING_MODE (S5-2)', () => {
+  const f = path.join(BE_SRC, 'routes/actions.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must hook operating plan approval').toContain('APPROVE_OPERATING_MODE')
+  expect(content, 'must call record_operating_plan_approved').toContain('record_operating_plan_approved(')
+  expect(content, 'must return plan_activated in response').toContain("'plan_activated'")
+})
+
+// ── S2-1 Phase Deliverables upgrade guards ──────────────────────────────────
+
+test('@guard Guard-DI (225): DeliverableEnrichmentService exists with CEO Section 5 contract (S2-1)', () => {
+  const f = path.join(BE_SRC, 'services/deliverable_enrichment_service.py')
+  expect(fs.existsSync(f), 'deliverable_enrichment_service.py must exist').toBeTruthy()
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have enrich method').toContain('def enrich(')
+  expect(content, 'must return confidence field').toContain("'confidence': confidence")
+  expect(content, 'must return evidence_basis field').toContain("'evidence_basis': evidence_basis")
+  expect(content, 'must return blocked_by field').toContain("'blocked_by': blocked_by")
+  expect(content, 'must return what_was_learned field').toContain("'what_was_learned': what_was_learned")
+  expect(content, 'must return what_was_created field').toContain("'what_was_created': what_was_created")
+  expect(content, 'must return what_not_to_do_yet field').toContain("'what_not_to_do_yet': what_not_to_do_yet")
+  expect(content, 'must return next_actions field').toContain("'next_actions': next_actions")
+  expect(content, 'must have LOW/MODERATE/HIGH confidence vocab').toContain("'LOW'")
+})
+
+test('@guard Guard-DJ (226): deliverables.py uses DeliverableEnrichmentService for registry (S2-1)', () => {
+  const f = path.join(BE_SRC, 'routes/deliverables.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must import DeliverableEnrichmentService').toContain('DeliverableEnrichmentService')
+  expect(content, 'must call enrich').toContain('_enricher.enrich(')
+  expect(content, 'must never expose INTERNAL as status to frontend').not.toContain("'status': 'INTERNAL'")
+})
+
+test('@guard Guard-DK (227): ActionCenterPage shows post-approval state banner (S3-1 frontend)', () => {
+  const f = path.join(FE_SRC, 'pages/ActionCenterPage.jsx')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have PostApprovalBanner component').toContain('PostApprovalBanner')
+  expect(content, 'must store postApprovalState').toContain('postApprovalState')
+  expect(content, 'must read post_approval_state from approve response').toContain('post_approval_state')
+  expect(content, 'must handle MANUAL_SEND_REQUIRED status').toContain('MANUAL_SEND_REQUIRED')
+  expect(content, 'must have dismiss handler').toContain('onDismiss')
+})
+
+// ── S2-2 Venture Environment workspace guards ─────────────────────────────────
+
+test('@guard Guard-DL (228): phase6.py has venture-environment/workspace endpoint (S2-2)', () => {
+  const f = path.join(BE_SRC, 'routes/phase6.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have workspace endpoint').toContain('/venture-environment/workspace')
+  expect(content, 'must return components list').toContain("'components': components")
+  expect(content, 'must return exists_count').toContain("'exists_count': exists_count")
+  expect(content, 'must have task_board module').toContain('task_board')
+  expect(content, 'must have risk_register module').toContain('risk_register')
+  expect(content, 'must have roadmap_preview module').toContain('roadmap_preview')
+})
+
+test('@guard Guard-DM (229): VentureEnvironmentPage has workspace tab with ModuleCard (S2-2)', () => {
+  const f = path.join(FE_SRC, 'pages/VentureEnvironmentPage.jsx')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have workspace tab').toContain("'workspace'")
+  expect(content, 'must have ModuleCard component').toContain('ModuleCard')
+  expect(content, 'must call workspace endpoint').toContain('/v1/venture-environment/workspace')
+  expect(content, 'must show exists count').toContain('existsCount')
+  expect(content, 'must have workspace-components testid').toContain('workspace-components')
+})
+
+// ── S4-1 Strategy Engine decision cockpit guards ───────────────────────────
+
+test('@guard Guard-DN (230): venture_cockpit.py has /venture/strategy endpoint (S4-1)', () => {
+  const f = path.join(BE_SRC, 'routes/venture_cockpit.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have strategy route').toContain('/venture/strategy')
+  expect(content, 'must return diagnosis').toContain("'diagnosis'")
+  expect(content, 'must return options').toContain("'options'")
+  expect(content, 'must return evidence_sentences').toContain("'evidence_sentences'")
+  expect(content, 'must return sensitivity').toContain("'sensitivity'")
+  expect(content, 'must have source_version strategy_v1').toContain("'strategy_v1'")
+})
+
+test('@guard Guard-DO (231): evidence_formatter.py has EvidenceFormatter class (S4-2)', () => {
+  const f = path.join(BE_SRC, 'services/evidence_formatter.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have EvidenceFormatter class').toContain('class EvidenceFormatter')
+  expect(content, 'must have format_sentence').toContain('def format_sentence')
+  expect(content, 'must have format_evidence_list').toContain('def format_evidence_list')
+  expect(content, 'must have PHASE_7_REPORT template').toContain('PHASE_7_REPORT')
+  expect(content, 'must not expose raw field path as main message').not.toContain('field was considered')
+})
+
+test('@guard Guard-DP (232): StrategyEnginePage uses /v1/venture/strategy (S4-1 frontend)', () => {
+  const f = path.join(FE_SRC, 'pages/StrategyEnginePage.jsx')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must call strategy endpoint').toContain('/v1/venture/strategy')
+  expect(content, 'must show DiagnosisPanel').toContain('DiagnosisPanel')
+  expect(content, 'must show OptionCard').toContain('OptionCard')
+  expect(content, 'must show NextActionPanel').toContain('NextActionPanel')
+  expect(content, 'must show SensitivityPanel').toContain('SensitivityPanel')
+  expect(content, 'must have strategy-diagnosis testid').toContain('strategy-diagnosis')
+  expect(content, 'must not contain PHASE_7_REPORT / what_broke raw token').not.toContain('PHASE_7_REPORT / what_broke')
+})
+
+// ── S6-1 VOS write paths guards ───────────────────────────────────────────
+
+test('@guard Guard-DQ (233): VOS write paths exist for product events (S6-1)', () => {
+  // Action outcome → 2+ VOS records
+  const actF = path.join(BE_SRC, 'routes/actions.py')
+  const actContent = fs.readFileSync(actF, 'utf8')
+  expect(actContent, 'action outcome must write assumption record').toContain('record_assumption_from_outcome')
+  expect(actContent, 'action outcome must write decision record').toContain('record_decision_from_outcome')
+
+  // Deliverable approve → DocumentRecord + ApprovalRecord
+  const dlF = path.join(BE_SRC, 'routes/deliverables.py')
+  const dlContent = fs.readFileSync(dlF, 'utf8')
+  expect(dlContent, 'deliverable approval must write VOS records').toContain('record_deliverable_approved')
+  expect(dlContent, 'deliverable approval must write VersionRecord').toContain('record_version_created')
+
+  // Evidence add → MetricRecord (S6-1)
+  const evF = path.join(BE_SRC, 'routes/evidence.py')
+  const evContent = fs.readFileSync(evF, 'utf8')
+  expect(evContent, 'evidence add must write VOS metric').toContain("metric_type='EVIDENCE_ADDED'")
+  expect(evContent, 'evidence add must pass source_evidence_id').toContain('source_evidence_id=entry.id')
+})
+
+// ── S7-1 Claim/evidence impact guards ────────────────────────────────────
+
+test('@guard Guard-DR (234): evidence_impact_service has EvidenceImpactService (S7-1)', () => {
+  const f = path.join(BE_SRC, 'services/evidence_impact_service.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have EvidenceImpactService').toContain('class EvidenceImpactService')
+  expect(content, 'must have compute_impact method').toContain('def compute_impact')
+  expect(content, 'must produce impact_sentence').toContain('impact_sentence')
+  expect(content, 'must have claim_key mapping').toContain('claim_key')
+  expect(content, 'must have PHASE_CLAIMS').toContain('_PHASE_CLAIMS')
+  expect(content, 'must not say "field was considered"').not.toContain('field was considered')
+})
+
+test('@guard Guard-DS (235): evidence add endpoint returns impact with claim info (S7-1)', () => {
+  const f = path.join(BE_SRC, 'routes/evidence.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'evidence add must return impact').toContain("'impact': evidence_impact")
+  expect(content, 'must use EvidenceImpactService').toContain('EvidenceImpactService')
+  expect(content, 'must call compute_impact').toContain('.compute_impact(')
+})
+
+test('@guard Guard-DT (236): StrategyEnginePage shows claim-level evidence (S7-1)', () => {
+  const f = path.join(FE_SRC, 'pages/StrategyEnginePage.jsx')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must show evidence_with_claims').toContain('evidence_with_claims')
+  expect(content, 'must show claim_label').toContain('claim_label')
+  expect(content, 'must have claim-evidence-item testid').toContain('claim-evidence-item')
+  expect(content, 'must show impact_sentence').toContain('impact_sentence')
+})
+
+test('@guard Guard-DU (237): ValueZonePage shows claim-level evidence (S7-1)', () => {
+  const f = path.join(FE_SRC, 'pages/ValueZonePage.jsx')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must show validates claim label').toContain('validates:')
+  expect(content, 'must show claim_label field').toContain('claim_label')
+  expect(content, 'must have claim-evidence-item testid').toContain('claim-evidence-item')
+})
+
+// ── S8-1 Stabilization route guards ──────────────────────────────────────────
+
+test('@guard Guard-DV (238): phase1.py stabilization-plan returns S8-1 fields (S8-1)', () => {
+  const f = path.join(BE_SRC, 'routes/phase1.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must return diagnosis').toContain("'diagnosis'")
+  expect(content, 'must return allowed_actions').toContain("'allowed_actions'")
+  expect(content, 'must return blocked_actions').toContain("'blocked_actions'")
+  expect(content, 'must return low_cost_validation_steps').toContain("'low_cost_validation_steps'")
+  expect(content, 'must return review_checklist').toContain("'review_checklist'")
+  expect(content, 'must have runway-update endpoint').toContain('/phase1/runway-update')
+  expect(content, 'runway-update must trigger state refresh').toContain('trigger_state_refresh')
+})
+
+test('@guard Guard-DW (239): StabilizationTrackPage shows all S8-1 sections (S8-1)', () => {
+  const f = path.join(FE_SRC, 'pages/StabilizationTrackPage.jsx')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must use apiService.request').toContain('apiService.request')
+  expect(content, 'must NOT use apiService.get').not.toContain('apiService.get')
+  expect(content, 'must show diagnosis').toContain('stabilization-diagnosis')
+  expect(content, 'must show allowed actions').toContain('allowed-actions')
+  expect(content, 'must show blocked actions').toContain('blocked-actions')
+  expect(content, 'must show runway calculator').toContain('runway-calculator')
+  expect(content, 'must show low-cost validation').toContain('low-cost-validation')
+  expect(content, 'must show review checklist').toContain('review-checklist')
+  expect(content, 'must call runway-update endpoint').toContain('/phase1/runway-update')
+})
+
+// ── S8-2 Professional review trigger guards ───────────────────────────────────
+
+test('@guard Guard-DX (240): professional_review_service.py has all required domains (S8-2)', () => {
+  const f = path.join(BE_SRC, 'services/professional_review_service.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have ProfessionalReviewService').toContain('class ProfessionalReviewService')
+  expect(content, 'must have detect method').toContain('def detect(')
+  expect(content, 'must have LEGAL domain').toContain("'LEGAL'")
+  expect(content, 'must have MEDICAL_HEALTH domain').toContain("'MEDICAL_HEALTH'")
+  expect(content, 'must have FINANCE_REGULATED domain').toContain("'FINANCE_REGULATED'")
+  expect(content, 'must have EMPLOYMENT_IP_PATENT domain').toContain("'EMPLOYMENT_IP_PATENT'")
+  expect(content, 'must have SAFETY_CRITICAL domain').toContain("'SAFETY_CRITICAL'")
+  expect(content, 'must have PUBLIC_SECTOR domain').toContain("'PUBLIC_SECTOR'")
+  expect(content, 'must have review_pack').toContain('review_pack')
+  expect(content, 'AI must not claim legal conclusions — must have cannot_claim').toContain('cannot_claim')
+  expect(content, 'must not make legal conclusions').toContain('AI must not give legal')
+})
+
+test('@guard Guard-DY (241): professional-review endpoint registered and returns correct fields (S8-2)', () => {
+  const f = path.join(BE_SRC, 'routes/professional_review.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have GET /professional-review').toContain('/professional-review')
+  expect(content, 'must have POST /check endpoint').toContain('/professional-review/check')
+  expect(content, 'must return is_regulated').toContain('is_regulated')
+  expect(content, 'must return external_ready_blocked').toContain('external_ready_blocked')
+  expect(content, 'must return review_pack').toContain('review_pack')
+  expect(content, 'must return compliance_notes').toContain('compliance_notes')
+  expect(content, 'must return cannot_claim').toContain('cannot_claim')
+  // AI must never give legal conclusions — check cannot_claim is passed through
+  const mainF = path.join(BE_SRC, 'main.py')
+  const mainContent = fs.readFileSync(mainF, 'utf8')
+  expect(mainContent, 'must register professional_review_bp').toContain('professional_review_bp')
+})
+
+// ── S10-1 Metrics reliability guards ─────────────────────────────────────────
+
+test('@guard Guard-DZ (242): metrics.py user-progress returns S10-1 fields (S10-1)', () => {
+  const f = path.join(BE_SRC, 'routes/metrics.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must return validated_phase_count').toContain('validated_phase_count')
+  expect(content, 'must return external_ready_count').toContain('external_ready_count')
+  expect(content, 're_entry_after_inactivity must be tracked').toContain('re_entry_after_inactivity')
+  expect(content, 'must use MeaningfulActivityService').toContain('meaningful_activity_service')
+  expect(content, 'must have platform-kpis endpoint').toContain('/metrics/platform-kpis')
+
+  // Privacy: benchmark service uses min sample
+  const svcF = path.join(BE_SRC, 'services/meaningful_activity_service.py')
+  const svcContent = fs.readFileSync(svcF, 'utf8')
+  expect(svcContent, 'benchmark must use min sample for privacy').toContain('_BENCHMARK_MIN_SAMPLE')
+  expect(svcContent, 'must never expose individual user_ids in benchmark').toContain('user_ids are never')
+})
+
+test('@guard Guard-EA (243): AdminAnalyticsPage uses apiService.request (S10-1)', () => {
+  const f = path.join(FE_SRC, 'pages/AdminAnalyticsPage.jsx')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must use apiService.request not .get').toContain('apiService.request')
+  expect(content, 'must NOT use apiService.get').not.toContain('apiService.get')
+  expect(content, 'must show kpis testid').toContain('admin-analytics-kpis')
+  expect(content, 'must show progress testid').toContain('admin-analytics-progress')
+  expect(content, 'must show validated_phase_count').toContain('validated_phase_count')
+  expect(content, 'must show external_ready_count').toContain('external_ready_count')
+  expect(content, 'must show re_entry_after_inactivity').toContain('re_entry_after_inactivity')
+})
+
+// ── S11-1 Data privacy guards ──────────────────────────────────────────────────
+
+test('@guard Guard-EB (244): data_privacy_service.py implements real deletion (S11-1)', () => {
+  const f = path.join(BE_SRC, 'services/data_privacy_service.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have DataPrivacyService').toContain('class DataPrivacyService')
+  expect(content, 'must have export_user_data').toContain('def export_user_data')
+  expect(content, 'must have delete_account').toContain('def delete_account')
+  expect(content, 'must return receipt_id').toContain('receipt_id')
+  expect(content, 'must revoke connected accounts').toContain('ExternalConnection')
+  expect(content, 'must delete MetricRecord identifiable data').toContain('MetricRecord')
+  expect(content, 'must retain only aggregates not fake anonymize').toContain('Irreversible aggregate')
+  expect(content, 'must use real anonymization not just ID replacement').toContain('anonymized.invalid')
+})
+
+test('@guard Guard-EC (245): privacy route has export + delete + registered (S11-1)', () => {
+  const f = path.join(BE_SRC, 'routes/privacy.py')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have export endpoint').toContain('/privacy/export')
+  expect(content, 'must have delete endpoint').toContain('/privacy/delete-account')
+  expect(content, 'must require DELETE MY ACCOUNT confirm').toContain('DELETE MY ACCOUNT')
+  expect(content, 'must return deletion receipt').toContain('receipt')
+  expect(content, 'must have connected-accounts endpoint').toContain('/privacy/connected-accounts')
+
+  const mainF = path.join(BE_SRC, 'main.py')
+  const mainContent = fs.readFileSync(mainF, 'utf8')
+  expect(mainContent, 'must register privacy_bp').toContain('privacy_bp')
+})
+
+test('@guard Guard-ED (246): PrivacyPage has export, delete, and receipt sections (S11-1)', () => {
+  const f = path.join(FE_SRC, 'pages/PrivacyPage.jsx')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have export-data testid').toContain('export-data')
+  expect(content, 'must have connected-accounts testid').toContain('connected-accounts')
+  expect(content, 'must have delete-account testid').toContain('delete-account')
+  expect(content, 'must have deletion-receipt testid').toContain('deletion-receipt')
+  expect(content, 'must call export endpoint').toContain('/v1/privacy/export')
+  expect(content, 'must call delete endpoint').toContain('/v1/privacy/delete-account')
+  expect(content, 'must require confirmation text').toContain('DELETE MY ACCOUNT')
+  expect(content, 'must use apiService.request').toContain('apiService.request')
+})
+
+// ── S12-1 Full QA suite guard ─────────────────────────────────────────────────
+
+test('@guard Guard-EE (247): all-clicks.spec.js exists with complete QA suite (S12-1)', () => {
+  const f = path.join(PLAYWRIGHT_DIR, 'tests/all-clicks.spec.js')
+  const content = fs.readFileSync(f, 'utf8')
+  expect(content, 'must have AQ-1 page navigation suite').toContain('Suite AQ-1')
+  expect(content, 'must have AQ-2 API error suite').toContain('Suite AQ-2')
+  expect(content, 'must have AQ-3 duplicated next action guard').toContain('Suite AQ-3')
+  expect(content, 'must have AQ-4 debug token guard').toContain('Suite AQ-4')
+  expect(content, 'must have AQ-5 visual viewport tests').toContain('Suite AQ-5')
+  expect(content, 'must test 1920 viewport').toContain('1920')
+  expect(content, 'must test 1366 viewport').toContain('1366')
+  expect(content, 'must test mobile viewport').toContain('375')
+  expect(content, 'must check for forbidden tokens').toContain('FORBIDDEN_TOKENS')
+  expect(content, 'must check PHASE_7_REPORT token').toContain('PHASE_7_REPORT')
+  expect(content, 'must screenshot on test run').toContain('screenshot')
+  expect(content, 'must cover privacy page').toContain('/privacy')
+  expect(content, 'must cover strategy-engine').toContain('/strategy-engine')
+  expect(content, 'must cover evidence-ledger').toContain('/evidence-ledger')
+})
+
+
+
+
+
+
+
+
+
 

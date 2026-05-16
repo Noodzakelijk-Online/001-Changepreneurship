@@ -481,6 +481,15 @@ export default function OnboardingPage() {
         setSaving(false);
         return;
       }
+      // Use backend-computed first_action_path if provided; fall back to client-side slug
+      const backendPath = result.data?.first_action_path;
+      if (backendPath) {
+        markOnboardingDone();
+        if (startingPoint) setStartingPoint(startingPoint);
+        setSaving(false);
+        navigate(backendPath, { replace: true });
+        return;
+      }
     } catch (err) {
       setSaveError('Network error — could not save onboarding. Please check your connection and try again.');
       setSaving(false);

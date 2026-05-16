@@ -153,7 +153,7 @@ class TestPhase7DecisionMapping:
     def test_remain_stable_maps_to_stable(self):
         result = self._run('REMAIN_STABLE', scale_score=65)
         assert result['graduation_status'] == 'GRADUATED_STABLE_SMALL_VENTURE'
-        assert result['recommended_mode'] == 'optimization'
+        assert result['recommended_mode'] == 'monitoring'
 
     def test_seek_funding_with_strong_evidence_maps_to_funding(self):
         result = self._run('SEEK_FUNDING', scale_score=80)

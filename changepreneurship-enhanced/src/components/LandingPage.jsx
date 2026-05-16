@@ -211,6 +211,10 @@ function LandingPage() {
             A venture operating system that turns founder input, real evidence, risks, gates, and outputs into one
             connected model, so your next move is shaped by proof instead of guesswork.
           </p>
+          {/* TASK-24: CEO §3.1 honest feedback statement */}
+          <p className="mt-4 max-w-2xl text-sm text-slate-400 italic">
+            Unlike most tools, Changepreneurship will tell you to pause if your idea is not ready.
+          </p>
 
           <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
             {isAuthenticated ? (
@@ -237,7 +241,7 @@ function LandingPage() {
               <>
                 <Button size="lg" onClick={() => openAuth('register')} className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
                   <Zap className="h-5 w-5" />
-                  Build my venture system
+                  Start your readiness check — free
                   <ArrowRight className="h-5 w-5" />
                 </Button>
                 <Button
@@ -407,7 +411,7 @@ function LandingPage() {
               ) : (
                 <Button size="lg" onClick={() => openAuth('register')} className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
                   <Sparkles className="h-5 w-5" />
-                  Start building
+                  Start your readiness check — free
                   <ArrowRight className="h-5 w-5" />
                 </Button>
               )}

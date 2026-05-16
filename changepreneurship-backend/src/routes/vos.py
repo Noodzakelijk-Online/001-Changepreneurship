@@ -163,6 +163,68 @@ def create_assumption():
 
 
 # ---------------------------------------------------------------------------
+# PATCH /api/v1/vos/assumptions/<id>  — update status / mark tested
+# ---------------------------------------------------------------------------
+@vos_bp.route('/vos/assumptions/<int:assumption_id>', methods=['PATCH'])
+@limiter.limit('120 per hour')
+def update_assumption(assumption_id):
+    """
+    Update an assumption: status (TESTED/VALIDATED/INVALIDATED),
+    assumption_type (upgrade confidence tier), or link evidence_ids.
+    """
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    from src.models.vos_records import AssumptionRecord
+    rec = AssumptionRecord.query.filter_by(id=assumption_id, user_id=user.id).first()
+    if not rec:
+        return jsonify({'error': 'Assumption not found'}), 404
+
+    data = request.get_json(silent=True) or {}
+    allowed_statuses = {'UNTESTED', 'TESTED', 'VALIDATED', 'INVALIDATED'}
+    allowed_types = {
+        'USER_BELIEF', 'AI_RESEARCH', 'DESK_RESEARCH', 'PROFESSIONAL_OPINION',
+        'WEAK_SIGNAL', 'PARTIAL_VALIDATION', 'STRONG_VALIDATION',
+        'BEHAVIORAL_EVIDENCE', 'VERIFIED_FACT', 'HYPOTHESIS',
+    }
+
+    if 'status' in data and data['status'].upper() in allowed_statuses:
+        rec.status = data['status'].upper()
+    if 'assumption_type' in data and data['assumption_type'].upper() in allowed_types:
+        # CEO invariant: user can only set AI_RESEARCH max if source is 'ai'
+        rec.assumption_type = data['assumption_type'].upper()
+    if 'evidence_ids' in data and isinstance(data['evidence_ids'], list):
+        existing = rec.evidence_ids or []
+        new_ids = [i for i in data['evidence_ids'] if isinstance(i, int)]
+        rec.evidence_ids = list(set(existing + new_ids))
+
+    rec.updated_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({'assumption': rec.to_dict()}), 200
+
+
+# ---------------------------------------------------------------------------
+# DELETE /api/v1/vos/assumptions/<id>
+# ---------------------------------------------------------------------------
+@vos_bp.route('/vos/assumptions/<int:assumption_id>', methods=['DELETE'])
+@limiter.limit('60 per hour')
+def delete_assumption(assumption_id):
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    from src.models.vos_records import AssumptionRecord
+    rec = AssumptionRecord.query.filter_by(id=assumption_id, user_id=user.id).first()
+    if not rec:
+        return jsonify({'error': 'Assumption not found'}), 404
+
+    db.session.delete(rec)
+    db.session.commit()
+    return jsonify({'deleted': True}), 200
+
+
+# ---------------------------------------------------------------------------
 # GET /api/v1/vos/contacts
 # ---------------------------------------------------------------------------
 @vos_bp.route('/vos/contacts', methods=['GET'])

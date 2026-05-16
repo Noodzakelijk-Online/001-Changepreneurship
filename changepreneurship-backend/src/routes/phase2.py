@@ -33,6 +33,21 @@ _phase2_service = Phase2IdeaService()
 _assumption_tracker = AssumptionTracker()
 
 
+def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
+    """TASK-22: Non-blocking gate evaluation. Returns warn-only summary for phase response."""
+    try:
+        from src.services.phase_gate_evaluator import PhaseGateEvaluator
+        verdicts = PhaseGateEvaluator().evaluate_all(user_id, venture_id)
+        verdict = verdicts.get(phase_num, {})
+        required = verdict.get('validation_missing', [])
+        return {
+            'required_gates': [{'reason': r, 'met': False} for r in required],
+            'all_required_met': len(required) == 0,
+        }
+    except Exception:
+        return {'required_gates': [], 'all_required_met': True}
+
+
 # ---------------------------------------------------------------------------
 # POST /api/v1/phase2/submit
 # ---------------------------------------------------------------------------
@@ -88,8 +103,37 @@ def submit_phase2():
     except Exception as exc:
         logger.warning("Phase 2 action loop failed for user %s: %s — skipping", user.id, exc)
 
+    # --- TASK-03: Auto-persist AI-generated assumptions to AssumptionRecord table ---
+    if result.cvc_generated and result.assumptions:
+        try:
+            from src.models.vos_records import AssumptionRecord
+            for asmp in result.assumptions:
+                claim = (asmp.get('claim') or '').strip()
+                if not claim:
+                    continue
+                existing = AssumptionRecord.query.filter_by(
+                    user_id=user.id, assumption_text=claim[:500]
+                ).first()
+                if not existing:
+                    a_rec = AssumptionRecord(
+                        user_id=user.id,
+                        venture_id=venture_id,
+                        phase=2,
+                        assumption_text=claim[:500],
+                        assumption_type='AI_RESEARCH',  # CEO invariant: never VERIFIED_FACT
+                        status='UNTESTED',
+                    )
+                    db.session.add(a_rec)
+            db.session.commit()
+        except Exception as exc:
+            logger.warning("Phase 2 assumption auto-create failed for user %s: %s", user.id, exc)
+
+    # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
+    gates_summary = _evaluate_phase_gates(user.id, venture_id, phase_num=2)
+
     return jsonify({
         'venture_id': venture_id,
+        'gates': gates_summary,
         'idea_block_level': result.idea_block_level,
         'can_generate_cvc': result.can_generate_cvc,
         'clarity_score': result.clarity_score,
@@ -304,6 +348,7 @@ def _upsert_venture(user_id: int, responses: dict, result) -> VentureRecord:
             existing.idea_raw = responses['idea_description']
         if result.venture_type_hint and not existing.venture_type:
             existing.venture_type = result.venture_type_hint
+
         if result.cvc_generated and existing.status == VENTURE_STATUS_DRAFT:
             existing.status = VENTURE_STATUS_CLARIFIED
         existing.updated_at = datetime.utcnow()
@@ -329,3 +374,35 @@ def _upsert_venture(user_id: int, responses: dict, result) -> VentureRecord:
     db.session.add(venture)
     db.session.commit()
     return venture
+
+
+# ── TASK-10: Version History ──────────────────────────────────────────────────
+@phase2_bp.route('/phase2/history', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase2_history():
+    """Return version history of VentureRecord for the authenticated user."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    records = (
+        VentureRecord.query
+        .filter_by(user_id=user.id)
+        .order_by(VentureRecord.version.desc())
+        .all()
+    )
+    return jsonify({
+        'phase': 2,
+        'phase_label': 'Idea Discovery',
+        'deliverable': 'Clarified Venture Concept',
+        'versions': [
+            {
+                'version': r.version,
+                'is_latest': r.is_active,
+                'status': r.status,
+                'venture_type': r.venture_type,
+                'created_at': r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in records
+        ],
+    }), 200

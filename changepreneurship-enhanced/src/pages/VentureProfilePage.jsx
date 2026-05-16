@@ -9,12 +9,13 @@ import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext'
+import VersionHistoryDrawer from '../components/VersionHistoryDrawer.jsx' // TASK-10
 import {
   Loader2, RefreshCw, ArrowLeft, Brain, Lightbulb, Search,
   Building2, TestTube, Briefcase, Rocket,
   CheckCircle2, Lock, ChevronRight, Target, TrendingUp,
   AlertTriangle, Zap, Tag, BarChart3, ShieldAlert,
-  ThumbsUp, RotateCcw, Download, FlaskConical,
+  ThumbsUp, RotateCcw, Download, FlaskConical, History,
 } from 'lucide-react'
 
 const STATUS_COLORS = {
@@ -114,7 +115,7 @@ const PHASE_NUM_TO_ID = {
   7: 'business_prototype_testing',
 }
 
-function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables, onDeliverableAction }) {
+function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables, onDeliverableAction, onViewHistory }) {
   const IconComp = phase.icon
   const iconCls = ICON_COLOR[phase.color] || ICON_COLOR.cyan
   const hasData = data && Object.keys(data).length > 0
@@ -226,6 +227,22 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
                   Evidence basis
                 </Link>
               )}
+              {/* TASK-07: Venture Environment deep-link for Phase 6 */}
+              {phase.num === 6 && (
+                <Link to="/venture-environment"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-400 hover:bg-indigo-500/20 transition-colors">
+                  <Building2 className="h-3 w-3" />
+                  View Environment
+                </Link>
+              )}
+              {/* TASK-10: Version History */}
+              {onViewHistory && (
+                <button onClick={onViewHistory}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-gray-500 hover:text-gray-300 hover:bg-white/10 transition-colors">
+                  <History className="h-3 w-3" />
+                  History
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -313,8 +330,10 @@ export default function VentureProfilePage() {
   const [venture, setVenture]             = useState(null)
   const [loading, setLoading]             = useState(true)
   const [err, setErr]                     = useState('')
-  const [refreshing, setRefreshing]       = useState(false)
+  const [historyPhase, setHistoryPhase]   = useState(null) // TASK-10
   const { ventureState, deliverables: ventureDeliverables, phaseGates, refresh: refreshVentureState } = useVentureState()
+
+  const [refreshing, setRefreshing]       = useState(false)
 
   async function load(refresh = false) {
     if (refresh) setRefreshing(true)
@@ -594,12 +613,20 @@ export default function VentureProfilePage() {
                 phaseProgress={phaseGates}
                 ventureDeliverables={ventureDeliverables}
                 onDeliverableAction={() => { load(true); refreshVentureState(); }}
+                onViewHistory={phase.num <= 6 ? () => setHistoryPhase(phase.num) : undefined} // TASK-10
               />
             ))}
           </div>
         </div>
 
       </div>
+
+      {/* TASK-10: Version History Drawer */}
+      <VersionHistoryDrawer
+        phaseNum={historyPhase}
+        open={historyPhase !== null}
+        onClose={() => setHistoryPhase(null)}
+      />
     </div>
   )
 }

@@ -28,6 +28,27 @@ _PHASE_ORDER = [
     'first_customers', 'funding_readiness',
 ]
 
+# TASK-02: Language replacements per user type (CEO §2.2, §2.5)
+_LANGUAGE_MAP: Dict[str, Dict[str, str]] = {
+    'IMPACT_FOUNDER': {
+        'customer': 'beneficiary',
+        'customers': 'beneficiaries',
+        'startup': 'social enterprise',
+        'revenue': 'funding/donations',
+    },
+    'LOCAL_SERVICE': {
+        'scale': 'serve more clients',
+        'VC': 'business loan',
+        'pitch deck': 'service portfolio',
+        'startup': 'local business',
+    },
+    'DEEP_TECH': {
+        'customer': 'user/customer',
+        'launch': 'pilot',
+        'growth': 'commercialization',
+    },
+}
+
 
 class VentureGuidanceService:
     """
@@ -132,6 +153,10 @@ class VentureGuidanceService:
             phase_status=phase_status,
             current_phase_id=current_phase_id,
         )
+
+        # TASK-02: Adapt language for user type (CEO §2.2, §2.5)
+        user_type = state.get('user_type', 'STANDARD') or 'STANDARD'
+        next_action = self._adapt_for_user_type(next_action, user_type)
 
         return {
             'current_position':       current_position,
@@ -333,6 +358,24 @@ class VentureGuidanceService:
             'risk_reduced':    'oversight',
             'priority':        7,
         }
+
+    # ------------------------------------------------------------------
+    def _adapt_for_user_type(self, action: Dict[str, Any], user_type: str) -> Dict[str, Any]:
+        """
+        TASK-02: Replace generic startup language with user-type-specific language.
+        Only mutates string fields: title, why_now, expected_effect.
+        Returns action with user_type_adapted flag set.
+        """
+        replacements = _LANGUAGE_MAP.get(user_type, {})
+        if not replacements:
+            action['user_type_adapted'] = False
+            return action
+        for field in ('title', 'why_now', 'expected_effect'):
+            if isinstance(action.get(field), str):
+                for old, new in replacements.items():
+                    action[field] = action[field].replace(old, new)
+        action['user_type_adapted'] = True
+        return action
 
     # ------------------------------------------------------------------
     def _get_stale_items(self, state: dict) -> List[Dict[str, Any]]:

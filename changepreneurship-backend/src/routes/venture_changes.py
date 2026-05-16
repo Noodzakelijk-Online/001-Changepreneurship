@@ -227,3 +227,57 @@ def _build_change_feed(user_id: int, limit: int = 10, days: int = 14):
     """Thin wrapper around _collect_changes for use by other routes (e.g. snapshot export)."""
     since = datetime.utcnow() - timedelta(days=days)
     return _collect_changes(user_id, since=since, limit=limit)
+
+
+# ---------------------------------------------------------------------------
+# TASK-04: Pending Change Impacts
+# ---------------------------------------------------------------------------
+
+@venture_changes_bp.route('/venture/pending-impacts', methods=['GET'])
+@limiter.limit('120 per hour')
+def get_pending_impacts():
+    """
+    TASK-04: Return unacknowledged change impact records for the current user.
+    Impacts are stored as DecisionRecord rows with decision_type='CHANGE_IMPACT'.
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    from src.models.vos_records import DecisionRecord
+    impacts = (
+        DecisionRecord.query
+        .filter_by(user_id=user.id, decision_type='CHANGE_IMPACT', status='OPEN')
+        .order_by(DecisionRecord.created_at.desc())
+        .limit(10)
+        .all()
+    )
+    return jsonify({
+        'impacts': [i.to_dict() for i in impacts],
+        'count': len(impacts),
+    }), 200
+
+
+@venture_changes_bp.route('/venture/impacts/<int:impact_id>/acknowledge', methods=['POST'])
+@limiter.limit('120 per hour')
+def acknowledge_impact(impact_id):
+    """
+    TASK-04: Mark a change impact as acknowledged by the user (MADE status).
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    from src.models.vos_records import DecisionRecord
+    from src.models.assessment import db
+    impact = DecisionRecord.query.filter_by(
+        id=impact_id, user_id=user.id, decision_type='CHANGE_IMPACT'
+    ).first()
+    if not impact:
+        return jsonify({'error': 'Impact not found'}), 404
+
+    impact.status = 'MADE'
+    impact.decided_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({'impact': impact.to_dict()}), 200
+

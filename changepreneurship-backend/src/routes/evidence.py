@@ -47,8 +47,10 @@ VALID_STRENGTHS = set(EVIDENCE_STRENGTH_ORDER)
 
 # ---------------------------------------------------------------------------
 # POST /api/v1/evidence
+# POST /api/v1/evidence/ledger — compatibility alias used by older UI/tests
 # ---------------------------------------------------------------------------
 @evidence_bp.route('/evidence', methods=['POST'])
+@evidence_bp.route('/evidence/ledger', methods=['POST'])
 @limiter.limit('120 per hour')
 def add_evidence():
     """
@@ -82,9 +84,20 @@ def add_evidence():
         return jsonify({'error': 'Request body must be a JSON object'}), 400
 
     # --- Validate required fields ---
-    evidence_type = data.get('evidence_type', '').strip().lower()
-    strength = (data.get('strength') or 'BELIEF').strip().upper()
-    description = (data.get('description') or '').strip()
+    # Canonical fields: evidence_type, strength, description.
+    # Legacy `/evidence/ledger` callers used entry_type, confidence_level, summary.
+    evidence_type = (data.get('evidence_type') or data.get('entry_type') or '').strip().lower()
+    evidence_type = {
+        'customer_interview': 'customer_interview',
+        'customer interview': 'customer_interview',
+    }.get(evidence_type, evidence_type)
+    strength = (data.get('strength') or data.get('confidence_level') or 'BELIEF').strip().upper()
+    strength = {
+        'HIGH': 'DIRECT',
+        'MEDIUM': 'INDIRECT',
+        'LOW': 'BELIEF',
+    }.get(strength, strength)
+    description = (data.get('description') or data.get('summary') or '').strip()
 
     if not evidence_type:
         return jsonify({'error': 'evidence_type is required'}), 400
@@ -161,18 +174,55 @@ def add_evidence():
     except Exception:
         state_refreshed = False
 
+    # --- S6-1: Write VOS MetricRecord for evidence add event (non-blocking) ---
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        _vos = VentureOperatingRecordService()
+        _vos.record_metric_event(
+            user.id,
+            venture_id,
+            metric_type='EVIDENCE_ADDED',
+            metric_value=1.0,
+            event_source=strength,
+            source_evidence_id=entry.id,
+            phase=phase,
+        )
+    except Exception:
+        pass
+
+    # --- S7-1: Compute claim-level impact for this evidence ---
+    evidence_impact = None
+    try:
+        from src.services.evidence_impact_service import EvidenceImpactService
+        evidence_impact = EvidenceImpactService().compute_impact(
+            evidence_type=evidence_type,
+            strength=strength,
+            phase=phase,
+            description=description,
+        )
+    except Exception:
+        pass
+
     return jsonify({
+        'id': entry.id,
+        'entry_type': entry.evidence_type.upper(),
+        'evidence_type': entry.evidence_type,
+        'strength': entry.strength,
+        'description': entry.description,
         'entry': entry.to_dict(),
         'changes_decision': decision_impact,
         'strength_feedback': feedback,
         'venture_state_refreshed': state_refreshed,
+        'impact': evidence_impact,
     }), 201
 
 
 # ---------------------------------------------------------------------------
 # GET /api/v1/evidence
+# GET /api/v1/evidence/ledger — compatibility alias used by older UI/tests
 # ---------------------------------------------------------------------------
 @evidence_bp.route('/evidence', methods=['GET'])
+@evidence_bp.route('/evidence/ledger', methods=['GET'])
 @limiter.limit('300 per hour')
 def list_evidence():
     """

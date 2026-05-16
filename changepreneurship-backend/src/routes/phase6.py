@@ -245,3 +245,332 @@ def get_environment():
     except Exception as exc:
         logger.warning("Phase 6 environment auto-gen failed for user %s: %s", user.id, exc)
         return jsonify({'environment': None}), 200
+
+
+# ── TASK-10: Version History ──────────────────────────────────────────────────
+@phase6_bp.route('/phase6/history', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase6_history():
+    """Return version history of VentureEnvironment for the authenticated user."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    rows = (
+        VentureEnvironment.query
+        .filter_by(user_id=user.id)
+        .order_by(VentureEnvironment.generated_at.desc())
+        .all()
+    )
+    return jsonify({
+        'phase': 6,
+        'phase_label': 'Business Development',
+        'deliverable': 'Venture Environment',
+        'versions': [
+            {
+                'version':           i + 1,
+                'is_latest':         i == 0,
+                'decision':          r.decision,
+                'readiness_score':   r.readiness_score,
+                'operational_ready': r.operational_ready,
+                'created_at':        r.generated_at.isoformat() if r.generated_at else None,
+            }
+            for i, r in enumerate(rows)
+        ],
+    }), 200
+
+
+# ── S2-2: GET /api/v1/venture-environment/workspace ──────────────────────────
+@phase6_bp.route('/venture-environment/workspace', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_venture_workspace():
+    """
+    S2-2: Venture Environment working workspace.
+    Returns 12 component modules aggregated from VOS records, deliverables,
+    phase data, and post-journey roadmap.
+
+    Each module:
+      {
+        id, title, description, status, exists,
+        missing_because, action, source_records, preview
+      }
+    Status: COMPLETE | PARTIAL | DRAFT | MISSING | BLOCKED
+    """
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    uid = user.id
+    venture = _active_venture(uid)
+    vid = venture.id if venture else None
+
+    # ── Collect data from various sources ────────────────────────────────────
+    from src.models.vos_records import (
+        DocumentRecord, TaskRecord, MetricRecord, RiskRecord, DecisionRecord,
+    )
+    from src.models.venture_record import VentureRecord
+    from src.models.ecosystem import EvidenceLedgerEntry
+
+    def _count(model, **filters):
+        try:
+            return model.query.filter_by(user_id=uid, **filters).count()
+        except Exception:
+            return 0
+
+    def _first(model, **filters):
+        try:
+            return model.query.filter_by(user_id=uid, **filters).order_by(model.id.desc()).first()
+        except Exception:
+            return None
+
+    # VOS record counts
+    doc_count        = _count(DocumentRecord)
+    doc_approved     = _count(DocumentRecord, status='APPROVED')
+    task_count       = _count(TaskRecord)
+    task_active      = _count(TaskRecord, status='APPROVED')
+    task_done        = _count(TaskRecord, status='COMPLETED')
+    metric_count     = _count(MetricRecord)
+    risk_count       = _count(RiskRecord)
+    decision_count   = _count(DecisionRecord)
+    evidence_count   = _count(EvidenceLedgerEntry)
+
+    # Phase 6 environment
+    ve = (
+        VentureEnvironment.query.filter_by(user_id=uid)
+        .order_by(VentureEnvironment.generated_at.desc()).first()
+    )
+    env_data = ve.environment_data or {} if ve else {}
+    env_score = ve.readiness_score if ve else None
+
+    # VentureRecord
+    vr = venture
+
+    # Post-journey roadmap preview (non-blocking)
+    roadmap_preview = None
+    try:
+        from src.services.post_journey_roadmap_service import PostJourneyRoadmapService
+        from src.services.venture_state_service import VentureStateService
+        _state = VentureStateService().get_or_compute(uid)
+        roadmap_preview = PostJourneyRoadmapService().build(uid, _state)
+    except Exception:
+        pass
+
+    # Deliverables (non-blocking)
+    deliverables_status = {}
+    try:
+        from src.services.venture_state_service import VentureStateService
+        _state = VentureStateService().get_or_compute(uid)
+        _dlvs = _state.get('deliverables', {})
+        deliverables_status = {k: v.get('status') for k, v in _dlvs.items()}
+    except Exception:
+        pass
+
+    # ── Build component modules ───────────────────────────────────────────────
+    def _module(id_, title, description, exists, source_records=None, preview=None,
+                status_override=None, missing_because=None, action=None):
+        if status_override:
+            status = status_override
+        elif not exists:
+            status = 'MISSING'
+        else:
+            status = 'COMPLETE'
+        return {
+            'id': id_,
+            'title': title,
+            'description': description,
+            'status': status,
+            'exists': exists,
+            'missing_because': missing_because,
+            'action': action or (
+                {'type': 'VIEW', 'url': '/deliverables', 'label': 'View'}
+                if exists else
+                {'type': 'COMPLETE_PHASE', 'url': '/assessment', 'label': 'Complete phase to generate'}
+            ),
+            'source_records': source_records or [],
+            'preview': preview,
+        }
+
+    phase_6_done = ve is not None
+    phase_7_done = deliverables_status.get('phase_7') in ('APPROVED', 'DRAFT', 'CURRENT')
+
+    # 1. Venture Summary
+    venture_name = (vr.idea_raw or vr.idea_clarified or '') if vr else ''
+    mod_venture_summary = _module(
+        'venture_summary', 'Approved Venture Summary',
+        'Core venture statement, validated assumptions, and evidence basis.',
+        exists=bool(vr and venture_name),
+        preview={'name': venture_name[:120]} if venture_name else None,
+        action={'type': 'VIEW', 'url': '/venture-profile', 'label': 'View venture profile'},
+        missing_because=None if vr else 'Complete Phase 2 to create your venture record',
+    )
+
+    # 2. Business Plan
+    bp_status = deliverables_status.get('phase_4')
+    mod_business_plan = _module(
+        'business_plan', 'Business / Venture Plan',
+        '10-pillar business plan with revenue model, cost structure, and operating strategy.',
+        exists=bool(bp_status),
+        status_override='APPROVED' if bp_status == 'APPROVED' else ('DRAFT' if bp_status else None),
+        preview={'phase': 4, 'status': bp_status} if bp_status else None,
+        action={'type': 'EXPORT', 'url': '/export/phase_4', 'label': 'Export plan'} if bp_status else
+               {'type': 'COMPLETE_PHASE', 'url': '/assessment', 'label': 'Complete Phase 4'},
+        missing_because=None if bp_status else 'Complete Phase 4 (Business Pillars) to generate your plan',
+    )
+
+    # 3. Pitch Materials
+    pitch_doc = _first(DocumentRecord, document_type='PITCH_DECK')
+    mod_pitch = _module(
+        'pitch_materials', 'Pitch Materials',
+        'Investor-ready pitch deck outline, key metrics, and story arc.',
+        exists=bool(pitch_doc or (phase_6_done and env_data.get('pitch_summary'))),
+        preview={'summary': (env_data.get('pitch_summary') or '')[:200]} if env_data.get('pitch_summary') else None,
+        action={'type': 'VIEW', 'url': '/deliverables', 'label': 'Review pitch draft'},
+        missing_because='Approve Phase 4 and complete Phase 6 to generate pitch materials' if not pitch_doc else None,
+    )
+
+    # 4. Financial Model
+    fin_doc = _first(DocumentRecord, document_type='FINANCIAL_MODEL')
+    mod_finance = _module(
+        'financial_model', 'Financial Model',
+        'Revenue projections, cost model, runway estimate, and funding need.',
+        exists=bool(fin_doc or env_data.get('financial_summary')),
+        preview={'summary': (env_data.get('financial_summary') or '')[:200]} if env_data.get('financial_summary') else None,
+        action={'type': 'VIEW', 'url': '/deliverables', 'label': 'Review financial model'},
+        missing_because='Complete Phase 6 and Phase 4 to generate the financial model' if not fin_doc else None,
+    )
+
+    # 5. Task Board
+    mod_tasks = _module(
+        'task_board', 'Task Board',
+        f'Active tasks from approved actions. {task_active} active, {task_done} completed.',
+        exists=bool(task_count > 0),
+        source_records=[{'type': 'TaskRecord', 'count': task_count, 'active': task_active}],
+        preview={'active': task_active, 'done': task_done, 'total': task_count},
+        action={'type': 'VIEW', 'url': '/action-center', 'label': 'View tasks'},
+        status_override='PARTIAL' if task_count > 0 and task_done < task_count else
+                        ('COMPLETE' if task_done >= task_count > 0 else 'MISSING'),
+        missing_because='Approve actions to create tasks in your task board' if task_count == 0 else None,
+    )
+
+    # 6. SOPs / Workflows
+    sop_doc = _first(DocumentRecord, document_type='SOP')
+    mod_sops = _module(
+        'sops_workflows', 'Operating Procedures',
+        'Standard operating procedures and workflow documentation.',
+        exists=bool(sop_doc or env_data.get('operating_procedures')),
+        preview={'excerpt': (env_data.get('operating_procedures') or '')[:200]} if env_data.get('operating_procedures') else None,
+        action={'type': 'VIEW', 'url': '/deliverables', 'label': 'View procedures'},
+        missing_because='Complete Phase 6 and document your operating procedures' if not sop_doc else None,
+    )
+
+    # 7. Outreach Templates
+    from src.models.user_action import UserAction
+    outreach_count = 0
+    try:
+        outreach_count = UserAction.query.filter(
+            UserAction.user_id == uid,
+            UserAction.action_type.in_(['DRAFT_OUTREACH', 'DRAFT_FOLLOWUP', 'SEND_OUTREACH']),
+            UserAction.approval_status.in_(['APPROVED', 'EXECUTED', 'OUTCOME_RECORDED']),
+        ).count()
+    except Exception:
+        pass
+    mod_outreach = _module(
+        'outreach_templates', 'Outreach Templates',
+        f'Customer, investor, mentor, and partner outreach templates. {outreach_count} created.',
+        exists=bool(outreach_count > 0),
+        preview={'count': outreach_count},
+        action={'type': 'VIEW', 'url': '/action-center', 'label': 'View outreach actions'},
+        missing_because='Approve outreach actions in Action Center to build your template library' if outreach_count == 0 else None,
+    )
+
+    # 8. Risk Register
+    mod_risks = _module(
+        'risk_register', 'Risk Register',
+        f'Strategic and operational risks. {risk_count} recorded.',
+        exists=bool(risk_count > 0),
+        source_records=[{'type': 'RiskRecord', 'count': risk_count}],
+        preview={'count': risk_count},
+        action={'type': 'VIEW', 'url': '/venture-profile', 'label': 'View risk register'},
+        status_override='PARTIAL' if risk_count > 0 else None,
+        missing_because='Complete Phase 4 and record strategic risks' if risk_count == 0 else None,
+    )
+
+    # 9. Dashboard Metrics
+    mod_metrics = _module(
+        'dashboard_metrics', 'Dashboard Metrics',
+        f'Venture metrics and benchmarks. {metric_count} recorded.',
+        exists=bool(metric_count > 0),
+        source_records=[{'type': 'MetricRecord', 'count': metric_count}],
+        preview={'count': metric_count},
+        action={'type': 'VIEW', 'url': '/value-zone', 'label': 'View metrics'},
+        status_override='PARTIAL' if metric_count > 0 else None,
+        missing_because='Record outcomes and execute actions to build your metrics dashboard' if metric_count == 0 else None,
+    )
+
+    # 10. Tool Recommendations
+    tools = (env_data.get('tool_recommendations') or env_data.get('recommended_tools') or [])
+    mod_tools = _module(
+        'tool_recommendations', 'Tool & Integration Recommendations',
+        'Recommended tools for operations, sales, finance, and communication.',
+        exists=bool(tools or phase_6_done),
+        preview={'tools': tools[:5] if tools else [], 'phase_6_complete': phase_6_done},
+        action={'type': 'VIEW', 'url': '/venture-environment', 'label': 'Review tools'},
+        missing_because='Complete Phase 6 to generate tool recommendations' if not phase_6_done else None,
+    )
+
+    # 11. Evidence & Decision Log
+    mod_decisions = _module(
+        'evidence_decisions', 'Evidence & Decision Log',
+        f'{evidence_count} evidence entries, {decision_count} decisions recorded.',
+        exists=bool(evidence_count > 0 or decision_count > 0),
+        source_records=[
+            {'type': 'EvidenceLedgerEntry', 'count': evidence_count},
+            {'type': 'DecisionRecord', 'count': decision_count},
+        ],
+        preview={'evidence_count': evidence_count, 'decision_count': decision_count},
+        action={'type': 'VIEW', 'url': '/evidence', 'label': 'View evidence ledger'},
+        status_override='PARTIAL' if (evidence_count > 0 or decision_count > 0) else None,
+        missing_because='Record action outcomes to build your evidence and decision log' if evidence_count == 0 else None,
+    )
+
+    # 12. 30/60/90 Roadmap Preview
+    roadmap_items_count = 0
+    roadmap_workstreams = []
+    if roadmap_preview and isinstance(roadmap_preview, dict):
+        for period in ('days_0_30', 'days_31_60', 'days_61_90'):
+            roadmap_items_count += len(roadmap_preview.get(period) or [])
+        roadmap_workstreams = roadmap_preview.get('workstreams', [])
+
+    mod_roadmap = _module(
+        'roadmap_preview', '30/60/90-Day Roadmap Preview',
+        f'Post-journey operating roadmap. {roadmap_items_count} items across {len(roadmap_workstreams)} workstreams.',
+        exists=bool(roadmap_items_count > 0),
+        preview={
+            'items': roadmap_items_count,
+            'workstreams': roadmap_workstreams[:4],
+        } if roadmap_items_count else None,
+        action={'type': 'VIEW', 'url': '/post-journey', 'label': 'View full roadmap'},
+        missing_because='Complete Phase 7 to unlock your 30/60/90-day roadmap' if not phase_7_done else None,
+    )
+
+    components = [
+        mod_venture_summary, mod_business_plan, mod_pitch, mod_finance,
+        mod_tasks, mod_sops, mod_outreach, mod_risks,
+        mod_metrics, mod_tools, mod_decisions, mod_roadmap,
+    ]
+
+    complete_count = sum(1 for c in components if c['status'] == 'COMPLETE')
+    partial_count  = sum(1 for c in components if c['status'] == 'PARTIAL')
+    exists_count   = sum(1 for c in components if c['exists'])
+
+    return jsonify({
+        'components': components,
+        'total': len(components),
+        'complete_count': complete_count,
+        'partial_count': partial_count,
+        'exists_count': exists_count,
+        'readiness_score': env_score,
+        'phase_6_complete': phase_6_done,
+        'source_version': 'venture_workspace_v1',
+    }), 200
+

@@ -29,6 +29,21 @@ phase5_bp = Blueprint('phase5', __name__)
 _svc = Phase5ConceptService()
 
 
+def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
+    """TASK-22: Non-blocking gate evaluation. Returns warn-only summary for phase response."""
+    try:
+        from src.services.phase_gate_evaluator import PhaseGateEvaluator
+        verdicts = PhaseGateEvaluator().evaluate_all(user_id, venture_id)
+        verdict = verdicts.get(phase_num, {})
+        required = verdict.get('validation_missing', [])
+        return {
+            'required_gates': [{'reason': r, 'met': False} for r in required],
+            'all_required_met': len(required) == 0,
+        }
+    except Exception:
+        return {'required_gates': [], 'all_required_met': True}
+
+
 def _active_venture(user_id: int) -> VentureRecord | None:
     return (
         VentureRecord.query
@@ -134,6 +149,15 @@ def submit_concept_test():
     if error:
         return jsonify(error), code
 
+    # TASK-17: Subscription gate — Phase 5 requires EXPLORER tier or above
+    try:
+        from src.services.subscription_service import SubscriptionService
+        gate = SubscriptionService().ensure_access(user.id, 'phase5')
+        if gate:
+            return jsonify(gate[0]), gate[1]
+    except Exception:
+        pass  # Fail-open: subscription check must not block access on error
+
     locked = require_phase_unlocked(user.id, 'product_concept_testing')
     if locked:
         return locked
@@ -176,8 +200,11 @@ def submit_concept_test():
     except Exception as exc:
         logger.warning("Phase 5 action loop failed for user %s: %s \u2014 skipping", user.id, exc)
 
+    # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
+    gates_summary = _evaluate_phase_gates(user.id, venture.id if venture else None, phase_num=5)
     payload = result_row.to_dict()
     payload['result'] = result_row.result_data or {}
+    payload['gates'] = gates_summary
     return jsonify(payload), 201
 
 
@@ -245,3 +272,36 @@ def get_result():
     except Exception as exc:
         logger.warning("Phase 5 result auto-gen failed for user %s: %s", user.id, exc)
         return jsonify({'result': None}), 200
+
+
+# ── TASK-10: Version History ──────────────────────────────────────────────────
+@phase5_bp.route('/phase5/history', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase5_history():
+    """Return version history of ConceptTestResult for the authenticated user."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    from src.models.concept_testing import ConceptTestResult
+    results = (
+        ConceptTestResult.query
+        .filter_by(user_id=user.id)
+        .order_by(ConceptTestResult.generated_at.desc())
+        .all()
+    )
+    return jsonify({
+        'phase': 5,
+        'phase_label': 'Concept Testing',
+        'deliverable': 'Concept Test Result',
+        'versions': [
+            {
+                'version':    i + 1,
+                'is_latest':  i == 0,
+                'decision':   r.decision,
+                'ready_for_business_dev': r.ready_for_business_dev,
+                'created_at': r.generated_at.isoformat() if r.generated_at else None,
+            }
+            for i, r in enumerate(results)
+        ],
+    }), 200

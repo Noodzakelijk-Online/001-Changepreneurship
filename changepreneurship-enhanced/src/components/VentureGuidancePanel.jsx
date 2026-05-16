@@ -19,7 +19,7 @@ import apiService from '../services/api'
 import {
   ArrowRight, AlertTriangle, CheckCircle2, Clock,
   RefreshCw, ChevronDown, ChevronUp, Zap, ShieldAlert,
-  Lock, AlertCircle, Loader2, Trophy,
+  Lock, AlertCircle, Loader2, Trophy, Users,
 } from 'lucide-react'
 
 // Priority level → display style
@@ -59,7 +59,7 @@ export default function VentureGuidancePanel({ compact = false }) {
   const [guidance, setGuidance]   = useState(null)
   const [loading, setLoading]     = useState(true)
   const [error, setError]         = useState(null)
-  const [showWarnings, setShowWarnings] = useState(false)
+  const [showWarnings, setShowWarnings] = useState(true)
 
   const fetchGuidance = useCallback(async () => {
     setLoading(true)
@@ -167,13 +167,13 @@ export default function VentureGuidancePanel({ compact = false }) {
             {nextAction.graduation_modes.map(m => {
               // Each mode links to the most relevant existing page
               const modeLinks = {
-                operations:     '/venture-profile',
-                growth:         '/evidence-ledger',
-                funding:        '/venture-profile',
-                optimization:   '/post-journey',
-                accountability:  '/action-center',
-                monitoring:     '/post-journey',
-                new_venture:    '/mode/new_venture',
+                operations:     '/mode/continue',
+                growth:         '/mode/scale',
+                funding:        '/mode/scale',
+                optimization:   '/mode/optimization',
+                accountability:  '/mode/pause',
+                monitoring:     '/mode/monitoring',
+                new_venture:    '/mode/pivot',
               }
               const to = modeLinks[m.id] || '/venture-profile'
               return (
@@ -258,6 +258,16 @@ export default function VentureGuidancePanel({ compact = false }) {
             </>
           )}
         </div>
+      )}
+
+      {/* TASK-11: Mentor CTA when action type suggests it */}
+      {nextAction?.type === 'FIND_MENTOR' && (
+        <Link to="/action-center"
+          className="flex items-center gap-2 text-xs text-indigo-400 hover:text-indigo-300 bg-indigo-500/5 border border-indigo-500/15 rounded-lg px-3 py-2 transition-colors">
+          <Users className="h-3.5 w-3.5 flex-shrink-0" />
+          <span>Start mentor search in Action Center</span>
+          <ArrowRight className="h-3 w-3 ml-auto" />
+        </Link>
       )}
     </div>
   )

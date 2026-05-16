@@ -827,6 +827,125 @@ class VentureOperatingRecordService:
         except Exception:
             logger.exception('[VOS] could not record deliverable export user_id=%d', user_id)
 
+    def record_operating_plan_approved(
+        self,
+        user_id: int,
+        venture_id: int | None,
+        action,
+        roadmap_items: list | None = None,
+        mode_id: str | None = None,
+    ) -> dict:
+        """
+        S5-2: Create DocumentRecord + TaskRecords + MetricRecords + DecisionRecord
+        when an operating plan action (APPROVE_OPERATING_MODE / CREATE_90_DAY_OPERATING_PLAN)
+        is approved.
+
+        Returns summary dict with created record IDs for the frontend "Plan activated" view.
+        """
+        from src.models.vos_records import (
+            DocumentRecord, TaskRecord, MetricRecord, DecisionRecord
+        )
+        from src.models.assessment import db
+
+        created: dict = {
+            'document_id': None,
+            'task_ids': [],
+            'metric_ids': [],
+            'decision_id': None,
+            'mode_id': mode_id,
+            'items_activated': 0,
+        }
+        try:
+            # 1. DocumentRecord for the operating plan
+            plan_title = f'{(mode_id or "operating").replace("_", " ").title()} Operating Plan'
+            doc = DocumentRecord.query.filter_by(
+                user_id=user_id,
+                document_type='OPERATING_PLAN',
+            ).first()
+            if doc:
+                doc.status = 'APPROVED'
+                doc.approved_at = datetime.utcnow()
+                doc.updated_at = datetime.utcnow()
+            else:
+                doc = DocumentRecord(
+                    user_id=user_id,
+                    venture_id=venture_id,
+                    document_type='OPERATING_PLAN',
+                    title=plan_title,
+                    status='APPROVED',
+                    source_ids=[action.id],
+                    evidence_ids=[],
+                    external_ready=False,
+                    approved_at=datetime.utcnow(),
+                )
+                db.session.add(doc)
+            db.session.flush()
+            created['document_id'] = doc.id
+
+            # 2. TaskRecord for each roadmap item (period 0_30 = HIGH priority)
+            for item in (roadmap_items or []):
+                item_id = item.get('id', '')
+                title_str = item.get('title', 'Operating plan task')
+                period = item.get('period', '0_30')
+                priority_int = 4 if period == '0_30' else (3 if period == '31_60' else 2)
+                task = TaskRecord.query.filter_by(
+                    user_id=user_id,
+                    title=title_str[:200],
+                ).first()
+                if not task:
+                    task = TaskRecord(
+                        user_id=user_id,
+                        venture_id=venture_id,
+                        title=title_str[:200],
+                        task_type='MANUAL_EXECUTION',
+                        status='APPROVED',
+                        priority=priority_int,
+                        source_action_id=action.id,
+                        description=item.get('workstream', 'Operations'),
+                    )
+                    db.session.add(task)
+                    db.session.flush()
+                    created['task_ids'].append(task.id)
+                created['items_activated'] += 1
+
+            # 3. MetricRecord for KPI tracking
+            kpi_metric = MetricRecord(
+                user_id=user_id,
+                venture_id=venture_id,
+                metric_type='OPERATING_PLAN_TASKS_ACTIVATED',
+                metric_value=float(len(roadmap_items or [])),
+                phase=None,
+                event_source='operating_plan_approval',
+                source_action_id=action.id,
+            )
+            db.session.add(kpi_metric)
+            db.session.flush()
+            created['metric_ids'].append(kpi_metric.id)
+
+            # 4. DecisionRecord for the operating mode choice
+            decision = DecisionRecord(
+                user_id=user_id,
+                venture_id=venture_id,
+                decision_type='OPERATING_MODE_SELECTED',
+                decision_text=f'Operating mode approved: {mode_id or "unspecified"}. Plan activated.',
+                rationale=f'Founder approved the {plan_title} after completing all 7 phases.',
+                source_action_id=action.id,
+                decided_at=datetime.utcnow(),
+                status='MADE',
+            )
+            db.session.add(decision)
+            db.session.flush()
+            created['decision_id'] = decision.id
+
+            db.session.commit()
+            logger.info(
+                '[VOS] operating plan activated user_id=%d doc=%d tasks=%d decision=%d',
+                user_id, doc.id, len(created['task_ids']), decision.id
+            )
+        except Exception:
+            logger.exception('[VOS] could not record operating plan approval user_id=%d', user_id)
+        return created
+
     def record_metric_event(
         self,
         user_id: int,

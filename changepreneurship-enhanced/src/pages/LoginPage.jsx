@@ -59,6 +59,14 @@ const LoginPage = () => {
         }
 
         if (onboardingDone) {
+          // TASK-05: check re-entry level before routing to dashboard
+          try {
+            const reentryRes = await apiService.request('/v1/routing/reentry')
+            if (reentryRes.success && (reentryRes.data?.inactivity_level || 0) >= 2 && from === '/dashboard') {
+              navigate('/welcome-back', { replace: true })
+              return
+            }
+          } catch (_) {}
           navigate(from, { replace: true });
           return;
         }

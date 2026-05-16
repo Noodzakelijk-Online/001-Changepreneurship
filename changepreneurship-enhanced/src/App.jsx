@@ -73,6 +73,16 @@ import ConsentSettingsPage from "./pages/ConsentSettingsPage.jsx";
 import ValueZonePage from "./pages/ValueZonePage.jsx";
 import MindMappingPage from "./pages/MindMappingPage.jsx";
 import OnboardingPage from "./pages/OnboardingPage.jsx";
+import StabilizationTrackPage from "./pages/StabilizationTrackPage.jsx"; // TASK-09
+import ReentryPage from "./pages/ReentryPage.jsx"; // TASK-05
+import AssumptionTrackerPage from "./pages/AssumptionTrackerPage.jsx"; // TASK-03
+import VentureEnvironmentPage from "./pages/VentureEnvironmentPage.jsx"; // TASK-07
+import AdminAnalyticsPage from "./pages/AdminAnalyticsPage.jsx"; // TASK-12
+import ClosurePivotPage from "./pages/ClosurePivotPage.jsx"; // TASK-19
+import ProfessionalReferralPage from "./pages/ProfessionalReferralPage.jsx"; // TASK-21
+import PricingPage from "./pages/PricingPage.jsx"; // TASK-17
+import BillingPage from "./pages/BillingPage.jsx"; // TASK-17
+import PrivacyPage from "./pages/PrivacyPage.jsx"; // S11-1
 import { useAuth } from "./contexts/AuthContext";
 
 // slugToPhaseId now imported from central mapping
@@ -570,6 +580,16 @@ function App() {
                 <Route path="/value-zone" element={<ValueZonePage />} />
                 <Route path="/mind-mapping" element={<MindMappingPage />} />
                 <Route path="/onboarding" element={<OnboardingPage />} />
+                <Route path="/prepare" element={<StabilizationTrackPage />} /> {/* TASK-09 */}
+                <Route path="/welcome-back" element={<ReentryPage />} /> {/* TASK-05 */}
+                <Route path="/assumptions" element={<AssumptionTrackerPage />} /> {/* TASK-03 */}
+                <Route path="/venture-environment" element={<VentureEnvironmentPage />} /> {/* TASK-07 */}
+                <Route path="/admin/analytics" element={<AdminAnalyticsPage />} /> {/* TASK-12 */}
+                <Route path="/pivot-or-close" element={<ClosurePivotPage />} /> {/* TASK-19 */}
+                <Route path="/get-professional-help" element={<ProfessionalReferralPage />} /> {/* TASK-21 */}
+                <Route path="/pricing" element={<PricingPage />} /> {/* TASK-17 */}
+                <Route path="/billing" element={<BillingPage />} /> {/* TASK-17 */}
+                <Route path="/privacy" element={<PrivacyPage />} /> {/* S11-1 */}
                 <Route path="/profile" element={<ProfileSettings />} />
                 <Route path="/assessment-history" element={<AssessmentHistory />} />
                 {/* Legacy redirects */}

@@ -155,6 +155,23 @@ def list_deliverables():
         7: 'prototype_testing',
     }
 
+    # S2-1: Deliverable enrichment service
+    from src.services.deliverable_enrichment_service import DeliverableEnrichmentService
+    _enricher = DeliverableEnrichmentService()
+
+    # S2-1: Fetch recent evidence ledger entries for basis computation (non-blocking)
+    recent_evidence = []
+    try:
+        from src.models.ecosystem import EvidenceLedgerEntry
+        recent_evidence = [
+            e.to_dict() for e in
+            EvidenceLedgerEntry.query.filter_by(user_id=user.id)
+            .order_by(EvidenceLedgerEntry.id.desc())
+            .limit(20).all()
+        ]
+    except Exception:
+        pass
+
     registry = []
 
     for phase_key, (module_path, class_name, label) in _PHASE_MAP.items():
@@ -179,14 +196,27 @@ def list_deliverables():
         except Exception:
             pass
 
+        # S2-1: CEO Section 5 enrichment (non-blocking)
+        enrichment = {}
+        try:
+            enrichment = _enricher.enrich(
+                phase_key=phase_key,
+                rec=rec,
+                state=state,
+                phase_gates=phase_gates,
+                evidence_items=recent_evidence,
+            )
+        except Exception:
+            logger.warning('[Deliverables] enrichment failed for %s', phase_key)
+
         if rec is None:
             registry.append({
                 'phase_key': phase_key,
                 'phase_id': phase_id,
                 'type': class_name,
                 'title': label,
-                'status': 'INTERNAL',
-                'effective_status': 'INTERNAL',
+                'status': 'SPECULATIVE',
+                'effective_status': 'SPECULATIVE',
                 'external_ready': False,
                 'exists': False,
                 'approved_at': None,
@@ -201,6 +231,8 @@ def list_deliverables():
                 'document_id': document_id,
                 'approval_id': approval_id,
                 'version_id': version_id,
+                # S2-1: CEO Section 5 contract fields
+                **enrichment,
             })
             continue
 
@@ -209,21 +241,13 @@ def list_deliverables():
         # Pull stale_reason from VentureState if available
         state_dlv = state_deliverables.get(phase_key, {})
         stale_reasons = state_dlv.get('stale_reasons', [])
-        # Map MISSING → INTERNAL (canonical: deliverable not yet generated)
-        _STATUS_MAP = {'MISSING': 'INTERNAL'}
-        effective_status = _STATUS_MAP.get(
-            state_dlv.get('effective_status', raw_status),
-            state_dlv.get('effective_status', raw_status),
-        )
+        # Map MISSING → SPECULATIVE (canonical: deliverable not yet generated)
+        ceo_status = enrichment.get('ceo_status') or raw_status
+        effective_status = ceo_status
 
         # S6-1 rule: DRAFT_COMPLETE gate output cannot be EXTERNAL_READY
         is_validated_phase = gate_status == 'VALIDATED_COMPLETE'
         external_ready = raw_status == 'APPROVED' and is_validated_phase
-
-        evidence_ids = []
-        if hasattr(rec, 'evidence_count_at_generation') and rec.evidence_count_at_generation:
-            # Evidence ids not stored per-deliverable yet; count only
-            evidence_ids = []
 
         created_at = getattr(rec, 'created_at', None)
         updated_at = getattr(rec, 'updated_at', None) or created_at
@@ -241,7 +265,7 @@ def list_deliverables():
             'stale_reason': stale_reasons[0] if stale_reasons else None,
             'stale_reasons': stale_reasons,
             'source_ids': [rec.id],
-            'evidence_ids': evidence_ids,
+            'evidence_ids': [],
             'evidence_count_at_generation': getattr(rec, 'evidence_count_at_generation', None),
             'confidence_score': getattr(rec, 'confidence_score', None),
             'source_version': state.get('source_version', {}).get('inputs_hash'),
@@ -251,6 +275,8 @@ def list_deliverables():
             'document_id': document_id,
             'approval_id': approval_id,
             'version_id': version_id,
+            # S2-1: CEO Section 5 contract fields
+            **enrichment,
         })
 
     return jsonify({

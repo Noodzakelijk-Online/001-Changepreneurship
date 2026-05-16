@@ -182,20 +182,49 @@ def analyze_change_impact():
         responses=data.get('responses', {}),
     )
 
+    affected = [
+        {
+            'output_type': a.output_type,
+            'status': a.status,
+            'action_required': a.action_required,
+            'reason': a.reason,
+        }
+        for a in result.affected_outputs
+    ]
+
+    # TASK-04: Persist high-severity impacts as DecisionRecord for banner display
+    if result.severity_level >= 3 and result.requires_user_approval:
+        try:
+            import json
+            from src.models.vos_records import DecisionRecord
+            from src.models.assessment import db
+            decision_text = (
+                f"Changed '{result.changed_field}' — {len(result.affected_outputs)} output(s) affected"
+            )
+            impact_data = {
+                'changed_field': result.changed_field,
+                'severity_level': result.severity_level,
+                'affected_outputs': [a.output_type for a in result.affected_outputs],
+                'recommendation': result.recommendation,
+            }
+            record = DecisionRecord(
+                user_id=user.id,
+                decision_text=decision_text,
+                decision_type='CHANGE_IMPACT',
+                status='OPEN',
+                rationale=json.dumps(impact_data),
+            )
+            db.session.add(record)
+            db.session.commit()
+        except Exception:
+            logger.warning('[routing/change-impact] failed to persist impact record for user %s', user.id)
+
     return jsonify({
         'severity_level': result.severity_level,
         'changed_field': result.changed_field,
         'requires_user_approval': result.requires_user_approval,
         'is_venture_restart': result.is_venture_restart,
-        'affected_outputs': [
-            {
-                'output_type': a.output_type,
-                'status': a.status,
-                'action_required': a.action_required,
-                'reason': a.reason,
-            }
-            for a in result.affected_outputs
-        ],
+        'affected_outputs': affected,
         'downstream_impact': result.downstream_impact,
         'sidestream_impact': result.sidestream_impact,
         'recommendation': result.recommendation,

@@ -32,6 +32,21 @@ phase4_bp = Blueprint('phase4', __name__)
 _svc = Phase4PillarsService()
 
 
+def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
+    """TASK-22: Non-blocking gate evaluation. Returns warn-only summary for phase response."""
+    try:
+        from src.services.phase_gate_evaluator import PhaseGateEvaluator
+        verdicts = PhaseGateEvaluator().evaluate_all(user_id, venture_id)
+        verdict = verdicts.get(phase_num, {})
+        required = verdict.get('validation_missing', [])
+        return {
+            'required_gates': [{'reason': r, 'met': False} for r in required],
+            'all_required_met': len(required) == 0,
+        }
+    except Exception:
+        return {'required_gates': [], 'all_required_met': True}
+
+
 def _active_venture(user_id: int) -> VentureRecord | None:
     return (
         VentureRecord.query
@@ -252,10 +267,48 @@ def submit_phase4():
     except Exception as exc:
         logger.warning("Phase 4 action loop failed for user %s: %s — skipping", user.id, exc)
 
+    # --- TASK-03: Auto-persist blueprint risks/gaps as AI_RESEARCH assumptions ---
+    try:
+        from src.models.vos_records import AssumptionRecord
+        assumption_texts = []
+        # Pricing/funding assumption (string field)
+        pricing_note = blueprint_data.get('pricing_funding_assumptions') or ''
+        if len(pricing_note.strip()) >= 15:
+            assumption_texts.append(pricing_note.strip())
+        # Coherence gaps (list)
+        for gap in (coherence.get('gaps') or []):
+            if isinstance(gap, str) and len(gap.strip()) >= 15:
+                assumption_texts.append(gap.strip())
+        # Major risks (string)
+        risks_note = blueprint_data.get('major_risks') or ''
+        if len(risks_note.strip()) >= 15:
+            assumption_texts.append(risks_note.strip())
+        for text in assumption_texts[:5]:
+            text = text[:500]
+            existing = AssumptionRecord.query.filter_by(user_id=user.id, assumption_text=text).first()
+            if not existing:
+                db.session.add(AssumptionRecord(
+                    user_id=user.id,
+                    venture_id=venture.id,
+                    phase=4,
+                    assumption_text=text,
+                    assumption_type='AI_RESEARCH',
+                    status='UNTESTED',
+                    source_version='AI_GENERATED',
+                ))
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning("Phase 4 assumption auto-create failed for user %s: %s", user.id, exc)
+
+    # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
+    gates_summary = _evaluate_phase_gates(user.id, venture.id, phase_num=4)
+
     return jsonify({
         'blueprint': blueprint_data,
         'blueprint_id': blueprint.id,
         'coherence': coherence,
+        'gates': gates_summary,
     }), 200
 
 
@@ -358,3 +411,36 @@ def get_blueprint():
     except Exception as exc:
         logger.warning("Phase 4 blueprint auto-gen failed for user %s: %s", user.id, exc)
         return jsonify({'blueprint': None}), 200
+
+
+# ── TASK-10: Version History ──────────────────────────────────────────────────
+@phase4_bp.route('/phase4/history', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase4_history():
+    """Return version history of BusinessPillarsBlueprint for the authenticated user."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    from src.models.business_pillars import BusinessPillarsBlueprint
+    blueprints = (
+        BusinessPillarsBlueprint.query
+        .filter_by(user_id=user.id)
+        .order_by(BusinessPillarsBlueprint.generated_at.desc())
+        .all()
+    )
+    return jsonify({
+        'phase': 4,
+        'phase_label': 'Business Pillars',
+        'deliverable': 'Business Pillars Blueprint',
+        'versions': [
+            {
+                'version':                i + 1,
+                'is_latest':              i == 0,
+                'coherence_score':        b.coherence_score,
+                'ready_for_concept_testing': b.ready_for_concept_testing,
+                'created_at':             b.generated_at.isoformat() if b.generated_at else None,
+            }
+            for i, b in enumerate(blueprints)
+        ],
+    }), 200

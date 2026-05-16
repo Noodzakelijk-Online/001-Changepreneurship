@@ -39,6 +39,21 @@ from src.utils.phase_access import require_phase_unlocked
 logger = logging.getLogger(__name__)
 
 phase3_bp = Blueprint('phase3', __name__)
+
+
+def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
+    """TASK-22: Non-blocking gate evaluation. Returns warn-only summary for phase response."""
+    try:
+        from src.services.phase_gate_evaluator import PhaseGateEvaluator
+        verdicts = PhaseGateEvaluator().evaluate_all(user_id, venture_id)
+        verdict = verdicts.get(phase_num, {})
+        required = verdict.get('validation_missing', [])
+        return {
+            'required_gates': [{'reason': r, 'met': False} for r in required],
+            'all_required_met': len(required) == 0,
+        }
+    except Exception:
+        return {'required_gates': [], 'all_required_met': True}
 _svc = Phase3MarketService()
 
 
@@ -353,6 +368,29 @@ def submit_phase3():
     except Exception as exc:
         logger.warning("Phase 3 action loop failed for user %s: %s — skipping", user.id, exc)
 
+    # --- TASK-03: Auto-persist market validation gaps as AI_RESEARCH assumptions ---
+    try:
+        from src.models.vos_records import AssumptionRecord
+        gaps = mvr_data.get('validation_gaps', [])
+        assumption_texts = [g for g in gaps if isinstance(g, str) and len(g.strip()) >= 15]
+        for text in assumption_texts[:5]:
+            text = text.strip()[:500]
+            existing = AssumptionRecord.query.filter_by(user_id=user.id, assumption_text=text).first()
+            if not existing:
+                db.session.add(AssumptionRecord(
+                    user_id=user.id,
+                    venture_id=venture.id,
+                    phase=3,
+                    assumption_text=text,
+                    assumption_type='AI_RESEARCH',
+                    status='UNTESTED',
+                    source_version='AI_GENERATED',
+                ))
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning("Phase 3 assumption auto-create failed for user %s: %s", user.id, exc)
+
     # Sprint E2: refresh venture state snapshot (non-blocking)
     try:
         from src.routes.venture_state import trigger_state_refresh
@@ -360,7 +398,10 @@ def submit_phase3():
     except Exception:
         pass
 
-    return jsonify({'report': mvr_data, 'report_id': report.id}), 200
+    # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
+    gates_summary = _evaluate_phase_gates(user.id, venture.id, phase_num=3)
+
+    return jsonify({'report': mvr_data, 'report_id': report.id, 'gates': gates_summary}), 200
 
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase3/report ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -544,3 +585,35 @@ def get_interview_script():
 
     script = _svc.generate_interview_script(venture)
     return jsonify({'script': script}), 200
+
+
+# ── TASK-10: Version History ──────────────────────────────────────────────────
+@phase3_bp.route('/phase3/history', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase3_history():
+    """Return version history of MarketValidityReport for the authenticated user."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    reports = (
+        MarketValidityReport.query
+        .filter_by(user_id=user.id)
+        .order_by(MarketValidityReport.generated_at.desc())
+        .all()
+    )
+    return jsonify({
+        'phase': 3,
+        'phase_label': 'Market Research',
+        'deliverable': 'Market Validity Report',
+        'versions': [
+            {
+                'version':            i + 1,
+                'is_latest':          i == 0,
+                'deliverable_status': r.deliverable_status,
+                'confidence_score':   r.confidence_score,
+                'created_at':         r.generated_at.isoformat() if r.generated_at else None,
+            }
+            for i, r in enumerate(reports)
+        ],
+    }), 200

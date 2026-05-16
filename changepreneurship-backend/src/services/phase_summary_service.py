@@ -194,14 +194,14 @@ class PhaseSummaryService:
             "headline": f"{phase_name} Completed",
             "summary": (
                 f"You've completed the {phase_name} assessment with {response_count} responses. "
-                "Your full AI-powered analysis will be available in the Insights Report."
+                "Your deliverable for this phase will be generated once validation requirements are met."
             ),
             "key_findings": [
                 "Your responses have been saved and will inform your complete founder profile.",
                 "Continue through the remaining phases to unlock deeper analysis.",
-                "Access your full AI Insights Report from the dashboard at any time.",
+                "Add direct evidence to validate your phase and unlock the next step.",
             ],
             "next_focus": (
-                "Keep building on your progress — each phase adds depth to your personalised insights."
+                "Keep building on your progress — each phase produces a concrete deliverable."
             ),
         }

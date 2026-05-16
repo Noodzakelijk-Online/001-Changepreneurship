@@ -58,6 +58,10 @@ from src.routes.vos import vos_bp  # Sprint S4-2
 from src.routes.venture_cockpit import venture_cockpit_bp  # P3-1
 from src.routes.venture_changes import venture_changes_bp  # P3-2
 from src.routes.metrics import metrics_bp  # P7-1
+from src.routes.billing import billing_bp  # TASK-17
+from src.routes.professional_review import professional_review_bp  # S8-2
+from src.routes.privacy import privacy_bp  # S11-1
+from src.routes.llm_status import llm_status_bp  # TASK-2 LLM fallback
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
     from src.routes.sandbox import sandbox_bp as _sandbox_bp  # noqa: E402
@@ -144,6 +148,7 @@ def csrf_origin_check():
 
 # Register blueprints
 app.register_blueprint(user_bp, url_prefix="/api")
+app.register_blueprint(user_bp, url_prefix="/api/v1", name="user_v1")
 app.register_blueprint(auth_bp, url_prefix="/api/auth")
 app.register_blueprint(assessment_bp, url_prefix="/api/assessment")
 app.register_blueprint(analytics_bp, url_prefix="/api/analytics")
@@ -182,6 +187,10 @@ app.register_blueprint(vos_bp, url_prefix="/api/v1")            # Sprint S4-2
 app.register_blueprint(venture_cockpit_bp, url_prefix="/api/v1")  # P3-1
 app.register_blueprint(venture_changes_bp, url_prefix="/api/v1")  # P3-2
 app.register_blueprint(metrics_bp, url_prefix="/api/v1")  # P7-1
+app.register_blueprint(professional_review_bp, url_prefix="/api/v1")  # S8-2
+app.register_blueprint(privacy_bp, url_prefix="/api/v1")  # S11-1
+app.register_blueprint(billing_bp, url_prefix="/api/v1")  # TASK-17
+app.register_blueprint(llm_status_bp, url_prefix="/api/v1")  # TASK-2 LLM fallback
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
     try:

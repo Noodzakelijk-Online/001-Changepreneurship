@@ -141,10 +141,15 @@ test('@visual dashboard hero is post-journey-aware for graduated user', async ({
   await login(page)
   await page.goto('/dashboard')
   await page.waitForLoadState('networkidle')
-  const body = await page.locator('body').innerHTML()
+  await page.waitForTimeout(1000)
+  const bodyText = await page.locator('body').innerText()
   // The hero section must reference the cockpit for graduated users
-  expect(body, 'dashboard must link to post-journey cockpit for graduated user').toMatch(
+  expect(bodyText, 'dashboard must link to post-journey cockpit for graduated user').toMatch(
     /[Pp]ost.?[Jj]ourney|Graduated|Operating Mode/i
+  )
+  // Readiness flags must be visible on the dashboard for graduated users
+  expect(bodyText, 'dashboard must show readiness flags for graduated user').toMatch(
+    /Ops:|Growth:|Funding:|Export:/i
   )
 })
 

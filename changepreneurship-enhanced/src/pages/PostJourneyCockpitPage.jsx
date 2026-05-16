@@ -428,9 +428,9 @@ function PrototypeReport({ report }) {
     <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-5">
       <div className="flex items-start justify-between gap-3 mb-4">
         <div>
-          <p className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">Business Prototype Test Report</p>
+          <p className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">Phase 7 Verdict — Business Prototype Test</p>
           <p className="text-sm text-slate-400 mt-1">
-            Phase 7 output that drives the operating mode and 90-day plan.
+            What the prototype test found, what it proved, and why the operating mode was set accordingly.
           </p>
         </div>
         {report.scale_score != null && (
@@ -580,6 +580,14 @@ export default function PostJourneyCockpitPage() {
     setExporting(false)
     if (res.success) {
       setExportData(res.data)
+      // TASK-23: also trigger file download (CEO §2.4)
+      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `changepreneurship-export-${Date.now()}.json`
+      a.click()
+      URL.revokeObjectURL(url)
     }
   }
 
@@ -624,8 +632,8 @@ export default function PostJourneyCockpitPage() {
           <div className="flex-1">
             <h1 className="text-2xl font-bold text-white">Post-Journey Cockpit</h1>
             <p className="text-sm text-slate-400 mt-1">
-              You have graduated the core 7-phase journey. The question is no longer "should this venture exist?" —
-              it is "how do you operate, grow, and sustain it responsibly?"
+              You have graduated the core 7-phase journey. This is your operating room —
+              mode, next action, roadmap, and evidence all in one place.
             </p>
           </div>
           <button
@@ -654,6 +662,24 @@ export default function PostJourneyCockpitPage() {
 
         {decision && (
           <>
+            {/* ── 3-stat summary bar ── */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="rounded-xl border border-white/8 bg-white/[0.025] px-4 py-3 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Operating mode</p>
+                <p className={`text-sm font-bold ${cls.text}`}>{decision.mode_label || '—'}</p>
+              </div>
+              <div className="rounded-xl border border-white/8 bg-white/[0.025] px-4 py-3 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Confidence</p>
+                <p className="text-sm font-bold text-white">
+                  {decision.confidence != null ? `${Math.round(decision.confidence * 100)}%` : '—'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/8 bg-white/[0.025] px-4 py-3 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Phases validated</p>
+                <p className="text-sm font-bold text-white">{decision.validated_count ?? '—'} / 7</p>
+              </div>
+            </div>
+
             {/* ── Graduation status card ── */}
             <div className={`rounded-2xl border ${cls.border} ${cls.bg} p-6`}>
               <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -844,18 +870,35 @@ export default function PostJourneyCockpitPage() {
                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                     <p className="text-sm font-semibold text-emerald-300">Export package ready</p>
                   </div>
-                  <p className="text-xs text-slate-400">
-                    Generated at {exportData.generated_at?.split('T')[0]}. 
-                    Contains: venture summary, phase gates, deliverables, post-journey decision, roadmap, founder matrix, evidence summary.
+                  <p className="text-xs text-slate-400 mb-3">
+                    Generated {exportData.generated_at?.split('T')[0]}.
+                    Contains venture summary, phase gates, deliverables, post-journey decision, roadmap, founder matrix, and evidence summary.
                   </p>
                   {exportData.artifacts?.length > 0 && (
-                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {exportData.artifacts.slice(0, 8).map(item => (
-                        <div key={item.artifact_id} className="rounded-lg border border-white/8 bg-black/10 px-3 py-2">
-                          <p className="text-xs font-medium text-slate-200">{item.title}</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">{item.readiness_label?.replace(/_/g, ' ')}</p>
-                        </div>
-                      ))}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {exportData.artifacts.map(item => {
+                        const labelColors = {
+                          EXTERNAL_READY: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20',
+                          INTERNAL_ONLY: 'text-sky-300 bg-sky-500/10 border-sky-500/20',
+                          NEEDS_REVIEW: 'text-amber-300 bg-amber-500/10 border-amber-500/20',
+                          STALE: 'text-orange-300 bg-orange-500/10 border-orange-500/20',
+                          BLOCKED: 'text-red-300 bg-red-500/10 border-red-500/20',
+                        }
+                        const badgeCls = labelColors[item.readiness_label] || 'text-slate-400 bg-white/5 border-white/10'
+                        return (
+                          <div key={item.artifact_id} className="rounded-lg border border-white/8 bg-black/10 px-3 py-2.5 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-xs font-medium text-slate-200 leading-tight">{item.title}</p>
+                              <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${badgeCls}`}>
+                                {item.readiness_label?.replace(/_/g, ' ')}
+                              </span>
+                            </div>
+                            {item.readiness_reason && (
+                              <p className="text-[10px] text-slate-500 leading-relaxed">{item.readiness_reason}</p>
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>
                   )}
                 </div>

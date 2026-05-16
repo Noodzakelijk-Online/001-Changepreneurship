@@ -249,12 +249,11 @@ class UserActionService:
 
     def get_pending_actions(self, user_id: int) -> list:
         """Return actions awaiting user approval.
-        P0-1: Only PROPOSED — no REVIEWED (not created in new code).
+        Any PROPOSED action is pending — AUTO_APPROVE types already transitioned away.
         """
         actions = UserAction.query.filter(
             UserAction.user_id == user_id,
             UserAction.approval_status.in_(['PROPOSED']),
-            UserAction.action_type.in_(REQUIRES_APPROVAL),
         ).order_by(UserAction.proposed_at.desc()).all()
         return [a.to_dict() for a in actions]
 

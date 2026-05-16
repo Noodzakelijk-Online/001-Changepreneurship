@@ -10,7 +10,7 @@ import apiService from '../services/api'
 import {
   Trophy, CheckCircle2, XCircle, Loader2, RefreshCw,
   ArrowRight, GraduationCap, Target, Zap, AlertTriangle,
-  ChevronDown, ChevronUp,
+  ChevronDown, ChevronUp, Download,
 } from 'lucide-react'
 
 export default function GraduationPage() {
@@ -33,6 +33,20 @@ export default function GraduationPage() {
     if (decisionRes.success && decisionRes.data?.journey_stage === 'POST_JOURNEY') {
       setDecision(decisionRes.data)
     }
+  }
+
+  async function handleExport() {
+    try {
+      const res = await apiService.request('/v1/post-journey/export-package')
+      if (!res.success) return
+      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `changepreneurship-export-${Date.now()}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch { /* silent — non-blocking */ }
   }
 
   async function evaluate() {
@@ -92,6 +106,23 @@ export default function GraduationPage() {
                   <Link to="/action-center" className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-300 hover:bg-white/10 transition-colors">
                     Action Center
                   </Link>
+                  {/* TASK-23: Export venture package (CEO §2.4) */}
+                  <button
+                    onClick={handleExport}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-300 hover:bg-white/10 transition-colors"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download venture package
+                  </button>
+                  {/* TASK-19: Pivot/Rejection path forward (CEO §2.5 rule 10) */}
+                  {['PIVOT_REQUIRED', 'REJECTED_NOT_VIABLE_CURRENT_FORM'].includes(decision?.graduation_status) && (
+                    <Link
+                      to="/pivot-or-close"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500/15 border border-amber-500/25 text-sm text-amber-300 hover:bg-amber-500/25 transition-colors"
+                    >
+                      See your path forward <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  )}
                 </div>
               </div>
             </div>
