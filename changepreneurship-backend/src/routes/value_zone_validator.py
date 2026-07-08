@@ -1,3 +1,11 @@
+"""
+LEGACY — /api/value-zone/* routes.
+
+These routes are kept for backward compatibility only.
+The canonical implementation is at /api/v1/value-zone (value_zone_v1.py).
+Canonical frontend pages (ValueZonePage.jsx, DashboardPage.jsx, etc.)
+must NOT call /api/value-zone/*.
+"""
 import flask
 from flask import Blueprint, request, jsonify
 from datetime import datetime
@@ -553,7 +561,12 @@ def analyze_passions():
 
         flask.session['passion_analysis'] = analysis
 
-        return jsonify({"success": True, "data": analysis})
+        return jsonify({
+            "success": True,
+            "data": analysis,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -571,7 +584,12 @@ def analyze_skills():
 
         flask.session['skill_analysis'] = analysis
 
-        return jsonify({"success": True, "data": analysis})
+        return jsonify({
+            "success": True,
+            "data": analysis,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -589,7 +607,12 @@ def analyze_market():
 
         flask.session['market_analysis'] = analysis
 
-        return jsonify({"success": True, "data": analysis})
+        return jsonify({
+            "success": True,
+            "data": analysis,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -620,7 +643,12 @@ def find_value_zones():
 
         flask.session['value_zones'] = value_zones
 
-        return jsonify({"success": True, "data": value_zones})
+        return jsonify({
+            "success": True,
+            "data": value_zones,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -637,6 +665,11 @@ def get_complete_analysis():
             "analysis_date": datetime.now().isoformat(),
         }
 
-        return jsonify({"success": True, "data": complete_analysis})
+        return jsonify({
+            "success": True,
+            "data": complete_analysis,
+            "_deprecated": True,
+            "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400

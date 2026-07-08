@@ -1,7 +1,67 @@
 import React, { useState, useEffect } from 'react'
 import AssessmentShell from './AssessmentShell'
-import { Users, Star, Building2, Calculator, Settings, Rocket, FileText } from 'lucide-react'
+import { Users, Star, Building2, Calculator, Settings, Rocket, FileText, Lock, AlertTriangle, Sparkles } from 'lucide-react'
 import { useAssessment } from '../../contexts/AssessmentContext'
+import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
+import apiService from '../../services/api'
+import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
+import EvidencePromptBanner from '../evidence/EvidencePromptBanner'
+
+const PROFILE_DISPLAY = {
+  [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
+  [USER_PROFILE_TYPES.EXPERIENCED_PROFESSIONAL]: { label: 'Experienced Professional', color: 'text-indigo-400', bg: 'bg-indigo-500/10 border-indigo-500/30' },
+  [USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR]:      { label: 'Serial Entrepreneur',      color: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/30' },
+  [USER_PROFILE_TYPES.INDUSTRY_SPECIALIST]:      { label: 'Industry Specialist',      color: 'text-amber-400',  bg: 'bg-amber-500/10 border-amber-500/30' },
+  [USER_PROFILE_TYPES.CREATIVE_INNOVATOR]:       { label: 'Creative Innovator',       color: 'text-pink-400',   bg: 'bg-pink-500/10 border-pink-500/30' },
+}
+
+const ProfileDetectionBadge = ({ profileType, confidence }) => {
+  if (!profileType) return null
+  const cfg = PROFILE_DISPLAY[profileType] || { label: profileType, color: 'text-gray-400', bg: 'bg-gray-800 border-gray-700' }
+  return (
+    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium ${cfg.bg} ${cfg.color}`}>
+      <Sparkles className="h-3 w-3 flex-shrink-0" />
+      <span>Profile detected: <strong>{cfg.label}</strong></span>
+      {confidence >= 0.7 && <span className="opacity-60">({Math.round(confidence * 100)}%)</span>}
+    </div>
+  )
+}
+
+const EvidenceGateBanner = ({ lockReason, onDismiss }) => (
+  <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center p-6">
+    <div className="max-w-lg w-full bg-[#0d0d14] border border-red-500/40 rounded-2xl p-8 text-center">
+      <div className="flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 border border-red-500/30 mx-auto mb-6">
+        <Lock className="w-8 h-8 text-red-400" />
+      </div>
+      <h2 className="text-2xl font-bold text-white mb-3">Phase 4 is Locked</h2>
+      <p className="text-slate-400 mb-6 leading-relaxed">
+        {lockReason || (
+          <>You must complete <span className="text-indigo-400 font-semibold">Phase 3 — Market Research</span> and
+          add direct customer evidence before building your Business Pillars.</>
+        )}
+      </p>
+      <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 text-left mb-6">
+        <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+        <p className="text-amber-300 text-sm">
+          Business Pillars built without market evidence have a <strong>3× higher failure rate</strong>.
+          Complete your market validation first to ensure your pillars are grounded in reality.
+        </p>
+      </div>
+      <a
+        href="/evidence-ledger"
+        className="inline-block px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition-colors mr-3"
+      >
+        Add Evidence →
+      </a>
+      <a
+        href="/assessment/market-research"
+        className="inline-block px-6 py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white font-semibold rounded-xl transition-colors"
+      >
+        Go to Phase 3
+      </a>
+    </div>
+  </div>
+);
 
 const BusinessPillarsPlanning = () => {
   const {
@@ -9,12 +69,28 @@ const BusinessPillarsPlanning = () => {
     updateResponse,
     updateProgress,
     completePhase,
-    updatePhase
+    updatePhase,
+    getUserProfileType,
+    getProfileConfidence,
+    isProfileDetected,
+    getSkippedQuestions,
+    processQuestionsWithAdaptiveLogic,
   } = useAssessment()
-  
+
+  const profileType = getUserProfileType()
+  const profileConfidence = getProfileConfidence()
+  const profileDetected = isProfileDetected()
+
   const [currentSection, setCurrentSection] = useState('customer-segmentation')
   const [sectionProgress, setSectionProgress] = useState({})
-  
+
+  // Sprint E5: Gate is now read directly from VentureStateContext.
+  // No more multi-step API checks — the backend is the single authority.
+  const { phaseGates } = useVentureState()
+  const gate = phaseGates.business_pillars || {}
+  const gateBlocked = gate.locked ?? false
+  const gateChecked = true // always immediately known from context
+
   const businessPillarsData = assessmentData['business_pillars'] || {}
   const responses = businessPillarsData.responses || {}
 
@@ -127,6 +203,22 @@ const BusinessPillarsPlanning = () => {
   }
 
   return (
+    <>
+      {!gateChecked && (
+        <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
+          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        </div>
+      )}
+      {gateChecked && gateBlocked && (
+        <>
+          <EvidenceGateBanner lockReason={gate.lock_reason} />
+          {/* Area 2: inline evidence prompt so user can add evidence without leaving */}
+          <div className="max-w-2xl mx-auto px-4 pb-8">
+            <EvidencePromptBanner phaseNum={3} phaseLabel="Market Research" minDirect={1} />
+          </div>
+        </>
+      )}
+      {gateChecked && !gateBlocked && (
     <AssessmentShell
       phaseName="Business Pillars"
       phaseNumber={4}
@@ -138,7 +230,25 @@ const BusinessPillarsPlanning = () => {
       sectionProgress={sectionProgress}
       onNext={() => completePhase('business_pillars', () => updatePhase('product_concept_testing'))}
       nextLabel="Next Phase: Product Concept Testing"
+      skippedQuestions={getSkippedQuestions(
+        sections.flatMap(s => s.questions || [])
+      ).map(q => q.id)}
+      processedSections={
+        profileDetected
+          ? sections.map(s => ({
+              ...s,
+              questions: processQuestionsWithAdaptiveLogic(s.questions || [], 'business_pillars'),
+            }))
+          : null
+      }
+      headerExtra={
+        profileDetected
+          ? <ProfileDetectionBadge profileType={profileType} confidence={profileConfidence} />
+          : null
+      }
     />
+      )}
+    </>
   )
 }
 // Question definitions

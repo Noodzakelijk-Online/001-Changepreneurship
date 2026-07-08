@@ -1,16 +1,17 @@
 """Automatic migration bootstrap / upgrade script (idempotent).
 
 Scenarios handled:
-  A) Fresh DB (no tables): we let normal Alembic upgrade (init schema + later migrations).
-  B) Legacy DB: tables (like user) exist but alembic_version table missing (were created via create_all).
-      - We 'stamp' base revision (without running init migration again)
-      - We manually apply any structural diffs needed to reach head for known migrations
-         (e.g. expanding password_hash length) if alembic can't auto-run base migration.
-  C) Normal subsequent deploy: alembic_version exists => run standard upgrade to head.
+  A) Truly fresh DB (no tables at all, including no alembic_version):
+      - Use db.create_all() to create all tables from current models
+      - Stamp alembic_version to HEAD_REVISION directly
+  B) Empty alembic_version table (table exists but no rows) + no core tables:
+      - Same as (A): db.create_all() + stamp to HEAD_REVISION
+  C) Legacy DB: tables (like user) exist but alembic_version table missing.
+      - Stamp base revision, apply manual patches, advance to HEAD_REVISION.
+  D) Normal subsequent deploy: alembic_version exists with a row => upgrade() to head.
 
-Future-proof notes:
- - Add manual patch functions for structural changes required before stamping base.
- - After stamping, we update alembic_version directly to head if all required manual patches applied.
+Note: The sprint13 migration (20260513_01_sprint13) is a no-op stub that assumed
+tables were pre-existing. On a fresh DB we bypass it via db.create_all() + stamp.
 """
 from __future__ import annotations
 import os
@@ -18,7 +19,7 @@ from sqlalchemy import text, inspect, create_engine
 from sqlalchemy.exc import ProgrammingError
 
 BASE_REVISION = "479a67b65e65"               # initial schema revision id
-HEAD_REVISION = "expand_password_hash_len"    # current head revision id
+HEAD_REVISION = "20260515_01_user_subscription"      # current head revision id
 
 def main():
     url = os.environ.get("DATABASE_URL")
@@ -39,13 +40,21 @@ def main():
 
     stamped = False
     manual_patch_applied = False
+    use_create_all = False
+
     with engine.begin() as conn:  # transaction
         inspector = inspect(conn)
         tables = inspector.get_table_names()
         has_version = "alembic_version" in tables
         core_tables_present = "user" in tables
 
-        if not has_version and core_tables_present:
+        if not core_tables_present:
+            # Fresh or empty DB (alembic_version may or may not exist with no rows).
+            # The sprint13 migration is a stub, so flask db upgrade would fail.
+            # Use db.create_all() to create all tables from current models instead.
+            print("[migrate_upgrade] Fresh DB detected (no core tables). Will use db.create_all() + stamp.")
+            use_create_all = True
+        elif not has_version and core_tables_present:
             # Legacy schema without alembic_version: stamp & apply manual diffs.
             print("[migrate_upgrade] Legacy schema detected (tables exist, no alembic_version).")
             # Create version table & stamp base
@@ -84,14 +93,54 @@ def main():
             except Exception as e:
                 print(f"[migrate_upgrade] Failed setting head revision: {e}")
         else:
-            print("[migrate_upgrade] Normal migration path (either version table present or truly fresh DB).")
+            print("[migrate_upgrade] Normal migration path (version table present and core tables exist).")
+
+    # Handle fresh DB: create all tables from models then stamp to head
+    if use_create_all:
+        try:
+            import sys
+            sys.path.insert(0, '/app')
+            from src.main import app as _app  # type: ignore
+            from src.models.assessment import db as _db
+            # Import all model modules so db.create_all() knows every table
+            import src.models.venture_record   # noqa: F401
+            import src.models.founder_profile  # noqa: F401
+            import src.models.market_research  # noqa: F401
+            import src.models.business_development  # noqa: F401
+            import src.models.business_pillars  # noqa: F401
+            import src.models.concept_testing  # noqa: F401
+            import src.models.prototype_testing  # noqa: F401
+            import src.models.user_action  # noqa: F401
+            import src.models.venture  # noqa: F401
+            import src.models.data_consent_log  # noqa: F401
+            import src.models.external_connection  # noqa: F401
+            import src.models.adaptive_assessment  # noqa: F401
+            import src.models.benchmark_data  # noqa: F401
+            import src.models.ecosystem    # noqa: F401
+            import src.models.onboarding   # noqa: F401
+            import src.models.vos_records  # noqa: F401
+            import src.models.subscription  # noqa: F401
+            with _app.app_context():
+                _db.create_all()
+                print("[migrate_upgrade] db.create_all() complete.")
+                with _db.engine.connect() as conn2:
+                    conn2.execute(text("DELETE FROM alembic_version"))
+                    conn2.execute(text(
+                        "INSERT INTO alembic_version (version_num) VALUES (:v)"
+                    ), {"v": HEAD_REVISION})
+                    conn2.commit()
+            print(f"[migrate_upgrade] Fresh DB bootstrapped and stamped to {HEAD_REVISION}.")
+        except Exception as e:
+            print(f"[migrate_upgrade] db.create_all() bootstrap failed: {e}")
+            raise  # Re-raise so entrypoint knows it failed
+        return
 
     # If we stamped legacy DB we already set head; skip full upgrade to avoid duplicate table errors.
     if stamped:
         print("[migrate_upgrade] Legacy stamping complete. Skipping alembic upgrade().")
         return
 
-    # Fresh DB or already-versioned DB -> run upgrade() normally
+    # Already-versioned DB -> run upgrade() normally
     try:
         from src.main import app  # type: ignore
         from flask_migrate import upgrade
@@ -100,6 +149,7 @@ def main():
             print("[migrate_upgrade] Standard upgrade to head complete.")
     except Exception as e:
         print(f"[migrate_upgrade] Upgrade failed: {e}")
+        raise
 
 if __name__ == "__main__":
     main()

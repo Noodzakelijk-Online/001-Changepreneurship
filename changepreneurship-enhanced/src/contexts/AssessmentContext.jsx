@@ -1,10 +1,23 @@
-import React, { createContext, useContext, useReducer, useEffect, useState, useRef } from "react";
+import React, { createContext, useContext, useReducer, useEffect, useState, useRef, useMemo } from "react";
 import { useAuth } from "./AuthContext.jsx";
 import apiService from "../services/api";
+import AdaptiveAssessmentEngine, {
+  USER_PROFILE_TYPES,
+  ASSESSMENT_PATHS,
+} from "./AdaptiveAssessmentEngine";
 
 // Initial state with all seven assessment phases
 const initialState = {
   currentPhase: null,
+  // Starting point selected during onboarding
+  startingPoint: null,
+  // Adaptive profile detected from responses
+  adaptiveProfile: {
+    profileType: null,        // USER_PROFILE_TYPES value
+    profileConfidence: 0,
+    detectedAt: null,
+    path: null,               // ASSESSMENT_PATHS value
+  },
   assessmentData: {
     "self_discovery": {
       completed: false,
@@ -90,6 +103,8 @@ const ACTIONS = {
   UPDATE_INSIGHTS: "UPDATE_INSIGHTS",
   RESET_ASSESSMENT: "RESET_ASSESSMENT",
   BULK_UPDATE_PHASE_DATA: "BULK_UPDATE_PHASE_DATA",
+  SET_STARTING_POINT: "SET_STARTING_POINT",
+  DETECT_ADAPTIVE_PROFILE: "DETECT_ADAPTIVE_PROFILE",
 };
 
 // Reducer
@@ -239,6 +254,20 @@ function assessmentReducer(state, action) {
     case ACTIONS.RESET_ASSESSMENT:
       return initialState;
 
+    case ACTIONS.SET_STARTING_POINT:
+      return { ...state, startingPoint: action.payload };
+
+    case ACTIONS.DETECT_ADAPTIVE_PROFILE:
+      return {
+        ...state,
+        adaptiveProfile: {
+          profileType: action.payload.profileType,
+          profileConfidence: action.payload.confidence,
+          detectedAt: new Date().toISOString(),
+          path: action.payload.path || null,
+        },
+      };
+
     default:
       return state;
   }
@@ -358,9 +387,34 @@ export function AssessmentProvider({ children }) {
   const [state, dispatch] = useReducer(assessmentReducer, initialState);
   const { user, isAuthenticated } = useAuth();
 
+  // Adaptive engine (memoised, no re-instantiation on render)
+  const adaptiveEngine = useMemo(() => new AdaptiveAssessmentEngine(), []);
+
   // Phase completion summary panel
   const [phaseSummary, setPhaseSummary] = useState(null); // { phaseId, data } | null
   const phaseSummaryAfterRef = useRef(null); // callback to run when panel is dismissed
+
+  // Auto-detect adaptive profile once we have 5+ responses
+  useEffect(() => {
+    const allResponses = {};
+    Object.values(state.assessmentData).forEach(phData => {
+      Object.values(phData.responses || {}).forEach(sectionMap => {
+        if (typeof sectionMap === 'object' && sectionMap !== null) {
+          Object.assign(allResponses, sectionMap);
+        }
+      });
+    });
+    const count = Object.keys(allResponses).length;
+    if (count >= 5) {
+      try {
+        const detection = adaptiveEngine.profileDetector.detectProfile(allResponses);
+        if (detection?.profileType && detection.profileType !== state.adaptiveProfile.profileType) {
+          dispatch({ type: ACTIONS.DETECT_ADAPTIVE_PROFILE, payload: detection });
+        }
+      } catch (_) { /* engine may not be ready yet */ }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.assessmentData]);
 
   // Load from localStorage on mount
   // REMOVED: localStorage loading - using backend as single source of truth
@@ -504,6 +558,10 @@ export function AssessmentProvider({ children }) {
   }, [isAuthenticated, user?.id]);
 
   // Action creators
+  const setStartingPoint = (sp) => {
+    dispatch({ type: ACTIONS.SET_STARTING_POINT, payload: sp });
+  };
+
   const updatePhase = (phase) => {
     if (phase === null) {
       dispatch({ type: ACTIONS.UPDATE_PHASE, payload: null });
@@ -562,17 +620,27 @@ export function AssessmentProvider({ children }) {
           const result = await apiService.saveAssessmentResponse(assessmentId, responseData);
           
           if (result.success && result.data?.assessment) {
+            const serverAssessment = result.data.assessment;
+            const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
+            // Never let editing a response downgrade a completed phase
+            const mergedCompleted = wasCompleted || Boolean(serverAssessment.is_completed);
+            const mergedProgress = mergedCompleted
+              ? Math.max(100, Math.round(serverAssessment.progress_percentage || 0))
+              : Math.round(serverAssessment.progress_percentage || 0);
+            // NOTE: do NOT spread state.assessmentData[phase] here — that is stale
+            // (captured in closure before UPDATE_RESPONSE was dispatched). The reducer
+            // already merges with current state via ...currentPhaseData, so only send
+            // the fields that actually changed.
             dispatch({
               type: ACTIONS.BULK_UPDATE_PHASE_DATA,
               payload: {
                 phase,
                 data: {
-                  ...state.assessmentData[phase],
-                  assessmentId: result.data.assessment.id,
-                  progress: Math.round(result.data.assessment.progress_percentage || 0),
-                  completed: Boolean(result.data.assessment.is_completed),
-                  startedAt: result.data.assessment.started_at,
-                  completedAt: result.data.assessment.completed_at,
+                  assessmentId: serverAssessment.id,
+                  progress: mergedProgress,
+                  completed: mergedCompleted,
+                  startedAt: serverAssessment.started_at,
+                  completedAt: serverAssessment.completed_at,
                 },
               },
             });
@@ -588,9 +656,16 @@ export function AssessmentProvider({ children }) {
 
   const updateProgress = async (phase, progress) => {
     if (!validatePhase(phase)) return;
-    if (!isAuthenticated || !user?.id) {
-      dispatch({ type: ACTIONS.UPDATE_PROGRESS, payload: { phase, progress } });
-    }
+    // Always update local state — but preserve completed flag if already done
+    const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
+    dispatch({
+      type: ACTIONS.UPDATE_PROGRESS,
+      payload: {
+        phase,
+        // If phase was already completed, keep progress at 100
+        progress: wasCompleted ? 100 : progress,
+      }
+    });
   };
 
   const completePhase = async (phase, afterClose = null) => {
@@ -603,7 +678,16 @@ export function AssessmentProvider({ children }) {
     }
 
     const assessmentId = state.assessmentData[phase]?.assessmentId;
-    if (!assessmentId) return;
+    if (!assessmentId) {
+      // No assessment ID yet — mark complete locally, then ask VentureState to
+      // recompute from canonical backend artifacts. This is important for
+      // phase-specific submit routes (e.g. /phase1/submit) that create the
+      // canonical artifact before AssessmentContext has hydrated the assessment.
+      dispatch({ type: ACTIONS.COMPLETE_PHASE, payload: phase });
+      window.dispatchEvent(new CustomEvent('cp:phase-complete', { detail: { phase } }));
+      afterClose?.();
+      return;
+    }
 
     // If the phase is already marked completed locally, skip the summary panel
     // and just call afterClose (e.g. user clicks Next after auto-complete fires)
@@ -624,6 +708,8 @@ export function AssessmentProvider({ children }) {
             },
           },
         });
+        // Notify VentureStateContext to refresh (bridge across provider boundary)
+        window.dispatchEvent(new CustomEvent('cp:phase-complete', { detail: { phase } }));
       }
 
       if (alreadyCompleted) {
@@ -636,23 +722,44 @@ export function AssessmentProvider({ children }) {
       if (afterClose) phaseSummaryAfterRef.current = afterClose;
       setPhaseSummary({ phaseId: phase, data: null }); // null = loading
 
-      try {
-        const summaryRes = await apiService.getPhaseAISummary(phase);
-        if (summaryRes.success && summaryRes.summary) {
-          setPhaseSummary({ phaseId: phase, data: summaryRes.summary });
-        }
-      } catch (_summaryErr) {
-        setPhaseSummary({
-          phaseId: phase,
-          data: {
+      // Phase number map for routing evaluate
+      const PHASE_NUMS = {
+        self_discovery: 1, idea_discovery: 2, market_research: 3,
+        business_pillars: 4, product_concept_testing: 5,
+        business_development: 6, business_prototype_testing: 7,
+      };
+      const phaseNum = PHASE_NUMS[phase] || 1;
+
+      // Collect all current responses from state for routing evaluate
+      const allResponses = {};
+      Object.entries(state.assessmentData || {}).forEach(([ph, phData]) => {
+        const responses = phData?.responses || {};
+        Object.entries(responses).forEach(([qId, ans]) => {
+          allResponses[qId] = ans;
+        });
+      });
+
+      // Run AI summary and routing evaluate in parallel
+      const [summaryRes, routingRes] = await Promise.allSettled([
+        apiService.getPhaseAISummary(phase),
+        apiService.evaluateRouting(allResponses, phaseNum),
+      ]);
+
+      const summaryData = (summaryRes.status === 'fulfilled' && summaryRes.value?.success)
+        ? summaryRes.value.summary
+        : {
             score: 65,
             headline: `${phase.replace(/_/g, ' ')} completed`,
             summary: 'Your responses have been saved. Continue to the next phase.',
             key_findings: [],
             next_focus: '',
-          },
-        });
-      }
+          };
+
+      const routingData = (routingRes.status === 'fulfilled' && routingRes.value?.success)
+        ? routingRes.value.data
+        : null;
+
+      setPhaseSummary({ phaseId: phase, data: summaryData, routing: routingData });
     } catch (error) {
       console.error(`[AssessmentContext] Error completing phase:`, error);
       afterClose?.();
@@ -822,6 +929,38 @@ export function AssessmentProvider({ children }) {
     validatePhase,
     phaseSummary,
     dismissPhaseSummary,
+    // Adaptive features
+    setStartingPoint,
+    adaptiveEngine,
+    processQuestionsWithAdaptiveLogic: (questions, phase) => {
+      const allResponses = {};
+      Object.values(state.assessmentData).forEach(phData => {
+        Object.values(phData.responses || {}).forEach(sectionMap => {
+          if (typeof sectionMap === 'object' && sectionMap !== null) Object.assign(allResponses, sectionMap);
+        });
+      });
+      try {
+        return adaptiveEngine.processQuestions(questions, allResponses, state.adaptiveProfile);
+      } catch (_) { return questions; }
+    },
+    getSkippedQuestions: (questions) => {
+      const allResponses = {};
+      Object.values(state.assessmentData).forEach(phData => {
+        Object.values(phData.responses || {}).forEach(sectionMap => {
+          if (typeof sectionMap === 'object' && sectionMap !== null) Object.assign(allResponses, sectionMap);
+        });
+      });
+      try {
+        return questions.filter(q => adaptiveEngine.skipLogicEngine.shouldSkipQuestion(q.id, allResponses));
+      } catch (_) { return []; }
+    },
+    getUserProfileType: () => state.adaptiveProfile.profileType,
+    getProfileConfidence: () => state.adaptiveProfile.profileConfidence,
+    isProfileDetected: () => !!state.adaptiveProfile.profileType,
+    getAdaptivePath: () => {
+      const pt = state.adaptiveProfile.profileType;
+      return pt ? ASSESSMENT_PATHS[pt] : null;
+    },
   };
 
   return (

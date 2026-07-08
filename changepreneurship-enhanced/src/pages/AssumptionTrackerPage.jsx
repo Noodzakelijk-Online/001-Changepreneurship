@@ -1,0 +1,376 @@
+/**
+ * AssumptionTrackerPage — TASK-03
+ * Route: /assumptions
+ *
+ * Lists all venture assumptions grouped by confidence tier.
+ * CEO §2.5: "Every assumption must be tracked and labelled."
+ * AI-generated assumptions are capped at AI_RESEARCH — never VERIFIED_FACT.
+ */
+import React, { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  XCircle,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button.jsx'
+import apiService from '@/services/api.js'
+
+// ── Confidence tier definitions ───────────────────────────────────────────────
+const TIERS = [
+  { key: 'VERIFIED_FACT',       label: 'Verified Fact',        color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20', rank: 8 },
+  { key: 'BEHAVIORAL_EVIDENCE', label: 'Behavioral Evidence',  color: 'text-cyan-400',    bg: 'bg-cyan-500/10 border-cyan-500/20',    rank: 7 },
+  { key: 'STRONG_VALIDATION',   label: 'Strong Validation',    color: 'text-cyan-400',    bg: 'bg-cyan-500/10 border-cyan-500/20',    rank: 6 },
+  { key: 'PARTIAL_VALIDATION',  label: 'Partial Validation',   color: 'text-sky-400',     bg: 'bg-sky-500/10 border-sky-500/20',     rank: 5 },
+  { key: 'PROFESSIONAL_OPINION',label: 'Professional Opinion', color: 'text-sky-400',     bg: 'bg-sky-500/10 border-sky-500/20',     rank: 4 },
+  { key: 'WEAK_SIGNAL',         label: 'Weak Signal',          color: 'text-yellow-400',  bg: 'bg-yellow-500/10 border-yellow-500/20', rank: 3 },
+  { key: 'DESK_RESEARCH',       label: 'Desk Research',        color: 'text-yellow-400',  bg: 'bg-yellow-500/10 border-yellow-500/20', rank: 2 },
+  { key: 'AI_RESEARCH',         label: 'AI Research',          color: 'text-orange-400',  bg: 'bg-orange-500/10 border-orange-500/20', rank: 1 },
+  { key: 'USER_BELIEF',         label: 'User Belief',          color: 'text-red-400',     bg: 'bg-red-500/10 border-red-500/20',     rank: 0 },
+  { key: 'HYPOTHESIS',          label: 'Hypothesis',           color: 'text-gray-400',    bg: 'bg-gray-500/10 border-gray-500/20',   rank: 0 },
+]
+
+const STATUS_META = {
+  UNTESTED:    { label: 'Untested',    color: 'text-gray-400 bg-gray-500/10 border-gray-500/20' },
+  TESTED:      { label: 'Tested',      color: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20' },
+  VALIDATED:   { label: 'Validated',   color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
+  INVALIDATED: { label: 'Invalidated', color: 'text-red-400 bg-red-500/10 border-red-500/20' },
+}
+
+const tierOf = (type) => TIERS.find(t => t.key === type) || TIERS.find(t => t.key === 'HYPOTHESIS')
+
+// Tier rank order (strongest first for display)
+const TIER_RANK_ORDER = [...TIERS].sort((a, b) => b.rank - a.rank)
+
+function AssumptionCard({ assumption, onStatusChange, onDelete }) {
+  const tier = tierOf(assumption.assumption_type)
+  const status = STATUS_META[assumption.status] || STATUS_META.UNTESTED
+
+  return (
+    <div className="bg-gray-900/70 border border-gray-700/50 rounded-xl px-4 py-3 flex items-start gap-3">
+      <div className="flex-1 min-w-0">
+        <p className="text-sm text-white leading-relaxed">{assumption.assumption_text}</p>
+        <div className="flex items-center gap-2 flex-wrap mt-2">
+          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${tier.bg} ${tier.color}`}>
+            {tier.label}
+          </span>
+          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${status.color}`}>
+            {status.label}
+          </span>
+          {assumption.phase && (
+            <span className="text-[10px] text-gray-600">Phase {assumption.phase}</span>
+          )}
+          {(assumption.evidence_ids || []).length > 0 && (
+            <Link
+              to="/evidence-ledger"
+              className="text-[10px] text-cyan-500 hover:text-cyan-300 flex items-center gap-0.5"
+            >
+              {assumption.evidence_ids.length} evidence <ArrowRight className="h-2.5 w-2.5" />
+            </Link>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1 flex-shrink-0 mt-0.5">
+        {assumption.status === 'UNTESTED' && (
+          <button
+            onClick={() => onStatusChange(assumption.id, 'TESTED')}
+            title="Mark tested"
+            className="p-1 text-gray-500 hover:text-yellow-400 transition-colors"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+          </button>
+        )}
+        {assumption.status === 'TESTED' && (
+          <>
+            <button
+              onClick={() => onStatusChange(assumption.id, 'VALIDATED')}
+              title="Validated"
+              className="p-1 text-gray-500 hover:text-emerald-400 transition-colors"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={() => onStatusChange(assumption.id, 'INVALIDATED')}
+              title="Invalidated"
+              className="p-1 text-gray-500 hover:text-red-400 transition-colors"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+            </button>
+          </>
+        )}
+        <button
+          onClick={() => onDelete(assumption.id)}
+          title="Delete"
+          className="p-1 text-gray-600 hover:text-red-400 transition-colors"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export default function AssumptionTrackerPage() {
+  const [assumptions, setAssumptions] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [showAdd, setShowAdd] = useState(false)
+  const [newText, setNewText] = useState('')
+  const [newType, setNewType] = useState('HYPOTHESIS')
+  const [adding, setAdding] = useState(false)
+  const [expandedGroups, setExpandedGroups] = useState({})
+
+  const load = async () => {
+    setLoading(true); setError(null)
+    try {
+      const res = await apiService.request('/v1/vos/assumptions')
+      if (res.success && Array.isArray(res.data?.assumptions)) {
+        setAssumptions(res.data.assumptions)
+        const groups = {}
+        res.data.assumptions.forEach(a => { groups[a.assumption_type] = true })
+        setExpandedGroups(groups)
+      } else if (!res.success) {
+        setError(res.error || 'Could not load assumptions.')
+      }
+    } catch {
+      setError('Could not load assumptions.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { load() }, [])
+
+  const handleStatusChange = async (id, status) => {
+    try {
+      const res = await apiService.request(`/v1/vos/assumptions/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      })
+      if (res.success) {
+        setAssumptions(prev => prev.map(a => a.id === id ? (res.data?.assumption || { ...a, status }) : a))
+      }
+    } catch (_) {}
+  }
+
+  const handleDelete = async (id) => {
+    try {
+      await apiService.request(`/v1/vos/assumptions/${id}`, { method: 'DELETE' })
+      setAssumptions(prev => prev.filter(a => a.id !== id))
+    } catch (_) {}
+  }
+
+  const handleAdd = async (e) => {
+    e.preventDefault()
+    if (!newText.trim()) return
+    setAdding(true); setError(null)
+    try {
+      const res = await apiService.request('/v1/vos/assumptions', {
+        method: 'POST',
+        body: JSON.stringify({
+          assumption_text: newText.trim(),
+          assumption_type: newType,
+        }),
+      })
+      if (res.success && res.data?.assumption) {
+        setAssumptions(prev => [res.data.assumption, ...prev])
+        setNewText(''); setShowAdd(false)
+        setExpandedGroups(prev => ({ ...prev, [newType]: true }))
+      } else {
+        setError(res.error || 'Could not save assumption.')
+      }
+    } catch (_) {
+      setError('Could not save assumption.')
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  // Group by tier
+  const grouped = {}
+  assumptions.forEach(a => {
+    const type = a.assumption_type || 'HYPOTHESIS'
+    if (!grouped[type]) grouped[type] = []
+    grouped[type].push(a)
+  })
+
+  const testedCount = assumptions.filter(a => a.status !== 'UNTESTED').length
+  const totalCount = assumptions.length
+  const pctTested = totalCount > 0 ? Math.round((testedCount / totalCount) * 100) : 0
+
+  return (
+    <div className="min-h-screen bg-black text-white">
+      {/* Header */}
+      <div className="bg-black/80 border-b border-purple-500/20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 flex items-center gap-4">
+          <Link to="/dashboard" className="text-gray-400 hover:text-white transition-colors">
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <div className="flex-1">
+            <h1 className="text-xl font-bold text-white">Assumption Tracker</h1>
+            <p className="text-sm text-gray-400">
+              Track and test the beliefs your venture is built on
+            </p>
+          </div>
+          <button onClick={load} className="text-gray-500 hover:text-white transition-colors">
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <Button
+            size="sm"
+            onClick={() => setShowAdd(v => !v)}
+            className="bg-purple-500/15 border border-purple-500/25 text-purple-300 hover:bg-purple-500/25 text-xs"
+          >
+            <Plus className="h-3.5 w-3.5 mr-1" /> Add Assumption
+          </Button>
+        </div>
+      </div>
+
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+
+        {/* Progress summary */}
+        {totalCount > 0 && (
+          <div className="bg-gray-900/50 border border-gray-700/40 rounded-xl px-5 py-4">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm text-gray-300">
+                <span className="font-semibold text-white">{testedCount}</span> of {totalCount} assumptions tested
+              </span>
+              <span className={`text-sm font-bold ${pctTested >= 70 ? 'text-emerald-400' : pctTested >= 40 ? 'text-yellow-400' : 'text-red-400'}`}>
+                {pctTested}%
+              </span>
+            </div>
+            <div className="w-full bg-gray-800 rounded-full h-2">
+              <div
+                className={`h-2 rounded-full transition-all ${pctTested >= 70 ? 'bg-emerald-500' : pctTested >= 40 ? 'bg-yellow-500' : 'bg-red-500'}`}
+                style={{ width: `${pctTested}%` }}
+              />
+            </div>
+            <p className="text-xs text-gray-500 mt-2">
+              AI-generated assumptions are labelled "AI Research" and cannot be treated as market validation.
+            </p>
+          </div>
+        )}
+
+        {/* Add assumption form */}
+        {showAdd && (
+          <form onSubmit={handleAdd} className="bg-gray-900/70 border border-purple-500/20 rounded-xl px-5 py-4 space-y-3">
+            <p className="text-sm font-semibold text-white">Add an assumption</p>
+            <textarea
+              value={newText}
+              onChange={e => setNewText(e.target.value)}
+              placeholder="e.g. Users are willing to pay €20/month for this feature..."
+              rows={2}
+              className="w-full bg-black/40 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 resize-none focus:outline-none focus:border-purple-500"
+              maxLength={500}
+            />
+            <div className="flex items-center gap-3">
+              <select
+                value={newType}
+                onChange={e => setNewType(e.target.value)}
+                className="bg-black/40 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
+              >
+                {TIERS.filter(t => !['AI_RESEARCH'].includes(t.key)).map(t => (
+                  <option key={t.key} value={t.key}>{t.label}</option>
+                ))}
+              </select>
+              <Button type="submit" disabled={adding || !newText.trim()} size="sm"
+                className="bg-purple-500 hover:bg-purple-600 text-white text-xs">
+                {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save'}
+              </Button>
+              <button type="button" onClick={() => setShowAdd(false)} className="text-xs text-gray-500 hover:text-gray-300">
+                Cancel
+              </button>
+            </div>
+            {error && showAdd && (
+              <p className="text-xs text-red-400 mt-1" role="alert">{error}</p>
+            )}
+          </form>
+        )}
+
+        {/* Loading */}
+        {loading && (
+          <div className="flex items-center justify-center py-16">
+            <Loader2 className="h-6 w-6 animate-spin text-purple-400 mr-3" />
+            <span className="text-gray-400">Loading assumptions…</span>
+          </div>
+        )}
+
+        {/* Error */}
+        {!loading && error && (
+          <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 text-red-300 text-sm">{error}</div>
+        )}
+
+        {/* Empty state */}
+        {!loading && !error && totalCount === 0 && (
+          <div className="bg-gray-900/50 border border-gray-700/40 rounded-xl p-8 text-center">
+            <CheckCircle2 className="h-10 w-10 text-gray-600 mx-auto mb-4" />
+            <p className="text-white font-semibold mb-2">No assumptions tracked yet</p>
+            <p className="text-gray-400 text-sm mb-5">
+              Complete Phase 2 to auto-generate AI assumptions, or add your own beliefs manually.
+            </p>
+            <Button onClick={() => setShowAdd(true)} size="sm"
+              className="bg-purple-500/15 border border-purple-500/25 text-purple-300 hover:bg-purple-500/25">
+              <Plus className="h-3.5 w-3.5 mr-1" /> Add first assumption
+            </Button>
+          </div>
+        )}
+
+        {/* Grouped list — strongest tier first */}
+        {!loading && !error && totalCount > 0 && TIER_RANK_ORDER.map(tier => {
+          const items = grouped[tier.key] || []
+          if (!items.length) return null
+          const isOpen = expandedGroups[tier.key] !== false // default open
+          return (
+            <section key={tier.key}>
+              <button
+                onClick={() => setExpandedGroups(prev => ({ ...prev, [tier.key]: !isOpen }))}
+                className="w-full flex items-center justify-between mb-2 group"
+              >
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${tier.bg} ${tier.color}`}>
+                    {tier.label}
+                  </span>
+                  <span className="text-xs text-gray-600">{items.length}</span>
+                </div>
+                {isOpen
+                  ? <ChevronDown className="h-3.5 w-3.5 text-gray-600 group-hover:text-gray-400" />
+                  : <ChevronRight className="h-3.5 w-3.5 text-gray-600 group-hover:text-gray-400" />}
+              </button>
+              {isOpen && (
+                <div className="space-y-2">
+                  {items.map(a => (
+                    <AssumptionCard
+                      key={a.id}
+                      assumption={a}
+                      onStatusChange={handleStatusChange}
+                      onDelete={handleDelete}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          )
+        })}
+
+        {/* Link to evidence ledger */}
+        {totalCount > 0 && (
+          <div className="bg-gray-900/40 border border-gray-700/30 rounded-xl px-5 py-3 flex items-center justify-between">
+            <p className="text-xs text-gray-500">
+              Add evidence from real-world testing to upgrade assumption tiers
+            </p>
+            <Link to="/evidence-ledger" className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1">
+              Evidence Ledger <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,97 @@
+"""
+Privacy API — S11-1
+=====================
+GET  /api/v1/privacy/export          — export all user data
+POST /api/v1/privacy/delete-account  — delete account and all personal data
+GET  /api/v1/privacy/connected-accounts — list connected account tokens
+
+CEO §12: Users must be able to control and delete their data.
+"""
+import logging
+
+from flask import Blueprint, jsonify, request
+
+from src.utils.auth import verify_session_token
+from src.utils.limiter import limiter
+from src.services.data_privacy_service import DataPrivacyService
+
+logger = logging.getLogger(__name__)
+
+privacy_bp = Blueprint('privacy', __name__)
+_privacy_svc = DataPrivacyService()
+
+
+@privacy_bp.route('/privacy/export', methods=['GET'])
+@limiter.limit('5 per hour')
+def export_user_data():
+    """
+    S11-1: Export all personal data for the authenticated user.
+    Returns a JSON object with all identifiable data.
+    """
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    data = _privacy_svc.export_user_data(user.id)
+    if 'error' in data:
+        return jsonify(data), 500
+    return jsonify(data), 200
+
+
+@privacy_bp.route('/privacy/delete-account', methods=['POST'])
+@limiter.limit('3 per hour')
+def delete_account():
+    """
+    S11-1: Permanently delete all identifiable user data.
+
+    Request body: { "confirm": "DELETE MY ACCOUNT" }
+
+    Returns a deletion receipt.
+    Sessions are invalidated after deletion.
+    """
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    data = request.get_json(silent=True) or {}
+    if data.get('confirm') != 'DELETE MY ACCOUNT':
+        return jsonify({
+            'error': 'Confirmation required',
+            'detail': 'Send { "confirm": "DELETE MY ACCOUNT" } to confirm deletion',
+        }), 422
+
+    receipt = _privacy_svc.delete_account(user.id)
+
+    if not receipt.get('is_complete') and receipt.get('error'):
+        return jsonify(receipt), 500
+
+    # Return receipt with 200 (even if some non-critical parts failed)
+    return jsonify(receipt), 200
+
+
+@privacy_bp.route('/privacy/connected-accounts', methods=['GET'])
+@limiter.limit('30 per hour')
+def get_connected_accounts():
+    """
+    S11-1: List all connected account tokens for the authenticated user.
+    """
+    user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), status_code
+
+    try:
+        from src.models.external_connection import ExternalConnection
+        connections = ExternalConnection.query.filter_by(user_id=user.id).all()
+        return jsonify({
+            'connections': [
+                {
+                    'id': c.id,
+                    'provider': c.provider,
+                    'connected_at': c.created_at.isoformat() if hasattr(c, 'created_at') and c.created_at else None,
+                }
+                for c in connections
+            ]
+        }), 200
+    except Exception as exc:
+        logger.warning('[Privacy] get_connected_accounts failed: %s', exc)
+        return jsonify({'connections': []}), 200

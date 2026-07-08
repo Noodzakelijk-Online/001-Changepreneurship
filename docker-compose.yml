@@ -63,10 +63,17 @@ services:
       LLM_PROVIDER: "groq"
       LLM_MODEL: "llama-3.3-70b-versatile"
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      LLM_PROVIDER_CHAIN: ${LLM_PROVIDER_CHAIN:-groq,gemini,mistral}
+      OLLAMA_URL: ${OLLAMA_URL:-http://localhost:11434}
+      LLM_FALLBACK_TIMEOUT_SECONDS: ${LLM_FALLBACK_TIMEOUT_SECONDS:-10}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      RATELIMIT_ENABLED: ${RATELIMIT_ENABLED:-true}
+      ENABLE_TEST_HELPERS: "true"
       
       # CORS
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org,http://localhost:3000,http://127.0.0.1:3000},http://frontend
     ports:
       - "127.0.0.1:5000:5000"  # localhost only — Caddy proxies internally
     depends_on:
@@ -92,14 +99,15 @@ services:
       dockerfile: Dockerfile
     container_name: changepreneurship-frontend
     restart: unless-stopped
-    # No direct port exposure — Caddy proxies to this service
+    ports:
+      - "127.0.0.1:3000:80"  # localhost dev access
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - changepreneurship-network
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/"]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -136,6 +144,32 @@ services:
     networks:
       - changepreneurship-network
 
+  # Playwright E2E + visual testing (run-once, not always-on)
+  playwright:
+    profiles: ["e2e"]
+    build:
+      context: ./playwright
+      dockerfile: Dockerfile
+    container_name: changepreneurship-playwright
+    environment:
+      BASE_URL: http://frontend
+      CI: "true"
+    volumes:
+      - ./playwright/tests:/app/tests
+      - ./playwright/playwright-report:/app/playwright-report
+      - ./playwright/test-results:/app/test-results
+      - ./playwright/tests/__snapshots__:/app/tests/__snapshots__
+      - ./changepreneurship-enhanced/src:/workspace/changepreneurship-enhanced/src:ro
+      - ./changepreneurship-backend/src:/workspace/changepreneurship-backend/src:ro
+      - ./changepreneurship-backend:/workspace/changepreneurship-backend:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - changepreneurship-network
+
 networks:
   changepreneurship-network:
     driver: bridge
@@ -147,3 +181,6 @@ volumes:
   caddy_data:
   caddy_config:
   redisinsight_data:
+
+# Usage: docker compose --profile e2e run --rm playwright
+# Or:    docker compose --profile e2e run --rm playwright npm run test:smoke

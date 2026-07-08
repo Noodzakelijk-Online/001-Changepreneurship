@@ -21,28 +21,26 @@ def get_dashboard_overview():
     user_id = user.id
     
     try:
-        # Get user's assessments
+        # Get user's assessments (still used for form progress display + insights generation)
         assessments = Assessment.query.filter_by(user_id=user_id).all()
-        
-        # Calculate overall progress using correct field name
+
+        # T3-fix: canonical completion from VentureStateService — not Assessment.is_completed
+        from src.services.venture_state_service import VentureStateService
+        vs_state = VentureStateService().get_or_compute(user_id)
+        phase_summary = vs_state.get('phase_summary', {})
+        vs_gates = vs_state.get('phase_gates', {})
+
         total_phases = 7  # 7-part framework
-        completed_phases = len([a for a in assessments if a.is_completed])
+        # completed_phases = VALIDATED_COMPLETE count only (DRAFT_COMPLETE is NOT done)
+        completed_phases = phase_summary.get('validated_complete_count', 0)
         overall_progress = (completed_phases / total_phases) * 100 if total_phases > 0 else 0
-        
-        # Calculate total time spent (estimate based on progress)
+
+        # Calculate total time spent (estimate based on form progress — display only)
         total_time = sum([a.progress_percentage * 0.6 for a in assessments])  # Rough estimate
-        
-        # Get current phase
-        current_phase = None
-        phase_order = ['self_discovery', 'idea_discovery', 'market_research', 'business_pillars', 
-                      'product_concept_testing', 'business_development', 'business_prototype_testing']
-        
-        for phase_id in phase_order:
-            assessment = next((a for a in assessments if a.phase_id == phase_id), None)
-            if not assessment or not assessment.is_completed:
-                current_phase = phase_id
-                break
-        
+
+        # Current phase from VentureState (not from is_completed loop)
+        current_phase = vs_state.get('current_phase')
+
         # Get recent activity (using updated_at from AssessmentResponse)
         thirty_days_ago = datetime.utcnow() - timedelta(days=30)
         recent_responses = db.session.query(AssessmentResponse)\
@@ -51,30 +49,38 @@ def get_dashboard_overview():
             .filter(AssessmentResponse.updated_at >= thirty_days_ago)\
             .order_by(desc(AssessmentResponse.updated_at))\
             .limit(10).all()
-        
-        # Generate insights
+
+        # Generate insights (uses assessment responses — OK, form data for AI scoring)
         insights = generate_user_insights(assessments, overall_progress)
-        
+
         # Calculate achievements
         achievements = calculate_achievements(assessments)
-        
-        # Get assessment progress with updated_at from responses
+
+        # T3-fix: phase_progress from VentureState gates — canonical status + form_completed for display
+        phase_order = ['self_discovery', 'idea_discovery', 'market_research', 'business_pillars',
+                      'product_concept_testing', 'business_development', 'business_prototype_testing']
         phase_progress = []
         for phase_id in phase_order:
             assessment = next((a for a in assessments if a.phase_id == phase_id), None)
+            gate = vs_gates.get(phase_id, {})
+            gate_status = gate.get('status', 'NOT_STARTED')
+
             if assessment:
-                # Get latest response for this assessment
                 latest_response = AssessmentResponse.query.filter_by(assessment_id=assessment.id)\
                     .order_by(desc(AssessmentResponse.updated_at)).first()
                 last_updated = latest_response.updated_at if latest_response else assessment.started_at
             else:
                 last_updated = None
-            
+
             phase_progress.append({
                 'phase_id': phase_id,
-                'progress': assessment.progress_percentage if assessment else 0,
-                'is_completed': assessment.is_completed if assessment else False,
-                'last_updated': last_updated.isoformat() if last_updated else None
+                'progress': gate.get('progress_percentage', assessment.progress_percentage if assessment else 0),
+                'status': gate_status,
+                # is_completed = canonical VALIDATED_COMPLETE only (not form completion)
+                'is_completed': gate_status == 'VALIDATED_COMPLETE',
+                # form_completed = raw Assessment.is_completed for UI form display only
+                'form_completed': assessment.is_completed if assessment else False,
+                'last_updated': last_updated.isoformat() if last_updated else None,
             })
         
         dashboard_data = {

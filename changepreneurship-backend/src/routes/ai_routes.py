@@ -46,7 +46,7 @@ def get_consensus():
         }
 
         consensus_service = AIConsensusService()
-        result = consensus_service.generate_consensus(assessment_data['responses'], phase_meta)
+        result = consensus_service.generate_consensus(assessment_data['responses'], phase_meta, user_id=user.id)
 
         return jsonify(result), 200
 
@@ -131,9 +131,25 @@ def get_insights_report():
         assessment_data = collect_assessment_data(user.id)
         report = service.generate_report(user.id, assessment_data)
 
+        # P5-1: Wrap with governance envelope so every AI response is labeled
+        governance_meta = {'label': 'AI_INTERPRETATION'}
+        try:
+            from src.services.ai_context_builder import ai_context_builder
+            ctx = ai_context_builder.build_venture_context(user.id)
+            governance_meta = {
+                'label': 'AI_INTERPRETATION',
+                'source_version': ctx.get('source_version'),
+                'evidence_count': ctx.get('evidence', {}).get('total', 0),
+                'blockers_remain': bool(ctx.get('venture_state', {}).get('blockers')),
+                'cannot_override': ctx.get('governance', {}).get('cannot_override', []),
+            }
+        except Exception:
+            pass
+
         return jsonify({
             'success': True,
             'report': report,
+            'governance': governance_meta,
         }), 200
 
     except Exception as e:
@@ -186,6 +202,36 @@ def get_phase_summary():
     ).all()
 
     service = PhaseSummaryService()
-    summary = service.generate_summary(phase_id, assessment.phase_name, responses)
+    summary = service.generate_summary(phase_id, assessment.phase_name, responses, user_id=user.id)
 
     return jsonify({'success': True, 'summary': summary}), 200
+
+
+# ---------------------------------------------------------------------------
+# GET /api/ai/context  — S7-1: Structured AI input contract inspection endpoint
+# ---------------------------------------------------------------------------
+@ai_bp.route('/context', methods=['GET'])
+def get_ai_context():
+    """
+    S7-1: Returns the canonical context that will be injected into all AI
+    generation for this user. Useful for debugging and transparency.
+
+    Returns:
+      { venture_context: {...}, context_prompt: str (first 500 chars preview) }
+    """
+    from src.utils.auth import verify_session_token
+    user, session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    from src.services.ai_context_builder import ai_context_builder
+    ctx = ai_context_builder.build_venture_context(user.id)
+    prompt_preview = ai_context_builder.format_context_for_prompt(ctx)
+
+    return jsonify({
+        'venture_context': ctx,
+        # Return full prompt for developer debugging; first 500 chars for API consumers
+        'context_prompt_preview': prompt_preview[:500],
+        'context_prompt_full': prompt_preview,
+        'governance': ctx.get('governance', {}),
+    }), 200

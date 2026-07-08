@@ -55,7 +55,7 @@ def start_adaptive_assessment():
             if 'initial_responses' in data:
                 existing_responses = data['initial_responses']
             
-            path_type = engine.determine_user_path(existing_responses)
+            path_type = engine.determine_user_path(existing_responses, user_id=user_id)
             
             user_path = UserAssessmentPath(
                 user_id=user_id,
@@ -66,9 +66,11 @@ def start_adaptive_assessment():
             db.session.add(user_path)
             db.session.commit()
         
-        # Get initial questions
+        # Get initial questions — this also re-evaluates and updates path if changed
         current_responses = get_user_responses_dict(user_id)
         next_questions = engine.get_next_questions(user_id, current_responses)
+        # Re-read path after get_next_questions may have updated it
+        user_path = db.session.query(UserAssessmentPath).filter_by(user_id=user_id).first()
         
         return jsonify({
             'success': True,
@@ -209,7 +211,7 @@ def update_assessment_path():
         current_responses = get_user_responses_dict(user_id)
         
         # Determine if path should change
-        new_path_type = engine.determine_user_path(current_responses)
+        new_path_type = engine.determine_user_path(current_responses, user_id=user_id)
         
         user_path = db.session.query(UserAssessmentPath).filter_by(user_id=user_id).first()
         if user_path and user_path.path_type != new_path_type:

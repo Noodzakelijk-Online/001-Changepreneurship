@@ -1,13 +1,22 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
-import { useAssessment } from '../../contexts/AssessmentContext'
+import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P1
 import useDashboardData from '../../hooks/useDashboardData'
-import { phaseIdToSlug } from '../../lib/assessmentPhases'
+import { phaseIdToSlug, resolveActionPath } from '../../lib/assessmentPhases'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
 import { Progress } from '../ui/progress'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import PlatformIntelligencePanel from './PlatformIntelligencePanel'
+import PostJourneyPanel from './PostJourneyPanel'
+import StaleDataBanner from './StaleDataBanner'
+import PendingActionsWidget from './PendingActionsWidget'
+import ContradictionBanner from './ContradictionBanner'
+import VentureGuidancePanel from '../VentureGuidancePanel'
+import ChangeImpactBanner from './ChangeImpactBanner' // TASK-04
+import ProgressMetricsWidget from './ProgressMetricsWidget.jsx' // TASK-12
+import apiService from '../../services/api'
 import { 
   User, 
   TrendingUp, 
@@ -25,14 +34,553 @@ import {
   Lightbulb,
   ArrowRight,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  DollarSign,
+  Edit3,
+  Save,
+  X,
+  Zap,
+  ShieldAlert,
+  Lock,
+  AlertTriangle,
+  Layers,
+  CheckCheck,
+  FileText,
+  BookOpen,
+  Trophy,
+  ListChecks,
 } from 'lucide-react'
+
+// ── Runway Widget ──────────────────────────────────────────────────────────────
+function RunwayWidget() {
+  const [runway, setRunway] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [form, setForm] = useState({ current_savings: '', monthly_expenses: '', has_income: false })
+
+  useEffect(() => {
+    apiService.request('/v1/user/runway').then(res => {
+      if (res.success) setRunway(res.data)
+    }).catch(() => setRunway(null)).finally(() => setLoading(false))
+  }, [])
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      const res = await apiService.request('/v1/user/runway', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          current_savings: parseFloat(form.current_savings) || 0,
+          monthly_expenses: parseFloat(form.monthly_expenses) || 0,
+          has_income: form.has_income,
+        }),
+      })
+      if (res.success) {
+        setRunway(prev => ({ ...prev, runway_months: res.data.runway_months, stale: false, financial_readiness_score: res.data.financial_readiness_score, financial_readiness_level: res.data.financial_readiness_level }))
+        setEditing(false)
+      }
+    } catch {
+      // silently fail
+    } finally { setSaving(false) }
+  }
+
+  if (loading) return null
+
+  const months = runway?.runway_months
+  const stale = runway?.stale
+  const color = months == null ? 'border-gray-700' : months < 3 ? 'border-red-500/60' : months < 6 ? 'border-amber-500/60' : 'border-green-500/60'
+  const textColor = months == null ? 'text-gray-400' : months < 3 ? 'text-red-400' : months < 6 ? 'text-amber-400' : 'text-green-400'
+
+  return (
+    <Card className={`bg-gradient-to-br from-gray-900 to-black ${color} hover:opacity-90 transition-all`}>
+      <CardContent className="pt-4 pb-4">
+        <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center gap-2">
+            <DollarSign className="h-4 w-4 text-cyan-400" />
+            <p className="text-sm text-gray-400">Financial Runway</p>
+            {stale && <span className="text-[10px] px-1.5 py-0.5 bg-amber-500/20 text-amber-400 rounded-full">Stale</span>}
+          </div>
+          <button onClick={() => setEditing(e => !e)} className="text-gray-500 hover:text-gray-300 transition-colors">
+            {editing ? <X className="h-4 w-4" /> : <Edit3 className="h-4 w-4" />}
+          </button>
+        </div>
+
+        {!editing ? (
+          <div>
+            <p className={`text-3xl font-bold ${textColor}`}>
+              {months != null ? `${months}m` : '—'}
+            </p>
+            <p className="text-xs text-gray-500 mt-1">
+              {months == null ? 'Update to track' : months < 3 ? 'Critical — address immediately' : months < 6 ? 'Low — conserve runway' : 'Healthy runway'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2 mt-2">
+            <input
+              type="number"
+              placeholder="Savings (€)"
+              value={form.current_savings}
+              onChange={e => setForm(f => ({ ...f, current_savings: e.target.value }))}
+              className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+            />
+            <input
+              type="number"
+              placeholder="Monthly expenses (€)"
+              value={form.monthly_expenses}
+              onChange={e => setForm(f => ({ ...f, monthly_expenses: e.target.value }))}
+              className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+            />
+            <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
+              <input type="checkbox" checked={form.has_income} onChange={e => setForm(f => ({ ...f, has_income: e.target.checked }))} className="accent-cyan-500" />
+              Has stable income
+            </label>
+            <button
+              onClick={handleSave}
+              disabled={saving || !form.monthly_expenses}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-xs font-medium rounded transition-colors"
+            >
+              <Save className="h-3 w-3" />
+              {saving ? 'Saving…' : 'Update Runway'}
+            </button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+// ── P9: Post-Journey Hero (shown when all 7 phases validated) ────────────────
+const READINESS_STYLE = {
+  READY:          { cls: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-400',  dot: '●' },
+  EXTERNAL_READY: { cls: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-400',  dot: '●' },
+  WATCH:          { cls: 'border-amber-500/25   bg-amber-500/5   text-amber-400',    dot: '◐' },
+  NEEDS_REVIEW:   { cls: 'border-amber-500/25   bg-amber-500/5   text-amber-400',    dot: '◐' },
+  INTERNAL_ONLY:  { cls: 'border-slate-500/25   bg-slate-500/5   text-slate-400',    dot: '○' },
+  BLOCKED:        { cls: 'border-red-500/25     bg-red-500/5     text-red-400',      dot: '✕' },
+}
+const READINESS_LABEL = {
+  READY:          'Ready',
+  EXTERNAL_READY: 'Export ready',
+  WATCH:          'Watch',
+  NEEDS_REVIEW:   'Needs review',
+  INTERNAL_ONLY:  'Internal only',
+  BLOCKED:        'Blocked',
+}
+
+function ReadinessBadge({ label, value }) {
+  if (!value) return null
+  const s = READINESS_STYLE[value] || READINESS_STYLE.WATCH
+  return (
+    <span className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full border ${s.cls}`}>
+      <span>{s.dot}</span>
+      <span className="text-slate-400">{label}:</span>
+      <span className="font-semibold">{READINESS_LABEL[value] || value}</span>
+    </span>
+  )
+}
+
+function PostJourneyHeroPanel({ action }) {
+  const riskBasis = action.risk_basis || []
+  const evidenceBasis = action.evidence_basis || []
+  const readiness = action.readiness || {}
+  return (
+    <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-5 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <Trophy className="h-4 w-4 text-indigo-400" />
+        <span className="text-xs font-bold uppercase tracking-wide text-indigo-400">
+          {action.graduation_label || 'Graduated'}
+        </span>
+        {action.mode_label && (
+          <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/25 font-bold">
+            {action.mode_label}
+          </span>
+        )}
+      </div>
+      <div className="mb-2">
+        <p className="text-[10px] uppercase tracking-wider text-indigo-400/70 mb-0.5">Do this now</p>
+        <p className="text-sm font-semibold text-white leading-snug">{action.title}</p>
+      </div>
+      {(action.why_now || action.mode_reason) && (
+        <p className="text-xs text-slate-400 mb-3 leading-relaxed">
+          {action.why_now || action.mode_reason}
+        </p>
+      )}
+      {Object.keys(readiness).length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          <ReadinessBadge label="Ops" value={readiness.operations} />
+          <ReadinessBadge label="Growth" value={readiness.growth} />
+          <ReadinessBadge label="Funding" value={readiness.funding} />
+          <ReadinessBadge label="Export" value={readiness.export} />
+        </div>
+      )}
+      {(riskBasis.length > 0 || evidenceBasis.length > 0) && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {riskBasis.slice(0, 2).map((r, i) => (
+            <span key={`r${i}`} className="text-[10px] px-1.5 py-0.5 rounded-full border border-amber-500/20 bg-amber-500/5 text-amber-400">
+              ⚠ {String(r).slice(0, 55)}
+            </span>
+          ))}
+          {evidenceBasis.slice(0, 1).map((e, i) => (
+            <span key={`e${i}`} className="text-[10px] px-1.5 py-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/5 text-emerald-400">
+              ✓ {String(e).slice(0, 55)}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-2 flex-wrap">
+        <Link
+          to="/post-journey"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/30 transition-colors"
+        >
+          Open Post-Journey Cockpit <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+        <Link
+          to="/action-center"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white/5 border border-white/10 text-slate-400 hover:bg-white/8 transition-colors"
+        >
+          Action Center
+        </Link>
+      </div>
+    </div>
+  )
+}
+
+// ── Sprint P1: Cockpit Hero (next required action) ───────────────────────────
+function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
+  if (!nextAction && !blockers?.length) return null
+
+  // P9: POST_JOURNEY users get a richer hero with operating mode context
+  if (
+    nextAction?.source === 'POST_JOURNEY_DECISION_ENGINE' ||
+    nextAction?.journey_stage === 'POST_JOURNEY'
+  ) {
+    return <PostJourneyHeroPanel action={nextAction} />
+  }
+
+  const hasHardBlock = blockers?.some(b => b.type === 'HARD_BLOCK')
+  const actionPath = resolveActionPath(nextAction, null)
+  return (
+    <div className={`rounded-xl border p-5 mb-2 ${
+      hasHardBlock
+        ? 'border-red-500/30 bg-red-500/5'
+        : 'border-emerald-500/25 bg-emerald-500/5'
+    }`}>
+      <div className="flex items-center gap-2 mb-3">
+        <Zap className={`h-4 w-4 ${hasHardBlock ? 'text-red-400' : 'text-emerald-400'}`} />
+        <span className={`text-xs font-bold uppercase tracking-wide ${
+          hasHardBlock ? 'text-red-400' : 'text-emerald-400'
+        }`}>
+          {hasHardBlock ? 'Blocked — Action Required' : 'Your Next Move'}
+        </span>
+        {ventureMode && (
+          <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-slate-400 border border-white/10 uppercase font-bold">
+            {ventureMode}
+          </span>
+        )}
+      </div>
+      {nextAction ? (
+        <>
+          <p className="text-sm font-semibold text-white mb-1">{nextAction.message}</p>
+          {nextAction.type && (
+            <p className="text-xs text-slate-400 mb-3">
+              <span className="text-slate-300">Type: </span>{nextAction.type.replace(/_/g, ' ')}
+            </p>
+          )}
+          {actionPath && (
+            <Link
+              to={actionPath}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
+                hasHardBlock
+                  ? 'bg-red-500/20 border border-red-500/30 text-red-300 hover:bg-red-500/30'
+                  : 'bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/30'
+              }`}
+            >
+              Start <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
+        </>
+      ) : hasHardBlock ? (
+        <p className="text-sm text-red-300">{blockers[0]?.message}</p>
+      ) : null}
+    </div>
+  )
+}
+
+// ── Cockpit Blockers Panel (max 3, show more toggle) ─────────────────────────
+function BlockersCockpitPanel({ blockers }) {
+  const [showAll, setShowAll] = useState(false)
+  if (!blockers?.length) return null
+  const visible = showAll ? blockers : blockers.slice(0, 3)
+  return (
+    <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4" data-testid="cockpit-blockers">
+      <div className="flex items-center gap-2 mb-3">
+        <ShieldAlert className="h-4 w-4 text-red-400" />
+        <span className="text-xs font-bold text-red-400 uppercase tracking-wide">Active Blockers</span>
+        <span className="ml-auto text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">
+          {blockers.length}
+        </span>
+      </div>
+      <div className="space-y-2">
+        {visible.map((b, i) => (
+          <div key={i} className={`flex items-start gap-2.5 px-3 py-2 rounded-lg border text-xs ${
+            b.type === 'HARD_BLOCK' ? 'bg-red-500/10 border-red-500/20' : 'bg-amber-500/5 border-amber-500/15'
+          }`}>
+            <AlertTriangle className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${b.type === 'HARD_BLOCK' ? 'text-red-400' : 'text-amber-400'}`} />
+            <p className="text-slate-300 leading-relaxed">{b.message}</p>
+          </div>
+        ))}
+      </div>
+      {blockers.length > 3 && (
+        <button
+          onClick={() => setShowAll(v => !v)}
+          className="mt-2 text-xs text-red-400 hover:text-red-300 flex items-center gap-1 transition-colors"
+        >
+          {showAll ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          {showAll ? 'Show less' : `Show ${blockers.length - 3} more blockers`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+// ── Sprint P1: Blockers Panel ─────────────────────────────────────────────────
+function BlockersPanel({ blockers }) {
+  if (!blockers?.length) return null
+  return (
+    <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <ShieldAlert className="h-4 w-4 text-red-400" />
+        <span className="text-xs font-bold text-red-400 uppercase tracking-wide">Active Blockers</span>
+        <span className="ml-auto text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">
+          {blockers.length}
+        </span>
+      </div>
+      <div className="space-y-2">
+        {blockers.map((b, i) => (
+          <div key={i} className={`flex items-start gap-3 p-3 rounded-lg border ${
+            b.type === 'HARD_BLOCK'
+              ? 'bg-red-500/10 border-red-500/20'
+              : 'bg-amber-500/5 border-amber-500/15'
+          }`}>
+            <AlertTriangle className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${
+              b.type === 'HARD_BLOCK' ? 'text-red-400' : 'text-amber-400'
+            }`} />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 mb-0.5">
+                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                  b.type === 'HARD_BLOCK'
+                    ? 'bg-red-500/20 text-red-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}>{b.type?.replace('_', ' ')}</span>
+                {b.dimension && (
+                  <span className="text-[10px] text-slate-500">{b.dimension.replace(/_/g, ' ')}</span>
+                )}
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">{b.message}</p>
+              {b.unlock_condition && (
+                <p className="text-[11px] text-slate-500 mt-1">
+                  <span className="text-slate-400">Unlock: </span>{b.unlock_condition}
+                </p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ── Sprint P1: Deliverable Health Row ────────────────────────────────────────
+const DELIVERABLE_PHASES = [
+  { key: 'phase_1', label: 'Ph1', name: 'Readiness Profile' },
+  { key: 'phase_2', label: 'Ph2', name: 'Venture Record' },
+  { key: 'phase_3', label: 'Ph3', name: 'Market Report' },
+  { key: 'phase_4', label: 'Ph4', name: 'Pillars Blueprint' },
+  { key: 'phase_5', label: 'Ph5', name: 'Concept Test' },
+  { key: 'phase_6', label: 'Ph6', name: 'Venture Env.' },
+  { key: 'phase_7', label: 'Ph7', name: 'Prototype Report' },
+]
+const STATUS_STYLE = {
+  APPROVED:    { bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', text: 'text-emerald-300' },
+  DRAFT:       { bg: 'bg-amber-500/10',   border: 'border-amber-500/25',   text: 'text-amber-300' },
+  STALE:       { bg: 'bg-orange-500/10',  border: 'border-orange-500/25',  text: 'text-orange-300' },
+  INVALIDATED: { bg: 'bg-red-500/10',     border: 'border-red-500/25',     text: 'text-red-300' },
+  MISSING:     { bg: 'bg-white/5',        border: 'border-white/8',        text: 'text-slate-600' },
+}
+// ── TASK-03: Assumption stats mini-widget ─────────────────────────────────────
+// TASK-14: Safety warnings card — always-visible HIGH-severity do-not-do-yet items
+function SafetyWarningsCard({ warnings }) {
+  const high = (warnings || []).filter(w => w.severity === 'HIGH' || (w.code || '').startsWith('DO_NOT_') || w.code === 'GET_PROFESSIONAL_ADVICE_FIRST')
+  if (!high.length) return null
+  return (
+    <div className="rounded-xl border border-red-500/25 bg-red-500/5 p-3 space-y-2" data-testid="safety-warnings-card">
+      <p className="text-[11px] font-semibold text-red-400 uppercase tracking-wide">⚠ Do Not Do Yet</p>
+      {high.slice(0, 4).map((w, i) => (
+        <div key={i} className="text-xs text-slate-300 leading-relaxed border-l-2 border-red-500/30 pl-2">
+          <span className="font-medium text-red-300">{w.activity?.replace(/_/g, ' ') || w.code}:</span>{' '}
+          {w.reason}
+          {/* TASK-21: referral link for professional advice warnings */}
+          {w.referral_url && (
+            <Link to={w.referral_url} className="ml-2 text-amber-400 hover:text-amber-300 underline underline-offset-2">
+              Get professional help →
+            </Link>
+          )}
+          {!w.referral_url && w.cleared_by && <span className="text-slate-500 ml-1">({w.cleared_by})</span>}
+        </div>
+      ))}
+      {high.length > 4 && (
+        <p className="text-[10px] text-slate-600">+{high.length - 4} more warnings in guidance panel below</p>
+      )}
+    </div>
+  )
+}
+
+function AssumptionStatsWidget() {
+  const [stats, setStats] = useState(null)
+  useEffect(() => {
+    apiService.request('/v1/vos/assumptions').then(res => {
+      const data = res.success ? res.data : null
+      if (Array.isArray(data?.assumptions) && data.assumptions.length > 0) {
+        const total = data.assumptions.length
+        const tested = data.assumptions.filter(a => a.status !== 'UNTESTED').length
+        const aiCount = data.assumptions.filter(a => a.assumption_type === 'AI_RESEARCH').length
+        setStats({ total, tested, aiCount })
+      }
+    }).catch(() => {})
+  }, [])
+  if (!stats || stats.total === 0) return null
+  const pct = Math.round((stats.tested / stats.total) * 100)
+  return (
+    <Link to="/assumptions" className="block rounded-xl border border-purple-500/15 bg-purple-500/5 hover:bg-purple-500/10 transition-colors px-4 py-3">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <ListChecks className="h-4 w-4 text-purple-400" />
+          <span className="text-xs font-semibold text-purple-300">Assumption Tracker</span>
+          {stats.aiCount > 0 && (
+            <span className="text-[10px] text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
+              {stats.aiCount} AI-generated
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-gray-400">{stats.tested}/{stats.total} tested</span>
+          <div className="w-16 bg-gray-800 rounded-full h-1.5">
+            <div
+              className={`h-1.5 rounded-full ${pct >= 70 ? 'bg-emerald-500' : pct >= 40 ? 'bg-yellow-500' : 'bg-red-500'}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <ArrowRight className="h-3 w-3 text-gray-600" />
+        </div>
+      </div>
+    </Link>
+  )
+}
+
+function DeliverableHealthRow({ deliverables }) {
+  const hasAny = Object.keys(deliverables || {}).length > 0
+  if (!hasAny) return null
+  return (
+    <div className="rounded-xl border border-white/8 bg-white/[0.02] p-4 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <Layers className="h-4 w-4 text-indigo-400" />
+        <span className="text-xs font-bold text-slate-300 uppercase tracking-wide">Deliverable Health</span>
+        <Link to="/venture-profile" className="ml-auto text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5">
+          View all <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+      <div className="grid grid-cols-7 gap-1.5">
+        {DELIVERABLE_PHASES.map(({ key, label, name }) => {
+          const d = deliverables?.[key]
+          const status = d?.status || 'MISSING'
+          const style = STATUS_STYLE[status] || STATUS_STYLE.MISSING
+          return (
+            <div key={key} title={`${name}: ${status}`}
+              className={`flex flex-col items-center p-2 rounded-lg border text-center ${style.bg} ${style.border}`}>
+              {status === 'APPROVED'
+                ? <CheckCheck className={`h-3 w-3 mb-1 ${style.text}`} />
+                : status === 'STALE' || status === 'INVALIDATED'
+                ? <AlertTriangle className={`h-3 w-3 mb-1 ${style.text}`} />
+                : <FileText className={`h-3 w-3 mb-1 ${style.text}`} />}
+              <span className={`text-[9px] font-bold ${style.text}`}>{label}</span>
+              <span className={`text-[8px] mt-0.5 ${style.text} opacity-70`}>{status}</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// ── Area 2: Stale Evidence Panel ────────────────────────────────────────────
+function StaleEvidencePanel({ staleEvidence }) {
+  if (!staleEvidence?.length) return null
+  return (
+    <div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <Clock className="h-4 w-4 text-yellow-400" />
+        <span className="text-xs font-bold text-yellow-400 uppercase tracking-wide">Stale Evidence</span>
+        <Link to="/evidence-ledger" className="ml-auto text-[11px] text-yellow-400 hover:text-yellow-300 flex items-center gap-0.5">
+          Review <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+      <div className="space-y-1.5">
+        {staleEvidence.slice(0, 3).map((item, i) => (
+          <div key={i} className="flex items-start gap-2 text-xs">
+            <AlertCircle className="h-3.5 w-3.5 text-yellow-400 mt-0.5 shrink-0" />
+            <span className="text-slate-400 line-clamp-1">{item.description || item.evidence_type?.replace(/_/g, ' ')}</span>
+          </div>
+        ))}
+      </div>
+      {staleEvidence.length > 3 && (
+        <p className="text-[11px] text-slate-500 mt-2">+{staleEvidence.length - 3} more stale items</p>
+      )}
+    </div>
+  )
+}
+
+// ── Sprint P1: Evidence Freshness & Weak Evidence Panel ──────────────────────
+function EvidenceFreshnessPanel({ missingEvidence }) {
+  if (!missingEvidence?.length) return null
+  const critical = missingEvidence.filter(e => e.required === 'DIRECT' || e.required === 'BEHAVIORAL')
+  if (!critical.length) return null
+  return (
+    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 mb-2">
+      <div className="flex items-center gap-2 mb-3">
+        <BookOpen className="h-4 w-4 text-amber-400" />
+        <span className="text-xs font-bold text-amber-400 uppercase tracking-wide">Weak Evidence Detected</span>
+        <Link to="/evidence-ledger" className="ml-auto text-[11px] text-amber-400 hover:text-amber-300 flex items-center gap-0.5">
+          Ledger <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+      <div className="space-y-2">
+        {critical.slice(0, 3).map((item, i) => (
+          <div key={i} className="flex items-start gap-2 text-xs">
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-400 mt-0.5 shrink-0" />
+            <div>
+              <span className="text-slate-300">{item.message}</span>
+              {item.current_best && (
+                <span className="text-slate-500 ml-1">(current: {item.current_best.replace(/_/g, ' ')})</span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+      {critical.length > 3 && (
+        <p className="text-[11px] text-slate-500 mt-2">+{critical.length - 3} more gaps</p>
+      )}
+    </div>
+  )
+}
 
 const UnifiedDashboard = () => {
   const { user, isAuthenticated } = useAuth()
-  const { getOverallProgress } = useAssessment()
   const { metrics, profile, responses, insights, loading, error, refresh, hasData } = useDashboardData()
+  // Sprint P1: single source of truth from VentureStateContext
+  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, evidenceSummary, deliverables, ventureMode, phaseSummary, draftCompletePhases } = useVentureState()
   const [showAllResponses, setShowAllResponses] = useState(false)
+  const [pendingActionsCount, setPendingActionsCount] = useState(0)
 
   // Phase definitions
   const phases = [
@@ -68,7 +616,11 @@ const UnifiedDashboard = () => {
   // Calculate metrics from available data
   // Get total responses first
   const totalResponses = responses?.total_responses || 0
-  const overallProgress = metrics?.overall_progress ?? getOverallProgress() ?? 0
+  // T4/T8: Overall progress from canonical phaseSummary (backend single source of truth).
+  // DRAFT_COMPLETE is NOT counted as completed — only VALIDATED_COMPLETE.
+  const _gateCount = Object.keys(phaseGates).length || 7
+  const _validatedCount = phaseSummary?.validated_complete_count ?? 0
+  const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_validatedCount / _gateCount) * 100) : 0)
   
   // Estimate time: ~2 minutes per response
   const estimatedTime = totalResponses * 2
@@ -76,8 +628,8 @@ const UnifiedDashboard = () => {
   
   const aiScore = insights?.overall_score || profile?.success_probability || 0
   
-  // Calculate completed phases from responses data
-  const completedPhasesCount = metrics?.completed_phases ?? 0
+  // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
+  const completedPhasesCount = phaseSummary?.validated_complete_count ?? metrics?.completed_phases ?? 0
 
   // Debug logging
   console.log('[UnifiedDashboard] Data:', {
@@ -91,43 +643,92 @@ const UnifiedDashboard = () => {
     responsesById: Object.keys(responses?.by_phase || {})
   })
 
-  // Get next steps
+  // T1: getNextSteps uses VentureStateContext ONLY.
+  // NO pp.is_completed from analytics, NO responses.by_phase heuristic.
+  // Priority: 1) backend nextAction  2) DRAFT_COMPLETE → validate evidence
+  //           3) IN_PROGRESS → continue  4) NOT_STARTED (unlocked) → start
   const getNextSteps = () => {
-    const steps = []
-    
-    // Check incomplete phases - only show if there are actual incomplete phases
-    phases.forEach(phase => {
-      const phaseResponses = responses?.by_phase?.[phase.id]
-      const responseCount = phaseResponses?.length || 0
-      
-      // Only add if phase is not completed (less than 10 responses)
-      if (responseCount < 10) {
-        const remaining = 10 - responseCount
-        const slug = phaseIdToSlug(phase.id) || phase.id
-        steps.push({
-          type: 'assessment',
-          icon: '📝',
-          text: `Complete ${remaining} more ${remaining === 1 ? 'question' : 'questions'} in ${phase.name}`,
-          link: `/assessment/${slug}`,
-          priority: responseCount === 0 ? 1 : 2 // Prioritize phases with 0 responses
-        })
-      }
-    })
-    
-    // Sort by priority (phases with 0 responses first)
-    steps.sort((a, b) => (a.priority || 0) - (b.priority || 0))
+    const gatesLoaded = Object.keys(phaseGates).length > 0
+    // If ventureState not yet loaded, return empty (parent renders loading state)
+    if (!gatesLoaded) return []
 
-    // AI recommendations
-    if (aiScore > 0 && totalResponses > 10) {
-      steps.push({
-        type: 'insights',
-        icon: '🧠',
-        text: 'Review your AI-powered business insights',
-        link: '#ai-insights'
+    const steps = []
+    const seen = new Set()
+    const addStep = (step) => {
+      const key = `${step.link || ''}|${step.type || ''}|${step.phase_id || ''}|${step.phase || ''}`
+      if (seen.has(key)) return
+      seen.add(key)
+      steps.push(step)
+    }
+
+    // 1. Backend nextAction (highest priority — derived from canonical venture state)
+    if (nextAction) {
+      addStep({
+        type: nextAction.type || 'action',
+        icon: '⚡',
+        text: nextAction.message || 'Take recommended action',
+        link: resolveActionPath(nextAction, '/assessment'),
+        phase_id: nextAction.phase_id,
+        phase: nextAction.phase,
+        priority: 0,
       })
     }
 
-    return steps.slice(0, 3) // Top 3 next steps
+    // 2. First DRAFT_COMPLETE phase → needs validation evidence (form done, evidence missing)
+    for (const phase of phases) {
+      const gate = phaseGates[phase.id]
+      if (!gate) continue
+      if (gate.status === 'DRAFT_COMPLETE') {
+        addStep({
+          type: 'VALIDATE_PHASE',
+          icon: '🔍',
+          text: `Validate ${phase.name} — add evidence to complete`,
+          link: '/evidence-ledger',
+          phase_id: phase.id,
+          priority: 1,
+        })
+        break
+      }
+    }
+
+    // 3. First IN_PROGRESS phase → continue
+    for (const phase of phases) {
+      const gate = phaseGates[phase.id]
+      if (!gate) continue
+      if (gate.status === 'IN_PROGRESS') {
+        const slug = phaseIdToSlug(phase.id) || phase.id
+        addStep({
+          type: 'CONTINUE_PHASE',
+          icon: '▶️',
+          text: `Continue ${phase.name} (${Math.round(gate.progress_percentage || 0)}% done)`,
+          link: `/assessment/${slug}`,
+          phase_id: phase.id,
+          priority: 2,
+        })
+        break
+      }
+    }
+
+    // 4. First unlocked NOT_STARTED → start
+    for (const phase of phases) {
+      const gate = phaseGates[phase.id]
+      if (!gate) continue
+      if (gate.status === 'NOT_STARTED' && !gate.locked) {
+        const slug = phaseIdToSlug(phase.id) || phase.id
+        addStep({
+          type: 'START_PHASE',
+          icon: '🚀',
+          text: `Start ${phase.name}`,
+          link: `/assessment/${slug}`,
+          phase_id: phase.id,
+          priority: 3,
+        })
+        break
+      }
+    }
+
+    steps.sort((a, b) => (a.priority || 0) - (b.priority || 0))
+    return steps.slice(0, 3)
   }
 
   const nextSteps = getNextSteps()
@@ -175,22 +776,41 @@ const UnifiedDashboard = () => {
                 <BarChart3 className="h-6 w-6 text-white" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">My Entrepreneurial Dashboard</h1>
-                <p className="text-gray-400">Complete overview of your journey</p>
+                <h1 className="text-2xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
+                  {ventureState?.venture_name || 'My Venture Dashboard'}
+                </h1>
+                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                  {ventureState?.current_phase && (
+                    <span className="text-xs text-gray-400">Phase: <span className="text-white font-medium">{String(ventureState.current_phase).replace(/_/g, ' ')}</span></span>
+                  )}
+                  {ventureState?.gate_status && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/20 text-indigo-400 uppercase tracking-wide">
+                      {ventureState.gate_status}
+                    </span>
+                  )}
+                  {aiScore > 0 && (
+                    <span className="text-[10px] text-gray-500">Score: <span className="text-cyan-400 font-semibold">{Math.round(aiScore)}%</span></span>
+                  )}
+                  {ventureState?.user_type && ventureState.user_type !== 'STANDARD' && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/20 text-purple-400 uppercase tracking-wide">
+                      {ventureState.user_type.replace(/_/g, ' ')}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
             <div className="flex items-center space-x-3">
-              <Button 
-                variant="outline" 
-                onClick={refresh} 
+              <Button
+                variant="outline"
+                onClick={refresh}
                 disabled={loading}
                 className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
               >
                 <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
               </Button>
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 onClick={exportData}
                 className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
               >
@@ -202,175 +822,128 @@ const UnifiedDashboard = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        
-        {/* Compact Metrics Row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800 hover:border-cyan-500/50 transition-colors">
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-400">Progress</p>
-                  <p className="text-3xl font-bold text-white">{Math.round(overallProgress)}%</p>
-                </div>
-                <TrendingUp className="h-8 w-8 text-orange-600" />
-              </div>
-              <Progress value={overallProgress} className="mt-3 h-1.5" />
-            </CardContent>
-          </Card>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-4">
 
-          <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800 hover:border-green-500/50 transition-colors">
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-400">Phases</p>
-                  <p className="text-3xl font-bold text-white">{completedPhasesCount}/7</p>
-                </div>
-                <CheckCircle className="h-8 w-8 text-green-500" />
-              </div>
-              <p className="text-xs text-gray-400 mt-3">phases completed</p>
-            </CardContent>
-          </Card>
+        {/* SAFETY: always-visible HIGH severity warnings */}
+        <SafetyWarningsCard warnings={ventureState?.not_ready_for} />
 
-          <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800 hover:border-blue-500/50 transition-colors">
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-400">Time</p>
-                  <p className="text-3xl font-bold text-white">{totalTime > 0 ? totalTime : totalResponses * 2}m</p>
-                </div>
-                <Clock className="h-8 w-8 text-blue-500" />
-              </div>
-              <p className="text-xs text-gray-400 mt-3">minutes invested</p>
-            </CardContent>
-          </Card>
+        {/* ZONE 2 — Next Action: single most important thing */}
+        <CockpitHeroPanel nextAction={nextAction} ventureMode={ventureMode} blockers={blockers} />
 
-          <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800 hover:border-purple-500/50 transition-colors">
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-400">AI Score</p>
-                  <p className="text-3xl font-bold text-white">{Math.round(aiScore)}%</p>
-                </div>
-                <Brain className="h-8 w-8 text-purple-500" />
-              </div>
-              <p className="text-xs text-gray-400 mt-3">success probability</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Next Steps Section */}
-        {nextSteps.length > 0 && (
-          <Card className="bg-gradient-to-r from-cyan-900/20 to-purple-900/20 border-cyan-500/50">
-            <CardHeader>
-              <CardTitle className="text-white flex items-center">
-                <Target className="h-5 w-5 mr-2 text-cyan-400" />
-                Next Steps for You
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {nextSteps.map((step, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-3 bg-black/30 rounded-lg border border-gray-800">
-                    <div className="flex items-center space-x-3">
-                      <span className="text-2xl">{step.icon}</span>
-                      <span className="text-white">{step.text}</span>
-                    </div>
-                    {step.link && (
-                      <Link to={step.link}>
-                        <Button size="sm" className="bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white border-0">
-                          Go <ArrowRight className="h-4 w-4 ml-1" />
-                        </Button>
-                      </Link>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+        {/* ZONE 3 — Blockers (max 3 visible, rest truncated) */}
+        {Array.isArray(blockers) && blockers.length > 0 && (
+          <BlockersCockpitPanel blockers={blockers} />
         )}
 
-        {/* Two Column Layout: Progress + AI Insights */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          
-          {/* Left: Phase Progress */}
-          <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800">
-            <CardHeader>
-              <CardTitle className="text-white flex items-center">
-                <BarChart3 className="h-5 w-5 mr-2 text-orange-600" />
-                Phase Progress
-              </CardTitle>
-              <CardDescription className="text-gray-400">
-                Track your journey through all 7 assessment phases
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {phases.map((phase) => {
-                const phaseResponses = responses?.by_phase?.[phase.id] || []
-                const phaseProgress = phaseResponses.length > 0 ? Math.min(100, (phaseResponses.length / 10) * 100) : 0
-                const isCompleted = phaseProgress === 100
-
-                return (
-                  <div key={phase.id} className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <span className="text-xl">{phase.emoji}</span>
-                        <span className={`text-sm ${isCompleted ? 'text-green-400' : 'text-white'}`}>
-                          {phase.name}
-                        </span>
-                        {isCompleted && <CheckCircle className="h-4 w-4 text-green-600" />}
-                      </div>
-                      <span className="text-sm text-gray-400">{Math.round(phaseProgress)}%</span>
-                    </div>
-                    <Progress value={phaseProgress} className="h-1.5" />
-                  </div>
-                )
-              })}
-            </CardContent>
-          </Card>
-
-          {/* Right: AI Insights */}
-          <Card className="bg-gradient-to-br from-gray-900 to-black border-gray-800" id="ai-insights">
-            <CardHeader>
-              <CardTitle className="text-white flex items-center">
-                <Brain className="h-5 w-5 mr-2 text-purple-600" />
-                AI Insights
-              </CardTitle>
-              <CardDescription className="text-gray-400">
-                AI-powered analysis of your business readiness
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {topInsights.length > 0 ? (
-                <>
-                  {topInsights.map((insight, idx) => (
-                    <div key={idx} className="flex items-start space-x-3 p-3 bg-gray-900/50 rounded-lg">
-                      <div className="mt-1">
-                        {insight.type === 'strength' && <CheckCircle className="h-5 w-5 text-green-500" />}
-                        {insight.type === 'warning' && <AlertCircle className="h-5 w-5 text-yellow-500" />}
-                        {insight.type === 'recommendation' && <Lightbulb className="h-5 w-5 text-blue-500" />}
-                      </div>
-                      <div className="flex-1">
-                        <h4 className="font-semibold text-white text-sm">{insight.title || insight.category}</h4>
-                        <p className="text-gray-400 text-sm mt-1">{insight.description || insight.insight}</p>
-                      </div>
-                    </div>
-                  ))}
-                  <Link to="/ai-insights">
-                    <Button variant="outline" className="w-full border-purple-600 text-purple-400 hover:bg-purple-900/30">
-                      View Full AI Analysis <ArrowRight className="h-4 w-4 ml-2" />
-                    </Button>
-                  </Link>
-                </>
-              ) : (
-                <div className="text-center py-8">
-                  <Brain className="h-12 w-12 text-gray-600 mx-auto mb-3" />
-                  <p className="text-gray-400">Complete more assessments to unlock AI insights</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+        {/* ZONE 4 — Quick Actions: always visible */}
+        <div className="grid grid-cols-3 gap-3" data-testid="quick-actions">
+          <Link to="/evidence-ledger" className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 hover:bg-emerald-500/20 transition-colors text-sm font-medium">
+            <CheckCircle className="h-4 w-4" /> Add Evidence
+          </Link>
+          <Link to="/assessment" className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 hover:bg-cyan-500/20 transition-colors text-sm font-medium">
+            <Target className="h-4 w-4" /> Assessment
+          </Link>
+          <Link to="/strategy-engine" className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-indigo-300 hover:bg-indigo-500/20 transition-colors text-sm font-medium">
+            <BarChart3 className="h-4 w-4" /> Strategy
+          </Link>
         </div>
+
+        {/* Contradictions + change impact */}
+        <ContradictionBanner />
+        <ChangeImpactBanner />
+
+        {/* Stale-data / re-entry banner */}
+        <StaleDataBanner />
+
+        {/* Post-journey panel — only when journey_stage === POST_JOURNEY */}
+        {(ventureState?.journey_stage === 'POST_JOURNEY' || nextAction?.journey_stage === 'POST_JOURNEY') && (
+          <PostJourneyPanel />
+        )}
+
+        {/* Pending Actions widget */}
+        <PendingActionsWidget onCountChange={setPendingActionsCount} />
+
+        {/* ZONE 5 — Secondary info: collapsible */}
+        <details className="group rounded-xl border border-white/8 overflow-hidden">
+          <summary className="flex items-center justify-between px-5 py-3 cursor-pointer list-none bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
+            <div className="flex items-center gap-2">
+              <ChevronDown className="h-4 w-4 text-gray-500 group-open:rotate-180 transition-transform" />
+              <span className="text-sm font-medium text-gray-400">Progress details &amp; metrics</span>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-gray-600">
+              <span>{completedPhasesCount}/7 phases</span>
+              <span>{Math.round(overallProgress)}% overall</span>
+            </div>
+          </summary>
+
+          <div className="px-5 pb-6 pt-4 space-y-4 border-t border-white/5">
+            {/* Compact Metrics Row */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
+                <p className="text-xs text-gray-400 mb-1">Progress</p>
+                <p className="text-2xl font-bold text-white">{Math.round(overallProgress)}%</p>
+                <Progress value={overallProgress} className="mt-2 h-1" />
+              </div>
+              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
+                <p className="text-xs text-gray-400 mb-1">Phases</p>
+                <p className="text-2xl font-bold text-white">{completedPhasesCount}/7</p>
+                <p className="text-[11px] text-gray-500 mt-1">validated complete</p>
+              </div>
+              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
+                <p className="text-xs text-gray-400 mb-1">AI Score</p>
+                <p className="text-2xl font-bold text-white">{Math.round(aiScore)}%</p>
+                <p className="text-[11px] text-gray-500 mt-1">success probability</p>
+              </div>
+              <RunwayWidget />
+            </div>
+
+            {/* Progress Metrics */}
+            <ProgressMetricsWidget />
+
+            {/* Deliverable Health */}
+            <DeliverableHealthRow deliverables={deliverables} />
+
+            {/* Assumption stats */}
+            <AssumptionStatsWidget />
+
+            {/* Weak Evidence / Stale Evidence */}
+            <EvidenceFreshnessPanel missingEvidence={missingEvidence} />
+            <StaleEvidencePanel staleEvidence={staleEvidence} />
+
+            {/* Phase Progress */}
+            <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+                <BarChart3 className="h-3.5 w-3.5 text-orange-400" /> Phase Progress
+              </p>
+              <div className="space-y-2">
+                {phases.map((phase) => {
+                  const gate = phaseGates[phase.id]
+                  const phaseProgress = gate ? (gate.progress_percentage ?? 0) : 0
+                  const isCompleted = gate ? gate.status === 'VALIDATED_COMPLETE' : false
+                  const isDraft = gate ? gate.status === 'DRAFT_COMPLETE' : false
+                  const isLocked = gate ? gate.locked : false
+                  return (
+                    <div key={phase.id} className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-base">{phase.emoji}</span>
+                          <span className={`text-xs ${isCompleted ? 'text-green-400' : isDraft ? 'text-amber-400' : isLocked ? 'text-slate-500' : 'text-white'}`}>
+                            {phase.name}
+                          </span>
+                          {isCompleted && <CheckCircle className="h-3 w-3 text-green-500" />}
+                          {isDraft && !isCompleted && <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-amber-500/15 text-amber-400">DRAFT</span>}
+                          {isLocked && !isCompleted && !isDraft && <Lock className="h-3 w-3 text-slate-500" />}
+                        </div>
+                        <span className="text-xs text-gray-500">{Math.round(phaseProgress)}%</span>
+                      </div>
+                      <Progress value={phaseProgress} className="h-1" />
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </details>
 
       </div>
     </div>

@@ -15,20 +15,46 @@ class AIConsensusService:
         self.groq_key = os.getenv('GROQ_API_KEY')
         self.huggingface_key = os.getenv('HUGGINGFACE_API_KEY')
         
-    def generate_consensus(self, user_responses: Dict, phase_data: Dict) -> Dict:
+    def generate_consensus(self, user_responses: Dict, phase_data: Dict, user_id: int = 0) -> Dict:
         """
-        Generate consensus insights from multiple LLMs
-        
+        Generate consensus insights from multiple LLMs.
+
+        P5-1: Canonical venture context is injected into every LLM prompt via
+        AIContextBuilder. AI output is wrapped with a governance envelope to prevent
+        AI from claiming phase validation, blocker removal, or evidence creation.
+
         Args:
             user_responses: User's assessment responses across all phases
-            phase_data: Metadata about completed assessment phases
-            
+            phase_data:     Metadata about completed assessment phases
+            user_id:        Authenticated user id (required for venture context injection)
+
         Returns:
-            Dict with consensus insights, recommendations, and individual LLM responses
+            Dict with consensus insights, llm_responses, governance label
         """
+        # P5-1: Build and inject canonical venture context into prompt
+        venture_context_str = ''
+        governance_meta = {}
+        try:
+            from src.services.ai_context_builder import ai_context_builder
+            venture_ctx = ai_context_builder.build_venture_context(user_id)
+            venture_context_str = ai_context_builder.format_context_for_prompt(venture_ctx)
+            governance_meta = {
+                'label': 'AI_INTERPRETATION',
+                'source_version': venture_ctx.get('source_version'),
+                'evidence_count': venture_ctx.get('evidence', {}).get('total', 0),
+                'blockers_remain': bool(venture_ctx.get('venture_state', {}).get('blockers')),
+                'cannot_override': venture_ctx.get('governance', {}).get('cannot_override', []),
+            }
+        except Exception:
+            pass
+
         # Prepare business summary from user data
         business_summary = self._prepare_business_summary(user_responses, phase_data)
         
+        # P5-1: Prepend canonical venture context to prompt so every LLM call sees it
+        if venture_context_str:
+            business_summary = venture_context_str + '\n\n' + business_summary
+
         # Query multiple LLMs
         llm_responses = []
         
@@ -67,7 +93,9 @@ class AIConsensusService:
             'success': True,
             'consensus': consensus,
             'llm_responses': llm_responses,
-            'business_summary': business_summary
+            'business_summary': business_summary,
+            # P5-1: Governance envelope on every AI response
+            'governance': governance_meta if governance_meta else {'label': 'AI_INTERPRETATION'},
         }
     
     def _prepare_business_summary(self, responses: Dict, phases: Dict) -> str:

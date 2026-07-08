@@ -23,3 +23,8 @@ python-dotenv==1.0.0
 openai==1.58.1
 groq==0.11.0
 httpx>=0.27.0,<0.28.0
+
+# Test runner — included so tests can be run inside the container:
+#   python -m pytest tests/test_value_zone_service.py -q
+pytest>=7.4.0
+pytest-flask>=1.3.0

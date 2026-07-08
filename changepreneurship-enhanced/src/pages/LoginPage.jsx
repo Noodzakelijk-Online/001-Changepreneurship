@@ -6,6 +6,8 @@ import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { Loader2, Eye, EyeOff, Brain } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
+import { isOnboardingDone, markOnboardingDone } from "@/pages/OnboardingPage.jsx";
+import apiService from "@/services/api";
 import "./LoginPage.css";
 
 const LoginPage = () => {
@@ -43,7 +45,48 @@ const LoginPage = () => {
     try {
       const result = await login(credentials);
       if (result.success) {
-        navigate(from, { replace: true });
+        // P1-1: Check backend canonical onboarding state first (not localStorage bypass).
+        // GET /api/v1/onboarding/state is the source of truth for whether onboarding is done.
+        let onboardingDone = false;
+        try {
+          const onbRes = await apiService.request('/v1/onboarding/state');
+          onboardingDone = onbRes.data?.completed === true;
+          if (onboardingDone) markOnboardingDone(); // sync localStorage cache
+        } catch (_) {
+          // P0-3: Backend check failed — safe default is to go to onboarding.
+          // Do NOT fall back to localStorage: stale cache must not skip onboarding.
+          onboardingDone = false;
+        }
+
+        if (onboardingDone) {
+          // TASK-05: check re-entry level before routing to dashboard
+          try {
+            const reentryRes = await apiService.request('/v1/routing/reentry')
+            if (reentryRes.success && (reentryRes.data?.inactivity_level || 0) >= 2 && from === '/dashboard') {
+              navigate('/welcome-back', { replace: true })
+              return
+            }
+          } catch (_) {}
+          navigate(from, { replace: true });
+          return;
+        }
+        // Check backend: returning user who has any phase progress skips onboarding
+        // Single source of truth: /v1/venture/state (VSA — Area 1)
+        let hasExistingProgress = false;
+        try {
+          const stateRes = await apiService.request('/v1/venture/state');
+          const gates = stateRes.data?.phase_gates || {};
+          hasExistingProgress = Object.values(gates).some(
+            g => g.status && g.status !== 'NOT_STARTED'
+          );
+          if (hasExistingProgress) markOnboardingDone(); // cache decision
+        } catch (_) {
+          // ignore — fall through to onboarding for safety
+        }
+        const dest = hasExistingProgress || (from !== '/dashboard' && from !== '/')
+          ? from
+          : '/onboarding';
+        navigate(dest, { replace: true });
       } else {
         const msg = result.error || result.data?.message || "Invalid username or password.";
         setError(msg.includes("401") || msg.includes("unauthorized") ? "Invalid username or password." : msg);
@@ -85,8 +128,9 @@ const LoginPage = () => {
 
           <form onSubmit={handleSubmit} className="login-form" noValidate>
             <div className="login-field">
-              <label className="login-label">Username or Email</label>
+              <label htmlFor="login-username" className="login-label">Username or Email</label>
               <input
+                id="login-username"
                 className={`login-input ${error ? "login-input-err" : ""}`}
                 type="text"
                 name="username"
@@ -99,9 +143,10 @@ const LoginPage = () => {
             </div>
 
             <div className="login-field">
-              <label className="login-label">Password</label>
+              <label htmlFor="login-password" className="login-label">Password</label>
               <div className="login-pass-wrap">
                 <input
+                  id="login-password"
                   className={`login-input ${error ? "login-input-err" : ""}`}
                   type={showPass ? "text" : "password"}
                   name="password"

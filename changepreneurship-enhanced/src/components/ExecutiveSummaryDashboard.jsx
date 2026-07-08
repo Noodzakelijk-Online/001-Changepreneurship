@@ -49,8 +49,7 @@ const ExecutiveSummaryDashboard = () => {
     } catch (err) {
       console.error('Dashboard fetch error:', err)
       setError(err.message)
-      // Fallback to mock data for development
-      setDashboardData(getMockDashboardData())
+      setDashboardData(null)
     } finally {
       setLoading(false)
     }
@@ -91,38 +90,6 @@ const ExecutiveSummaryDashboard = () => {
   useEffect(() => {
     fetchDashboardData()
   }, [])
-
-  // Mock data for development/fallback
-  const getMockDashboardData = () => ({
-    component_title: 'Executive Summary Dashboard',
-    overall_score: 68,
-    data_completeness: 0.75,
-    assessment_count: 5,
-    sub_elements: [
-      {
-        title: 'Company Vision',
-        score: 72,
-        status: 'Good',
-        definition: 'A clear, inspiring picture of what your company will become in the future.',
-        what_to_include: 'Mission statement, core values, long-term goals, and impact vision.',
-        metrics: [
-          { label: 'Vision Clarity', value: '72%', trend: 'positive' },
-          { label: 'Alignment Score', value: '80%', trend: 'positive' }
-        ],
-        ai_generated_content: 'Based on your assessment responses, your vision clarity scores 72/100. Your entrepreneurial profile suggests strong potential in strategic thinking and long-term planning.',
-        ai_confidence: 78,
-        data_sources: [
-          { name: 'Self Discovery Assessment', percentage: 45.0, type: 'assessment' },
-          { name: 'AI Analysis Engine', percentage: 25.0, type: 'ai_analysis' }
-        ],
-        improvements: [
-          'Develop a more detailed mission statement that clearly articulates your company\'s purpose',
-          'Conduct stakeholder interviews to validate vision alignment'
-        ]
-      }
-      // ... more elements would be added here
-    ]
-  })
 
   if (loading) {
     return (

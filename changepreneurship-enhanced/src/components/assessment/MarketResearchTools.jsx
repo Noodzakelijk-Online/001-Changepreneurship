@@ -1,7 +1,30 @@
 import React, { useState, useEffect } from 'react'
 import AssessmentShell from './AssessmentShell'
-import { BarChart3, Users, Globe, Target, Shield, FileText } from 'lucide-react'
+import { BarChart3, Users, Globe, Target, Shield, FileText, Sparkles } from 'lucide-react'
 import { useAssessment } from '../../contexts/AssessmentContext'
+import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
+import apiService from '../../services/api'
+import EvidencePromptBanner from '../evidence/EvidencePromptBanner'
+
+const PROFILE_DISPLAY = {
+  [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
+  [USER_PROFILE_TYPES.EXPERIENCED_PROFESSIONAL]: { label: 'Experienced Professional', color: 'text-indigo-400', bg: 'bg-indigo-500/10 border-indigo-500/30' },
+  [USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR]:      { label: 'Serial Entrepreneur',      color: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/30' },
+  [USER_PROFILE_TYPES.INDUSTRY_SPECIALIST]:      { label: 'Industry Specialist',      color: 'text-amber-400',  bg: 'bg-amber-500/10 border-amber-500/30' },
+  [USER_PROFILE_TYPES.CREATIVE_INNOVATOR]:       { label: 'Creative Innovator',       color: 'text-pink-400',   bg: 'bg-pink-500/10 border-pink-500/30' },
+}
+
+const ProfileDetectionBadge = ({ profileType, confidence }) => {
+  if (!profileType) return null
+  const cfg = PROFILE_DISPLAY[profileType] || { label: profileType, color: 'text-gray-400', bg: 'bg-gray-800 border-gray-700' }
+  return (
+    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium ${cfg.bg} ${cfg.color}`}>
+      <Sparkles className="h-3 w-3 flex-shrink-0" />
+      <span>Profile detected: <strong>{cfg.label}</strong></span>
+      {confidence >= 0.7 && <span className="opacity-60">({Math.round(confidence * 100)}%)</span>}
+    </div>
+  )
+}
 
 const MarketResearchTools = () => {
   const {
@@ -9,8 +32,17 @@ const MarketResearchTools = () => {
     updateResponse,
     updateProgress,
     completePhase,
-    updatePhase
+    updatePhase,
+    getUserProfileType,
+    getProfileConfidence,
+    isProfileDetected,
+    getSkippedQuestions,
+    processQuestionsWithAdaptiveLogic,
   } = useAssessment()
+
+  const profileType = getUserProfileType()
+  const profileConfidence = getProfileConfidence()
+  const profileDetected = isProfileDetected()
   
   const [currentSection, setCurrentSection] = useState('competitive-analysis')
   const [sectionProgress, setSectionProgress] = useState({})
@@ -130,6 +162,24 @@ const MarketResearchTools = () => {
       sectionProgress={sectionProgress}
       onNext={() => completePhase('market_research', () => updatePhase('business_pillars'))}
       nextLabel="Next Phase: Business Pillars"
+      skippedQuestions={getSkippedQuestions(
+        sections.flatMap(s => s.questions || [])
+      ).map(q => q.id)}
+      processedSections={
+        profileDetected
+          ? sections.map(s => ({
+              ...s,
+              questions: processQuestionsWithAdaptiveLogic(s.questions || [], 'market_research'),
+            }))
+          : null
+      }
+      headerExtra={
+        <div className="flex flex-col gap-2 w-full">
+          {profileDetected && <ProfileDetectionBadge profileType={profileType} confidence={profileConfidence} />}
+          {/* Area 2: Evidence Ledger inline prompt */}
+          <EvidencePromptBanner phaseNum={3} phaseLabel="Market Research" minDirect={1} />
+        </div>
+      }
     />
   )
 }

@@ -29,7 +29,7 @@ def _set_session_cookie(response, token, max_age):
 
 
 @auth_bp.route('/register', methods=['POST'])
-@limiter.limit("5 per minute; 20 per hour")
+@limiter.limit("30 per minute; 200 per hour")
 def register():
     """Register new user"""
     data = request.get_json()
@@ -106,6 +106,7 @@ def logout():
 
 
 @auth_bp.route('/verify', methods=['GET'])
+@limiter.limit("1000 per hour")
 def verify_session():
     """Verify session token validity"""
     # Try cache first
@@ -149,4 +150,3 @@ def get_profile():
         'user': user.to_dict(),
         'profile': profile.to_dict()
     })
-

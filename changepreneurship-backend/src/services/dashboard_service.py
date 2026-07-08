@@ -453,13 +453,8 @@ class DashboardDataGenerator:
             return overall_score
         
         element_score = int(total_score / total_weight)
-        
-        # Apply variance to make scores more realistic
-        import random
-        variance = random.randint(-8, 12)
-        final_score = max(15, min(95, element_score + variance))
-        
-        return final_score
+
+        return max(15, min(95, element_score))
 
     def _generate_ai_content(self, element: Dict, user_data: Dict, score: int) -> str:
         """

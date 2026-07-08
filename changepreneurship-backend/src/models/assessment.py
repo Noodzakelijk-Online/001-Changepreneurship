@@ -11,7 +11,14 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     last_login = db.Column(db.DateTime)
-    
+
+    # Sprint E1: durable user type for adaptive routing (survives sessions)
+    # Values: first_time_founder | career_switcher | side_hustler | impact_founder
+    #         deep_tech | local_service | failed_founder | (others TBD)
+    user_type = db.Column(db.String(50), nullable=True)
+    user_type_detected_at = db.Column(db.DateTime, nullable=True)
+    user_type_confirmed = db.Column(db.Boolean, nullable=False, default=False)
+
     # Relationships
     assessments = db.relationship('Assessment', backref='user', lazy=True, cascade='all, delete-orphan')
     

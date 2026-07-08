@@ -1,0 +1,337 @@
+"""
+AI Context Builder — Sprint S7-1
+==================================
+Structured AI input contract.
+
+Every AI generation must receive:
+  - VentureState (phase gates, blockers, evidence summary)
+  - EvidenceLedger summary (types, strengths, counts)
+  - Action history context
+  - Source version (for cache-busting and labeling)
+
+AI output MUST NOT:
+  - Mark a phase as validated
+  - Remove a hard blocker
+  - Create evidence without a user/action outcome
+  - Claim external execution happened
+
+AI output MUST label:
+  - fact (from canonical DB records)
+  - assumption (AI inference, not confirmed)
+  - missing_evidence (gaps identified from ledger)
+  - recommendation (AI guidance, not truth)
+  - draft (generated text, requires user approval)
+
+AI output MUST cite:
+  - evidence_ids that support claims
+  - deliverable_ids referenced
+  - action_ids referenced
+  - or "no_evidence_found" when no data supports a claim
+
+This module provides:
+  - build_venture_context(user_id) → structured dict for any AI prompt
+  - format_context_for_prompt(ctx) → string to inject into system/user prompt
+  - label_ai_output(raw_text) → returns output with mandatory governance labels
+"""
+import logging
+from datetime import datetime, timezone
+
+logger = logging.getLogger(__name__)
+
+# Maximum items to include in AI context (prevent token bloat)
+_MAX_EVIDENCE_ITEMS  = 10
+_MAX_ACTIONS_HISTORY = 5
+_MAX_RISK_ITEMS      = 5
+
+
+class AIContextBuilder:
+    """
+    Builds structured canonical context for AI generation.
+    All fields are safe to include in prompts — no raw PII beyond username.
+    """
+
+    def build_venture_context(self, user_id: int) -> dict:
+        """
+        Build the full structured context dict for user_id.
+
+        Returns:
+          {
+            source_version:  str (hash of inputs for cache/labeling),
+            venture_state:   { phase_gates, evidence_summary, blockers, next_action },
+            evidence:        { total, validated, direct_behavioral, items[10] },
+            actions:         { recent[5] },
+            vos:             { assumptions, risks, decisions (counts) },
+            governance:      { disclaimer, rules },
+            generated_at:    ISO,
+          }
+        """
+        ctx = {
+            'source_version': None,
+            'venture_state':  self._get_venture_state(user_id),
+            'evidence':       self._get_evidence(user_id),
+            'actions':        self._get_action_history(user_id),
+            'vos':            self._get_vos_summary(user_id),
+            'governance':     _GOVERNANCE_RULES,
+            'generated_at':   datetime.now(timezone.utc).isoformat(),
+        }
+
+        # Derive source version from state
+        try:
+            sv = ctx['venture_state'].get('source_version', {})
+            ctx['source_version'] = sv.get('inputs_hash') if isinstance(sv, dict) else str(sv)
+        except Exception:
+            pass
+
+        return ctx
+
+    def format_context_for_prompt(self, ctx: dict) -> str:
+        """
+        Convert context dict to a compact, AI-readable prompt section.
+        Inject this into the system prompt before any AI generation.
+        """
+        lines = [
+            '=== VENTURE OPERATING CONTEXT (canonical — do not override) ===',
+            '',
+        ]
+
+        # Phase gates
+        phase_gates = ctx.get('venture_state', {}).get('phase_gates', {})
+        if phase_gates:
+            lines.append('PHASE GATE STATUS:')
+            for key, gate in phase_gates.items():
+                status = gate.get('status', 'UNKNOWN')
+                lines.append(f'  {key}: {status}')
+            lines.append('')
+
+        # Blockers
+        blockers = ctx.get('venture_state', {}).get('blockers', [])
+        if blockers:
+            lines.append('HARD BLOCKERS (cannot be removed by AI):')
+            for b in blockers:
+                lines.append(f'  • {b}')
+            lines.append('')
+
+        # Evidence summary
+        ev = ctx.get('evidence', {})
+        lines.append('EVIDENCE LEDGER SUMMARY:')
+        lines.append(f'  Total evidence items: {ev.get("total", 0)}')
+        lines.append(f'  Validated: {ev.get("validated", 0)}')
+        lines.append(f'  Direct/Behavioral: {ev.get("direct_behavioral", 0)}')
+        if ev.get('items'):
+            lines.append('  Recent evidence (max 10):')
+            for item in ev.get('items', [])[:_MAX_EVIDENCE_ITEMS]:
+                lines.append(
+                    f'    [id:{item.get("id")}] {item.get("strength","?")} — '
+                    f'{item.get("description","")[:80]}'
+                )
+        lines.append('')
+
+        # VOS summary
+        vos = ctx.get('vos', {})
+        if vos:
+            lines.append('VOS OPERATING RECORDS:')
+            lines.append(f'  Assumptions untested: {vos.get("assumptions_untested", 0)}')
+            lines.append(f'  Assumptions validated: {vos.get("assumptions_validated", 0)}')
+            lines.append(f'  Open risks (critical): {vos.get("risks_open_critical", 0)}')
+            lines.append(f'  Open decisions: {vos.get("decisions_open", 0)}')
+            lines.append('')
+
+        # Next required action from venture state
+        next_action = ctx.get('venture_state', {}).get('next_required_action', {})
+        if next_action:
+            lines.append('NEXT REQUIRED ACTION (from VentureState — not AI opinion):')
+            lines.append(f'  Type: {next_action.get("action_type", "?")}')
+            lines.append(f'  Label: {next_action.get("label", "?")}')
+            lines.append(f'  Phase: {next_action.get("phase_id", "?")}')
+            lines.append('')
+
+        # Founder matrix modifiers from venture state
+        founder_matrix = ctx.get('venture_state', {}).get('founder_matrix', {}) or {}
+        if founder_matrix:
+            lines.append('FOUNDER OPERATING MATRIX (from VentureState — routing constraint):')
+            lines.append(f'  Primary overlay: {founder_matrix.get("primary_overlay", "unknown")}')
+            lines.append(f'  Support style: {founder_matrix.get("support_style", "standard")}')
+            if founder_matrix.get('routing_modifiers'):
+                lines.append(f'  Routing modifiers: {", ".join(founder_matrix.get("routing_modifiers", []))}')
+            if founder_matrix.get('safety_modifiers'):
+                lines.append(f'  Safety modifiers: {", ".join(founder_matrix.get("safety_modifiers", []))}')
+            lines.append('')
+
+        # Canonical do-not-do warnings
+        not_ready_for = ctx.get('venture_state', {}).get('not_ready_for', []) or []
+        if not_ready_for:
+            lines.append('CANONICAL DO-NOT-DO WARNINGS (from VentureState — do not override):')
+            for warning in not_ready_for[:_MAX_RISK_ITEMS]:
+                lines.append(
+                    f'  {warning.get("code", "UNKNOWN")}: {warning.get("reason", "")} '
+                    f'Cleared by: {warning.get("cleared_by", "")}'
+                )
+            lines.append('')
+
+        # Governance
+        lines.append('AI GOVERNANCE RULES (mandatory — apply to all output):')
+        for rule in _GOVERNANCE_RULES['rules']:
+            lines.append(f'  - {rule}')
+        lines.append('')
+        lines.append(f'Source version: {ctx.get("source_version", "unknown")}')
+        lines.append(f'Context generated: {ctx.get("generated_at", "")}')
+        lines.append('=== END VENTURE CONTEXT ===')
+
+        return '\n'.join(lines)
+
+    def label_ai_output(self, raw_output: dict, ctx: dict) -> dict:
+        """
+        Wrap AI-generated output with mandatory governance envelope.
+        This ensures every AI response is labeled as AI interpretation, not truth.
+        """
+        return {
+            'ai_output': raw_output,
+            'governance': {
+                'label': 'AI_INTERPRETATION',
+                'disclaimer': _GOVERNANCE_RULES['disclaimer'],
+                'cannot_override': _GOVERNANCE_RULES['cannot_override'],
+                'source_version': ctx.get('source_version'),
+                'evidence_count': ctx.get('evidence', {}).get('total', 0),
+                'blockers_remain': bool(ctx.get('venture_state', {}).get('blockers')),
+                'not_ready_for_count': len(ctx.get('venture_state', {}).get('not_ready_for', []) or []),
+                'founder_matrix': {
+                    'primary_overlay': (
+                        ctx.get('venture_state', {}).get('founder_matrix', {}) or {}
+                    ).get('primary_overlay'),
+                    'routing_modifiers': (
+                        ctx.get('venture_state', {}).get('founder_matrix', {}) or {}
+                    ).get('routing_modifiers', []),
+                    'safety_modifiers': (
+                        ctx.get('venture_state', {}).get('founder_matrix', {}) or {}
+                    ).get('safety_modifiers', []),
+                },
+                'generated_at': ctx.get('generated_at'),
+            },
+        }
+
+    # ------------------------------------------------------------------
+    # Private helpers
+    # ------------------------------------------------------------------
+
+    def _get_venture_state(self, user_id: int) -> dict:
+        try:
+            from src.services.venture_state_service import VentureStateService
+            state = VentureStateService().get_or_compute(user_id)
+            # Return compact subset — not the full blob
+            return {
+                'source_version':      state.get('source_version', {}),
+                'phase_gates':         state.get('phase_gates', {}),
+                'evidence_summary':    state.get('evidence_summary', {}),
+                'blockers':            state.get('blockers', []),
+                'not_ready_for':       state.get('not_ready_for', []),
+                'founder_matrix':      state.get('founder_matrix', {}),
+                'next_required_action': state.get('next_required_action', {}),
+                'current_phase':       state.get('current_phase'),
+            }
+        except Exception:
+            logger.warning('[AIContext] could not load VentureState for user_id=%d', user_id)
+            return {}
+
+    def _get_evidence(self, user_id: int) -> dict:
+        try:
+            from src.models.ecosystem import EvidenceLedgerEntry
+            all_items = EvidenceLedgerEntry.query.filter_by(user_id=user_id).order_by(
+                EvidenceLedgerEntry.id.desc()
+            ).limit(50).all()
+
+            validated = [e for e in all_items if getattr(e, 'validated', False)]
+            direct_beh = [
+                e for e in all_items
+                if (e.strength or '').upper() in ('DIRECT', 'BEHAVIORAL')
+            ]
+            return {
+                'total':            len(all_items),
+                'validated':        len(validated),
+                'direct_behavioral': len(direct_beh),
+                'items': [
+                    {
+                        'id':          e.id,
+                        'strength':    e.strength,
+                        'description': (e.description or '')[:100],
+                        'collected_at': str(e.collected_at) if e.collected_at else None,
+                    }
+                    for e in all_items[:_MAX_EVIDENCE_ITEMS]
+                ],
+            }
+        except Exception:
+            logger.warning('[AIContext] could not load evidence for user_id=%d', user_id)
+            return {'total': 0, 'validated': 0, 'direct_behavioral': 0, 'items': []}
+
+    def _get_action_history(self, user_id: int) -> dict:
+        try:
+            from src.models.user_action import UserAction
+            actions = UserAction.query.filter_by(user_id=user_id).order_by(
+                UserAction.id.desc()
+            ).limit(_MAX_ACTIONS_HISTORY).all()
+            return {
+                'recent': [
+                    {
+                        'id':          a.id,
+                        'action_type': a.action_type,
+                        'status':      a.approval_status,
+                        'outcome_type': getattr(a, 'outcome_type', None),
+                    }
+                    for a in actions
+                ],
+            }
+        except Exception:
+            return {'recent': []}
+
+    def _get_vos_summary(self, user_id: int) -> dict:
+        try:
+            from src.models.vos_records import (
+                AssumptionRecord, RiskRecord, DecisionRecord
+            )
+            assumptions = AssumptionRecord.query.filter_by(user_id=user_id).all()
+            risks       = RiskRecord.query.filter_by(user_id=user_id, status='OPEN').all()
+            decisions   = DecisionRecord.query.filter_by(user_id=user_id, status='OPEN').all()
+            return {
+                'assumptions_total':     len(assumptions),
+                'assumptions_untested':  sum(1 for a in assumptions if a.status == 'UNTESTED'),
+                'assumptions_validated': sum(1 for a in assumptions if a.status == 'VALIDATED'),
+                'assumptions_invalidated': sum(1 for a in assumptions if a.status == 'INVALIDATED'),
+                'risks_open':            len(risks),
+                'risks_open_critical':   sum(1 for r in risks if r.severity >= 4),
+                'decisions_open':        len(decisions),
+            }
+        except Exception:
+            return {}
+
+
+# ---------------------------------------------------------------------------
+# Governance constants — injected into every AI output
+# ---------------------------------------------------------------------------
+_GOVERNANCE_RULES = {
+    'disclaimer': (
+        'This output was generated by AI and is an interpretation only. '
+        'It does not replace canonical VentureState, Evidence Ledger, or Phase Gate decisions. '
+        'All validation, blocking, and unlocking decisions are made deterministically by the system.'
+    ),
+    'cannot_override': [
+        'phase gate status',
+        'hard blockers',
+        'evidence ledger records',
+        'venture state source of truth',
+        'user approval decisions',
+    ],
+    'rules': [
+        'AI cannot mark a phase as validated.',
+        'AI cannot remove a hard blocker.',
+        'AI cannot create evidence without a user action or outcome.',
+        'AI cannot claim an external action was executed without system confirmation.',
+        'AI output is labeled as INTERPRETATION, not product truth.',
+        'All AI claims must cite evidence_ids, deliverable_ids, or state "no_evidence_found".',
+        'Missing evidence remains missing after AI recommendation.',
+    ],
+}
+
+
+# ---------------------------------------------------------------------------
+# Module-level singleton
+# ---------------------------------------------------------------------------
+ai_context_builder = AIContextBuilder()

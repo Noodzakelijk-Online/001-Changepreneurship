@@ -1,0 +1,446 @@
+"""
+Phase 4 API ΓÇö Sprint 10
+========================
+CEO Section 4: "Can this idea become a coherent business?"
+
+Endpoints:
+  GET  /api/v1/phase4/pillars          ΓÇö load current pillar data
+  PATCH /api/v1/phase4/pillars         ΓÇö upsert one or more pillars
+  POST /api/v1/phase4/submit           ΓÇö assess coherence + generate blueprint
+  GET  /api/v1/phase4/blueprint        ΓÇö latest blueprint
+  GET  /api/v1/phase4/coherence        ΓÇö coherence assessment (no submit)
+"""
+import logging
+from datetime import datetime
+
+from flask import Blueprint, request, jsonify
+
+from src.models.assessment import db
+from src.models.business_pillars import (
+    BusinessPillarsData, BusinessPillarsBlueprint,
+)
+from src.models.market_research import MarketContext, MarketValidityReport
+from src.models.venture_record import VentureRecord
+from src.services.phase4_pillars_service import Phase4PillarsService, PILLAR_KEYS
+from src.utils.auth import verify_session_token
+from src.utils.phase_access import require_phase_unlocked
+from src.utils.limiter import limiter
+
+logger = logging.getLogger(__name__)
+
+phase4_bp = Blueprint('phase4', __name__)
+_svc = Phase4PillarsService()
+
+
+def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
+    """TASK-22: Non-blocking gate evaluation. Returns warn-only summary for phase response."""
+    try:
+        from src.services.phase_gate_evaluator import PhaseGateEvaluator
+        verdicts = PhaseGateEvaluator().evaluate_all(user_id, venture_id)
+        verdict = verdicts.get(phase_num, {})
+        required = verdict.get('validation_missing', [])
+        return {
+            'required_gates': [{'reason': r, 'met': False} for r in required],
+            'all_required_met': len(required) == 0,
+        }
+    except Exception:
+        return {'required_gates': [], 'all_required_met': True}
+
+
+def _active_venture(user_id: int) -> VentureRecord | None:
+    return (
+        VentureRecord.query
+        .filter_by(user_id=user_id, is_active=True)
+        .order_by(VentureRecord.version.desc())
+        .first()
+    )
+
+
+def _get_or_create_pillars(user_id: int, venture_id: int | None) -> BusinessPillarsData:
+    """Return existing record or create a fresh one."""
+    record = BusinessPillarsData.query.filter_by(user_id=user_id).first()
+    if not record:
+        record = BusinessPillarsData(
+            user_id=user_id,
+            venture_id=venture_id,
+            pillars={},
+        )
+        db.session.add(record)
+        db.session.flush()
+    return record
+
+
+# ΓöÇΓöÇΓöÇ GET /api/v1/phase4/pillars ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+@phase4_bp.route('/phase4/pillars', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_pillars():
+    """Return the current Business Pillars state for the logged-in user."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
+    if not record:
+        return jsonify({'pillars': {}, 'completed': False, 'completion_pct': 0}), 200
+
+    filled = sum(1 for k in PILLAR_KEYS if (record.pillars or {}).get(k, '').strip())
+    completion_pct = int(filled / len(PILLAR_KEYS) * 100)
+
+    return jsonify({
+        'pillars': record.pillars or {},
+        'completed': record.completed,
+        'completion_pct': completion_pct,
+        'updated_at': record.updated_at.isoformat() if record.updated_at else None,
+    }), 200
+
+
+# ΓöÇΓöÇΓöÇ PATCH /api/v1/phase4/pillars ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+@phase4_bp.route('/phase4/pillars', methods=['PATCH'])
+@limiter.limit('60 per hour')
+def update_pillars():
+    """
+    Upsert one or more pillar fields.
+    Body: {pillar_key: "text", ...}  (any subset of the 10 pillar keys)
+    Also accepts the frontend section-based responses under 'section_responses'.
+    """
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    data = request.get_json(silent=True) or {}
+    if not data:
+        return jsonify({'error': 'Request body is required'}), 400
+
+    venture = _active_venture(user.id)
+    record = _get_or_create_pillars(user.id, venture.id if venture else None)
+
+    current_pillars = dict(record.pillars or {})
+    errors = []
+
+    for key, value in data.items():
+        if key == 'section_responses':
+            # Accept the full section-response blob from the frontend assessment
+            if isinstance(value, dict):
+                current_pillars['_section_responses'] = value
+            continue
+
+        ok, msg = _svc.validate_pillar_update(key, str(value) if value is not None else '')
+        if not ok:
+            errors.append(msg)
+            continue
+        current_pillars[key] = str(value).strip()
+
+    if errors:
+        return jsonify({'errors': errors}), 400
+
+    record.pillars = current_pillars
+    record.updated_at = datetime.utcnow()
+
+    # Auto-complete if all 10 pillars filled
+    filled = sum(1 for k in PILLAR_KEYS if current_pillars.get(k, '').strip())
+    if filled == len(PILLAR_KEYS) and not record.completed:
+        record.completed = True
+        record.completed_at = datetime.utcnow() if hasattr(record, 'completed_at') else None
+
+    db.session.commit()
+
+    completion_pct = int(filled / len(PILLAR_KEYS) * 100)
+    return jsonify({
+        'pillars': record.pillars,
+        'completed': record.completed,
+        'completion_pct': completion_pct,
+    }), 200
+
+
+# ΓöÇΓöÇΓöÇ GET /api/v1/phase4/coherence ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+@phase4_bp.route('/phase4/coherence', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_coherence():
+    """Return coherence assessment of current pillars without saving anything."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
+    pillars = record.pillars if record else {}
+
+    assessment = _svc.assess_coherence(pillars or {})
+    return jsonify({'coherence': assessment}), 200
+
+
+# ΓöÇΓöÇΓöÇ POST /api/v1/phase4/submit ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+@phase4_bp.route('/phase4/submit', methods=['POST'])
+@limiter.limit('10 per hour')
+def submit_phase4():
+    """
+    Assess coherence and generate the Business Pillars Blueprint.
+    Returns the blueprint JSON and saves it.
+    Requires: completed Phase 3 Market Research with a Market Validity Report.
+    """
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    locked = require_phase_unlocked(user.id, 'business_pillars')
+    if locked:
+        return locked
+
+    venture = _active_venture(user.id)
+    if not venture:
+        return jsonify({'error': 'No active venture. Complete Phase 2 first.'}), 400
+
+    # Evidence gate: Phase 3 must be complete before Phase 4 can be submitted
+    mvr_check = MarketValidityReport.query.filter_by(user_id=user.id, venture_id=venture.id).first()
+    if not mvr_check:
+        return jsonify({
+            'error': 'Market Research (Phase 3) must be completed before submitting Business Pillars.',
+            'gate': 'phase3_required',
+        }), 403
+
+    record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
+    if not record:
+        return jsonify({'error': 'No pillar data found. Fill in at least the critical pillars first.'}), 400
+
+    pillars = record.pillars or {}
+    coherence = _svc.assess_coherence(pillars)
+
+    # Fetch market context for richer blueprint
+    market_ctx = MarketContext.query.filter_by(user_id=user.id).first()
+    market_data = market_ctx.to_dict() if market_ctx else None
+
+    mvr_record = (
+        MarketValidityReport.query
+        .filter_by(user_id=user.id, venture_id=venture.id)
+        .first()
+    )
+    mvr_data = mvr_record.report_data if mvr_record else None
+
+    blueprint_data = _svc.generate_blueprint(
+        venture_record=venture,
+        pillars=pillars,
+        market_data=market_data,
+        mvr=mvr_data,
+    )
+
+    # Persist blueprint (upsert)
+    existing = BusinessPillarsBlueprint.query.filter_by(
+        user_id=user.id, venture_id=venture.id
+    ).first()
+    if existing:
+        existing.blueprint_data = blueprint_data
+        existing.coherence_score = coherence['coherence_score']
+        existing.ready_for_concept_testing = blueprint_data['ready_for_concept_testing']
+        existing.generated_at = datetime.utcnow()
+        blueprint = existing
+    else:
+        blueprint = BusinessPillarsBlueprint(
+            user_id=user.id,
+            venture_id=venture.id,
+            blueprint_data=blueprint_data,
+            coherence_score=coherence['coherence_score'],
+            ready_for_concept_testing=blueprint_data['ready_for_concept_testing'],
+        )
+        db.session.add(blueprint)
+
+    # Mark pillars as completed if coherent
+    if coherence['is_coherent']:
+        record.completed = True
+        record.updated_at = datetime.utcnow()
+
+    db.session.commit()
+
+    # --- Action Loop: auto-create follow-on action for Phase 4 ---
+    try:
+        from src.utils.action_loop import create_phase_action
+        coherence_score = coherence.get('coherence_score', 0)
+        is_blocked = not blueprint_data.get('ready_for_concept_testing', False)
+        create_phase_action(
+            user_id=user.id, phase_num=4,
+            is_blocked=is_blocked,
+            score=coherence_score,
+            db=db,
+        )
+    except Exception as exc:
+        logger.warning("Phase 4 action loop failed for user %s: %s — skipping", user.id, exc)
+
+    # --- TASK-03: Auto-persist blueprint risks/gaps as AI_RESEARCH assumptions ---
+    try:
+        from src.models.vos_records import AssumptionRecord
+        assumption_texts = []
+        # Pricing/funding assumption (string field)
+        pricing_note = blueprint_data.get('pricing_funding_assumptions') or ''
+        if len(pricing_note.strip()) >= 15:
+            assumption_texts.append(pricing_note.strip())
+        # Coherence gaps (list)
+        for gap in (coherence.get('gaps') or []):
+            if isinstance(gap, str) and len(gap.strip()) >= 15:
+                assumption_texts.append(gap.strip())
+        # Major risks (string)
+        risks_note = blueprint_data.get('major_risks') or ''
+        if len(risks_note.strip()) >= 15:
+            assumption_texts.append(risks_note.strip())
+        for text in assumption_texts[:5]:
+            text = text[:500]
+            existing = AssumptionRecord.query.filter_by(user_id=user.id, assumption_text=text).first()
+            if not existing:
+                db.session.add(AssumptionRecord(
+                    user_id=user.id,
+                    venture_id=venture.id,
+                    phase=4,
+                    assumption_text=text,
+                    assumption_type='AI_RESEARCH',
+                    status='UNTESTED',
+                    source_version='AI_GENERATED',
+                ))
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning("Phase 4 assumption auto-create failed for user %s: %s", user.id, exc)
+
+    # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
+    gates_summary = _evaluate_phase_gates(user.id, venture.id, phase_num=4)
+
+    return jsonify({
+        'blueprint': blueprint_data,
+        'blueprint_id': blueprint.id,
+        'coherence': coherence,
+        'gates': gates_summary,
+    }), 200
+
+
+# ΓöÇΓöÇΓöÇ GET /api/v1/phase4/blueprint ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+@phase4_bp.route('/phase4/blueprint', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_blueprint():
+    """Return the latest saved Business Pillars Blueprint, auto-generating if needed."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    venture = _active_venture(user.id)
+    if not venture:
+        return jsonify({'blueprint': None}), 200
+
+    # 1. Return existing blueprint immediately
+    blueprint = (
+        BusinessPillarsBlueprint.query
+        .filter_by(user_id=user.id, venture_id=venture.id)
+        .first()
+    )
+    if blueprint:
+        return jsonify({
+            'blueprint': blueprint.blueprint_data,
+            'coherence_score': blueprint.coherence_score,
+            'ready_for_concept_testing': blueprint.ready_for_concept_testing,
+            'generated_at': blueprint.generated_at.isoformat(),
+        }), 200
+
+    # 2. No blueprint yet — try to auto-generate from saved pillar data
+    pillars_record = BusinessPillarsData.query.filter_by(user_id=user.id).first()
+    pillars = {}
+
+    if pillars_record and pillars_record.pillars:
+        # Use existing pillar data (saved via PATCH /phase4/pillars)
+        pillars = {k: v for k, v in pillars_record.pillars.items() if k in PILLAR_KEYS}
+    else:
+        # Fallback: build pillars from AssessmentResponse table
+        from src.models.assessment import Assessment, AssessmentResponse
+        assessment = (
+            Assessment.query
+            .filter_by(user_id=user.id, phase_id='business_pillars', is_completed=True)
+            .order_by(Assessment.started_at.desc())
+            .first()
+        )
+        if assessment:
+            Q_TO_PILLAR = {
+                'value-proposition-canvas':  'value_proposition',
+                'unique-selling-proposition': 'market_positioning',
+                'target-segments':           'customer_structure',
+                'segment-priority':          'customer_structure',
+                'business-model-canvas':     'operations',
+                'revenue-model':             'revenue_model',
+                'financial-projections':     'cost_structure',
+                'funding-strategy':          'cost_structure',
+                'key-resources':             'operations',
+                'key-partnerships':          'operations',
+                'customer-acquisition':      'delivery_model',
+                'marketing-channels':        'delivery_model',
+                'launch-timeline':           'success_metrics',
+            }
+            responses = AssessmentResponse.query.filter_by(assessment_id=assessment.id).all()
+            for r in responses:
+                pkey = Q_TO_PILLAR.get(r.question_id)
+                if pkey and pkey not in pillars:
+                    val = r.get_response_value()
+                    if val:
+                        pillars[pkey] = str(val)
+
+    if not pillars:
+        return jsonify({'blueprint': None}), 200
+
+    try:
+        coherence = _svc.assess_coherence(pillars)
+        market_ctx = MarketContext.query.filter_by(user_id=user.id).first()
+        mvr_record = MarketValidityReport.query.filter_by(user_id=user.id, venture_id=venture.id).first()
+        blueprint_data = _svc.generate_blueprint(
+            venture_record=venture,
+            pillars=pillars,
+            market_data=market_ctx.to_dict() if market_ctx else None,
+            mvr=mvr_record.report_data if mvr_record else None,
+        )
+        new_bp = BusinessPillarsBlueprint(
+            user_id=user.id,
+            venture_id=venture.id,
+            blueprint_data=blueprint_data,
+            coherence_score=coherence['coherence_score'],
+            ready_for_concept_testing=blueprint_data.get('ready_for_concept_testing', False),
+        )
+        db.session.add(new_bp)
+        db.session.commit()
+        return jsonify({
+            'blueprint': blueprint_data,
+            'coherence_score': coherence['coherence_score'],
+            'ready_for_concept_testing': blueprint_data.get('ready_for_concept_testing', False),
+            'generated_at': new_bp.generated_at.isoformat(),
+        }), 200
+    except Exception as exc:
+        logger.warning("Phase 4 blueprint auto-gen failed for user %s: %s", user.id, exc)
+        return jsonify({'blueprint': None}), 200
+
+
+# ── TASK-10: Version History ──────────────────────────────────────────────────
+@phase4_bp.route('/phase4/history', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase4_history():
+    """Return version history of BusinessPillarsBlueprint for the authenticated user."""
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    from src.models.business_pillars import BusinessPillarsBlueprint
+    blueprints = (
+        BusinessPillarsBlueprint.query
+        .filter_by(user_id=user.id)
+        .order_by(BusinessPillarsBlueprint.generated_at.desc())
+        .all()
+    )
+    return jsonify({
+        'phase': 4,
+        'phase_label': 'Business Pillars',
+        'deliverable': 'Business Pillars Blueprint',
+        'versions': [
+            {
+                'version':                i + 1,
+                'is_latest':              i == 0,
+                'coherence_score':        b.coherence_score,
+                'ready_for_concept_testing': b.ready_for_concept_testing,
+                'created_at':             b.generated_at.isoformat() if b.generated_at else None,
+            }
+            for i, b in enumerate(blueprints)
+        ],
+    }), 200

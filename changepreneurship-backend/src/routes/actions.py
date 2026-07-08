@@ -1,0 +1,1223 @@
+"""
+Actions API — Sprint 4 (S4-03) + Sprint 1 Execution Spine
+==================================
+Endpoints:
+  GET  /api/v1/actions/pending          — list pending actions requiring approval
+  GET  /api/v1/actions/history          — user's action history
+  POST /api/v1/actions/propose          — propose a new action
+  POST /api/v1/actions/sync-from-state  — Sprint 1: sync ProposedAction from VentureState
+  POST /api/v1/actions/<id>/approve     — user approves an action
+  POST /api/v1/actions/<id>/execute     — Sprint 1: execute an approved action
+  POST /api/v1/actions/<id>/reject      ΓÇö user rejects an action
+  POST /api/v1/actions/<id>/cancel      ΓÇö user cancels an action
+  POST /api/v1/actions/<id>/outcome     ΓÇö record outcome of executed action
+  GET  /api/v1/actions/mentors          ΓÇö search mentors (MicroMentor)
+  POST /api/v1/actions/outreach/draft   ΓÇö draft outreach message
+"""
+import logging
+
+from flask import Blueprint, request, jsonify
+
+from src.services.user_action_service import UserActionService
+from src.services.micromentor_integration import MicroMentorIntegration
+from src.services.action_queue_worker import ActionQueueWorker
+from src.utils.auth import verify_session_token
+from src.utils.limiter import limiter
+
+logger = logging.getLogger(__name__)
+
+actions_bp = Blueprint('actions', __name__)
+
+_action_service = UserActionService()
+_mentor_integration = MicroMentorIntegration()
+_queue_worker = ActionQueueWorker()
+
+
+def _action_payload(action, status_code: int = 200, **extra):
+    """Return canonical action wrapper plus read-only legacy aliases."""
+    action_dict = action.to_dict() if action else None
+    payload = {'action': action_dict, **extra}
+    if action_dict:
+        payload.update({
+            'id': action_dict.get('id'),
+            'approval_status': action_dict.get('approval_status'),
+            'status': action_dict.get('approval_status'),
+            'action_type': action_dict.get('action_type'),
+        })
+    return jsonify(payload), status_code
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/actions/pending
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/pending', methods=['GET'])
+@limiter.limit('600 per hour')
+def get_pending_actions():
+    """List actions awaiting user approval, plus count of EXECUTED actions awaiting outcome."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.models.user_action import UserAction
+    pending = _action_service.get_pending_actions(user.id)
+    executed_count = UserAction.query.filter_by(
+        user_id=user.id, approval_status='EXECUTED'
+    ).count()
+    return jsonify({'pending': pending, 'count': len(pending), 'executed_count': executed_count}), 200
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/actions/history
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/history', methods=['GET'])
+@limiter.limit('30 per hour')
+def get_action_history():
+    """Return recent action history."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    limit = min(int(request.args.get('limit', 20)), 100)
+    history = _action_service.get_action_history(user.id, limit=limit)
+    return jsonify({'history': history}), 200
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/propose
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/propose', methods=['POST'])
+@limiter.limit('20 per hour')
+def propose_action():
+    """Propose a new action."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True) or {}
+    action_type = data.get('action_type')
+    action_data = data.get('action_data', {})
+    rationale = data.get('rationale', '')
+    external_platform = data.get('external_platform')
+
+    if not action_type:
+        return jsonify({'error': 'action_type is required'}), 400
+
+    try:
+        action = _action_service.propose_action(
+            user_id=user.id,
+            action_type=action_type,
+            action_data=action_data,
+            rationale=rationale,
+            external_platform=external_platform,
+        )
+        created = True
+    except ValueError as exc:
+        # Idempotent duplicate: return the existing proposed action instead of
+        # breaking repeated UI clicks or retrying E2E flows.
+        from src.models.user_action import UserAction
+        content_hash = UserAction.compute_content_hash(action_type, action_data)
+        action = (
+            UserAction.query
+            .filter_by(
+                user_id=user.id,
+                content_hash=content_hash,
+                approval_status='PROPOSED',
+            )
+            .order_by(UserAction.proposed_at.desc())
+            .first()
+        )
+        if not action:
+            return jsonify({'error': str(exc)}), 409
+        created = False
+
+    # If auto-approved and has platform, enqueue
+    if action.approval_status == 'APPROVED':
+        _queue_worker.enqueue(action.id)
+
+    # P1-2: Record TaskRecord PROPOSED (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _vos.record_action_proposed(user.id, _v.id if _v else None, action)
+    except Exception:
+        logger.warning('[Actions] VOS propose wiring failed user_id=%d', user.id)
+
+    return _action_payload(action, 201 if created else 200, duplicate=not created)
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/approve
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/approve', methods=['POST'])
+@limiter.limit('120 per hour')
+def approve_action(action_id):
+    """User approves a pending action."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        action = _action_service.approve_action(
+            action_id=action_id,
+            user_id=user.id,
+            actor=f'user:{user.id}',
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    # P0-1: No longer enqueues — APPROVED actions wait for user to call execute
+
+    # P1-2: Record TaskRecord APPROVED + ApprovalRecord + S5-2 operating plan records (non-blocking)
+    _plan_records = None
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+        _v_id = _v.id if _v else None
+        _vos.record_action_approved(user.id, _v_id, action)
+
+        # S5-2: For operating plan approvals, create the full set of VOS records.
+        if action.action_type in ('APPROVE_OPERATING_MODE', 'CREATE_90_DAY_OPERATING_PLAN'):
+            _roadmap_items = (action.action_data or {}).get('roadmap_items') or []
+            _mode_id = (action.action_data or {}).get('mode_id') or 'operations'
+            _plan_records = _vos.record_operating_plan_approved(
+                user.id, _v_id, action, _roadmap_items, _mode_id
+            )
+    except Exception:
+        logger.warning('[Actions] VOS approve wiring failed user_id=%d', user.id)
+
+    # S3-1: Compute visible post-approval state so UI can show exactly what happened.
+    from src.models.user_action import REQUIRES_APPROVAL as _RA
+    _MANUAL_SEND_TYPES = {
+        'SEND_MESSAGE', 'SEND_OUTREACH', 'SEND_VALIDATION_OUTREACH',
+        'VALIDATION_OUTREACH', 'POST_CONTENT', 'SUBMIT_APPLICATION',
+    }
+    _DRAFT_ARTIFACT_TYPES = {
+        'DRAFT_DOCUMENT', 'GENERATE_MISSING_DELIVERABLE', 'DRAFT_OUTREACH',
+        'DRAFT_FOLLOWUP', 'GENERATE_EXPORT_PACKAGE',
+    }
+    _PLAN_APPROVAL_TYPES = {
+        'CREATE_90_DAY_OPERATING_PLAN', 'APPROVE_OPERATING_MODE',
+        'REVIEW_FUNDING_READINESS', 'DOCUMENT_OPERATING_PROCEDURES',
+    }
+    atype = action.action_type
+    if atype in _MANUAL_SEND_TYPES:
+        post_state = {
+            'status': 'MANUAL_SEND_REQUIRED',
+            'label': 'Manual send required',
+            'description': (
+                'The action has been approved. You must now send this message manually '
+                'using your own account or preferred tool, then record the outcome here.'
+            ),
+            'next_step': 'Record outcome after sending',
+            'outcome_url': f'/action-center?action_id={action.id}&tab=outcome',
+        }
+    elif atype in _DRAFT_ARTIFACT_TYPES:
+        post_state = {
+            'status': 'DRAFT_ARTIFACT_READY',
+            'label': 'Draft artifact ready',
+            'description': (
+                'Your approval triggered content generation. '
+                'Review the artifact and approve or revise before using externally.'
+            ),
+            'next_step': 'Review and approve the generated draft',
+            'outcome_url': f'/deliverables',
+        }
+    elif atype in _PLAN_APPROVAL_TYPES:
+        post_state = {
+            'status': 'PLAN_ACTIVATION_REQUIRED',
+            'label': 'Plan activation required',
+            'description': (
+                'The operating plan action is approved. '
+                'Open Post-Journey to activate your 30/60/90-day plan and create operating records.'
+            ),
+            'next_step': 'Activate operating plan in Post-Journey',
+            'outcome_url': '/post-journey',
+        }
+    elif action.approval_status == 'EXECUTED':
+        post_state = {
+            'status': 'OUTCOME_RECORDING_REQUIRED',
+            'label': 'Outcome recording required',
+            'description': 'This action was executed automatically. Record what happened so the platform can update your venture state.',
+            'next_step': 'Record the outcome',
+            'outcome_url': f'/action-center?action_id={action.id}&tab=outcome',
+        }
+    else:
+        post_state = {
+            'status': 'APPROVED_READY_TO_EXECUTE',
+            'label': 'Approved — ready to execute',
+            'description': 'This action is approved and ready. Click Execute when you are ready to proceed.',
+            'next_step': 'Execute the action',
+            'outcome_url': f'/action-center?action_id={action.id}',
+        }
+
+    extra_kwargs = {'post_approval_state': post_state}
+    if _plan_records:
+        extra_kwargs['plan_activated'] = _plan_records
+
+    return _action_payload(action, 200, **extra_kwargs)
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/reject
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/reject', methods=['POST'])
+@limiter.limit('30 per hour')
+def reject_action(action_id):
+    """User rejects a pending action."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True) or {}
+    reason = data.get('reason', '')
+
+    try:
+        action = _action_service.reject_action(
+            action_id=action_id,
+            user_id=user.id,
+            reason=reason,
+            actor=f'user:{user.id}',
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'action': action.to_dict()}), 200
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/cancel
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/cancel', methods=['POST'])
+@limiter.limit('20 per hour')
+def cancel_action(action_id):
+    """User cancels a pending or approved action."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True) or {}
+    reason = data.get('reason', '')
+
+    try:
+        action = _action_service.cancel_action(
+            action_id=action_id,
+            user_id=user.id,
+            reason=reason,
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'action': action.to_dict()}), 200
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/outcome
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/outcome', methods=['POST'])
+@limiter.limit('120 per hour')
+def record_outcome(action_id):
+    """
+    Record what actually happened after execution.
+
+    S2-4: Automatically creates EvidenceLedgerEntry for semantic outcomes.
+    Evidence is linked back to the action via source_action_id.
+    VentureState is recomputed after outcome recording.
+
+    Canonical outcome_type → evidence mapping:
+      VALIDATED_ASSUMPTION → BEHAVIORAL (customer confirmed an assumption)
+      MEETING_BOOKED       → BEHAVIORAL (strong adoption signal)
+      REPLIED_POSITIVE     → BEHAVIORAL (positive external signal)
+      INSIGHT_COLLECTED    → BELIEF    (useful insight, but not direct validation)
+      INVALIDATED_ASSUMPTION → BELIEF  (negative finding — logged as low-confidence evidence)
+      SENT / NO_RESPONSE   → no evidence created (not a validation signal)
+      REPLIED_NEGATIVE     → no evidence created (but flags possible contradiction)
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True) or {}
+    outcome = data.get('outcome')
+    if not outcome:
+        return jsonify({'error': 'outcome is required'}), 400
+
+    # S2-4 + P3-1: canonical outcome_type vocabulary (all types from CEO doc + legacy compat)
+    CANONICAL_OUTCOME_TYPES = {
+        # Original S2-4 types
+        'SENT', 'REPLIED_POSITIVE', 'REPLIED_NEGATIVE', 'NO_RESPONSE',
+        'MEETING_BOOKED', 'INSIGHT_COLLECTED', 'VALIDATED_ASSUMPTION',
+        'INVALIDATED_ASSUMPTION',
+        'SUCCESS', 'PARTIAL', 'FAILED',   # legacy types also accepted
+        # P3-1: additional outcome types from CEO doc
+        'REPLIED',                    # generic reply (positive/neutral)
+        'BOOKED_MEETING',             # alias for MEETING_BOOKED
+        'VALIDATION_SIGNAL_POSITIVE', # customer confirmed signal
+        'VALIDATION_SIGNAL_NEGATIVE', # customer rejected/contradicted
+        'MENTOR_FOUND',               # mentor relationship established
+        'CUSTOMER_INTEREST',          # customer showed interest
+        'BLOCKED',                    # action could not proceed
+        'USER_ABANDONED',             # user stopped the action
+        'UNSAFE_ACTION_AVOIDED',      # safety: AI suggested unsafe action, user stopped it
+    }
+    outcome_type = data.get('outcome_type', '').upper().strip() or None
+    if outcome_type and outcome_type not in CANONICAL_OUTCOME_TYPES:
+        return jsonify({'error': f'Invalid outcome_type: {outcome_type}'}), 400
+
+    # S2-4 + P3-1: map outcome type → (evidence_strength, auto_evidence_type, creates_evidence)
+    # SENT / NO_RESPONSE / BLOCKED / USER_ABANDONED / UNSAFE_ACTION_AVOIDED do NOT create evidence
+    # UNSAFE_ACTION_AVOIDED NEVER creates evidence (safety signal — AI must not auto-validate safety)
+    _OUTCOME_EVIDENCE_MAP = {
+        'VALIDATED_ASSUMPTION':     ('BEHAVIORAL', 'validated_assumption',    True),
+        'MEETING_BOOKED':           ('BEHAVIORAL', 'customer_meeting',        True),
+        'BOOKED_MEETING':           ('BEHAVIORAL', 'customer_meeting',        True),
+        'REPLIED_POSITIVE':         ('BEHAVIORAL', 'customer_reply',          True),
+        'REPLIED':                  ('BEHAVIORAL', 'customer_reply',          True),
+        'INSIGHT_COLLECTED':        ('BELIEF',     'customer_insight',        True),
+        'INVALIDATED_ASSUMPTION':   ('BELIEF',     'invalidated_assumption',  True),
+        'VALIDATION_SIGNAL_POSITIVE': ('BEHAVIORAL', 'validation_signal',     True),
+        'VALIDATION_SIGNAL_NEGATIVE': ('BELIEF',   'validation_signal_neg',   True),
+        'MENTOR_FOUND':             ('BEHAVIORAL', 'mentor_relationship',     True),
+        'CUSTOMER_INTEREST':        ('BEHAVIORAL', 'customer_interest',       True),
+        # Legacy
+        'SUCCESS':                  ('BEHAVIORAL', 'action_outcome',          True),
+        'PARTIAL':                  ('BELIEF',     'action_outcome',          True),
+    }
+    outcome_evidence_cfg = _OUTCOME_EVIDENCE_MAP.get(outcome_type, (None, None, False))
+    auto_strength, auto_evidence_type, should_create_evidence = outcome_evidence_cfg
+
+    # Verify ownership
+    from src.models.user_action import UserAction
+    action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+    if not action:
+        return jsonify({'error': 'Action not found'}), 404
+
+    try:
+        action = _action_service.record_outcome(
+            action_id=action_id,
+            outcome=outcome,
+            outcome_data=data.get('outcome_data'),
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    from src.models.assessment import db
+    # Persist canonical outcome_type on the action
+    if outcome_type:
+        action.outcome_type = outcome_type
+        db.session.commit()
+
+    # S2-4: Create EvidenceLedgerEntry automatically for semantic outcome types.
+    # Caller may override evidence_type and strength; auto values are the default.
+    evidence_created = None
+    caller_evidence_type = data.get('evidence_type', '').strip()
+    caller_strength = data.get('evidence_strength', '').upper().strip()
+    outcome_summary = data.get('outcome_summary', '').strip()
+    # P3-1: optional next follow-up hint from caller (stored in outcome_data, not a hard DB column)
+    next_follow_up_at = data.get('next_follow_up_at') or None
+    if next_follow_up_at and isinstance(action.outcome_data, dict):
+        action.outcome_data = {**action.outcome_data, 'next_follow_up_at': next_follow_up_at}
+    elif next_follow_up_at:
+        action.outcome_data = {'next_follow_up_at': next_follow_up_at}
+    # outcome_notes / outcome_summary — persist if provided
+    if outcome_summary and not action.outcome_summary:
+        action.outcome_summary = outcome_summary
+        db.session.commit()
+
+    final_evidence_type = caller_evidence_type or auto_evidence_type
+    final_strength = caller_strength or auto_strength
+
+    if should_create_evidence and final_evidence_type:
+        try:
+            from src.models.ecosystem import EvidenceLedgerEntry
+            from datetime import date
+
+            # Build description from outcome_summary or fall back to action context
+            description = (
+                outcome_summary
+                or f'{outcome_type}: {action.action_type} — {action.rationale or "outcome recorded"}'
+            )[:500]
+
+            # For INVALIDATED_ASSUMPTION, note that this is negative evidence
+            decision_impact_note = None
+            changes_decision = None
+            if outcome_type == 'INVALIDATED_ASSUMPTION':
+                decision_impact_note = (
+                    'Assumption was invalidated by real-world testing — '
+                    'consider revising venture hypothesis.'
+                )
+                changes_decision = True
+
+            entry = EvidenceLedgerEntry(
+                user_id=user.id,
+                evidence_type=final_evidence_type,
+                strength=final_strength,
+                description=description,
+                collected_at=date.today(),
+                # S2-4: link back to the action that created this evidence
+                source_action_id=action.id,
+                decision_impact_note=decision_impact_note,
+                changes_decision=changes_decision,
+            )
+            db.session.add(entry)
+            db.session.commit()
+            evidence_created = entry.to_dict()
+        except Exception:
+            logger.warning('[Actions] could not create evidence from outcome for user_id=%d', user.id)
+
+    # Trigger venture state refresh (non-blocking) after outcome recording
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception:
+        pass
+
+    # S4-3: Update VOS records from action outcome (non-blocking)
+    try:
+        from src.services.vos_record_service import VentureOperatingRecordService
+        from src.models.venture_record import VentureRecord
+        _vos = VentureOperatingRecordService()
+        _venture = VentureRecord.query.filter_by(user_id=user.id).order_by(
+            VentureRecord.id.desc()
+        ).first()
+        _venture_id = _venture.id if _venture else None
+        _ev_id = evidence_created['id'] if evidence_created else None
+        _src_ver = None  # source_version not critical here
+
+        if outcome_type in ('VALIDATED_ASSUMPTION', 'INVALIDATED_ASSUMPTION',
+                            'VALIDATION_SIGNAL_POSITIVE', 'VALIDATION_SIGNAL_NEGATIVE'):
+            _vos.record_assumption_from_outcome(
+                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+            )
+            _vos.record_decision_from_outcome(
+                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+            )
+        if outcome_type in ('SENT', 'REPLIED_POSITIVE', 'REPLIED', 'REPLIED_NEGATIVE',
+                            'NO_RESPONSE', 'MEETING_BOOKED', 'BOOKED_MEETING'):
+            _vos.record_outreach_from_outcome(
+                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+            )
+        # P3-1: MetricRecord for any evidence-creating outcome
+        if should_create_evidence:
+            _vos.record_metric_event(
+                user.id, _venture_id,
+                metric_type='OUTCOME_WITH_EVIDENCE',
+                metric_value=1.0,
+                event_source=outcome_type,
+                source_action_id=action.id,
+                source_evidence_id=_ev_id,
+                phase=getattr(action, 'phase_id', None),
+            )
+        # P3-1: MetricRecord for non-evidence outcomes that still matter
+        if outcome_type == 'UNSAFE_ACTION_AVOIDED':
+            _vos.record_metric_event(
+                user.id, _venture_id,
+                metric_type='UNSAFE_ACTION_AVOIDED',
+                metric_value=1.0,
+                event_source=outcome_type,
+                source_action_id=action.id,
+                phase=getattr(action, 'phase_id', None),
+            )
+        if outcome_type in ('BLOCKED', 'USER_ABANDONED'):
+            _vos.record_metric_event(
+                user.id, _venture_id,
+                metric_type=outcome_type,
+                metric_value=1.0,
+                event_source=outcome_type,
+                source_action_id=action.id,
+                phase=getattr(action, 'phase_id', None),
+            )
+    except Exception:
+        logger.warning('[Actions] VOS record update failed for user_id=%d', user.id)
+
+    return jsonify({
+        'action': action.to_dict(),
+        'evidence_created': evidence_created,
+        'venture_state_refreshed': True,
+        # S2-4: explicit reporting of what happened
+        'outcome_type': outcome_type,
+        'evidence_auto_created': evidence_created is not None and not caller_evidence_type,
+        # P3-1: additional fields
+        'action_id': action.id,
+        'outcome_notes': outcome_summary or None,
+        'next_follow_up_at': next_follow_up_at,
+        'recorded_at': action.outcome_recorded_at.isoformat() if action.outcome_recorded_at else None,
+        'metric_impact': 'EVIDENCE_CREATED' if should_create_evidence and evidence_created else (
+            outcome_type if outcome_type in ('UNSAFE_ACTION_AVOIDED', 'BLOCKED', 'USER_ABANDONED') else None
+        ),
+    }), 200
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/sync-from-state  — Sprint 1
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/sync-from-state', methods=['POST'])
+@limiter.limit('120 per hour')
+def sync_from_venture_state():
+    """
+    Create (or reuse) a ProposedAction from the current VentureState.next_required_action.
+
+    If an open action exists for the same (user, phase_id, action_type) with the
+    same source_version → return it (idempotent, no duplicate).
+    If source_version changed → mark old action STALE, create fresh one.
+    If none exists → create new.
+
+    Returns: { action: {...}, created: bool, stale_replaced: bool }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        from src.services.venture_state_service import VentureStateService
+        from src.models.user_action import UserAction, VALID_TRANSITIONS
+        from src.models.assessment import db
+
+        vs_svc = VentureStateService()
+        state = vs_svc.get_or_compute(user.id)
+        if not state:
+            return jsonify({'error': 'Venture state not available yet'}), 422
+
+        # Post-journey actions must use the live PostJourneyDecisionService
+        # contract, not a potentially cached VentureState snapshot. Otherwise
+        # the Action Center can keep serving an old 90-day plan after the
+        # roadmap/action schema changes.
+        phase_gates_for_sync = state.get('phase_gates') or {}
+        validated_count_for_sync = sum(
+            1 for gate in phase_gates_for_sync.values()
+            if (gate or {}).get('status') == 'VALIDATED_COMPLETE'
+        )
+        if (
+            state.get('journey_stage') == 'POST_JOURNEY'
+            or state.get('validated_count') == 7
+            or validated_count_for_sync >= 7
+        ):
+            try:
+                from src.services.post_journey_decision_service import PostJourneyDecisionService
+                decision = PostJourneyDecisionService().compute(user.id, state=state)
+                if decision.get('journey_stage') == 'POST_JOURNEY':
+                    state = {**state, **decision}
+            except Exception:
+                logger.warning('[Actions] post-journey decision refresh failed during sync user_id=%d', user.id)
+
+        nra = state.get('next_required_action')
+        if state.get('journey_stage') == 'POST_JOURNEY':
+            nra = state.get('next_responsible_action') or nra
+        if not nra:
+            return jsonify({'error': 'No next required action found in venture state'}), 404
+
+        action_type = nra.get('type', 'VALIDATE_PHASE')
+        phase_id = nra.get('phase_id') or nra.get('phase')
+        base_source_version = (state.get('source_version') or {}).get('inputs_hash')
+        action_contract_version = 'post_journey_action_contract_v2' if state.get('journey_stage') == 'POST_JOURNEY' else 'action_contract_v1'
+        source_version = f'{base_source_version or "no-input-hash"}:{action_contract_version}'
+        rationale = nra.get('message', 'Action required by your venture state.')
+
+        # S2-2: Map VentureState action types → canonical CEO-doc UserAction types.
+        # Each type must match the *actual* problem, not collapse everything into outreach.
+        _TYPE_MAP = {
+            # User must talk to real customers → requires approval (could send messages)
+            'VALIDATE_PHASE':        'VALIDATION_OUTREACH',
+            'ADD_EVIDENCE':          'ADD_REQUIRED_EVIDENCE',
+            'ADD_DIRECT_EVIDENCE':   'ADD_REQUIRED_EVIDENCE',
+            # User must resolve a hard blocker internally
+            'RESOLVE_BLOCKER':       'RESOLVE_BLOCKER',
+            # User is continuing or starting an in-progress phase (internal, no send)
+            'CONTINUE_PHASE':        'CONTINUE_PHASE',
+            'START_PHASE':           'CONTINUE_PHASE',
+            # P0: post-journey action types pass through as-is
+            'CREATE_90_DAY_OPERATING_PLAN':  'CREATE_90_DAY_OPERATING_PLAN',
+            'APPROVE_OPERATING_MODE':        'APPROVE_OPERATING_MODE',
+            'DOCUMENT_OPERATING_PROCEDURES': 'DOCUMENT_OPERATING_PROCEDURES',
+            'REVIEW_FUNDING_READINESS':      'REVIEW_FUNDING_READINESS',
+            'DEFINE_PIVOT_HYPOTHESIS':       'DEFINE_PIVOT_HYPOTHESIS',
+            'REVIEW_CLOSURE_OR_PIVOT':       'REVIEW_CLOSURE_OR_PIVOT',
+            'SCHEDULE_ACCOUNTABILITY_CHECKIN': 'SCHEDULE_ACCOUNTABILITY_CHECKIN',
+            'GENERATE_EXPORT_PACKAGE':       'GENERATE_EXPORT_PACKAGE',
+            'PREPARE_MENTOR_OUTREACH':       'PREPARE_MENTOR_OUTREACH',
+            'REGENERATE_PHASE7_REPORT':      'REGENERATE_PHASE7_REPORT',
+            # Legacy / fallback
+            'SUBMIT':                'VALIDATION_OUTREACH',
+        }
+        canonical_type = _TYPE_MAP.get(action_type, action_type if action_type else 'VALIDATION_OUTREACH')
+
+        # Build a human-readable title that reflects the canonical type
+        _TITLE_MAP = {
+            'VALIDATION_OUTREACH':    f"Validate Phase {nra.get('phase', '')}: talk to customers",
+            'ADD_REQUIRED_EVIDENCE':  f"Add required evidence for Phase {nra.get('phase', '')}",
+            'RESOLVE_BLOCKER':        f"Resolve blocker blocking Phase {nra.get('phase', '')}",
+            'CONTINUE_PHASE':         f"Continue Phase {nra.get('phase', '')}: {nra.get('message', '')}",
+            # P0 post-journey
+            'CREATE_90_DAY_OPERATING_PLAN':    nra.get('title') or 'Approve your 90-day operating plan',
+            'APPROVE_OPERATING_MODE':          nra.get('title') or 'Choose and approve your operating mode',
+            'DOCUMENT_OPERATING_PROCEDURES':   nra.get('title') or 'Document your operating procedures',
+            'REVIEW_FUNDING_READINESS':        nra.get('title') or 'Review your funding readiness',
+            'DEFINE_PIVOT_HYPOTHESIS':         nra.get('title') or 'Define your pivot hypothesis',
+            'REVIEW_CLOSURE_OR_PIVOT':         nra.get('title') or 'Review closure or pivot options',
+            'SCHEDULE_ACCOUNTABILITY_CHECKIN': nra.get('title') or 'Schedule accountability check-in',
+            'GENERATE_EXPORT_PACKAGE':         nra.get('title') or 'Generate venture export package',
+            'PREPARE_MENTOR_OUTREACH':         nra.get('title') or 'Prepare mentor outreach',
+            'REGENERATE_PHASE7_REPORT':        nra.get('title') or 'Regenerate Phase 7 report',
+        }
+        title = _TITLE_MAP.get(canonical_type) or rationale[:100]
+
+        # Check for existing open action with same phase_id + canonical_type
+        # P0-1: removed REVIEWED, QUEUED from open_statuses
+        open_statuses = ('PROPOSED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'STALE')
+        existing = UserAction.query.filter(
+            UserAction.user_id == user.id,
+            UserAction.phase_id == phase_id,
+            UserAction.action_type == canonical_type,
+            UserAction.approval_status.in_(open_statuses),
+        ).order_by(UserAction.proposed_at.desc()).first()
+
+        stale_replaced = False
+        created = True
+
+        if existing:
+            existing_data = existing.action_data or {}
+            existing_plan = existing_data.get('next_30_60_90') or {}
+            post_journey_plan_missing = (
+                state.get('journey_stage') == 'POST_JOURNEY'
+                and not (existing_plan.get('total_items') or existing_plan.get('days_0_30'))
+            )
+            if existing.source_version == source_version and not existing.is_stale and not post_journey_plan_missing:
+                # Idempotent: same venture state version, return as-is
+                return jsonify({'action': existing.to_dict(), 'created': False, 'stale_replaced': False}), 200
+            else:
+                # Source version changed — mark old one stale via transition() to maintain audit trail
+                if existing.approval_status not in ('STALE',) and existing.can_transition_to('STALE'):
+                    existing.is_stale = True
+                    existing.transition('STALE', actor='system', data={
+                        'reason': 'venture_state_version_changed',
+                        'old_source_version': existing.source_version,
+                        'new_source_version': source_version,
+                    })
+                    db.session.commit()
+                stale_replaced = True
+                created = True
+
+        # Create the new canonical action
+        from src.models.user_action import REQUIRES_APPROVAL, AUTO_APPROVE
+        action_data = {
+            'phase_id': phase_id,
+            'derived_from_venture_state': True,
+            'vs_action_type': action_type,
+            'journey_stage': state.get('journey_stage'),
+            'nra': nra,
+            'title': title,
+            'description': nra.get('description') or nra.get('message') or rationale,
+            'why_now': nra.get('why_now') or nra.get('reason') or rationale,
+            'expected_effect': nra.get('expected_effect') or nra.get('expected_outcome'),
+            'url': nra.get('url'),
+            'priority': nra.get('priority'),
+            'recommended_mode': state.get('recommended_mode') or nra.get('recommended_mode'),
+            'mode_label': state.get('mode_label'),
+            'graduation_status': state.get('graduation_status'),
+            'phase7_decision': state.get('phase7_decision'),
+            'next_30_60_90': state.get('next_30_60_90'),
+            'evidence_basis': state.get('evidence_basis') or [],
+            'risk_basis': state.get('risk_basis') or [],
+        }
+        new_action = UserAction(
+            user_id=user.id,
+            action_type=canonical_type,
+            title=title,
+            rationale=rationale,
+            action_data=action_data,
+            phase_id=phase_id,
+            source=nra.get('source') or 'venture_state',
+            source_version=source_version,
+            is_stale=False,
+            approval_status='PROPOSED',
+            audit_trail=[{
+                'event': 'PROPOSED',
+                'source': nra.get('source') or 'venture_state',
+                'source_version': source_version,
+                'phase_id': phase_id,
+            }],
+        )
+        db.session.add(new_action)
+        db.session.commit()
+
+        return jsonify({
+            'action': new_action.to_dict(),
+            'created': created,
+            'stale_replaced': stale_replaced,
+        }), 201 if created else 200
+
+    except Exception:
+        logger.exception('[Actions] sync_from_venture_state failed for user_id=%d', user.id)
+        return jsonify({'error': 'Could not sync action from venture state'}), 500
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/execute  — P0-1 (thin controller)
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/execute', methods=['POST'])
+@limiter.limit('120 per hour')
+def execute_action(action_id):
+    """
+    P0-1: Thin controller — delegates all lifecycle mutation to UserActionService.
+
+    P0-2: SEND_VALIDATION_OUTREACH / VALIDATE_PHASE have no real executor →
+    service transitions to MANUAL_SEND_REQUIRED (NOT EXECUTED).
+    EXECUTED is only possible via confirm-manual-execution or a real live integration.
+
+    Returns: { action: {...}, artifact: {...} }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.models.user_action import UserAction
+
+    # Pre-check existence for a clean 404 before service call
+    action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+    if not action:
+        return jsonify({'error': 'Action not found'}), 404
+
+    try:
+        result = _action_service.prepare_execution(action_id=action_id, user_id=user.id)
+
+        # P1-2: Record TaskRecord IN_PROGRESS when execution transitions to MANUAL_SEND_REQUIRED
+        action_after = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+        if action_after and getattr(action_after, 'approval_status', '') == 'MANUAL_SEND_REQUIRED':
+            try:
+                from src.services.vos_record_service import VentureOperatingRecordService
+                from src.models.venture_record import VentureRecord
+                _vos = VentureOperatingRecordService()
+                _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+                _vos.record_manual_execution_started(user.id, _v.id if _v else None, action_after)
+            except Exception:
+                logger.warning('[Actions] VOS execute wiring failed user_id=%d', user.id)
+
+        return jsonify(result), 200
+    except ValueError as exc:
+        msg = str(exc)
+        if 'stale' in msg.lower():
+            return jsonify({'error': msg}), 409
+        if 'must be APPROVED' in msg:
+            return jsonify({'error': msg}), 422
+        return jsonify({'error': msg}), 400
+    except Exception:
+        logger.exception('[Actions] execute_action failed action_id=%d', action_id)
+        # P0-1: delegate fail transition to service
+        action_obj = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+        if action_obj:
+            _action_service.fail_action(action_obj, 'Execution service raised an exception')
+        return jsonify({'error': 'Execution failed'}), 500
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/confirm-manual-execution  — P0-1 (thin controller)
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/confirm-manual-execution', methods=['POST'])
+@limiter.limit('120 per hour')
+def confirm_manual_execution(action_id):
+    """
+    P0-1/P0-2: User confirms they manually executed an action.
+
+    Delegates all lifecycle mutation to UserActionService.confirm_manual_execution.
+    Requires { confirmation: true } in request body.
+    Only valid from MANUAL_SEND_REQUIRED state.
+
+    Returns: { action: {...}, artifact: {...} }
+    """
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True) or {}
+    confirmation = data.get('confirmation')
+    result_summary = data.get('result_summary', '').strip() or 'Manually executed by user.'
+    sent_at = data.get('sent_at')
+    notes = data.get('notes', '')
+
+    # P0-2: Reject missing or falsy confirmation immediately in the route
+    if not confirmation:
+        return jsonify({'error': 'confirmation must be true to confirm manual execution'}), 400
+
+    try:
+        result = _action_service.confirm_manual_execution(
+            action_id=action_id,
+            user_id=user.id,
+            confirmation=bool(confirmation),
+            result_summary=result_summary,
+            sent_at=sent_at,
+            notes=notes,
+        )
+
+        # P1-2: Record TaskRecord COMPLETED + MetricRecord (non-blocking)
+        try:
+            from src.models.user_action import UserAction
+            from src.services.vos_record_service import VentureOperatingRecordService
+            from src.models.venture_record import VentureRecord
+            action_obj = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+            if action_obj:
+                _vos = VentureOperatingRecordService()
+                _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
+                _vos.record_manual_execution_confirmed(user.id, _v.id if _v else None, action_obj, result_summary)
+        except Exception:
+            logger.warning('[Actions] VOS confirm wiring failed user_id=%d', user.id)
+
+        return jsonify(result), 200
+    except ValueError as exc:
+        msg = str(exc)
+        if 'confirmation must be true' in msg:
+            return jsonify({'error': msg}), 400
+        if 'must be MANUAL_SEND_REQUIRED' in msg or 'not found' in msg.lower():
+            return jsonify({'error': msg}), 422
+        return jsonify({'error': msg}), 400
+    except Exception:
+        logger.exception('[Actions] confirm_manual_execution failed action_id=%d', action_id)
+        return jsonify({'error': 'Could not confirm manual execution'}), 500
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/actions/recommended  — Sprint E6
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/recommended', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_recommended_actions():
+    """Return prioritised action recommendations based on current venture state."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    try:
+        from src.services.action_recommendation_service import ActionRecommendationService
+        recommendations = ActionRecommendationService().get_recommendations(user.id)
+    except Exception:
+        logger.exception('[Actions] get_recommended failed user_id=%d', user.id)
+        recommendations = []
+
+    return jsonify({'recommendations': recommendations, 'count': len(recommendations)}), 200
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/actions/mentors
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/mentors', methods=['GET'])
+@limiter.limit('20 per hour')
+def search_mentors():
+    """Search MicroMentor for matching mentors (AUTO_APPROVE, read-only)."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    # Parse expertise from either ?expertise= list or ?q= free-text query
+    expertise = request.args.getlist('expertise')
+    if not expertise:
+        q = request.args.get('q', '').strip()
+        if q:
+            # Split comma/semicolon-separated free-text into tags
+            import re
+            expertise = [t.strip() for t in re.split(r'[,;]+', q) if t.strip()]
+    expertise = expertise or ['entrepreneurship']
+    location = request.args.get('location')
+
+    # Propose as AUTO_APPROVE action
+    action_created = False
+    try:
+        _action_service.propose_action(
+            user_id=user.id,
+            action_type='SEARCH_MENTORS',
+            action_data={'expertise': expertise, 'location': location},
+        )
+        action_created = True
+    except ValueError:
+        pass  # Duplicate is fine ΓÇö search again anyway
+
+    try:
+        mentors = _mentor_integration.search_mentors(expertise, location=location)
+    except RuntimeError as exc:
+        return jsonify({
+            'mentors': [],
+            'action_created': action_created,
+            'expertise_searched': expertise,
+            'integration_available': False,
+            'message': 'Mentor search is not available. MicroMentor integration is not configured.',
+            'error': str(exc),
+        }), 200  # 200 so frontend handles it gracefully (Sprint P3)
+
+    return jsonify({
+        'mentors': [
+            {
+                'id': m.id,
+                'name': m.name,
+                'expertise': m.expertise,
+                'location': m.location,
+                'bio': m.bio,
+                'availability': m.availability,
+                'match_score': m.match_score,
+            }
+            for m in mentors
+        ],
+        'action_created': action_created,
+        'expertise_searched': expertise,
+        'integration_available': True,
+    }), 200
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/outreach/draft
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/outreach/draft', methods=['POST'])
+@limiter.limit('10 per hour')
+def draft_outreach():
+    """Draft a mentor outreach message (AUTO_APPROVE ΓÇö draft, not sent)."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    data = request.get_json(silent=True) or {}
+    mentor_data = data.get('mentor', {})
+    founder_context = data.get('founder_context', {})
+
+    if not mentor_data:
+        return jsonify({'error': 'mentor object required'}), 400
+
+    from src.services.micromentor_integration import MentorProfile
+    mentor = MentorProfile(
+        id=mentor_data.get('id', 'unknown'),
+        name=mentor_data.get('name', 'Mentor'),
+        expertise=mentor_data.get('expertise', []),
+        location=mentor_data.get('location', 'Remote'),
+        bio=mentor_data.get('bio', ''),
+        availability=mentor_data.get('availability', 'Available'),
+        match_score=mentor_data.get('match_score', 0.8),
+    )
+    draft = _mentor_integration.draft_outreach(mentor, founder_context)
+
+    # Propose as draft action
+    try:
+        action = _action_service.propose_action(
+            user_id=user.id,
+            action_type='DRAFT_OUTREACH',
+            action_data={
+                'mentor_id': mentor.id,
+                'subject': draft.subject,
+                'body_preview': draft.body[:100],
+            },
+            external_platform='micromentor',
+        )
+    except ValueError as exc:
+        logger.warning("Draft outreach propose failed: %s", exc)
+        action = None
+
+    return jsonify({
+        'draft': {
+            'subject': draft.subject,
+            'body': draft.body,
+            'mentor_id': draft.mentor_id,
+            'platform': draft.platform,
+        },
+        'action_id': action.id if action else None,
+        'requires_approval_to_send': True,
+    }), 200
+
+
+# ── TASK-11: POST /api/v1/actions/mentors/request-match ──────────────────────
+@actions_bp.route('/actions/mentors/request-match', methods=['POST'])
+@limiter.limit('10 per hour')
+def request_mentor_match():
+    """
+    TASK-11: Create a SEARCH_MENTORS action auto-populated with expertise tags
+    derived from the user's type and current phase blockers.
+    CEO §12.1: "The system PROPOSES. The user APPROVES."
+    """
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    body = request.get_json(silent=True) or {}
+
+    # Derive expertise tags from user type + venture state context
+    expertise_tags = list(body.get('expertise_tags', []))
+    if not expertise_tags:
+        try:
+            from src.services.venture_state_service import VentureStateService
+            vs = VentureStateService().get_state(user.id)
+            user_type = getattr(user, 'user_type', None) or 'STANDARD'
+            # Map user type to relevant expertise
+            _TYPE_TAGS = {
+                'DEEP_TECH':       ['technology', 'deep-tech', 'innovation'],
+                'REGULATED':       ['legal', 'compliance', 'regulatory'],
+                'SOCIAL_IMPACT':   ['social-impact', 'nonprofit', 'sustainability'],
+                'LIFESTYLE':       ['lifestyle-business', 'small-business'],
+                'STANDARD':        ['entrepreneurship', 'startup', 'business-strategy'],
+            }
+            expertise_tags = _TYPE_TAGS.get(user_type, ['entrepreneurship'])
+            # Add blocker-based tags
+            blockers = (vs or {}).get('blockers', []) if isinstance(vs, dict) else []
+            for b in blockers[:3]:
+                code_val = b.get('code', '') if isinstance(b, dict) else str(b)
+                if 'financial' in code_val.lower():
+                    expertise_tags.append('finance')
+                if 'legal' in code_val.lower():
+                    expertise_tags.append('legal')
+                if 'market' in code_val.lower():
+                    expertise_tags.append('marketing')
+        except Exception:
+            expertise_tags = ['entrepreneurship']
+
+    # Deduplicate
+    expertise_tags = list(dict.fromkeys(expertise_tags))[:5]
+
+    try:
+        action = _action_service.propose_action(
+            user_id=user.id,
+            action_type='SEARCH_MENTORS',
+            action_data={
+                'expertise': expertise_tags,
+                'auto_derived': True,
+                'source': 'mentor_match_request',
+            },
+        )
+    except ValueError:
+        # Duplicate — find existing
+        from src.models.user_action import UserAction
+        content_hash = UserAction.compute_content_hash(
+            'SEARCH_MENTORS',
+            {
+                'expertise': expertise_tags,
+                'auto_derived': True,
+                'source': 'mentor_match_request',
+            },
+        )
+        action = (
+            UserAction.query
+            .filter_by(
+                user_id=user.id,
+                action_type='SEARCH_MENTORS',
+                content_hash=content_hash,
+                approval_status='PROPOSED',
+            )
+            .order_by(UserAction.proposed_at.desc())
+            .first()
+        )
+
+    return jsonify({
+        'action_id':      action.id if action else None,
+        'status':         action.approval_status if action else 'PROPOSED',
+        'expertise_tags': expertise_tags,
+        'message':        'Mentor match request created. Approve to proceed.',
+    }), 201
+
+
+# ── TASK-21: POST /api/v1/actions/request-referral ───────────────────────────
+@actions_bp.route('/actions/request-referral', methods=['POST'])
+@limiter.limit('20 per hour')
+def request_referral():
+    """
+    TASK-21: Create a PROFESSIONAL_REFERRAL action with structured search instructions.
+    CEO §1.5: "Where licensed professional judgment is required, the platform must refer, not pretend."
+    """
+    user, _s, error, code = verify_session_token()
+    if error:
+        return jsonify({'error': error}), code
+
+    body = request.get_json(silent=True) or {}
+    referral_type = (body.get('referral_type') or '').upper()
+    context = body.get('context', '')
+
+    VALID = {'LEGAL', 'FINANCIAL', 'REGULATORY', 'PSYCHOLOGICAL', 'TAX', 'HEALTHCARE'}
+    if referral_type not in VALID:
+        return jsonify({'error': 'Invalid referral_type', 'valid': list(VALID)}), 400
+
+    search_instructions = _referral_search_instructions(referral_type, context)
+    questions = _referral_questions(referral_type, context)
+
+    try:
+        action = _action_service.propose_action(
+            user_id=user.id,
+            action_type='PROFESSIONAL_REFERRAL',
+            action_data={
+                'referral_type': referral_type,
+                'context': context,
+                'search_instructions': search_instructions,
+                'questions_to_ask': questions,
+            },
+        )
+    except ValueError:
+        from src.models.user_action import UserAction
+        content_hash = UserAction.compute_content_hash(
+            'PROFESSIONAL_REFERRAL',
+            {
+                'referral_type': referral_type,
+                'context': context,
+                'search_instructions': search_instructions,
+                'questions_to_ask': questions,
+            },
+        )
+        action = (
+            UserAction.query
+            .filter_by(
+                user_id=user.id,
+                action_type='PROFESSIONAL_REFERRAL',
+                content_hash=content_hash,
+                approval_status='PROPOSED',
+            )
+            .order_by(UserAction.proposed_at.desc())
+            .first()
+        )
+
+    return jsonify({
+        'action_id':           action.id if action else None,
+        'referral_type':       referral_type,
+        'search_instructions': search_instructions,
+        'questions_to_ask':    questions,
+        'message':             f'Professional referral action created for {referral_type} type.',
+    }), 201
+
+
+def _referral_search_instructions(referral_type: str, context: str = '') -> str:
+    _INSTRUCTIONS = {
+        'LEGAL': 'Search for a commercial lawyer or startup legal specialist. Ask about company formation, IP protection, contracts, and liability.',
+        'FINANCIAL': 'Search for a certified financial advisor or startup CFO consultant. Ask about runway, financial modelling, and funding strategy.',
+        'REGULATORY': f'Search for a regulatory compliance consultant in your sector{" (" + context[:60] + ")" if context else ""}. Ask about licensing, operating permits, and data protection.',
+        'PSYCHOLOGICAL': 'Search for a therapist, counsellor, or mental health specialist. Founder burnout and anxiety are clinical concerns, not productivity issues.',
+        'TAX': 'Search for an accountant or tax advisor with startup/SME experience. Ask about VAT registration, tax relief schemes, and correct business structure.',
+        'HEALTHCARE': 'Search for a healthcare regulatory specialist (MDR, HIPAA, GDPR for health data). Ask about device classification, clinical evidence requirements, and market authorisation.',
+    }
+    return _INSTRUCTIONS.get(referral_type, 'Search for a licensed professional with experience in your sector.')
+
+
+def _referral_questions(referral_type: str, context: str = '') -> list:
+    _QUESTIONS = {
+        'LEGAL': [
+            'What legal structure is best for my venture?',
+            'How do I protect my intellectual property?',
+            'What contracts do I need with co-founders, employees, and clients?',
+        ],
+        'FINANCIAL': [
+            'How much runway do I need before seeking investment?',
+            'What financial records should I be maintaining now?',
+            'What are the risks to my current financial model?',
+        ],
+        'REGULATORY': [
+            'Do I need a licence or registration to operate in this sector?',
+            'What data protection laws apply to my business model?',
+            'Are there sector-specific certification or compliance requirements?',
+        ],
+        'PSYCHOLOGICAL': [
+            "Is what I'm experiencing a normal founder experience or something I should address clinically?",
+            'What coping strategies work for high-stress entrepreneurial work?',
+            'When should I consider stepping back from the venture for mental health reasons?',
+        ],
+        'TAX': [
+            'What is the correct business structure for my tax situation?',
+            'Am I eligible for any startup or R&D tax relief?',
+            'When do I need to register for VAT?',
+        ],
+        'HEALTHCARE': [
+            'Does my product require regulatory approval before I can sell it?',
+            'What clinical evidence do I need to collect before launch?',
+            'How do GDPR/HIPAA requirements apply to my health data handling?',
+        ],
+    }
+    return _QUESTIONS.get(referral_type, ['What professional qualifications should I look for?', 'What are the most important questions I should ask?'])
