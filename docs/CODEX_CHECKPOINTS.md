@@ -21,7 +21,7 @@
 
 ## Checkpoint 4: Remaining
 
-- Backend suite passes: 104 passed, 1 skipped.
+- Backend suite passes: 105 passed, 0 skipped.
 - Frontend build passes. Frontend lint passes with warnings.
 - Rewrite legacy README claims before release.
 - Add CI quality gates.

@@ -18,7 +18,7 @@ The PDF defines a 116-phase execution program for turning the Changepreneurship 
 
 The strongest verified results are:
 
-- Backend verification now passes: `104 passed, 1 skipped`.
+- Backend verification now passes: `105 passed, 0 skipped`.
 - Frontend production build passes.
 - Frontend lint exits with `0 errors` and remaining warnings recorded as cleanup debt.
 - Production startup now fails if `ENABLE_TEST_HELPERS=true`.
@@ -40,7 +40,7 @@ This is not a false-completion claim. The remaining blockers are real:
 
 | Area | Result |
 | --- | --- |
-| Backend tests | `python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q` -> `104 passed, 1 skipped` |
+| Backend tests | `python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q` -> `105 passed, 0 skipped` |
 | Frontend build | `node node_modules/vite/bin/vite.js build` -> passed with large chunk warning |
 | Frontend lint | `node node_modules/eslint/bin/eslint.js .` -> passed with `0 errors`, warnings remain |
 | Docker config | Blocked: `docker` command not found |
@@ -110,7 +110,7 @@ Status vocabulary:
 | 037 | Demo mode with explicit labelling | Implemented | Demo/test users labelled test-only; test helpers blocked from production. |
 | 038 | Fake provider lab for tests only | Implemented | Mock LLM remains test/provider fallback; production confusion reduced. |
 | 039 | Test-data factories and fixtures | Partial | Test fixture rate-limit isolation fixed; broader factory cleanup remains. |
-| 040 | Backend test suite | Implemented | Backend suite passes: 104 passed, 1 skipped. |
+| 040 | Backend test suite | Implemented | Backend suite passes: 105 passed, 0 skipped. |
 | 041 | Frontend and component test suite | Partial | Frontend build/lint pass; component tests not expanded. |
 | 042 | Worker/job test suite | Partial | Not independently verified. |
 | 043 | End-to-end workflow tests | Partial | Backend E2E tests pass; browser Playwright blocked without Docker/running stack. |

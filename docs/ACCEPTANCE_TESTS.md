@@ -19,7 +19,7 @@
 
 ## Latest Local Evidence
 
-- Backend suite: 104 passed, 1 skipped.
+- Backend suite: 105 passed, 0 skipped.
 - Frontend build: passed with large-chunk warning.
 - Frontend lint: passed with warnings.
 - Docker and Playwright stack verification are blocked until Docker is available.

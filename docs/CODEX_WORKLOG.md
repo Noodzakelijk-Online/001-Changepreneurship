@@ -14,5 +14,5 @@
 - Added backend regression test for the production guard.
 - Added required evidence docs under `docs/`.
 - Fixed backend smoke/API test drift for current password policy, dashboard health route, mind-map legacy route, progress updates, test rate limiting, and analytics form-progress reporting.
-- Verified backend suite: 104 passed, 1 skipped.
+- Verified backend suite: 105 passed, 0 skipped.
 - Verified frontend build and lint: build passed; lint passed with warnings.

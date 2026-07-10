@@ -14,7 +14,7 @@ Date: 2026-07-10
 
 | Command | Result |
 | --- | --- |
-| `python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q` | Passed: 104, skipped: 1. Warnings remain for deprecated UTC and SQLAlchemy APIs. |
+| `python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q` | Passed: 105, skipped: 0. Warnings remain for deprecated UTC and SQLAlchemy APIs. |
 | `node node_modules/vite/bin/vite.js build` | Passed. Build completed with a large-chunk warning. Generated `dist/` output was not kept in this patch. |
 | `node node_modules/eslint/bin/eslint.js .` | Passed with warnings only: 0 errors, 109 warnings. Warnings are tracked as remaining frontend cleanup. |
 | `docker compose config` | Not run: Docker is not installed or not on PATH in this environment. |
