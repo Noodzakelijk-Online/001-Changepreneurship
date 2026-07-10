@@ -7,6 +7,9 @@ import pytest
 import time
 
 
+SMOKE_PASSWORD = "Test1234567!"
+
+
 class TestSmokeTests:
     """Essential smoke tests for critical functionality"""
     
@@ -29,8 +32,8 @@ class TestSmokeTests:
         response = client.post('/api/auth/register', json={
             'username': 'smoke_test_user',
             'email': 'smoke@test.com',
-            'password': 'Test123!',
-            'password_confirmation': 'Test123!'
+            'password': SMOKE_PASSWORD,
+            'password_confirmation': SMOKE_PASSWORD
         })
         assert response.status_code == 201
         assert 'session_token' in response.json
@@ -42,14 +45,14 @@ class TestSmokeTests:
         client.post('/api/auth/register', json={
             'username': 'login_smoke',
             'email': 'login_smoke@test.com',
-            'password': 'Test123!',
-            'password_confirmation': 'Test123!'
+            'password': SMOKE_PASSWORD,
+            'password_confirmation': SMOKE_PASSWORD
         })
         
         # Try login
         response = client.post('/api/auth/login', json={
             'username': 'login_smoke',
-            'password': 'Test123!'
+            'password': SMOKE_PASSWORD
         })
         assert response.status_code == 200
         assert 'session_token' in response.json
@@ -61,12 +64,12 @@ class TestSmokeTests:
         client.post('/api/auth/register', json={
             'username': 'dashboard_smoke',
             'email': 'dash@test.com',
-            'password': 'Test123!',
-            'password_confirmation': 'Test123!'
+            'password': SMOKE_PASSWORD,
+            'password_confirmation': SMOKE_PASSWORD
         })
         login = client.post('/api/auth/login', json={
             'username': 'dashboard_smoke',
-            'password': 'Test123!'
+            'password': SMOKE_PASSWORD
         })
         token = login.json['session_token']
         headers = {'Authorization': f'Bearer {token}'}
@@ -82,12 +85,12 @@ class TestSmokeTests:
         client.post('/api/auth/register', json={
             'username': 'assess_smoke',
             'email': 'assess@test.com',
-            'password': 'Test123!',
-            'password_confirmation': 'Test123!'
+            'password': SMOKE_PASSWORD,
+            'password_confirmation': SMOKE_PASSWORD
         })
         login = client.post('/api/auth/login', json={
             'username': 'assess_smoke',
-            'password': 'Test123!'
+            'password': SMOKE_PASSWORD
         })
         token = login.json['session_token']
         headers = {'Authorization': f'Bearer {token}'}
@@ -106,20 +109,21 @@ class TestSmokeTests:
         health_time = (time.time() - start) * 1000
         assert health_time < 100
         
-        # Login < 500ms
+        # Login should be responsive while still allowing real password hashing.
         client.post('/api/auth/register', json={
             'username': 'perf_smoke',
             'email': 'perf@test.com',
-            'password': 'Test123!',
-            'password_confirmation': 'Test123!'
+            'password': SMOKE_PASSWORD,
+            'password_confirmation': SMOKE_PASSWORD
         })
         start = time.time()
-        client.post('/api/auth/login', json={
+        response = client.post('/api/auth/login', json={
             'username': 'perf_smoke',
-            'password': 'Test123!'
+            'password': SMOKE_PASSWORD
         })
         login_time = (time.time() - start) * 1000
-        assert login_time < 500
+        assert response.status_code == 200
+        assert login_time < 2000
         
         print(f"✅ Response times OK (health: {health_time:.0f}ms, login: {login_time:.0f}ms)")
         

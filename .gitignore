@@ -12,6 +12,9 @@ instance/
 
 # Database
 changepreneurship-backend/src/database/*.db
+changepreneurship-backend/logs/
+*.sqlite
+*.sqlite3
 
 # Node.js
 changepreneurship-enhanced/node_modules/

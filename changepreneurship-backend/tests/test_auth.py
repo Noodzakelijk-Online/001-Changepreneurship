@@ -13,7 +13,7 @@ def test_register_rolls_back_user_on_profile_failure(app, client, monkeypatch):
     payload = {
         "username": "testuser",
         "email": "test@example.com",
-        "password": "Password123",
+        "password": "Password12345!",
     }
 
     response = client.post("/api/auth/register", json=payload)

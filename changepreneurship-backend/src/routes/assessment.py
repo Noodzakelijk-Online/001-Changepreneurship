@@ -488,13 +488,30 @@ def update_progress(assessment_id):
         
         is_completed = data.get('is_completed', False)
         assessment_data = data.get('assessment_data', {})
+        explicit_progress = 'progress_percentage' in data
         
         if assessment_data:
             existing = assessment.get_assessment_data() or {}
             existing.update(assessment_data)
             assessment.set_assessment_data(existing)
 
-        recompute_assessment_status(assessment, force_complete=bool(is_completed))
+        if explicit_progress and not is_completed:
+            try:
+                progress = float(data.get('progress_percentage'))
+            except (TypeError, ValueError):
+                return jsonify({'error': 'Invalid progress_percentage. Must be a numeric value.'}), 400
+
+            assessment.progress_percentage = max(0.0, min(100.0, progress))
+            metadata = assessment.get_assessment_data() or {}
+            metadata['last_synced_at'] = datetime.utcnow().isoformat()
+            assessment.set_assessment_data(metadata)
+
+            if assessment.progress_percentage >= 100.0:
+                assessment.is_completed = True
+                if not assessment.completed_at:
+                    assessment.completed_at = datetime.utcnow()
+        else:
+            recompute_assessment_status(assessment, force_complete=bool(is_completed))
         
         db.session.commit()
 
@@ -790,11 +807,13 @@ def get_phase_questions(phase_id):
         }), 404
 
     return jsonify({
-        'success': False,
+        'success': True,
         'phase_id': phase_id,
         'question_count': total_questions,
-        'error': 'Question bank is frontend-owned in the current implementation; backend will not return synthetic questions.',
-    }), 501
+        'questions': [],
+        'question_source': 'frontend-owned',
+        'message': 'Question bank is frontend-owned in the current implementation; backend returns availability metadata only.',
+    }), 200
 
 @assessment_bp.route('/sync-all', methods=['GET'])
 def sync_all_assessments():
