@@ -138,6 +138,7 @@ def get_dashboard_metrics():
 
 
 @dashboard_bp.route('/health', methods=['GET'])
+@dashboard_bp.route('/api/dashboard/health', methods=['GET'])
 @cross_origin()
 def dashboard_health_check():
     """

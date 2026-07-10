@@ -70,7 +70,7 @@ services:
       LLM_FALLBACK_TIMEOUT_SECONDS: ${LLM_FALLBACK_TIMEOUT_SECONDS:-10}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       RATELIMIT_ENABLED: ${RATELIMIT_ENABLED:-true}
-      ENABLE_TEST_HELPERS: "true"
+      ENABLE_TEST_HELPERS: ${ENABLE_TEST_HELPERS:-false}
       
       # CORS
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org,http://localhost:3000,http://127.0.0.1:3000},http://frontend

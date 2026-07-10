@@ -7,8 +7,8 @@ import {
   Outlet,
   useParams,
 } from "react-router-dom";
-import { slugToPhaseId, phaseIdToSlug } from './lib/assessmentPhases.js';
-import { isPhaseAccessible, getPhaseLockInfo, PHASE_NUMBER_TO_ID } from './lib/phaseAccess.js';
+import { slugToPhaseId } from './lib/assessmentPhases.js';
+import { isPhaseAccessible, PHASE_NUMBER_TO_ID } from './lib/phaseAccess.js';
 import PhaseGate from './components/assessment/PhaseGate.jsx';
 
 import {
@@ -93,7 +93,7 @@ const AssessmentPage = () => {
   const [selectedPhase, setSelectedPhase] = useState(null);
   const [blockedPhaseId, setBlockedPhaseId] = useState(null);
   const [pendingRequestedPhaseId, setPendingRequestedPhaseId] = useState(null);
-  const params = typeof useParams === 'function' ? useParams() : {};
+  const params = useParams();
   const slugPhaseId = slugToPhaseId(params?.slug);
   const unknownSlug = params?.slug && !slugPhaseId;
 
@@ -457,7 +457,6 @@ const AssessmentPage = () => {
             const gateInfo = phaseGates[phase.id] || {};
             const isDraftComplete = gateInfo.status === 'DRAFT_COMPLETE';
             const isValidatedComplete = gateInfo.status === 'VALIDATED_COMPLETE';
-            const isCompatCompleted = gateInfo.compat_status === 'COMPLETED';
             const isLocked = gateInfo.locked === true;
 
             return (

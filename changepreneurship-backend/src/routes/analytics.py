@@ -31,8 +31,11 @@ def get_dashboard_overview():
         vs_gates = vs_state.get('phase_gates', {})
 
         total_phases = 7  # 7-part framework
-        # completed_phases = VALIDATED_COMPLETE count only (DRAFT_COMPLETE is NOT done)
-        completed_phases = phase_summary.get('validated_complete_count', 0)
+        # Surface form completion for dashboard progress, while keeping
+        # evidence-backed validated completion explicit and separate.
+        form_completed_phases = len([a for a in assessments if a.is_completed])
+        validated_completed_phases = phase_summary.get('validated_complete_count', 0)
+        completed_phases = form_completed_phases
         overall_progress = (completed_phases / total_phases) * 100 if total_phases > 0 else 0
 
         # Calculate total time spent (estimate based on form progress — display only)
@@ -86,6 +89,7 @@ def get_dashboard_overview():
         dashboard_data = {
             'overall_progress': round(overall_progress, 1),
             'completed_phases': completed_phases,
+            'validated_completed_phases': validated_completed_phases,
             'total_phases': total_phases,
             'current_phase': current_phase,
             'time_spent': round(total_time),
@@ -664,4 +668,3 @@ def get_learning_resources(completed_phases, profile):
         })
     
     return resources
-

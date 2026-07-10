@@ -2,11 +2,11 @@
 
 ## 🎉 **Complete 7-Part Entrepreneurship Assessment Platform**
 
-This package contains the complete, production-ready Changepreneurship platform with database integration, user authentication, and comprehensive analytics.
+This package contains the Changepreneurship platform codebase with database integration, user authentication, assessment persistence, analytics, AI/provider integration points, and Docker deployment support. Production use requires the verification steps and operational safeguards documented in `docs/`.
 
 ## 🌐 **Live Demo**
 
-**Current Deployment**: https://ogh5izc8jkq6.manus.space
+**Deployment note**: No deployment URL in this README should be treated as production evidence. Verify the current deployment target, credentials, provider keys, database, cache, migrations, and privacy controls before using the platform with real user data.
 
 ## 📦 **Package Contents**
 
@@ -94,9 +94,8 @@ docker exec changepreneurship-backend python create_complete_sarah_chen.py
 - Backend API: http://localhost:5000
 - API Docs: http://localhost:5000/api/docs
 
-**Test Login:**
-- Username: `sarah_chen_founder`
-- Password: `Test1234!`
+**Test users:**
+Seeded/demo users are for local or E2E verification only. They must never be enabled, advertised, or accepted as production access.
 
 ### **Database Migrations (Inside Docker):**
 
@@ -121,8 +120,8 @@ docker exec changepreneurship-backend flask db migrate -m "describe changes"
 
 In `/changepreneurship-enhanced/src/contexts/AuthContext.jsx`:
 
-- Set `BYPASS_AUTH = true` for testing (no login required)
-- Set `BYPASS_AUTH = false` for production (normal authentication)
+- Keep `BYPASS_AUTH = false` for production.
+- Any auth bypass or seeded-user workflow is local/test-only and must be visibly labelled.
 
 ### **Database Configuration:**
 
@@ -345,12 +344,12 @@ changepreneurship-final-package/
 
 ## 📞 **Support**
 
-This is a complete, production-ready entrepreneurship assessment platform with comprehensive documentation and setup instructions. All components have been tested and verified to work correctly.
+This is an active entrepreneurship assessment platform codebase. Treat production readiness as evidence-based: run the tests, migrations, Docker checks, provider checks, privacy verification, and critical-path smoke test before deployment.
 
-**Platform Status**: ✅ Fully Operational
+**Platform Status**: Partial verification recorded in `docs/FINAL_VERIFICATION_REPORT.md`
 **Last Updated**: October 2025
 **Version**: 2.1 (Docker, Redis Caching, Healthchecks)
 
 ---
 
-🎉 **Your complete Changepreneurship platform is ready for deployment and real-world use!** 🎉
+Before real-world use, complete the remaining items in `docs/GOAL_COMPLETION_MATRIX.md` and `docs/FINAL_VERIFICATION_REPORT.md`.
