@@ -23,21 +23,7 @@ def _timestamps():
 
 def upgrade() -> None:
     op.create_table(
-        'venture',
-        sa.Column('id', sa.Integer(), nullable=False),
-        sa.Column('user_id', sa.Integer(), nullable=False),
-        sa.Column('name', sa.String(length=160), nullable=False),
-        sa.Column('venture_type', sa.String(length=80), nullable=True),
-        sa.Column('stage', sa.String(length=80), nullable=False),
-        sa.Column('status', sa.String(length=30), nullable=False),
-        *_timestamps(),
-        sa.ForeignKeyConstraint(['user_id'], ['user.id']),
-        sa.PrimaryKeyConstraint('id'),
-    )
-    op.create_index('ix_venture_user_id', 'venture', ['user_id'], unique=False)
-
-    op.create_table(
-        'external_connection',
+        'mvp_external_connection',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('platform', sa.String(length=80), nullable=False),
@@ -53,10 +39,10 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['user_id'], ['user.id']),
         sa.PrimaryKeyConstraint('id'),
     )
-    op.create_index('ix_external_connection_user_id', 'external_connection', ['user_id'], unique=False)
+    op.create_index('ix_mvp_external_connection_user_id', 'mvp_external_connection', ['user_id'], unique=False)
 
     op.create_table(
-        'data_consent_log',
+        'mvp_data_consent_log',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('data_category', sa.String(length=120), nullable=False),
@@ -69,10 +55,10 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['user_id'], ['user.id']),
         sa.PrimaryKeyConstraint('id'),
     )
-    op.create_index('ix_data_consent_log_user_id', 'data_consent_log', ['user_id'], unique=False)
+    op.create_index('ix_mvp_data_consent_log_user_id', 'mvp_data_consent_log', ['user_id'], unique=False)
 
     op.create_table(
-        'founder_readiness_profile',
+        'mvp_founder_readiness_profile',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('venture_id', sa.Integer(), nullable=True),
@@ -105,11 +91,11 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['venture_id'], ['venture.id']),
         sa.PrimaryKeyConstraint('id'),
     )
-    op.create_index('ix_founder_readiness_profile_user_id', 'founder_readiness_profile', ['user_id'], unique=False)
-    op.create_index('ix_founder_readiness_profile_venture_id', 'founder_readiness_profile', ['venture_id'], unique=False)
+    op.create_index('ix_mvp_founder_readiness_profile_user_id', 'mvp_founder_readiness_profile', ['user_id'], unique=False)
+    op.create_index('ix_mvp_founder_readiness_profile_venture_id', 'mvp_founder_readiness_profile', ['venture_id'], unique=False)
 
     op.create_table(
-        'phase_gate',
+        'mvp_phase_gate',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('venture_id', sa.Integer(), nullable=True),
@@ -124,11 +110,11 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['venture_id'], ['venture.id']),
         sa.PrimaryKeyConstraint('id'),
     )
-    op.create_index('ix_phase_gate_user_id', 'phase_gate', ['user_id'], unique=False)
-    op.create_index('ix_phase_gate_venture_id', 'phase_gate', ['venture_id'], unique=False)
+    op.create_index('ix_mvp_phase_gate_user_id', 'mvp_phase_gate', ['user_id'], unique=False)
+    op.create_index('ix_mvp_phase_gate_venture_id', 'mvp_phase_gate', ['venture_id'], unique=False)
 
     op.create_table(
-        'user_action',
+        'mvp_user_action',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('venture_id', sa.Integer(), nullable=True),
@@ -150,13 +136,13 @@ def upgrade() -> None:
         sa.Column('approved_at', sa.DateTime(), nullable=True),
         sa.Column('executed_at', sa.DateTime(), nullable=True),
         sa.Column('updated_at', sa.DateTime(), nullable=True),
-        sa.ForeignKeyConstraint(['external_account_id'], ['external_connection.id']),
+        sa.ForeignKeyConstraint(['external_account_id'], ['mvp_external_connection.id']),
         sa.ForeignKeyConstraint(['user_id'], ['user.id']),
         sa.ForeignKeyConstraint(['venture_id'], ['venture.id']),
         sa.PrimaryKeyConstraint('id'),
     )
-    op.create_index('ix_user_action_user_id', 'user_action', ['user_id'], unique=False)
-    op.create_index('ix_user_action_venture_id', 'user_action', ['venture_id'], unique=False)
+    op.create_index('ix_mvp_user_action_user_id', 'mvp_user_action', ['user_id'], unique=False)
+    op.create_index('ix_mvp_user_action_venture_id', 'mvp_user_action', ['venture_id'], unique=False)
 
     op.create_table(
         'evidence_record',
@@ -226,7 +212,7 @@ def upgrade() -> None:
         sa.Column('requires_explicit_approval', sa.Boolean(), nullable=False),
         sa.Column('allowed_operations_json', sa.Text(), nullable=False),
         *_timestamps(),
-        sa.ForeignKeyConstraint(['action_id'], ['user_action.id']),
+        sa.ForeignKeyConstraint(['action_id'], ['mvp_user_action.id']),
         sa.ForeignKeyConstraint(['user_id'], ['user.id']),
         sa.PrimaryKeyConstraint('id'),
     )
@@ -244,7 +230,7 @@ def upgrade() -> None:
         sa.Column('next_follow_up_at', sa.DateTime(), nullable=True),
         sa.Column('next_recommended_action_type', sa.String(length=80), nullable=True),
         *_timestamps(),
-        sa.ForeignKeyConstraint(['action_id'], ['user_action.id']),
+        sa.ForeignKeyConstraint(['action_id'], ['mvp_user_action.id']),
         sa.ForeignKeyConstraint(['user_id'], ['user.id']),
         sa.ForeignKeyConstraint(['venture_id'], ['venture.id']),
         sa.PrimaryKeyConstraint('id'),
@@ -287,7 +273,7 @@ def upgrade() -> None:
         sa.Column('pricing_basis', sa.String(length=160), nullable=False),
         sa.Column('currency', sa.String(length=8), nullable=False),
         *_timestamps(),
-        sa.ForeignKeyConstraint(['action_id'], ['user_action.id']),
+        sa.ForeignKeyConstraint(['action_id'], ['mvp_user_action.id']),
         sa.ForeignKeyConstraint(['user_id'], ['user.id']),
         sa.ForeignKeyConstraint(['venture_id'], ['venture.id']),
         sa.PrimaryKeyConstraint('id'),
@@ -371,15 +357,14 @@ def downgrade() -> None:
         ('ix_assumption_record_user_id', 'assumption_record'),
         ('ix_evidence_record_venture_id', 'evidence_record'),
         ('ix_evidence_record_user_id', 'evidence_record'),
-        ('ix_user_action_venture_id', 'user_action'),
-        ('ix_user_action_user_id', 'user_action'),
-        ('ix_phase_gate_venture_id', 'phase_gate'),
-        ('ix_phase_gate_user_id', 'phase_gate'),
-        ('ix_founder_readiness_profile_venture_id', 'founder_readiness_profile'),
-        ('ix_founder_readiness_profile_user_id', 'founder_readiness_profile'),
-        ('ix_data_consent_log_user_id', 'data_consent_log'),
-        ('ix_external_connection_user_id', 'external_connection'),
-        ('ix_venture_user_id', 'venture'),
+        ('ix_mvp_user_action_venture_id', 'mvp_user_action'),
+        ('ix_mvp_user_action_user_id', 'mvp_user_action'),
+        ('ix_mvp_phase_gate_venture_id', 'mvp_phase_gate'),
+        ('ix_mvp_phase_gate_user_id', 'mvp_phase_gate'),
+        ('ix_mvp_founder_readiness_profile_venture_id', 'mvp_founder_readiness_profile'),
+        ('ix_mvp_founder_readiness_profile_user_id', 'mvp_founder_readiness_profile'),
+        ('ix_mvp_data_consent_log_user_id', 'mvp_data_consent_log'),
+        ('ix_mvp_external_connection_user_id', 'mvp_external_connection'),
     ]:
         op.drop_index(index_name, table_name=table_name)
 
@@ -394,11 +379,10 @@ def downgrade() -> None:
         'user_fit_assessment',
         'assumption_record',
         'evidence_record',
-        'user_action',
-        'phase_gate',
-        'founder_readiness_profile',
-        'data_consent_log',
-        'external_connection',
-        'venture',
+        'mvp_user_action',
+        'mvp_phase_gate',
+        'mvp_founder_readiness_profile',
+        'mvp_data_consent_log',
+        'mvp_external_connection',
     ]:
         op.drop_table(table_name)

@@ -29,7 +29,7 @@ class JsonTextMixin:
 class MeaningfulActivityEvent(db.Model, JsonTextMixin):
     """A strict activity event that may count toward WAU only if meaningful."""
 
-    __tablename__ = "meaningful_activity_event"
+    __tablename__ = "mvp_metric_meaningful_activity_event"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -104,12 +104,12 @@ class MeaningfulActivityEvent(db.Model, JsonTextMixin):
 class MeteredRevenueEvent(db.Model, JsonTextMixin):
     """Revenue event based on direct platform cost x pricing multiplier."""
 
-    __tablename__ = "metered_revenue_event"
+    __tablename__ = "mvp_metric_metered_revenue_event"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
     venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
-    action_id = db.Column(db.Integer, db.ForeignKey("user_action.id"), nullable=True, index=True)
+    action_id = db.Column(db.Integer, db.ForeignKey("mvp_user_action.id"), nullable=True, index=True)
     payer_type = db.Column(db.String(60), nullable=False, default="individual")
     revenue_category = db.Column(db.String(80), nullable=False, default="metered_individual_usage")
     direct_platform_cost = db.Column(db.Float, nullable=False, default=0.0)
@@ -173,7 +173,7 @@ class MeteredRevenueEvent(db.Model, JsonTextMixin):
 class ReadinessSnapshot(db.Model, JsonTextMixin):
     """Point-in-time readiness measurement for impact improvement tracking."""
 
-    __tablename__ = "readiness_snapshot"
+    __tablename__ = "mvp_metric_readiness_snapshot"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -230,7 +230,7 @@ class ReadinessSnapshot(db.Model, JsonTextMixin):
 class HardBlockerMetric(db.Model, JsonTextMixin):
     """Separates platform-controlled enforcement from external user compliance."""
 
-    __tablename__ = "hard_blocker_metric"
+    __tablename__ = "mvp_metric_hard_blocker_metric"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -271,7 +271,7 @@ class HardBlockerMetric(db.Model, JsonTextMixin):
 class VentureContinuationStatus(db.Model, JsonTextMixin):
     """12-month continuation, pause, pivot, closure, or responsible stop tracking."""
 
-    __tablename__ = "venture_continuation_status"
+    __tablename__ = "mvp_metric_venture_continuation_status"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -301,3 +301,51 @@ class VentureContinuationStatus(db.Model, JsonTextMixin):
             "metadata": self.get_metadata(),
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
+
+
+class MonthlyCommercialImpactSnapshot(db.Model, JsonTextMixin):
+    """Aggregate snapshot expected by CommercialImpactMetricsService."""
+
+    __tablename__ = "mvp_metric_monthly_commercial_impact_snapshot"
+
+    id = db.Column(db.Integer, primary_key=True)
+    period = db.Column(db.String(20), nullable=False, unique=True, index=True)
+    monthly_repeatable_metered_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    annualized_repeatable_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    direct_platform_cost = db.Column(db.Float, nullable=False, default=0.0)
+    gross_margin_before_fixed_overhead = db.Column(db.Float, nullable=False, default=0.0)
+    weekly_active_users = db.Column(db.Integer, nullable=False, default=0)
+    average_revenue_per_wau = db.Column(db.Float, nullable=False, default=0.0)
+    platform_hard_blocker_enforcement_rate = db.Column(db.Float, nullable=False, default=0.0)
+    external_hard_blocker_compliance_rate = db.Column(db.Float, nullable=False, default=0.0)
+    readiness_improvement_rate = db.Column(db.Float, nullable=False, default=0.0)
+    target_status_json = db.Column(db.Text, nullable=False, default="{}")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def set_target_status(self, payload: Dict[str, Any]) -> None:
+        self.target_status_json = self._dumps(payload)
+
+    def get_target_status(self) -> Dict[str, Any]:
+        return self._loads(self.target_status_json)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "period": self.period,
+            "monthly_repeatable_metered_revenue": self.monthly_repeatable_metered_revenue,
+            "annualized_repeatable_revenue": self.annualized_repeatable_revenue,
+            "direct_platform_cost": self.direct_platform_cost,
+            "gross_margin_before_fixed_overhead": self.gross_margin_before_fixed_overhead,
+            "weekly_active_users": self.weekly_active_users,
+            "average_revenue_per_wau": self.average_revenue_per_wau,
+            "platform_hard_blocker_enforcement_rate": self.platform_hard_blocker_enforcement_rate,
+            "external_hard_blocker_compliance_rate": self.external_hard_blocker_compliance_rate,
+            "readiness_improvement_rate": self.readiness_improvement_rate,
+            "target_status": self.get_target_status(),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+RevenueUsageEvent = MeteredRevenueEvent

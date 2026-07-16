@@ -129,10 +129,10 @@ def create_venture():
     data = request.get_json() or {}
     venture = Venture(
         user_id=user.id,
-        name=data.get("name") or "Untitled venture",
+        venture_name=data.get("name") or "Untitled venture",
         venture_type=data.get("venture_type"),
-        stage=data.get("stage") or "self_discovery",
-        status=data.get("status") or "active",
+        venture_stage=data.get("stage") or "CLARIFYING",
+        status=(data.get("status") or "ACTIVE").upper(),
     )
     db.session.add(venture)
     db.session.commit()

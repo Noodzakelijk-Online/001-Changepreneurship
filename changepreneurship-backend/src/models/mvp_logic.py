@@ -158,7 +158,7 @@ class ActionPermissionPolicy(db.Model, JsonTextMixin):
     __tablename__ = "action_permission_policy"
 
     id = db.Column(db.Integer, primary_key=True)
-    action_id = db.Column(db.Integer, db.ForeignKey("user_action.id"), nullable=False, index=True)
+    action_id = db.Column(db.Integer, db.ForeignKey("mvp_user_action.id"), nullable=False, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     permission_scope = db.Column(db.String(80), nullable=False, default="prepare")
     execution_mode = db.Column(db.String(80), nullable=False, default="manual")
@@ -195,7 +195,7 @@ class ActionOutcome(db.Model):
     __tablename__ = "action_outcome"
 
     id = db.Column(db.Integer, primary_key=True)
-    action_id = db.Column(db.Integer, db.ForeignKey("user_action.id"), nullable=False, index=True)
+    action_id = db.Column(db.Integer, db.ForeignKey("mvp_user_action.id"), nullable=False, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
     outcome_status = db.Column(db.String(60), nullable=False, default="pending")
@@ -267,7 +267,7 @@ class CostEstimate(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
-    action_id = db.Column(db.Integer, db.ForeignKey("user_action.id"), nullable=True, index=True)
+    action_id = db.Column(db.Integer, db.ForeignKey("mvp_user_action.id"), nullable=True, index=True)
     estimated_direct_cost = db.Column(db.Float, nullable=False, default=0.0)
     estimated_billed_price = db.Column(db.Float, nullable=False, default=0.0)
     actual_direct_cost = db.Column(db.Float, nullable=True)
@@ -387,7 +387,7 @@ class MeaningfulActivityEvent(db.Model, JsonTextMixin):
     Passive dashboard views and abandoned sessions should not be stored here.
     """
 
-    __tablename__ = "meaningful_activity_event"
+    __tablename__ = "mvp_logic_meaningful_activity_event"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -621,7 +621,7 @@ class CommercialImpactGuardrailEvent(db.Model, JsonTextMixin):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
     venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
-    action_id = db.Column(db.Integer, db.ForeignKey("user_action.id"), nullable=True, index=True)
+    action_id = db.Column(db.Integer, db.ForeignKey("mvp_user_action.id"), nullable=True, index=True)
     guardrail_type = db.Column(db.String(100), nullable=False)
     severity = db.Column(db.String(40), nullable=False, default="warning")
     message = db.Column(db.Text, nullable=False)

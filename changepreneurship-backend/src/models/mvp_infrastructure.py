@@ -12,6 +12,7 @@ import json
 from typing import Any, Dict, Optional
 
 from src.models.assessment import db
+from src.models.venture import Venture
 
 
 class JsonTextMixin:
@@ -33,39 +34,6 @@ class JsonTextMixin:
         return json.dumps(value)
 
 
-class Venture(db.Model):
-    """Separates the user from a specific venture/idea.
-
-    This is deliberately light for the first infrastructure pass. It prevents the
-    current codebase from permanently treating one user as one idea.
-    """
-
-    __tablename__ = "venture"
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
-    name = db.Column(db.String(160), nullable=False, default="Untitled venture")
-    venture_type = db.Column(db.String(80), nullable=True)
-    stage = db.Column(db.String(80), nullable=False, default="self_discovery")
-    status = db.Column(db.String(30), nullable=False, default="active")  # active, paused, archived, completed
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    user = db.relationship("User", backref=db.backref("ventures", lazy=True, cascade="all, delete-orphan"))
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "user_id": self.user_id,
-            "name": self.name,
-            "venture_type": self.venture_type,
-            "stage": self.stage,
-            "status": self.status,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
-        }
-
-
 class FounderReadinessProfile(db.Model, JsonTextMixin):
     """Typed readiness profile used by rule-based decisions.
 
@@ -73,7 +41,7 @@ class FounderReadinessProfile(db.Model, JsonTextMixin):
     {"status": "weak", "confidence": "medium", "evidence_note": "...", "blocker_flag": true}
     """
 
-    __tablename__ = "founder_readiness_profile"
+    __tablename__ = "mvp_founder_readiness_profile"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -165,7 +133,7 @@ class FounderReadinessProfile(db.Model, JsonTextMixin):
 class PhaseGate(db.Model):
     """Tracks whether the user may proceed through a phase or action route."""
 
-    __tablename__ = "phase_gate"
+    __tablename__ = "mvp_phase_gate"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -203,7 +171,7 @@ class UserAction(db.Model, JsonTextMixin):
     mock/manual execution while preserving approval and audit discipline.
     """
 
-    __tablename__ = "user_action"
+    __tablename__ = "mvp_user_action"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -216,7 +184,7 @@ class UserAction(db.Model, JsonTextMixin):
     approved_content = db.Column(db.Text, nullable=True)
     approval_required = db.Column(db.Boolean, default=True, nullable=False)
     external_platform = db.Column(db.String(80), nullable=True)
-    external_account_id = db.Column(db.Integer, db.ForeignKey("external_connection.id"), nullable=True)
+    external_account_id = db.Column(db.Integer, db.ForeignKey("mvp_external_connection.id"), nullable=True)
     estimated_cost = db.Column(db.Float, nullable=True)
     actual_cost = db.Column(db.Float, nullable=True)
     audit_log = db.Column(db.Text, nullable=False, default="[]")
@@ -288,7 +256,7 @@ class ExternalConnection(db.Model):
     fields and permission state so integrations can plug in later.
     """
 
-    __tablename__ = "external_connection"
+    __tablename__ = "mvp_external_connection"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -325,7 +293,7 @@ class ExternalConnection(db.Model):
 class DataConsentLog(db.Model):
     """Consent tracking for sensitive readiness and external-action processing."""
 
-    __tablename__ = "data_consent_log"
+    __tablename__ = "mvp_data_consent_log"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)

@@ -31,15 +31,15 @@ class AssessmentToMVPAdapter:
             if venture:
                 return venture
 
-        venture = Venture.query.filter_by(user_id=user_id, status="active").order_by(Venture.created_at.asc()).first()
+        venture = Venture.query.filter_by(user_id=user_id, status="ACTIVE").order_by(Venture.created_at.asc()).first()
         if venture:
             return venture
 
         venture = Venture(
             user_id=user_id,
-            name="Default venture",
-            stage="self_discovery",
-            status="active",
+            venture_name="Default venture",
+            venture_stage="CLARIFYING",
+            status="ACTIVE",
         )
         db.session.add(venture)
         db.session.commit()

@@ -17,13 +17,13 @@ from sqlalchemy import and_, func
 
 from src.models.assessment import db
 from src.models.mvp_metrics import (
-    HardBlockerEvent,
     MeaningfulActivityEvent,
     MonthlyCommercialImpactSnapshot,
     ReadinessSnapshot,
     RevenueUsageEvent,
     VentureContinuationStatus,
 )
+from src.models.mvp_success_metrics import HardBlockerEvent
 
 
 MEANINGFUL_ACTIVITY_TYPES = {

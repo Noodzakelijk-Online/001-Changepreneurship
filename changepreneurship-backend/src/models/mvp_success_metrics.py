@@ -33,12 +33,12 @@ class JsonTextMixin:
 class MeteredRevenueEvent(db.Model, JsonTextMixin):
     """Revenue event using actual direct platform cost x 2.5 pricing."""
 
-    __tablename__ = "metered_revenue_event"
+    __tablename__ = "mvp_success_metered_revenue_event"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
     venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
-    action_id = db.Column(db.Integer, db.ForeignKey("user_action.id"), nullable=True, index=True)
+    action_id = db.Column(db.Integer, db.ForeignKey("mvp_user_action.id"), nullable=True, index=True)
     revenue_category = db.Column(db.String(80), nullable=False, default="metered_individual_usage")
     payer_type = db.Column(db.String(80), nullable=False, default="individual")
     payer_reference = db.Column(db.String(160), nullable=True)
@@ -87,12 +87,12 @@ class MeaningfulActivityEvent(db.Model, JsonTextMixin):
     venture structure, a decision, or real-world execution forward.
     """
 
-    __tablename__ = "meaningful_activity_event"
+    __tablename__ = "mvp_success_meaningful_activity_event"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
-    action_id = db.Column(db.Integer, db.ForeignKey("user_action.id"), nullable=True, index=True)
+    action_id = db.Column(db.Integer, db.ForeignKey("mvp_user_action.id"), nullable=True, index=True)
     activity_type = db.Column(db.String(100), nullable=False)
     qualifies_for_wau = db.Column(db.Boolean, nullable=False, default=True)
     impact_category = db.Column(db.String(80), nullable=False, default="venture_progress")
@@ -124,7 +124,7 @@ class MeaningfulActivityEvent(db.Model, JsonTextMixin):
 class ReadinessSnapshot(db.Model, JsonTextMixin):
     """Point-in-time readiness measurement for improvement tracking."""
 
-    __tablename__ = "readiness_snapshot"
+    __tablename__ = "mvp_success_readiness_snapshot"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -169,12 +169,12 @@ class ReadinessSnapshot(db.Model, JsonTextMixin):
 class HardBlockerEvent(db.Model, JsonTextMixin):
     """Tracks platform-controlled and external hard-blocker behaviour separately."""
 
-    __tablename__ = "hard_blocker_event"
+    __tablename__ = "mvp_success_hard_blocker_event"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
-    action_id = db.Column(db.Integer, db.ForeignKey("user_action.id"), nullable=True, index=True)
+    action_id = db.Column(db.Integer, db.ForeignKey("mvp_user_action.id"), nullable=True, index=True)
     blocker_type = db.Column(db.String(100), nullable=False)
     blocked_action = db.Column(db.String(160), nullable=False)
     platform_controlled = db.Column(db.Boolean, nullable=False, default=True)
@@ -212,7 +212,7 @@ class HardBlockerEvent(db.Model, JsonTextMixin):
 class SuccessMetricSnapshot(db.Model, JsonTextMixin):
     """Stored aggregate metric snapshot for management/investor reporting."""
 
-    __tablename__ = "success_metric_snapshot"
+    __tablename__ = "mvp_success_metric_snapshot"
 
     id = db.Column(db.Integer, primary_key=True)
     period_start = db.Column(db.DateTime, nullable=False)
