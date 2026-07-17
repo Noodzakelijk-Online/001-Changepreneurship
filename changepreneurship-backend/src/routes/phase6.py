@@ -64,7 +64,7 @@ def get_business_dev():
     if not record:
         return jsonify({'responses': {}, 'completed': False, 'completion_pct': 0}), 200
 
-    total_q = 19
+    total_q = 21  # bd-s1-1..4, bd-s2-1..4, bd-s3-1..4, bd-s4-1..4, bd-s5-1..5
     answered = sum(1 for v in (record.responses or {}).values()
                    if v is not None and str(v).strip())
     pct = int(min(answered / total_q, 1.0) * 100)
@@ -99,7 +99,7 @@ def upsert_business_dev():
     record.updated_at = datetime.utcnow()
     db.session.commit()
 
-    total_q = 19
+    total_q = 21  # bd-s1-1..4, bd-s2-1..4, bd-s3-1..4, bd-s4-1..4, bd-s5-1..5
     answered = sum(1 for v in merged.values() if v is not None and str(v).strip())
     pct = int(min(answered / total_q, 1.0) * 100)
 

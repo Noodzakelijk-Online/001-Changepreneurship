@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { PRODUCT_CONCEPT_TESTING_QUESTIONS } from "./ComprehensiveQuestionBank.jsx";
-import { Lightbulb, Sparkles } from "lucide-react";
+import { Lightbulb, FlaskConical, MessageSquare, ClipboardCheck, Sparkles, Loader2, AlertTriangle, TrendingUp } from "lucide-react";
 import { useAssessment } from "../../contexts/AssessmentContext";
 import AssessmentShell from "./AssessmentShell";
 import { USER_PROFILE_TYPES } from "../../contexts/AdaptiveAssessmentEngine";
+import usePhaseDeliverable from "../../hooks/usePhaseDeliverable";
 
 const PROFILE_DISPLAY = {
   [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
@@ -25,10 +26,92 @@ const ProfileDetectionBadge = ({ profileType, confidence }) => {
   )
 }
 
+const SIGNAL_COLOR = {
+  STRONG: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
+  MODERATE: 'text-cyan-400 border-cyan-500/30 bg-cyan-500/10',
+  WEAK: 'text-amber-400 border-amber-500/30 bg-amber-500/10',
+  NONE: 'text-red-400 border-red-500/30 bg-red-500/10',
+}
+
+const DECISION_LABEL = {
+  PROCEED: 'Proceed to Business Development',
+  REVISE: 'Revise the concept',
+  RETEST: 'Retest with a fresh group',
+  PIVOT: 'Consider a pivot',
+  STOP: 'Stop and reassess',
+}
+
+const ConceptResultPanel = ({ status, deliverable, error, retry }) => {
+  if (status === 'loading' || status === 'generating') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-4 py-16 text-gray-400">
+        <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />
+        <p className="text-sm">{status === 'generating' ? 'Generating your Product Concept Test Result…' : 'Loading…'}</p>
+      </div>
+    )
+  }
+  if (status === 'error') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-4 py-16 text-center">
+        <AlertTriangle className="h-8 w-8 text-amber-400" />
+        <p className="text-sm text-gray-400 max-w-sm">{error || 'Could not generate your result yet.'}</p>
+        <button type="button" onClick={retry} className="text-xs text-cyan-400 hover:text-cyan-300 underline">
+          Try again
+        </button>
+      </div>
+    )
+  }
+  if (!deliverable) return null
+
+  const signal = deliverable.adoption_signal || 'NONE'
+  const decision = deliverable.decision
+  return (
+    <div className="flex-1 space-y-6">
+      <div className="text-center">
+        <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full border text-sm font-semibold mb-3 ${SIGNAL_COLOR[signal] || SIGNAL_COLOR.NONE}`}>
+          <TrendingUp className="h-4 w-4" />
+          Adoption Signal: {signal}
+        </div>
+        <h2 className="text-xl font-bold text-white mb-1">Product Concept Test Result</h2>
+        <p className="text-gray-500 text-sm">{DECISION_LABEL[decision] || decision}</p>
+      </div>
+      <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-5 space-y-3">
+        <p className="text-sm text-gray-300">{deliverable.decision_rationale}</p>
+        {Array.isArray(deliverable.blockers) && deliverable.blockers.length > 0 && (
+          <div>
+            <p className="text-xs uppercase tracking-wide text-gray-500 mb-1.5">Blockers identified</p>
+            <ul className="space-y-1">
+              {deliverable.blockers.map((b, i) => (
+                <li key={i} className="text-sm text-amber-300/90 flex items-start gap-2">
+                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+                  {b}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {deliverable.response_summary && (
+          <div className="grid grid-cols-2 gap-3 pt-2 text-sm">
+            <div>
+              <p className="text-gray-500 text-xs">Contacted</p>
+              <p className="text-white font-semibold">{deliverable.response_summary.total_contacted ?? '—'}</p>
+            </div>
+            <div>
+              <p className="text-gray-500 text-xs">Conversions</p>
+              <p className="text-white font-semibold">{deliverable.response_summary.conversions ?? '—'}</p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 const ProductConceptTesting = () => {
   const { assessmentData, updateResponse, completePhase, updatePhase,
     getUserProfileType, getProfileConfidence, isProfileDetected,
     getSkippedQuestions, processQuestionsWithAdaptiveLogic } = useAssessment();
+  const [currentSection, setCurrentSection] = useState('test-design');
   const [sectionProgress, setSectionProgress] = useState({});
   const phaseData = assessmentData['product_concept_testing'] || {};
   const responses = phaseData.responses || {};
@@ -37,23 +120,48 @@ const ProductConceptTesting = () => {
   const profileConfidence = getProfileConfidence();
   const profileDetected = isProfileDetected();
 
+  const questionSections = useMemo(() => Object.values(PRODUCT_CONCEPT_TESTING_QUESTIONS), []);
+  const sectionIcons = { 'test-design': Lightbulb, 'method': FlaskConical, 'response': MessageSquare, 'evidence': ClipboardCheck };
+
+  const sections = useMemo(() => ([
+    ...questionSections.map(s => ({ ...s, icon: sectionIcons[s.id] })),
+    { id: 'results', title: 'Result', questions: [] },
+  ]), [questionSections]);
+
+  const calculateSectionProgress = (sectionId) => {
+    const section = questionSections.find(s => s.id === sectionId)
+    if (!section) return 0
+    const answered = Object.keys(responses[sectionId] || {}).length
+    return Math.round((answered / section.questions.length) * 100)
+  }
+
   useEffect(() => {
-    const answered = Object.keys(responses.general || {}).length;
-    setSectionProgress({ general: Math.round((answered / PRODUCT_CONCEPT_TESTING_QUESTIONS.length) * 100) });
+    const next = {}
+    questionSections.forEach(s => { next[s.id] = calculateSectionProgress(s.id) })
+    setSectionProgress(next)
   }, [phaseData]);
 
-  const sections = [{
-    id: 'general',
-    title: 'Product Concept Testing',
-    icon: Lightbulb,
-    questions: PRODUCT_CONCEPT_TESTING_QUESTIONS,
-  }];
+  const overallProgress = questionSections.length
+    ? Math.round(questionSections.reduce((sum, s) => sum + calculateSectionProgress(s.id), 0) / questionSections.length)
+    : 0;
+  const isComplete = overallProgress >= 100;
+
+  const { deliverable, status, error, syncResponse, retry } = usePhaseDeliverable({
+    dataEndpoint: '/v1/phase5/concept-tests',
+    submitEndpoint: '/v1/phase5/submit',
+    resultEndpoint: '/v1/phase5/result',
+    resultKey: 'result',
+    isComplete,
+  });
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('product_concept_testing', questionId, answer, sectionId);
-    const answered = Object.keys({ ...(responses[sectionId] || {}), [questionId]: answer }).length;
-    const total = PRODUCT_CONCEPT_TESTING_QUESTIONS.length;
-    setSectionProgress({ general: Math.round((answered / total) * 100) });
+    syncResponse(questionId, answer);
+    const section = questionSections.find(s => s.id === sectionId)
+    const total = section?.questions?.length || 1
+    const updated = { ...(responses[sectionId] || {}), [questionId]: answer }
+    const progress = Math.round((Object.keys(updated).length / total) * 100)
+    setSectionProgress(prev => ({ ...prev, [sectionId]: progress }))
   };
 
   return (
@@ -61,8 +169,8 @@ const ProductConceptTesting = () => {
       phaseName="Product Concept Testing"
       phaseNumber={5}
       sections={sections}
-      currentSection="general"
-      onSectionChange={() => {}}
+      currentSection={currentSection}
+      onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
       sectionProgress={sectionProgress}
@@ -75,7 +183,9 @@ const ProductConceptTesting = () => {
           : null
       }
       headerExtra={profileDetected ? <ProfileDetectionBadge profileType={profileType} confidence={profileConfidence} /> : null}
-    />
+    >
+      {isComplete ? <ConceptResultPanel status={status} deliverable={deliverable} error={error} retry={retry} /> : null}
+    </AssessmentShell>
   );
 };
 

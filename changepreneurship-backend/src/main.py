@@ -18,6 +18,7 @@ from src.models.market_research import CompetitorEntry, MarketContext, MarketVal
 from src.models.ecosystem import VentureStateSnapshot, PhaseInvalidationLog, EvidenceLedgerEntry  # noqa: F401 Sprint E1
 from src.models.sandbox_execution_log import SandboxExecutionLog  # noqa: F401 P2-2
 from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
+from src.models.email_send_log import EmailSendLog  # noqa: F401 Sprint 3
 from src.utils.limiter import limiter
 from src.routes.user import user_bp
 from src.routes.auth import auth_bp
@@ -59,6 +60,7 @@ from src.routes.venture_cockpit import venture_cockpit_bp  # P3-1
 from src.routes.venture_changes import venture_changes_bp  # P3-2
 from src.routes.metrics import metrics_bp  # P7-1
 from src.routes.billing import billing_bp  # TASK-17
+from src.routes.credits import credits_bp  # Sprint 2 — Venture Credits ledger
 from src.routes.professional_review import professional_review_bp  # S8-2
 from src.routes.privacy import privacy_bp  # S11-1
 from src.routes.llm_status import llm_status_bp  # TASK-2 LLM fallback
@@ -190,6 +192,7 @@ app.register_blueprint(metrics_bp, url_prefix="/api/v1")  # P7-1
 app.register_blueprint(professional_review_bp, url_prefix="/api/v1")  # S8-2
 app.register_blueprint(privacy_bp, url_prefix="/api/v1")  # S11-1
 app.register_blueprint(billing_bp, url_prefix="/api/v1")  # TASK-17
+app.register_blueprint(credits_bp, url_prefix="/api/v1")  # Sprint 2 — Venture Credits ledger
 app.register_blueprint(llm_status_bp, url_prefix="/api/v1")  # TASK-2 LLM fallback
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):

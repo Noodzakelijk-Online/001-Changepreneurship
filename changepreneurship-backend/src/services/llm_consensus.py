@@ -18,13 +18,18 @@ class LLMConsensus:
 
     def __init__(self, configs: List[Dict[str, Any]]):
         # configs: [{provider, model, weight(optional)}]
+        # Each client is constructed with an explicit provider/model, which pins
+        # it to that single provider (bypassing LLM_PROVIDER_CHAIN) — this used to
+        # mutate process-wide os.environ per config, which (a) did nothing once
+        # LLM_PROVIDER_CHAIN was set — every client silently ran the same fallback
+        # chain instead of the requested distinct provider — and (b) leaked the
+        # last config's values into every other request on the same worker.
         self.clients: List[Dict[str, Any]] = []
         for cfg in configs:
-            # Temporarily override env for each client instance
-            os.environ["LLM_PROVIDER"] = cfg.get("provider", os.getenv("LLM_PROVIDER", "openai"))
-            os.environ["LLM_MODEL"] = cfg.get("model", os.getenv("LLM_MODEL", "gpt-4.1-mini"))
-            client = LLMClient()
-            self.clients.append({"client": client, "weight": float(cfg.get("weight", 1.0)), "provider": os.getenv("LLM_PROVIDER"), "model": os.getenv("LLM_MODEL")})
+            provider = cfg.get("provider", os.getenv("LLM_PROVIDER", "groq"))
+            model = cfg.get("model", os.getenv("LLM_MODEL", "llama-3.3-70b-versatile"))
+            client = LLMClient(provider=provider, model=model)
+            self.clients.append({"client": client, "weight": float(cfg.get("weight", 1.0)), "provider": provider, "model": model})
 
     def run(self, prompt: str, system: str = "") -> Dict[str, Any]:
         initial: List[Dict[str, Any]] = []

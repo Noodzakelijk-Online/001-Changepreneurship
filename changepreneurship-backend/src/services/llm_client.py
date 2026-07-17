@@ -15,9 +15,16 @@ class LLMClient:
     Set LLM_PROVIDER_CHAIN=groq,gemini,mistral for automatic fallback between providers.
     """
 
-    def __init__(self):
-        self.provider = os.getenv("LLM_PROVIDER", "groq").strip()
-        self.model = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile").strip()
+    def __init__(self, provider: Optional[str] = None, model: Optional[str] = None):
+        """
+        provider/model: explicit per-instance overrides. When `provider` is passed,
+        this instance is PINNED to that single provider and LLM_PROVIDER_CHAIN is
+        ignored entirely — needed by callers that want N distinct provider clients
+        (e.g. llm_consensus.py, ai_consensus.py) without mutating process-wide env
+        vars, which would leak into other requests on the same worker.
+        """
+        self.provider = (provider or os.getenv("LLM_PROVIDER", "groq")).strip()
+        self.model = (model or os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")).strip()
         self.timeout = int(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
         self.fallback_timeout = int(os.getenv("LLM_FALLBACK_TIMEOUT_SECONDS", "10"))
         self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "1200"))
@@ -34,12 +41,17 @@ class LLMClient:
         if self.provider == "mock" or (self.api_key and self.api_key.startswith("mock-")):
             self.provider = "mock"
 
-        # Build provider chain: LLM_PROVIDER_CHAIN overrides single LLM_PROVIDER
-        chain_env = os.getenv("LLM_PROVIDER_CHAIN", "").strip()
-        if chain_env:
-            self.provider_chain: List[str] = [p.strip() for p in chain_env.split(",") if p.strip()]
+        # Build provider chain: an explicit `provider` argument pins this instance
+        # to exactly that provider. Otherwise LLM_PROVIDER_CHAIN overrides the
+        # single LLM_PROVIDER env var.
+        if provider:
+            self.provider_chain: List[str] = [self.provider]
         else:
-            self.provider_chain = [self.provider]
+            chain_env = os.getenv("LLM_PROVIDER_CHAIN", "").strip()
+            if chain_env:
+                self.provider_chain = [p.strip() for p in chain_env.split(",") if p.strip()]
+            else:
+                self.provider_chain = [self.provider]
 
         # Initialize audit logger and cache
         self.audit_logger = LLMAuditLogger()

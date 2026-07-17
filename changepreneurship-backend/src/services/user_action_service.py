@@ -318,7 +318,13 @@ class UserActionService:
                 '[UserActionService] execution policy evaluation failed action_id=%s', action_id
             )
 
-        if action.action_type in LIVE_EXECUTABLE_TYPES:
+        # Sprint 3: membership in LIVE_EXECUTABLE_TYPES alone is not enough for
+        # connection-gated types (e.g. real email outreach) — the policy must
+        # also confirm THIS user has a healthy, permitted connection. SANDBOX_OUTREACH
+        # has no connection requirement, so it keeps the pre-Sprint-3 behavior of
+        # going live purely on type membership even if policy evaluation failed.
+        can_go_live = action.action_type == 'SANDBOX_OUTREACH' or policy.get('can_execute_live', False)
+        if action.action_type in LIVE_EXECUTABLE_TYPES and can_go_live:
             # ── Real external integration path ──
             if not action.transition('EXECUTING', actor='user', data={'service': 'prepare_execution'}):
                 raise ValueError(f'Cannot transition to EXECUTING from {action.approval_status}')
@@ -538,33 +544,35 @@ class UserActionService:
 
     def _run_live_executor(self, action: UserAction, user_id: int) -> dict:
         """
-        P0-2/P2-2: Dispatch to a real external integration.
+        P0-2/P2-2/Sprint 3: Dispatch to a real external integration.
 
-        P2-2: Routes SANDBOX_OUTREACH → SandboxWebhookExecutor.
+        Routes SANDBOX_OUTREACH → SandboxWebhookExecutor,
+        real outreach types → EmailSmtpExecutor (Sprint 3).
         All other types raise — add to LIVE_EXECUTABLE_TYPES only when wired.
         """
-        from src.models.user_action import LIVE_EXECUTABLE_TYPES
+        from src.models.venture_record import VentureRecord
+        venture = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
+        venture_id = venture.id if venture else None
+
+        # Find connection_id from policy if available (non-critical)
+        connection_id = None
+        try:
+            from src.services.action_execution_policy import ActionExecutionPolicyService
+            policy = ActionExecutionPolicyService().evaluate(action, user_id)
+            connection_id = policy.get('connection_id')
+        except Exception:
+            pass
 
         if action.action_type == 'SANDBOX_OUTREACH':
             from src.services.sandbox_webhook_executor import SandboxWebhookExecutor
-            from src.models.venture_record import VentureRecord
-            venture = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
-            venture_id = venture.id if venture else None
-
-            # Find connection_id from policy if available (non-critical)
-            connection_id = None
-            try:
-                from src.services.action_execution_policy import ActionExecutionPolicyService
-                policy = ActionExecutionPolicyService().evaluate(action, user_id)
-                connection_id = policy.get('connection_id')
-            except Exception:
-                pass
-
             return SandboxWebhookExecutor().execute(
-                action=action,
-                user_id=user_id,
-                venture_id=venture_id,
-                connection_id=connection_id,
+                action=action, user_id=user_id, venture_id=venture_id, connection_id=connection_id,
+            )
+
+        if action.action_type in ('SEND_VALIDATION_OUTREACH', 'VALIDATION_OUTREACH', 'SEND_MESSAGE', 'SEND_OUTREACH'):
+            from src.services.email_smtp_executor import EmailSmtpExecutor
+            return EmailSmtpExecutor().execute(
+                action=action, user_id=user_id, venture_id=venture_id, connection_id=connection_id,
             )
 
         raise ValueError(

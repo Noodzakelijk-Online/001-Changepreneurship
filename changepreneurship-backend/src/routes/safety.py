@@ -233,6 +233,11 @@ def create_connection():
         external_account_email=data.get('external_account_email'),
         external_display_name=data.get('external_display_name'),
         scope=data.get('scope'),
+        # SMTP "send via my own account" mode (platform=EMAIL). The password
+        # goes through activate() below into the encrypted access_token column.
+        smtp_host=data.get('smtp_host'),
+        smtp_port=data.get('smtp_port'),
+        smtp_username=data.get('smtp_username'),
     )
 
     # If tokens are provided (OAuth callback completed), activate immediately

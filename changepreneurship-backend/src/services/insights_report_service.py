@@ -230,6 +230,16 @@ class InsightsReportService:
   # Public API
   # ------------------------------------------------------------------
 
+  def will_hit_cache(self, user_id: int, assessment_data: dict) -> bool:
+    """
+    True if generate_report() would return a cached result without calling the LLM.
+    Callers use this to decide whether a metered charge applies (CEO §8.1
+    "no incurred cost means no passed-on cost" — a cache hit costs nothing).
+    """
+    if not self.ENABLE_CACHE:
+      return False
+    return self._get_cache(self._cache_key(user_id, assessment_data)) is not None
+
   def generate_report(self, user_id: int, assessment_data: dict) -> dict:
     """
     Build or retrieve the full AI insights report.

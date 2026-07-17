@@ -134,6 +134,13 @@ class ExternalConnection(db.Model):
     external_account_id    = db.Column(db.String(255), nullable=True)
     external_display_name  = db.Column(db.String(255), nullable=True)
 
+    # SMTP-specific fields (platform=EMAIL, "send via my own account" mode).
+    # The SMTP password itself is stored in the existing encrypted access_token —
+    # these three are connection metadata, not secrets.
+    smtp_host     = db.Column(db.String(255), nullable=True)
+    smtp_port     = db.Column(db.Integer(), nullable=True)
+    smtp_username = db.Column(db.String(255), nullable=True)
+
     connected_at = db.Column(db.DateTime, nullable=True)
     expires_at   = db.Column(db.DateTime, nullable=True)
     revoked_at   = db.Column(db.DateTime, nullable=True)
@@ -209,6 +216,9 @@ class ExternalConnection(db.Model):
             'external_account_email': self.external_account_email,
             'external_display_name': self.external_display_name,
             'scope':                 self.scope,
+            'smtp_host':             self.smtp_host,
+            'smtp_port':             self.smtp_port,
+            'smtp_username':         self.smtp_username,
             'is_active':             self.is_active(),
             'connected_at':          self.connected_at.isoformat() if self.connected_at else None,
             'expires_at':            self.expires_at.isoformat() if self.expires_at else None,

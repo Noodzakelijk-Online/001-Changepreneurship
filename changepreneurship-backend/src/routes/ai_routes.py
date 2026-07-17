@@ -9,11 +9,18 @@ from src.services.phase_summary_service import PhaseSummaryService
 from src.models.assessment import Assessment, AssessmentResponse
 from src.utils.auth import verify_session_token
 from src.utils.assessment_collector import collect_assessment_data
+from src.services import credit_service
+from src.models.credits import CATEGORY_AI_REASONING
+from src.models.data_consent_log import has_consent, CATEGORY_AI_PROCESSING
 import logging
 
 logger = logging.getLogger(__name__)
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
+
+# Sprint 2 placeholder: flat per-call cost estimate for one insights-report
+# generation until real per-token pricing is wired up (SPRINT_TASKS.md Sprint 2).
+INSIGHTS_REPORT_ACTUAL_COST_EUR = 0.50
 
 
 @ai_bp.route('/consensus', methods=['GET'])
@@ -28,6 +35,16 @@ def get_consensus():
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
+
+    # CEO §12.3: sending assessment data to an external AI provider requires
+    # explicit AI_PROCESSING consent — this was modeled in DataConsentLog but
+    # never actually enforced at the call site.
+    if not has_consent(user.id, CATEGORY_AI_PROCESSING):
+        return jsonify({
+            'success': False,
+            'error': 'AI_PROCESSING consent is required before generating AI insights',
+            'consent_required': [CATEGORY_AI_PROCESSING],
+        }), 403
 
     try:
         assessment_data = collect_assessment_data(user.id)
@@ -77,15 +94,12 @@ def get_dashboard_executive_summary():
 def health_check():
     """Check AI service health and available LLMs"""
     service = AIConsensusService()
-    
-    available_llms = []
-    if service.gemini_key:
-        available_llms.append('google-gemini')
-    if service.groq_key:
-        available_llms.append('groq-llama3')
-    if service.hf_key:
-        available_llms.append('huggingface-mistral')
-    
+
+    # Sprint 4: service._available is the list of (provider, label) with a
+    # configured key — this also fixes a pre-existing bug where this endpoint
+    # read service.hf_key, an attribute that never existed (always AttributeError -> 500).
+    available_llms = [label for _provider, label in service._available]
+
     return jsonify({
         'status': 'healthy',
         'available_llms': available_llms,
@@ -120,6 +134,15 @@ def get_insights_report():
     if error:
         return jsonify(error), status_code
 
+    # CEO §12.3: explicit AI_PROCESSING consent required before sending
+    # assessment data to the LLM provider.
+    if not has_consent(user.id, CATEGORY_AI_PROCESSING):
+        return jsonify({
+            'success': False,
+            'error': 'AI_PROCESSING consent is required before generating AI insights',
+            'consent_required': [CATEGORY_AI_PROCESSING],
+        }), 403
+
     try:
         force_refresh = request.args.get('refresh', '0') == '1'
         service = InsightsReportService()
@@ -129,7 +152,33 @@ def get_insights_report():
             service.invalidate_cache(user.id)
 
         assessment_data = collect_assessment_data(user.id)
+
+        # Sprint 2: metered charge — only for a real generation, never for a cache hit
+        # (CEO §8.1 "no incurred cost means no passed-on cost").
+        charge_entry_id = None
+        will_call_llm = force_refresh or not service.will_hit_cache(user.id, assessment_data)
+        if will_call_llm:
+            allowed, info = credit_service.charge(
+                user_id=user.id,
+                action_type='ai_insights_report',
+                category=CATEGORY_AI_REASONING,
+                actual_cost_eur=INSIGHTS_REPORT_ACTUAL_COST_EUR,
+                description='AI Insights Report (Groq generation)',
+            )
+            if not allowed:
+                return jsonify({
+                    'success': False,
+                    'error': info.get('error', 'INSUFFICIENT_CREDITS'),
+                    'balance': info.get('balance'),
+                    'required_credits': info.get('required'),
+                }), 402
+            charge_entry_id = info.get('entry', {}).get('id')
+
         report = service.generate_report(user.id, assessment_data)
+
+        # If the LLM call failed, no value was delivered — refund the charge.
+        if charge_entry_id and report.get('_fallback'):
+            credit_service.refund(charge_entry_id, user.id)
 
         # P5-1: Wrap with governance envelope so every AI response is labeled
         governance_meta = {'label': 'AI_INTERPRETATION'}
@@ -182,6 +231,13 @@ def get_phase_summary():
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
+
+    if not has_consent(user.id, CATEGORY_AI_PROCESSING):
+        return jsonify({
+            'success': False,
+            'error': 'AI_PROCESSING consent is required before generating AI insights',
+            'consent_required': [CATEGORY_AI_PROCESSING],
+        }), 403
 
     data = request.get_json() or {}
     phase_id = (data.get('phase_id') or '').strip()
