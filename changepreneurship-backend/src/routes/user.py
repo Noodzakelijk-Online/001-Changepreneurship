@@ -6,6 +6,7 @@ from src.utils.auth import verify_session_token
 user_bp = Blueprint('user', __name__)
 
 @user_bp.route('/profile', methods=['GET'])
+@user_bp.route('/user/profile', methods=['GET'])
 def get_profile():
     """Get current user profile (requires authentication)"""
     user, session, error, status_code = verify_session_token()

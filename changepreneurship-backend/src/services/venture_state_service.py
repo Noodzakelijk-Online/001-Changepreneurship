@@ -32,6 +32,8 @@ from src.models.venture_record import VentureRecord, EVIDENCE_STRENGTH_ORDER
 from src.models.ecosystem import VentureStateSnapshot, EvidenceLedgerEntry
 logger = logging.getLogger(__name__)
 
+POST_JOURNEY_FALLBACK_LINK = {'url': '/post-journey'}
+
 # ---------------------------------------------------------------------------
 # Phase definitions (mirrors progress_dashboard_service)
 # ---------------------------------------------------------------------------
@@ -1269,7 +1271,7 @@ class VentureStateService:
                 return _nra(
                     'POST_JOURNEY_REVIEW_REQUIRED',
                     title='Review your post-journey operating decision',
-                    url='/post-journey',
+                    url=POST_JOURNEY_FALLBACK_LINK['url'],
                     why_now='All phases are validated, but the operating mode could not be computed. Review Phase 7 and regenerate.',
                     expected_effect='Sets your operating mode and activates your 30/60/90-day roadmap.',
                     requires_approval=False,

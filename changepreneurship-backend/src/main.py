@@ -64,10 +64,19 @@ from src.routes.credits import credits_bp  # Sprint 2 — Venture Credits ledger
 from src.routes.professional_review import professional_review_bp  # S8-2
 from src.routes.privacy import privacy_bp  # S11-1
 from src.routes.llm_status import llm_status_bp  # TASK-2 LLM fallback
+
+_flask_env = os.getenv("FLASK_ENV", "development")
+_test_helpers_enabled = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
+if _flask_env == "production" and _test_helpers_enabled:
+    raise RuntimeError(
+        "ENABLE_TEST_HELPERS must not be enabled when FLASK_ENV=production. "
+        "Use a non-production environment for deterministic E2E fixtures."
+    )
+
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
-        os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
+        _test_helpers_enabled:
     from src.routes.sandbox import sandbox_bp as _sandbox_bp  # noqa: E402
-if os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes"):
+if _test_helpers_enabled:
     from src.routes.test_helpers import test_helpers_bp as _test_helpers_bp  # noqa: E402
 
 app = Flask(__name__, static_folder=os.path.join(os.path.dirname(__file__), "static"))
@@ -85,7 +94,6 @@ app.config["SECRET_KEY"] = _secret_key
 app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
 
 # CORS Configuration
-_flask_env = os.getenv("FLASK_ENV", "development")
 if _flask_env == "production":
     DEFAULT_ORIGINS = ""  # in production, ALLOWED_ORIGINS must be explicitly set
 else:
@@ -195,12 +203,12 @@ app.register_blueprint(billing_bp, url_prefix="/api/v1")  # TASK-17
 app.register_blueprint(credits_bp, url_prefix="/api/v1")  # Sprint 2 — Venture Credits ledger
 app.register_blueprint(llm_status_bp, url_prefix="/api/v1")  # TASK-2 LLM fallback
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
-        os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
+        _test_helpers_enabled:
     try:
         app.register_blueprint(_sandbox_bp, url_prefix='/api/v1')  # P2-2 sandbox executor
     except Exception:
         pass
-if os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes"):
+if _test_helpers_enabled:
     app.register_blueprint(_test_helpers_bp, url_prefix="/api/v1")  # E2E test helpers only
 
 # Database configuration

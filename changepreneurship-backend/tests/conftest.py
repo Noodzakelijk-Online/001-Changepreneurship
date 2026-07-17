@@ -3,6 +3,8 @@ import sys
 
 import pytest
 
+os.environ.setdefault("ENABLE_TEST_HELPERS", "true")
+
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC_PATH = os.path.join(PROJECT_ROOT, "src")
 if SRC_PATH not in sys.path:
@@ -13,6 +15,7 @@ if PROJECT_ROOT not in sys.path:
 
 from src.models.assessment import db
 from src.main import app as _app
+from src.utils.limiter import limiter
 
 
 @pytest.fixture
@@ -22,7 +25,9 @@ def app():
         SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SECRET_KEY="test-secret-key",
+        RATELIMIT_ENABLED=False,
     )
+    limiter.enabled = False
 
     with _app.app_context():
         db.create_all()

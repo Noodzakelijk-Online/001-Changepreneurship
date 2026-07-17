@@ -460,12 +460,13 @@ class MindMappingTool:
 
 
 @mind_mapping_bp.route('/create', methods=['POST'])
+@mind_mapping_bp.route('/generate', methods=['POST'])
 def create_mind_map():
     """Create a new mind map"""
     try:
         data = request.get_json()
         user_id = data.get('user_id')
-        business_idea = data.get('business_idea', '')
+        business_idea = data.get('business_idea') or data.get('topic') or ''
 
         tool = MindMappingTool()
         mind_map = tool.create_mind_map(user_id, business_idea)
