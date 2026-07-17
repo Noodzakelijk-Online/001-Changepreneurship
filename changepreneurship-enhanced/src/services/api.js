@@ -76,6 +76,15 @@ class ApiService {
           minimumTier: (data && data.minimum_tier) || 'EXPLORER',
         };
       }
+      // Sprint 4: surface consent-gate rejections (e.g. AI_PROCESSING) so the UI
+      // can offer to grant consent instead of a dead-end generic error.
+      if (response.status === 403 && data && data.consent_required) {
+        return {
+          success: false,
+          error,
+          consentRequired: data.consent_required,
+        };
+      }
       return { success: false, error };
     }
     return { success: true, data: resultData };

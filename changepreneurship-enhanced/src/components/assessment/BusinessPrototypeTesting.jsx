@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { BUSINESS_PROTOTYPE_TESTING_QUESTIONS } from "./ComprehensiveQuestionBank.jsx";
-import { Lightbulb, Sparkles } from "lucide-react";
+import { Rocket, Target, Wrench, Wallet, Users, UserCheck, Sparkles, Loader2, AlertTriangle, Gauge } from "lucide-react";
 import { useAssessment } from "../../contexts/AssessmentContext";
 import { useNavigate } from "react-router-dom";
 import AssessmentShell from "./AssessmentShell";
 import { USER_PROFILE_TYPES } from "../../contexts/AdaptiveAssessmentEngine";
+import usePhaseDeliverable from "../../hooks/usePhaseDeliverable";
 
 const PROFILE_DISPLAY = {
   [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
@@ -26,11 +27,91 @@ const ProfileDetectionBadge = ({ profileType, confidence }) => {
   )
 }
 
+const SIGNAL_COLOR = {
+  STRONG: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
+  MODERATE: 'text-cyan-400 border-cyan-500/30 bg-cyan-500/10',
+  WEAK: 'text-amber-400 border-amber-500/30 bg-amber-500/10',
+  NONE: 'text-red-400 border-red-500/30 bg-red-500/10',
+}
+
+const ReportResultPanel = ({ status, deliverable, error, retry }) => {
+  if (status === 'loading' || status === 'generating') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-4 py-16 text-gray-400">
+        <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />
+        <p className="text-sm">{status === 'generating' ? 'Generating your Business Prototype Test Report…' : 'Loading…'}</p>
+      </div>
+    )
+  }
+  if (status === 'error') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-4 py-16 text-center">
+        <AlertTriangle className="h-8 w-8 text-amber-400" />
+        <p className="text-sm text-gray-400 max-w-sm">{error || 'Could not generate your result yet.'}</p>
+        <button type="button" onClick={retry} className="text-xs text-cyan-400 hover:text-cyan-300 underline">
+          Try again
+        </button>
+      </div>
+    )
+  }
+  if (!deliverable) return null
+
+  const signal = deliverable.scale_readiness || 'NONE'
+  return (
+    <div className="flex-1 space-y-6">
+      <div className="text-center">
+        <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full border text-sm font-semibold mb-3 ${SIGNAL_COLOR[signal] || SIGNAL_COLOR.NONE}`}>
+          <Gauge className="h-4 w-4" />
+          Scale Readiness: {signal} ({deliverable.scale_score ?? '—'}/100)
+        </div>
+        <h2 className="text-xl font-bold text-white mb-1">Business Prototype Test Report</h2>
+        <p className="text-gray-500 text-sm">{deliverable.recommended_mode}</p>
+      </div>
+      <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-5 space-y-4">
+        {Array.isArray(deliverable.what_worked) && deliverable.what_worked.length > 0 && (
+          <div>
+            <p className="text-xs uppercase tracking-wide text-gray-500 mb-1.5">What worked</p>
+            <ul className="space-y-1">
+              {deliverable.what_worked.map((w, i) => (
+                <li key={i} className="text-sm text-emerald-300/90">• {w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {Array.isArray(deliverable.what_broke) && deliverable.what_broke.length > 0 && (
+          <div>
+            <p className="text-xs uppercase tracking-wide text-gray-500 mb-1.5">What broke</p>
+            <ul className="space-y-1">
+              {deliverable.what_broke.map((w, i) => (
+                <li key={i} className="text-sm text-amber-300/90 flex items-start gap-2">
+                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+                  {w}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {Array.isArray(deliverable.next_90_day_plan) && deliverable.next_90_day_plan.length > 0 && (
+          <div>
+            <p className="text-xs uppercase tracking-wide text-gray-500 mb-1.5">Next 90 days</p>
+            <ul className="space-y-1">
+              {deliverable.next_90_day_plan.map((w, i) => (
+                <li key={i} className="text-sm text-gray-300">{i + 1}. {w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 const BusinessPrototypeTesting = () => {
   const { assessmentData, updateResponse, completePhase,
     getUserProfileType, getProfileConfidence, isProfileDetected,
     getSkippedQuestions, processQuestionsWithAdaptiveLogic } = useAssessment();
   const navigate = useNavigate();
+  const [currentSection, setCurrentSection] = useState('traction');
   const [sectionProgress, setSectionProgress] = useState({});
   const phaseData = assessmentData['business_prototype_testing'] || {};
   const responses = phaseData.responses || {};
@@ -39,23 +120,55 @@ const BusinessPrototypeTesting = () => {
   const profileConfidence = getProfileConfidence();
   const profileDetected = isProfileDetected();
 
+  const questionSections = useMemo(() => Object.values(BUSINESS_PROTOTYPE_TESTING_QUESTIONS), []);
+  const sectionIcons = {
+    'traction': Rocket,
+    'conversion': Target,
+    'delivery': Wrench,
+    'financial-reality': Wallet,
+    'customer-response': Users,
+    'founder-performance': UserCheck,
+  };
+
+  const sections = useMemo(() => ([
+    ...questionSections.map(s => ({ ...s, icon: sectionIcons[s.id] })),
+    { id: 'results', title: 'Report', questions: [] },
+  ]), [questionSections]);
+
+  const calculateSectionProgress = (sectionId) => {
+    const section = questionSections.find(s => s.id === sectionId)
+    if (!section) return 0
+    const answered = Object.keys(responses[sectionId] || {}).length
+    return Math.round((answered / section.questions.length) * 100)
+  }
+
   useEffect(() => {
-    const answered = Object.keys(responses.general || {}).length;
-    setSectionProgress({ general: Math.round((answered / BUSINESS_PROTOTYPE_TESTING_QUESTIONS.length) * 100) });
+    const next = {}
+    questionSections.forEach(s => { next[s.id] = calculateSectionProgress(s.id) })
+    setSectionProgress(next)
   }, [phaseData]);
 
-  const sections = [{
-    id: 'general',
-    title: 'Prototype Testing',
-    icon: Lightbulb,
-    questions: BUSINESS_PROTOTYPE_TESTING_QUESTIONS,
-  }];
+  const overallProgress = questionSections.length
+    ? Math.round(questionSections.reduce((sum, s) => sum + calculateSectionProgress(s.id), 0) / questionSections.length)
+    : 0;
+  const isComplete = overallProgress >= 100;
+
+  const { deliverable, status, error, syncResponse, retry } = usePhaseDeliverable({
+    dataEndpoint: '/v1/phase7/prototype-test',
+    submitEndpoint: '/v1/phase7/submit',
+    resultEndpoint: '/v1/phase7/report',
+    resultKey: 'report',
+    isComplete,
+  });
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('business_prototype_testing', questionId, answer, sectionId);
-    const answered = Object.keys({ ...(responses[sectionId] || {}), [questionId]: answer }).length;
-    const total = BUSINESS_PROTOTYPE_TESTING_QUESTIONS.length;
-    setSectionProgress({ general: Math.round((answered / total) * 100) });
+    syncResponse(questionId, answer);
+    const section = questionSections.find(s => s.id === sectionId)
+    const total = section?.questions?.length || 1
+    const updated = { ...(responses[sectionId] || {}), [questionId]: answer }
+    const progress = Math.round((Object.keys(updated).length / total) * 100)
+    setSectionProgress(prev => ({ ...prev, [sectionId]: progress }))
   };
 
   return (
@@ -63,8 +176,8 @@ const BusinessPrototypeTesting = () => {
       phaseName="Business Prototype Testing"
       phaseNumber={7}
       sections={sections}
-      currentSection="general"
-      onSectionChange={() => {}}
+      currentSection={currentSection}
+      onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
       sectionProgress={sectionProgress}
@@ -77,7 +190,9 @@ const BusinessPrototypeTesting = () => {
           : null
       }
       headerExtra={profileDetected ? <ProfileDetectionBadge profileType={profileType} confidence={profileConfidence} /> : null}
-    />
+    >
+      {isComplete ? <ReportResultPanel status={status} deliverable={deliverable} error={error} retry={retry} /> : null}
+    </AssessmentShell>
   );
 };
 

@@ -70,7 +70,15 @@ services:
       LLM_FALLBACK_TIMEOUT_SECONDS: ${LLM_FALLBACK_TIMEOUT_SECONDS:-10}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       RATELIMIT_ENABLED: ${RATELIMIT_ENABLED:-true}
+      # Sprint 5: was hardcoded "true" here — meant this file could never be used
+      # for a real deployment without ALSO exposing test-seed endpoints and
+      # disabling rate limiting entirely (regardless of FLASK_ENV=production
+      # above). Now opt-in per environment via .env, defaulting safely to false.
+      # Local dev / e2e: set ENABLE_TEST_HELPERS=true in your own .env.
       ENABLE_TEST_HELPERS: ${ENABLE_TEST_HELPERS:-false}
+      # Sprint 3 — real (non-sandbox) live executors. Off by default; a user must
+      # explicitly opt in per-environment. Never hardcode this to "true" here.
+      EMAIL_EXECUTOR_ENABLED: ${EMAIL_EXECUTOR_ENABLED:-false}
       
       # CORS
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org,http://localhost:3000,http://127.0.0.1:3000},http://frontend
@@ -141,6 +149,18 @@ services:
     volumes:
       - redisinsight_data:/data
     # No direct port exposure — Caddy proxies /redis-ui/ with basic auth
+    networks:
+      - changepreneurship-network
+
+  # Mailhog — local SMTP catcher for testing the real EmailSmtpExecutor
+  # (Sprint 3) without ever sending to a real inbox. Dev/test only — profile-gated.
+  mailhog:
+    profiles: ["dev-tools"]
+    image: mailhog/mailhog:latest
+    container_name: changepreneurship-mailhog
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"  # web UI to inspect captured mail
     networks:
       - changepreneurship-network
 

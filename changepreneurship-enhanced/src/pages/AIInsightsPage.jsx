@@ -165,6 +165,32 @@ const LoadingState = () => (
   </div>
 );
 
+const ConsentRequiredState = ({ onGrant, granting }) => (
+  <div className="ai7-page">
+    <div className="ai7-bg" />
+    <div className="ai7-container" style={{
+      display: "flex", flexDirection: "column", alignItems: "center",
+      justifyContent: "center", minHeight: "60vh", gap: 16
+    }}>
+      <Lock style={{ width: 40, height: 40, color: "#818cf8" }} />
+      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>AI processing consent required</h2>
+      <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
+        Generating this report sends your assessment responses to Groq for analysis.
+        You have not yet allowed this. Enable it below, or manage it any time in Privacy &amp; Consent.
+      </p>
+      <Button onClick={onGrant} disabled={granting} style={{ display: "flex", gap: 8 }}>
+        {granting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+        Enable AI Processing
+      </Button>
+      <Link to="/consent-settings">
+        <Button variant="ghost" style={{ color: "rgba(255,255,255,0.5)" }}>
+          Manage privacy settings
+        </Button>
+      </Link>
+    </div>
+  </div>
+);
+
 const ErrorState = ({ message, onRetry }) => (
   <div className="ai7-page">
     <div className="ai7-bg" />
@@ -197,6 +223,8 @@ const AIInsightsPage = () => {
   const [report, setReport]             = useState(null);
   const [loading, setLoading]           = useState(true);
   const [error, setError]               = useState(null);
+  const [needsConsent, setNeedsConsent] = useState(false);
+  const [grantingConsent, setGrantingConsent] = useState(false);
   const [expandedPane, setExpandedPane] = useState(null); // null | "ent" | "ven"
   const [refreshing, setRefreshing]     = useState(false);
 
@@ -217,9 +245,12 @@ const AIInsightsPage = () => {
     try {
       setLoading(true);
       setError(null);
+      setNeedsConsent(false);
       const result = await apiService.getInsightsReport(forceRefresh);
       if (result.success && result.data?.report) {
         setReport(result.data.report);
+      } else if (result.consentRequired) {
+        setNeedsConsent(true);
       } else {
         // 401 / session expired → send to login
         const errMsg = result.error || result.data?.error || "";
@@ -235,6 +266,19 @@ const AIInsightsPage = () => {
       setLoading(false);
     }
   }, [navigate]);
+
+  const grantAiConsent = useCallback(async () => {
+    setGrantingConsent(true);
+    try {
+      const res = await apiService.post('/v1/consent/grant', { categories: ['AI_PROCESSING'] });
+      if (res.success) {
+        setNeedsConsent(false);
+        fetchReport(false);
+      }
+    } finally {
+      setGrantingConsent(false);
+    }
+  }, [fetchReport]);
 
   useEffect(() => { fetchReport(false); }, [fetchReport]);
 
@@ -336,6 +380,7 @@ const AIInsightsPage = () => {
 
   // ── Guards ────────────────────────────────────────────────────────────────
   if (loading)  return <LoadingState />;
+  if (needsConsent) return <ConsentRequiredState onGrant={grantAiConsent} granting={grantingConsent} />;
   if (error)    return <ErrorState message={error} onRetry={() => fetchReport(false)} />;
   if (!report)  return <ErrorState message="No report data received." onRetry={() => fetchReport(false)} />;
 

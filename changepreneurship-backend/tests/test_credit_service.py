@@ -1,0 +1,201 @@
+"""
+Tests for the Venture Credits ledger (Sprint 2).
+
+Covers the CEO §8.1 non-negotiable: a metered action must be blocked — not
+silently allowed and billed later — if it would exceed balance or monthly cap.
+"""
+from src.models.assessment import db, User
+from src.models.credits import CreditAccount, CreditLedgerEntry, billed_credits_for
+from src.services import credit_service
+
+
+def _make_user(email="credituser@example.com"):
+    user = User(username=email.split("@")[0], email=email, password_hash="hashed")
+    db.session.add(user)
+    db.session.flush()
+    return user
+
+
+# ── Pricing formula ─────────────────────────────────────────────────────────
+
+def test_billed_credits_matches_ceo_worked_examples():
+    # CEO §8.1: billed = actual cost x 2.5; 1 credit = EUR 0.10 of billed price.
+    assert billed_credits_for(0.40) == 10
+    assert billed_credits_for(3.20) == 80
+    assert billed_credits_for(8.00) == 200
+
+
+def test_billed_credits_for_zero_cost_is_zero():
+    assert billed_credits_for(0.0) == 0
+
+
+# ── Account lifecycle ────────────────────────────────────────────────────────
+
+def test_new_account_seeds_free_tier_allowance(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        account = credit_service.get_or_create_account(user.id)
+        db.session.commit()
+
+        assert account.balance == 50
+        assert account.monthly_cap == 50
+        assert account.monthly_spend == 0
+
+
+def test_get_or_create_account_is_idempotent(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        first = credit_service.get_or_create_account(user.id)
+        db.session.commit()
+        second = credit_service.get_or_create_account(user.id)
+
+        assert first.id == second.id
+        assert CreditAccount.query.filter_by(user_id=user.id).count() == 1
+
+
+# ── Charging ─────────────────────────────────────────────────────────────────
+
+def test_charge_deducts_balance_and_writes_ledger_entry(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="test_action",
+            category="AI_REASONING",
+            actual_cost_eur=0.40,
+            description="test charge",
+        )
+
+        assert allowed is True
+        assert info["balance"] == 40  # 50 - 10
+        entry = CreditLedgerEntry.query.filter_by(user_id=user.id).first()
+        assert entry is not None
+        assert entry.billed_credits == 10
+        assert entry.status == "CHARGED"
+        assert entry.balance_after == 40
+
+
+def test_charge_blocks_when_balance_insufficient_and_does_not_deduct(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        # 50 credit starting balance; a 60-credit action (actual cost 2.40) must be blocked.
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="expensive_action",
+            category="DOCUMENT_GENERATION",
+            actual_cost_eur=2.40,
+        )
+
+        assert allowed is False
+        assert info["error"] == "INSUFFICIENT_CREDITS"
+        account = credit_service.get_or_create_account(user.id)
+        assert account.balance == 50  # unchanged
+        assert CreditLedgerEntry.query.filter_by(user_id=user.id).count() == 0
+
+
+def test_charge_blocks_when_monthly_cap_reached_even_with_balance(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        account = credit_service.get_or_create_account(user.id)
+        account.balance = 1000  # plenty of balance
+        account.monthly_cap = 20
+        account.monthly_spend = 15
+        db.session.commit()
+
+        # 10-credit action would push monthly_spend to 25, over the 20 cap.
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="capped_action",
+            category="RESEARCH",
+            actual_cost_eur=0.40,
+        )
+
+        assert allowed is False
+        assert info["error"] == "MONTHLY_CAP_REACHED"
+        account = credit_service.get_or_create_account(user.id)
+        assert account.balance == 1000  # unchanged
+
+
+def test_charge_with_zero_actual_cost_never_blocks_and_charges_nothing(app):
+    """CEO §8.1 'no incurred cost means no passed-on cost' (19980-19983)."""
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        account = credit_service.get_or_create_account(user.id)
+        account.balance = 0  # even with zero balance, a free action must succeed
+        db.session.commit()
+
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="free_action",
+            category="AI_REASONING",
+            actual_cost_eur=0.0,
+        )
+
+        assert allowed is True
+        assert info["balance"] == 0
+        entry = CreditLedgerEntry.query.filter_by(user_id=user.id).first()
+        assert entry.billed_credits == 0
+
+
+def test_refund_restores_balance_and_marks_entry_refunded(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        allowed, info = credit_service.charge(
+            user_id=user.id, action_type="a", category="AI_REASONING", actual_cost_eur=0.40,
+        )
+        assert allowed is True
+        entry_id = info["entry"]["id"]
+
+        ok = credit_service.refund(entry_id, user.id)
+        assert ok is True
+
+        account = credit_service.get_or_create_account(user.id)
+        assert account.balance == 50  # fully restored
+        entry = CreditLedgerEntry.query.get(entry_id)
+        assert entry.status == "REFUNDED"
+        assert entry.refunded_at is not None
+
+
+def test_refund_is_not_double_spendable(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        allowed, info = credit_service.charge(
+            user_id=user.id, action_type="a", category="AI_REASONING", actual_cost_eur=0.40,
+        )
+        entry_id = info["entry"]["id"]
+
+        assert credit_service.refund(entry_id, user.id) is True
+        # Refunding an already-refunded entry must be a no-op, not a double credit.
+        assert credit_service.refund(entry_id, user.id) is False
+        account = credit_service.get_or_create_account(user.id)
+        assert account.balance == 50
+
+
+def test_get_history_returns_most_recent_first(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+
+        credit_service.charge(user_id=user.id, action_type="first", category="AI_REASONING", actual_cost_eur=0.10)
+        credit_service.charge(user_id=user.id, action_type="second", category="AI_REASONING", actual_cost_eur=0.10)
+
+        history = credit_service.get_history(user.id)
+        assert len(history) == 2
+        assert history[0]["action_type"] == "second"
+        assert history[1]["action_type"] == "first"

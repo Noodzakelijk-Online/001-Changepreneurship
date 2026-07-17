@@ -62,7 +62,7 @@ docker-compose logs backend | grep "LLM_PROVIDER"
 
 1. Create test user:
 ```bash
-docker-compose exec backend python create_sarah_chen.py
+docker-compose exec backend python seed_database.py
 ```
 
 2. Login credentials:
@@ -117,7 +117,7 @@ docker-compose up -d backend
 - `.env.example` - Added Groq documentation
 
 **New Files:**
-- `changepreneurship-backend/create_sarah_chen.py` - Test user creator
+- `changepreneurship-backend/seed_database.py` - Test user creator (sarah_chen_founder, via `CompleteUserGenerator`)
 - `.env.docker` - Docker environment template
 - `GROQ_AI_INTEGRATION.md` - This file
 

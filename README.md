@@ -86,7 +86,7 @@ docker-compose ps
 docker-compose logs -f
 
 # 6. Create test user (optional)
-docker exec changepreneurship-backend python create_complete_sarah_chen.py
+docker exec changepreneurship-backend python seed_database.py
 ```
 
 **Access the application:**
@@ -260,7 +260,7 @@ docker-compose up -d
 docker exec changepreneurship-backend flask db upgrade
 
 # Create test user
-docker exec changepreneurship-backend python create_complete_sarah_chen.py
+docker exec changepreneurship-backend python seed_database.py
 
 # Stop everything
 docker-compose down

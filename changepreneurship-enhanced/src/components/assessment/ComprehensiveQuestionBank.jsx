@@ -635,61 +635,491 @@ export const BUSINESS_PILLARS_QUESTIONS = {
 }
 
 
-// Dummy questions for missing phases
-export const PRODUCT_CONCEPT_TESTING_QUESTIONS = [
-  {
-    id: 'pct-1',
-    question: 'How will you validate your product concept?',
-    type: 'textarea',
-    required: true
+// ─── Phase 5: Product Concept Testing ──────────────────────────────────────────
+// CEO Section 5: "Do real people respond positively to this specific concept?"
+// Question IDs match src/services/phase5_concept_service.py exactly (17 questions, 4 sections).
+export const PRODUCT_CONCEPT_TESTING_QUESTIONS = {
+  'test-design': {
+    id: 'test-design',
+    title: 'Test Design',
+    questions: [
+      {
+        id: 'pct-s1-1',
+        question: 'Describe the product/service concept exactly as you presented it to test participants',
+        type: 'textarea',
+        required: true,
+        placeholder: 'The concept, offer, or prototype as shown or explained to real people...',
+        helpText: 'Be precise — this is the exact pitch or demo people reacted to, not your internal vision.'
+      },
+      {
+        id: 'pct-s1-2',
+        question: 'Who did you test this concept with?',
+        type: 'textarea',
+        required: true,
+        placeholder: 'Describe the specific people or group you tested with...',
+        helpText: 'Real target customers give far more reliable signal than friends, family, or generic strangers.'
+      },
+      {
+        id: 'pct-s1-3',
+        question: 'What core value proposition did you communicate?',
+        type: 'textarea',
+        placeholder: 'The single benefit or promise you led with...',
+      },
+      {
+        id: 'pct-s1-4',
+        question: 'What would count as success for this test?',
+        type: 'textarea',
+        placeholder: 'e.g. 3 pre-orders, 5 people asking for early access, one signed pilot...',
+        helpText: 'Define this before looking at results — it prevents rationalizing weak signals afterward.'
+      }
+    ]
   },
-  {
-    id: 'pct-2',
-    question: 'Who are your test users?',
-    type: 'text'
+  'method': {
+    id: 'method',
+    title: 'Testing Method',
+    questions: [
+      {
+        id: 'pct-s2-1',
+        question: 'How did you test the concept?',
+        type: 'textarea',
+        placeholder: 'e.g. in-person demo, landing page, pre-order page, clickable prototype, pitch call...',
+      },
+      {
+        id: 'pct-s2-2',
+        question: 'How many people did you show or present this concept to?',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. 12',
+        helpText: 'Enter a number. This is your total contact count for this test round.'
+      },
+      {
+        id: 'pct-s2-3',
+        question: 'How did you select these test participants?',
+        type: 'textarea',
+        placeholder: 'e.g. existing network, cold outreach, social media, a specific community...',
+        helpText: 'A biased or overly friendly sample inflates apparent interest.'
+      },
+      {
+        id: 'pct-s2-4',
+        question: 'Describe exactly what you showed or said to them',
+        type: 'textarea',
+        placeholder: 'The script, demo flow, or materials used during the test...',
+      }
+    ]
   },
-  {
-    id: 'pct-3',
-    question: 'What feedback mechanisms will you use?',
-    type: 'textarea'
+  'response': {
+    id: 'response',
+    title: 'Response & Signals',
+    questions: [
+      {
+        id: 'pct-s3-1',
+        question: 'Did people understand the concept quickly, without you re-explaining?',
+        type: 'textarea',
+        placeholder: 'What did you notice about how fast/easily they got it...',
+      },
+      {
+        id: 'pct-s3-2',
+        question: 'Overall, how would you categorize their interest?',
+        type: 'select',
+        required: true,
+        options: [
+          { value: 'STRONG', label: 'Strong', description: 'Multiple people asked to buy, sign up, or commit' },
+          { value: 'MODERATE', label: 'Moderate', description: 'Positive reaction but no concrete action taken' },
+          { value: 'POLITE', label: 'Polite', description: 'Friendly responses but vague, non-committal' },
+          { value: 'CONFUSED', label: 'Confused', description: 'They did not understand what you offered' },
+          { value: 'NEGATIVE', label: 'Negative', description: 'Rejected or clearly uninterested' }
+        ]
+      },
+      {
+        id: 'pct-s3-3',
+        question: 'What objections, hesitations, or concerns came up?',
+        type: 'textarea',
+        placeholder: 'Price, timing, complexity, trust, alternatives already used, risk...',
+        helpText: 'Quote people directly where possible — specific objections are more useful than summaries.'
+      },
+      {
+        id: 'pct-s3-4',
+        question: 'What concrete signals of intent did you observe?',
+        type: 'textarea',
+        placeholder: 'e.g. asked to buy, asked for updates, referred someone else, asked about pricing...',
+      },
+      {
+        id: 'pct-s3-5',
+        question: 'How many people took a concrete action (sign-up, pre-order, pilot agreement, payment, booking)?',
+        type: 'text',
+        placeholder: 'e.g. 2',
+        helpText: 'Enter a number. Count only real commitments, not verbal encouragement.'
+      }
+    ]
+  },
+  'evidence': {
+    id: 'evidence',
+    title: 'Evidence & Next Step',
+    questions: [
+      {
+        id: 'pct-s4-1',
+        question: 'What worked well? What resonated most?',
+        type: 'textarea',
+        placeholder: 'The parts of the concept that got the strongest positive reaction...',
+      },
+      {
+        id: 'pct-s4-2',
+        question: 'What are the biggest blockers preventing adoption right now?',
+        type: 'textarea',
+        placeholder: 'The concrete reasons people would not act today...',
+      },
+      {
+        id: 'pct-s4-3',
+        question: 'How strong is the evidence overall?',
+        type: 'select',
+        required: true,
+        options: [
+          { value: 'STRONG', label: 'Strong', description: 'Multiple concrete commitments (payment, signed pilot, pre-order)' },
+          { value: 'MODERATE', label: 'Moderate', description: 'Positive signals but no firm commitments yet' },
+          { value: 'WEAK', label: 'Weak', description: 'Mostly polite feedback, little real signal' },
+          { value: 'VERY_WEAK', label: 'Very weak', description: 'Confused or negative reactions dominated' }
+        ]
+      },
+      {
+        id: 'pct-s4-4',
+        question: 'What would you change about the concept based on this feedback?',
+        type: 'textarea',
+        placeholder: 'Specific changes to messaging, pricing, scope, or audience...',
+      }
+    ]
   }
-];
+};
 
-export const BUSINESS_DEVELOPMENT_QUESTIONS = [
-  {
-    id: 'bd-1',
-    question: 'What are your key growth strategies?',
-    type: 'textarea',
-    required: true
+// ─── Phase 6: Business Development ─────────────────────────────────────────────
+// CEO Section 6: "Can we build the necessary business components so the venture can actually function?"
+// Question IDs match src/services/phase6_business_dev_service.py exactly (21 questions, 5 sections).
+export const BUSINESS_DEVELOPMENT_QUESTIONS = {
+  'venture-summary': {
+    id: 'venture-summary',
+    title: 'Venture Summary',
+    questions: [
+      {
+        id: 'bd-s1-1',
+        question: 'Describe your venture in its current, validated form',
+        type: 'textarea',
+        required: true,
+        placeholder: 'What you are building, for whom, and why — based on what testing has confirmed so far...',
+      },
+      {
+        id: 'bd-s1-2',
+        question: 'What is your core value proposition?',
+        type: 'textarea',
+        required: true,
+        placeholder: 'The single clearest reason customers choose you...',
+      },
+      {
+        id: 'bd-s1-3',
+        question: 'Who is your target customer, specifically?',
+        type: 'textarea',
+        placeholder: 'The validated segment, not a broad demographic...',
+      },
+      {
+        id: 'bd-s1-4',
+        question: 'What is your unique, defensible advantage?',
+        type: 'textarea',
+        placeholder: 'What is hard for a competitor to copy quickly...',
+      }
+    ]
   },
-  {
-    id: 'bd-2',
-    question: 'How will you allocate resources?',
-    type: 'textarea'
+  'financial-model': {
+    id: 'financial-model',
+    title: 'Financial Model',
+    questions: [
+      {
+        id: 'bd-s2-1',
+        question: 'What is your revenue model?',
+        type: 'textarea',
+        required: true,
+        placeholder: 'How money actually comes in — subscription, transaction fee, one-time sale, service fee...',
+      },
+      {
+        id: 'bd-s2-2',
+        question: 'What is your pricing approach?',
+        type: 'textarea',
+        placeholder: 'Price points and the reasoning behind them...',
+      },
+      {
+        id: 'bd-s2-3',
+        question: 'What are your key cost assumptions?',
+        type: 'textarea',
+        placeholder: 'Main costs to deliver the product/service and run the venture...',
+      },
+      {
+        id: 'bd-s2-4',
+        question: 'What is your runway and funding plan?',
+        type: 'textarea',
+        placeholder: 'How long you can operate, and how you plan to fund the next stage...',
+      }
+    ]
   },
-  {
-    id: 'bd-3',
-    question: 'What partnerships are essential?',
-    type: 'textarea'
+  'go-to-market': {
+    id: 'go-to-market',
+    title: 'Go-to-Market',
+    questions: [
+      {
+        id: 'bd-s3-1',
+        question: 'How will you get your first customers?',
+        type: 'textarea',
+        required: true,
+        placeholder: 'The concrete plan for landing the first real customers or users...',
+      },
+      {
+        id: 'bd-s3-2',
+        question: 'What acquisition channels will you use?',
+        type: 'textarea',
+        placeholder: 'Where your target customers actually are, and how you reach them...',
+      },
+      {
+        id: 'bd-s3-3',
+        question: 'What are your launch milestones?',
+        type: 'textarea',
+        placeholder: 'Concrete, dated milestones for the launch period...',
+      },
+      {
+        id: 'bd-s3-4',
+        question: 'What partnerships matter for this go-to-market plan?',
+        type: 'textarea',
+        placeholder: 'Distribution partners, suppliers, referral sources...',
+      }
+    ]
+  },
+  'operations': {
+    id: 'operations',
+    title: 'Operations & Legal',
+    questions: [
+      {
+        id: 'bd-s4-1',
+        question: 'What is your legal/tax structure decision?',
+        type: 'textarea',
+        required: true,
+        placeholder: 'Entity type, jurisdiction, registration status — or explicitly state it is still unresolved...',
+        helpText: 'If this is unresolved or unclear, say so directly — vague answers here block progress on purpose.'
+      },
+      {
+        id: 'bd-s4-2',
+        question: 'What are your key operating processes?',
+        type: 'textarea',
+        placeholder: 'How the venture actually runs day to day...',
+      },
+      {
+        id: 'bd-s4-3',
+        question: 'What tools and systems will you use?',
+        type: 'textarea',
+        placeholder: 'Software, platforms, and systems needed to operate...',
+      },
+      {
+        id: 'bd-s4-4',
+        question: 'What professional support do you still need?',
+        type: 'textarea',
+        placeholder: 'Legal, accounting, or other professional gaps you have not yet resolved...',
+      }
+    ]
+  },
+  'risk-roadmap': {
+    id: 'risk-roadmap',
+    title: 'Risk & Roadmap',
+    questions: [
+      {
+        id: 'bd-s5-1',
+        question: 'What are your top risks right now?',
+        type: 'textarea',
+        placeholder: 'The risks most likely to derail this venture...',
+      },
+      {
+        id: 'bd-s5-2',
+        question: 'What is your mitigation plan for those risks?',
+        type: 'textarea',
+        placeholder: 'Concrete steps to reduce or monitor each top risk...',
+      },
+      {
+        id: 'bd-s5-3',
+        question: 'What will you do in the next 30 days?',
+        type: 'textarea',
+        required: false,
+        placeholder: 'Specific, dated actions for the next 30 days...',
+      },
+      {
+        id: 'bd-s5-4',
+        question: 'What will you do in the next 60 days?',
+        type: 'textarea',
+        placeholder: 'Specific, dated actions for days 31-60...',
+      },
+      {
+        id: 'bd-s5-5',
+        question: 'What will you do in the next 90 days?',
+        type: 'textarea',
+        placeholder: 'Specific, dated actions for days 61-90...',
+      }
+    ]
   }
-];
+};
 
-export const BUSINESS_PROTOTYPE_TESTING_QUESTIONS = [
-  {
-    id: 'bpt-1',
-    question: 'How will you test your business model in the market?',
-    type: 'textarea',
-    required: true
+// ─── Phase 7: Business Prototype Testing ───────────────────────────────────────
+// CEO Section 7: "Does the venture work when real people, money, operations, and constraints are involved?"
+// Question IDs match src/services/phase7_prototype_service.py exactly (12 questions, 6 sections).
+export const BUSINESS_PROTOTYPE_TESTING_QUESTIONS = {
+  'traction': {
+    id: 'traction',
+    title: 'Traction Evidence',
+    questions: [
+      {
+        id: 'pt-s1-1',
+        question: 'What kind of traction have you generated so far?',
+        type: 'select',
+        required: true,
+        options: [
+          { value: 'paying_customers', label: 'Paying customers', description: 'Real money has changed hands' },
+          { value: 'pilot_contracts', label: 'Pilot contracts', description: 'Signed pilot agreements' },
+          { value: 'signed_agreements', label: 'Signed agreements', description: 'Formal commitments, not yet paid' },
+          { value: 'active_users', label: 'Active users', description: 'People using it, not necessarily paying' },
+          { value: 'signups', label: 'Signups', description: 'Registered interest, not yet active' },
+          { value: 'partnerships', label: 'Partnerships', description: 'Formal partner commitments' },
+          { value: 'interest_expressed', label: 'Interest expressed', description: 'Verbal or written interest only' },
+          { value: 'meetings_held', label: 'Meetings held', description: 'Conversations, no commitments yet' },
+          { value: 'none', label: 'None yet', description: 'No traction to report' }
+        ]
+      },
+      {
+        id: 'pt-s1-2',
+        question: 'How many of that traction type do you have?',
+        type: 'text',
+        placeholder: 'e.g. 5',
+        helpText: 'Enter a number — customers, contracts, users, etc. matching what you selected above.'
+      }
+    ]
   },
-  {
-    id: 'bpt-2',
-    question: 'What metrics will you track?',
-    type: 'text'
+  'conversion': {
+    id: 'conversion',
+    title: 'Conversion & Sales',
+    questions: [
+      {
+        id: 'pt-s2-1',
+        question: 'How many people or organizations did you reach out to?',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. 40',
+        helpText: 'Total outreach count for this testing period.'
+      },
+      {
+        id: 'pt-s2-2',
+        question: 'How many of those converted into a customer, user, or committed partner?',
+        type: 'text',
+        placeholder: 'e.g. 6',
+      }
+    ]
   },
-  {
-    id: 'bpt-3',
-    question: 'What is your timeline for prototype validation?',
-    type: 'text'
+  'delivery': {
+    id: 'delivery',
+    title: 'Delivery & Operations',
+    questions: [
+      {
+        id: 'pt-s3-1',
+        question: 'How successfully did you deliver the product/service to real customers?',
+        type: 'select',
+        required: true,
+        options: [
+          { value: 'fully_delivered', label: 'Fully delivered', description: 'Delivered as promised, on time' },
+          { value: 'mostly_delivered', label: 'Mostly delivered', description: 'Minor gaps but largely worked' },
+          { value: 'partially_delivered', label: 'Partially delivered', description: 'Significant gaps or delays' },
+          { value: 'not_delivered', label: 'Not delivered', description: 'Could not deliver as promised' }
+        ]
+      },
+      {
+        id: 'pt-s3-2',
+        question: 'What operational issues came up during delivery?',
+        type: 'textarea',
+        placeholder: 'Bottlenecks, delays, quality issues, capacity limits...',
+      }
+    ]
+  },
+  'financial-reality': {
+    id: 'financial-reality',
+    title: 'Financial Reality',
+    questions: [
+      {
+        id: 'pt-s4-1',
+        question: 'How did actual revenue compare to plan?',
+        type: 'select',
+        required: true,
+        options: [
+          { value: 'above_plan', label: 'Above plan', description: 'Exceeded projections' },
+          { value: 'on_plan', label: 'On plan', description: 'Matched projections' },
+          { value: 'below_plan', label: 'Below plan', description: 'Fell short of projections' },
+          { value: 'no_revenue_yet', label: 'No revenue yet', description: 'Nothing collected so far' }
+        ]
+      },
+      {
+        id: 'pt-s4-2',
+        question: 'How did actual costs compare to plan?',
+        type: 'select',
+        options: [
+          { value: 'under_budget', label: 'Under budget' },
+          { value: 'on_budget', label: 'On budget' },
+          { value: 'over_budget', label: 'Over budget' }
+        ]
+      }
+    ]
+  },
+  'customer-response': {
+    id: 'customer-response',
+    title: 'Customer Response',
+    questions: [
+      {
+        id: 'pt-s5-1',
+        question: 'How satisfied were the real customers/users who tried it?',
+        type: 'select',
+        required: true,
+        options: [
+          { value: 'very_satisfied', label: 'Very satisfied' },
+          { value: 'satisfied', label: 'Satisfied' },
+          { value: 'neutral', label: 'Neutral' },
+          { value: 'dissatisfied', label: 'Dissatisfied' }
+        ]
+      },
+      {
+        id: 'pt-s5-2',
+        question: 'Did you see repeat interest?',
+        type: 'select',
+        options: [
+          { value: 'yes_repeat_customers', label: 'Yes — repeat customers' },
+          { value: 'yes_referrals', label: 'Yes — referrals to others' },
+          { value: 'no', label: 'No repeat interest yet' },
+          { value: 'unknown', label: "Too early to know" }
+        ]
+      }
+    ]
+  },
+  'founder-performance': {
+    id: 'founder-performance',
+    title: 'Founder Performance',
+    questions: [
+      {
+        id: 'pt-s6-1',
+        question: 'How much of your planned prototype testing did you actually follow through on?',
+        type: 'select',
+        options: [
+          { value: 'completed_all', label: 'Completed all of it' },
+          { value: 'completed_most', label: 'Completed most of it' },
+          { value: 'completed_some', label: 'Completed some of it' },
+          { value: 'completed_little', label: 'Completed very little' }
+        ]
+      },
+      {
+        id: 'pt-s6-2',
+        question: 'How did you adapt when things did not go as planned?',
+        type: 'select',
+        options: [
+          { value: 'adapted_quickly', label: 'Adapted quickly on my own' },
+          { value: 'adapted_with_support', label: 'Adapted with help from others' },
+          { value: 'struggled_to_adapt', label: 'Struggled to adapt' }
+        ]
+      }
+    ]
   }
-];
+};
 
