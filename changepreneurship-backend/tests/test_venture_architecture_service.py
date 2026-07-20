@@ -63,6 +63,19 @@ def test_compose_persists_a_component_and_keeps_frameworks_private(client, monke
     private_context = record.get_section("brain_context", {})
     assert private_context["knowledge_unit_ids"]
     assert private_context["catalogue_coverage"] == 2454
+    assert private_context["master_concept_count"] == 12
+    assert private_context["master_concept_ids"]
+
+
+def test_full_master_index_is_used_for_private_component_routing():
+    context = VentureKnowledgeCatalog.context_for(
+        "economic_model", "value",
+        {"current_state": "We are testing usage-based pricing and contribution margin."},
+    )
+    assert context["catalogue_coverage"] == 2454
+    assert context["master_concept_count"] == 12
+    assert any("usage_based_pricing" in concept_id for concept_id in context["master_concept_ids"])
+    assert any("contribution_margin" in concept_id for concept_id in context["master_concept_ids"])
 
 
 def test_component_record_can_be_updated_with_an_explicit_status(client, monkeypatch):

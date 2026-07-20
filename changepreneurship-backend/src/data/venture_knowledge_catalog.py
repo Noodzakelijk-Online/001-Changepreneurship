@@ -8,6 +8,7 @@ course catalogue or framework vocabulary in the product UI.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
@@ -59,6 +60,40 @@ MBA_MASTER_CONCEPTS: tuple[Dict[str, Any], ...] = tuple(json.loads(
 ))
 
 
+# The source index is organised by MBA discipline, whereas the product makes
+# decisions through venture domains.  This bridge lets every indexed concept
+# participate in private routing without turning the product into a curriculum.
+DISCIPLINE_DOMAIN_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("general management", "foundation"), ("business models", "value"),
+    ("managerial microeconomics", "value"), ("game theory", "strategy"),
+    ("macroeconomics", "market"), ("financial accounting", "viability"),
+    ("managerial accounting", "viability"), ("corporate finance", "viability"),
+    ("investments", "viability"), ("valuation", "viability"),
+    ("strategy", "strategy"), ("marketing", "access"),
+    ("sales", "access"), ("operations", "operations"),
+    ("supply chain", "operations"), ("organizational", "enablers"),
+    ("leadership", "enablers"), ("human-resource", "enablers"),
+    ("entrepreneurship", "foundation"), ("innovation", "value"),
+    ("statistics", "evolution"), ("information systems", "enablers"),
+    ("governance", "assurance"), ("ethics", "assurance"),
+    ("international", "market"), ("negotiation", "governance"),
+    ("project", "evolution"), ("risk", "assurance"),
+    ("consulting", "strategy"), ("important specialised", "assurance"),
+)
+
+
+def _domain_for_discipline(discipline: str) -> str:
+    normalized = discipline.lower()
+    for prefix, domain in DISCIPLINE_DOMAIN_PREFIXES:
+        if normalized.startswith(prefix):
+            return domain
+    return "foundation"
+
+
+def _tokens(value: str) -> set[str]:
+    return {token for token in re.findall(r"[a-z0-9]{3,}", value.lower())}
+
+
 class VentureKnowledgeCatalog:
     """Select private, component-relevant knowledge without revealing methods."""
 
@@ -85,13 +120,37 @@ class VentureKnowledgeCatalog:
         # first, then textual/domain matches in master-index order.
         selected.sort(key=lambda entry: (component_id not in entry["components"], entry["id"]))
         selected = selected[:6]
+        master = cls._master_context(component_id, domain, text)
         return {
             "knowledge_unit_ids": [entry["id"] for entry in selected],
             "diagnostic_questions": [entry["diagnostic_question"] for entry in selected],
             "concept_count": len(selected),
             "catalogue_coverage": cls.coverage_count(),
+            # Full-index selections are private persisted context.  The public
+            # Venture Builder response contains only decisions and next actions.
+            "master_concept_ids": [entry["id"] for entry in master],
+            "master_diagnostic_questions": [entry["diagnostic_question"] for entry in master],
+            "master_concept_count": len(master),
             "component_id": component_id,
         }
+
+    @classmethod
+    def _master_context(cls, component_id: str, domain: str, text: str) -> List[Dict[str, Any]]:
+        """Rank the exhaustive index for a component without exposing it."""
+        query_tokens = _tokens(f"{component_id.replace('_', ' ')} {text}")
+        ranked: List[tuple[int, Dict[str, Any]]] = []
+        for entry in MBA_MASTER_CONCEPTS:
+            entry_domain = _domain_for_discipline(entry["discipline"])
+            concept_tokens = _tokens(entry["concept"])
+            score = 4 if entry_domain == domain else 0
+            overlap = query_tokens.intersection(concept_tokens)
+            score += min(8, len(overlap) * 3)
+            if entry["concept"].lower() in text:
+                score += 8
+            if score:
+                ranked.append((score, entry))
+        ranked.sort(key=lambda item: (-item[0], item[1]["discipline"], item[1]["concept"]))
+        return [entry for _score, entry in ranked[:12]]
 
     @classmethod
     def component_coverage(cls, component_id: str) -> Iterable[Dict[str, Any]]:
