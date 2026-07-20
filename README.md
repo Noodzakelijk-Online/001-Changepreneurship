@@ -120,6 +120,8 @@ names and routing context are intentionally not returned to the founder.
 - Optional prepaid-credit replenishment uses Stripe-hosted one-time Checkout, never a subscription. Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PUBLIC_BASE_URL`, then register the signed webhook endpoint at `/api/v1/billing/stripe/webhook` before accepting payments.
 - Confirm the real deployment domain, DNS/TLS issuance, database backup and restore, monitoring, and privacy/legal review before processing customer data.
 
+See [the live-launch runbook](docs/LIVE_LAUNCH_RUNBOOK.md) for the exact deployment, Stripe webhook and operational acceptance steps.
+
 ### **Database Migrations (Inside Docker):**
 
 ```bash
