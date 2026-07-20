@@ -23,29 +23,48 @@ branch_labels = None
 depends_on = None
 
 
-def upgrade():
-    op.add_column('external_connection', sa.Column('smtp_host', sa.String(255), nullable=True))
-    op.add_column('external_connection', sa.Column('smtp_port', sa.Integer(), nullable=True))
-    op.add_column('external_connection', sa.Column('smtp_username', sa.String(255), nullable=True))
+def _has_column(table_name, column_name):
+    columns = sa.inspect(op.get_bind()).get_columns(table_name)
+    return any(column['name'] == column_name for column in columns)
 
-    op.create_table(
-        'email_send_log',
-        sa.Column('id', sa.Integer(), nullable=False),
-        sa.Column('user_id', sa.Integer(), sa.ForeignKey('user.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('venture_id', sa.Integer(), nullable=True),
-        sa.Column('action_id', sa.Integer(), sa.ForeignKey('user_action.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('connection_id', sa.Integer(), sa.ForeignKey('external_connection.id', ondelete='SET NULL'), nullable=True),
-        sa.Column('recipient_email', sa.String(255), nullable=False),
-        sa.Column('subject', sa.String(255), nullable=True),
-        sa.Column('content_hash', sa.String(64), nullable=False),
-        sa.Column('status', sa.String(20), nullable=False, server_default='PENDING'),  # PENDING|SENT|FAILED
-        sa.Column('smtp_response', sa.String(500), nullable=True),
-        sa.Column('sent_at', sa.DateTime(), nullable=True),
-        sa.Column('created_at', sa.DateTime(), nullable=False, server_default=sa.text('now()')),
-        sa.PrimaryKeyConstraint('id'),
-    )
-    op.create_index('ix_email_send_log_user_id', 'email_send_log', ['user_id'])
-    op.create_index('ix_email_send_log_action_id', 'email_send_log', ['action_id'])
+
+def _has_table(table_name):
+    return table_name in sa.inspect(op.get_bind()).get_table_names()
+
+
+def _has_index(table_name, index_name):
+    return any(index['name'] == index_name for index in sa.inspect(op.get_bind()).get_indexes(table_name))
+
+
+def upgrade():
+    if not _has_column('external_connection', 'smtp_host'):
+        op.add_column('external_connection', sa.Column('smtp_host', sa.String(255), nullable=True))
+    if not _has_column('external_connection', 'smtp_port'):
+        op.add_column('external_connection', sa.Column('smtp_port', sa.Integer(), nullable=True))
+    if not _has_column('external_connection', 'smtp_username'):
+        op.add_column('external_connection', sa.Column('smtp_username', sa.String(255), nullable=True))
+
+    if not _has_table('email_send_log'):
+        op.create_table(
+            'email_send_log',
+            sa.Column('id', sa.Integer(), nullable=False),
+            sa.Column('user_id', sa.Integer(), sa.ForeignKey('user.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('venture_id', sa.Integer(), nullable=True),
+            sa.Column('action_id', sa.Integer(), sa.ForeignKey('user_action.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('connection_id', sa.Integer(), sa.ForeignKey('external_connection.id', ondelete='SET NULL'), nullable=True),
+            sa.Column('recipient_email', sa.String(255), nullable=False),
+            sa.Column('subject', sa.String(255), nullable=True),
+            sa.Column('content_hash', sa.String(64), nullable=False),
+            sa.Column('status', sa.String(20), nullable=False, server_default='PENDING'),  # PENDING|SENT|FAILED
+            sa.Column('smtp_response', sa.String(500), nullable=True),
+            sa.Column('sent_at', sa.DateTime(), nullable=True),
+            sa.Column('created_at', sa.DateTime(), nullable=False, server_default=sa.text('now()')),
+            sa.PrimaryKeyConstraint('id'),
+        )
+    if not _has_index('email_send_log', 'ix_email_send_log_user_id'):
+        op.create_index('ix_email_send_log_user_id', 'email_send_log', ['user_id'])
+    if not _has_index('email_send_log', 'ix_email_send_log_action_id'):
+        op.create_index('ix_email_send_log_action_id', 'email_send_log', ['action_id'])
 
 
 def downgrade():

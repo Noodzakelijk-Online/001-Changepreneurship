@@ -1,0 +1,4 @@
+# Required native build steps for a reproducible frontend install and build.
+allowBuilds:
+  '@tailwindcss/oxide': true
+  esbuild: true

@@ -83,13 +83,21 @@ def update_user(user_id):
 
 @user_bp.route('/users/<int:user_id>', methods=['DELETE'])
 def delete_user(user_id):
-    current_user, session, error, status_code = verify_session_token()
+    """Retired legacy deletion route.
+
+    Account deletion must go through the privacy endpoint, which requires an
+    explicit confirmation and removes the full set of personal data. Keeping a
+    second, partial deletion path here risks leaving user-owned records behind.
+    """
+    _current_user, _session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
-    if current_user.id != user_id:
+    if _current_user.id != user_id:
         return jsonify({'error': 'Forbidden'}), 403
-    user = User.query.get_or_404(user_id)
-    db.session.delete(user)
+    return jsonify({
+        'error': 'This endpoint is retired',
+        'detail': 'Use POST /api/v1/privacy/delete-account with explicit confirmation.',
+    }), 410
 
 
 # ---------------------------------------------------------------------------
@@ -199,5 +207,3 @@ def _is_runway_stale(snapshot: dict | None) -> bool:
         return (datetime.utcnow() - updated).days > 28
     except Exception:
         return True
-    db.session.commit()
-    return '', 204

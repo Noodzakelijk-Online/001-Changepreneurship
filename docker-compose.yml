@@ -81,7 +81,7 @@ services:
       EMAIL_EXECUTOR_ENABLED: ${EMAIL_EXECUTOR_ENABLED:-false}
       
       # CORS
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org,http://localhost:3000,http://127.0.0.1:3000},http://frontend
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org}
     ports:
       - "127.0.0.1:5000:5000"  # localhost only — Caddy proxies internally
     depends_on:
@@ -94,7 +94,7 @@ services:
     networks:
       - changepreneurship-network
     healthcheck:
-      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:5000/health', timeout=5)"]
+      test: ["CMD", "python", "-c", "import requests; response = requests.get('http://localhost:5000/api/health', timeout=5); response.raise_for_status()"]
       interval: 30s
       timeout: 10s
       retries: 3
