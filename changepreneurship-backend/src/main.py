@@ -20,6 +20,7 @@ from src.models.sandbox_execution_log import SandboxExecutionLog  # noqa: F401 P
 from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
 from src.models.email_send_log import EmailSendLog  # noqa: F401 Sprint 3
 from src.utils.limiter import limiter
+from src.utils.production_config import validate_production_environment
 from src.routes.user import user_bp
 from src.routes.auth import auth_bp
 from src.routes.assessment import assessment_bp
@@ -77,6 +78,11 @@ if _flask_env == "production" and _test_helpers_enabled:
         "ENABLE_TEST_HELPERS must not be enabled when FLASK_ENV=production. "
         "Use a non-production environment for deterministic E2E fixtures."
     )
+
+if _flask_env == "production":
+    _production_config_errors = validate_production_environment()
+    if _production_config_errors:
+        raise RuntimeError("Invalid production configuration: " + "; ".join(_production_config_errors))
 
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         _test_helpers_enabled:

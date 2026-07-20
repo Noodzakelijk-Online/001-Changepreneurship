@@ -78,6 +78,14 @@ class VentureArchitectureService:
 
     VALID_APPLICABILITY = {"active_internally", "partner_provided", "outsourced", "automated", "planned", "experimenting", "deliberately_deferred", "not_applicable", "unknown"}
     VALID_MATURITY = {"unknown", "defined", "testing", "operating", "improving"}
+    RECORD_SECTIONS = {
+        "contributors": list, "boundaries": list, "assumptions": list, "evidence": list,
+        "inputs": dict, "outputs": dict, "dependencies": list, "stakeholders": list,
+        "capabilities_resources": list, "processes": list, "activities": list, "resources": list,
+        "policies": list, "business_rules": list, "data_systems": list,
+        "financial_effects": dict, "metrics": list, "metric_thresholds": list,
+        "risks_controls": list, "obligations": list, "decisions": list, "actions": list,
+    }
     DEFAULT_INPUTS = (
         ("current_state", "What is true about this area today?", True),
         ("desired_state", "What would good look like in the next stage?", True),
@@ -89,7 +97,7 @@ class VentureArchitectureService:
     def _spec(cls, component_id: str) -> Dict[str, Any]:
         for component_id_, name, domain, definition, dependencies in cls.SPECS:
             if component_id_ == component_id:
-                return {"id": component_id_, "title": name, "domain": domain, "outcome": definition, "dependencies": list(dependencies), "inputs": cls.DEFAULT_INPUTS}
+                return {"id": component_id_, "title": name, "domain": domain, "definition": definition, "outcome": definition, "dependencies": list(dependencies), "inputs": cls.DEFAULT_INPUTS}
         raise ValueError("Unknown venture component")
 
     @classmethod
@@ -105,6 +113,10 @@ class VentureArchitectureService:
     @classmethod
     def catalogue(cls, user_id: int, venture_id: int | None = None) -> Dict[str, Any]:
         records = cls._ensure_records(user_id, venture_id)
+        # A catalogue visit initializes the living venture architecture.  This
+        # must survive the request teardown even before a founder composes the
+        # first component.
+        db.session.commit()
         by_id = {record.component_id: record for record in records}
         components = [cls._component_public(cls._spec(spec[0]), by_id[spec[0]]) for spec in cls.SPECS]
         active = [record for record in records if record.applicability not in {"unknown", "planned", "deliberately_deferred", "not_applicable"}]
@@ -133,7 +145,7 @@ class VentureArchitectureService:
         spec = cls._spec(component_id)
         cls._ensure_records(user_id, venture_id)
         record = cls._record_for(user_id, venture_id, component_id)
-        for field in ("applicability", "current_state", "desired_state", "maturity_level", "accountable_owner", "confidence_level"):
+        for field in ("applicability", "lifecycle_status", "current_state", "desired_state", "maturity_level", "accountable_owner", "confidence_level"):
             if field in values:
                 value = values[field]
                 if field == "applicability" and value not in cls.VALID_APPLICABILITY:
@@ -141,6 +153,24 @@ class VentureArchitectureService:
                 if field == "maturity_level" and value not in cls.VALID_MATURITY:
                     raise ValueError("Invalid maturity level")
                 setattr(record, field, value)
+        for section, expected_type in cls.RECORD_SECTIONS.items():
+            if section in values:
+                value = values[section]
+                if not isinstance(value, expected_type):
+                    raise ValueError(f"{section} must be a {expected_type.__name__}")
+                record.set_section(section, value)
+        for field in ("target_date", "review_date"):
+            if field in values:
+                record_value = values[field]
+                if record_value in (None, ""):
+                    setattr(record, field, None)
+                elif isinstance(record_value, str):
+                    try:
+                        setattr(record, field, datetime.fromisoformat(record_value.replace("Z", "+00:00")))
+                    except ValueError as exc:
+                        raise ValueError(f"{field} must be an ISO-8601 date or datetime") from exc
+                else:
+                    raise ValueError(f"{field} must be an ISO-8601 date or datetime")
         cls._record_history(record, "component_record_updated")
         db.session.commit()
         return {"component": cls._component_public(spec, record), "record": record.to_dict()}
@@ -149,11 +179,13 @@ class VentureArchitectureService:
     def _ensure_records(cls, user_id: int, venture_id: int | None) -> List[VentureComponentRecord]:
         query = VentureComponentRecord.query.filter_by(user_id=user_id, venture_id=venture_id)
         existing = {record.component_id: record for record in query.all()}
-        for component_id, name, domain, _definition, _dependencies in cls.SPECS:
+        for component_id, name, domain, definition, _dependencies in cls.SPECS:
             if component_id not in existing:
-                record = VentureComponentRecord(user_id=user_id, venture_id=venture_id, component_id=component_id, component_name=name, domain=domain)
+                record = VentureComponentRecord(user_id=user_id, venture_id=venture_id, component_id=component_id, component_name=name, domain=domain, definition=definition)
                 existing[component_id] = record
                 db.session.add(record)
+            elif not existing[component_id].definition:
+                existing[component_id].definition = definition
         db.session.flush()
         return [existing[component_id] for component_id, *_ in cls.SPECS]
 

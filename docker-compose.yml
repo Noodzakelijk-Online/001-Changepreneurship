@@ -136,13 +136,19 @@ services:
       - "443:443"
     environment:
       CADDY_ADMIN_HASH: ${CADDY_ADMIN_HASH:?Set CADDY_ADMIN_HASH in .env}
+    command:
+      - /bin/sh
+      - -ec
+      - 'case "$$CADDY_ADMIN_HASH" in ""|*CHANGE_ME*|*change_me*|*placeholder*) echo "CADDY_ADMIN_HASH is a placeholder" >&2; exit 1;; esac; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile'
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - frontend
-      - backend
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
     networks:
       - changepreneurship-network
 

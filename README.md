@@ -49,6 +49,8 @@ This package contains the Changepreneurship platform codebase with database inte
 ### **✅ Advanced Features:**
 
 - **AI-Powered Recommendations** with success probability analysis
+- **Venture Brain and Builder** — 44 connected, persistent venture components. The Brain maps the private MBA knowledge catalogue to the relevant component, evidence request and next action; founders are never asked to navigate the underlying frameworks.
+- **Usage billing** — live provider-token cost is metered, settled against actual usage and billed at direct cost × 2.5. There are no subscription access tiers.
 - **User Dashboard** with comprehensive analytics
 - **Progress Tracking** across all 7 phases
 - **Authentication Bypass Mode** for testing (configurable)
@@ -74,7 +76,10 @@ git clone https://github.com/Noodzakelijk-Online/001-Changepreneurship.git
 cd 001-Changepreneurship
 
 # 2. Configure environment
-# Edit .env file with your settings (GROQ_API_KEY, SECRET_KEY, etc.)
+# Copy .env.example to .env and set real PostgreSQL, Redis, Flask and Caddy
+# secrets. Compose refuses to start when any of those values are blank.
+# If a live LLM provider key is configured, also set its current EUR-per-million
+# input and output token prices.
 
 # 3. Start the stack
 docker-compose up -d
@@ -96,6 +101,24 @@ docker exec changepreneurship-backend python seed_database.py
 
 **Test users:**
 Seeded/demo users are for local or E2E verification only. They must never be enabled, advertised, or accepted as production access.
+
+### Venture Brain data contract
+
+Every founder receives the same high-level Builder experience: describe the
+current state, desired state, accountable owner and key assumption. Behind that
+surface, Changepreneurship maintains a private master index of MBA concepts and
+maps relevant methods into one of 44 venture components. Each component keeps a
+durable record of its definition, boundaries, applicability, maturity, evidence,
+dependencies, stakeholders, capabilities, processes and activities, policies
+and business rules, systems, financial effects, metrics and thresholds, risks,
+obligations, decisions, actions, target/review dates and history. Framework
+names and routing context are intentionally not returned to the founder.
+
+### Commercial and launch gates
+
+- Live AI usage is refused unless both current provider price inputs are configured; this prevents invented usage receipts.
+- Before accepting paid use, connect a payment provider for credit replenishment and configure its webhooks/credentials. The code records attributable usage; it does not fabricate payment settlement.
+- Confirm the real deployment domain, DNS/TLS issuance, database backup and restore, monitoring, and privacy/legal review before processing customer data.
 
 ### **Database Migrations (Inside Docker):**
 

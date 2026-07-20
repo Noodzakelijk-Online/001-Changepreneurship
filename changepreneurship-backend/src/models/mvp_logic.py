@@ -127,6 +127,9 @@ class VentureComponentRecord(db.Model, JsonTextMixin):
     component_id = db.Column(db.String(100), nullable=False, index=True)
     component_name = db.Column(db.String(160), nullable=False)
     domain = db.Column(db.String(100), nullable=False)
+    # This is the canonical definition supplied by the venture architecture,
+    # not a founder-facing framework explanation.
+    definition = db.Column(db.Text, nullable=True)
     applicability = db.Column(db.String(40), nullable=False, default="unknown")
     lifecycle_status = db.Column(db.String(40), nullable=False, default="unknown")
     current_state = db.Column(db.Text, nullable=True)
@@ -135,6 +138,7 @@ class VentureComponentRecord(db.Model, JsonTextMixin):
     accountable_owner = db.Column(db.String(160), nullable=True)
     confidence_level = db.Column(db.String(40), nullable=False, default="low")
     contributors_json = db.Column(db.Text, nullable=False, default="[]")
+    boundaries_json = db.Column(db.Text, nullable=False, default="[]")
     assumptions_json = db.Column(db.Text, nullable=False, default="[]")
     evidence_json = db.Column(db.Text, nullable=False, default="[]")
     inputs_json = db.Column(db.Text, nullable=False, default="{}")
@@ -143,11 +147,14 @@ class VentureComponentRecord(db.Model, JsonTextMixin):
     stakeholders_json = db.Column(db.Text, nullable=False, default="[]")
     capabilities_resources_json = db.Column(db.Text, nullable=False, default="[]")
     processes_json = db.Column(db.Text, nullable=False, default="[]")
+    activities_json = db.Column(db.Text, nullable=False, default="[]")
     resources_json = db.Column(db.Text, nullable=False, default="[]")
     policies_json = db.Column(db.Text, nullable=False, default="[]")
+    business_rules_json = db.Column(db.Text, nullable=False, default="[]")
     data_systems_json = db.Column(db.Text, nullable=False, default="[]")
     financial_effects_json = db.Column(db.Text, nullable=False, default="{}")
     metrics_json = db.Column(db.Text, nullable=False, default="[]")
+    metric_thresholds_json = db.Column(db.Text, nullable=False, default="[]")
     risks_controls_json = db.Column(db.Text, nullable=False, default="[]")
     obligations_json = db.Column(db.Text, nullable=False, default="[]")
     decisions_json = db.Column(db.Text, nullable=False, default="[]")
@@ -173,18 +180,22 @@ class VentureComponentRecord(db.Model, JsonTextMixin):
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id, "component_id": self.component_id, "component_name": self.component_name,
+            "definition": self.definition,
             "domain": self.domain, "applicability": self.applicability, "lifecycle_status": self.lifecycle_status,
             "current_state": self.current_state, "desired_state": self.desired_state,
             "maturity_level": self.maturity_level, "accountable_owner": self.accountable_owner,
             "confidence_level": self.confidence_level, "contributors": self.get_section("contributors", []),
+            "boundaries": self.get_section("boundaries", []),
             "assumptions": self.get_section("assumptions", []), "evidence": self.get_section("evidence", []),
             "inputs": self.get_section("inputs", {}), "outputs": self.get_section("outputs", {}),
             "dependencies": self.get_section("dependencies", []), "stakeholders": self.get_section("stakeholders", []),
             "capabilities_resources": self.get_section("capabilities_resources", []),
-            "processes": self.get_section("processes", []),
+            "processes": self.get_section("processes", []), "activities": self.get_section("activities", []),
             "resources": self.get_section("resources", []), "policies": self.get_section("policies", []),
+            "business_rules": self.get_section("business_rules", []),
             "data_systems": self.get_section("data_systems", []), "financial_effects": self.get_section("financial_effects", {}),
-            "metrics": self.get_section("metrics", []), "risks_controls": self.get_section("risks_controls", []),
+            "metrics": self.get_section("metrics", []), "metric_thresholds": self.get_section("metric_thresholds", []),
+            "risks_controls": self.get_section("risks_controls", []),
             "obligations": self.get_section("obligations", []), "decisions": self.get_section("decisions", []),
             "actions": self.get_section("actions", []), "target_date": self.target_date.isoformat() if self.target_date else None,
             "review_date": self.review_date.isoformat() if self.review_date else None, "version": self.version,

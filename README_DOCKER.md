@@ -1,15 +1,20 @@
-# Dockerized Setup (Backend + Frontend + Postgres + Redis)
+# Dockerized production setup (Caddy + Frontend + Backend + Postgres + Redis)
 
 ## Services
-- Postgres 16 (port 5433 on host)
-- Redis 7 (port 6380 on host)
-- Backend (Flask + Gunicorn) on :5000
-- Frontend (NGINX serving built Vite app) on :5173
+- Caddy terminates TLS on :80 and :443
+- Postgres 16 is bound only to `127.0.0.1:5432`
+- Redis 7 has no host port
+- Backend (Flask + Gunicorn) is bound only to `127.0.0.1:5000`
+- Frontend (NGINX serving the Vite build) is bound only to `127.0.0.1:3000`
 
 ## Quick Start
 ```bash
 # From repo root
 cp .env.example .env  # adjust if needed
+# Set non-placeholder POSTGRES_PASSWORD, REDIS_PASSWORD, SECRET_KEY and
+# CADDY_ADMIN_HASH. Compose intentionally refuses blank values.
+# When GROQ_API_KEY (or another live LLM key) is set, also set
+# LLM_INPUT_EUR_PER_M_TOKEN and LLM_OUTPUT_EUR_PER_M_TOKEN.
 docker compose build
 docker compose up -d
 
@@ -17,8 +22,8 @@ docker compose up -d
 docker compose logs -f backend
 ```
 
-Backend API: http://localhost:5000/api/health
-Frontend UI: http://localhost:5173/
+Public UI: https://changepreneurship.duckdns.org/
+Backend health through the proxy: https://changepreneurship.duckdns.org/api/health
 
 ## Development Hints
 - For active backend coding you can still run local virtualenv; compose is mainly for integration.
@@ -40,14 +45,17 @@ docker compose build frontend --no-cache
 docker compose down -v
 ```
 
-## Next Ideas
-- Add healthcheck blocks in compose for dependency ordering.
-- Add separate worker for async tasks (e.g., Celery + Redis) if AI features expand.
-- Switch to Traefik / Caddy for SSL termination.
-# Usage-price configuration
+## Usage-price configuration
 
 When a live LLM provider is enabled, set `LLM_INPUT_EUR_PER_M_TOKEN` and
 `LLM_OUTPUT_EUR_PER_M_TOKEN` to that provider's current EUR cost per million
 tokens. The API refuses a live metered call when either is absent, so receipts
 cannot silently use an invented price. Changepreneurship bills attributable
 provider cost at the configured cost multiplied by 2.5.
+
+## Before a customer launch
+
+- Verify DNS ownership and Caddy certificate issuance for the configured domain.
+- Restore a database backup into an isolated environment and verify it before relying on backups.
+- Configure monitoring and alerting for the health endpoint, database, Redis and certificate expiry.
+- Connect a payment provider before taking money for additional usage credits; the platform records usage but does not fake a payment settlement.
