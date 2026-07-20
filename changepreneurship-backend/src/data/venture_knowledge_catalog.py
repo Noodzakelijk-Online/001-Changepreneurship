@@ -7,6 +7,8 @@ course catalogue or framework vocabulary in the product UI.
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
 
@@ -48,11 +50,24 @@ MBA_KNOWLEDGE_INDEX: tuple[Dict[str, Any], ...] = (
 )
 
 
+# The supplied master index is packaged in full (2,454 deduplicated concepts).
+# The compact entries above add decision-grade definitions and routing; this
+# complete index makes the underlying knowledge base exhaustive without
+# overwhelming founders with a giant checklist.
+MBA_MASTER_CONCEPTS: tuple[Dict[str, Any], ...] = tuple(json.loads(
+    Path(__file__).with_name("mba_master_concepts.json").read_text(encoding="utf-8")
+))
+
+
 class VentureKnowledgeCatalog:
     """Select private, component-relevant knowledge without revealing methods."""
 
     @classmethod
     def coverage_count(cls) -> int:
+        return len(MBA_MASTER_CONCEPTS)
+
+    @classmethod
+    def discipline_count(cls) -> int:
         return len(MBA_KNOWLEDGE_INDEX)
 
     @classmethod

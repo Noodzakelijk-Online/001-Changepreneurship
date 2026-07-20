@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from src.data.venture_knowledge_catalog import MBA_KNOWLEDGE_INDEX, VentureKnowledgeCatalog
+from src.data.venture_knowledge_catalog import MBA_KNOWLEDGE_INDEX, MBA_MASTER_CONCEPTS, VentureKnowledgeCatalog
 from src.models.mvp_logic import VentureComponentRecord
 from src.services.venture_architecture_service import VentureArchitectureService
 
@@ -18,8 +18,10 @@ def test_architecture_creates_all_44_persistent_components(client, monkeypatch):
     assert len(data["components"]) == 44
     assert "framework_stack" not in data["components"][0]
     assert data["components"][0]["state"]["maturity_level"] == "unknown"
-    assert VentureKnowledgeCatalog.coverage_count() == 30
+    assert VentureKnowledgeCatalog.coverage_count() == 2454
+    assert VentureKnowledgeCatalog.discipline_count() == 30
     assert len(MBA_KNOWLEDGE_INDEX) == 30
+    assert len(MBA_MASTER_CONCEPTS) == 2454
 
 
 def test_compose_persists_a_component_and_keeps_frameworks_private(client, monkeypatch):
@@ -52,7 +54,7 @@ def test_compose_persists_a_component_and_keeps_frameworks_private(client, monke
     record = VentureComponentRecord.query.filter_by(user_id=91, component_id="venture_identity").one()
     private_context = record.get_section("brain_context", {})
     assert private_context["knowledge_unit_ids"]
-    assert private_context["catalogue_coverage"] == 30
+    assert private_context["catalogue_coverage"] == 2454
 
 
 def test_component_record_can_be_updated_with_an_explicit_status(client, monkeypatch):
