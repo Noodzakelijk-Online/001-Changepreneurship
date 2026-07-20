@@ -36,6 +36,7 @@ ALL_CATEGORIES = (
 STATUS_CHARGED = 'CHARGED'
 STATUS_REFUNDED = 'REFUNDED'
 STATUS_FAILED = 'FAILED'
+STATUS_CREDITED = 'CREDITED'
 
 # A one-time introduction lets a founder experience a transparent receipt. It
 # is not a recurring subscription allowance and never unlocks feature tiers.
@@ -88,6 +89,8 @@ class CreditLedgerEntry(db.Model):
     output_tokens    = db.Column(db.Integer, nullable=False, default=0)
     provider         = db.Column(db.String(80), nullable=True)
     model            = db.Column(db.String(160), nullable=True)
+    payment_provider = db.Column(db.String(40), nullable=True)
+    provider_reference = db.Column(db.String(255), nullable=True, unique=True, index=True)
     billed_credits   = db.Column(db.Integer, nullable=False, default=0)
     balance_after    = db.Column(db.Integer, nullable=False)
     status           = db.Column(db.String(20), nullable=False, default=STATUS_CHARGED)
@@ -105,6 +108,8 @@ class CreditLedgerEntry(db.Model):
             'output_tokens': self.output_tokens,
             'provider': self.provider,
             'model': self.model,
+            'payment_provider': self.payment_provider,
+            'provider_reference': self.provider_reference,
             'billed_credits': self.billed_credits,
             'balance_after': self.balance_after,
             'status': self.status,

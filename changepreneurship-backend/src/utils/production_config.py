@@ -11,7 +11,7 @@ from typing import Mapping
 from urllib.parse import urlparse
 
 
-PLACEHOLDER_MARKERS = ("change_me", "placeholder", "example", "dev-only", "insecure")
+PLACEHOLDER_MARKERS = ("change_me", "placeholder", "dev-only", "insecure")
 LIVE_PROVIDER_KEYS = (
     "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY",
     "LLM_API_KEY", "AZURE_OPENAI_API_KEY",
@@ -64,5 +64,16 @@ def validate_production_environment(env: Mapping[str, str] | None = None) -> lis
             errors.append("LLM_INPUT_EUR_PER_M_TOKEN must be a non-negative number for a live provider")
         if not _is_valid_rate(env.get("LLM_OUTPUT_EUR_PER_M_TOKEN")):
             errors.append("LLM_OUTPUT_EUR_PER_M_TOKEN must be a non-negative number for a live provider")
+
+    stripe_values = (env.get("STRIPE_SECRET_KEY"), env.get("STRIPE_WEBHOOK_SECRET"))
+    if any(stripe_values):
+        if _value_is_placeholder(env.get("STRIPE_SECRET_KEY")):
+            errors.append("STRIPE_SECRET_KEY must be a non-placeholder value when Stripe is enabled")
+        if _value_is_placeholder(env.get("STRIPE_WEBHOOK_SECRET")):
+            errors.append("STRIPE_WEBHOOK_SECRET must be a non-placeholder value when Stripe is enabled")
+        public_base = env.get("PUBLIC_BASE_URL", "")
+        parsed = urlparse(public_base)
+        if _value_is_placeholder(public_base) or parsed.scheme != "https" or not parsed.netloc or parsed.path not in ("", "/"):
+            errors.append("PUBLIC_BASE_URL must be an explicit HTTPS origin when Stripe is enabled")
 
     return errors

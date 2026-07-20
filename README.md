@@ -117,7 +117,7 @@ names and routing context are intentionally not returned to the founder.
 ### Commercial and launch gates
 
 - Live AI usage is refused unless both current provider price inputs are configured; this prevents invented usage receipts.
-- Before accepting paid use, connect a payment provider for credit replenishment and configure its webhooks/credentials. The code records attributable usage; it does not fabricate payment settlement.
+- Optional prepaid-credit replenishment uses Stripe-hosted one-time Checkout, never a subscription. Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PUBLIC_BASE_URL`, then register the signed webhook endpoint at `/api/v1/billing/stripe/webhook` before accepting payments.
 - Confirm the real deployment domain, DNS/TLS issuance, database backup and restore, monitoring, and privacy/legal review before processing customer data.
 
 ### **Database Migrations (Inside Docker):**

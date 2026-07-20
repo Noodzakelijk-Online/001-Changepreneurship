@@ -58,4 +58,4 @@ provider cost at the configured cost multiplied by 2.5.
 - Verify DNS ownership and Caddy certificate issuance for the configured domain.
 - Restore a database backup into an isolated environment and verify it before relying on backups.
 - Configure monitoring and alerting for the health endpoint, database, Redis and certificate expiry.
-- Connect a payment provider before taking money for additional usage credits; the platform records usage but does not fake a payment settlement.
+- To enable prepaid credit replenishment, configure Stripe live/test keys and register the signed webhook endpoint `/api/v1/billing/stripe/webhook`. The flow uses one-time hosted Checkout, never subscriptions.

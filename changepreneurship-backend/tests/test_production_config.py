@@ -39,3 +39,12 @@ def test_production_config_requires_pricing_for_a_live_provider():
     assert validate_production_environment(_valid_environment(
         GROQ_API_KEY="live-key", LLM_INPUT_EUR_PER_M_TOKEN="0.15", LLM_OUTPUT_EUR_PER_M_TOKEN="0.60",
     )) == []
+
+
+def test_production_config_requires_a_verified_checkout_configuration():
+    errors = validate_production_environment(_valid_environment(STRIPE_SECRET_KEY="sk_live_valid"))
+    assert any("STRIPE_WEBHOOK_SECRET" in error for error in errors)
+    assert any("PUBLIC_BASE_URL" in error for error in errors)
+    assert validate_production_environment(_valid_environment(
+        STRIPE_SECRET_KEY="sk_live_valid", STRIPE_WEBHOOK_SECRET="whsec_valid", PUBLIC_BASE_URL="https://changepreneurship.example",
+    )) == []

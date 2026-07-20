@@ -17,7 +17,7 @@ from typing import Optional
 from src.models.assessment import db
 from src.models.credits import (
     CreditAccount, CreditLedgerEntry,
-    INTRODUCTORY_CREDITS, STATUS_CHARGED, STATUS_REFUNDED,
+    INTRODUCTORY_CREDITS, STATUS_CHARGED, STATUS_CREDITED, STATUS_REFUNDED,
     billed_credits_for,
 )
 
@@ -166,6 +166,47 @@ def settle_quote(
         entry.balance_after = account.balance
     db.session.commit()
     return entry.to_dict()
+
+
+def grant_paid_credits(
+    user_id: int,
+    credits: int,
+    amount_eur: float,
+    provider: str,
+    provider_reference: str,
+) -> tuple[dict, bool]:
+    """Credit a verified payment exactly once.
+
+    The payment provider reference is unique in the ledger, making webhook
+    retries safe.  Positive balance changes are recorded separately from usage
+    charges and never affect the monthly usage spend.
+    """
+    if credits <= 0 or amount_eur <= 0 or not provider_reference:
+        raise ValueError("A positive credit purchase with a provider reference is required")
+    existing = CreditLedgerEntry.query.filter_by(provider_reference=provider_reference).first()
+    if existing:
+        return existing.to_dict(), False
+
+    account = get_or_create_account(user_id)
+    account.balance += credits
+    entry = CreditLedgerEntry(
+        user_id=user_id,
+        account_id=account.id,
+        action_type="credit_replenishment",
+        category="CREDIT_PURCHASE",
+        description=f"Prepaid {credits} credits via {provider}",
+        actual_cost_eur=amount_eur,
+        payment_provider=provider,
+        provider_reference=provider_reference,
+        # Negative means balance was funded, not that a metered action charged
+        # the founder.  The receipt remains in the same immutable ledger.
+        billed_credits=-credits,
+        balance_after=account.balance,
+        status=STATUS_CREDITED,
+    )
+    db.session.add(entry)
+    db.session.commit()
+    return entry.to_dict(), True
 
 
 def refund(entry_id: int, user_id: int) -> bool:
