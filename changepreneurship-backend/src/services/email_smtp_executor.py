@@ -40,6 +40,14 @@ class EmailSmtpExecutor:
         from src.models.assessment import db
         from src.models.email_send_log import EmailSendLog
         from src.models.external_connection import ExternalConnection, STATUS_ACTIVE
+        from src.models.user_action import UserAction
+
+        # Serialize sends of one approved action.  The lock spans the provider
+        # call deliberately: a second web request must observe the completed
+        # audit record instead of racing a duplicate external email.
+        action = UserAction.query.filter_by(id=action.id, user_id=user_id).with_for_update().first()
+        if not action:
+            raise RuntimeError('Action no longer exists or does not belong to this user')
 
         if not connection_id:
             raise RuntimeError('EmailSmtpExecutor requires an active EMAIL connection_id')
@@ -51,6 +59,10 @@ class EmailSmtpExecutor:
             raise RuntimeError('No active EMAIL connection found for this user')
         if not connection.smtp_host:
             raise RuntimeError('EMAIL connection is missing smtp_host — reconnect the account')
+        from_address = connection.smtp_username or connection.external_account_email
+        password = connection.access_token  # decrypted transparently by the property
+        if not from_address or not password:
+            raise RuntimeError('EMAIL connection is missing an authenticated sender address or credential')
 
         data = action.action_data or {}
         draft = (action.result_data or {}).get('draft') or action.result_data or {}
@@ -90,9 +102,6 @@ class EmailSmtpExecutor:
         db.session.add(log)
         db.session.flush()
 
-        from_address = connection.smtp_username or connection.external_account_email
-        password = connection.access_token  # decrypted transparently by the property
-
         started_at = datetime.utcnow()
         try:
             msg = MIMEText(body, 'plain', 'utf-8')
@@ -110,11 +119,11 @@ class EmailSmtpExecutor:
             else:
                 with smtplib.SMTP(connection.smtp_host, port, timeout=15) as server:
                     server.ehlo()
-                    if server.has_extn('STARTTLS'):
-                        server.starttls(context=ssl.create_default_context())
-                        server.ehlo()
-                    if from_address and password:
-                        server.login(from_address, password)
+                    if not server.has_extn('STARTTLS'):
+                        raise RuntimeError('SMTP server does not offer STARTTLS; refusing plaintext credential delivery')
+                    server.starttls(context=ssl.create_default_context())
+                    server.ehlo()
+                    server.login(from_address, password)
                     response = server.sendmail(from_address, [recipient_email], msg.as_string())
 
             finished_at = datetime.utcnow()
@@ -124,7 +133,7 @@ class EmailSmtpExecutor:
             connection.last_used_at = finished_at
             db.session.commit()
 
-        except (smtplib.SMTPException, OSError) as exc:
+        except (smtplib.SMTPException, OSError, RuntimeError) as exc:
             log.status = 'FAILED'
             log.smtp_response = str(exc)[:500]
             db.session.commit()
