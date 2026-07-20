@@ -34,4 +34,4 @@ def test_legacy_user_delete_is_retired_without_deleting_account(app, client):
 
 
 def test_migration_bootstrap_targets_the_current_migration_head():
-    assert get_head_revision() == '20260720_01_merge_heads'
+    assert get_head_revision() == '20260720_02_venture_components'

@@ -61,6 +61,7 @@ from src.routes.venture_changes import venture_changes_bp  # P3-2
 from src.routes.metrics import metrics_bp  # P7-1
 from src.routes.billing import billing_bp  # TASK-17
 from src.routes.growth_strategy import growth_strategy_bp
+from src.routes.venture_builder import venture_builder_bp
 from src.routes.credits import credits_bp  # Sprint 2 — Venture Credits ledger
 from src.routes.professional_review import professional_review_bp  # S8-2
 from src.routes.privacy import privacy_bp  # S11-1
@@ -205,6 +206,7 @@ app.register_blueprint(professional_review_bp, url_prefix="/api/v1")  # S8-2
 app.register_blueprint(privacy_bp, url_prefix="/api/v1")  # S11-1
 app.register_blueprint(billing_bp, url_prefix="/api/v1")  # TASK-17
 app.register_blueprint(growth_strategy_bp, url_prefix="/api/v1")
+app.register_blueprint(venture_builder_bp, url_prefix="/api/v1")
 app.register_blueprint(credits_bp, url_prefix="/api/v1")  # Sprint 2 — Venture Credits ledger
 app.register_blueprint(llm_status_bp, url_prefix="/api/v1")  # TASK-2 LLM fallback
 app.register_blueprint(mvp_bp, url_prefix="/api/mvp")

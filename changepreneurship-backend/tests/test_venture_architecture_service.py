@@ -1,0 +1,57 @@
+from types import SimpleNamespace
+
+from src.services.venture_architecture_service import VentureArchitectureService
+
+
+def _session():
+    return SimpleNamespace(id=91), None, None, 200
+
+
+def test_architecture_creates_all_44_persistent_components(client, monkeypatch):
+    monkeypatch.setattr("src.routes.venture_builder.verify_session_token", _session)
+    response = client.get("/api/v1/venture-builder/components")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["summary"]["total"] == 44
+    assert len(data["components"]) == 44
+    assert "framework_stack" not in data["components"][0]
+    assert data["components"][0]["state"]["maturity_level"] == "unknown"
+
+
+def test_compose_persists_a_component_and_keeps_frameworks_private(client, monkeypatch):
+    monkeypatch.setattr("src.routes.venture_builder.verify_session_token", _session)
+    payload = {
+        "inputs": {
+            "current_state": "We have a working name and operate in the Netherlands.",
+            "desired_state": "A clear boundary for the first launch.",
+            "accountable_owner": "Founder",
+            "key_assumption": "The first target segment recognises the stated problem.",
+        }
+    }
+    response = client.post("/api/v1/venture-builder/components/venture_identity/compose", json=payload)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["status"] == "ready_for_review"
+    assert data["record"]["lifecycle_status"] == "unknown"  # status is represented by applicability
+    assert data["record"]["applicability"] == "active_internally"
+    assert data["record"]["maturity_level"] == "testing"
+    assert data["record"]["inputs"]["current_state"].startswith("We have")
+    assert "capabilities_resources" in data["record"]
+    assert "processes" in data["record"]
+    catalogue = client.get("/api/v1/venture-builder/components").get_json()
+    component = next(item for item in catalogue["components"] if item["id"] == "venture_identity")
+    assert component["draft_inputs"]["current_state"].startswith("We have")
+    assert "framework" not in str(data).lower()
+
+
+def test_component_record_can_be_updated_with_an_explicit_status(client, monkeypatch):
+    monkeypatch.setattr("src.routes.venture_builder.verify_session_token", _session)
+    client.get("/api/v1/venture-builder/components")
+    response = client.put("/api/v1/venture-builder/components/physical_footprint", json={
+        "applicability": "not_applicable", "current_state": "Remote-first with no leased premises.",
+        "desired_state": "Keep this decision under quarterly review.", "maturity_level": "defined",
+    })
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["record"]["applicability"] == "not_applicable"
+    assert data["record"]["maturity_level"] == "defined"

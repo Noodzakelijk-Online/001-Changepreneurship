@@ -64,6 +64,7 @@ import PhaseCompletionPanel from "./components/assessment/PhaseCompletionPanel.j
 import VentureProfilePage from "./pages/VentureProfilePage.jsx";
 import ActionCenterPage from "./pages/ActionCenterPage.jsx";
 import StrategyEnginePage from "./pages/StrategyEnginePage.jsx";
+import VentureBuilderPage from "./pages/VentureBuilderPage.jsx";
 import EvidenceLedgerPage from "./pages/EvidenceLedgerPage.jsx"; // Sprint E3
 import GraduationPage from "./pages/GraduationPage.jsx"; // Sprint P5
 import OperatingModePage from "./pages/OperatingModePage.jsx"; // Sprint P5
@@ -570,6 +571,7 @@ function App() {
                 <Route path="/ai-insights" element={<AIInsightsPage />} />
                 <Route path="/ai-insights/recommendations" element={<AIInsightsPage />} />
                 <Route path="/strategy-engine" element={<StrategyEnginePage />} />
+                <Route path="/venture-builder" element={<VentureBuilderPage />} />
                 <Route path="/evidence-ledger" element={<EvidenceLedgerPage />} />{/* Sprint E3 */}
                 <Route path="/mvp-action-review" element={
                   <React.Suspense fallback={<div className="p-8 text-slate-500">Loading MVP action review...</div>}>
