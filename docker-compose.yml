@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-changepreneurship}
       POSTGRES_USER: ${POSTGRES_USER:-admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
       - "127.0.0.1:5432:5432"  # localhost only — access via SSH tunnel
@@ -26,12 +26,12 @@ services:
     image: redis:7-alpine
     container_name: changepreneurship-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     # No port exposure — internal network only
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}", "--no-auth-warning", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -47,21 +47,26 @@ services:
     restart: unless-stopped
     environment:
       # Database
-      DATABASE_URL: postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-changepreneurship}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-changepreneurship}
       
       # Redis
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
       
       # Flask
       FLASK_APP: src.main:app
       FLASK_ENV: production
-      SECRET_KEY: ${SECRET_KEY}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       
       # LLM Settings
       USE_LLM: "true"
       LLM_CONSENSUS: "true"
       LLM_PROVIDER: "groq"
       LLM_MODEL: "llama-3.3-70b-versatile"
+      # Required by the backend before it can charge for a live provider call.
+      # Keep blank when no live provider key is configured; the backend will
+      # fail that request safely instead of guessing a price.
+      LLM_INPUT_EUR_PER_M_TOKEN: ${LLM_INPUT_EUR_PER_M_TOKEN:-}
+      LLM_OUTPUT_EUR_PER_M_TOKEN: ${LLM_OUTPUT_EUR_PER_M_TOKEN:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
@@ -130,7 +135,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      CADDY_ADMIN_HASH: ${CADDY_ADMIN_HASH}
+      CADDY_ADMIN_HASH: ${CADDY_ADMIN_HASH:?Set CADDY_ADMIN_HASH in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
