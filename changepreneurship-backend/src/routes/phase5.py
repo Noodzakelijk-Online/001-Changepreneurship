@@ -149,15 +149,6 @@ def submit_concept_test():
     if error:
         return jsonify(error), code
 
-    # TASK-17: Subscription gate — Phase 5 requires EXPLORER tier or above
-    try:
-        from src.services.subscription_service import SubscriptionService
-        gate = SubscriptionService().ensure_access(user.id, 'phase5')
-        if gate:
-            return jsonify(gate[0]), gate[1]
-    except Exception:
-        pass  # Fail-open: subscription check must not block access on error
-
     locked = require_phase_unlocked(user.id, 'product_concept_testing')
     if locked:
         return locked

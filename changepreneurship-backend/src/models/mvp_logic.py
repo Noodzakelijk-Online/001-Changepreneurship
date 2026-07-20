@@ -152,6 +152,9 @@ class VentureComponentRecord(db.Model, JsonTextMixin):
     obligations_json = db.Column(db.Text, nullable=False, default="[]")
     decisions_json = db.Column(db.Text, nullable=False, default="[]")
     actions_json = db.Column(db.Text, nullable=False, default="[]")
+    # Internal-only routing context.  It must never be serialised through
+    # to_dict(): founders should see decisions and evidence, not methods.
+    brain_context_json = db.Column(db.Text, nullable=False, default="{}")
     version = db.Column(db.Integer, nullable=False, default=1)
     version_history_json = db.Column(db.Text, nullable=False, default="[]")
     target_date = db.Column(db.DateTime, nullable=True)

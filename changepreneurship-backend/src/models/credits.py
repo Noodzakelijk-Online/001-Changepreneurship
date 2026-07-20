@@ -2,14 +2,8 @@
 Credit ledger models — Sprint 2 (CEO §8.1 "Venture Credits")
 =============================================================
 CEO §8.1 is explicit that a flat all-inclusive subscription must NOT be the
-platform's primary monetization model. The mandated model is resource-metered
-usage priced at actual cost x 2.5, paid for with a credit balance ("Venture
-Credits"), on top of a thin subscription layer that only grants dashboard
-access + a monthly credit allowance (CEO's "hybrid subscription+metered model").
-
-This file adds the metering layer without removing UserSubscription — the
-tier system still gates *phase access*; CreditAccount/CreditLedgerEntry gate
-*resource-consuming actions* within whatever phases the tier already allows.
+platform's monetization model. The mandated model is resource-metered usage
+priced at actual cost x 2.5 and paid from a transparent credit balance.
 
 Pricing constants (CEO §8.1, worked examples 19883-19908):
   actual cost EUR 0.40 -> billed EUR 1.00 (10 credits)
@@ -43,15 +37,9 @@ STATUS_CHARGED = 'CHARGED'
 STATUS_REFUNDED = 'REFUNDED'
 STATUS_FAILED = 'FAILED'
 
-# Starter monthly credit allowance per subscription tier — the "hybrid
-# subscription+metered model" base layer (CEO §8.1 19790-19805). Deliberately
-# simple defaults; institutional/custom allowances are a separate feature.
-TIER_MONTHLY_ALLOWANCE = {
-    'FREE': 50,
-    'EXPLORER': 300,
-    'BUILDER': 800,
-    'PRO': 2000,
-}
+# A one-time introduction lets a founder experience a transparent receipt. It
+# is not a recurring subscription allowance and never unlocks feature tiers.
+INTRODUCTORY_CREDITS = 50
 
 
 def billed_credits_for(actual_cost_eur: float) -> int:
@@ -96,6 +84,10 @@ class CreditLedgerEntry(db.Model):
     category         = db.Column(db.String(40), nullable=False)   # one of ALL_CATEGORIES
     description      = db.Column(db.String(255), nullable=True)
     actual_cost_eur  = db.Column(db.Float, nullable=False, default=0.0)
+    input_tokens     = db.Column(db.Integer, nullable=False, default=0)
+    output_tokens    = db.Column(db.Integer, nullable=False, default=0)
+    provider         = db.Column(db.String(80), nullable=True)
+    model            = db.Column(db.String(160), nullable=True)
     billed_credits   = db.Column(db.Integer, nullable=False, default=0)
     balance_after    = db.Column(db.Integer, nullable=False)
     status           = db.Column(db.String(20), nullable=False, default=STATUS_CHARGED)
@@ -109,6 +101,10 @@ class CreditLedgerEntry(db.Model):
             'category': self.category,
             'description': self.description,
             'actual_cost_eur': self.actual_cost_eur,
+            'input_tokens': self.input_tokens,
+            'output_tokens': self.output_tokens,
+            'provider': self.provider,
+            'model': self.model,
             'billed_credits': self.billed_credits,
             'balance_after': self.balance_after,
             'status': self.status,

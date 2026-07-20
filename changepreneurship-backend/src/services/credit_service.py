@@ -11,57 +11,35 @@ monthly cap — no hidden meter, no surprise debt.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 
 from src.models.assessment import db
 from src.models.credits import (
     CreditAccount, CreditLedgerEntry,
-    TIER_MONTHLY_ALLOWANCE, STATUS_CHARGED, STATUS_REFUNDED,
+    INTRODUCTORY_CREDITS, STATUS_CHARGED, STATUS_REFUNDED,
     billed_credits_for,
 )
-
-CYCLE_LENGTH_DAYS = 30
-
-
-def _current_tier(user_id: int) -> str:
-    try:
-        from src.models.subscription import UserSubscription, TIER_FREE
-        sub = UserSubscription.query.filter_by(user_id=user_id).first()
-        return sub.effective_tier() if sub else TIER_FREE
-    except Exception:
-        return 'FREE'
-
 
 def get_or_create_account(user_id: int) -> CreditAccount:
     account = CreditAccount.query.filter_by(user_id=user_id).first()
     if account:
-        _maybe_reset_cycle(account, user_id)
+        # Retire the old tier-derived cap without granting recurring credits.
+        if account.monthly_cap in {50, 300, 800, 2000}:
+            account.monthly_cap = None
+            db.session.flush()
         return account
 
-    allowance = TIER_MONTHLY_ALLOWANCE.get(_current_tier(user_id), TIER_MONTHLY_ALLOWANCE['FREE'])
     account = CreditAccount(
         user_id=user_id,
-        balance=allowance,
-        monthly_cap=allowance,
+        balance=INTRODUCTORY_CREDITS,
+        monthly_cap=None,
         monthly_spend=0,
         cycle_started_at=datetime.utcnow(),
     )
     db.session.add(account)
     db.session.flush()
     return account
-
-
-def _maybe_reset_cycle(account: CreditAccount, user_id: int) -> None:
-    """Roll the monthly allowance forward if the 30-day cycle has elapsed."""
-    if datetime.utcnow() - account.cycle_started_at < timedelta(days=CYCLE_LENGTH_DAYS):
-        return
-    allowance = TIER_MONTHLY_ALLOWANCE.get(_current_tier(user_id), TIER_MONTHLY_ALLOWANCE['FREE'])
-    account.balance = allowance
-    account.monthly_cap = allowance
-    account.monthly_spend = 0
-    account.cycle_started_at = datetime.utcnow()
-    db.session.flush()
 
 
 def get_balance(user_id: int) -> dict:
@@ -91,6 +69,10 @@ def charge(
     category: str,
     actual_cost_eur: float,
     description: Optional[str] = None,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
 ) -> tuple[bool, dict]:
     """
     Attempt to charge a metered action. Returns (allowed, info).
@@ -133,6 +115,10 @@ def charge(
         category=category,
         description=description,
         actual_cost_eur=actual_cost_eur,
+        input_tokens=max(0, int(input_tokens or 0)),
+        output_tokens=max(0, int(output_tokens or 0)),
+        provider=provider,
+        model=model,
         billed_credits=credits_needed,
         balance_after=account.balance,
         status=STATUS_CHARGED,
@@ -141,6 +127,45 @@ def charge(
     db.session.commit()
 
     return True, {'entry': entry.to_dict(), 'balance': account.balance}
+
+
+def settle_quote(
+    entry_id: int,
+    user_id: int,
+    actual_cost_eur: float,
+    input_tokens: int,
+    output_tokens: int,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+) -> dict | None:
+    """Settle a conservative token quote to actual provider-reported usage.
+
+    Quotes must never be increased after a provider call.  Any unused reserved
+    credits are returned immediately, so the receipt shows the actual cost.
+    """
+    entry = CreditLedgerEntry.query.filter_by(id=entry_id, user_id=user_id, status=STATUS_CHARGED).first()
+    if not entry:
+        return None
+    actual_credits = billed_credits_for(actual_cost_eur)
+    if actual_credits > entry.billed_credits:
+        raise ValueError("Actual usage exceeds the approved usage quote")
+
+    refund_credits = entry.billed_credits - actual_credits
+    account = CreditAccount.query.filter_by(id=entry.account_id).first()
+    if account and refund_credits:
+        account.balance += refund_credits
+        account.monthly_spend = max(0, account.monthly_spend - refund_credits)
+
+    entry.actual_cost_eur = actual_cost_eur
+    entry.input_tokens = max(0, int(input_tokens or 0))
+    entry.output_tokens = max(0, int(output_tokens or 0))
+    entry.provider = provider or entry.provider
+    entry.model = model or entry.model
+    entry.billed_credits = actual_credits
+    if account:
+        entry.balance_after = account.balance
+    db.session.commit()
+    return entry.to_dict()
 
 
 def refund(entry_id: int, user_id: int) -> bool:

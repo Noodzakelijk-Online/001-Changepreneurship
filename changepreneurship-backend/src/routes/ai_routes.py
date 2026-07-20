@@ -4,13 +4,14 @@ Multi-LLM business insights endpoints
 """
 from flask import Blueprint, jsonify, request
 from src.services.ai_consensus import AIConsensusService
-from src.services.insights_report_service import InsightsReportService
+from src.services.insights_report_service import InsightsReportService, SYSTEM_PROMPT
 from src.services.phase_summary_service import PhaseSummaryService
 from src.models.assessment import Assessment, AssessmentResponse
 from src.utils.auth import verify_session_token
 from src.utils.assessment_collector import collect_assessment_data
 from src.services import credit_service
 from src.models.credits import CATEGORY_AI_REASONING
+from src.services.token_pricing import configured as token_pricing_configured, cost_eur, quote
 from src.models.data_consent_log import has_consent, CATEGORY_AI_PROCESSING
 import logging
 
@@ -18,9 +19,7 @@ logger = logging.getLogger(__name__)
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 
-# Sprint 2 placeholder: flat per-call cost estimate for one insights-report
-# generation until real per-token pricing is wired up (SPRINT_TASKS.md Sprint 2).
-INSIGHTS_REPORT_ACTUAL_COST_EUR = 0.50
+INSIGHTS_REPORT_MAX_OUTPUT_TOKENS = 8192
 
 
 @ai_bp.route('/consensus', methods=['GET'])
@@ -153,17 +152,31 @@ def get_insights_report():
 
         assessment_data = collect_assessment_data(user.id)
 
-        # Sprint 2: metered charge — only for a real generation, never for a cache hit
-        # (CEO §8.1 "no incurred cost means no passed-on cost").
+        # Reserve a conservative token quote only for a live provider call,
+        # then settle the receipt to its provider-reported actual usage.
         charge_entry_id = None
-        will_call_llm = force_refresh or not service.will_hit_cache(user.id, assessment_data)
+        usage_quote = None
+        will_call_llm = (force_refresh or not service.will_hit_cache(user.id, assessment_data)) and bool(service.groq_key)
         if will_call_llm:
+            if not token_pricing_configured():
+                return jsonify({
+                    'success': False,
+                    'error': 'Token pricing must be configured before live provider usage is enabled.',
+                }), 503
+            usage_quote = quote(
+                SYSTEM_PROMPT + service._build_user_prompt(assessment_data),
+                INSIGHTS_REPORT_MAX_OUTPUT_TOKENS,
+            )
             allowed, info = credit_service.charge(
                 user_id=user.id,
                 action_type='ai_insights_report',
                 category=CATEGORY_AI_REASONING,
-                actual_cost_eur=INSIGHTS_REPORT_ACTUAL_COST_EUR,
-                description='AI Insights Report (Groq generation)',
+                actual_cost_eur=usage_quote['actual_cost_eur'],
+                description='AI Insights Report token usage',
+                input_tokens=usage_quote['input_tokens'],
+                output_tokens=usage_quote['output_tokens'],
+                provider='groq',
+                model=service.groq_model,
             )
             if not allowed:
                 return jsonify({
@@ -176,9 +189,19 @@ def get_insights_report():
 
         report = service.generate_report(user.id, assessment_data)
 
-        # If the LLM call failed, no value was delivered — refund the charge.
-        if charge_entry_id and report.get('_fallback'):
+        # Fallbacks have no attributable provider cost.  Successful live calls
+        # settle down to their exact provider usage and return unused credits.
+        usage_receipt = None
+        metering = report.pop('_metering', None)
+        if charge_entry_id and (report.get('_fallback') or not metering):
             credit_service.refund(charge_entry_id, user.id)
+        elif charge_entry_id:
+            actual_cost = cost_eur(metering['input_tokens'], metering['output_tokens'])
+            usage_receipt = credit_service.settle_quote(
+                charge_entry_id, user.id, actual_cost,
+                metering['input_tokens'], metering['output_tokens'],
+                metering.get('provider'), metering.get('model'),
+            )
 
         # P5-1: Wrap with governance envelope so every AI response is labeled
         governance_meta = {'label': 'AI_INTERPRETATION'}
@@ -199,6 +222,7 @@ def get_insights_report():
             'success': True,
             'report': report,
             'governance': governance_meta,
+            'usage_receipt': usage_receipt,
         }), 200
 
     except Exception as e:

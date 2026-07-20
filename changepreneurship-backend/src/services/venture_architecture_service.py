@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterable, List
 
 from src.models.assessment import db
 from src.models.mvp_logic import VentureComponentRecord
+from src.data.venture_knowledge_catalog import VentureKnowledgeCatalog
 
 
 class VentureArchitectureService:
@@ -121,9 +122,11 @@ class VentureArchitectureService:
         status = "needs_input" if missing else "ready_for_review"
         decision = cls._decision(spec, cleaned, missing)
         action = cls._action(spec, cleaned, missing)
-        cls._save_build(record, spec, cleaned, missing, decision, action)
+        brain_context = VentureKnowledgeCatalog.context_for(component_id, spec["domain"], cleaned)
+        cls._save_build(record, spec, cleaned, missing, decision, action, brain_context)
         db.session.commit()
-        return {"component": cls._component_public(spec, record), "record": record.to_dict(), "status": status, "missing_inputs": missing, "decision": decision, "evidence_request": cls._evidence_request(spec, cleaned, missing), "action_card": action, "build_steps": cls._build_steps(spec, missing)}
+        next_focus = cls._next_focus(cls._ensure_records(user_id, venture_id))
+        return {"component": cls._component_public(spec, record), "record": record.to_dict(), "status": status, "missing_inputs": missing, "decision": decision, "evidence_request": cls._evidence_request(spec, cleaned, missing), "action_card": action, "build_steps": cls._build_steps(spec, missing), "next_focus": next_focus}
 
     @classmethod
     def update(cls, user_id: int, component_id: str, values: Dict[str, Any], venture_id: int | None = None) -> Dict[str, Any]:
@@ -159,7 +162,7 @@ class VentureArchitectureService:
         return VentureComponentRecord.query.filter_by(user_id=user_id, venture_id=venture_id, component_id=component_id).first()
 
     @classmethod
-    def _save_build(cls, record: VentureComponentRecord, spec: Dict[str, Any], values: Dict[str, str], missing: List[str], decision: str, action: Dict[str, str]) -> None:
+    def _save_build(cls, record: VentureComponentRecord, spec: Dict[str, Any], values: Dict[str, str], missing: List[str], decision: str, action: Dict[str, str], brain_context: Dict[str, Any]) -> None:
         record.current_state = values.get("current_state") or record.current_state
         record.desired_state = values.get("desired_state") or record.desired_state
         record.accountable_owner = values.get("accountable_owner") or record.accountable_owner
@@ -172,6 +175,7 @@ class VentureArchitectureService:
         record.set_section("decisions", [{"summary": decision, "at": datetime.now().isoformat()}])
         record.set_section("actions", [action])
         record.set_section("outputs", {"next_action": action["title"], "decision": decision})
+        record.set_section("brain_context", brain_context)
         cls._record_history(record, "component_composed")
 
     @staticmethod

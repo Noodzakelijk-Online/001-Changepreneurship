@@ -483,9 +483,9 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
       })
 
       if (!res.success) {
-        // TASK-17: Subscription gate — redirect to /pricing on 402
-        if (res.requiresUpgrade) {
-          navigate(res.upgradeUrl || '/pricing')
+        // A metered request may be blocked before cost is incurred.
+        if (res.requiresCredits) {
+          navigate(res.billingUrl || '/billing')
           return
         }
         throw new Error(res.error || 'Server error')

@@ -386,7 +386,17 @@ class InsightsReportService:
         f"[InsightsReport] Groq response in {elapsed:.2f}s, "
         f"{len(raw)} chars, model={self.groq_model}"
       )
-      return json.loads(raw)
+      report = json.loads(raw)
+      usage = getattr(completion, "usage", None)
+      # Keep provider metering alongside the internal report only.  The route
+      # consumes it into a receipt and removes it before returning the report.
+      report["_metering"] = {
+        "provider": "groq",
+        "model": self.groq_model,
+        "input_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
+        "output_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
+      }
+      return report
 
     except json.JSONDecodeError as e:
       logger.error(f"[InsightsReport] JSON parse error: {e}")

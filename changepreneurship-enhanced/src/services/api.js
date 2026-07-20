@@ -66,14 +66,14 @@ class ApiService {
       const error =
         (data && (data.error || data.message)) ||
         `HTTP ${response.status}: ${response.statusText}`;
-      // TASK-17: surface subscription gate rejections with upgrade info
+      // Metered work is blocked before cost is incurred when the usage balance
+      // is insufficient; this is not a subscription upgrade path.
       if (response.status === 402) {
         return {
           success: false,
           error,
-          requiresUpgrade: true,
-          upgradeUrl: (data && data.upgrade_url) || '/pricing',
-          minimumTier: (data && data.minimum_tier) || 'EXPLORER',
+          requiresCredits: true,
+          billingUrl: '/billing',
         };
       }
       // Sprint 4: surface consent-gate rejections (e.g. AI_PROCESSING) so the UI

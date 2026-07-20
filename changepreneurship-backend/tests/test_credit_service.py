@@ -31,7 +31,7 @@ def test_billed_credits_for_zero_cost_is_zero():
 
 # ── Account lifecycle ────────────────────────────────────────────────────────
 
-def test_new_account_seeds_free_tier_allowance(app):
+def test_new_account_seeds_a_one_time_introduction_without_a_tier_cap(app):
     with app.app_context():
         user = _make_user()
         db.session.commit()
@@ -40,7 +40,7 @@ def test_new_account_seeds_free_tier_allowance(app):
         db.session.commit()
 
         assert account.balance == 50
-        assert account.monthly_cap == 50
+        assert account.monthly_cap is None
         assert account.monthly_spend == 0
 
 
@@ -126,6 +126,20 @@ def test_charge_blocks_when_monthly_cap_reached_even_with_balance(app):
         assert account.balance == 1000  # unchanged
 
 
+def test_legacy_tier_cap_is_retired_without_minting_more_credits(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+        account = credit_service.get_or_create_account(user.id)
+        account.balance = 17
+        account.monthly_cap = 300  # legacy Explorer allowance
+        db.session.commit()
+
+        refreshed = credit_service.get_or_create_account(user.id)
+        assert refreshed.balance == 17
+        assert refreshed.monthly_cap is None
+
+
 def test_charge_with_zero_actual_cost_never_blocks_and_charges_nothing(app):
     """CEO §8.1 'no incurred cost means no passed-on cost' (19980-19983)."""
     with app.app_context():
@@ -185,6 +199,28 @@ def test_refund_is_not_double_spendable(app):
         assert credit_service.refund(entry_id, user.id) is False
         account = credit_service.get_or_create_account(user.id)
         assert account.balance == 50
+
+
+def test_settle_quote_returns_unused_credits_and_records_actual_tokens(app):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+        allowed, info = credit_service.charge(
+            user_id=user.id, action_type="quoted_ai", category="AI_REASONING",
+            actual_cost_eur=0.40, input_tokens=4000, output_tokens=8000,
+            provider="groq", model="quoted-model",
+        )
+        assert allowed is True
+
+        receipt = credit_service.settle_quote(
+            info["entry"]["id"], user.id, actual_cost_eur=0.20,
+            input_tokens=120, output_tokens=80, provider="groq", model="actual-model",
+        )
+        assert receipt["billed_credits"] == 5
+        assert receipt["input_tokens"] == 120
+        assert receipt["output_tokens"] == 80
+        assert receipt["model"] == "actual-model"
+        assert credit_service.get_or_create_account(user.id).balance == 45
 
 
 def test_get_history_returns_most_recent_first(app):

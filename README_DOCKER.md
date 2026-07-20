@@ -44,3 +44,10 @@ docker compose down -v
 - Add healthcheck blocks in compose for dependency ordering.
 - Add separate worker for async tasks (e.g., Celery + Redis) if AI features expand.
 - Switch to Traefik / Caddy for SSL termination.
+# Usage-price configuration
+
+When a live LLM provider is enabled, set `LLM_INPUT_EUR_PER_M_TOKEN` and
+`LLM_OUTPUT_EUR_PER_M_TOKEN` to that provider's current EUR cost per million
+tokens. The API refuses a live metered call when either is absent, so receipts
+cannot silently use an invented price. Changepreneurship bills attributable
+provider cost at the configured cost multiplied by 2.5.
