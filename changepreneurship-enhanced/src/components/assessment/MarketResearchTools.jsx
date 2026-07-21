@@ -1,9 +1,8 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import AssessmentShell from './AssessmentShell'
 import { BarChart3, Users, Globe, Target, Shield, FileText, Sparkles } from 'lucide-react'
 import { useAssessment } from '../../contexts/AssessmentContext'
 import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
-import apiService from '../../services/api'
 import EvidencePromptBanner from '../evidence/EvidencePromptBanner'
 
 const PROFILE_DISPLAY = {
@@ -47,11 +46,14 @@ const MarketResearchTools = () => {
   const [currentSection, setCurrentSection] = useState('competitive-analysis')
   const [sectionProgress, setSectionProgress] = useState({})
   
-  const marketResearchData = assessmentData['market_research'] || {}
-  const responses = marketResearchData.responses || {}
+  const marketResearchCompleted = assessmentData.market_research?.completed ?? false
+  const responses = useMemo(
+    () => assessmentData.market_research?.responses || {},
+    [assessmentData.market_research?.responses],
+  )
 
   // Assessment sections configuration
-  const sections = [
+  const sections = useMemo(() => [
     {
       id: 'competitive-analysis',
       title: 'Competitive Landscape',
@@ -100,46 +102,29 @@ const MarketResearchTools = () => {
       duration: '10 minutes',
       questions: []
     }
-  ]
-
-  // Calculate overall progress
-  const calculateOverallProgress = () => {
-    const totalSections = sections.length - 1 // Exclude results section
-    const completedSections = Object.values(sectionProgress).filter(progress => progress >= 100).length
-    return Math.round((completedSections / totalSections) * 100)
-  }
-
-  // Calculate section progress
-  const calculateSectionProgress = (sectionId) => {
-    const section = sections.find(s => s.id === sectionId)
-    if (!section || !section.questions) return 0
-    
-    const sectionResponses = responses[sectionId] || {}
-    const answeredQuestions = Object.keys(sectionResponses).length
-    const totalQuestions = section.questions.length
-    
-    return totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
-  }
+  ], [])
 
   // Update section progress when responses change
   useEffect(() => {
     const newProgress = {}
     sections.forEach(section => {
       if (section.questions) {
-        newProgress[section.id] = calculateSectionProgress(section.id)
+        const answeredQuestions = Object.keys(responses[section.id] || {}).length
+        const totalQuestions = section.questions.length
+        newProgress[section.id] = totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
       }
     })
     setSectionProgress(newProgress)
     
-    // Update overall progress
-    const overallProgress = calculateOverallProgress()
+    const totalSections = sections.length - 1
+    const completedSections = Object.values(newProgress).filter(progress => progress >= 100).length
+    const overallProgress = Math.round((completedSections / totalSections) * 100)
     updateProgress('market_research', overallProgress)
     
-    // Complete phase if all sections are done
-    if (overallProgress >= 100 && !marketResearchData.completed) {
+    if (overallProgress >= 100 && !marketResearchCompleted) {
       completePhase('market_research')
     }
-  }, [responses])
+  }, [responses, sections, marketResearchCompleted, updateProgress, completePhase])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('market_research', questionId, answer, sectionId)

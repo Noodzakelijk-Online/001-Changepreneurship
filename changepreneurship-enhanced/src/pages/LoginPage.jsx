@@ -6,7 +6,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { Loader2, Eye, EyeOff, Brain } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
-import { isOnboardingDone, markOnboardingDone } from "@/pages/OnboardingPage.jsx";
+import { markOnboardingDone } from "@/pages/OnboardingPage.jsx";
 import apiService from "@/services/api";
 import "./LoginPage.css";
 

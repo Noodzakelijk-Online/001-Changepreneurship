@@ -90,7 +90,7 @@ const AutoSaveManager = ({ data, onSave, saveInterval = 30000 }) => {
     const backup = localStorage.getItem('changepreneurship_assessment_backup')
     if (backup) {
       try {
-        const { data: backupData, timestamp } = JSON.parse(backup)
+        const { timestamp } = JSON.parse(backup)
         const backupAge = Date.now() - timestamp
         
         // If backup is less than 1 hour old, it might be useful

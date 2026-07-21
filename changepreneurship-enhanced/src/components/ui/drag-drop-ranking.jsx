@@ -45,8 +45,8 @@ const DragDropRanking = ({
   const [rankings, setRankings] = useState([]); // array of { value, label }
   const [unrankedItems, setUnrankedItems] = useState([]); // array of { value, label }
   const [dragged, setDragged] = useState(null); // { value, source: 'ranked'|'unranked' }
-  const [dragOverIndex, setDragOverIndex] = useState(null);
-  const [isKeyboardMode, setIsKeyboardMode] = useState(false);
+  const [, setDragOverIndex] = useState(null);
+  const [, setIsKeyboardMode] = useState(false);
 
   // Initial sync/when props change, but only if different
   useEffect(() => {
@@ -228,15 +228,6 @@ const DragDropRanking = ({
   const onKeyDownRankedItem = (e, index) => {
     if (e.key === 'ArrowUp') { e.preventDefault(); moveItem(index, 'up'); }
     if (e.key === 'ArrowDown') { e.preventDefault(); moveItem(index, 'down'); }
-  };
-
-  const addToRanking = (option) => {
-    if (maxRankings && rankings.length >= maxRankings) return;
-    if (rankings.some((r) => r.value === option.value)) return;
-    const next = [...rankings, { value: option.value, label: option.label }];
-    setRankings(next);
-    setUnrankedItems((prev) => prev.filter((u) => u.value !== option.value));
-    emit(next);
   };
 
   const removeFromRanking = (val) => {

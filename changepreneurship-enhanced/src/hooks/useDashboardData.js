@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import apiService from '../services/api'
 
@@ -18,7 +18,7 @@ export const useDashboardData = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  const fetchAllData = async () => {
+  const fetchAllData = useCallback(async () => {
     if (!isAuthenticated || !user?.id) {
       setLoading(false)
       return
@@ -97,15 +97,15 @@ export const useDashboardData = () => {
     } finally {
       setLoading(false)
     }
-  }
+  }, [isAuthenticated, user?.id])
 
-  const refresh = () => {
+  const refresh = useCallback(() => {
     fetchAllData()
-  }
+  }, [fetchAllData])
 
   useEffect(() => {
     fetchAllData()
-  }, [isAuthenticated, user?.id])
+  }, [fetchAllData])
 
   return {
     ...data,

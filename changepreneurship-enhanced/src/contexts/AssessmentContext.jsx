@@ -555,7 +555,7 @@ export function AssessmentProvider({ children }) {
     return () => {
       isCancelled = true;
     };
-  }, [isAuthenticated, user?.id]);
+  }, [isAuthenticated, user?.id, user?.username]);
 
   // Action creators
   const setStartingPoint = (sp) => {
@@ -732,7 +732,7 @@ export function AssessmentProvider({ children }) {
 
       // Collect all current responses from state for routing evaluate
       const allResponses = {};
-      Object.entries(state.assessmentData || {}).forEach(([ph, phData]) => {
+      Object.entries(state.assessmentData || {}).forEach(([, phData]) => {
         const responses = phData?.responses || {};
         Object.entries(responses).forEach(([qId, ans]) => {
           allResponses[qId] = ans;
@@ -932,7 +932,7 @@ export function AssessmentProvider({ children }) {
     // Adaptive features
     setStartingPoint,
     adaptiveEngine,
-    processQuestionsWithAdaptiveLogic: (questions, phase) => {
+    processQuestionsWithAdaptiveLogic: (questions, _phase) => {
       const allResponses = {};
       Object.values(state.assessmentData).forEach(phData => {
         Object.values(phData.responses || {}).forEach(sectionMap => {

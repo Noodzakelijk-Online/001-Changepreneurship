@@ -180,7 +180,6 @@ const MatrixInput = ({ question, response, onResponse }) => {
   const setValue = (rowId, colId, num) => {
     onResponse({ ...value, [rowId]: { ...(value[rowId] || {}), [colId]: num } })
   }
-  const colCount = question.columns?.length || 0
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm">
@@ -434,7 +433,7 @@ const AssessmentShell = ({
       {/* ── Section sub-track ── */}
       <div className="bg-black/40 border-b border-gray-800/50 px-4 py-0">
         <div className="max-w-5xl mx-auto flex items-stretch overflow-x-auto">
-          {effectiveSections.filter(s => s.questions?.length > 0).map((s, i) => {
+          {effectiveSections.filter(s => s.questions?.length > 0).map((s) => {
             const isActive = s.id === currentSection
             const progress = sectionProgress[s.id] || 0
             const isComplete = progress >= 100
@@ -600,7 +599,6 @@ const AssessmentShell = ({
                     const isAnswered = qResp !== undefined && qResp !== '' &&
                       !(Array.isArray(qResp) && qResp.length === 0)
                     const isCurrent = qi === questionIndex
-                    const isPast = qi < questionIndex
 
                     return (
                       <button

@@ -576,11 +576,9 @@ function EvidenceFreshnessPanel({ missingEvidence }) {
 
 const UnifiedDashboard = () => {
   const { user, isAuthenticated } = useAuth()
-  const { metrics, profile, responses, insights, loading, error, refresh, hasData } = useDashboardData()
+  const { metrics, profile, responses, insights, loading, refresh, hasData } = useDashboardData()
   // Sprint P1: single source of truth from VentureStateContext
-  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, evidenceSummary, deliverables, ventureMode, phaseSummary, draftCompletePhases } = useVentureState()
-  const [showAllResponses, setShowAllResponses] = useState(false)
-  const [pendingActionsCount, setPendingActionsCount] = useState(0)
+  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary } = useVentureState()
 
   // Phase definitions
   const phases = [
@@ -622,10 +620,6 @@ const UnifiedDashboard = () => {
   const _validatedCount = phaseSummary?.validated_complete_count ?? 0
   const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_validatedCount / _gateCount) * 100) : 0)
   
-  // Estimate time: ~2 minutes per response
-  const estimatedTime = totalResponses * 2
-  const totalTime = metrics?.total_time_spent || estimatedTime
-  
   const aiScore = insights?.overall_score || profile?.success_probability || 0
   
   // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
@@ -647,7 +641,7 @@ const UnifiedDashboard = () => {
   // NO pp.is_completed from analytics, NO responses.by_phase heuristic.
   // Priority: 1) backend nextAction  2) DRAFT_COMPLETE → validate evidence
   //           3) IN_PROGRESS → continue  4) NOT_STARTED (unlocked) → start
-  const getNextSteps = () => {
+  const _getNextSteps = () => {
     const gatesLoaded = Object.keys(phaseGates).length > 0
     // If ventureState not yet loaded, return empty (parent renders loading state)
     if (!gatesLoaded) return []
@@ -730,14 +724,6 @@ const UnifiedDashboard = () => {
     steps.sort((a, b) => (a.priority || 0) - (b.priority || 0))
     return steps.slice(0, 3)
   }
-
-  const nextSteps = getNextSteps()
-
-  // Top AI insights (max 3)
-  const topInsights = insights?.ai_insights?.key_insights?.slice(0, 3) || []
-
-  // Recent responses (max 5)
-  const recentResponses = responses?.responses?.slice(0, showAllResponses ? undefined : 5) || []
 
   if (!isAuthenticated) {
     return (
@@ -861,7 +847,7 @@ const UnifiedDashboard = () => {
         )}
 
         {/* Pending Actions widget */}
-        <PendingActionsWidget onCountChange={setPendingActionsCount} />
+        <PendingActionsWidget />
 
         {/* ZONE 5 — Secondary info: collapsible */}
         <details className="group rounded-xl border border-white/8 overflow-hidden">

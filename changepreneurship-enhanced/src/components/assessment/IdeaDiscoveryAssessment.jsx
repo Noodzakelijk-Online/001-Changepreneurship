@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import AssessmentShell from './AssessmentShell'
 import { Lightbulb, Target, Star, TrendingUp, Heart, Search, Sparkles } from 'lucide-react'
 import { useAssessment } from '../../contexts/AssessmentContext'
@@ -45,11 +45,14 @@ const IdeaDiscoveryAssessment = () => {
   const [currentSection, setCurrentSection] = useState('core-alignment')
   const [sectionProgress, setSectionProgress] = useState({})
   
-  const ideaDiscoveryData = assessmentData['idea_discovery'] || {}
-  const responses = ideaDiscoveryData.responses || {}
+  const ideaDiscoveryCompleted = assessmentData.idea_discovery?.completed ?? false
+  const responses = useMemo(
+    () => assessmentData.idea_discovery?.responses || {},
+    [assessmentData.idea_discovery?.responses],
+  )
 
   // Assessment sections configuration
-  const sections = [
+  const sections = useMemo(() => [
     {
       id: 'core-alignment',
       title: 'Core Alignment Matrix',
@@ -98,46 +101,29 @@ const IdeaDiscoveryAssessment = () => {
       duration: '5 minutes',
       questions: []
     }
-  ]
-
-  // Calculate overall progress
-  const calculateOverallProgress = () => {
-    const totalSections = sections.length - 1 // Exclude results section
-    const completedSections = Object.values(sectionProgress).filter(progress => progress >= 100).length
-    return Math.round((completedSections / totalSections) * 100)
-  }
-
-  // Calculate section progress
-  const calculateSectionProgress = (sectionId) => {
-    const section = sections.find(s => s.id === sectionId)
-    if (!section || !section.questions) return 0
-    
-    const sectionResponses = responses[sectionId] || {}
-    const answeredQuestions = Object.keys(sectionResponses).length
-    const totalQuestions = section.questions.length
-    
-    return totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
-  }
+  ], [])
 
   // Update section progress when responses change
   useEffect(() => {
     const newProgress = {}
     sections.forEach(section => {
       if (section.questions) {
-        newProgress[section.id] = calculateSectionProgress(section.id)
+        const answeredQuestions = Object.keys(responses[section.id] || {}).length
+        const totalQuestions = section.questions.length
+        newProgress[section.id] = totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
       }
     })
     setSectionProgress(newProgress)
     
-    // Update overall progress
-    const overallProgress = calculateOverallProgress()
+    const totalSections = sections.length - 1
+    const completedSections = Object.values(newProgress).filter(progress => progress >= 100).length
+    const overallProgress = Math.round((completedSections / totalSections) * 100)
     updateProgress('idea_discovery', overallProgress)
     
-    // Complete phase if all sections are done
-    if (overallProgress >= 100 && !ideaDiscoveryData.completed) {
+    if (overallProgress >= 100 && !ideaDiscoveryCompleted) {
       completePhase('idea_discovery')
     }
-  }, [responses])
+  }, [responses, sections, ideaDiscoveryCompleted, updateProgress, completePhase])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('idea_discovery', questionId, answer, sectionId)

@@ -217,7 +217,6 @@ export default function VentureEnvironmentPage() {
   const decisionMeta = env?.decision ? (DECISION_META[env.decision] || DECISION_META.REVISE_COMPONENTS) : null
   const DecisionIcon = decisionMeta?.icon || CheckCircle2
   const components = workspace?.components || []
-  const existsCount = workspace?.exists_count || 0
   const completeCount = components.filter(m => m.status === 'COMPLETE' || m.status === 'APPROVED').length
   const totalCount = workspace?.total || 12
 

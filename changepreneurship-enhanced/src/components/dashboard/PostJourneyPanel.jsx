@@ -203,7 +203,7 @@ export default function PostJourneyPanel() {
       setLoading(false)
     }
     load()
-  }, [phaseGates, gatesLoading]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phaseGates, gatesLoading])
 
   if (loading || !show) return null
 

@@ -498,7 +498,7 @@ export class AdaptiveAssessmentEngine {
   }
   
   // Calculate assessment progress with adaptive logic
-  calculateAdaptiveProgress(responses, totalQuestions, userProfile) {
+  calculateAdaptiveProgress(responses, totalQuestions, _userProfile) {
     const skippedQuestions = this.skipLogicEngine.getSkippedQuestions(responses)
     const effectiveTotal = totalQuestions - skippedQuestions.length
     const answeredQuestions = Object.keys(responses).length

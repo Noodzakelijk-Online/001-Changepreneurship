@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useAssessment } from '../../contexts/AssessmentContext'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
@@ -6,7 +6,7 @@ import { Progress } from '../ui/progress'
 import { Badge } from '../ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
 import { Button } from '../ui/button'
-import { 
+import {
   User, 
   TrendingUp, 
   Calendar, 
@@ -22,79 +22,38 @@ import {
   RefreshCw
 } from 'lucide-react'
 
+const PHASES = [
+  { id: 'self_discovery', name: 'Self Discovery', duration: '60-90 min', category: 'Foundation' },
+  { id: 'idea_discovery', name: 'Idea Discovery', duration: '90-120 min', category: 'Foundation' },
+  { id: 'market_research', name: 'Market Research', duration: '2-3 weeks', category: 'Foundation' },
+  { id: 'business_pillars', name: 'Business Pillars', duration: '1-2 weeks', category: 'Foundation' },
+  { id: 'product_concept_testing', name: 'Product Concept Testing', duration: '3-4 days', category: 'Implementation' },
+  { id: 'business_development', name: 'Business Development', duration: '1-2 weeks', category: 'Implementation' },
+  { id: 'business_prototype_testing', name: 'Business Prototype Testing', duration: '2-4 weeks', category: 'Implementation' },
+]
+
 const UserDashboard = () => {
   const { user, isAuthenticated } = useAuth()
   const { assessmentData, calculateOverallProgress, getCompletedPhases } = useAssessment()
   const [dashboardData, setDashboardData] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  // Phase definitions for the 7-part framework
-  const phases = [
-    { id: 'self_discovery', name: 'Self Discovery', duration: '60-90 min', category: 'Foundation' },
-    { id: 'idea_discovery', name: 'Idea Discovery', duration: '90-120 min', category: 'Foundation' },
-    { id: 'market_research', name: 'Market Research', duration: '2-3 weeks', category: 'Foundation' },
-    { id: 'business_pillars', name: 'Business Pillars', duration: '1-2 weeks', category: 'Foundation' },
-    { id: 'product_concept_testing', name: 'Product Concept Testing', duration: '3-4 days', category: 'Implementation' },
-    { id: 'business_development', name: 'Business Development', duration: '1-2 weeks', category: 'Implementation' },
-    { id: 'business_prototype_testing', name: 'Business Prototype Testing', duration: '2-4 weeks', category: 'Implementation' }
-  ]
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      loadDashboardData()
-    }
-  }, [isAuthenticated, assessmentData])
-
-  const loadDashboardData = async () => {
-    try {
-      setLoading(true)
-      
-      // Calculate dashboard metrics
-      const overallProgress = calculateOverallProgress()
-      const completedPhases = getCompletedPhases()
-      const currentPhase = getCurrentPhase()
-      const timeSpent = calculateTimeSpent()
-      const achievements = calculateAchievements()
-      const insights = generateInsights()
-
-      setDashboardData({
-        overallProgress,
-        completedPhases: completedPhases.length,
-        totalPhases: phases.length,
-        currentPhase,
-        timeSpent,
-        achievements,
-        insights,
-        phaseProgress: phases.map(phase => ({
-          ...phase,
-          progress: assessmentData[phase.id]?.progress || 0,
-          completed: assessmentData[phase.id]?.completed || false,
-          lastUpdated: assessmentData[phase.id]?.lastUpdated
-        }))
-      })
-    } catch (error) {
-      console.error('Error loading dashboard data:', error)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const getCurrentPhase = () => {
-    for (const phase of phases) {
+  const getCurrentPhase = useCallback(() => {
+    for (const phase of PHASES) {
       const phaseData = assessmentData[phase.id]
       if (!phaseData?.completed) {
         return phase
       }
     }
-    return phases[phases.length - 1] // All completed
-  }
+    return PHASES[PHASES.length - 1]
+  }, [assessmentData])
 
-  const calculateTimeSpent = () => {
+  const calculateTimeSpent = useCallback(() => {
     const completedCount = Object.values(assessmentData).filter(data => data?.completed).length
     return completedCount * 45
-  }
+  }, [assessmentData])
 
-  const calculateAchievements = () => {
+  const calculateAchievements = useCallback(() => {
     const achievements = []
     const completedCount = Object.values(assessmentData).filter(data => data?.completed).length
     
@@ -108,11 +67,10 @@ const UserDashboard = () => {
     }
     
     return achievements
-  }
+  }, [assessmentData])
 
-  const generateInsights = () => {
+  const generateInsights = useCallback(() => {
     const insights = []
-    const completedCount = Object.values(assessmentData).filter(data => data?.completed).length
     const overallProgress = calculateOverallProgress()
     
     if (overallProgress > 75) {
@@ -136,7 +94,43 @@ const UserDashboard = () => {
     }
 
     return insights
-  }
+  }, [calculateOverallProgress])
+
+  const loadDashboardData = useCallback(async () => {
+    try {
+      setLoading(true)
+      const overallProgress = calculateOverallProgress()
+      const completedPhases = getCompletedPhases()
+      const currentPhase = getCurrentPhase()
+      const timeSpent = calculateTimeSpent()
+      const achievements = calculateAchievements()
+      const insights = generateInsights()
+
+      setDashboardData({
+        overallProgress,
+        completedPhases: completedPhases.length,
+        totalPhases: PHASES.length,
+        currentPhase,
+        timeSpent,
+        achievements,
+        insights,
+        phaseProgress: PHASES.map(phase => ({
+          ...phase,
+          progress: assessmentData[phase.id]?.progress || 0,
+          completed: assessmentData[phase.id]?.completed || false,
+          lastUpdated: assessmentData[phase.id]?.lastUpdated
+        }))
+      })
+    } catch (error) {
+      console.error('Error loading dashboard data:', error)
+    } finally {
+      setLoading(false)
+    }
+  }, [assessmentData, calculateAchievements, calculateOverallProgress, calculateTimeSpent, generateInsights, getCompletedPhases, getCurrentPhase])
+
+  useEffect(() => {
+    if (isAuthenticated) loadDashboardData()
+  }, [isAuthenticated, loadDashboardData])
 
   const exportData = () => {
     const exportData = {
@@ -416,7 +410,7 @@ const UserDashboard = () => {
                   <div className="space-y-3">
                     {Object.entries(assessmentData).map(([phaseId, data]) => {
                       if (data?.lastUpdated) {
-                        const phase = phases.find(p => p.id === phaseId)
+                        const phase = PHASES.find(p => p.id === phaseId)
                         return (
                           <div key={phaseId} className="flex items-center space-x-3">
                             <Calendar className="h-4 w-4 text-orange-600" />

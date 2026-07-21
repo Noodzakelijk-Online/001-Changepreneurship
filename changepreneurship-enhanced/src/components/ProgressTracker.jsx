@@ -26,7 +26,7 @@ const ProgressTracker = ({
   currentPhase,
   phaseProgress = {},
   timeSpent = 0,
-  estimatedTimeRemaining = 60,
+  estimatedTimeRemaining: _estimatedTimeRemaining = 60,
   isOptimized = false,
   connectedSources = [],
 }) => {
@@ -195,7 +195,7 @@ const ProgressTracker = ({
         <div className="space-y-3">
           <h4 className="font-medium">Phase Progress</h4>
           <div className="space-y-3">
-            {phases.map((phase, index) => {
+            {phases.map((phase) => {
               const IconComponent = phase.icon;
               const progress = phaseProgress[phase.id] || 0;
               const isCompleted = progress === 100;

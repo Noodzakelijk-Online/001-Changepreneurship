@@ -257,7 +257,7 @@ function StepStartingPoint({ onNext }) {
   );
 }
 
-function StepFoundationQuestions({ startingPoint, onNext }) {
+function StepFoundationQuestions({ startingPoint: _startingPoint, onNext }) {
   const [answers, setAnswers] = useState({});
   const [current, setCurrent] = useState(0);
   const q = FOUNDATION_QUESTIONS[current];
@@ -490,7 +490,7 @@ export default function OnboardingPage() {
         navigate(backendPath, { replace: true });
         return;
       }
-    } catch (err) {
+    } catch (_err) {
       setSaveError('Network error — could not save onboarding. Please check your connection and try again.');
       setSaving(false);
       return;

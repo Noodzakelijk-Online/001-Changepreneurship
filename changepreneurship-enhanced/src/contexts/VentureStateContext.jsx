@@ -50,7 +50,7 @@ export function VentureStateProvider({ children }) {
     }
     fetchingRef.current = false
     setIsLoading(false)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   // Initial fetch on mount.
   // Force recompute so legacy/cached gate snapshots self-heal after canonical

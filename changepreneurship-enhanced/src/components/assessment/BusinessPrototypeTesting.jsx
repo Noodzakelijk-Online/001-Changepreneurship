@@ -34,6 +34,15 @@ const SIGNAL_COLOR = {
   NONE: 'text-red-400 border-red-500/30 bg-red-500/10',
 }
 
+const SECTION_ICONS = {
+  'traction': Rocket,
+  'conversion': Target,
+  'delivery': Wrench,
+  'financial-reality': Wallet,
+  'customer-response': Users,
+  'founder-performance': UserCheck,
+}
+
 const ReportResultPanel = ({ status, deliverable, error, retry }) => {
   if (status === 'loading' || status === 'generating') {
     return (
@@ -113,43 +122,35 @@ const BusinessPrototypeTesting = () => {
   const navigate = useNavigate();
   const [currentSection, setCurrentSection] = useState('traction');
   const [sectionProgress, setSectionProgress] = useState({});
-  const phaseData = assessmentData['business_prototype_testing'] || {};
-  const responses = phaseData.responses || {};
+  const responses = useMemo(
+    () => assessmentData.business_prototype_testing?.responses || {},
+    [assessmentData.business_prototype_testing?.responses],
+  );
 
   const profileType = getUserProfileType();
   const profileConfidence = getProfileConfidence();
   const profileDetected = isProfileDetected();
 
   const questionSections = useMemo(() => Object.values(BUSINESS_PROTOTYPE_TESTING_QUESTIONS), []);
-  const sectionIcons = {
-    'traction': Rocket,
-    'conversion': Target,
-    'delivery': Wrench,
-    'financial-reality': Wallet,
-    'customer-response': Users,
-    'founder-performance': UserCheck,
-  };
-
   const sections = useMemo(() => ([
-    ...questionSections.map(s => ({ ...s, icon: sectionIcons[s.id] })),
+    ...questionSections.map(s => ({ ...s, icon: SECTION_ICONS[s.id] })),
     { id: 'results', title: 'Report', questions: [] },
   ]), [questionSections]);
 
-  const calculateSectionProgress = (sectionId) => {
-    const section = questionSections.find(s => s.id === sectionId)
-    if (!section) return 0
-    const answered = Object.keys(responses[sectionId] || {}).length
-    return Math.round((answered / section.questions.length) * 100)
-  }
-
   useEffect(() => {
     const next = {}
-    questionSections.forEach(s => { next[s.id] = calculateSectionProgress(s.id) })
+    questionSections.forEach(s => {
+      const answered = Object.keys(responses[s.id] || {}).length
+      next[s.id] = Math.round((answered / s.questions.length) * 100)
+    })
     setSectionProgress(next)
-  }, [phaseData]);
+  }, [questionSections, responses]);
 
   const overallProgress = questionSections.length
-    ? Math.round(questionSections.reduce((sum, s) => sum + calculateSectionProgress(s.id), 0) / questionSections.length)
+    ? Math.round(questionSections.reduce((sum, s) => {
+      const answered = Object.keys(responses[s.id] || {}).length
+      return sum + Math.round((answered / s.questions.length) * 100)
+    }, 0) / questionSections.length)
     : 0;
   const isComplete = overallProgress >= 100;
 

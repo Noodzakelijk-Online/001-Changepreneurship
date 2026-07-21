@@ -132,7 +132,7 @@ export default function GlobalPlatformAlerts() {
     } catch (_) {
       // Silently fail — alerts are non-critical
     }
-  }, [isAuthenticated, phaseGates]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, phaseGates]);
 
   useEffect(() => {
     if (suppress) return;

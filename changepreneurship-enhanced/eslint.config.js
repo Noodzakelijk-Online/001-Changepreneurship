@@ -27,7 +27,9 @@ export default [
       ...js.configs.recommended.rules,
       ...reactHooks.configs.recommended.rules,
       'no-unused-vars': ['warn', {
-        argsIgnorePattern: '^_',
+        // JSX component variables conventionally use PascalCase. Core ESLint
+        // does not count a JSX tag as a variable read without eslint-plugin-react.
+        argsIgnorePattern: '^[A-Z_]',
         varsIgnorePattern: '^[A-Z_]',
         caughtErrorsIgnorePattern: '^_',
       }],

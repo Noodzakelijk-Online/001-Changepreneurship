@@ -100,7 +100,7 @@ const DEFAULT_TRACK = {
   resources: [],
 };
 
-export default function StabilizationTrack({ blockerType, blockerNote, phaseId, onDismiss }) {
+export default function StabilizationTrack({ blockerType, blockerNote, phaseId: _phaseId, onDismiss }) {
   const track = TRACKS[blockerType?.toUpperCase()] || DEFAULT_TRACK;
 
   const [checked, setChecked]     = useState(new Set());

@@ -12,7 +12,7 @@
  *   minDirect  — how many DIRECT/BEHAVIORAL items are required (default 1 for Phase 4)
  *   collapsed  — start collapsed (default false)
  */
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { FlaskConical, ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, Plus, ArrowRight } from 'lucide-react'
 import apiService from '../../services/api'
@@ -32,9 +32,9 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
   const [open, setOpen] = useState(!collapsed)
   const [evidence, setEvidence] = useState([])
   const [loading, setLoading] = useState(true)
-  const { staleEvidence, missingEvidence } = useVentureState()
+  const { staleEvidence } = useVentureState()
 
-  const fetchPhaseEvidence = () => {
+  const fetchPhaseEvidence = useCallback(() => {
     setLoading(true)
     apiService.get(`/v1/evidence?phase=${phaseNum}`)
       .then(res => {
@@ -42,24 +42,23 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
       })
       .catch(() => {})
       .finally(() => setLoading(false))
-  }
+  }, [phaseNum])
 
   useEffect(() => {
     fetchPhaseEvidence()
-  }, [phaseNum])
+  }, [fetchPhaseEvidence])
 
   // Refresh when evidence is added anywhere on the page
   useEffect(() => {
     const onAdded = () => fetchPhaseEvidence()
     window.addEventListener('cp:evidence-added', onAdded)
     return () => window.removeEventListener('cp:evidence-added', onAdded)
-  }, [phaseNum])
+  }, [fetchPhaseEvidence])
 
   const directCount = evidence.filter(e =>
     e.strength === 'DIRECT' || e.strength === 'BEHAVIORAL'
   ).length
 
-  const hasGap = missingEvidence.some(m => m.phase === phaseNum)
   const hasStale = staleEvidence.some(s => s.phase === phaseNum)
   const gapMet = minDirect === 0 ? true : directCount >= minDirect
 

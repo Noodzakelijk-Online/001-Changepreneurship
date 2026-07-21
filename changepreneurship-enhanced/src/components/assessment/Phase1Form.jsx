@@ -168,7 +168,7 @@ function ResultScreen({ result, onContinue }) {
   }
 
   // Support both nested (founder_matrix.dimensions) and flat (result.dimensions) formats
-  const dimEntries = Object.entries(dims).filter(([k, v]) => {
+  const dimEntries = Object.entries(dims).filter(([, v]) => {
     if (typeof v === 'object' && v !== null) return v.status_label || v.level !== undefined
     return false
   })

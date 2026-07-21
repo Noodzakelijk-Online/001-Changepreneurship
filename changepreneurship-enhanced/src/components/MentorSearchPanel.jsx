@@ -19,7 +19,7 @@ import {
 import { Button } from '@/components/ui/button.jsx'
 import apiService from '@/services/api.js'
 
-export default function MentorSearchPanel({ blockers = [], userType = 'STANDARD', onRefresh }) {
+export default function MentorSearchPanel({ blockers = [], userType: _userType = 'STANDARD', onRefresh }) {
   const [open, setOpen] = useState(false)
   const [requesting, setRequesting] = useState(false)
   const [actionId, setActionId] = useState(null)

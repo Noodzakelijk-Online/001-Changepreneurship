@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams, Navigate, useNavigate } from "react-router-dom";
 import { fetchPhase, fetchTab } from "../api.js";
 import SectionView from "../components/SectionView.jsx";
@@ -47,7 +47,7 @@ export default function PhasePage() {
         }
       })
       .catch(() => { /* non-blocking */ });
-  }, [phaseId]);
+  }, [phaseId, navigate]);
 
   if (!phase || !tab) return (
     <div className="min-h-screen bg-black text-white flex items-center justify-center">

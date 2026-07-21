@@ -155,7 +155,7 @@ function MiniProgress({ pct }) {
 export default function AppSidebar({ onClose }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const { phaseGates, gatesLoading, founderMatrix } = useVentureState();
 
   // Build numeric-keyed gate/progress maps from VentureStateContext

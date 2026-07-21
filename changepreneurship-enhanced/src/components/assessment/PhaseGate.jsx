@@ -36,7 +36,7 @@ const PHASE_ORDER = [
   'business_prototype_testing',
 ];
 
-export default function PhaseGate({ phaseId, progress, getProgress, onBack, onSelectPhase, blockerType, blockerNote }) {
+export default function PhaseGate({ phaseId, progress: _progress, getProgress, onBack, onSelectPhase, blockerType, blockerNote }) {
   const navigate = useNavigate();
 
   const phaseIndex = PHASE_ORDER.indexOf(phaseId);

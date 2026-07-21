@@ -1,9 +1,8 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import AssessmentShell from './AssessmentShell'
 import { Users, Star, Building2, Calculator, Settings, Rocket, FileText, Lock, AlertTriangle, Sparkles } from 'lucide-react'
 import { useAssessment } from '../../contexts/AssessmentContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
-import apiService from '../../services/api'
 import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
 import EvidencePromptBanner from '../evidence/EvidencePromptBanner'
 
@@ -27,7 +26,7 @@ const ProfileDetectionBadge = ({ profileType, confidence }) => {
   )
 }
 
-const EvidenceGateBanner = ({ lockReason, onDismiss }) => (
+const EvidenceGateBanner = ({ lockReason }) => (
   <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center p-6">
     <div className="max-w-lg w-full bg-[#0d0d14] border border-red-500/40 rounded-2xl p-8 text-center">
       <div className="flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 border border-red-500/30 mx-auto mb-6">
@@ -91,11 +90,14 @@ const BusinessPillarsPlanning = () => {
   const gateBlocked = gate.locked ?? false
   const gateChecked = true // always immediately known from context
 
-  const businessPillarsData = assessmentData['business_pillars'] || {}
-  const responses = businessPillarsData.responses || {}
+  const businessPillarsCompleted = assessmentData.business_pillars?.completed ?? false
+  const responses = useMemo(
+    () => assessmentData.business_pillars?.responses || {},
+    [assessmentData.business_pillars?.responses],
+  )
 
   // Assessment sections configuration
-  const sections = [
+  const sections = useMemo(() => [
     {
       id: 'customer-segmentation',
       title: 'Customer Segmentation',
@@ -152,46 +154,29 @@ const BusinessPillarsPlanning = () => {
       duration: '15 minutes',
       questions: []
     }
-  ]
-
-  // Calculate overall progress
-  const calculateOverallProgress = () => {
-    const totalSections = sections.length - 1 // Exclude results section
-    const completedSections = Object.values(sectionProgress).filter(progress => progress >= 100).length
-    return Math.round((completedSections / totalSections) * 100)
-  }
-
-  // Calculate section progress
-  const calculateSectionProgress = (sectionId) => {
-    const section = sections.find(s => s.id === sectionId)
-    if (!section || !section.questions) return 0
-    
-    const sectionResponses = responses[sectionId] || {}
-    const answeredQuestions = Object.keys(sectionResponses).length
-    const totalQuestions = section.questions.length
-    
-    return totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
-  }
+  ], [])
 
   // Update section progress when responses change
   useEffect(() => {
     const newProgress = {}
     sections.forEach(section => {
       if (section.questions) {
-        newProgress[section.id] = calculateSectionProgress(section.id)
+        const answeredQuestions = Object.keys(responses[section.id] || {}).length
+        const totalQuestions = section.questions.length
+        newProgress[section.id] = totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
       }
     })
     setSectionProgress(newProgress)
     
-    // Update overall progress
-    const overallProgress = calculateOverallProgress()
+    const totalSections = sections.length - 1
+    const completedSections = Object.values(newProgress).filter(progress => progress >= 100).length
+    const overallProgress = Math.round((completedSections / totalSections) * 100)
     updateProgress('business_pillars', overallProgress)
     
-    // Complete phase if all sections are done
-    if (overallProgress >= 100 && !businessPillarsData.completed) {
+    if (overallProgress >= 100 && !businessPillarsCompleted) {
       completePhase('business_pillars')
     }
-  }, [responses])
+  }, [responses, sections, businessPillarsCompleted, updateProgress, completePhase])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('business_pillars', questionId, answer, sectionId)
