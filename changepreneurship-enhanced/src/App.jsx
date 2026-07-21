@@ -19,12 +19,6 @@ import {
   ArrowRight,
   ArrowLeft,
   CheckCircle,
-  Target,
-  Heart,
-  Brain,
-  Compass,
-  Star,
-  TrendingUp,
   TestTube,
   Settings,
   Rocket,
@@ -52,39 +46,38 @@ const ProductConceptTesting = React.lazy(() => import('./components/assessment/P
 const BusinessDevelopmentDecisionMaking = React.lazy(() => import('./components/assessment/BusinessDevelopmentDecisionMaking'));
 const BusinessPrototypeTesting = React.lazy(() => import('./components/assessment/BusinessPrototypeTesting'));
 const MVPActionReviewPage = React.lazy(() => import('./pages/MVPActionReviewPage.jsx'));
-import LandingPage from "./components/LandingPage";
-import UnifiedDashboard from "./components/dashboard/UnifiedDashboard";
-import ProfileSettings from "./components/ProfileSettings";
-import AssessmentHistory from "./components/AssessmentHistory";
-import SideNav from "./components/layout/SideNav.jsx";
-import PhasePage from "./pages/PhasePage.jsx";
-import AIInsightsPage from "./pages/AIInsightsPage.jsx";
-import LoginPage from "./pages/LoginPage.jsx";
+const LandingPage = React.lazy(() => import('./components/LandingPage'));
+const UnifiedDashboard = React.lazy(() => import('./components/dashboard/UnifiedDashboard'));
+const ProfileSettings = React.lazy(() => import('./components/ProfileSettings'));
+const AssessmentHistory = React.lazy(() => import('./components/AssessmentHistory'));
+const AIInsightsPage = React.lazy(() => import('./pages/AIInsightsPage.jsx'));
+const LoginPage = React.lazy(() => import('./pages/LoginPage.jsx'));
 import PhaseCompletionPanel from "./components/assessment/PhaseCompletionPanel.jsx";
-import VentureProfilePage from "./pages/VentureProfilePage.jsx";
-import ActionCenterPage from "./pages/ActionCenterPage.jsx";
-import StrategyEnginePage from "./pages/StrategyEnginePage.jsx";
-import VentureBuilderPage from "./pages/VentureBuilderPage.jsx";
-import EvidenceLedgerPage from "./pages/EvidenceLedgerPage.jsx"; // Sprint E3
-import GraduationPage from "./pages/GraduationPage.jsx"; // Sprint P5
-import OperatingModePage from "./pages/OperatingModePage.jsx"; // Sprint P5
-import PostJourneyCockpitPage from "./pages/PostJourneyCockpitPage.jsx"; // P0
-import AccountSettingsPage from "./pages/AccountSettingsPage.jsx";
-import ConnectedAccountsPage from "./pages/ConnectedAccountsPage.jsx";
-import ConsentSettingsPage from "./pages/ConsentSettingsPage.jsx";
-import ValueZonePage from "./pages/ValueZonePage.jsx";
-import MindMappingPage from "./pages/MindMappingPage.jsx";
-import OnboardingPage from "./pages/OnboardingPage.jsx";
-import StabilizationTrackPage from "./pages/StabilizationTrackPage.jsx"; // TASK-09
-import ReentryPage from "./pages/ReentryPage.jsx"; // TASK-05
-import AssumptionTrackerPage from "./pages/AssumptionTrackerPage.jsx"; // TASK-03
-import VentureEnvironmentPage from "./pages/VentureEnvironmentPage.jsx"; // TASK-07
-import AdminAnalyticsPage from "./pages/AdminAnalyticsPage.jsx"; // TASK-12
-import ClosurePivotPage from "./pages/ClosurePivotPage.jsx"; // TASK-19
-import ProfessionalReferralPage from "./pages/ProfessionalReferralPage.jsx"; // TASK-21
-import PricingPage from "./pages/PricingPage.jsx"; // TASK-17
-import BillingPage from "./pages/BillingPage.jsx"; // TASK-17
-import PrivacyPage from "./pages/PrivacyPage.jsx"; // S11-1
+import SideNav from "./components/layout/SideNav.jsx";
+const VentureProfilePage = React.lazy(() => import('./pages/VentureProfilePage.jsx'));
+const ActionCenterPage = React.lazy(() => import('./pages/ActionCenterPage.jsx'));
+const StrategyEnginePage = React.lazy(() => import('./pages/StrategyEnginePage.jsx'));
+const VentureBuilderPage = React.lazy(() => import('./pages/VentureBuilderPage.jsx'));
+const EvidenceLedgerPage = React.lazy(() => import('./pages/EvidenceLedgerPage.jsx'));
+const GraduationPage = React.lazy(() => import('./pages/GraduationPage.jsx'));
+const OperatingModePage = React.lazy(() => import('./pages/OperatingModePage.jsx'));
+const PostJourneyCockpitPage = React.lazy(() => import('./pages/PostJourneyCockpitPage.jsx'));
+const AccountSettingsPage = React.lazy(() => import('./pages/AccountSettingsPage.jsx'));
+const ConnectedAccountsPage = React.lazy(() => import('./pages/ConnectedAccountsPage.jsx'));
+const ConsentSettingsPage = React.lazy(() => import('./pages/ConsentSettingsPage.jsx'));
+const ValueZonePage = React.lazy(() => import('./pages/ValueZonePage.jsx'));
+const MindMappingPage = React.lazy(() => import('./pages/MindMappingPage.jsx'));
+const OnboardingPage = React.lazy(() => import('./pages/OnboardingPage.jsx'));
+const StabilizationTrackPage = React.lazy(() => import('./pages/StabilizationTrackPage.jsx'));
+const ReentryPage = React.lazy(() => import('./pages/ReentryPage.jsx'));
+const AssumptionTrackerPage = React.lazy(() => import('./pages/AssumptionTrackerPage.jsx'));
+const VentureEnvironmentPage = React.lazy(() => import('./pages/VentureEnvironmentPage.jsx'));
+const AdminAnalyticsPage = React.lazy(() => import('./pages/AdminAnalyticsPage.jsx'));
+const ClosurePivotPage = React.lazy(() => import('./pages/ClosurePivotPage.jsx'));
+const ProfessionalReferralPage = React.lazy(() => import('./pages/ProfessionalReferralPage.jsx'));
+const PricingPage = React.lazy(() => import('./pages/PricingPage.jsx'));
+const BillingPage = React.lazy(() => import('./pages/BillingPage.jsx'));
+const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage.jsx'));
 import { useAuth } from "./contexts/AuthContext";
 
 // slugToPhaseId now imported from central mapping
@@ -556,6 +549,11 @@ function App() {
       <AssessmentProvider>
         <NavigationProvider>
           <Router>
+            <React.Suspense fallback={
+              <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
+                <div className="text-slate-500 text-sm animate-pulse">Loading Changepreneurship...</div>
+              </div>
+            }>
             <Routes>
               {/* Public routes */}
               <Route path="/" element={<PublicRoute><LandingPage /></PublicRoute>} />
@@ -611,6 +609,7 @@ function App() {
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </React.Suspense>
           </Router>
         </NavigationProvider>
       </AssessmentProvider>
