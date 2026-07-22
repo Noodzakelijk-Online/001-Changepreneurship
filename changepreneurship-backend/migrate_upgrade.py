@@ -75,7 +75,9 @@ def main():
             # baseline, then run only migrations added since that release.
             print("[migrate_upgrade] Legacy schema detected (tables exist, no alembic_version).")
             # Create version table & stamp the supported legacy baseline.
-            conn.execute(text("CREATE TABLE IF NOT EXISTS alembic_version (version_num VARCHAR(32) NOT NULL)"))
+            # VARCHAR(255): some later revision ids (e.g. 20260720_03_private_knowledge_context)
+            # exceed Alembic's default VARCHAR(32) and would truncate-error on stamp/insert.
+            conn.execute(text("CREATE TABLE IF NOT EXISTS alembic_version (version_num VARCHAR(255) NOT NULL)"))
             # Clear any existing row just in case
             try:
                 conn.execute(text("DELETE FROM alembic_version"))
@@ -121,9 +123,12 @@ def main():
                 _db.create_all()
                 print("[migrate_upgrade] db.create_all() complete.")
                 with _db.engine.connect() as conn2:
+                    # VARCHAR(255): see comment above the legacy-schema stamp for why
+                    # this can't be VARCHAR(32) — the head revision id itself is
+                    # longer than that once inserted below.
                     conn2.execute(text(
                         "CREATE TABLE IF NOT EXISTS alembic_version "
-                        "(version_num VARCHAR(32) NOT NULL)"
+                        "(version_num VARCHAR(255) NOT NULL)"
                     ))
                     conn2.execute(text("DELETE FROM alembic_version"))
                     conn2.execute(text(

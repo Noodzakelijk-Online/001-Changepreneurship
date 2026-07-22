@@ -1,14 +1,14 @@
 """Persist private knowledge routing separately from founder-visible records.
 
 Revision ID: 20260720_03_private_knowledge_context
-Revises: 20260720_02_venture_components
+Revises: widen_alembic_version_column
 """
 from alembic import op
 import sqlalchemy as sa
 
 
 revision = "20260720_03_private_knowledge_context"
-down_revision = "20260720_02_venture_components"
+down_revision = "widen_alembic_version_column"
 branch_labels = None
 depends_on = None
 
