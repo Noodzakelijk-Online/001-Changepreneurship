@@ -29,6 +29,7 @@ changepreneurship-enhanced/build/
 .DS_Store
 .vscode/
 .idea/
+CLAUDE.local.md
 
 # Playwright generated artefacts (never product/source changes)
 playwright/playwright-report/

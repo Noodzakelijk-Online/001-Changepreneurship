@@ -1,0 +1,20 @@
+[agents]
+max_concurrent_threads_per_session = 6
+
+# Context7 is intentionally documented here without a committed API key.
+# Install it with one of:
+#   npx ctx7 setup --codex
+#   codex plugin marketplace add upstash/context7
+#   codex plugin add context7@context7-marketplace
+#   codex mcp add context7 -- npx -y @upstash/context7-mcp --api-key YOUR_API_KEY
+#
+# Manual local MCP example:
+# [mcp_servers.context7]
+# command = "npx"
+# args = ["-y", "@upstash/context7-mcp", "--api-key", "YOUR_API_KEY"]
+# startup_timeout_ms = 40_000
+#
+# Manual remote MCP example:
+# [mcp_servers.context7]
+# url = "https://mcp.context7.com/mcp"
+# http_headers = { "CONTEXT7_API_KEY" = "YOUR_API_KEY" }

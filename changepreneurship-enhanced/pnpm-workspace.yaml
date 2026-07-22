@@ -1,4 +1,12 @@
-# Required native build steps for a reproducible frontend install and build.
-allowBuilds:
-  '@tailwindcss/oxide': true
-  esbuild: true
+# Root of the pnpm workspace. `packages` is required — pinned packageManager
+# is pnpm@10.4.1, and that version fails ALL pnpm commands ("packages field
+# missing or empty") if pnpm-workspace.yaml exists without it.
+packages:
+  - '.'
+
+# Native build steps allowed for a reproducible frontend install and build.
+# Uses `onlyBuiltDependencies` (not `allowBuilds`, which needs pnpm >=10.26.0)
+# since the pinned packageManager above is pnpm@10.4.1.
+onlyBuiltDependencies:
+  - '@tailwindcss/oxide'
+  - esbuild

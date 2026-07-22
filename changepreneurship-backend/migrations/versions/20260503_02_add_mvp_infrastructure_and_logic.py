@@ -14,6 +14,10 @@ branch_labels = None
 depends_on = None
 
 
+def _table_exists(name: str) -> bool:
+    return sa.inspect(op.get_bind()).has_table(name)
+
+
 def _timestamps():
     return [
         sa.Column('created_at', sa.DateTime(), nullable=True),
@@ -163,24 +167,33 @@ def upgrade() -> None:
     op.create_index('ix_evidence_record_user_id', 'evidence_record', ['user_id'], unique=False)
     op.create_index('ix_evidence_record_venture_id', 'evidence_record', ['venture_id'], unique=False)
 
-    op.create_table(
-        'assumption_record',
-        sa.Column('id', sa.Integer(), nullable=False),
-        sa.Column('user_id', sa.Integer(), nullable=False),
-        sa.Column('venture_id', sa.Integer(), nullable=True),
-        sa.Column('assumption_text', sa.Text(), nullable=False),
-        sa.Column('category', sa.String(length=80), nullable=False),
-        sa.Column('status', sa.String(length=40), nullable=False),
-        sa.Column('risk_level', sa.String(length=40), nullable=False),
-        sa.Column('linked_evidence_id', sa.Integer(), nullable=True),
-        *_timestamps(),
-        sa.ForeignKeyConstraint(['linked_evidence_id'], ['evidence_record.id']),
-        sa.ForeignKeyConstraint(['user_id'], ['user.id']),
-        sa.ForeignKeyConstraint(['venture_id'], ['venture.id']),
-        sa.PrimaryKeyConstraint('id'),
-    )
-    op.create_index('ix_assumption_record_user_id', 'assumption_record', ['user_id'], unique=False)
-    op.create_index('ix_assumption_record_venture_id', 'assumption_record', ['venture_id'], unique=False)
+    # NOTE: the sprint1_execution_spine branch (20260512_02_onboarding_vos_records)
+    # independently created a table also named 'assumption_record' for its own
+    # AssumptionRecord model (src/models/vos_records.py), with a different schema
+    # (no category/risk_level/linked_evidence_id) and a different venture FK target
+    # (venture_record.id, not venture.id). Both branches merge at 20260720_01, so on
+    # any DB that already applied the other branch this table exists. Guard so the
+    # merge doesn't crash; the schema mismatch itself is a pre-existing conflict
+    # between the two AssumptionRecord models that still needs reconciling.
+    if not _table_exists('assumption_record'):
+        op.create_table(
+            'assumption_record',
+            sa.Column('id', sa.Integer(), nullable=False),
+            sa.Column('user_id', sa.Integer(), nullable=False),
+            sa.Column('venture_id', sa.Integer(), nullable=True),
+            sa.Column('assumption_text', sa.Text(), nullable=False),
+            sa.Column('category', sa.String(length=80), nullable=False),
+            sa.Column('status', sa.String(length=40), nullable=False),
+            sa.Column('risk_level', sa.String(length=40), nullable=False),
+            sa.Column('linked_evidence_id', sa.Integer(), nullable=True),
+            *_timestamps(),
+            sa.ForeignKeyConstraint(['linked_evidence_id'], ['evidence_record.id']),
+            sa.ForeignKeyConstraint(['user_id'], ['user.id']),
+            sa.ForeignKeyConstraint(['venture_id'], ['venture.id']),
+            sa.PrimaryKeyConstraint('id'),
+        )
+        op.create_index('ix_assumption_record_user_id', 'assumption_record', ['user_id'], unique=False)
+        op.create_index('ix_assumption_record_venture_id', 'assumption_record', ['venture_id'], unique=False)
 
     op.create_table(
         'user_fit_assessment',
