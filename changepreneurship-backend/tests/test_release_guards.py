@@ -34,4 +34,4 @@ def test_legacy_user_delete_is_retired_without_deleting_account(app, client):
 
 
 def test_migration_bootstrap_targets_the_current_migration_head():
-    assert get_head_revision() == '20260720_06_stripe_credit_replenishment'
+    assert get_head_revision() == 'assumption_record_category_risk'
