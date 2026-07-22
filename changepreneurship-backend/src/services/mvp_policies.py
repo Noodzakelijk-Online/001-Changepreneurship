@@ -10,10 +10,10 @@ from typing import Any, Dict, List, Optional
 
 from src.models.assessment import db
 from src.models.mvp_infrastructure import FounderReadinessProfile, UserAction
+from src.models.venture import Venture
 from src.models.mvp_logic import (
     ActionOutcome,
     ActionPermissionPolicy,
-    AssumptionRecord,
     BenchmarkEvent,
     CostEstimate,
     EvidenceRecord,
@@ -22,6 +22,7 @@ from src.models.mvp_logic import (
     UserFitAssessment,
     VentureConnectionMode,
 )
+from src.models.vos_records import AssumptionRecord
 
 
 BLOCKER_PRIORITY_ORDER = [
@@ -149,6 +150,18 @@ class EvidencePolicy:
         }
 
 
+def venture_record_id_for(venture_id: Optional[int]) -> Optional[int]:
+    """Resolve a Venture.id (this subsystem's usual venture_id) to the
+    venture_record.id that vos_records.AssumptionRecord's FK actually targets.
+    Returns None if the venture has no venture_record yet (pre-Phase-2) —
+    the assumption is still created, just not venture-scoped until then.
+    """
+    if not venture_id:
+        return None
+    venture = Venture.query.get(venture_id)
+    return venture.venture_record_id if venture else None
+
+
 class AssumptionPolicy:
     def create_assumption(
         self,
@@ -161,11 +174,11 @@ class AssumptionPolicy:
     ) -> AssumptionRecord:
         assumption = AssumptionRecord(
             user_id=user_id,
-            venture_id=venture_id,
+            venture_id=venture_record_id_for(venture_id),
             assumption_text=assumption_text,
             category=category,
             risk_level=risk_level,
-            status="untested",
+            status="UNTESTED",
         )
         db.session.add(assumption)
         db.session.commit()

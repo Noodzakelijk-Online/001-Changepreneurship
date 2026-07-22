@@ -77,38 +77,10 @@ class EvidenceRecord(db.Model, JsonTextMixin):
         }
 
 
-class AssumptionRecord(db.Model):
-    """A venture assumption that may require validation before serious action."""
-
-    __tablename__ = "assumption_record"
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
-    venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
-    assumption_text = db.Column(db.Text, nullable=False)
-    category = db.Column(db.String(80), nullable=False, default="general")
-    status = db.Column(db.String(40), nullable=False, default="untested")
-    risk_level = db.Column(db.String(40), nullable=False, default="medium")
-    linked_evidence_id = db.Column(db.Integer, db.ForeignKey("evidence_record.id"), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    user = db.relationship("User", backref=db.backref("assumption_records", lazy=True, cascade="all, delete-orphan"))
-    linked_evidence = db.relationship("EvidenceRecord")
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "user_id": self.user_id,
-            "venture_id": self.venture_id,
-            "assumption_text": self.assumption_text,
-            "category": self.category,
-            "status": self.status,
-            "risk_level": self.risk_level,
-            "linked_evidence_id": self.linked_evidence_id,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
-        }
+# AssumptionRecord used to live here, mapped to the same 'assumption_record'
+# table as src.models.vos_records.AssumptionRecord. Retired in favor of that
+# one (see vos_records.py) — it's the version the live app and frontend
+# AssumptionTrackerPage actually use; this one had no wired-up frontend.
 
 
 class VentureComponentRecord(db.Model, JsonTextMixin):

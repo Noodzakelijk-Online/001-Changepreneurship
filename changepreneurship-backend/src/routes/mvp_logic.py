@@ -13,7 +13,6 @@ from src.models.mvp_infrastructure import FounderReadinessProfile, UserAction
 from src.models.mvp_logic import (
     ActionOutcome,
     ActionPermissionPolicy,
-    AssumptionRecord,
     BenchmarkEvent,
     CostEstimate,
     EvidenceRecord,
@@ -22,6 +21,7 @@ from src.models.mvp_logic import (
     UserFitAssessment,
     VentureConnectionMode,
 )
+from src.models.vos_records import AssumptionRecord
 from src.services.mvp_policies import (
     AIBoundaryPolicy,
     AssumptionPolicy,
@@ -35,6 +35,7 @@ from src.services.mvp_policies import (
     ProfessionalReviewService,
     SpendingCapService,
     UserFitClassifier,
+    venture_record_id_for,
 )
 from src.utils.auth import verify_session_token
 
@@ -147,7 +148,7 @@ def list_assumptions():
     venture_id = request.args.get("venture_id", type=int)
     query = AssumptionRecord.query.filter_by(user_id=user.id)
     if venture_id:
-        query = query.filter_by(venture_id=venture_id)
+        query = query.filter_by(venture_id=venture_record_id_for(venture_id))
     assumptions = query.order_by(AssumptionRecord.created_at.desc()).all()
     return jsonify({"success": True, "assumptions": [assumption.to_dict() for assumption in assumptions]})
 

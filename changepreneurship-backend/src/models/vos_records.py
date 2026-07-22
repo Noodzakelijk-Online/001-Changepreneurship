@@ -43,6 +43,13 @@ class AssumptionRecord(db.Model):
     )
     source_version = db.Column(db.String(100), nullable=True)
 
+    # Absorbed from the now-retired src.models.mvp_logic.AssumptionRecord (the two
+    # modules independently created a table of the same name; this is the one the
+    # live app and frontend AssumptionTrackerPage actually use). Free-form, unlike
+    # the assumption_type lifecycle above.
+    category = db.Column(db.String(80), nullable=True, default='general')
+    risk_level = db.Column(db.String(40), nullable=True, default='medium')
+
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -58,6 +65,8 @@ class AssumptionRecord(db.Model):
             'evidence_ids': self.evidence_ids or [],
             'source_action_id': self.source_action_id,
             'source_version': self.source_version,
+            'category': self.category,
+            'risk_level': self.risk_level,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }

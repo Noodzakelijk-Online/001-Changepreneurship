@@ -21,7 +21,8 @@ existing structured systems:
 from typing import Any, Dict, Optional
 
 from src.models.mvp_infrastructure import FounderReadinessProfile, PhaseGate, UserAction, Venture
-from src.models.mvp_logic import AssumptionRecord, EvidenceRecord, ProfessionalReviewRequirement, UserFitAssessment
+from src.models.mvp_logic import EvidenceRecord, ProfessionalReviewRequirement, UserFitAssessment
+from src.models.vos_records import AssumptionRecord
 from src.services.action_engine import ActionEngine
 from src.services.assessment_to_mvp_adapter import AssessmentToMVPAdapter
 from src.services.mentor_source_router import MentorSourceRouter
@@ -60,7 +61,9 @@ class MVPJourneyOrchestrator:
         latest_action = self._latest_action(user_id=user_id, venture_id=venture.id)
 
         evidence_summary = self._evidence_summary(user_id=user_id, venture_id=venture.id)
-        assumption_summary = self._assumption_summary(user_id=user_id, venture_id=venture.id)
+        # AssumptionRecord's FK targets venture_record.id, not venture.id (see
+        # venture_record_id_for's docstring) — None pre-Phase-2 is expected.
+        assumption_summary = self._assumption_summary(user_id=user_id, venture_id=venture.venture_record_id)
         risk_summary = self._risk_summary(user_id=user_id, venture_id=venture.id, profile=profile, gate=gate)
         mentor_recommendation = self._mentor_recommendation(
             profile=profile,
@@ -160,7 +163,7 @@ class MVPJourneyOrchestrator:
         assumptions = AssumptionRecord.query.filter_by(user_id=user_id, venture_id=venture_id).all()
         high_risk_untested = [
             item for item in assumptions
-            if item.status in {"untested", "testing"} and item.risk_level in {"high", "critical"}
+            if item.status not in {"VALIDATED", "INVALIDATED"} and item.risk_level in {"high", "critical"}
         ]
         return {
             "total": len(assumptions),
