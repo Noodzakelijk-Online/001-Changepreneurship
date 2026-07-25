@@ -18,6 +18,15 @@ def _table_exists(name: str) -> bool:
     return sa.inspect(op.get_bind()).has_table(name)
 
 
+def _index_exists(table_name: str, index_name: str) -> bool:
+    if not _table_exists(table_name):
+        return False
+    return any(
+        index['name'] == index_name
+        for index in sa.inspect(op.get_bind()).get_indexes(table_name)
+    )
+
+
 def _timestamps():
     return [
         sa.Column('created_at', sa.DateTime(), nullable=True),
@@ -379,7 +388,8 @@ def downgrade() -> None:
         ('ix_mvp_data_consent_log_user_id', 'mvp_data_consent_log'),
         ('ix_mvp_external_connection_user_id', 'mvp_external_connection'),
     ]:
-        op.drop_index(index_name, table_name=table_name)
+        if _index_exists(table_name, index_name):
+            op.drop_index(index_name, table_name=table_name)
 
     for table_name in [
         'venture_connection_mode',
@@ -398,4 +408,5 @@ def downgrade() -> None:
         'mvp_data_consent_log',
         'mvp_external_connection',
     ]:
-        op.drop_table(table_name)
+        if _table_exists(table_name):
+            op.drop_table(table_name)

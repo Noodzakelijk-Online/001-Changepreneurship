@@ -4,8 +4,9 @@
     Run Playwright E2E tests against the running Changepreneurship stack.
 
 .DESCRIPTION
-    Builds the Playwright container (if needed), runs the tests, and opens the
-    HTML report.  All services must be up (docker compose up -d) before running.
+    Starts the isolated E2E Compose profile, builds the Playwright container,
+    runs the tests, and leaves the report under graphify-out/. The profile has
+    its own database and backend; it never seeds the production stack.
 
 .PARAMETER Suite
     Which test suite to run:
@@ -31,44 +32,84 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
+# Use a dedicated Compose project so scoped `down --volumes` cleanup can never
+# remove resources from the production project in the same checkout.
+$previousComposeProject = $env:COMPOSE_PROJECT_NAME
+$e2eProjectName = ((Split-Path -Leaf $root).ToLowerInvariant() + '-e2e') -replace '[^a-z0-9_-]', '-'
+$env:COMPOSE_PROJECT_NAME = $e2eProjectName
+
+# The E2E Compose backend also pins this value to false. Keep the wrapper
+# deterministic for callers that inherit a rate-limit setting in their shell.
 $env:RATELIMIT_ENABLED = 'false'
 
-Write-Host "==> Seeding demo users into DB..." -ForegroundColor Cyan
-docker exec changepreneurship-backend python3 /app/seed_demo_full.py
-if ($LASTEXITCODE -ne 0) {
-    Write-Warning "Seed script exited non-zero — continuing (DB may already be up to date)"
-}
+$composeArgs = @('compose', '--profile', 'e2e')
+$exitCode = 1
 
-Write-Host "==> Building Playwright container..." -ForegroundColor Cyan
-docker compose --profile e2e build playwright
-
-$cmd = switch ($Suite) {
-    'smoke'  { 'npm run test:smoke' }
-    'visual' { 'npm run test:visual' }
-    default  { 'npm test' }
-}
-
-if ($UpdateSnapshots) {
-    $cmd = "npx playwright test --update-snapshots"
-    if ($Suite -ne 'all') {
-        $grep = if ($Suite -eq 'smoke') { '@smoke' } else { '@visual' }
-        $cmd = "npx playwright test --grep `"$grep`" --update-snapshots"
+try {
+    Write-Host "==> Starting isolated E2E services..." -ForegroundColor Cyan
+    Write-Host "    Required: E2E_POSTGRES_PASSWORD, E2E_REDIS_PASSWORD, E2E_SECRET_KEY" -ForegroundColor DarkGray
+    docker @composeArgs up -d --build frontend-e2e
+    if ($LASTEXITCODE -ne 0) {
+        throw "Isolated E2E services failed to start"
     }
+
+    Write-Host "==> Building Playwright container..." -ForegroundColor Cyan
+    docker @composeArgs build fixture-seed playwright
+    if ($LASTEXITCODE -ne 0) {
+        throw "E2E fixture or Playwright container build failed"
+    }
+
+    $cmd = switch ($Suite) {
+        'smoke'  { 'npm run test:smoke' }
+        'visual' { 'npm run test:visual' }
+        default  { 'npm test' }
+    }
+
+    if ($UpdateSnapshots) {
+        $cmd = "npx playwright test --update-snapshots"
+        if ($Suite -ne 'all') {
+            $grep = if ($Suite -eq 'smoke') { '@smoke' } else { '@visual' }
+            $cmd = "npx playwright test --grep `"$grep`" --update-snapshots"
+        }
+    }
+
+    Write-Host "==> Running: $cmd" -ForegroundColor Cyan
+    docker @composeArgs run --rm playwright sh -c $cmd
+    $exitCode = $LASTEXITCODE
 }
+catch {
+    Write-Host "==> E2E setup or test run failed: $($_.Exception.Message)" -ForegroundColor Red
+    $exitCode = 1
+}
+finally {
+    # Cleanup is deliberately in finally so setup/build failures and Ctrl+C do
+    # not leave the isolated services or mutable E2E volumes across runs. The
+    # dedicated project name above keeps this scoped away from production.
+    Write-Host "==> Stopping isolated E2E services..." -ForegroundColor Cyan
+    docker @composeArgs down --volumes --remove-orphans
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "E2E service cleanup failed; inspect docker compose --profile e2e ps."
+    }
 
-Write-Host "==> Running: $cmd" -ForegroundColor Cyan
-docker compose --profile e2e run --rm playwright sh -c $cmd
-$exitCode = $LASTEXITCODE
-
-# Copy report out
-$reportSrc = Join-Path $root "playwright\playwright-report"
-if (Test-Path $reportSrc) {
-    Write-Host "`n==> Report available at: $reportSrc\index.html" -ForegroundColor Green
-    if ($exitCode -eq 0) {
-        Write-Host "==> ALL TESTS PASSED" -ForegroundColor Green
+    if ($null -eq $previousComposeProject) {
+        Remove-Item Env:COMPOSE_PROJECT_NAME -ErrorAction SilentlyContinue
     } else {
-        Write-Host "==> SOME TESTS FAILED — see report above" -ForegroundColor Red
+        $env:COMPOSE_PROJECT_NAME = $previousComposeProject
+    }
+
+    # Copy report out
+    $reportSrc = Join-Path $root "graphify-out\playwright-report"
+    if (Test-Path $reportSrc) {
+        Write-Host "`n==> Report available at: $reportSrc\index.html" -ForegroundColor Green
+        if ($exitCode -eq 0) {
+            Write-Host "==> ALL TESTS PASSED" -ForegroundColor Green
+        } else {
+            Write-Host "==> SOME TESTS FAILED — see report above" -ForegroundColor Red
+        }
     }
 }
 
+# Cleanup commands intentionally run before this final exit; do not use
+# `$LASTEXITCODE` here because Docker cleanup would overwrite Playwright's
+# result that CI needs to receive.
 exit $exitCode

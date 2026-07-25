@@ -1387,7 +1387,7 @@ class VentureStateService:
         """Returns the durable user_type set by UserTypeDetectionService (Sprint E4)."""
         try:
             from src.models.assessment import User
-            user = User.query.get(user_id)
+            user = db.session.get(User, user_id)
             return getattr(user, 'user_type', None) if user else None
         except Exception:
             return None

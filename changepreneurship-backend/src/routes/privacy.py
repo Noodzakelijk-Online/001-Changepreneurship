@@ -63,9 +63,9 @@ def delete_account():
     receipt = _privacy_svc.delete_account(user.id)
 
     if not receipt.get('is_complete') and receipt.get('error'):
-        return jsonify(receipt), 500
+        return jsonify(receipt), 409 if receipt.get('code') == 'active_subscription' else 500
 
-    # Return receipt with 200 (even if some non-critical parts failed)
+    # A success receipt is returned only after the complete purge commits.
     return jsonify(receipt), 200
 
 

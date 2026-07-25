@@ -11,11 +11,13 @@ load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 from src.main import app
 from src.models.assessment import db, User, Assessment, AssessmentResponse, EntrepreneurProfile
+from src.utils.test_fixtures import require_non_production_test_helpers
 from werkzeug.security import generate_password_hash
 from datetime import datetime, timedelta
 
 def seed_demo_user():
     """Create demo user with completed assessments"""
+    require_non_production_test_helpers()
     with app.app_context():
         # Remove existing demo user
         existing = User.query.filter_by(username='demo').first()

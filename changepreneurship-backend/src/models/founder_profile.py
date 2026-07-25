@@ -3,12 +3,20 @@ Founder Readiness Profile and Phase Gate models.
 Layer 2 (Venture Record) ΓÇö written by Layer 1 (Rule Engine).
 """
 from datetime import datetime
+from sqlalchemy import text
 
 from src.models.assessment import db
 
 
 class FounderReadinessProfile(db.Model):
     __tablename__ = 'founder_readiness_profile'
+    __table_args__ = (
+        db.Index(
+            'uq_founder_readiness_profile_user_latest', 'user_id', unique=True,
+            sqlite_where=text('is_latest = 1'),
+            postgresql_where=text('is_latest'),
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)

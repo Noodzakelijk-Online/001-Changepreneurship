@@ -6,7 +6,7 @@
  * CEO §2.5: "Every assumption must be tracked and labelled."
  * AI-generated assumptions are capped at AI_RESEARCH — never VERIFIED_FACT.
  */
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -17,6 +17,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   XCircle,
 } from 'lucide-react'
@@ -127,13 +128,34 @@ export default function AssumptionTrackerPage() {
   const [newType, setNewType] = useState('HYPOTHESIS')
   const [adding, setAdding] = useState(false)
   const [expandedGroups, setExpandedGroups] = useState({})
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [typeFilter, setTypeFilter] = useState('')
+  const [sort, setSort] = useState('newest')
+  const [page, setPage] = useState(1)
+  const [pageInfo, setPageInfo] = useState({ pages: 0, has_next: false, has_previous: false, total: 0, tested_count: 0 })
+  const loadSequence = useRef(0)
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    const sequence = ++loadSequence.current
     setLoading(true); setError(null)
     try {
-      const res = await apiService.request('/v1/vos/assumptions')
+      const params = new URLSearchParams({ page: String(page), per_page: '20', sort })
+      if (search) params.set('search', search)
+      if (statusFilter) params.set('status', statusFilter)
+      if (typeFilter) params.set('type', typeFilter)
+      const res = await apiService.request(`/v1/vos/assumptions?${params}`)
+      if (sequence !== loadSequence.current) return
       if (res.success && Array.isArray(res.data?.assumptions)) {
         setAssumptions(res.data.assumptions)
+        if (res.data?.page && res.data.page !== page) setPage(res.data.page)
+        setPageInfo({
+          pages: res.data?.pages ?? 0,
+          has_next: Boolean(res.data?.has_next),
+          has_previous: Boolean(res.data?.has_previous),
+          total: res.data?.count ?? 0,
+          tested_count: res.data?.tested_count ?? 0,
+        })
         const groups = {}
         res.data.assumptions.forEach(a => { groups[a.assumption_type] = true })
         setExpandedGroups(groups)
@@ -141,13 +163,14 @@ export default function AssumptionTrackerPage() {
         setError(res.error || 'Could not load assumptions.')
       }
     } catch {
+      if (sequence !== loadSequence.current) return
       setError('Could not load assumptions.')
     } finally {
-      setLoading(false)
+      if (sequence === loadSequence.current) setLoading(false)
     }
-  }
+  }, [page, search, sort, statusFilter, typeFilter])
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [load])
 
   const handleStatusChange = async (id, status) => {
     try {
@@ -156,7 +179,7 @@ export default function AssumptionTrackerPage() {
         body: JSON.stringify({ status }),
       })
       if (res.success) {
-        setAssumptions(prev => prev.map(a => a.id === id ? (res.data?.assumption || { ...a, status }) : a))
+        load()
       }
     } catch (_) {}
   }
@@ -164,7 +187,7 @@ export default function AssumptionTrackerPage() {
   const handleDelete = async (id) => {
     try {
       await apiService.request(`/v1/vos/assumptions/${id}`, { method: 'DELETE' })
-      setAssumptions(prev => prev.filter(a => a.id !== id))
+      load()
     } catch (_) {}
   }
 
@@ -181,9 +204,10 @@ export default function AssumptionTrackerPage() {
         }),
       })
       if (res.success && res.data?.assumption) {
-        setAssumptions(prev => [res.data.assumption, ...prev])
         setNewText(''); setShowAdd(false)
         setExpandedGroups(prev => ({ ...prev, [newType]: true }))
+        if (page === 1) load()
+        else setPage(1)
       } else {
         setError(res.error || 'Could not save assumption.')
       }
@@ -202,8 +226,8 @@ export default function AssumptionTrackerPage() {
     grouped[type].push(a)
   })
 
-  const testedCount = assumptions.filter(a => a.status !== 'UNTESTED').length
-  const totalCount = assumptions.length
+  const testedCount = pageInfo.tested_count
+  const totalCount = pageInfo.total
   const pctTested = totalCount > 0 ? Math.round((testedCount / totalCount) * 100) : 0
 
   return (
@@ -234,6 +258,44 @@ export default function AssumptionTrackerPage() {
       </div>
 
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-600" />
+            <input
+              value={search}
+              onChange={e => { setSearch(e.target.value); setPage(1) }}
+              placeholder="Search assumptions"
+              className="w-44 rounded-lg border border-gray-700 bg-black/40 py-1.5 pl-7 pr-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-purple-500"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={e => { setStatusFilter(e.target.value); setPage(1) }}
+            className="rounded-lg border border-gray-700 bg-black/40 px-2 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
+          >
+            <option value="">All statuses</option>
+            {Object.entries(STATUS_META).map(([status, meta]) => <option key={status} value={status}>{meta.label}</option>)}
+          </select>
+          <select
+            value={typeFilter}
+            onChange={e => { setTypeFilter(e.target.value); setPage(1) }}
+            className="rounded-lg border border-gray-700 bg-black/40 px-2 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
+          >
+            <option value="">All confidence tiers</option>
+            {TIERS.map(tier => <option key={tier.key} value={tier.key}>{tier.label}</option>)}
+          </select>
+          <select
+            value={sort}
+            onChange={e => { setSort(e.target.value); setPage(1) }}
+            className="rounded-lg border border-gray-700 bg-black/40 px-2 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="type">Confidence tier</option>
+            <option value="status">Status</option>
+          </select>
+        </div>
 
         {/* Progress summary */}
         {totalCount > 0 && (
@@ -358,6 +420,26 @@ export default function AssumptionTrackerPage() {
             </section>
           )
         })}
+
+        {!loading && pageInfo.pages > 1 && (
+          <div className="flex items-center justify-between text-xs text-gray-500">
+            <button
+              onClick={() => setPage(current => Math.max(current - 1, 1))}
+              disabled={!pageInfo.has_previous}
+              className="rounded border border-gray-700 px-2.5 py-1.5 hover:text-gray-300 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span>Page {page} of {pageInfo.pages}</span>
+            <button
+              onClick={() => setPage(current => current + 1)}
+              disabled={!pageInfo.has_next}
+              className="rounded border border-gray-700 px-2.5 py-1.5 hover:text-gray-300 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        )}
 
         {/* Link to evidence ledger */}
         {totalCount > 0 && (

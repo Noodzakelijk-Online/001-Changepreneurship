@@ -248,7 +248,7 @@ class AuditLogService:
     def _append_to_action(self, action_id, entry: dict):
         """Append audit entry to UserAction.audit_trail (JSONB)."""
         try:
-            action = UserAction.query.get(action_id)
+            action = db.session.get(UserAction, action_id)
             if action:
                 trail = list(action.audit_trail or [])
                 trail.append(entry)

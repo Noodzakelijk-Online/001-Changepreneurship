@@ -2,8 +2,9 @@
 AI Recommendations API Routes
 Provides endpoints for personalized AI-driven recommendations.
 
-Primary path: powered by InsightsReportService (Groq llama-3.3-70b-versatile).
-Fallback:     rule-based AIRecommendationsEngine if LLM call fails.
+These legacy endpoints are deliberately deterministic. Provider-backed insights
+are available from ``/api/ai/insights-report``, which enforces consent and
+usage billing before data leaves the platform.
 
 Security: all routes require authentication via verify_session_token().
           Users may only access their own recommendations.
@@ -13,10 +14,7 @@ import logging
 from flask import Blueprint, request, jsonify
 
 from ..services.ai_recommendations_service import AIRecommendationsEngine
-from ..services.insights_report_service import InsightsReportService
-from ..models.assessment import Assessment, AssessmentResponse
 from ..utils.auth import verify_session_token
-from ..utils.assessment_collector import collect_assessment_data
 
 logger = logging.getLogger(__name__)
 ai_recommendations_bp = Blueprint('ai_recommendations', __name__)
@@ -27,79 +25,15 @@ ai_recommendations_bp = Blueprint('ai_recommendations', __name__)
 # ---------------------------------------------------------------------------
 
 
-def _map_report_to_recommendations(report: dict, user_id: int) -> dict:
-    """Extract recommendations-shaped payload from a full InsightsReport."""
-    ent = report.get('entrepreneur', {})
-    alignment = report.get('alignment', {})
-
-    strengths = [
-        {
-            'title': s['name'],
-            'description': '',
-            'impact': 'High',
-            'score': s.get('score', 0),
-            'icon': 'brain',
-        }
-        for s in ent.get('strengths', [])
-    ]
-
-    gaps = [
-        {
-            'title': g['name'],
-            'description': '',
-            'priority': 'High',
-            'score': g.get('score', 0),
-            'icon': 'alert-circle',
-        }
-        for g in ent.get('growth_areas', [])
-    ]
-
-    recommendations = [
-        {
-            'category': ss.get('relation', ''),
-            'title': f"{ss.get('ent_dim', '')} × {ss.get('ven_dim', '')}",
-            'description': ss.get('insight', ''),
-            'priority': 'High',
-            'timeframe': '1-2 months',
-        }
-        for ss in alignment.get('sweet_spots', [])
-    ]
-
-    risks = [
-        {
-            'title': rz.get('relation', 'Risk'),
-            'description': rz.get('insight', ''),
-            'action': rz.get('action', ''),
-            'priority': 'Critical',
-        }
-        for rz in alignment.get('risk_zones', [])
-    ]
-
-    next_steps = [
-        {'title': rz.get('action', ''), 'priority': 'High'}
-        for rz in alignment.get('risk_zones', [])
-        if rz.get('action')
-    ]
-
-    return {
-        'user_id': user_id,
-        'founder_profile': {
-            'archetype': ent.get('archetype', 'Founder'),
-            'score': ent.get('score', 0),
-            'tagline': ent.get('tagline', ''),
-        },
-        'success_probability': {
-            'score': alignment.get('combined_score', ent.get('score', 0)),
-            'category': 'AI-Analyzed',
-        },
-        'strengths': strengths,
-        'gaps': gaps,
-        'recommendations': recommendations,
-        'next_steps': next_steps,
-        'risks': risks,
-        'ai_confidence': report.get('consensus', {}).get('confidence', 0.9),
-        'powered_by': 'groq_llm',
+def _deterministic_recommendations(user_id: int) -> dict:
+    """Return local assessment-derived guidance without external processing."""
+    data = AIRecommendationsEngine().generate_recommendations(user_id)
+    data['generation'] = {
+        'mode': 'deterministic',
+        'external_processing': False,
+        'provider_insights_url': '/api/ai/insights-report',
     }
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -109,8 +43,10 @@ def _map_report_to_recommendations(report: dict, user_id: int) -> dict:
 @ai_recommendations_bp.route('/api/ai/recommendations/<int:user_id>', methods=['GET'])
 def get_recommendations(user_id):
     """
-    Get personalised AI recommendations for a user (Groq-powered).
-    The authenticated user can only access their own recommendations.
+    Get local, assessment-derived recommendations for the current user.
+
+    This legacy route does not call an external provider. Use
+    ``/api/ai/insights-report`` for consented, metered provider insights.
     """
     user, session, error, status_code = verify_session_token()
     if error:
@@ -120,28 +56,16 @@ def get_recommendations(user_id):
         return jsonify({'success': False, 'error': 'Access denied'}), 403
 
     try:
-        assessment_data = collect_assessment_data(user.id)
-        service = InsightsReportService()
-        report = service.generate_report(user.id, assessment_data)
-        data = _map_report_to_recommendations(report, user_id)
-        return jsonify({'success': True, 'data': data}), 200
-    except Exception as e:
-        logger.warning(
-            f"[Recommendations] LLM failed (user={user_id}): {e} — falling back to rule-based"
-        )
-        try:
-            engine = AIRecommendationsEngine()
-            data = engine.generate_recommendations(user_id)
-            return jsonify({'success': True, 'data': data}), 200
-        except Exception as e2:
-            logger.error(f"[Recommendations] Fallback also failed: {e2}")
-            return jsonify({'success': False, 'error': str(e2)}), 500
+        return jsonify({'success': True, 'data': _deterministic_recommendations(user.id)}), 200
+    except Exception:
+        logger.exception('[Recommendations] local generation failed for user=%d', user.id)
+        return jsonify({'success': False, 'error': 'Unable to generate recommendations'}), 500
 
 
 @ai_recommendations_bp.route('/api/ai/recommendations/strengths/<int:user_id>', methods=['GET'])
 def get_user_strengths(user_id):
     """
-    Get strengths analysis for a user (Groq-powered).
+    Get local, assessment-derived strengths for a user.
     """
     user, session, error, status_code = verify_session_token()
     if error:
@@ -151,34 +75,22 @@ def get_user_strengths(user_id):
         return jsonify({'success': False, 'error': 'Access denied'}), 403
 
     try:
-        assessment_data = collect_assessment_data(user.id)
-        service = InsightsReportService()
-        report = service.generate_report(user.id, assessment_data)
-        ent = report.get('entrepreneur', {})
-        return jsonify({
-            'success': True,
-            'data': {
-                'strengths': [
-                    {'title': s['name'], 'score': s.get('score', 0)}
-                    for s in ent.get('strengths', [])
-                ],
-                'founder_profile': {
-                    'archetype': ent.get('archetype', 'Founder'),
-                    'tagline': ent.get('tagline', ''),
-                    'score': ent.get('score', 0),
-                },
-                'ai_confidence': report.get('consensus', {}).get('confidence', 0.9),
-            },
-        }), 200
-    except Exception as e:
-        logger.error(f"[Strengths] Error for user {user_id}: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        data = _deterministic_recommendations(user.id)
+        return jsonify({'success': True, 'data': {
+            'strengths': data['strengths'],
+            'founder_profile': data['founder_profile'],
+            'ai_confidence': data['ai_confidence'],
+            'generation': data['generation'],
+        }}), 200
+    except Exception:
+        logger.exception('[Strengths] local generation failed for user=%d', user.id)
+        return jsonify({'success': False, 'error': 'Unable to generate strengths'}), 500
 
 
 @ai_recommendations_bp.route('/api/ai/recommendations/action-plan/<int:user_id>', methods=['GET'])
 def get_action_plan(user_id):
     """
-    Get focused action plan (gaps + next steps), Groq-powered.
+    Get a local, assessment-derived action plan.
     """
     user, session, error, status_code = verify_session_token()
     if error:
@@ -188,10 +100,7 @@ def get_action_plan(user_id):
         return jsonify({'success': False, 'error': 'Access denied'}), 403
 
     try:
-        assessment_data = collect_assessment_data(user.id)
-        service = InsightsReportService()
-        report = service.generate_report(user.id, assessment_data)
-        data = _map_report_to_recommendations(report, user_id)
+        data = _deterministic_recommendations(user.id)
         return jsonify({
             'success': True,
             'data': {
@@ -199,10 +108,10 @@ def get_action_plan(user_id):
                 'next_steps': data['next_steps'],
                 'recommendations': data['recommendations'],
                 'success_probability': data['success_probability'],
+                'generation': data['generation'],
             },
         }), 200
-    except Exception as e:
-        logger.error(f"[ActionPlan] Error for user {user_id}: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
-
+    except Exception:
+        logger.exception('[ActionPlan] local generation failed for user=%d', user.id)
+        return jsonify({'success': False, 'error': 'Unable to generate action plan'}), 500
 

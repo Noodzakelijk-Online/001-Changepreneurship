@@ -11,6 +11,9 @@ longer ids. Widen the column before any migration needs to write one.
 Revision ID: widen_alembic_version_column
 Revises: 20260720_02_venture_components
 Create Date: 2026-07-22
+
+This revision is the direct predecessor of 20260720_03_private_knowledge_context;
+it therefore runs before every later revision whose id exceeds VARCHAR(32).
 """
 from alembic import op
 import sqlalchemy as sa
@@ -23,6 +26,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    if op.get_bind().dialect.name == 'sqlite':
+        return
     op.alter_column(
         'alembic_version',
         'version_num',
@@ -32,6 +37,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name == 'sqlite':
+        return
     op.alter_column(
         'alembic_version',
         'version_num',

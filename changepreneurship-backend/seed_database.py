@@ -17,9 +17,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from src.main import app
 from src.models.assessment import db
 from src.services.complete_user_generator import CompleteUserGenerator
+from src.utils.test_fixtures import require_non_production_test_helpers
 
 def seed_database():
     """Seed the database with test users."""
+    require_non_production_test_helpers()
     with app.app_context():
         print("[Seed] Starting database seeding...")
         

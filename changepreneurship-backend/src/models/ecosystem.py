@@ -123,6 +123,9 @@ class EvidenceLedgerEntry(db.Model):
         BELIEF < OPINION < DESK_RESEARCH < AI_RESEARCH < INDIRECT < DIRECT < BEHAVIORAL
     """
     __tablename__ = 'evidence_ledger_entry'
+    __table_args__ = (
+        db.Index('ix_evidence_ledger_entry_user_created_at', 'user_id', 'created_at'),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(

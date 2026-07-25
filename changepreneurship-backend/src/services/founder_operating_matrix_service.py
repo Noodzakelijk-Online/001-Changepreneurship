@@ -391,8 +391,8 @@ class FounderOperatingMatrixService:
 
     def _get_user_type(self, user_id: int) -> Optional[str]:
         try:
-            from src.models.assessment import User
-            user = User.query.get(user_id)
+            from src.models.assessment import User, db
+            user = db.session.get(User, user_id)
             return getattr(user, 'user_type', None) if user else None
         except Exception:
             return None

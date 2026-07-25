@@ -578,7 +578,7 @@ const UnifiedDashboard = () => {
   const { user, isAuthenticated } = useAuth()
   const { metrics, profile, responses, insights, loading, refresh, hasData } = useDashboardData()
   // Sprint P1: single source of truth from VentureStateContext
-  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary } = useVentureState()
+  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary, refresh: refreshVentureState } = useVentureState()
 
   // Phase definitions
   const phases = [
@@ -788,7 +788,7 @@ const UnifiedDashboard = () => {
             <div className="flex items-center space-x-3">
               <Button
                 variant="outline"
-                onClick={refresh}
+                onClick={() => { refresh(); refreshVentureState() }}
                 disabled={loading}
                 className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
               >

@@ -9,7 +9,7 @@ import { readFileSync } from 'fs'
 
 const CREDS       = { username: 'demo_full', password: 'DemoFull2024!' }
 const TEST_CREDS  = { username: 'test_user', password: 'Changepreneurship2024!' }
-const BASE        = 'http://frontend'
+const BASE        = process.env.BASE_URL || 'http://127.0.0.1:3000'
 
 // Load auth token saved by globalSetup (once at module level)
 let _authToken = null
@@ -78,7 +78,7 @@ test('@smoke [landing] dark design — not white background', async ({ page }) =
   expect(bg).not.toBe('rgb(255, 255, 255)')
 
   // Page should have "Start your journey" or similar CTA button
-  await expect(page.getByRole('button', { name: /Start your journey|Get started|Start Building|Start Your Assessment/i }).first()).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByRole('button', { name: /Start your journey|Start your readiness check — free|Get started|Start Building|Start Your Assessment/i }).first()).toBeVisible({ timeout: 5_000 })
 
   // Should NOT have shadcn Card components with light styling
   const lightCards = page.locator('.bg-card, .bg-background')
@@ -534,7 +534,7 @@ test('@state venture state endpoint returns valid shape', async ({ page, request
 
   // demo_full is seeded with all 7 phases VALIDATED_COMPLETE (not just form-complete).
   // completed_phases = validated_complete_phases only — DRAFT_COMPLETE is NOT counted.
-  // If this fails, re-seed: docker exec changepreneurship-backend python /app/seed_demo_full.py
+  // If this fails, re-run through Compose so fixture-seed refreshes demo_full.
   expect(vs.completed_phases).toHaveLength(7)
   for (const pid of phaseIds) {
     // demo_full has direct evidence → all phases should be VALIDATED_COMPLETE

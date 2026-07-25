@@ -234,6 +234,9 @@ def list_evidence():
       type=customer_interview  — filter by evidence_type
       fresh=true        — only non-stale items
       stale=true        — only stale items
+      search=Maria      — search description or evidence type
+      sort=newest       — newest (default), oldest, type, or phase
+      page=1&per_page=25 — bounded result page (maximum 100 records)
 
     Response:
     {
@@ -279,12 +282,68 @@ def list_evidence():
             EvidenceLedgerEntry.stale_at <= now,
         )
 
-    entries = q.order_by(EvidenceLedgerEntry.created_at.desc()).all()
+    search = (request.args.get('search') or '').strip()
+    if search:
+        pattern = f'%{search[:200]}%'
+        q = q.filter(
+            (EvidenceLedgerEntry.description.ilike(pattern)) |
+            (EvidenceLedgerEntry.evidence_type.ilike(pattern))
+        )
+
+    sort = request.args.get('sort', 'newest')
+    orderings = {
+        'newest': (EvidenceLedgerEntry.created_at.desc(), EvidenceLedgerEntry.id.desc()),
+        'oldest': (EvidenceLedgerEntry.created_at.asc(), EvidenceLedgerEntry.id.asc()),
+        'type': (
+            EvidenceLedgerEntry.evidence_type.asc(),
+            EvidenceLedgerEntry.created_at.desc(),
+            EvidenceLedgerEntry.id.desc(),
+        ),
+        'phase': (
+            EvidenceLedgerEntry.phase.asc(),
+            EvidenceLedgerEntry.created_at.desc(),
+            EvidenceLedgerEntry.id.desc(),
+        ),
+    }
+    if sort not in orderings:
+        sort = 'newest'
+
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        per_page = min(max(int(request.args.get('per_page', 25)), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 25
+
+    total = q.count()
+    matching_direct_count = q.filter(
+        EvidenceLedgerEntry.strength.in_(['DIRECT', 'BEHAVIORAL'])
+    ).count()
+    pages = (total + per_page - 1) // per_page
+    # A record can disappear between page requests (for example after
+    # validation/deletion). Return the nearest canonical page instead of an
+    # empty out-of-range page that hides earlier matching evidence.
+    page = min(page, pages) if pages else 1
+    entries = (
+        q.order_by(*orderings[sort])
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
     dist = _analysis_svc.strength_distribution(user.id)
 
     return jsonify({
         'entries': [e.to_dict() for e in entries],
-        'total': len(entries),
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+        'sort': sort,
+        'matching_direct_count': matching_direct_count,
         'strength_distribution': dist,
         'has_direct': dist['has_direct'],
     }), 200

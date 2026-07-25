@@ -7,7 +7,7 @@ test('@visual @landing landing page sells the ecosystem, not the old assessment 
 
   await expect(page.getByRole('heading', { name: 'Changepreneurship' })).toBeVisible()
   await expect(page.getByText(/Venture operating system/i).first()).toBeVisible()
-  await expect(page.getByText(/Less static assessment/i)).toBeVisible()
+  await expect(page.getByText(/Unlike most tools, Changepreneurship will tell you to pause if your idea is not ready\./i)).toBeVisible()
 
   await expect(page.getByText('Evidence Ledger').first()).toBeVisible()
   await expect(page.getByText('Venture State').first()).toBeVisible()
@@ -22,7 +22,7 @@ test('@visual @landing landing page sells the ecosystem, not the old assessment 
 
   await page.getByText('A preview of the cockpit users expect to enter.').scrollIntoViewIfNeeded()
   await expect(page.getByText('Venture ecosystem preview')).toBeVisible()
-  await expect(page.getByText(/real app logic must come from backend state/i)).toBeVisible()
+  await expect(page.getByText(/A guided look at how venture state, evidence, blockers, and next actions work together/i)).toBeVisible()
 
   await page.getByText('When the founder changes one input, the system shows the ripple.').scrollIntoViewIfNeeded()
   await expect(page.getByText(/Dependent assumptions and gate rules recalculate/i)).toBeVisible()
@@ -34,7 +34,7 @@ test('@visual @landing landing page remains readable on mobile', async ({ page }
   await page.waitForLoadState('networkidle')
 
   await expect(page.getByRole('heading', { name: 'Changepreneurship' })).toBeVisible()
-  await expect(page.getByText(/living company cockpit/i)).toBeVisible()
+  await expect(page.getByText(/Living ecosystem for evidence-led ventures/i)).toBeVisible()
 
   await page.getByText('A preview of the cockpit users expect to enter.').scrollIntoViewIfNeeded()
   await expect(page.getByText('Venture ecosystem preview')).toBeVisible()

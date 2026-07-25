@@ -4,6 +4,7 @@ import logging
 from typing import Optional, Dict, Any, List
 from src.utils.llm_audit_logger import LLMAuditLogger
 from src.utils.llm_cache import LLMCache
+from src.utils.production_config import is_production_environment
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,8 @@ class LLMClient:
         self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "1200"))
         self.temperature = float(os.getenv("LLM_TEMPERATURE", "0.2"))
         self.api_key = os.getenv("LLM_API_KEY", "")
+        self.openai_api_key = os.getenv("OPENAI_API_KEY", "")
+        self.anthropic_api_key = os.getenv("ANTHROPIC_API_KEY", "")
         self.groq_api_key = os.getenv("GROQ_API_KEY", "")
         self.gemini_api_key = os.getenv("GEMINI_API_KEY", "")
         self.mistral_api_key = os.getenv("MISTRAL_API_KEY", "")
@@ -63,6 +66,17 @@ class LLMClient:
         system: Optional[str] = None,
         options: Optional[Dict[str, Any]] = None,
     ) -> str:
+        if "mock" in self.provider_chain and not self._mock_provider_allowed():
+            logger.warning("[LLM] Mock provider blocked outside explicit non-production test helpers")
+            return ""
+
+        # Live providers need a user-bound pricing and credit reservation. This
+        # generic client has no billing context, so only deterministic test
+        # calls may use it; the metered insights route owns live provider use.
+        if any(provider != "mock" for provider in self.provider_chain):
+            logger.warning("[LLM] Unmetered provider call blocked")
+            return ""
+
         # Check cache first (keyed on primary provider)
         primary = self.provider_chain[0] if self.provider_chain else self.provider
         cached_response = self.cache.get(primary, self.model, prompt, system)
@@ -133,22 +147,37 @@ class LLMClient:
         if provider == "ollama":      return self._generate_ollama(prompt, system, options)
         raise ValueError(f"Unsupported LLM provider: {provider}")
 
+    @staticmethod
+    def _mock_provider_allowed() -> bool:
+        return (
+            not is_production_environment()
+            and os.getenv("ENABLE_TEST_HELPERS", "false").lower() in {"1", "true", "yes"}
+        )
+
     def get_provider_status(self) -> dict:
-        """Check reachability of each provider in chain. Used by health endpoint."""
-        statuses = {}
-        for provider in self.provider_chain:
-            try:
-                if provider == "groq" and not self.groq_api_key:
-                    statuses[provider] = False; continue
-                if provider == "gemini" and not self.gemini_api_key:
-                    statuses[provider] = False; continue
-                if provider == "mistral" and not self.mistral_api_key:
-                    statuses[provider] = False; continue
-                statuses[provider] = True
-            except Exception:
-                statuses[provider] = False
+        """Return redacted configuration status without contacting providers."""
+        statuses = {provider: self._provider_is_configured(provider) for provider in self.provider_chain}
         active = next((p for p, ok in statuses.items() if ok), None)
         return {"providers": statuses, "active_provider": active}
+
+    def _provider_is_configured(self, provider: str) -> bool:
+        if provider == "mock":
+            return self._mock_provider_allowed()
+        if provider == "groq":
+            return bool(self.groq_api_key)
+        if provider == "gemini":
+            return bool(self.gemini_api_key)
+        if provider == "mistral":
+            return bool(self.mistral_api_key)
+        if provider == "openai":
+            return bool(self.api_key or self.openai_api_key)
+        if provider == "azure-openai":
+            return bool(self.azure_endpoint and self.azure_api_key)
+        if provider == "anthropic":
+            return bool(self.api_key or self.anthropic_api_key)
+        if provider == "ollama":
+            return bool(self.ollama_url)
+        return False
 
     def _generate_mock(self, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
         """Use mock client for testing without real API calls."""
@@ -192,7 +221,7 @@ class LLMClient:
             from openai import OpenAI
         except Exception:
             raise RuntimeError("OpenAI client not installed. Add 'openai' to requirements.txt.")
-        client = OpenAI(api_key=self.api_key or None)
+        client = OpenAI(api_key=self.api_key or self.openai_api_key or None)
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -237,7 +266,7 @@ class LLMClient:
             import anthropic
         except Exception:
             raise RuntimeError("Anthropic client not installed. Add 'anthropic' to requirements.txt.")
-        client = anthropic.Anthropic(api_key=self.api_key or None)
+        client = anthropic.Anthropic(api_key=self.api_key or self.anthropic_api_key or None)
         temperature = (options or {}).get("temperature", self.temperature)
         max_tokens = (options or {}).get("max_tokens", self.max_tokens)
         sys_msg = system or ""

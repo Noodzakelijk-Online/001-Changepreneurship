@@ -5,6 +5,7 @@ Creates sample assessment data to demonstrate AI functionality
 import json
 from datetime import datetime, timedelta
 from ..models.assessment import db, User, Assessment, AssessmentResponse
+from ..utils.test_fixtures import require_non_production_test_helpers
 
 class TestDataGenerator:
     """
@@ -18,6 +19,7 @@ class TestDataGenerator:
         """
         Create a test user with comprehensive assessment data
         """
+        require_non_production_test_helpers()
         try:
             # Check if user already exists
             existing_user = self.session.query(User).filter_by(username=username).first()
@@ -47,6 +49,7 @@ class TestDataGenerator:
         """
         Create comprehensive assessment data across all phases
         """
+        require_non_production_test_helpers()
         try:
             # Assessment phases with realistic completion levels
             assessment_phases = [
@@ -311,6 +314,7 @@ class TestDataGenerator:
         """
         Clean up test data
         """
+        require_non_production_test_helpers()
         try:
             # Delete user and all related data (cascade)
             test_user = self.session.query(User).filter_by(username=username).first()

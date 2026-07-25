@@ -27,6 +27,9 @@ class AssumptionRecord(db.Model):
       UNTESTED → TESTED → VALIDATED | INVALIDATED
     """
     __tablename__ = 'assumption_record'
+    __table_args__ = (
+        db.Index('ix_assumption_record_user_venture_updated_at', 'user_id', 'venture_id', 'updated_at'),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)

@@ -73,6 +73,16 @@ def _create_index_if_missing(index_name: str, table_name: str, columns: list[str
         op.create_index(index_name, table_name, columns)
 
 
+def _drop_column_if_exists(table_name: str, column_name: str) -> None:
+    if _column_exists(table_name, column_name):
+        op.drop_column(table_name, column_name)
+
+
+def _drop_table_if_exists(table_name: str) -> None:
+    if _table_exists(table_name):
+        op.drop_table(table_name)
+
+
 def upgrade() -> None:
     # ------------------------------------------------------------------
     # 1. evidence_item — freshness tracking
@@ -217,30 +227,30 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Drop new tables
-    op.drop_table('evidence_ledger_entry')
-    op.drop_table('phase_invalidation_log')
-    op.drop_table('venture_state_snapshot')
+    _drop_table_if_exists('evidence_ledger_entry')
+    _drop_table_if_exists('phase_invalidation_log')
+    _drop_table_if_exists('venture_state_snapshot')
 
     # Remove user columns
-    op.drop_column('user', 'user_type_confirmed')
-    op.drop_column('user', 'user_type_detected_at')
-    op.drop_column('user', 'user_type')
+    _drop_column_if_exists('user', 'user_type_confirmed')
+    _drop_column_if_exists('user', 'user_type_detected_at')
+    _drop_column_if_exists('user', 'user_type')
 
     # Remove user_action columns
-    op.drop_column('user_action', 'venture_state_impact')
-    op.drop_column('user_action', 'outcome_summary')
-    op.drop_column('user_action', 'outcome_data')
+    _drop_column_if_exists('user_action', 'venture_state_impact')
+    _drop_column_if_exists('user_action', 'outcome_summary')
+    _drop_column_if_exists('user_action', 'outcome_data')
 
     # Remove deliverable columns
     for table in reversed(_DELIVERABLE_TABLES):
-        op.drop_column(table, 'invalidated_reason')
-        op.drop_column(table, 'invalidated_at')
-        op.drop_column(table, 'evidence_count_at_generation')
-        op.drop_column(table, 'confidence_score')
-        op.drop_column(table, 'deliverable_status')
+        _drop_column_if_exists(table, 'invalidated_reason')
+        _drop_column_if_exists(table, 'invalidated_at')
+        _drop_column_if_exists(table, 'evidence_count_at_generation')
+        _drop_column_if_exists(table, 'confidence_score')
+        _drop_column_if_exists(table, 'deliverable_status')
 
     # Remove evidence_item columns
-    op.drop_column('evidence_item', 'stale_reason')
-    op.drop_column('evidence_item', 'stale_at')
-    op.drop_column('evidence_item', 'expires_after_days')
-    op.drop_column('evidence_item', 'collected_at')
+    _drop_column_if_exists('evidence_item', 'stale_reason')
+    _drop_column_if_exists('evidence_item', 'stale_at')
+    _drop_column_if_exists('evidence_item', 'expires_after_days')
+    _drop_column_if_exists('evidence_item', 'collected_at')

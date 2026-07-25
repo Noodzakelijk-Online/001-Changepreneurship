@@ -18,12 +18,10 @@
  *   - Execute guard: only APPROVED actions can be executed
  *
  * Auth: draft_phase3 token (user has phases 1-3 done, phase 4 in progress).
- * Run seed_demo_full.py before this test.
- *
  * Run:
- *   docker exec changepreneurship-backend python /app/seed_demo_full.py
- *   $env:RATELIMIT_ENABLED = 'false'; docker compose --profile e2e run --rm playwright \
- *     npx playwright test tests/action-lifecycle.spec.js --project=chromium
+ *   pwsh ./run-e2e.ps1 -Suite all
+ *
+ * The Compose fixture-seed service creates demo_full and draft_phase3 first.
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
@@ -40,7 +38,7 @@ try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').tri
  */
 function headersFor(token = null) {
   const t = token || _draftToken
-  if (!t) throw new Error('No draft token — run seed_demo_full.py and ensure global-setup ran')
+  if (!t) throw new Error('No draft token — run through Compose so fixture-seed and global setup run')
   return { Authorization: `Bearer ${t}` }
 }
 
@@ -55,7 +53,7 @@ function authHeaders(_pageIgnored = null) {
 }
 
 async function withToken(page, token) {
-  if (!token) throw new Error('No draft session token — run seed_demo_full.py')
+  if (!token) throw new Error('No draft session token — run through Compose so fixture-seed runs')
   await page.addInitScript((t) => {
     sessionStorage.setItem('changepreneurship_session_token', t)
   }, token)

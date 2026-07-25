@@ -1,4 +1,4 @@
-from src.utils.production_config import validate_production_environment
+from src.utils.production_config import is_production_environment, validate_production_environment
 
 
 def _valid_environment(**overrides):
@@ -17,6 +17,11 @@ def test_production_config_accepts_a_safe_no_provider_configuration():
     assert validate_production_environment(_valid_environment()) == []
 
 
+def test_production_environment_normalizes_case_and_whitespace():
+    assert is_production_environment({'FLASK_ENV': ' Production '}) is True
+    assert is_production_environment({'FLASK_ENV': 'development'}) is False
+
+
 def test_production_config_rejects_placeholders_and_unsafe_origins():
     errors = validate_production_environment(_valid_environment(
         SECRET_KEY="CHANGE_ME_secret",
@@ -32,6 +37,15 @@ def test_production_config_rejects_placeholders_and_unsafe_origins():
     assert any("ENABLE_TEST_HELPERS" in error for error in errors)
 
 
+def test_production_config_rejects_unsafe_rollout_flags():
+    errors = validate_production_environment(_valid_environment(
+        SANDBOX_EXECUTOR_ENABLED="yes",
+        RATELIMIT_ENABLED="false",
+    ))
+    assert any("SANDBOX_EXECUTOR_ENABLED" in error for error in errors)
+    assert any("RATELIMIT_ENABLED" in error for error in errors)
+
+
 def test_production_config_requires_pricing_for_a_live_provider():
     errors = validate_production_environment(_valid_environment(GROQ_API_KEY="live-key"))
     assert any("LLM_INPUT_EUR_PER_M_TOKEN" in error for error in errors)
@@ -39,6 +53,16 @@ def test_production_config_requires_pricing_for_a_live_provider():
     assert validate_production_environment(_valid_environment(
         GROQ_API_KEY="live-key", LLM_INPUT_EUR_PER_M_TOKEN="0.15", LLM_OUTPUT_EUR_PER_M_TOKEN="0.60",
     )) == []
+
+
+def test_production_config_rejects_mock_provider_configuration():
+    for overrides in (
+        {'LLM_PROVIDER': 'mock'},
+        {'LLM_PROVIDER_CHAIN': 'groq,mock'},
+        {'LLM_API_KEY': 'mock-test-key'},
+    ):
+        errors = validate_production_environment(_valid_environment(**overrides))
+        assert any('Mock LLM providers' in error for error in errors)
 
 
 def test_production_config_requires_a_verified_checkout_configuration():

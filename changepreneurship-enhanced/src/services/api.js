@@ -330,29 +330,6 @@ class ApiService {
   // ==================== DATA IMPORT METHODS ====================
 
   /**
-   * Upload and parse LinkedIn profile PDF
-   * @param {File} file - LinkedIn profile file uploaded by user
-   * @returns {Promise<Object>} Parsed LinkedIn data
-   */
-  async uploadLinkedInData(file) {
-    try {
-      const formData = new FormData();
-      if (file) formData.append('file', file);
-      const headers = this.sessionToken
-        ? { Authorization: `Bearer ${this.sessionToken}` }
-        : {};
-      const res = await fetch(`${API_BASE_URL}/data/import/linkedin`, {
-        method: 'POST',
-        headers,
-        body: formData,
-      });
-      return this.handleResponse(res);
-    } catch (error) {
-      return { success: false, error: error.message };
-    }
-  }
-
-  /**
    * Upload and parse resume file
    * @param {File} file - Resume file uploaded by user
    * @returns {Promise<Object>} Parsed resume data
@@ -373,18 +350,6 @@ class ApiService {
     } catch (error) {
       return { success: false, error: error.message };
     }
-  }
-
-  /**
-   * Connect financial accounts or upload statements
-   * @param {Object} payload - Connection or upload details
-   * @returns {Promise<Object>} Parsed financial data
-   */
-  async connectFinancialAccounts(payload = {}) {
-    return this.request('/data/import/financial', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
   }
 
   // ==================== UTILITY METHODS ====================

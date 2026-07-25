@@ -34,7 +34,7 @@ from src.models.assessment import db
 # P0-1: MVP canonical lifecycle — no REVIEWED or QUEUED in new code paths.
 VALID_TRANSITIONS = {
     # ── MVP canonical lifecycle ─────────────────────────────────────────────
-    'PROPOSED':              {'APPROVED', 'CANCELLED', 'STALE'},
+    'PROPOSED':              {'APPROVED', 'CANCELLED', 'STALE', 'FAILED'},
     'APPROVED':              {
         'EXECUTING',
         'MANUAL_SEND_REQUIRED',   # P0-2: no real executor — user must confirm
@@ -42,11 +42,12 @@ VALID_TRANSITIONS = {
         'DRAFT_ONLY',             # system can prepare a draft, but not send
         'CANCELLED',
         'STALE',
+        'FAILED',
     },
     'EXECUTING':             {'EXECUTED', 'FAILED'},
-    'MANUAL_SEND_REQUIRED':  {'EXECUTED', 'CANCELLED', 'STALE'},
-    'CONNECTION_REQUIRED':   {'CANCELLED', 'STALE'},
-    'DRAFT_ONLY':            {'CANCELLED', 'STALE'},
+    'MANUAL_SEND_REQUIRED':  {'EXECUTED', 'CANCELLED', 'STALE', 'FAILED'},
+    'CONNECTION_REQUIRED':   {'CANCELLED', 'STALE', 'FAILED'},
+    'DRAFT_ONLY':            {'CANCELLED', 'STALE', 'FAILED'},
     'EXECUTED':              {'OUTCOME_RECORDED', 'FAILED'},
     'OUTCOME_RECORDED':      set(),   # terminal
     'FAILED':                set(),   # terminal
@@ -148,6 +149,9 @@ EXECUTABLE_TYPES: set[str] = LIVE_EXECUTABLE_TYPES
 
 class UserAction(db.Model):
     __tablename__ = 'user_action'
+    __table_args__ = (
+        db.Index('ix_user_action_user_proposed_at', 'user_id', 'proposed_at'),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
@@ -291,6 +295,7 @@ class UserAction(db.Model):
             'source': self.source,
             'source_version': self.source_version,
             'is_stale': self.is_stale,
+            'action_data': self.action_data,
             'rationale': self.rationale,
             'external_platform': self.external_platform,
             'proposed_at': self.proposed_at.isoformat() if self.proposed_at else None,

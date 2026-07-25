@@ -189,8 +189,15 @@ class TestFullUserJourney:
         responses = client.get('/api/assessment/responses', headers=headers)
         assert responses.status_code == 200
         
-        # Step 14: Export data
-        # TODO: Add export endpoint test when available
+        # Step 14: Export personal data
+        export = client.get('/api/v1/privacy/export', headers=headers)
+        assert export.status_code == 200
+        assert export.json['profile']['id'] == register_response.json['user']['id']
+
+        # Step 15: Operator health check
+        health = client.get('/api/health')
+        assert health.status_code == 200
+        assert health.json == {'status': 'ok'}
         
         print("\n✅ FULL USER JOURNEY COMPLETED SUCCESSFULLY")
         print(f"   User: journey_user")

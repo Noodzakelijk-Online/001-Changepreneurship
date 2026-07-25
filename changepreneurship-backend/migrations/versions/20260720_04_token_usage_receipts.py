@@ -18,8 +18,13 @@ def upgrade() -> None:
     op.add_column("credit_ledger_entry", sa.Column("output_tokens", sa.Integer(), nullable=False, server_default="0"))
     op.add_column("credit_ledger_entry", sa.Column("provider", sa.String(length=80), nullable=True))
     op.add_column("credit_ledger_entry", sa.Column("model", sa.String(length=160), nullable=True))
-    op.alter_column("credit_ledger_entry", "input_tokens", server_default=None)
-    op.alter_column("credit_ledger_entry", "output_tokens", server_default=None)
+    if op.get_bind().dialect.name == "sqlite":
+        with op.batch_alter_table("credit_ledger_entry") as batch_op:
+            batch_op.alter_column("input_tokens", existing_type=sa.Integer(), server_default=None)
+            batch_op.alter_column("output_tokens", existing_type=sa.Integer(), server_default=None)
+    else:
+        op.alter_column("credit_ledger_entry", "input_tokens", server_default=None)
+        op.alter_column("credit_ledger_entry", "output_tokens", server_default=None)
 
 
 def downgrade() -> None:

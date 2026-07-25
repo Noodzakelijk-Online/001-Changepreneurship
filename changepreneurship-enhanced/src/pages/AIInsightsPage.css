@@ -131,11 +131,23 @@
 
 .ai7-pane-head {
   display: flex;
+  width: 100%;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
   cursor: pointer;
 }
+
+.ai7-pane-head:focus-visible {
+  outline: 2px solid #a855f7;
+  outline-offset: 4px;
+}
+
+.ai7-pane-head:disabled { cursor: default; }
 
 .ai7-pane-head small {
   font-size: 11px;
@@ -674,6 +686,15 @@
 @media (max-width: 768px) {
   .ai7-container { padding: 16px 14px 32px; }
   .ai7-header h1 { font-size: 22px; }
+  .ai7-combined {
+    width: 100%;
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 10px 14px;
+    border-radius: 12px;
+  }
+  .ai7-combined .ai7-divider { display: none; }
   .ai7-grid { grid-template-columns: 1fr; }
   .ai7-wire { display: none; }
   .ai7-mini-row { grid-template-columns: 80px 1fr 28px; }

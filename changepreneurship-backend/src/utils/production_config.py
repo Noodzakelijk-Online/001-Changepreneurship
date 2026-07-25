@@ -13,9 +13,21 @@ from urllib.parse import urlparse
 
 PLACEHOLDER_MARKERS = ("change_me", "placeholder", "dev-only", "insecure")
 LIVE_PROVIDER_KEYS = (
-    "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY",
+    "GROQ_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY",
     "LLM_API_KEY", "AZURE_OPENAI_API_KEY",
 )
+_TRUE_VALUES = {"1", "true", "yes"}
+
+
+def is_production_environment(env: Mapping[str, str] | None = None) -> bool:
+    """Return whether the configured Flask environment is production.
+
+    Environment values come from deployment configuration and may be supplied
+    with incidental casing or whitespace. Normalize them once so every safety
+    gate treats ``Production`` exactly like ``production``.
+    """
+    source = os.environ if env is None else env
+    return (source.get("FLASK_ENV", "development") or "").strip().lower() == "production"
 
 
 def _value_is_placeholder(value: str | None) -> bool:
@@ -27,6 +39,10 @@ def _is_valid_rate(value: str | None) -> bool:
         return value is not None and float(value) >= 0
     except ValueError:
         return False
+
+
+def _is_enabled(value: str | None) -> bool:
+    return (value or "").lower() in _TRUE_VALUES
 
 
 def validate_production_environment(env: Mapping[str, str] | None = None) -> list[str]:
@@ -56,8 +72,21 @@ def validate_production_environment(env: Mapping[str, str] | None = None) -> lis
             errors.append("ALLOWED_ORIGINS must contain only explicit HTTPS origins without paths")
             break
 
-    if env.get("ENABLE_TEST_HELPERS", "false").lower() in {"1", "true", "yes"}:
+    if _is_enabled(env.get("ENABLE_TEST_HELPERS", "false")):
         errors.append("ENABLE_TEST_HELPERS must be false in production")
+
+    if _is_enabled(env.get("SANDBOX_EXECUTOR_ENABLED", "false")):
+        errors.append("SANDBOX_EXECUTOR_ENABLED must be false in production")
+
+    if not _is_enabled(env.get("RATELIMIT_ENABLED", "true")):
+        errors.append("RATELIMIT_ENABLED must be enabled in production")
+
+    configured_providers = {
+        env.get("LLM_PROVIDER", "").strip().lower(),
+        *(provider.strip().lower() for provider in env.get("LLM_PROVIDER_CHAIN", "").split(",")),
+    }
+    if "mock" in configured_providers or env.get("LLM_API_KEY", "").startswith("mock-"):
+        errors.append("Mock LLM providers are test-only and must not be configured in production")
 
     if any(env.get(key) for key in LIVE_PROVIDER_KEYS):
         if not _is_valid_rate(env.get("LLM_INPUT_EUR_PER_M_TOKEN")):

@@ -54,6 +54,7 @@ const AIInsightsPage = React.lazy(() => import('./pages/AIInsightsPage.jsx'));
 const LoginPage = React.lazy(() => import('./pages/LoginPage.jsx'));
 import PhaseCompletionPanel from "./components/assessment/PhaseCompletionPanel.jsx";
 import SideNav from "./components/layout/SideNav.jsx";
+import GlobalPlatformAlerts from "./components/layout/GlobalPlatformAlerts.jsx";
 const VentureProfilePage = React.lazy(() => import('./pages/VentureProfilePage.jsx'));
 const ActionCenterPage = React.lazy(() => import('./pages/ActionCenterPage.jsx'));
 const StrategyEnginePage = React.lazy(() => import('./pages/StrategyEnginePage.jsx'));
@@ -72,7 +73,6 @@ const StabilizationTrackPage = React.lazy(() => import('./pages/StabilizationTra
 const ReentryPage = React.lazy(() => import('./pages/ReentryPage.jsx'));
 const AssumptionTrackerPage = React.lazy(() => import('./pages/AssumptionTrackerPage.jsx'));
 const VentureEnvironmentPage = React.lazy(() => import('./pages/VentureEnvironmentPage.jsx'));
-const AdminAnalyticsPage = React.lazy(() => import('./pages/AdminAnalyticsPage.jsx'));
 const ClosurePivotPage = React.lazy(() => import('./pages/ClosurePivotPage.jsx'));
 const ProfessionalReferralPage = React.lazy(() => import('./pages/ProfessionalReferralPage.jsx'));
 const PricingPage = React.lazy(() => import('./pages/PricingPage.jsx'));
@@ -535,6 +535,7 @@ function AuthenticatedLayout() {
       <div className="flex min-h-screen bg-[#0a0a0f]">
         <SideNav />
         <main className="flex-1 min-w-0 overflow-auto">
+          <GlobalPlatformAlerts />
           <PhaseCompletionPanel />
           <Outlet />
         </main>
@@ -589,7 +590,7 @@ function App() {
                 <Route path="/welcome-back" element={<ReentryPage />} /> {/* TASK-05 */}
                 <Route path="/assumptions" element={<AssumptionTrackerPage />} /> {/* TASK-03 */}
                 <Route path="/venture-environment" element={<VentureEnvironmentPage />} /> {/* TASK-07 */}
-                <Route path="/admin/analytics" element={<AdminAnalyticsPage />} /> {/* TASK-12 */}
+                {/* Founder-facing Analytics was retired with its navigation item; no admin role exists. */}
                 <Route path="/pivot-or-close" element={<ClosurePivotPage />} /> {/* TASK-19 */}
                 <Route path="/get-professional-help" element={<ProfessionalReferralPage />} /> {/* TASK-21 */}
                 <Route path="/pricing" element={<PricingPage />} /> {/* TASK-17 */}

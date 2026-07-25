@@ -2,8 +2,10 @@ import os
 import sys
 
 import pytest
+from sqlalchemy import inspect
 
 os.environ.setdefault("ENABLE_TEST_HELPERS", "true")
+os.environ.setdefault("FLASK_ENV", "testing")
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC_PATH = os.path.join(PROJECT_ROOT, "src")
@@ -30,7 +32,18 @@ def app():
     limiter.enabled = False
 
     with _app.app_context():
+        # The application module may have initialized its development SQLite
+        # file before this fixture switches configuration.  Start from a
+        # clean schema so a prior run cannot leave partial tables or indexes.
+        db.session.remove()
+        db.drop_all()
         db.create_all()
+        inspector = inspect(db.engine)
+        for table in db.metadata.tables.values():
+            if not inspector.has_table(table.name):
+                continue
+            for index in table.indexes:
+                index.create(bind=db.engine, checkfirst=True)
         yield _app
         db.session.remove()
         db.drop_all()

@@ -104,7 +104,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         </span>
       </div>
 
-      <h2 className="text-2xl font-bold text-white text-center mb-1">Start your journey</h2>
+      <h2 id="register-dialog-title" className="text-2xl font-bold text-white text-center mb-1">Start your journey</h2>
       <p className="text-gray-500 text-sm text-center mb-8">Free account — no credit card required</p>
 
       {errors.general && (
@@ -117,7 +117,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         <div>
           <label htmlFor="username" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Username</label>
           <input
-            type="text" id="username" name="username"
+            type="text" id="username" name="username" autoComplete="username"
             value={formData.username} onChange={handleChange}
             className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
             placeholder="choose_a_username" disabled={isLoading}
@@ -128,7 +128,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         <div>
           <label htmlFor="email" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Email Address</label>
           <input
-            type="email" id="email" name="email"
+            type="email" id="email" name="email" autoComplete="email"
             value={formData.email} onChange={handleChange}
             className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
             placeholder="email@example.com" disabled={isLoading}
@@ -139,7 +139,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         <div>
           <label htmlFor="password" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Password</label>
           <input
-            type="password" id="password" name="password"
+            type="password" id="password" name="password" autoComplete="new-password"
             value={formData.password} onChange={handleChange}
             className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
             placeholder="••••••••" disabled={isLoading}
@@ -153,7 +153,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         <div>
           <label htmlFor="confirmPassword" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Confirm Password</label>
           <input
-            type="password" id="confirmPassword" name="confirmPassword"
+            type="password" id="confirmPassword" name="confirmPassword" autoComplete="new-password"
             value={formData.confirmPassword} onChange={handleChange}
             className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
             placeholder="••••••••" disabled={isLoading}

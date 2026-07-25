@@ -15,7 +15,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
 
-const BASE = 'http://frontend'
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000'
 
 // Use draft_phase3 token (Phase 1 done, Phases 2-7 locked)
 let _draftToken = null

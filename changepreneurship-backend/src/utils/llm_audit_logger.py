@@ -1,6 +1,6 @@
 """
-LLM Audit Logger - tracks all LLM API calls for debugging and cost monitoring.
-Stores prompts, responses, tokens, latency, and errors.
+LLM Audit Logger - tracks LLM metadata for debugging and cost monitoring.
+Never stores founder prompts, responses, option values, or provider error text.
 """
 import os
 import json
@@ -40,10 +40,9 @@ class LLMAuditLogger:
             "provider": provider,
             "model": model,
             "user_id": user_id,
-            "options": options or {},
+            "option_keys": sorted((options or {}).keys()),
             "prompt_length": len(prompt),
-            "prompt": prompt[:500] + ("..." if len(prompt) > 500 else ""),
-            "system": system_message[:200] + ("..." if system_message and len(system_message) > 200 else "") if system_message else None,
+            "system_length": len(system_message) if system_message else 0,
         }
         self._write_log(log_entry)
         return req_id
@@ -65,10 +64,9 @@ class LLMAuditLogger:
             "timestamp": datetime.utcnow().isoformat(),
             "event": "response",
             "response_length": len(response_text) if response_text else 0,
-            "response": response_text[:500] + ("..." if response_text and len(response_text) > 500 else "") if response_text else None,
             "tokens_used": tokens_used,
             "latency_ms": latency_ms,
-            "error": error,
+            "error": bool(error),
             "success": error is None
         }
         self._write_log(log_entry)

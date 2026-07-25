@@ -34,4 +34,18 @@ def test_legacy_user_delete_is_retired_without_deleting_account(app, client):
 
 
 def test_migration_bootstrap_targets_the_current_migration_head():
-    assert get_head_revision() == 'assumption_record_category_risk'
+    assert get_head_revision() == '20260724_01_external_connection'
+
+
+def test_legacy_dashboard_test_data_routes_are_hidden_without_explicit_test_helpers(client, monkeypatch):
+    monkeypatch.setenv('ENABLE_TEST_HELPERS', 'false')
+
+    for method, path in (
+        ('post', '/api/dashboard/test-data/create'),
+        ('delete', '/api/dashboard/test-data/cleanup'),
+        ('post', '/api/dashboard/complete-user/create'),
+        ('get', '/api/dashboard/complete-user/export/1'),
+    ):
+        response = getattr(client, method)(path)
+        assert response.status_code == 404
+        assert response.json == {'error': 'Endpoint not found'}

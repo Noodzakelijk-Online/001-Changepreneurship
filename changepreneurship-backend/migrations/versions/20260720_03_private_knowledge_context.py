@@ -18,7 +18,14 @@ def upgrade() -> None:
         "venture_component_record",
         sa.Column("brain_context_json", sa.Text(), nullable=False, server_default="{}"),
     )
-    op.alter_column("venture_component_record", "brain_context_json", server_default=None)
+    if op.get_bind().dialect.name == "sqlite":
+        with op.batch_alter_table(
+            "venture_component_record",
+            reflect_kwargs={"resolve_fks": False},
+        ) as batch_op:
+            batch_op.alter_column("brain_context_json", existing_type=sa.Text(), server_default=None)
+    else:
+        op.alter_column("venture_component_record", "brain_context_json", server_default=None)
 
 
 def downgrade() -> None:

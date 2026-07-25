@@ -72,14 +72,33 @@ def get_pending_actions():
 @actions_bp.route('/actions/history', methods=['GET'])
 @limiter.limit('30 per hour')
 def get_action_history():
-    """Return recent action history."""
+    """Return a bounded, searchable page of the caller's action history."""
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
 
-    limit = min(int(request.args.get('limit', 20)), 100)
-    history = _action_service.get_action_history(user.id, limit=limit)
-    return jsonify({'history': history}), 200
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        per_page = min(max(int(request.args.get('per_page', 20)), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 20
+
+    status = (request.args.get('status') or '').upper() or None
+    search = (request.args.get('search') or '').strip() or None
+    include_pending = request.args.get('include_pending', 'true').lower() not in ('0', 'false')
+    history = _action_service.get_action_history(
+        user.id,
+        page=page,
+        per_page=per_page,
+        status=status,
+        search=search,
+        include_pending=include_pending,
+        sort=request.args.get('sort', 'newest'),
+    )
+    return jsonify(history), 200
 
 
 # ---------------------------------------------------------------------------
@@ -1001,7 +1020,7 @@ def draft_outreach():
             action_data={
                 'mentor_id': mentor.id,
                 'subject': draft.subject,
-                'body_preview': draft.body[:100],
+                'body': draft.body,
             },
             external_platform='micromentor',
         )

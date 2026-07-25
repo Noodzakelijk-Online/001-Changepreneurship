@@ -1,15 +1,25 @@
 """Main Flask application - Changepreneurship Platform API"""
 import os
 import sys
+import importlib
+import pkgutil
+import click
+from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from flask import Flask, send_from_directory, jsonify, request
 from flask_cors import CORS
 from flask_migrate import Migrate
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from src.models.assessment import db
+import src.models as models_package
+
+# Keep SQLAlchemy's registry complete before development/test create_all calls.
+for _model_module in pkgutil.iter_modules(models_package.__path__):
+    importlib.import_module(f'{models_package.__name__}.{_model_module.name}')
+
 from src.models.benchmark_data import BenchmarkData  # noqa: F401 ΓÇö register with SQLAlchemy
 from src.models.external_connection import ExternalConnection  # noqa: F401
 from src.models.data_consent_log import DataConsentLog  # noqa: F401
@@ -20,7 +30,7 @@ from src.models.sandbox_execution_log import SandboxExecutionLog  # noqa: F401 P
 from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
 from src.models.email_send_log import EmailSendLog  # noqa: F401 Sprint 3
 from src.utils.limiter import limiter
-from src.utils.production_config import validate_production_environment
+from src.utils.production_config import is_production_environment, validate_production_environment
 from src.routes.user import user_bp
 from src.routes.auth import auth_bp
 from src.routes.assessment import assessment_bp
@@ -71,7 +81,7 @@ from src.routes.mvp_infrastructure import mvp_bp
 from src.routes.mvp_logic import mvp_logic_bp
 from src.routes.mentor_sources import mentor_sources_bp
 
-_flask_env = os.getenv("FLASK_ENV", "development")
+_flask_env = os.getenv("FLASK_ENV", "development").strip().lower()
 _test_helpers_enabled = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
 if _flask_env == "production" and _test_helpers_enabled:
     raise RuntimeError(
@@ -97,10 +107,10 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 # Configuration ΓÇö SECRET_KEY must be set via environment variable in production
 _secret_key = os.getenv("SECRET_KEY")
 if not _secret_key:
-    if os.getenv("FLASK_ENV") == "production":
+    if _flask_env == "production":
         raise RuntimeError("SECRET_KEY environment variable must be set in production")
     _secret_key = "dev-only-insecure-key-do-not-use-in-production"
-    print("[WARNING] SECRET_KEY not set ΓÇö using insecure dev key. Set SECRET_KEY in production!")
+    print("[WARNING] SECRET_KEY not set - using insecure dev key. Set SECRET_KEY in production!")
 app.config["SECRET_KEY"] = _secret_key
 app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
 
@@ -135,7 +145,13 @@ def set_security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    if os.getenv("FLASK_ENV") == "production":
+    # This process is API-only; the catch-all returns JSON 404s and the SPA is
+    # served by the separate frontend/reverse-proxy deployment.
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    )
+    response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
+    if is_production_environment():
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
@@ -146,24 +162,26 @@ _SENSITIVE_PATHS = ('/api/auth/', '/api/users')
 def audit_log():
     """Log all requests to sensitive auth/user endpoints."""
     if request.path.startswith(_SENSITIVE_PATHS):
-        token = request.headers.get('Authorization', '')
-        token_hint = token[7:14] + '...' if token.startswith('Bearer ') else 'cookie/none'
+        token_present = bool(request.headers.get('Authorization') or request.cookies.get('session_token'))
         app.logger.info(
             f"[AUDIT] {request.method} {request.path} "
-            f"ip={request.remote_addr} token={token_hint}"
+            f"ip={request.remote_addr} token={'present' if token_present else 'none'}"
         )
 
 
 @app.before_request
 def csrf_origin_check():
     """In production, reject state-changing requests from unexpected origins."""
-    if os.getenv('FLASK_ENV') != 'production':
+    if not is_production_environment():
         return
     if request.method in ('GET', 'HEAD', 'OPTIONS'):
         return
     allowed = set(origins)  # `origins` already defined above in CORS config
-    origin = request.headers.get('Origin') or request.headers.get('Referer', '')
-    if origin and not any(origin.startswith(o) for o in allowed):
+    origin = request.headers.get('Origin')
+    if not origin and (referer := request.headers.get('Referer')):
+        parsed = urlsplit(referer)
+        origin = f'{parsed.scheme}://{parsed.netloc}'
+    if origin and origin not in allowed:
         app.logger.warning(f"[CSRF] Blocked request from origin: {origin}")
         return jsonify({'error': 'Forbidden'}), 403
 
@@ -247,11 +265,102 @@ db.init_app(app)
 migrate = Migrate(app, db)
 limiter.init_app(app)
 
-# Auto-create tables for SQLite only
+
+@app.cli.command('doctor')
+def doctor_command():
+    """Check local database reachability and unsafe production test configuration."""
+    problems = []
+    try:
+        db.session.execute(text('SELECT 1'))
+        click.echo('database: ok')
+    except Exception as exc:
+        problems.append('database is unreachable')
+        click.echo(f'database: failed ({type(exc).__name__})')
+
+    if _flask_env == 'production' and _test_helpers_enabled:
+        problems.append('test helpers are enabled in production')
+        click.echo('test_helpers: unsafe')
+    else:
+        click.echo('test_helpers: safe')
+
+    if problems:
+        raise click.ClickException('; '.join(problems))
+    click.echo('status: ok')
+
+
+@app.cli.command('reconcile-credits')
+@click.option('--apply', is_flag=True, help='Apply ledger-derived balance repairs.')
+@click.option('--confirm', default='', help='Required with --apply: RECONCILE_CREDITS')
+def reconcile_credits_command(apply: bool, confirm: str):
+    """Check, and only with explicit confirmation repair, denormalized credit balances."""
+    from src.models.credits import (
+        CreditAccount,
+        CreditLedgerEntry,
+        INTRODUCTORY_CREDITS,
+        STATUS_CHARGED,
+        STATUS_CREDITED,
+    )
+
+    if apply and confirm != 'RECONCILE_CREDITS':
+        raise click.UsageError('--apply requires --confirm RECONCILE_CREDITS')
+
+    mismatches = []
+    account_query = CreditAccount.query.order_by(CreditAccount.id)
+    if apply:
+        # Billing mutations acquire the same row lock in credit_service, so an
+        # apply run cannot overwrite a charge or replenishment committed after
+        # this reconciliation read.
+        account_query = account_query.with_for_update()
+    accounts = account_query.all()
+    for account in accounts:
+        expected_balance = INTRODUCTORY_CREDITS
+        expected_monthly_spend = 0
+        entries = CreditLedgerEntry.query.filter_by(account_id=account.id).all()
+        for entry in entries:
+            if entry.status == STATUS_CHARGED:
+                expected_balance -= entry.billed_credits
+            elif entry.status == STATUS_CREDITED:
+                # Replenishment receipts historically store a negative
+                # ``billed_credits`` value because they fund the account.  A
+                # few early imports used a positive value, so treat the
+                # status as authoritative and add the magnitude either way.
+                expected_balance += abs(entry.billed_credits)
+            # REFUNDED entries intentionally contribute neither balance nor
+            # spend: refund() has already restored both denormalized fields.
+            if entry.status == STATUS_CHARGED and (
+                account.cycle_started_at is None or entry.created_at >= account.cycle_started_at
+            ):
+                expected_monthly_spend += entry.billed_credits
+        if (account.balance, account.monthly_spend) != (expected_balance, expected_monthly_spend):
+            mismatches.append((account, expected_balance, expected_monthly_spend))
+
+    if apply:
+        for account, expected_balance, expected_monthly_spend in mismatches:
+            account.balance = expected_balance
+            account.monthly_spend = expected_monthly_spend
+        db.session.commit()
+    else:
+        # Release the read transaction before a caller handles a mismatch.
+        db.session.rollback()
+
+    click.echo(f'credit_accounts: {len(accounts)}')
+    click.echo(f'credit_balance_mismatches: {len(mismatches)}')
+    if apply:
+        click.echo(f'credit_balance_repaired: {len(mismatches)}')
+    if mismatches and not apply:
+        raise click.ClickException('credit reconciliation required; rerun with explicit confirmation to apply')
+    click.echo('status: ok')
+
+# Auto-create tables for SQLite only. Flask-Migrate imports this module before
+# running the requested revision, so disable the development convenience for
+# every ``flask ... db ...`` command unless the caller explicitly overrides it.
+_running_migration_command = any(argument == "db" for argument in sys.argv[1:])
+_auto_create_default = "false" if _running_migration_command else "true"
+_auto_create_sqlite_schema = os.getenv("AUTO_CREATE_SQLITE_SCHEMA", _auto_create_default).lower() in ("1", "true", "yes")
 with app.app_context():
     try:
         engine_name = db.engine.url.get_backend_name()
-        if engine_name == 'sqlite':
+        if engine_name == 'sqlite' and _auto_create_sqlite_schema:
             inspector = inspect(db.engine)
             tables = inspector.get_table_names()
             if not tables:
@@ -263,8 +372,10 @@ with app.app_context():
                 if missing:
                     print(f"[Startup] SQLite: Missing {missing}, creating...")
                     db.create_all()
-        else:
+        elif engine_name != 'sqlite':
             print(f"[Startup] Using {engine_name}, skipping auto-create (use migrations)")
+        else:
+            print("[Startup] SQLite auto-create disabled; use Flask-Migrate")
     except Exception as e:
         print(f"[Startup] DB init error: {e}")
 
@@ -285,3 +396,14 @@ def serve(path):
 @limiter.exempt
 def health():
     return jsonify({"status": "ok"})
+
+
+@app.get('/api/readiness')
+@limiter.limit('60 per minute')
+def readiness():
+    try:
+        db.session.execute(text('SELECT 1'))
+    except Exception as exc:
+        app.logger.warning('Readiness database check failed: %s', type(exc).__name__)
+        return jsonify({'status': 'not_ready'}), 503
+    return jsonify({'status': 'ready'})

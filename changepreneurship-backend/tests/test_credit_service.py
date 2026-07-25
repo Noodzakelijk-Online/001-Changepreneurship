@@ -179,7 +179,7 @@ def test_refund_restores_balance_and_marks_entry_refunded(app):
 
         account = credit_service.get_or_create_account(user.id)
         assert account.balance == 50  # fully restored
-        entry = CreditLedgerEntry.query.get(entry_id)
+        entry = db.session.get(CreditLedgerEntry, entry_id)
         assert entry.status == "REFUNDED"
         assert entry.refunded_at is not None
 

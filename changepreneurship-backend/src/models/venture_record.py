@@ -8,6 +8,7 @@ Evidence strength hierarchy (CEO Section 2.5):
 VentureRecord versioning: one user can have multiple ventures + history.
 """
 from datetime import datetime
+from sqlalchemy import text
 
 from src.models.assessment import db
 
@@ -49,6 +50,13 @@ EVIDENCE_TYPE_CHOICES = [
 
 class VentureRecord(db.Model):
     __tablename__ = 'venture_record'
+    __table_args__ = (
+        db.Index(
+            'uq_venture_record_user_active', 'user_id', unique=True,
+            sqlite_where=text('is_active = 1'),
+            postgresql_where=text('is_active'),
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)

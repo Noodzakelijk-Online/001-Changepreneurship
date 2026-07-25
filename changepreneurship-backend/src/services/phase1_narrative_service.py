@@ -1,19 +1,16 @@
 """
-Phase 1 Narrative Service ΓÇö Layer 3 (AI Reasoning)
-====================================================
+Phase 1 Narrative Service ΓÇö Local Explanation Layer
+=====================================================
 Generates a human-readable narrative that EXPLAINS the Layer 1
-rule decisions. AI never overrides routing decisions ΓÇö it only
-explains and contextualises them.
+rule decisions with a local template.
 
 Invariants:
   - Receives typed FounderReadinessProfile (not raw text)
   - Guardrails enforced before returning to caller
-  - Fallback template used when AI unavailable
+  - Local template never sends founder data to a provider
   - All outputs labelled with confidence level
   - NEVER says "great idea!" when hard blockers active
 """
-import os
-import json
 import logging
 from typing import Optional
 
@@ -100,21 +97,15 @@ _SCENARIO_NOTES = {
 
 class Phase1NarrativeService:
     """
-    Generates AI narrative for Phase 1 FounderReadinessProfile.
-    Uses Groq (primary) with template fallback.
+    Generates a safe local narrative for Phase 1 FounderReadinessProfile.
+    Live provider analysis belongs to the consented, metered insights route.
     """
 
     def __init__(self):
         self._groq_client = None
 
     def _get_groq_client(self):
-        if self._groq_client is None:
-            try:
-                from groq import Groq
-                self._groq_client = Groq(api_key=os.getenv('GROQ_API_KEY'))
-            except Exception:
-                pass
-        return self._groq_client
+        return None
 
     def generate_narrative(
         self,
@@ -134,15 +125,9 @@ class Phase1NarrativeService:
                 "confidence": str,  # SPECULATIVE|LOW|MEDIUM|HIGH
             }
         """
-        # Build structured prompt input for AI
-        prompt_context = self._build_prompt_context(result, user_responses)
-
-        # Try AI generation
+        # This service has no consent/credit context. Keep the assessment
+        # result local rather than sending founder data to an unmetered model.
         ai_output = None
-        try:
-            ai_output = self._call_groq(prompt_context, result)
-        except Exception as exc:
-            logger.warning("Phase1 narrative AI call failed: %s ΓÇö using template", exc)
 
         # Validate and apply guardrails
         if ai_output:
@@ -176,56 +161,7 @@ Founder Assessment Results (Layer 1 Rule Engine output ΓÇö do NOT change thes
 """.strip()
 
     def _call_groq(self, context: str, result: Phase1Result) -> Optional[dict]:
-        client = self._get_groq_client()
-        if not client:
-            return None
-
-        system_prompt = """You are a compassionate, direct venture-building coach.
-Your job is to explain a founder's readiness assessment in honest, human language.
-
-STRICT RULES:
-1. Never say "great idea!" or "this will work" when hard blockers are active.
-2. Never override or soften the routing decision ΓÇö only explain it.
-3. Never guarantee success or give a probability of success.
-4. Always disclose uncertainty. Label assumptions as assumptions.
-5. Tone: direct, non-shaming, action-oriented. Like a trusted advisor, not a cheerleader.
-6. If blockers exist, acknowledge them honestly before discussing strengths.
-7. Never encourage quitting a job, taking loans, or making major financial bets.
-
-Return ONLY a valid JSON object (no markdown fences):
-{
-  "founder_readiness_narrative": "<200-400 word narrative about this specific founder>",
-  "primary_strength": "<one sentence about their clearest strength>",
-  "primary_risk": "<one sentence about the most important risk to address>",
-  "next_step_explanation": "<2-3 sentences explaining the recommended next step>",
-  "what_not_to_do": ["<1-3 specific actions to avoid right now>"]
-}"""
-
-        user_message = f"""
-Please write a personalised Phase 1 readiness narrative for this founder.
-
-{context}
-
-Route explanation to incorporate: {_ROUTE_EXPLANATIONS.get(result.recommended_route, '')}
-{"Scenario insight: " + _SCENARIO_NOTES.get(result.detected_scenario, '') if result.detected_scenario else ''}
-
-Remember: if overall_level >= 4, do NOT be encouraging about the venture itself.
-Focus on the person and what they CAN do right now.
-"""
-
-        response = client.chat.completions.create(
-            model='llama-3.3-70b-versatile',
-            messages=[
-                {'role': 'system', 'content': system_prompt},
-                {'role': 'user', 'content': user_message},
-            ],
-            temperature=0.4,
-            max_tokens=800,
-            response_format={'type': 'json_object'},
-        )
-
-        raw = response.choices[0].message.content
-        return json.loads(raw)
+        return None
 
     def _apply_guardrails(self, output: dict, result: Phase1Result) -> Optional[dict]:
         """

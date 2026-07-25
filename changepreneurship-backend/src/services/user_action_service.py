@@ -146,7 +146,7 @@ class UserActionService:
         Kept as no-op stub so existing callers don't crash during the migration period.
         Returns the action in its current state.
         """
-        action = UserAction.query.get(action_id)
+        action = db.session.get(UserAction, action_id)
         if not action:
             raise ValueError(f'Action {action_id} not found')
         # P0-1: Do NOT transition to QUEUED — just return the action as-is.
@@ -167,7 +167,7 @@ class UserActionService:
         """Record execution result and transition to EXECUTED.
         P0-1: Accepts EXECUTING state (not QUEUED).
         """
-        action = UserAction.query.get(action_id)
+        action = db.session.get(UserAction, action_id)
         if not action:
             raise ValueError(f'Action {action_id} not found')
         if action.approval_status not in ('EXECUTING', 'QUEUED'):  # QUEUED = legacy compat
@@ -198,7 +198,7 @@ class UserActionService:
         User or system records what actually happened (last state).
         Required for learning loop (CEO: track action effectiveness).
         """
-        action = UserAction.query.get(action_id)
+        action = db.session.get(UserAction, action_id)
         if not action:
             raise ValueError(f'Action {action_id} not found')
         if action.approval_status != 'EXECUTED':
@@ -216,7 +216,7 @@ class UserActionService:
 
     def mark_failed(self, action_id: int, reason: str) -> UserAction:
         """Mark action as FAILED (from QUEUED or EXECUTED)."""
-        action = UserAction.query.get(action_id)
+        action = db.session.get(UserAction, action_id)
         if not action:
             raise ValueError(f'Action {action_id} not found')
         action.transition('FAILED', actor='system', data={'reason': reason})
@@ -254,19 +254,63 @@ class UserActionService:
         actions = UserAction.query.filter(
             UserAction.user_id == user_id,
             UserAction.approval_status.in_(['PROPOSED']),
-        ).order_by(UserAction.proposed_at.desc()).all()
+        ).order_by(UserAction.proposed_at.desc(), UserAction.id.desc()).all()
         return [a.to_dict() for a in actions]
 
-    def get_action_history(self, user_id: int, limit: int = 20) -> list:
-        """Return recent actions with full audit trail."""
+    def get_action_history(
+        self,
+        user_id: int,
+        page: int = 1,
+        per_page: int = 20,
+        status: str | None = None,
+        search: str | None = None,
+        include_pending: bool = True,
+        sort: str = 'newest',
+    ) -> dict:
+        """Return a bounded, owner-scoped action-history page."""
+        query = UserAction.query.filter_by(user_id=user_id)
+        if not include_pending:
+            query = query.filter(~UserAction.approval_status.in_(['PROPOSED', 'REVIEWED']))
+        if status:
+            query = query.filter_by(approval_status=status)
+        if search:
+            pattern = f'%{search[:200]}%'
+            query = query.filter(
+                UserAction.action_type.ilike(pattern)
+                | UserAction.title.ilike(pattern)
+                | UserAction.rationale.ilike(pattern)
+            )
+
+        orderings = {
+            'newest': (UserAction.proposed_at.desc(), UserAction.id.desc()),
+            'oldest': (UserAction.proposed_at.asc(), UserAction.id.asc()),
+            'type': (UserAction.action_type.asc(), UserAction.proposed_at.desc(), UserAction.id.desc()),
+        }
+        if sort not in orderings:
+            sort = 'newest'
+
+        total = query.count()
+        pages = (total + per_page - 1) // per_page
+        # History changes as actions are approved, completed, or removed. Keep
+        # a refresh on the nearest valid page instead of returning an empty
+        # page after the filtered result set shrinks.
+        page = min(page, pages) if pages else 1
         actions = (
-            UserAction.query
-            .filter_by(user_id=user_id)
-            .order_by(UserAction.proposed_at.desc())
-            .limit(limit)
+            query.order_by(*orderings[sort])
+            .offset((page - 1) * per_page)
+            .limit(per_page)
             .all()
         )
-        return [a.to_dict() for a in actions]
+        return {
+            'history': [a.to_dict() for a in actions],
+            'total': total,
+            'page': page,
+            'per_page': per_page,
+            'pages': pages,
+            'has_next': page < pages,
+            'has_previous': page > 1,
+            'sort': sort,
+        }
 
     # ------------------------------------------------------------------
     def _get_action_for_user(self, action_id: int, user_id: int) -> UserAction:

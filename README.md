@@ -1,4 +1,4 @@
-# Changepreneurship Platform - Complete Codebase
+# Changepreneurship Platform Codebase
 
 ## 🎉 **Complete 7-Part Entrepreneurship Assessment Platform**
 
@@ -82,15 +82,15 @@ cd 001-Changepreneurship
 # input and output token prices.
 
 # 3. Start the stack
-docker-compose up -d
+docker compose up -d --build
 
 # 4. Check status
-docker-compose ps
+docker compose ps
 
 # 5. View logs
-docker-compose logs -f
+docker compose logs -f
 
-# 6. Create test user (optional)
+# 6. Create test user (optional; non-production with ENABLE_TEST_HELPERS=true)
 docker exec changepreneurship-backend python seed_database.py
 ```
 
@@ -141,12 +141,12 @@ docker exec changepreneurship-backend flask db migrate -m "describe changes"
 
 ## 🔧 **Configuration Options**
 
-### **Authentication Bypass (Testing Mode):**
+### **Authentication:**
 
-In `/changepreneurship-enhanced/src/contexts/AuthContext.jsx`:
-
-- Keep `BYPASS_AUTH = false` for production.
-- Any auth bypass or seeded-user workflow is local/test-only and must be visibly labelled.
+The frontend has no client-side authentication bypass. Every user session is
+created through the backend login or registration flow. Deterministic test
+fixtures and mock controls require explicit non-production test helpers and
+are visibly labelled as local test-only.
 
 ### **Database Configuration:**
 
@@ -246,10 +246,10 @@ cp .env.example .env
 # Edit .env with your GROQ_API_KEY, SECRET_KEY, etc.
 
 # 2. Start the stack
-docker-compose up -d
+docker compose up -d --build
 
 # 3. Check services
-docker-compose ps
+docker compose ps
 ```
 
 **Services:**
@@ -271,24 +271,24 @@ docker-compose ps
 **Useful Commands:**
 ```bash
 # View logs
-docker-compose logs -f backend
-docker-compose logs -f frontend
+docker compose logs -f backend
+docker compose logs -f frontend
 
 # Restart services
-docker-compose restart backend
+docker compose restart backend
 
 # Rebuild after code changes
-docker-compose build --no-cache backend
-docker-compose up -d
+docker compose build --no-cache backend
+docker compose up -d
 
 # Run migrations manually
 docker exec changepreneurship-backend flask db upgrade
 
-# Create test user
+# Create test user (non-production with ENABLE_TEST_HELPERS=true)
 docker exec changepreneurship-backend python seed_database.py
 
 # Stop everything
-docker-compose down
+docker compose down
 ```
 
 ### **☁️ Cloud Deployment**

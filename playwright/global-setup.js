@@ -17,6 +17,9 @@ const TOKEN_FILE       = '/tmp/playwright-token.txt'
 const DRAFT_TOKEN_FILE = '/tmp/playwright-draft-token.txt'
 
 export default async function globalSetup() {
+  // The Compose `fixture-seed` service runs both deterministic fixture scripts
+  // before this container starts. Do not try to use `docker exec` here: the
+  // Playwright container deliberately has no Docker socket or CLI access.
   const browser = await chromium.launch()
   const page    = await browser.newPage({ baseURL: BASE })
 
@@ -38,15 +41,6 @@ export default async function globalSetup() {
 
   // Also save storageState (cookies, etc.)
   await page.context().storageState({ path: STATE })
-
-  // ── Seed draft_phase3 user (deterministic action-lifecycle fixture) ──────
-  try {
-    const { execSync } = await import('child_process')
-    execSync('docker exec changepreneurship-backend python /app/seed_draft_phase3.py', { stdio: 'inherit' })
-    console.log('[globalSetup] draft_phase3 seed complete')
-  } catch (err) {
-    console.warn('[globalSetup] draft_phase3 seed failed (non-fatal):', err.message)
-  }
 
   // ── Fetch draft_phase3 token via API ──────────────────────────────────────
   try {
