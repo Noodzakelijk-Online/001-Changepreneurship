@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { useAuth } from '../../contexts/AuthContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P1
 import useDashboardData from '../../hooks/useDashboardData'

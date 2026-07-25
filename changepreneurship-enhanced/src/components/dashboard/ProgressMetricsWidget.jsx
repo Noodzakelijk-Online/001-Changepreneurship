@@ -4,7 +4,7 @@
  * Shows readiness delta, 30-day action approval rate.
  */
 import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { TrendingUp, TrendingDown, Minus, Zap, ArrowRight } from 'lucide-react'
 import apiService from '@/services/api.js'
 

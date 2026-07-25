@@ -7,7 +7,7 @@
  * AI-generated assumptions are capped at AI_RESEARCH — never VERIFIED_FACT.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   ArrowLeft,
   ArrowRight,

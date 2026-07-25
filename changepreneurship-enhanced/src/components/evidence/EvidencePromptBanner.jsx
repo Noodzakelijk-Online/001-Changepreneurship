@@ -13,7 +13,7 @@
  *   collapsed  — start collapsed (default false)
  */
 import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { FlaskConical, ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, Plus, ArrowRight } from 'lucide-react'
 import apiService from '../../services/api'
 import { useVentureState } from '../../contexts/VentureStateContext'

@@ -1,6 +1,6 @@
 import React from "react";
 import { ArrowRight, CheckCircle2, Coins, ReceiptText, Scale } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 
 const PRINCIPLES = [
   [Coins, "Pay for attributable usage", "A resource-consuming action is priced only when it has a direct provider cost."],

@@ -1,5 +1,5 @@
 import React from "react";
-import { useNavigate, useLocation, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router";
 import { Button } from "@/components/ui/button.jsx";
 import { Brain, Home, ArrowLeft } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";

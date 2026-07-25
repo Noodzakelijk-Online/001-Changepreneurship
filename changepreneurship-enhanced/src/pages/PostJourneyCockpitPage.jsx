@@ -16,7 +16,7 @@
  *   GET /api/v1/post-journey/roadmap?mode=  → { roadmap: { days_0_30, ... } }
  */
 import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../services/api'
 import {
   Trophy, Map, Zap, AlertTriangle, CheckCircle2, Clock,

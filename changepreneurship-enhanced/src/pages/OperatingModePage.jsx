@@ -7,7 +7,7 @@
  * Each mode has: description, focus areas, recommended actions, evidence gaps.
  */
 import React, { useState, useEffect } from 'react'
-import { Link, useParams, Navigate } from 'react-router-dom'
+import { Link, useParams, Navigate } from 'react-router'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext'
 import {

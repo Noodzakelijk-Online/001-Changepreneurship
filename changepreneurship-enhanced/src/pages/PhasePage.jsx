@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useParams, Navigate, useNavigate } from "react-router-dom";
+import { useParams, Navigate, useNavigate } from "react-router";
 import { fetchPhase, fetchTab } from "../api.js";
 import SectionView from "../components/SectionView.jsx";
 import { useVentureState } from "../contexts/VentureStateContext.jsx";

@@ -3,7 +3,7 @@
  * Fixed on desktop, slide-over on mobile.
  */
 import React, { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../contexts/AuthContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
 import {

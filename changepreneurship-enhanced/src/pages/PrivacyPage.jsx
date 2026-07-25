@@ -6,7 +6,7 @@
  * CEO §12: Users must be able to control and delete their data.
  */
 import React, { useEffect, useState, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   AlertTriangle,
   ArrowLeft,

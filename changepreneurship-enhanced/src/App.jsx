@@ -6,7 +6,7 @@ import {
   Navigate,
   Outlet,
   useParams,
-} from "react-router-dom";
+} from "react-router";
 import { slugToPhaseId } from './lib/assessmentPhases.js';
 import { isPhaseAccessible, PHASE_NUMBER_TO_ID } from './lib/phaseAccess.js';
 import PhaseGate from './components/assessment/PhaseGate.jsx';

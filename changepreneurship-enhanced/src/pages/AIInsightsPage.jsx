@@ -9,7 +9,7 @@
  * comes from the AI consensus response.
  */
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import {
   ArrowLeft,
   Brain,

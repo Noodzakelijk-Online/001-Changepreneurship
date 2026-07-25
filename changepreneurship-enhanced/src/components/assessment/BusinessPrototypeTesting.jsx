@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { BUSINESS_PROTOTYPE_TESTING_QUESTIONS } from "./ComprehensiveQuestionBank.jsx";
 import { Rocket, Target, Wrench, Wallet, Users, UserCheck, Sparkles, Loader2, AlertTriangle, Gauge } from "lucide-react";
 import { useAssessment } from "../../contexts/AssessmentContext";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import AssessmentShell from "./AssessmentShell";
 import { USER_PROFILE_TYPES } from "../../contexts/AdaptiveAssessmentEngine";
 import usePhaseDeliverable from "../../hooks/usePhaseDeliverable";

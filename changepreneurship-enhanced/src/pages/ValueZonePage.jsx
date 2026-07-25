@@ -6,7 +6,7 @@
  * Only ACTIVE_VALIDATED (backed by direct/behavioral evidence) enables full activation.
  */
 import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../services/api'
 import {
   Lightbulb, Target, TrendingUp, ArrowRight, CheckCircle2, Zap, Brain,

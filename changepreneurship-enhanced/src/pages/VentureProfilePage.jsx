@@ -6,7 +6,7 @@
  *      GET /api/v1/ventures/active
  */
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext'
 import VersionHistoryDrawer from '../components/VersionHistoryDrawer.jsx' // TASK-10

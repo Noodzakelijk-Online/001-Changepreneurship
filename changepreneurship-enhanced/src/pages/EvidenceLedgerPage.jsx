@@ -9,7 +9,7 @@
  *   - Add evidence form with real-time strength feedback
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router'
 import {
   FlaskConical, Plus, Filter, RefreshCw, CheckCircle2,
   AlertTriangle, Info, ChevronDown, ChevronUp, Shield,

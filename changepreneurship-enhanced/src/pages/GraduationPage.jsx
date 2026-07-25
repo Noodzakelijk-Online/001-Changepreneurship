@@ -5,7 +5,7 @@
  * Shows pass/fail per criterion and a "Graduated" banner when all pass.
  */
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../services/api'
 import {
   Trophy, CheckCircle2, XCircle, Loader2, RefreshCw,

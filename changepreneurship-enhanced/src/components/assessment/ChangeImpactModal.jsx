@@ -10,7 +10,7 @@
  *   impactResult : { severity_level, affected_outputs, recommendation, summary }
  */
 import { X, AlertTriangle, ArrowRight, CheckCircle2, ChevronRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 const SEVERITY_CONFIG = {
   1: { label: 'Low impact',      color: 'text-green-400',  ring: 'ring-green-500/20', bg: 'bg-green-500/10' },

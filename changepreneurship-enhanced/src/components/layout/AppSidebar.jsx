@@ -25,7 +25,7 @@
  * Active item: highlighted with accent colour.
  */
 import { useState, useEffect } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router';
 import {
   Map, Lightbulb, Search, Building2, FlaskConical,
   Rocket, Settings, LogOut, ChevronDown,

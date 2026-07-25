@@ -13,7 +13,7 @@
  *   GET /api/v1/benchmark/insight?metric_type=PHASE_COMPLETION&phase_id=...
  */
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../../services/api'
 import { phaseIdToAssessmentPath, resolveActionPath } from '../../lib/assessmentPhases'
 import {

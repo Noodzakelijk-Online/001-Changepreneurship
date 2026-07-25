@@ -13,7 +13,7 @@
  * One alert shown at a time (highest priority). User can dismiss non-critical.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { AlertTriangle, X, ChevronRight, Clock, ClipboardList, Zap } from 'lucide-react';
 import apiService from '../../services/api.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
