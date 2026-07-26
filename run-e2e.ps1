@@ -30,22 +30,29 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $root
+$previousLocation = Get-Location
 
 # Use a dedicated Compose project so scoped `down --volumes` cleanup can never
 # remove resources from the production project in the same checkout.
 $previousComposeProject = $env:COMPOSE_PROJECT_NAME
-$e2eProjectName = ((Split-Path -Leaf $root).ToLowerInvariant() + '-e2e') -replace '[^a-z0-9_-]', '-'
-$env:COMPOSE_PROJECT_NAME = $e2eProjectName
 
 # The E2E Compose backend also pins this value to false. Keep the wrapper
 # deterministic for callers that inherit a rate-limit setting in their shell.
-$env:RATELIMIT_ENABLED = 'false'
+$hadPreviousRateLimit = Test-Path Env:RATELIMIT_ENABLED
+$previousRateLimit = $env:RATELIMIT_ENABLED
 
 $composeArgs = @('compose', '--profile', 'e2e')
 $exitCode = 1
+$composeContextReady = $false
+$testRunFinished = $false
 
 try {
+    Set-Location $root
+    $e2eProjectName = ((Split-Path -Leaf $root).ToLowerInvariant() + '-e2e') -replace '[^a-z0-9_-]', '-'
+    $env:COMPOSE_PROJECT_NAME = $e2eProjectName
+    $env:RATELIMIT_ENABLED = 'false'
+    $composeContextReady = $true
+
     Write-Host "==> Starting isolated E2E services..." -ForegroundColor Cyan
     Write-Host "    Required: E2E_POSTGRES_PASSWORD, E2E_REDIS_PASSWORD, E2E_SECRET_KEY" -ForegroundColor DarkGray
     docker @composeArgs up -d --build frontend-e2e
@@ -76,30 +83,43 @@ try {
     Write-Host "==> Running: $cmd" -ForegroundColor Cyan
     docker @composeArgs run --rm playwright sh -c $cmd
     $exitCode = $LASTEXITCODE
+    $testRunFinished = $true
 }
 catch {
     Write-Host "==> E2E setup or test run failed: $($_.Exception.Message)" -ForegroundColor Red
     $exitCode = 1
 }
 finally {
-    # Cleanup is deliberately in finally so setup/build failures and Ctrl+C do
-    # not leave the isolated services or mutable E2E volumes across runs. The
-    # dedicated project name above keeps this scoped away from production.
-    Write-Host "==> Stopping isolated E2E services..." -ForegroundColor Cyan
-    docker @composeArgs down --volumes --remove-orphans
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "E2E service cleanup failed; inspect docker compose --profile e2e ps."
+    try {
+        if ($composeContextReady) {
+            # Cleanup is deliberately in finally so setup/build failures and
+            # Ctrl+C do not leave isolated services or mutable E2E volumes.
+            Write-Host "==> Stopping isolated E2E services..." -ForegroundColor Cyan
+            docker @composeArgs down --volumes --remove-orphans
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "E2E service cleanup failed; inspect docker compose --profile e2e ps."
+            }
+        }
     }
+    finally {
+        if ($hadPreviousRateLimit) {
+            $env:RATELIMIT_ENABLED = $previousRateLimit
+        } else {
+            Remove-Item Env:RATELIMIT_ENABLED -ErrorAction SilentlyContinue
+        }
 
-    if ($null -eq $previousComposeProject) {
-        Remove-Item Env:COMPOSE_PROJECT_NAME -ErrorAction SilentlyContinue
-    } else {
-        $env:COMPOSE_PROJECT_NAME = $previousComposeProject
+        if ($null -eq $previousComposeProject) {
+            Remove-Item Env:COMPOSE_PROJECT_NAME -ErrorAction SilentlyContinue
+        } else {
+            $env:COMPOSE_PROJECT_NAME = $previousComposeProject
+        }
+
+        Set-Location -LiteralPath $previousLocation.Path
     }
 
     # Copy report out
     $reportSrc = Join-Path $root "graphify-out\playwright-report"
-    if (Test-Path $reportSrc) {
+    if ($testRunFinished -and (Test-Path $reportSrc)) {
         Write-Host "`n==> Report available at: $reportSrc\index.html" -ForegroundColor Green
         if ($exitCode -eq 0) {
             Write-Host "==> ALL TESTS PASSED" -ForegroundColor Green

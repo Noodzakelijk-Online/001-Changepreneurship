@@ -1,7 +1,10 @@
+from datetime import datetime
+
 import pytest
 
 from src.models.assessment import Assessment, AssessmentResponse, User, db
 from src.models.ecosystem import EvidenceLedgerEntry
+from src.models.external_connection import ExternalConnection as CanonicalExternalConnection
 from src.models.founder_profile import FounderReadinessProfile
 from src.models.market_research import CompetitorEntry
 from src.models.mvp_logic import EvidenceRecord
@@ -40,8 +43,12 @@ def test_privacy_export_redacts_credentials_without_removing_usage_token_counts(
     assert DataPrivacyService._is_sensitive_export_column('output_tokens') is False
 
 
-def test_privacy_export_requires_authenticated_session(client):
-    response = client.get('/api/v1/privacy/export')
+@pytest.mark.parametrize('path', (
+    '/api/v1/privacy/export',
+    '/api/v1/privacy/connected-accounts',
+))
+def test_privacy_reads_require_authenticated_session(client, path):
+    response = client.get(path)
 
     assert response.status_code == 401
 
@@ -84,6 +91,68 @@ def test_privacy_export_contains_the_authenticated_users_profile_and_evidence(ap
     assert 'encrypted_access_token' in connection['_redacted_fields']
 
 
+def test_privacy_export_and_list_include_only_the_owners_canonical_connections(app, client):
+    registration = _register(client, 'privacy_connection_owner')
+    other_registration = _register(client, 'privacy_connection_other')
+    with app.app_context():
+        connection = CanonicalExternalConnection(
+            user_id=registration['user']['id'],
+            platform='EMAIL',
+            connection_status='ACTIVE',
+            connected_at=datetime(2026, 7, 25, 12, 0),
+        )
+        connection._encrypted_access_token = 'encrypted-owner-token'
+        other_connection = CanonicalExternalConnection(
+            user_id=other_registration['user']['id'],
+            platform='LINKEDIN',
+            connection_status='ACTIVE',
+            connected_at=datetime(2026, 7, 25, 13, 0),
+        )
+        other_connection._encrypted_access_token = 'encrypted-other-token'
+        db.session.add_all((connection, other_connection))
+        db.session.commit()
+        connection_id = connection.id
+
+    headers = _headers(registration)
+    exported = client.get('/api/v1/privacy/export', headers=headers)
+    listed = client.get('/api/v1/privacy/connected-accounts', headers=headers)
+
+    assert exported.status_code == 200
+    assert [account['provider'] for account in exported.json['connected_accounts']] == ['EMAIL']
+    assert exported.json['connected_accounts'][0]['connected_at'] == '2026-07-25T12:00:00'
+    assert set(exported.json['connected_accounts'][0]) == {'provider', 'connected_at'}
+    exported_connections = exported.json['resources'][CanonicalExternalConnection.__tablename__]
+    assert len(exported_connections) == 1
+    exported_connection = exported_connections[0]
+    assert exported_connection['platform'] == 'EMAIL'
+    assert 'encrypted_access_token' not in exported_connection
+    assert 'encrypted_access_token' in exported_connection['_redacted_fields']
+    assert listed.status_code == 200
+    assert len(listed.json['connections']) == 1
+    listed_connection = listed.json['connections'][0]
+    assert listed_connection['id'] == connection_id
+    assert listed_connection['provider'] == 'EMAIL'
+    assert listed_connection['connected_at'] == '2026-07-25T12:00:00'
+    assert 'encrypted_access_token' not in listed_connection
+
+
+def test_privacy_connected_accounts_reports_query_failures(app, client, monkeypatch):
+    registration = _register(client, 'privacy_connection_failure')
+
+    class FailingQuery:
+        def filter_by(self, **_kwargs):
+            raise RuntimeError('forced connection query failure')
+
+    monkeypatch.setattr(CanonicalExternalConnection, 'query', FailingQuery())
+    response = client.get(
+        '/api/v1/privacy/connected-accounts',
+        headers=_headers(registration),
+    )
+
+    assert response.status_code == 500
+    assert response.json == {'error': 'Connected accounts could not be loaded'}
+
+
 def test_privacy_delete_requires_confirmation_and_invalidates_the_session(app, client):
     registration = _register(client, 'privacy_delete_owner')
     headers = _headers(registration)
@@ -98,6 +167,12 @@ def test_privacy_delete_requires_confirmation_and_invalidates_the_session(app, c
             platform='test-platform',
             encrypted_access_token='encrypted-token',
         ))
+        canonical_connection = CanonicalExternalConnection(
+            user_id=registration['user']['id'],
+            platform='EMAIL',
+        )
+        canonical_connection._encrypted_access_token = 'encrypted-canonical-token'
+        db.session.add(canonical_connection)
         db.session.add(MvpFounderReadinessProfile(user_id=registration['user']['id']))
         db.session.add(BlockerEvent(
             user_id=registration['user']['id'],
@@ -129,6 +204,7 @@ def test_privacy_delete_requires_confirmation_and_invalidates_the_session(app, c
         assert FounderReadinessProfile.query.filter_by(user_id=user.id).count() == 0
         assert VentureStateSnapshot.query.filter_by(user_id=user.id).count() == 0
         assert MvpExternalConnection.query.filter_by(user_id=user.id).count() == 0
+        assert CanonicalExternalConnection.query.filter_by(user_id=user.id).count() == 0
         assert MvpFounderReadinessProfile.query.filter_by(user_id=user.id).count() == 0
         assert BlockerEvent.query.filter_by(user_id=user.id).count() == 0
         assert Venture.query.filter_by(user_id=user.id).count() == 0

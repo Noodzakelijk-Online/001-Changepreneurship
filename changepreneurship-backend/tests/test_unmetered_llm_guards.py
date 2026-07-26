@@ -1,3 +1,7 @@
+from datetime import datetime, timedelta
+
+from src.models.assessment import Assessment, User, UserSession, db
+from src.routes import ai_routes
 from src.services.llm_client import LLMClient
 from src.services.phase1_narrative_service import Phase1NarrativeService
 from src.services.phase_summary_service import PhaseSummaryService
@@ -50,6 +54,69 @@ def test_phase_summary_is_local_even_when_a_provider_key_exists(monkeypatch):
 
     assert result['governance_label'] == 'RULE_BASED'
     assert result['phase_id'] == 'self_discovery'
+
+
+def test_phase_summary_route_does_not_require_external_ai_consent(app, client, monkeypatch):
+    with app.app_context():
+        user = User(
+            username='local-summary-founder',
+            email='local-summary-founder@example.test',
+            password_hash='hashed',
+        )
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(UserSession(
+            user_id=user.id,
+            session_token='local-summary-token',
+            expires_at=datetime.utcnow() + timedelta(days=1),
+            is_active=True,
+        ))
+        db.session.add(Assessment(
+            user_id=user.id,
+            phase_id='self_discovery',
+            phase_name='Self Discovery',
+            is_completed=True,
+            progress_percentage=100,
+        ))
+        db.session.commit()
+
+    monkeypatch.setattr(ai_routes, 'has_consent', lambda *_args: False)
+    response = client.post(
+        '/api/ai/phase-summary',
+        json={'phase_id': 'self_discovery'},
+        headers={'Authorization': 'Bearer local-summary-token'},
+    )
+
+    assert response.status_code == 200
+    assert response.json['success'] is True
+    assert response.json['summary']['governance_label'] == 'RULE_BASED'
+
+
+def test_live_insights_report_still_requires_external_ai_consent(app, client, monkeypatch):
+    with app.app_context():
+        user = User(
+            username='live-insights-founder',
+            email='live-insights-founder@example.test',
+            password_hash='hashed',
+        )
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(UserSession(
+            user_id=user.id,
+            session_token='live-insights-token',
+            expires_at=datetime.utcnow() + timedelta(days=1),
+            is_active=True,
+        ))
+        db.session.commit()
+
+    monkeypatch.setattr(ai_routes, 'has_consent', lambda *_args: False)
+    response = client.get(
+        '/api/ai/insights-report',
+        headers={'Authorization': 'Bearer live-insights-token'},
+    )
+
+    assert response.status_code == 403
+    assert response.json['consent_required'] == ['AI_PROCESSING']
 
 
 def test_phase1_provider_helper_is_disabled():

@@ -6,6 +6,8 @@ Flask starts accepting requests.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 from typing import Mapping
 from urllib.parse import urlparse
@@ -45,6 +47,16 @@ def _is_enabled(value: str | None) -> bool:
     return (value or "").lower() in _TRUE_VALUES
 
 
+def _is_valid_fernet_key(value: str | None) -> bool:
+    if _value_is_placeholder(value):
+        return False
+    try:
+        decoded = base64.b64decode(value.encode("ascii"), altchars=b"-_", validate=True)
+    except (binascii.Error, UnicodeEncodeError, ValueError):
+        return False
+    return len(decoded) == 32
+
+
 def validate_production_environment(env: Mapping[str, str] | None = None) -> list[str]:
     """Return all production configuration faults without disclosing secrets."""
     env = os.environ if env is None else env
@@ -53,6 +65,9 @@ def validate_production_environment(env: Mapping[str, str] | None = None) -> lis
     secret_key = env.get("SECRET_KEY")
     if _value_is_placeholder(secret_key) or len(secret_key or "") < 32:
         errors.append("SECRET_KEY must be a non-placeholder value of at least 32 characters")
+
+    if not _is_valid_fernet_key(env.get("ENCRYPTION_KEY")):
+        errors.append("ENCRYPTION_KEY must be a valid non-placeholder Fernet key")
 
     database_url = env.get("DATABASE_URL", "")
     if _value_is_placeholder(database_url) or not database_url.startswith(("postgresql://", "postgresql+")):

@@ -4,7 +4,7 @@
  * CEO doc Section 2.5 failure #2: "The platform fails if it allows a user to
  * proceed normally while a serious blocker is present."
  *
- * Fetches live status every 3 minutes and shows:
+ * Fetches live status every 15 minutes and shows:
  *  - HARD_STOP blockers (red, dismissable only by resolving)
  *  - Contradiction alerts (yellow)
  *  - Stale data warnings (slate)
@@ -26,19 +26,37 @@ const SUPPRESS_PATHS = ['/', '/login', '/onboarding'];
 const POLL_INTERVAL = 15 * 60 * 1000; // 15 minutes
 
 // ─── Alert priority order: higher index = lower priority ─────────────────────
-function buildAlerts(phases, pendingCount, stalePhases) {
+function buildAlerts(phases, blockers, pendingCount, stalePhases) {
   const alerts = [];
 
-  // 1. HARD_STOP — any phase with a hard blocker surfaced as BLOCKED after phase 1
-  //    S0-3: canonical status is BLOCKED (not LOCKED — LOCKED is the legacy compat_status field).
-  //    For now: any phase that is BLOCKED after the user has started (response_count > 0)
+  // 1. Canonical active HARD_STOP / HARD_BLOCK records
+  blockers.forEach((blocker, index) => {
+    const level = Number(blocker.level) || 0;
+    const severity = blocker.severity || blocker.block_level || blocker.type;
+    if (!['HARD_STOP', 'HARD_BLOCK'].includes(severity) && level < 4) return;
+
+    const isHardStop = severity === 'HARD_STOP' || level >= 5;
+    alerts.push({
+      id: `blocker_${blocker.id ?? index}`,
+      type: 'blocker',
+      priority: isHardStop ? 12 : 11,
+      message: blocker.unlock_condition
+        || blocker.message
+        || 'A critical blocker requires your attention.',
+      action: 'Review blockers',
+      path: '/dashboard',
+      dismissKey: null,
+    });
+  });
+
+  // 2. Canonical phase-gate BLOCKED states
   phases.forEach(p => {
-    if (p.status === 'BLOCKED' && p.response_count > 0 && p.order > 1) {
+    if (p.status === 'BLOCKED') {
       alerts.push({
-        id: `blocker_${p.id}`,
+        id: `phase_blocker_${p.id}`,
         type: 'blocker',
         priority: 10,
-        message: `Phase ${p.order} is blocked — a critical requirement was not yet met.`,
+        message: `Phase ${p.order} is blocked — ${p.lock_reason || 'a critical requirement was not yet met.'}`,
         action: 'Review blockers',
         path: '/dashboard',
         dismissKey: null, // cannot dismiss blockers
@@ -46,7 +64,7 @@ function buildAlerts(phases, pendingCount, stalePhases) {
     }
   });
 
-  // 2. Stale data warnings
+  // 3. Stale data warnings
   stalePhases.forEach(p => {
     alerts.push({
       id: `stale_${p.id}`,
@@ -59,7 +77,7 @@ function buildAlerts(phases, pendingCount, stalePhases) {
     });
   });
 
-  // 3. Pending actions
+  // 4. Pending actions
   if (pendingCount > 0) {
     alerts.push({
       id: 'pending_actions',
@@ -91,7 +109,7 @@ export default function GlobalPlatformAlerts() {
   const location = useLocation();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
-  const { phaseGates } = useVentureState();
+  const { phaseGates, ventureState } = useVentureState();
 
   const [alerts, setAlerts]       = useState([]);
   const [dismissed, setDismissed] = useState(new Set());
@@ -107,32 +125,24 @@ export default function GlobalPlatformAlerts() {
       ]);
 
       // Use phaseGates from VentureStateContext (single source of truth)
-      const phases = Object.values(phaseGates).map(g => ({
-        id: g.id,
-        order: g.order,
-        name: g.name || '',
-        status: g.status,
-        response_count: g.response_count ?? 0,
-        progress_percentage: g.progress_percentage ?? 0,
-      }));
+      const phases = Object.entries(phaseGates).map(([id, gate]) => ({ ...gate, id }));
+      const blockers = Array.isArray(ventureState?.blockers) ? ventureState.blockers : [];
       let pendingCount = 0;
 
       if (actionsRes.status === 'fulfilled' && actionsRes.value.success) {
         pendingCount = actionsRes.value.data?.count || 0;
       }
 
-      // Detect stale phases: in_progress with response_count > 0 and no activity signal
-      // Simple heuristic: completed_at was > 30 days ago, or progress is stuck
       const stalePhases = phases
-        .filter(p => p.status === 'IN_PROGRESS' && p.response_count > 0 && p.progress_percentage < 30)
+        .filter(p => p.status === 'STALE')
         .slice(0, 1) // max 1 stale alert
         .map(p => ({ ...p, slug: PHASE_SLUGS[p.id] || '' }));
 
-      setAlerts(buildAlerts(phases, pendingCount, stalePhases));
+      setAlerts(buildAlerts(phases, blockers, pendingCount, stalePhases));
     } catch (_) {
       // Silently fail — alerts are non-critical
     }
-  }, [isAuthenticated, phaseGates]);
+  }, [isAuthenticated, phaseGates, ventureState]);
 
   useEffect(() => {
     if (suppress) return;
@@ -152,25 +162,25 @@ export default function GlobalPlatformAlerts() {
   const STYLES = {
     blocker: {
       bar:    'bg-red-950/90 border-b border-red-500/30',
-      icon:   <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />,
+      icon:   <AlertTriangle aria-hidden="true" className="h-4 w-4 text-red-400 shrink-0" />,
       text:   'text-red-200',
       btn:    'text-red-300 hover:text-red-100 border-red-500/30 hover:border-red-400/50',
     },
     stale: {
       bar:    'bg-slate-900/95 border-b border-slate-700/50',
-      icon:   <Clock className="h-4 w-4 text-slate-400 shrink-0" />,
+      icon:   <Clock aria-hidden="true" className="h-4 w-4 text-slate-400 shrink-0" />,
       text:   'text-slate-300',
       btn:    'text-slate-400 hover:text-slate-200 border-slate-600/50 hover:border-slate-500',
     },
     pending: {
       bar:    'bg-indigo-950/80 border-b border-indigo-500/20',
-      icon:   <ClipboardList className="h-4 w-4 text-indigo-400 shrink-0" />,
+      icon:   <ClipboardList aria-hidden="true" className="h-4 w-4 text-indigo-400 shrink-0" />,
       text:   'text-indigo-200',
       btn:    'text-indigo-300 hover:text-indigo-100 border-indigo-500/30 hover:border-indigo-400/50',
     },
     contradiction: {
       bar:    'bg-yellow-950/80 border-b border-yellow-500/20',
-      icon:   <Zap className="h-4 w-4 text-yellow-400 shrink-0" />,
+      icon:   <Zap aria-hidden="true" className="h-4 w-4 text-yellow-400 shrink-0" />,
       text:   'text-yellow-200',
       btn:    'text-yellow-300 hover:text-yellow-100 border-yellow-500/30 hover:border-yellow-400/50',
     },
@@ -179,9 +189,14 @@ export default function GlobalPlatformAlerts() {
   const s = STYLES[top.type] || STYLES.stale;
 
   return (
-    <div className={`w-full px-4 py-2.5 flex items-center gap-3 ${s.bar} backdrop-blur-sm z-40`}>
+    <div className={`w-full pl-14 pr-4 py-2.5 md:px-4 flex items-center gap-3 ${s.bar} backdrop-blur-sm z-40`}>
       {s.icon}
-      <p className={`flex-1 text-xs leading-snug ${s.text}`}>{top.message}</p>
+      <p
+        role={top.type === 'blocker' ? 'alert' : 'status'}
+        className={`flex-1 text-xs leading-snug ${s.text}`}
+      >
+        {top.message}
+      </p>
       <div className="flex items-center gap-2 shrink-0">
         {top.path && (
           <button
@@ -189,7 +204,7 @@ export default function GlobalPlatformAlerts() {
             className={`flex items-center gap-1 text-xs border rounded-md px-2 py-1 transition-colors ${s.btn}`}
           >
             {top.action}
-            <ChevronRight className="h-3 w-3" />
+            <ChevronRight aria-hidden="true" className="h-3 w-3" />
           </button>
         )}
         {top.dismissKey && (
@@ -198,7 +213,7 @@ export default function GlobalPlatformAlerts() {
             className="text-slate-600 hover:text-slate-400 transition-colors"
             aria-label="Dismiss"
           >
-            <X className="h-3.5 w-3.5" />
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         )}
         {visible.length > 1 && (

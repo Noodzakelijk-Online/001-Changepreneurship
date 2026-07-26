@@ -280,7 +280,7 @@ class DataPrivacyService:
         # Connected accounts
         connections = ExternalConnection.query.filter_by(user_id=user_id).all()
         connection_data = [
-            {'provider': c.provider, 'connected_at': c.created_at.isoformat() if hasattr(c, 'created_at') and c.created_at else None}
+            {'provider': c.platform, 'connected_at': c.connected_at.isoformat() if c.connected_at else None}
             for c in connections
         ]
 

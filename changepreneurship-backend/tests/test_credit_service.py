@@ -4,6 +4,8 @@ Tests for the Venture Credits ledger (Sprint 2).
 Covers the CEO §8.1 non-negotiable: a metered action must be blocked — not
 silently allowed and billed later — if it would exceed balance or monthly cap.
 """
+from sqlalchemy.orm import Query
+
 from src.models.assessment import db, User
 from src.models.credits import CreditAccount, CreditLedgerEntry, billed_credits_for
 from src.services import credit_service
@@ -79,6 +81,59 @@ def test_charge_deducts_balance_and_writes_ledger_entry(app):
         assert entry.billed_credits == 10
         assert entry.status == "CHARGED"
         assert entry.balance_after == 40
+
+
+def test_first_account_creation_locks_the_stable_user_row(app, monkeypatch):
+    locked_entities = []
+    original_with_for_update = Query.with_for_update
+
+    def tracked_with_for_update(query, *args, **kwargs):
+        locked_query = original_with_for_update(query, *args, **kwargs)
+        locked_entities.append(query.column_descriptions[0].get("entity"))
+        return locked_query
+
+    monkeypatch.setattr(Query, "with_for_update", tracked_with_for_update)
+
+    with app.app_context():
+        user = _make_user("first-credit-account@example.com")
+        db.session.commit()
+
+        account = credit_service.get_or_create_account(user.id)
+        db.session.commit()
+
+        assert account.user_id == user.id
+        assert locked_entities == [User]
+
+
+def test_charge_locks_the_existing_account_before_mutating_balance(app, monkeypatch):
+    locked_entities = []
+    original_with_for_update = Query.with_for_update
+
+    def tracked_with_for_update(query, *args, **kwargs):
+        locked_query = original_with_for_update(query, *args, **kwargs)
+        locked_entities.append(query.column_descriptions[0].get("entity"))
+        assert locked_query._for_update_arg is not None
+        return locked_query
+
+    monkeypatch.setattr(Query, "with_for_update", tracked_with_for_update)
+
+    with app.app_context():
+        user = _make_user("locked-credit@example.com")
+        db.session.flush()
+        credit_service.get_or_create_account(user.id)
+        db.session.commit()
+        locked_entities.clear()
+
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="locked_action",
+            category="AI_REASONING",
+            actual_cost_eur=0.40,
+        )
+
+        assert allowed is True
+        assert info["balance"] == 40
+        assert locked_entities == [User, CreditAccount]
 
 
 def test_charge_blocks_when_balance_insufficient_and_does_not_deduct(app):

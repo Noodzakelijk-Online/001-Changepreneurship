@@ -120,3 +120,43 @@ def test_action_history_clamps_out_of_range_page_to_last_matching_page(app, clie
     assert data['has_previous'] is True
     assert data['has_next'] is False
     assert data['history'][0]['title'] == 'Second matching action'
+
+
+def test_action_history_supports_bounded_limit_alias_without_overriding_per_page(app, client):
+    user_id, headers = _headers(app)
+    with app.app_context():
+        other = User(username='history-limit-other', email='history-limit-other@example.com', password_hash='hashed')
+        db.session.add(other)
+        db.session.flush()
+        base = datetime(2026, 3, 1)
+        db.session.add_all([
+            UserAction(
+                user_id=user_id,
+                action_type='DRAFT_DOCUMENT',
+                title=f'Owner action {index}',
+                approval_status='EXECUTED',
+                proposed_at=base + timedelta(minutes=index),
+            )
+            for index in range(105)
+        ])
+        db.session.add(UserAction(
+            user_id=other.id,
+            action_type='DRAFT_DOCUMENT',
+            title='Other owner action',
+            approval_status='EXECUTED',
+            proposed_at=base,
+        ))
+        db.session.commit()
+
+    legacy = client.get('/api/v1/actions/history?include_pending=false&limit=25', headers=headers)
+    bounded = client.get('/api/v1/actions/history?include_pending=false&limit=1000', headers=headers)
+    explicit = client.get(
+        '/api/v1/actions/history?include_pending=false&limit=1&per_page=23',
+        headers=headers,
+    )
+
+    assert legacy.status_code == bounded.status_code == explicit.status_code == 200
+    assert legacy.json['total'] == bounded.json['total'] == explicit.json['total'] == 105
+    assert legacy.json['per_page'] == len(legacy.json['history']) == 25
+    assert bounded.json['per_page'] == len(bounded.json['history']) == 100
+    assert explicit.json['per_page'] == len(explicit.json['history']) == 23

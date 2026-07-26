@@ -56,6 +56,7 @@ services:
       FLASK_APP: src.main:app
       FLASK_ENV: production
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
       
       # LLM Settings
       USE_LLM: ${USE_LLM:-true}

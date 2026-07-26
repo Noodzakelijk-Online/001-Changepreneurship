@@ -288,16 +288,19 @@ class InsightsReportService:
 
     report = self._call_groq(user_prompt)
 
-    # Always stamp metadata
+    # Provider provenance only belongs to a successful provider result.
     report["generated_at"] = _now_iso()
-    report["consensus"] = {
-      "models": [{"model": self.groq_model, "provider": "groq"}],
-      "confidence": self._calc_confidence(assessment_data),
-      "phases_analyzed": len(assessment_data.get("phases", [])),
-      "responses_analyzed": sum(
-        len(v) for v in assessment_data.get("responses", {}).values()
-      ),
-    }
+    if report.get("_fallback"):
+      report.pop("consensus", None)
+    else:
+      report["consensus"] = {
+        "models": [{"model": self.groq_model, "provider": "groq"}],
+        "confidence": self._calc_confidence(assessment_data),
+        "phases_analyzed": len(assessment_data.get("phases", [])),
+        "responses_analyzed": sum(
+          len(v) for v in assessment_data.get("responses", {}).values()
+        ),
+      }
 
     if self.ENABLE_CACHE:
       self._set_cache(cache_key, report)
@@ -387,6 +390,10 @@ class InsightsReportService:
         f"{len(raw)} chars, model={self.groq_model}"
       )
       report = json.loads(raw)
+      for internal_key in (
+        "_fallback", "_metering", "_from_cache", "generated_at", "consensus",
+      ):
+        report.pop(internal_key, None)
       usage = getattr(completion, "usage", None)
       # Keep provider metering alongside the internal report only.  The route
       # consumes it into a receipt and removes it before returning the report.

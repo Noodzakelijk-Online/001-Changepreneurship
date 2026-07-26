@@ -81,8 +81,11 @@ def get_action_history():
         page = max(int(request.args.get('page', 1)), 1)
     except (TypeError, ValueError):
         page = 1
+    per_page_arg = request.args.get('per_page')
+    if per_page_arg is None:
+        per_page_arg = request.args.get('limit', 20)
     try:
-        per_page = min(max(int(request.args.get('per_page', 20)), 1), 100)
+        per_page = min(max(int(per_page_arg), 1), 100)
     except (TypeError, ValueError):
         per_page = 20
 

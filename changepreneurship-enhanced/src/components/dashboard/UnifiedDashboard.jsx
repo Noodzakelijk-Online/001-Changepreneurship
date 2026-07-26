@@ -441,20 +441,21 @@ function AssumptionStatsWidget() {
   useEffect(() => {
     apiService.request('/v1/vos/assumptions').then(res => {
       const data = res.success ? res.data : null
-      if (Array.isArray(data?.assumptions) && data.assumptions.length > 0) {
-        const total = data.assumptions.length
-        const tested = data.assumptions.filter(a => a.status !== 'UNTESTED').length
-        const aiCount = data.assumptions.filter(a => a.assumption_type === 'AI_RESEARCH').length
-        setStats({ total, tested, aiCount })
+      if (data?.count > 0) {
+        setStats({
+          total: data.count,
+          tested: data.tested_count ?? 0,
+          aiCount: data.ai_count ?? 0,
+        })
       }
     }).catch(() => {})
   }, [])
   if (!stats || stats.total === 0) return null
   const pct = Math.round((stats.tested / stats.total) * 100)
   return (
-    <Link to="/assumptions" className="block rounded-xl border border-purple-500/15 bg-purple-500/5 hover:bg-purple-500/10 transition-colors px-4 py-3">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+    <Link to="/assumptions" className="block rounded-xl border border-purple-500/15 bg-purple-500/5 hover:bg-purple-500/10 transition-colors px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
           <ListChecks className="h-4 w-4 text-purple-400" />
           <span className="text-xs font-semibold text-purple-300">Assumption Tracker</span>
           {stats.aiCount > 0 && (
@@ -463,7 +464,7 @@ function AssumptionStatsWidget() {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start">
           <span className="text-xs text-gray-400">{stats.tested}/{stats.total} tested</span>
           <div className="w-16 bg-gray-800 rounded-full h-1.5">
             <div

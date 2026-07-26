@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from src.models.assessment import db
+from src.models.assessment import db, User
 from src.models.credits import (
     CreditAccount, CreditLedgerEntry,
     INTRODUCTORY_CREDITS, STATUS_CHARGED, STATUS_CREDITED, STATUS_REFUNDED,
@@ -22,6 +22,9 @@ from src.models.credits import (
 )
 
 def get_or_create_account(user_id: int, *, for_update: bool = False) -> CreditAccount:
+    # The account row may not exist yet, so serialize first creation on the
+    # stable owner row before checking the unique user_id account key.
+    User.query.filter_by(id=user_id).with_for_update().first()
     query = CreditAccount.query.filter_by(user_id=user_id)
     if for_update:
         query = query.with_for_update()
@@ -86,7 +89,7 @@ def charge(
     CEO §8.1 "No incurred cost means no passed-on cost" (19980-19983): if
     actual_cost_eur is 0, the action is logged but never blocks or costs credits.
     """
-    account = get_or_create_account(user_id)
+    account = get_or_create_account(user_id, for_update=True)
     credits_needed = billed_credits_for(actual_cost_eur)
 
     if credits_needed > 0:

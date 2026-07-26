@@ -3,7 +3,7 @@ Privacy API — S11-1
 =====================
 GET  /api/v1/privacy/export          — export all user data
 POST /api/v1/privacy/delete-account  — delete account and all personal data
-GET  /api/v1/privacy/connected-accounts — list connected account tokens
+GET  /api/v1/privacy/connected-accounts — list connected account metadata
 
 CEO §12: Users must be able to control and delete their data.
 """
@@ -73,7 +73,7 @@ def delete_account():
 @limiter.limit('30 per hour')
 def get_connected_accounts():
     """
-    S11-1: List all connected account tokens for the authenticated user.
+    S11-1: List connected account metadata for the authenticated user.
     """
     user, _session, error, status_code = verify_session_token()
     if error:
@@ -86,12 +86,12 @@ def get_connected_accounts():
             'connections': [
                 {
                     'id': c.id,
-                    'provider': c.provider,
-                    'connected_at': c.created_at.isoformat() if hasattr(c, 'created_at') and c.created_at else None,
+                    'provider': c.platform,
+                    'connected_at': c.connected_at.isoformat() if c.connected_at else None,
                 }
                 for c in connections
             ]
         }), 200
-    except Exception as exc:
-        logger.warning('[Privacy] get_connected_accounts failed: %s', exc)
-        return jsonify({'connections': []}), 200
+    except Exception:
+        logger.exception('[Privacy] get_connected_accounts failed for user_id=%d', user.id)
+        return jsonify({'error': 'Connected accounts could not be loaded'}), 500

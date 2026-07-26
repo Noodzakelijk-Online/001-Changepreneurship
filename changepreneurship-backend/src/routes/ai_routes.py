@@ -6,7 +6,7 @@ from flask import Blueprint, jsonify, request
 from src.services.ai_consensus import AIConsensusService
 from src.services.insights_report_service import InsightsReportService, SYSTEM_PROMPT
 from src.services.phase_summary_service import PhaseSummaryService
-from src.models.assessment import Assessment, AssessmentResponse
+from src.models.assessment import Assessment, AssessmentResponse, db
 from src.utils.auth import verify_session_token
 from src.utils.assessment_collector import collect_assessment_data
 from src.services import credit_service
@@ -144,6 +144,7 @@ def get_insights_report():
             'consent_required': [CATEGORY_AI_PROCESSING],
         }), 403
 
+    charge_entry_id = None
     try:
         force_refresh = request.args.get('refresh', '0') == '1'
         service = InsightsReportService()
@@ -156,7 +157,6 @@ def get_insights_report():
 
         # Reserve a conservative token quote only for a live provider call,
         # then settle the receipt to its provider-reported actual usage.
-        charge_entry_id = None
         usage_quote = None
         will_call_llm = (force_refresh or not service.will_hit_cache(user.id, assessment_data)) and bool(service.groq_key)
         if will_call_llm:
@@ -243,6 +243,18 @@ def get_insights_report():
 
     except Exception as e:
         logger.error(f"[InsightsReport] Error for user {user.id}: {e}", exc_info=True)
+        if charge_entry_id:
+            try:
+                # A failed commit can leave the session unusable until rollback.
+                db.session.rollback()
+                credit_service.refund(charge_entry_id, user.id)
+            except Exception:
+                logger.error(
+                    "[InsightsReport] Failed to refund reserved charge %s for user %s",
+                    charge_entry_id,
+                    user.id,
+                    exc_info=True,
+                )
         return jsonify({
             'success': False,
             'error': str(e),
@@ -271,13 +283,6 @@ def get_phase_summary():
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
-
-    if not has_consent(user.id, CATEGORY_AI_PROCESSING):
-        return jsonify({
-            'success': False,
-            'error': 'AI_PROCESSING consent is required before generating AI insights',
-            'consent_required': [CATEGORY_AI_PROCESSING],
-        }), 403
 
     data = request.get_json() or {}
     phase_id = (data.get('phase_id') or '').strip()

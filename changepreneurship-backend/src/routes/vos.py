@@ -164,14 +164,15 @@ def list_assumptions():
 
     total = q.count()
     tested_count = q.filter(AssumptionRecord.status != 'UNTESTED').count()
+    ai_count = q.filter(AssumptionRecord.assumption_type == 'AI_RESEARCH').count()
     pages = (total + per_page - 1) // per_page
-    if pages:
-        page = min(page, pages)
+    page = min(page, pages) if pages else 1
     recs = q.order_by(*orderings[sort]).offset((page - 1) * per_page).limit(per_page).all()
     return jsonify({
         'assumptions': [r.to_dict() for r in recs],
         'count': total,
         'tested_count': tested_count,
+        'ai_count': ai_count,
         'page': page,
         'per_page': per_page,
         'pages': pages,
