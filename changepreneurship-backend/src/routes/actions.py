@@ -21,6 +21,7 @@ from flask import Blueprint, request, jsonify
 from src.services.user_action_service import UserActionService
 from src.services.micromentor_integration import MicroMentorIntegration
 from src.services.action_queue_worker import ActionQueueWorker
+from src.utils.redis_client import get_redis_client
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 
@@ -30,9 +31,6 @@ actions_bp = Blueprint('actions', __name__)
 
 _action_service = UserActionService()
 _mentor_integration = MicroMentorIntegration()
-_queue_worker = ActionQueueWorker()
-
-
 def _action_payload(action, status_code: int = 200, **extra):
     """Return canonical action wrapper plus read-only legacy aliases."""
     action_dict = action.to_dict() if action else None
@@ -45,6 +43,15 @@ def _action_payload(action, status_code: int = 200, **extra):
             'action_type': action_dict.get('action_type'),
         })
     return jsonify(payload), status_code
+
+
+def _enqueue_live_action(action) -> bool:
+    """Acquire Redis only for an approved action with a real executor."""
+    from src.models.user_action import LIVE_EXECUTABLE_TYPES
+
+    if action.action_type not in LIVE_EXECUTABLE_TYPES:
+        return False
+    return ActionQueueWorker(get_redis_client()).enqueue(action.id)
 
 
 # ---------------------------------------------------------------------------
@@ -152,9 +159,9 @@ def propose_action():
             return jsonify({'error': str(exc)}), 409
         created = False
 
-    # If auto-approved and has platform, enqueue
+    # Auto-approved actions are queued only when their real executor is enabled.
     if action.approval_status == 'APPROVED':
-        _queue_worker.enqueue(action.id)
+        _enqueue_live_action(action)
 
     # P1-2: Record TaskRecord PROPOSED (non-blocking)
     try:
@@ -189,7 +196,7 @@ def approve_action(action_id):
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
 
-    # P0-1: No longer enqueues — APPROVED actions wait for user to call execute
+    _enqueue_live_action(action)
 
     # P1-2: Record TaskRecord APPROVED + ApprovalRecord + S5-2 operating plan records (non-blocking)
     _plan_records = None

@@ -18,6 +18,7 @@
 - Cross-user assessment reads are rejected.
 - Privacy export and delete endpoints require an authenticated session.
 - Resume uploads reject oversized, malformed, binary-text, and unsupported PDF inputs before analysis.
+- Production resume uploads reject files unless the configured malware scanner returns clean; non-production/test can explicitly label scanning as disabled.
 - LLM provider failures do not create fake production success.
 
 ## Evidence Matrix (2026-07-23)

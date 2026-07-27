@@ -48,6 +48,14 @@ def sandbox_receive():
     # Persist to sandbox_receipt table
     try:
         from src.models.sandbox_receipt import SandboxReceipt
+        existing = SandboxReceipt.query.filter_by(request_id=request_id).first()
+        if existing:
+            return jsonify({
+                'status': 'received',
+                'request_id': existing.request_id,
+                'receipt_id': existing.receipt_id,
+                'received_at': existing.received_at.isoformat(),
+            }), 200
         rec = SandboxReceipt(
             request_id=request_id,
             receipt_id=receipt_id,
@@ -60,7 +68,9 @@ def sandbox_receive():
         db.session.add(rec)
         db.session.commit()
     except Exception:
-        logger.warning('[Sandbox] Could not persist SandboxReceipt — returning receipt anyway')
+        db.session.rollback()
+        logger.exception('[Sandbox] Could not persist SandboxReceipt')
+        return jsonify({'error': 'Sandbox receipt could not be recorded'}), 503
 
     logger.info(
         '[Sandbox] Received request_id=%s action_id=%s → receipt_id=%s',

@@ -3,11 +3,13 @@
  */
 import React, { useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useI18n } from '../contexts/I18nContext'
 import apiService from '../services/api'
 import { KeyRound, CheckCircle2, Loader2 } from 'lucide-react'
 
 export default function AccountSettingsPage() {
   const { user } = useAuth()
+  const { locale, setLocale, t } = useI18n()
   const [username, setUsername]     = useState(user?.username || '')
   const [current, setCurrent]       = useState('')
   const [newPw, setNewPw]           = useState('')
@@ -24,22 +26,22 @@ export default function AccountSettingsPage() {
       body: JSON.stringify({ username }),
     })
     setSaving(false)
-    if (res.success) setMsg('Username updated.')
-    else setErr(res.data?.error || 'Failed to update username.')
+    if (res.success) setMsg(t('settings.usernameUpdated'))
+    else setErr(res.data?.error || t('settings.usernameFailed'))
   }
 
   async function changePassword(e) {
     e.preventDefault()
-    if (newPw !== confirmPw) { setErr('Passwords do not match.'); return }
-    if (newPw.length < 8)   { setErr('Password must be at least 8 characters.'); return }
+    if (newPw !== confirmPw) { setErr(t('settings.passwordMismatch')); return }
+    if (newPw.length < 8)   { setErr(t('settings.passwordTooShort')); return }
     setSaving(true); setMsg(''); setErr('')
     const res = await apiService.request('/v1/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ current_password: current, new_password: newPw }),
     })
     setSaving(false)
-    if (res.success) { setMsg('Password changed.'); setCurrent(''); setNewPw(''); setConfirmPw('') }
-    else setErr(res.data?.error || 'Failed to change password.')
+    if (res.success) { setMsg(t('settings.passwordChanged')); setCurrent(''); setNewPw(''); setConfirmPw('') }
+    else setErr(res.data?.error || t('settings.passwordFailed'))
   }
 
   return (
@@ -50,7 +52,7 @@ export default function AccountSettingsPage() {
             <KeyRound className="h-5 w-5 text-slate-400" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white">Account Settings</h1>
+            <h1 className="text-xl font-bold text-white">{t('settings.title')}</h1>
             <p className="text-sm text-slate-500">{user?.email}</p>
           </div>
         </div>
@@ -59,23 +61,23 @@ export default function AccountSettingsPage() {
         {err && <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-300">{err}</div>}
 
         <form onSubmit={saveUsername} className="space-y-4 rounded-xl border border-white/8 bg-white/[0.03] p-5">
-          <h2 className="text-sm font-semibold text-white">Username</h2>
+          <h2 className="text-sm font-semibold text-white">{t('settings.username')}</h2>
           <input
             value={username}
             onChange={e => setUsername(e.target.value)}
             className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 focus:outline-none focus:border-indigo-500/40"
           />
           <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-indigo-600/25 border border-indigo-500/30 text-sm text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-40">
-            {saving ? <Loader2 className="h-4 w-4 animate-spin inline" /> : 'Save Username'}
+            {saving ? <Loader2 className="h-4 w-4 animate-spin inline" /> : t('settings.saveUsername')}
           </button>
         </form>
 
         <form onSubmit={changePassword} className="space-y-4 rounded-xl border border-white/8 bg-white/[0.03] p-5">
-          <h2 className="text-sm font-semibold text-white">Change Password</h2>
+          <h2 className="text-sm font-semibold text-white">{t('settings.password')}</h2>
           {[
-            { label: 'Current Password', val: current, set: setCurrent },
-            { label: 'New Password', val: newPw, set: setNewPw },
-            { label: 'Confirm New Password', val: confirmPw, set: setConfirmPw },
+            { label: t('settings.currentPassword'), val: current, set: setCurrent },
+            { label: t('settings.newPassword'), val: newPw, set: setNewPw },
+            { label: t('settings.confirmPassword'), val: confirmPw, set: setConfirmPw },
           ].map(({ label, val, set }) => (
             <div key={label}>
               <label className="text-xs text-slate-500 mb-1 block">{label}</label>
@@ -84,9 +86,21 @@ export default function AccountSettingsPage() {
             </div>
           ))}
           <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-indigo-600/25 border border-indigo-500/30 text-sm text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-40">
-            {saving ? <Loader2 className="h-4 w-4 animate-spin inline" /> : 'Change Password'}
+            {saving ? <Loader2 className="h-4 w-4 animate-spin inline" /> : t('settings.changePassword')}
           </button>
         </form>
+
+        <section className="space-y-3 rounded-xl border border-white/8 bg-white/[0.03] p-5">
+          <h2 className="text-sm font-semibold text-white">{t('settings.language.title')}</h2>
+          <div>
+            <label htmlFor="display-language" className="mb-1 block text-xs text-slate-500">{t('settings.language.label')}</label>
+            <select id="display-language" value={locale} onChange={event => setLocale(event.target.value)} className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-300 focus:border-indigo-500/40 focus:outline-none">
+              <option value="en">{t('language.english')}</option>
+              <option value="nl">{t('language.dutch')}</option>
+            </select>
+          </div>
+          <p className="text-xs text-slate-500">{t('settings.language.hint')}</p>
+        </section>
       </div>
     </div>
   )

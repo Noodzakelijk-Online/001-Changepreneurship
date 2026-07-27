@@ -1,16 +1,16 @@
 # PDF Phase Execution Report
 
-Date: 2026-07-10
+Date: 2026-07-28
 
-Source prompt: `C:/Users/lenovo/Downloads/001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf`
+Source prompt: `D:/001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf`
 
 Repository: `Noodzakelijk-Online/001-Changepreneurship`
 
-Branch: `codex/complete-changepreneurship-phases`
+Branch: `codex/phase-116-goal-completion`
 
-Starting commit: `adea1b0`
+Starting commit: `cd4e506`
 
-Current evidence commit before this report: `44c8724`
+Current evidence: phase-116 working-tree verification before the next commit
 
 ## Executive Summary
 
@@ -18,7 +18,7 @@ The PDF defines a 116-phase execution program for turning the Changepreneurship 
 
 The strongest verified results are:
 
-- Backend verification now passes: `105 passed, 0 skipped`.
+- Backend verification now passes: `322 passed`.
 - Frontend production build passes.
 - Frontend lint exits with `0 errors` and remaining warnings recorded as cleanup debt.
 - Production startup now fails if `ENABLE_TEST_HELPERS=true`.
@@ -31,19 +31,19 @@ Overall status: **Partial, evidence-backed execution**.
 
 This is not a false-completion claim. The remaining blockers are real:
 
-- Docker is not installed or not on PATH, so Docker Compose and Playwright stack verification could not run locally.
+- Docker's CLI is installed, but its daemon is unavailable; Compose and Playwright-stack runtime verification could not run locally.
 - Real LLM/provider verification requires actual provider credentials, quotas, and account approvals.
-- No CI workflow exists in the inspected checkout.
+- CI configuration exists, but its remote execution is external evidence.
 - Frontend lint warnings remain and should be cleaned before a strict warning-free release gate.
 
 ## Verification Evidence
 
 | Area | Result |
 | --- | --- |
-| Backend tests | `python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q` -> `105 passed, 0 skipped` |
-| Frontend build | `node node_modules/vite/bin/vite.js build` -> passed with large chunk warning |
-| Frontend lint | `node node_modules/eslint/bin/eslint.js .` -> passed with `0 errors`, warnings remain |
-| Docker config | Blocked: `docker` command not found |
+| Backend tests | `graphify-out/test-runtime-311/Scripts/python.exe -m pytest tests -q` -> `322 passed` |
+| Frontend build | `pnpm run build` -> passed |
+| Frontend lint | `pnpm run lint` -> `0 errors`, 14 existing Fast Refresh warnings |
+| Docker runtime | Blocked: Docker daemon unavailable |
 | Final search | No production-enabled auth bypass/test helper strings found; remaining mock/test markers are test/provider fallback code |
 | Secrets/runtime data | No real secrets added; committed LLM audit logs removed |
 
@@ -85,8 +85,8 @@ Status vocabulary:
 | 012 | External provider reality review | Partial | Only the consented, pre-charged insights-report route may call a live provider; legacy consensus, dashboard, Phase 1, and phase-summary paths fail closed to local output. Real-provider verification still needs credentials. |
 | 013 | Compliance and platform policy boundaries | Partial | Privacy/security docs added; formal compliance review remains. |
 | 014 | No fake success and no mock production behavior | Implemented | Test helpers blocked in production; README overclaims removed; runtime logs removed. |
-| 015 | Storage, files, uploads, and media safety | Partial | Runtime logs/local DBs ignored; upload/path traversal review remains. |
-| 016 | Background jobs, schedulers, and workers | Partial | Worker/job code exists; worker suite not independently run. |
+| 015 | Storage, files, uploads, and media safety | Partial | Resume uploads remain bounded and traversal-safe; production uploads now fail closed unless ClamAV marks the stream clean, with scanner-unavailable/malware regressions. A production ClamAV scan remains an environment-excluded external proof. |
+| 016 | Background jobs, schedulers, and workers | Partial | Action jobs now use Redis claim/processing/recovery queues, leases and heartbeats, bounded retries, policy rechecks, and a supervised Compose worker. The isolated worker regression set passes; deployed Redis/worker runtime proof remains environment-excluded. |
 | 017 | Idempotency and duplicate action prevention | Partial | Proposed actions are content-hash deduplicated; sandbox execution now hashes only stable action content, so retries are blocked before a second delivery. Broader provider/webhook concurrency review remains. |
 | 018 | Rate limits, cooldowns, and provider quotas | Partial | The sole live-provider route, `/api/ai/insights-report`, now has a direct 10/hour quota keyed by authenticated user with an IP fallback. Direct coverage proves the eleventh authenticated call returns 429 without exposing a session token. Real provider-account quota review remains. |
 | 019 | Audit logging and event history | Partial | LLM runtime audit logs retain only provider/model, lengths, timing, token use, and success/failure metadata; prompts, responses, option values, and provider errors are not persisted. Sensitive request logs record token presence, never token fragments. Direct privacy coverage passes; full audit-event review remains. |
@@ -96,8 +96,8 @@ Status vocabulary:
 | 023 | Import and export workflows | Partial | The supported workflow is now explicit: authenticated resume import (PDF/TXT, 5 MB maximum) and privacy JSON export. The UI rejects unsupported/oversized resume files before upload and clears a completed file selection. Dead frontend helpers for nonexistent LinkedIn and financial-import routes were removed, so the product no longer advertises false integrations. Browser workflow QA remains. |
 | 024 | Templates, presets, and reusable user defaults | Partial | Founder-owned mentor outreach drafts now retain their complete subject/body in the existing action record and render as copyable, explicitly manual drafts in Action Center. Focused coverage and the 197-test backend regression pass. This makes the existing template-library claim real without adding speculative global template/preset infrastructure. Broader reusable defaults remain unaudited. |
 | 025 | AI/provider abstraction and deterministic fallback | Partial | Current audit confirmed no code change is needed: generic provider calls fail closed without billing context; legacy AI surfaces return labelled local output; the consented, pre-charged, rate-limited insights-report route remains the sole live-provider path. Focused guard coverage passes (16 tests). Real provider verification is blocked by credentials. |
-| 026 | Human review queue and approval gates | Partial | Owner-scoped approval, execution, and outcome gates are now directly covered, alongside connection-permission/manual-execution policy tests (13 focused tests pass). Broader human-review queue workflows remain unverified. |
-| 027 | Notifications and reminders | Partial | The existing authenticated in-app alert surface is now mounted in the shared layout. It polls owner-scoped pending actions and combines them with blocker and stale-progress reminders; lint and production build pass. Persistent delivery channels and browser interaction verification remain unimplemented. |
+| 026 | Human review queue and approval gates | Partial | Owner-scoped approval, execution, and outcome gates now include workspace-scoped reviewer queues with owner/editor/reviewer/member RBAC, actor/reason/time audit evidence, and non-enumerating invitations. Focused backend coverage passes; independent human workflow evidence remains excluded. |
+| 027 | Notifications and reminders | Partial | Durable owner-scoped notifications now emit for lifecycle events and render in an inbox with read-state controls. Browser screenshots verify the authenticated surfaces; external email/SMS delivery is not in scope. |
 | 028 | Privacy controls and data deletion | Implemented | Authenticated JSON export covers every mapped user-owned record and dependent row while redacting secret-bearing fields. Account deletion requires an explicit confirmation, refuses active recurring billing, transactionally purges user-owned/child records, anonymizes the account, invalidates sessions, and returns a receipt only after commit. Direct privacy and release-guard coverage passes (10 tests). |
 | 029 | Security headers and web security | Implemented | API responses set frame, MIME, referrer, restrictive API CSP, browser-permission, and production HSTS headers. Production CORS requires explicit configured origins, and state-changing requests now require an exact allowed Origin or parsed Referer origin; prefix-bypass attempts are rejected. Header, production-config, startup, and release guards pass (12 focused tests). |
 | 030 | Secrets management and credential rotation | Partial | Production startup rejects placeholder secrets and unsafe configuration, secrets/runtime artifacts are ignored, and `docs/CREDENTIAL_ROTATION_RUNBOOK.md` now defines protected-store rotation, verification, revocation, and rollback for platform, provider, Stripe, and external-connection credentials. A real production rotation remains unexercised. |
@@ -112,7 +112,7 @@ Status vocabulary:
 | 039 | Test-data factories and fixtures | Partial | Dashboard generators and direct demo/database seed entry points now require explicit non-production test helpers, preventing deterministic sample users from being created in production or ordinary development. Direct fixture/release/mock guard coverage passes (8 focused tests); broader factory consolidation and Playwright-stack proof remain. |
 | 040 | Backend test suite | Implemented | Full backend suite passes: `209 passed, 1240 warnings` in 3m00s under the local Python 3.14 Windows runtime with third-party pytest auto-loading disabled for its incompatible `black` plugin. |
 | 041 | Frontend and component test suite | Partial | Frontend suite passes (`3 passed`), lint has 0 errors and 13 Fast Refresh warnings, and an isolated production build passes. Component/interaction coverage remains limited. |
-| 042 | Worker/job test suite | Partial | Redis action-queue enqueue/dequeue, exponential retry scheduling, due-retry flushing, retry cap, and no-Redis fail-closed behavior have direct coverage (`2 passed`). No separate worker process is deployed or exercised. |
+| 042 | Worker/job test suite | Partial | Queue claim/acknowledgement, leases, recovery, bounded retry, policy recheck, and post-provider-commit receipt reconciliation are directly covered, including a failed final action-state commit that does not duplicate delivery. The deployed worker remains environment-excluded. |
 | 043 | End-to-end workflow tests | Partial | Backend end-to-end journey, resume, data-isolation, rollback, and AI-pipeline coverage passes (`6 passed, 160 warnings`). Browser Playwright still requires a non-production Docker stack, which is unavailable locally and would read local environment files. |
 | 044 | Acceptance test matrix | Partial | `docs/ACCEPTANCE_TESTS.md` now maps production helpers, mock LLMs, security headers, owner authorization, privacy, resume intake, provider-failure behavior, and tracked-artifact checks to direct evidence. Focused acceptance coverage passes (`25 passed, 92 warnings`); browser-stack proof remains pending. |
 | 045 | Adversarial break-the-app tests | Partial | Cross-user mutations, origin-prefix CSRF attempts, malformed uploads, privacy rollback, unsafe production configuration, queue failures, and duplicate sandbox delivery defenses pass (`22 passed, 98 warnings`). Deployed-Docker and external-provider fault injection remain unverified. |
@@ -127,7 +127,7 @@ Status vocabulary:
 | 054 | Data reconciliation and repair commands | Partial | Added a read-only `flask reconcile-credits` operator command that derives credit-account balance and current-cycle spend from immutable ledger entries; repair requires `--apply --confirm RECONCILE_CREDITS` and reports aggregate counts only. Focused reconciliation/credit coverage passes (`15 passed`). Broader data-domain reconciliation remains unimplemented. |
 | 055 | Product analytics local-first design | Partial | Documented the local-first model: no third-party browser analytics SDK/endpoints, founder metrics derived from existing owner-scoped records, and no cross-founder analytics surface without an administrator authorization model. Static boundary and API coverage pass (`31 passed`). A consented, governed production-analytics program remains out of scope. |
 | 056 | SaaS readiness without forced billing | Partial | Documented that authenticated core workflows are not subscription-gated and that only attributable provider work may consume optional prepaid credits. Usage-billing, credit, and Stripe checks pass (`18 passed`); real Stripe account and operational support readiness remain unverified. |
-| 057 | Internationalization and Dutch/English readiness | Partial | The application is explicitly English-only: document language is English and version-history date/time output no longer follows browser locale, preventing mixed-language screens. A direct locale regression and targeted lint pass. Dutch remains unsupported pending a complete translation catalog, preference, localized transactional content, and language-specific UI review. |
+| 057 | Internationalization and Dutch/English readiness | Partial | An explicit persisted English/Dutch preference, catalog/provider, localized Account Settings and Action Center delivery presentation now exist. Focused tests, lint, build, and mobile English/Dutch screenshots pass; catalog coverage remains intentionally limited to the currently localized surfaces. |
 | 058 | Feature flags and rollout controls | Partial | Flag behavior is now documented with restart-only rollout and rollback controls. Production startup rejects test helpers, the sandbox executor, and a disabled rate limiter; a focused production-config regression passes. Enabling a real email executor still requires an authorized deployment and delivery verification. |
 | 059 | Formal state machines | Partial | The canonical action lifecycle is documented and directly tested: execution cannot skip approval, every open lifecycle path can fail, and phase-action auto-approval now writes the canonical audit trail. Legacy MVP-infrastructure actions remain a separate test-helper workflow. |
 | 060 | Domain model specification | Partial | Added an evidence-based map of the persisted model: tenant ownership, canonical founder-facing records, operating records, execution/billing records, phase artifacts, and separate MVP compatibility tables. The following constraint audit deliberately remains Phase 061 work. |
@@ -141,7 +141,7 @@ Status vocabulary:
 | 068 | CI/CD quality gates | Implemented | Existing GitHub Actions now run backend dependency consistency/audit plus tests, frontend production audit/tests/lint/build, and Compose configuration validation on `main` push and PRs. Live CI execution remains external evidence. |
 | 069 | Release process, canary, and rollback | Partial | `docs/RELEASE_CANARY_ROLLBACK.md` adds explicit preconditions, canary checks, abort thresholds, rollback safety, and evidence recording. No authorized live rollout or rollback has been exercised. |
 | 070 | Operator runbook | Implemented | `docs/OPERATOR_RUNBOOK.md` added. |
-| 071 | User guide and help system | Partial | `docs/USER_GUIDE.md` now provides founder-facing guidance for the actual journey, Action Center, AI/credit boundaries, privacy, referrals, and troubleshooting. An in-product searchable help system and live browser walkthrough remain unverified. |
+| 071 | User guide and help system | Partial | `docs/USER_GUIDE.md` remains current and the app now has an in-product Help Center with accessible navigation. Browser QA covers the Help Center surface; independent non-technical-user validation is an excluded blocker. |
 | 072 | Troubleshooting guide and error catalog | Implemented | `docs/TROUBLESHOOTING.md` maps the current auth, consent, credit, rate-limit, provider, upload, action, deletion, and readiness states to safe next steps and escalation boundaries. |
 | 073 | UI action audit | Implemented | `docs/UI_ACTION_AUDIT.md` added. |
 | 074 | Backend endpoint usage audit | Implemented | `docs/API_USAGE_AUDIT.md` added. |
@@ -176,11 +176,11 @@ Status vocabulary:
 | 103 | Migration from prototype to production | Partial | `docs/PROTOTYPE_TO_PRODUCTION_MIGRATION.md` orders promotion gates; production guards exist but runtime/provider evidence remains. |
 | 104 | Operator safety stop and emergency controls | Partial | `docs/OPERATOR_SAFETY_STOP.md` defines a fail-closed incident sequence; deployment exercise and UI/admin controls remain. |
 | 105 | User onboarding and first-run wizard | Partial | Existing onboarding code present; browser verification remains. |
-| 106 | Role-based settings and team permissions | Partial | Not fully implemented/verified. |
+| 106 | Role-based settings and team permissions | Partial | Workspaces now support owner/editor/reviewer/member roles, tenant-scoped member administration, reviewer queues, invitation privacy, and a founder-facing Workspace & Team page. Independent multi-user production proof remains excluded. |
 | 107 | Quality scoring and confidence display | Partial | Existing scoring/confidence code present; full review remains. |
 | 108 | Human decision minimization | Partial | Action/recommendation flows exist; review remains. |
 | 109 | Exception-based workflow dashboard | Partial | Dashboard/next-action exists; exception workflow review remains. |
-| 110 | Safe retries and recovery strategy | Partial | Not fully implemented/verified. |
+| 110 | Safe retries and recovery strategy | Partial | The worker uses bounded backoff/recovery queues, leases, acknowledgements after durable outcomes, and receipt reconciliation to prevent duplicate external delivery after a database commit failure. Deployed Redis crash-recovery proof remains excluded. |
 | 111 | Ambiguous external action resolution | Partial | Provider/manual action boundaries documented; full workflow remains. |
 | 112 | Versioning and changelog discipline | Partial | Commit created; changelog/release process remains. |
 | 113 | Regression baseline | Implemented | Backend suite and frontend build/lint baseline recorded. |

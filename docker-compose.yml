@@ -38,6 +38,17 @@ services:
     networks:
       - changepreneurship-network
 
+  # Production upload scanner. Its image health check waits for clamd to load
+  # signatures before services that depend on clean scans are started.
+  clamav:
+    image: clamav/clamav:1.4-debian13-slim
+    container_name: changepreneurship-clamav
+    restart: unless-stopped
+    volumes:
+      - clamav_data:/var/lib/clamav
+    networks:
+      - changepreneurship-network
+
   # Flask Backend
   backend:
     build:
@@ -45,7 +56,7 @@ services:
       dockerfile: Dockerfile
     container_name: changepreneurship-backend
     restart: unless-stopped
-    environment:
+    environment: &backend-environment
       # Database
       DATABASE_URL: postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-changepreneurship}
       
@@ -57,6 +68,10 @@ services:
       FLASK_ENV: production
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      UPLOAD_MALWARE_SCANNER: clamav
+      UPLOAD_MALWARE_SCANNER_HOST: clamav
+      UPLOAD_MALWARE_SCANNER_PORT: "3310"
+      UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS: ${UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS:-5}
       
       # LLM Settings
       USE_LLM: ${USE_LLM:-true}
@@ -98,6 +113,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      clamav:
+        condition: service_healthy
     volumes:
       - backend_logs:/app/logs
     networks:
@@ -108,6 +125,24 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+
+  # Keep queue execution out of the web process. It receives the same
+  # production configuration and waits for the migrated backend plus Redis.
+  action-worker:
+    build:
+      context: ./changepreneurship-backend
+      dockerfile: Dockerfile
+    container_name: changepreneurship-action-worker
+    restart: unless-stopped
+    command: ["python", "-m", "src.services.action_queue_worker"]
+    environment: *backend-environment
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - changepreneurship-network
 
   # The Playwright profile is deliberately isolated from the production stack.
   # It has its own database, cache, backend, and frontend so known-password
@@ -363,6 +398,7 @@ networks:
 volumes:
   postgres_data:
   redis_data:
+  clamav_data:
   e2e_postgres_data:
   e2e_redis_data:
   backend_logs:

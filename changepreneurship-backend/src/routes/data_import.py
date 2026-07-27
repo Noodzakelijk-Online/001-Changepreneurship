@@ -10,8 +10,10 @@ from src.services.resume_analysis_service import (
     ResumeExtractionError,
     ResumeFileTooLarge,
 )
+from src.services.upload_malware_scanner import UploadMalwareScanner, UploadScanError
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.production_config import is_production_environment
 
 
 data_import_bp = Blueprint('data_import', __name__)
@@ -58,6 +60,10 @@ def upload_resume():
         return jsonify({'error': 'Unsupported file type. Upload a PDF or TXT file.'}), 400
 
     try:
+        UploadMalwareScanner.from_config(current_app.config).scan(
+            file.stream,
+            allow_disabled=not is_production_environment(),
+        )
         text = resume_analysis_service.extract_text(
             file,
             max_bytes=MAX_RESUME_BYTES,
@@ -85,6 +91,9 @@ def upload_resume():
         return jsonify({'error': str(exc)}), 413
     except ResumeExtractionError as exc:
         return jsonify({'error': str(exc)}), 400
+    except UploadScanError as exc:
+        current_app.logger.warning('Resume upload rejected by safety scanner: %s', exc)
+        return jsonify({'error': str(exc)}), 503
     except Exception as exc:
         db.session.rollback()
         current_app.logger.error(f'Resume import error: {exc}')

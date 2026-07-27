@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import math
 import os
 from typing import Mapping
 from urllib.parse import urlparse
@@ -95,6 +96,18 @@ def validate_production_environment(env: Mapping[str, str] | None = None) -> lis
 
     if not _is_enabled(env.get("RATELIMIT_ENABLED", "true")):
         errors.append("RATELIMIT_ENABLED must be enabled in production")
+
+    if env.get("UPLOAD_MALWARE_SCANNER", "").strip().lower() != "clamav":
+        errors.append("UPLOAD_MALWARE_SCANNER must be clamav in production")
+    if not env.get("UPLOAD_MALWARE_SCANNER_HOST", "").strip():
+        errors.append("UPLOAD_MALWARE_SCANNER_HOST must be set in production")
+    try:
+        scanner_port = int(env.get("UPLOAD_MALWARE_SCANNER_PORT", ""))
+        scanner_timeout = float(env.get("UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS", ""))
+        if not 0 < scanner_port < 65536 or not math.isfinite(scanner_timeout) or scanner_timeout <= 0:
+            raise ValueError
+    except ValueError:
+        errors.append("UPLOAD_MALWARE_SCANNER_PORT and UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS must be positive")
 
     configured_providers = {
         env.get("LLM_PROVIDER", "").strip().lower(),

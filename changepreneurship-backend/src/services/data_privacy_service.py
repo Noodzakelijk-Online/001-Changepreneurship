@@ -47,6 +47,7 @@ class DataPrivacyService:
         'credential', 'credentials',
     })
     _SENSITIVE_EXPORT_COLUMN_PREFIXES = ('encrypted_',)
+    _REDACTED_COLLABORATION_TABLES = frozenset({'workspace', 'workspace_membership'})
     _ID_CHUNK_SIZE = 500
 
     @classmethod
@@ -130,6 +131,28 @@ class DataPrivacyService:
                 .all()
             }
 
+        # Workspaces are owned through ``owner_id``, not ``user_id``.  Include
+        # every membership beneath an owned workspace: deleting the workspace
+        # must not leave collaborators attached to an anonymized account.
+        from src.models.workspace import Workspace, WorkspaceMembership
+
+        workspace_ids = {
+            row[0]
+            for row in db.session.query(Workspace.id)
+            .filter(Workspace.owner_id == user_id)
+            .all()
+        }
+        if workspace_ids:
+            owned_ids[Workspace] = workspace_ids
+            for workspace_chunk in cls._id_chunks(sorted(workspace_ids)):
+                membership_ids = {
+                    row[0]
+                    for row in db.session.query(WorkspaceMembership.id)
+                    .filter(WorkspaceMembership.workspace_id.in_(workspace_chunk))
+                    .all()
+                }
+                owned_ids.setdefault(WorkspaceMembership, set()).update(membership_ids)
+
         # Follow child-only tables such as assessment answers and MVP metrics.
         changed = True
         while changed:
@@ -189,7 +212,7 @@ class DataPrivacyService:
         resources: dict[str, list[dict[str, Any]]] = {}
 
         for model, ids in sorted(owned_ids.items(), key=lambda item: item[0].__tablename__):
-            if not ids:
+            if not ids or model.__tablename__ in self._REDACTED_COLLABORATION_TABLES:
                 continue
             exported_rows = []
             primary_key = model.__mapper__.primary_key[0]
@@ -209,6 +232,68 @@ class DataPrivacyService:
             resources[model.__tablename__] = exported_rows
 
         return resources
+
+    @staticmethod
+    def _export_owned_workspaces(user_id: int) -> list[dict[str, Any]]:
+        """Export owner workspaces without exposing other members' identities."""
+        from src.models.workspace import Workspace, WorkspaceMembership
+
+        workspaces = Workspace.query.filter_by(owner_id=user_id).order_by(Workspace.id.asc()).all()
+        return [
+            {
+                'id': workspace.id,
+                'name': workspace.name,
+                'created_at': workspace.created_at.isoformat() if workspace.created_at else None,
+                'updated_at': workspace.updated_at.isoformat() if workspace.updated_at else None,
+                'memberships': [
+                    {
+                        'role': membership.role,
+                        'is_owner': membership.user_id == user_id,
+                        'revoked_at': membership.revoked_at.isoformat() if membership.revoked_at else None,
+                        'created_at': membership.created_at.isoformat() if membership.created_at else None,
+                    }
+                    for membership in WorkspaceMembership.query
+                    .filter_by(workspace_id=workspace.id)
+                    .order_by(WorkspaceMembership.id.asc())
+                    .all()
+                ],
+            }
+            for workspace in workspaces
+        ]
+
+    @staticmethod
+    def _export_member_workspaces(user_id: int) -> list[dict[str, Any]]:
+        """Export the caller's non-owner memberships without collaborator identities."""
+        from src.models.workspace import Workspace, WorkspaceMembership
+
+        memberships = (
+            WorkspaceMembership.query
+            .join(Workspace, WorkspaceMembership.workspace_id == Workspace.id)
+            .filter(
+                WorkspaceMembership.user_id == user_id,
+                Workspace.owner_id != user_id,
+            )
+            .order_by(WorkspaceMembership.id.asc())
+            .all()
+        )
+        return [
+            {
+                'workspace': {
+                    'id': membership.workspace.id,
+                    'name': membership.workspace.name,
+                    'created_at': membership.workspace.created_at.isoformat() if membership.workspace.created_at else None,
+                    'updated_at': membership.workspace.updated_at.isoformat() if membership.workspace.updated_at else None,
+                },
+                'membership': {
+                    'id': membership.id,
+                    'role': membership.role,
+                    'revoked_at': membership.revoked_at.isoformat() if membership.revoked_at else None,
+                    'created_at': membership.created_at.isoformat() if membership.created_at else None,
+                    'updated_at': membership.updated_at.isoformat() if membership.updated_at else None,
+                },
+            }
+            for membership in memberships
+        ]
 
     def _collect_export(self, user_id: int) -> dict[str, Any]:
         from src.models.assessment import User, UserSession, db, Assessment, AssessmentResponse
@@ -287,6 +372,8 @@ class DataPrivacyService:
         # Keep the stable sections above for clients while providing the full
         # record set promised by the privacy export contract.
         resources = self._export_resources(user_id)
+        workspaces = self._export_owned_workspaces(user_id)
+        member_workspaces = self._export_member_workspaces(user_id)
 
         return {
             'export_date': datetime.now(timezone.utc).isoformat(),
@@ -296,6 +383,8 @@ class DataPrivacyService:
             'actions': action_data,
             'evidence': evidence_data,
             'connected_accounts': connection_data,
+            'owned_workspaces': workspaces,
+            'member_workspaces': member_workspaces,
             'resources': resources,
             'privacy_note': (
                 'This export contains all retained user-owned records, with authentication '
@@ -307,6 +396,8 @@ class DataPrivacyService:
     def _execute_deletion(self, user_id: int) -> dict[str, Any]:
         from src.models.assessment import User, db
         from src.models.subscription import UserSubscription
+        from src.models.user_action import UserAction
+        from src.models.workspace import Workspace
 
         counts: dict[str, int] = {}
         errors: list[dict[str, str]] = []
@@ -383,6 +474,14 @@ class DataPrivacyService:
 
         try:
             models_by_table, owned_ids = self._owned_model_ids(user_id)
+            workspace_ids = owned_ids.get(Workspace, set())
+            if workspace_ids:
+                cleared_links = 0
+                for workspace_chunk in self._id_chunks(sorted(workspace_ids)):
+                    cleared_links += UserAction.query.filter(
+                        UserAction.workspace_id.in_(workspace_chunk)
+                    ).update({UserAction.workspace_id: None}, synchronize_session=False)
+                counts['workspace_action_links_cleared'] = cleared_links
             for model in deletion_order(models_by_table, owned_ids):
                 ids = owned_ids[model]
                 counts[model.__tablename__] = safe_delete(model, ids)

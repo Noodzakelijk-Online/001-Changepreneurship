@@ -30,6 +30,7 @@ import { NavigationProvider } from "./contexts/NavigationContext.jsx";
 
 // Contexts
 import { AuthProvider } from "./contexts/AuthContext";
+import { I18nProvider } from './contexts/I18nContext';
 import { VentureStateProvider } from "./contexts/VentureStateContext.jsx"; // Sprint E5
 import {
   AssessmentProvider,
@@ -78,6 +79,9 @@ const ProfessionalReferralPage = React.lazy(() => import('./pages/ProfessionalRe
 const PricingPage = React.lazy(() => import('./pages/PricingPage.jsx'));
 const BillingPage = React.lazy(() => import('./pages/BillingPage.jsx'));
 const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage.jsx'));
+const NotificationInboxPage = React.lazy(() => import('./pages/NotificationInboxPage.jsx'));
+const HelpCenterPage = React.lazy(() => import('./pages/HelpCenterPage.jsx'));
+const WorkspaceTeamPage = React.lazy(() => import('./pages/WorkspaceTeamPage.jsx'));
 import { useAuth } from "./contexts/AuthContext";
 
 // slugToPhaseId now imported from central mapping
@@ -547,9 +551,10 @@ function AuthenticatedLayout() {
 function App() {
   return (
     <AuthProvider>
-      <AssessmentProvider>
-        <NavigationProvider>
-          <Router>
+      <I18nProvider>
+        <AssessmentProvider>
+          <NavigationProvider>
+            <Router>
             <React.Suspense fallback={
               <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
                 <div className="text-slate-500 text-sm animate-pulse">Loading Changepreneurship...</div>
@@ -596,6 +601,9 @@ function App() {
                 <Route path="/pricing" element={<PricingPage />} /> {/* TASK-17 */}
                 <Route path="/billing" element={<BillingPage />} /> {/* TASK-17 */}
                 <Route path="/privacy" element={<PrivacyPage />} /> {/* S11-1 */}
+                <Route path="/notifications" element={<NotificationInboxPage />} />
+                <Route path="/help" element={<HelpCenterPage />} />
+                <Route path="/workspaces" element={<WorkspaceTeamPage />} />
                 <Route path="/profile" element={<ProfileSettings />} />
                 <Route path="/assessment-history" element={<AssessmentHistory />} />
                 {/* Legacy redirects */}
@@ -611,9 +619,10 @@ function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </React.Suspense>
-          </Router>
-        </NavigationProvider>
-      </AssessmentProvider>
+            </Router>
+          </NavigationProvider>
+        </AssessmentProvider>
+      </I18nProvider>
     </AuthProvider>
   );
 }

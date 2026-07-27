@@ -94,7 +94,7 @@ class SandboxWebhookExecutor:
         action = locked_action
 
         started_at = datetime.utcnow()
-        request_id = str(uuid.uuid4())
+        request_id = f'action-{action.id}'
 
         # Build outbound payload
         payload = {
@@ -135,24 +135,33 @@ class SandboxWebhookExecutor:
                 f'(receipt={existing.external_receipt_id}). Cannot execute twice.'
             )
 
-        # Create log row — PENDING until delivery confirmed
-        log = SandboxExecutionLog(
-            user_id=user_id,
-            venture_id=venture_id,
+        log = SandboxExecutionLog.query.filter_by(
             action_id=action.id,
-            connection_id=connection_id,
-            executor_type=EXECUTOR_TYPE,
-            execution_mode=EXECUTION_MODE,
-            content_hash=content_hash,
-            outbound_payload=payload,
-            external_request_id=request_id,
-            execution_started_at=started_at,
-            approval_id=action.id,
-            approval_status=action.approval_status,
             status='PENDING',
-        )
-        db.session.add(log)
-        db.session.flush()   # get log.id without committing
+        ).first()
+        if log is None:
+            # Persist a stable provider-facing id before dispatch. A retry can
+            # then ask the sandbox for the same receipt without a second send.
+            log = SandboxExecutionLog(
+                user_id=user_id,
+                venture_id=venture_id,
+                action_id=action.id,
+                connection_id=connection_id,
+                executor_type=EXECUTOR_TYPE,
+                execution_mode=EXECUTION_MODE,
+                content_hash=content_hash,
+                outbound_payload=payload,
+                external_request_id=request_id,
+                execution_started_at=started_at,
+                approval_id=action.id,
+                approval_status=action.approval_status,
+                status='PENDING',
+            )
+            db.session.add(log)
+            db.session.commit()
+        else:
+            request_id = log.external_request_id
+            payload = log.outbound_payload
 
         # Send to sandbox receive endpoint
         receipt_id = None

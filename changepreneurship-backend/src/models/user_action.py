@@ -155,6 +155,14 @@ class UserAction(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    # Set only when its owner explicitly submits the action for workspace review.
+    # Unscoped actions remain personal and are never exposed in a workspace queue.
+    workspace_id = db.Column(
+        db.Integer,
+        db.ForeignKey('workspace.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
 
     # What / why / where
     action_type = db.Column(db.String(80), nullable=False)

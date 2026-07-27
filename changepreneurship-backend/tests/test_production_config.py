@@ -19,6 +19,10 @@ def _valid_environment(**overrides):
         "REDIS_URL": "redis://:secure-password@redis:6379/0",
         "ALLOWED_ORIGINS": "https://changepreneurship.example",
         "ENABLE_TEST_HELPERS": "false",
+        "UPLOAD_MALWARE_SCANNER": "clamav",
+        "UPLOAD_MALWARE_SCANNER_HOST": "clamav",
+        "UPLOAD_MALWARE_SCANNER_PORT": "3310",
+        "UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS": "5",
     }
     environment.update(overrides)
     return environment
@@ -102,6 +106,19 @@ def test_production_config_rejects_unsafe_rollout_flags():
     ))
     assert any("SANDBOX_EXECUTOR_ENABLED" in error for error in errors)
     assert any("RATELIMIT_ENABLED" in error for error in errors)
+
+
+def test_production_config_requires_clamav_upload_scanning():
+    errors = validate_production_environment(_valid_environment(
+        UPLOAD_MALWARE_SCANNER="disabled",
+        UPLOAD_MALWARE_SCANNER_HOST="",
+        UPLOAD_MALWARE_SCANNER_PORT="0",
+        UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS="nan",
+    ))
+
+    assert any("UPLOAD_MALWARE_SCANNER" in error for error in errors)
+    assert any("UPLOAD_MALWARE_SCANNER_HOST" in error for error in errors)
+    assert any("UPLOAD_MALWARE_SCANNER_PORT" in error for error in errors)
 
 
 def test_production_config_requires_pricing_for_a_live_provider():

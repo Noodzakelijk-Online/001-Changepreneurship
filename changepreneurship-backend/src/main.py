@@ -80,6 +80,9 @@ from src.routes.llm_status import llm_status_bp  # TASK-2 LLM fallback
 from src.routes.mvp_infrastructure import mvp_bp
 from src.routes.mvp_logic import mvp_logic_bp
 from src.routes.mentor_sources import mentor_sources_bp
+from src.routes.notifications import notifications_bp
+from src.routes.review_queue import review_queue_bp
+from src.routes.workspaces import workspaces_bp
 
 _flask_env = os.getenv("FLASK_ENV", "development").strip().lower()
 _test_helpers_enabled = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
@@ -113,6 +116,10 @@ if not _secret_key:
     print("[WARNING] SECRET_KEY not set - using insecure dev key. Set SECRET_KEY in production!")
 app.config["SECRET_KEY"] = _secret_key
 app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
+app.config["UPLOAD_MALWARE_SCANNER"] = os.getenv("UPLOAD_MALWARE_SCANNER", "disabled").strip().lower()
+app.config["UPLOAD_MALWARE_SCANNER_HOST"] = os.getenv("UPLOAD_MALWARE_SCANNER_HOST", "").strip()
+app.config["UPLOAD_MALWARE_SCANNER_PORT"] = os.getenv("UPLOAD_MALWARE_SCANNER_PORT", "3310").strip()
+app.config["UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS"] = os.getenv("UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS", "5").strip()
 
 # CORS Configuration
 if _flask_env == "production":
@@ -181,6 +188,13 @@ def csrf_origin_check():
     if not origin and (referer := request.headers.get('Referer')):
         parsed = urlsplit(referer)
         origin = f'{parsed.scheme}://{parsed.netloc}'
+    # Bearer-token clients are not susceptible to browser cookie CSRF. A
+    # cookie-authenticated state change, however, must prove its browser
+    # origin instead of relying on SameSite as the only boundary.
+    using_cookie_auth = bool(request.cookies.get('session_token')) and not request.headers.get('Authorization')
+    if using_cookie_auth and not origin:
+        app.logger.warning('[CSRF] Blocked cookie-authenticated request without Origin or Referer')
+        return jsonify({'error': 'Forbidden'}), 403
     if origin and origin not in allowed:
         app.logger.warning(f"[CSRF] Blocked request from origin: {origin}")
         return jsonify({'error': 'Forbidden'}), 403
@@ -236,6 +250,9 @@ app.register_blueprint(llm_status_bp, url_prefix="/api/v1")  # TASK-2 LLM fallba
 app.register_blueprint(mvp_bp, url_prefix="/api/mvp")
 app.register_blueprint(mvp_logic_bp, url_prefix="/api/mvp/logic")
 app.register_blueprint(mentor_sources_bp, url_prefix="/api/mvp/mentor-sources")
+app.register_blueprint(notifications_bp, url_prefix="/api/v1")
+app.register_blueprint(review_queue_bp, url_prefix="/api/v1")
+app.register_blueprint(workspaces_bp, url_prefix="/api/v1")
 if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         _test_helpers_enabled:
     try:

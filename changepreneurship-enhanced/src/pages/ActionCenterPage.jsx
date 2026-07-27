@@ -16,6 +16,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Link } from 'react-router'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext' // Sprint E6
+import { useI18n } from '../contexts/I18nContext'
 import VentureGuidancePanel from '../components/VentureGuidancePanel'
 import MentorSearchPanel from '../components/MentorSearchPanel.jsx' // TASK-11
 import {
@@ -176,12 +177,6 @@ const ICON_COLORS = {
   orange: 'text-orange-400 bg-orange-500/10',
   yellow: 'text-yellow-400 bg-yellow-500/10',
   slate:  'text-slate-400  bg-slate-500/10',
-}
-
-function fmtDate(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
 function timeAgo(iso) {
@@ -556,6 +551,7 @@ function ExecutionArtifactPanel({ artifact }) {
 
 // ─── Single action card ───────────────────────────────────────────────────────
 function ActionCard({ action, onRefresh }) {
+  const { formatDate, t } = useI18n()
   const meta = ACTION_META[action.action_type] || { label: action.action_type, icon: Activity, color: 'slate' }
   const IconComp = meta.icon
   const iconCls  = ICON_COLORS[meta.color] || ICON_COLORS.slate
@@ -738,7 +734,7 @@ function ActionCard({ action, onRefresh }) {
                     )}
                     {action.result_data.execution_finished_at && (
                       <div className="text-[10px] text-cyan-700 mt-0.5">
-                        Delivered: {fmtDate(action.result_data.execution_finished_at)}
+                        {t('action.delivered')}: {formatDate(action.result_data.execution_finished_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </div>
                     )}
                   </div>
