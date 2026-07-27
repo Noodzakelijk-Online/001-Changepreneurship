@@ -36,10 +36,10 @@ function statusStyle(val) {
 
 function VersionRow({ entry, isLatest }) {
   const dateStr = entry.created_at
-    ? new Date(entry.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+    ? new Date(entry.created_at).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' })
     : 'Unknown date'
   const timeStr = entry.created_at
-    ? new Date(entry.created_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    ? new Date(entry.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     : ''
 
   // Pick a meaningful status field — could be decision, deliverable_status, status etc.

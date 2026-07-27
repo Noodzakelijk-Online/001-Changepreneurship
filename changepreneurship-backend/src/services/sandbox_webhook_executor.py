@@ -76,6 +76,22 @@ class SandboxWebhookExecutor:
         """
         from src.models.sandbox_execution_log import SandboxExecutionLog
         from src.models.assessment import db
+        from src.models.user_action import UserAction
+
+        # Serialize deliveries for the immutable action row.  The caller may
+        # have transitioned this instance to EXECUTING in a separate
+        # transaction, so re-load it here and hold the row lock through the
+        # idempotency check and outbound send.  A retry then observes the
+        # first DELIVERED log before it can send a second request.
+        locked_action = (
+            db.session.query(UserAction)
+            .filter_by(id=action.id)
+            .with_for_update()
+            .one_or_none()
+        )
+        if locked_action is None:
+            raise RuntimeError(f'Action {action.id} no longer exists')
+        action = locked_action
 
         started_at = datetime.utcnow()
         request_id = str(uuid.uuid4())
@@ -93,12 +109,24 @@ class SandboxWebhookExecutor:
             'sent_at':       started_at.isoformat(),
         }
 
-        content_hash = SandboxExecutionLog.payload_hash(payload)
+        # Exclude per-attempt metadata. A fresh request_id/timestamp must not
+        # turn a retry of the same approved action into a second delivery.
+        content_hash = SandboxExecutionLog.payload_hash({
+            'action_id': action.id,
+            'action_type': action.action_type,
+            'user_id': user_id,
+            'venture_id': venture_id,
+            'phase_id': action.phase_id,
+            'source_version': action.source_version,
+            'action_data': action.action_data or {},
+        })
 
-        # Idempotency: refuse duplicate execution (same content_hash + action_id)
+        # Idempotency is anchored to the immutable approved action.  Looking
+        # up by action_id (rather than only the current hash) also recognizes
+        # DELIVERED rows written by older versions that hashed the full
+        # per-attempt payload, including request_id and sent_at.
         existing = SandboxExecutionLog.query.filter_by(
             action_id=action.id,
-            content_hash=content_hash,
             status='DELIVERED',
         ).first()
         if existing:

@@ -90,12 +90,15 @@ class AIConsensusService:
             # insights dressed up as if they came from real analysis.
             consensus = self._insufficient_data_result(has_real_data)
 
+        governance = governance_meta if governance_meta else {}
+        governance['label'] = 'AI_INTERPRETATION' if llm_responses else 'RULE_BASED'
+
         return {
             'success': True,
             'consensus': consensus,
             'llm_responses': llm_responses,
             'business_summary': business_summary,
-            'governance': governance_meta if governance_meta else {'label': 'AI_INTERPRETATION'},
+            'governance': governance,
         }
 
     def _query(self, provider: str, prompt: str) -> Optional[str]:
@@ -142,7 +145,7 @@ class AIConsensusService:
         if not has_real_data:
             note = 'Complete at least one assessment phase to generate AI insights.'
         else:
-            note = 'No configured AI provider was reachable. Set GROQ_API_KEY, GEMINI_API_KEY, or MISTRAL_API_KEY.'
+            note = 'Live multi-provider consensus is disabled outside the consented, metered insights-report route.'
         return {
             'key_insights': [],
             'models_consulted': 0,

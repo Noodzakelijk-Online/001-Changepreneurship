@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import {
   Activity,
   AlertTriangle,
@@ -204,7 +204,7 @@ function LandingPage() {
             Living ecosystem for evidence-led ventures
           </div>
 
-          <h1 className="max-w-5xl text-5xl font-black tracking-normal text-white sm:text-6xl lg:text-7xl">
+          <h1 className="max-w-5xl break-words text-4xl font-black leading-tight tracking-normal text-white sm:text-6xl lg:text-7xl">
             Changepreneurship
           </h1>
           <p className="mt-6 max-w-3xl text-lg leading-8 text-slate-200 sm:text-xl">
@@ -420,7 +420,7 @@ function LandingPage() {
         </section>
       </main>
 
-      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} defaultMode={authModalMode} />
+      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} initialMode={authModalMode} />
     </div>
   );
 }

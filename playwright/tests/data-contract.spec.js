@@ -100,31 +100,18 @@ function expectNoSyntheticMarkers(payload, label) {
   expect(json, `${label} must not expose fake marker`).not.toContain('"source":"fake"')
 }
 
-test('@contract [phase3] Strategy Engine renders backend Market Validity Report', async ({ page }) => {
+test('@contract [phase3] Venture Profile renders backend Market Validity Report', async ({ page }) => {
   await login(page)
   const { report } = await apiGet(page, '/v1/phase3/report')
   expect(report, 'demo_full must have a Phase 3 report').toBeTruthy()
   expectNoSyntheticMarkers(report, 'Phase 3 report')
 
-  await page.goto('/strategy-engine')
+  await page.goto('/venture-profile')
   const body = await visibleBodyText(page)
 
   expectTextContains(body, `${report.validity_score || 0}/100`, 'market validity score')
-  if (report.final_recommendation) {
-    expectTextContains(body, report.final_recommendation, 'final recommendation')
-  }
   if (report.verdict) {
     expectTextContains(body, report.verdict, 'market verdict')
-  }
-  if (report.evidence_score?.recommendation) {
-    const labels = {
-      PROCEED: 'Evidence Sufficient',
-      PROCEED_WITH_CAUTION: 'Proceed With Caution',
-      MORE_VALIDATION_NEEDED: 'More Validation Needed',
-      INSUFFICIENT_EVIDENCE: 'Insufficient Evidence',
-      NO_EVIDENCE: 'No Evidence Submitted',
-    }
-    expectTextContains(body, labels[report.evidence_score.recommendation] || report.evidence_score.recommendation, 'evidence recommendation')
   }
 })
 

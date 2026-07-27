@@ -12,7 +12,7 @@
  *       POST /api/v1/actions/<id>/reject
  */
 import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../../services/api'
 import {
   CheckCircle2, XCircle, ChevronRight, Loader2,

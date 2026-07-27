@@ -25,6 +25,7 @@ const StatusPill = ({ children, tone = 'cyan' }) => {
 
 const MVPActionReviewPage = () => {
   const { isAuthenticated } = useAuth();
+  const mockExecutionAvailable = import.meta.env.DEV && import.meta.env.VITE_ENABLE_TEST_HELPERS === 'true';
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [journeyState, setJourneyState] = useState(null);
@@ -217,8 +218,8 @@ const MVPActionReviewPage = () => {
                 {currentAction && currentAction.status !== 'approved' && currentAction.status !== 'completed' && (
                   <Button onClick={() => approveAction(currentAction.id)} disabled={loading} className="bg-emerald-600 hover:bg-emerald-500">Approve current action</Button>
                 )}
-                {currentAction && currentAction.status === 'approved' && (
-                  <Button onClick={() => executeMock(currentAction.id)} disabled={loading} className="bg-cyan-600 hover:bg-cyan-500">Mock execute current action</Button>
+                {mockExecutionAvailable && currentAction && currentAction.status === 'approved' && (
+                  <Button onClick={() => executeMock(currentAction.id)} disabled={loading} className="bg-cyan-600 hover:bg-cyan-500">Mock execute (local test only)</Button>
                 )}
               </div>
 

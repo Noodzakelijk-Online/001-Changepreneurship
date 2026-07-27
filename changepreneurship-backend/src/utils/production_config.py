@@ -6,6 +6,8 @@ Flask starts accepting requests.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 from typing import Mapping
 from urllib.parse import urlparse
@@ -13,9 +15,21 @@ from urllib.parse import urlparse
 
 PLACEHOLDER_MARKERS = ("change_me", "placeholder", "dev-only", "insecure")
 LIVE_PROVIDER_KEYS = (
-    "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY",
+    "GROQ_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY",
     "LLM_API_KEY", "AZURE_OPENAI_API_KEY",
 )
+_TRUE_VALUES = {"1", "true", "yes"}
+
+
+def is_production_environment(env: Mapping[str, str] | None = None) -> bool:
+    """Return whether the configured Flask environment is production.
+
+    Environment values come from deployment configuration and may be supplied
+    with incidental casing or whitespace. Normalize them once so every safety
+    gate treats ``Production`` exactly like ``production``.
+    """
+    source = os.environ if env is None else env
+    return (source.get("FLASK_ENV", "development") or "").strip().lower() == "production"
 
 
 def _value_is_placeholder(value: str | None) -> bool:
@@ -29,6 +43,20 @@ def _is_valid_rate(value: str | None) -> bool:
         return False
 
 
+def _is_enabled(value: str | None) -> bool:
+    return (value or "").lower() in _TRUE_VALUES
+
+
+def _is_valid_fernet_key(value: str | None) -> bool:
+    if _value_is_placeholder(value):
+        return False
+    try:
+        decoded = base64.b64decode(value.encode("ascii"), altchars=b"-_", validate=True)
+    except (binascii.Error, UnicodeEncodeError, ValueError):
+        return False
+    return len(decoded) == 32
+
+
 def validate_production_environment(env: Mapping[str, str] | None = None) -> list[str]:
     """Return all production configuration faults without disclosing secrets."""
     env = os.environ if env is None else env
@@ -37,6 +65,9 @@ def validate_production_environment(env: Mapping[str, str] | None = None) -> lis
     secret_key = env.get("SECRET_KEY")
     if _value_is_placeholder(secret_key) or len(secret_key or "") < 32:
         errors.append("SECRET_KEY must be a non-placeholder value of at least 32 characters")
+
+    if not _is_valid_fernet_key(env.get("ENCRYPTION_KEY")):
+        errors.append("ENCRYPTION_KEY must be a valid non-placeholder Fernet key")
 
     database_url = env.get("DATABASE_URL", "")
     if _value_is_placeholder(database_url) or not database_url.startswith(("postgresql://", "postgresql+")):
@@ -56,8 +87,21 @@ def validate_production_environment(env: Mapping[str, str] | None = None) -> lis
             errors.append("ALLOWED_ORIGINS must contain only explicit HTTPS origins without paths")
             break
 
-    if env.get("ENABLE_TEST_HELPERS", "false").lower() in {"1", "true", "yes"}:
+    if _is_enabled(env.get("ENABLE_TEST_HELPERS", "false")):
         errors.append("ENABLE_TEST_HELPERS must be false in production")
+
+    if _is_enabled(env.get("SANDBOX_EXECUTOR_ENABLED", "false")):
+        errors.append("SANDBOX_EXECUTOR_ENABLED must be false in production")
+
+    if not _is_enabled(env.get("RATELIMIT_ENABLED", "true")):
+        errors.append("RATELIMIT_ENABLED must be enabled in production")
+
+    configured_providers = {
+        env.get("LLM_PROVIDER", "").strip().lower(),
+        *(provider.strip().lower() for provider in env.get("LLM_PROVIDER_CHAIN", "").split(",")),
+    }
+    if "mock" in configured_providers or env.get("LLM_API_KEY", "").startswith("mock-"):
+        errors.append("Mock LLM providers are test-only and must not be configured in production")
 
     if any(env.get(key) for key in LIVE_PROVIDER_KEYS):
         if not _is_valid_rate(env.get("LLM_INPUT_EUR_PER_M_TOKEN")):

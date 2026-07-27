@@ -16,8 +16,7 @@
  *   CF-G: Evidence ledger — POST + GET round-trip
  *
  * Run:
- *   docker compose --profile e2e run --rm playwright \
- *     npx playwright test tests/critical-flows.spec.js --project=chromium
+ *   pwsh ./run-e2e.ps1
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
@@ -186,9 +185,8 @@ test.describe('Suite CF-C — Venture state gate verdicts', () => {
 // =============================================================================
 test.describe('Suite CF-C0 — Runtime endpoint contract', () => {
 
-  test('CF-C0-1: dashboard runtime endpoints return 2xx', async ({ page }) => {
+  test('CF-C0-1: founder dashboard runtime endpoints return 2xx', async ({ page }) => {
     const endpoints = [
-      '/api/v1/metrics/platform-kpis',
       '/api/v1/phase1/report',
       '/api/v1/user/runway',
     ]
@@ -215,14 +213,12 @@ test.describe('Suite CF-C0 — Runtime endpoint contract', () => {
     expect(body, 'phase1 report must expose source_version when Venture State is available').toHaveProperty('source_version')
   })
 
-  test('CF-C0-3: platform KPIs use meaningful data shape', async ({ page }) => {
+  test('CF-C0-3: platform KPIs stay restricted to administrators', async ({ page }) => {
     const res = await page.request.get('/api/v1/metrics/platform-kpis', { headers: headersFor() })
-    expect(res.ok(), `platform KPIs must return 2xx, got ${res.status()}`).toBe(true)
+    expect(res.status(), 'founder users must not receive platform-wide diagnostics').toBe(403)
 
     const body = await res.json()
-    expect(typeof body.wau, 'wau must be numeric').toBe('number')
-    expect(body.phase_funnel, 'phase_funnel must exist').toBeTruthy()
-    expect(body, 'computed_at must exist').toHaveProperty('computed_at')
+    expect(body.error).toMatch(/administrator role/i)
   })
 })
 

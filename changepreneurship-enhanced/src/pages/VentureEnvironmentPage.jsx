@@ -6,7 +6,7 @@
  * CEO §6: "Can we build the necessary business components so the venture can actually function?"
  */
 import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   ArrowLeft,
   ArrowRight,

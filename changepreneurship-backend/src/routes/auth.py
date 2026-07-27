@@ -2,16 +2,17 @@
 import os
 from flask import Blueprint, request, jsonify, current_app, make_response
 
-from src.models.assessment import User, EntrepreneurProfile
+from src.models.assessment import User, EntrepreneurProfile, db
 from src.services.auth_service import AuthService
 from src.utils.redis_client import get_session_user
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.production_config import is_production_environment
 
 auth_bp = Blueprint('auth', __name__)
 auth_service = AuthService()
 
-_IS_PROD = os.getenv('FLASK_ENV') == 'production'
+_IS_PROD = is_production_environment()
 
 
 def _set_session_cookie(response, token, max_age):
@@ -115,7 +116,9 @@ def verify_session():
         token = auth_header.split(' ', 1)[1].strip()
         cached_user_id = get_session_user(token)
         if cached_user_id:
-            user = User.query.get(cached_user_id)
+            user = db.session.get(User, cached_user_id)
+            if user and user.password_hash == 'DELETED':
+                return jsonify({'error': 'Account has been deleted'}), 401
             if user:
                 return jsonify({
                     'valid': True,

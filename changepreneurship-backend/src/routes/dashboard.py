@@ -1,4 +1,5 @@
 """Dashboard API - Executive summary and business insights"""
+import os
 import json
 from flask import Blueprint, request, jsonify, session, current_app
 from flask_cors import cross_origin
@@ -10,6 +11,7 @@ from ..services.dashboard_service import DashboardDataGenerator
 from ..services.test_data_generator import TestDataGenerator
 from ..services.complete_user_generator import CompleteUserGenerator
 from ..utils.auth import verify_session_token
+from ..utils.production_config import is_production_environment
 from ..utils.redis_client import get_redis_client
 
 dashboard_bp = Blueprint('dashboard', __name__)
@@ -24,6 +26,17 @@ _DASHBOARD_CACHE_TTL = 300  # 5 minutes
 
 def _dashboard_cache_key(user_id):
     return f"dashboard:executive_summary:{user_id}"
+
+
+def _test_helpers_available():
+    return (
+        not is_production_environment()
+        and os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes')
+    )
+
+
+def _test_helpers_disabled_response():
+    return jsonify({'error': 'Endpoint not found'}), 404
 
 
 @dashboard_bp.route('/executive-summary', methods=['GET'])
@@ -237,6 +250,9 @@ def create_test_data():
     """
     Create comprehensive test data (admin / dev only — requires authentication).
     """
+    if not _test_helpers_available():
+        return _test_helpers_disabled_response()
+
     user, user_session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
@@ -275,6 +291,9 @@ def create_test_data():
 @cross_origin()
 def cleanup_test_data():
     """Clean up test data (requires authentication)."""
+    if not _test_helpers_available():
+        return _test_helpers_disabled_response()
+
     user, user_session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
@@ -307,6 +326,9 @@ def cleanup_test_data():
 @cross_origin()
 def create_complete_user():
     """Create a complete test user (requires authentication)."""
+    if not _test_helpers_available():
+        return _test_helpers_disabled_response()
+
     user, user_session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
@@ -346,6 +368,9 @@ def export_complete_user(user_id):
     """
     Export complete user data to JSON
     """
+    if not _test_helpers_available():
+        return _test_helpers_disabled_response()
+
     try:
         current_app.logger.info(f"Exporting user data for user_id: {user_id}")
         

@@ -10,6 +10,7 @@ integrations yet:
 5. Expose one canonical journey state for the MVP user experience.
 """
 
+import os
 from datetime import datetime
 from flask import Blueprint, jsonify, request
 
@@ -27,8 +28,16 @@ from src.services.assessment_to_mvp_adapter import AssessmentToMVPAdapter
 from src.services.mvp_journey_orchestrator import MVPJourneyOrchestrator
 from src.services.path_decision_engine import PathDecisionEngine
 from src.utils.auth import verify_session_token
+from src.utils.production_config import is_production_environment
 
 mvp_bp = Blueprint("mvp_infrastructure", __name__)
+
+
+def _mock_features_enabled() -> bool:
+    return (
+        not is_production_environment()
+        and os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in {'1', 'true', 'yes'}
+    )
 
 
 def _current_user_or_error():
@@ -398,6 +407,9 @@ def cancel_action(action_id):
 
 @mvp_bp.route("/actions/<int:action_id>/execute-mock", methods=["POST"])
 def execute_mock_action(action_id):
+    if not _mock_features_enabled():
+        return jsonify({"error": "Not found"}), 404
+
     user, error_response = _current_user_or_error()
     if error_response:
         return error_response
@@ -420,6 +432,9 @@ def execute_mock_action(action_id):
 
 @mvp_bp.route("/external-connections/stub", methods=["POST"])
 def create_external_connection_stub():
+    if not _mock_features_enabled():
+        return jsonify({"error": "Not found"}), 404
+
     user, error_response = _current_user_or_error()
     if error_response:
         return error_response

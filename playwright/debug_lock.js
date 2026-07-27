@@ -30,7 +30,7 @@ const fs = require('fs');
   }, draftToken);
 
   console.log('Navigating to /assessment/market-research ...');
-  await page.goto('http://frontend/assessment/market-research');
+  await page.goto(`${process.env.BASE_URL || 'http://127.0.0.1:3000'}/assessment/market-research`);
   await page.waitForTimeout(5000);
 
   const bodyText = await page.evaluate(() => document.body.innerText.substring(0, 1200));

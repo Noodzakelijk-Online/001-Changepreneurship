@@ -6,7 +6,7 @@
  * Answers: mode, why, evidence, blockers, options, CTA, sensitivity.
  */
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../services/api'
 import {
   BarChart3, Loader2, RefreshCw, ArrowRight, AlertTriangle,

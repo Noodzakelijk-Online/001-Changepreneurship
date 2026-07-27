@@ -18,12 +18,10 @@
  *   - Dashboard uses validated_complete_count (not DRAFT_COMPLETE mix)
  *
  * Auth pattern: uses token files from global-setup.js (no browser form login).
- * Run seed_demo_full.py once before running this test.
- *
  * Run:
- *   docker exec changepreneurship-backend python /app/seed_demo_full.py
- *   docker compose --profile e2e run --rm playwright \
- *     npx playwright test tests/ecosystem-source-of-truth.spec.js --project=chromium
+ *   pwsh ./run-e2e.ps1
+ *
+ * The Compose fixture-seed service creates demo_full and draft_phase3 first.
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
@@ -49,7 +47,7 @@ let _currentUiToken = null
  * Must be called BEFORE page.goto().
  */
 async function withToken(page, token) {
-  if (!token) throw new Error('No session token — run seed_demo_full.py and ensure global-setup ran')
+  if (!token) throw new Error('No session token — run through Compose so fixture-seed and global setup run')
   _currentUiToken = token
   await page.addInitScript((t) => {
     sessionStorage.setItem('changepreneurship_session_token', t)
@@ -63,7 +61,7 @@ async function withToken(page, token) {
  */
 function headersFor(token = _demoToken) {
   const t = token
-  if (!t) throw new Error('No session token — run seed_demo_full.py and ensure global-setup ran')
+  if (!t) throw new Error('No session token — run through Compose so fixture-seed and global setup run')
   return { Authorization: `Bearer ${t}` }
 }
 
@@ -1985,7 +1983,11 @@ test.describe('Suite 16 -- P5-1: AI Governance Runtime Proof', () => {
     if (!res.ok()) { test.skip(); return }
     const body = await res.json()
     expect(body, 'response must have governance key').toHaveProperty('governance')
-    expect(body.governance.label, 'governance label must be AI_INTERPRETATION').toBe('AI_INTERPRETATION')
+    expect(['AI_INTERPRETATION', 'NO_AI_RESULT'], 'governance label must disclose whether a provider result exists')
+      .toContain(body.governance.label)
+    if (body.governance.label === 'NO_AI_RESULT') {
+      expect(body.generation?.mode).toBe('fallback')
+    }
   })
 
   test('Blockers remain after AI context generation -- AI cannot remove blockers (P5-1)', async ({ page }) => {
@@ -2906,8 +2908,8 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
     await page.goto('/dashboard')
     await page.waitForLoadState('networkidle')
 
-    // Dashboard renders "{count}/7" next to "phases completed" label
-    const phasesCard = page.locator('div').filter({ has: page.locator('p', { hasText: 'phases completed' }) }).last()
+    // Dashboard renders "{count}/7" next to the validated-complete label.
+    const phasesCard = page.locator('div').filter({ hasText: /validated complete/i }).last()
     await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
     await expect(phasesCard).toContainText(`${validatedCount}/7`)
 
@@ -3097,8 +3099,8 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
     await page.goto('/dashboard')
     await page.waitForLoadState('networkidle')
 
-    // Dashboard renders "{count}/7" — must match the canonical validated_complete_count
-    const phasesCard = page.locator('div').filter({ has: page.locator('p', { hasText: 'phases completed' }) }).last()
+    // Dashboard renders "{count}/7" — must match the canonical validated_complete_count.
+    const phasesCard = page.locator('div').filter({ hasText: /validated complete/i }).last()
     await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
     await expect(phasesCard).toContainText(`${validatedCount}/7`)
   })

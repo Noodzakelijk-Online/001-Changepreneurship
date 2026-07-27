@@ -1,4 +1,4 @@
-changepreneurship.duckdns.org {
+{$CADDY_SITE_ADDRESS:changepreneurship.duckdns.org} {
     # Security headers — applied to all responses
     header {
         # Clickjacking protection

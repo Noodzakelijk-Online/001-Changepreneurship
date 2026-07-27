@@ -20,7 +20,16 @@ def upgrade() -> None:
             "venture_component_record",
             sa.Column(f"{name}_json", sa.Text(), nullable=False, server_default="[]"),
         )
-        op.alter_column("venture_component_record", f"{name}_json", server_default=None)
+    if op.get_bind().dialect.name == "sqlite":
+        with op.batch_alter_table(
+            "venture_component_record",
+            reflect_kwargs={"resolve_fks": False},
+        ) as batch_op:
+            for name in ("boundaries", "activities", "business_rules", "metric_thresholds"):
+                batch_op.alter_column(f"{name}_json", existing_type=sa.Text(), server_default=None)
+    else:
+        for name in ("boundaries", "activities", "business_rules", "metric_thresholds"):
+            op.alter_column("venture_component_record", f"{name}_json", server_default=None)
 
 
 def downgrade() -> None:

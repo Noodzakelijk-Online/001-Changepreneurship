@@ -24,6 +24,9 @@ jobs:
           cache-dependency-path: changepreneurship-backend/requirements.txt
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -r requirements.txt
+      - run: python -m pip install pip-audit
+      - run: python -m pip check
+      - run: python -m pip_audit -r requirements.txt
       - run: python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q
 
   frontend:
@@ -38,10 +41,12 @@ jobs:
           version: 10.4.1
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22.22.0'
           cache: pnpm
           cache-dependency-path: changepreneurship-enhanced/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod
+      - run: pnpm run test
       - run: pnpm run lint
       - run: pnpm run build
 
@@ -51,8 +56,41 @@ jobs:
       POSTGRES_PASSWORD: ci-postgres-password
       REDIS_PASSWORD: ci-redis-password
       SECRET_KEY: ci-secret-key-not-for-production
+      # Valid Fernet key for disposable CI config validation only.
+      ENCRYPTION_KEY: Y2ktb25seS1mZXJuZXQta2V5LW5vdC1wcm9kLTAwMDE=
       ALLOWED_ORIGINS: https://changepreneurship.example.test
       CADDY_ADMIN_HASH: '$2a$14$KjI0n7NUORLNQIYRVQO6OuqOATGKXpuLOtNfjr0D0jmdtBRJNSAuG'
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config --quiet
+
+  e2e-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Compose interpolates required production variables even though this job
+      # starts only the isolated, disposable E2E profile.
+      POSTGRES_PASSWORD: ci-e2e-unused-postgres-password
+      REDIS_PASSWORD: ci-e2e-unused-redis-password
+      SECRET_KEY: ci-e2e-unused-secret-key-not-for-production
+      ENCRYPTION_KEY: Y2ktb25seS1mZXJuZXQta2V5LW5vdC1wcm9kLTAwMDE=
+      ALLOWED_ORIGINS: https://changepreneurship.example.test
+      CADDY_ADMIN_HASH: '$2a$14$KjI0n7NUORLNQIYRVQO6OuqOATGKXpuLOtNfjr0D0jmdtBRJNSAuG'
+      E2E_POSTGRES_PASSWORD: ci-e2e-postgres-password
+      E2E_REDIS_PASSWORD: ci-e2e-redis-password
+      E2E_SECRET_KEY: ci-e2e-secret-key-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated Playwright smoke suite
+        shell: pwsh
+        run: ./run-e2e.ps1 -Suite smoke
+      - name: Upload Playwright diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-smoke-report
+          path: |
+            graphify-out/playwright-report
+            graphify-out/test-results
+          if-no-files-found: ignore
+          retention-days: 7

@@ -116,7 +116,7 @@ def test_update_progress_valid_value(app, client):
     assert data["assessment"]["progress_percentage"] == 45.5
 
     with app.app_context():
-        assessment = Assessment.query.get(assessment_id)
+        assessment = db.session.get(Assessment, assessment_id)
         assert assessment.progress_percentage == 45.5
 
 
@@ -135,7 +135,7 @@ def test_update_progress_rejects_non_numeric_value(app, client):
     assert data["error"] == "Invalid progress_percentage. Must be a numeric value."
 
     with app.app_context():
-        assessment = Assessment.query.get(assessment_id)
+        assessment = db.session.get(Assessment, assessment_id)
         assert assessment.progress_percentage == 0.0
 
 
@@ -154,5 +154,5 @@ def test_update_progress_clamps_out_of_range_value(app, client):
     assert data["assessment"]["progress_percentage"] == 100.0
 
     with app.app_context():
-        assessment = Assessment.query.get(assessment_id)
+        assessment = db.session.get(Assessment, assessment_id)
         assert assessment.progress_percentage == 100.0

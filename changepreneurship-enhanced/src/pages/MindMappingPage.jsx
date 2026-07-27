@@ -6,7 +6,7 @@
  * No local state decisions — all statuses come from backend VentureState + EvidenceLedger.
  */
 import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../services/api'
 import VentureGuidancePanel from '../components/VentureGuidancePanel'
 import {

@@ -14,7 +14,7 @@
  *  - stale items count
  */
 import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../services/api'
 import {
   ArrowRight, AlertTriangle, CheckCircle2, Clock,

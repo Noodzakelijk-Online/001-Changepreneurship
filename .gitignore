@@ -9,6 +9,10 @@ instance/
 .pytest_cache/
 .cache/
 
+# Generated local code knowledge graphs
+.code-review-graph/
+graphify-out/
+
 
 # Database
 changepreneurship-backend/src/database/*.db
@@ -19,6 +23,7 @@ changepreneurship-backend/logs/
 # Node.js
 changepreneurship-enhanced/node_modules/
 changepreneurship-enhanced/build/
+playwright/node_modules/
 
 # Environment — never commit real secrets
 .env

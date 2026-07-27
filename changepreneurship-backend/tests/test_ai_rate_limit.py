@@ -1,0 +1,41 @@
+from src.models.assessment import UserSession
+from src.utils.limiter import authenticated_user_or_ip, limiter
+
+
+def _register(client):
+    response = client.post('/api/auth/register', json={
+        'username': 'rate_limited_founder',
+        'email': 'rate_limited_founder@example.com',
+        'password': 'Password12345!',
+        'password_confirmation': 'Password12345!',
+    })
+    assert response.status_code == 201
+    return response.json
+
+
+def test_insights_report_is_limited_per_authenticated_user(app, client):
+    registration = _register(client)
+    headers = {'Authorization': f"Bearer {registration['session_token']}"}
+    previous_enabled = limiter.enabled
+    limiter.enabled = True
+    limiter.reset()
+    try:
+        responses = [client.get('/api/ai/insights-report', headers=headers) for _ in range(11)]
+    finally:
+        limiter.reset()
+        limiter.enabled = previous_enabled
+
+    assert [response.status_code for response in responses[:10]] == [403] * 10
+    assert responses[10].status_code == 429
+
+
+def test_authenticated_user_rate_key_does_not_expose_the_session_token(app, client):
+    registration = _register(client)
+    token = registration['session_token']
+
+    with app.test_request_context('/api/ai/insights-report', headers={'Authorization': f'Bearer {token}'}):
+        key = authenticated_user_or_ip()
+        session = UserSession.query.filter_by(session_token=token).first()
+
+    assert key == f'user:{session.user_id}'
+    assert token not in key

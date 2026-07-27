@@ -26,8 +26,11 @@ Must NOT happen:
 from __future__ import annotations
 
 import logging
+import importlib
+import pkgutil
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -37,6 +40,22 @@ class DataPrivacyService:
     """
     S11-1: Real data deletion and export. No fake anonymization.
     """
+
+    _SENSITIVE_EXPORT_COLUMN_NAMES = frozenset({
+        'password', 'password_hash', 'token', 'session_token', 'access_token',
+        'refresh_token', 'auth_token', 'secret', 'client_secret', 'api_key',
+        'credential', 'credentials',
+    })
+    _SENSITIVE_EXPORT_COLUMN_PREFIXES = ('encrypted_',)
+    _ID_CHUNK_SIZE = 500
+
+    @classmethod
+    def _is_sensitive_export_column(cls, column_name: str) -> bool:
+        normalized = column_name.casefold()
+        return (
+            normalized in cls._SENSITIVE_EXPORT_COLUMN_NAMES
+            or normalized.startswith(cls._SENSITIVE_EXPORT_COLUMN_PREFIXES)
+        )
 
     def export_user_data(self, user_id: int) -> dict[str, Any]:
         """
@@ -73,13 +92,131 @@ class DataPrivacyService:
 
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _import_all_models() -> None:
+        """Load every mapped model so privacy coverage cannot silently drift."""
+        import src.models as models_package
+
+        for module in pkgutil.iter_modules(models_package.__path__):
+            importlib.import_module(f'{models_package.__name__}.{module.name}')
+
+    @classmethod
+    def _id_chunks(cls, ids):
+        """Yield bounded, deterministic primary-key batches for SQL IN clauses."""
+        for start in range(0, len(ids), cls._ID_CHUNK_SIZE):
+            yield ids[start:start + cls._ID_CHUNK_SIZE]
+
+    @classmethod
+    def _owned_model_ids(cls, user_id: int):
+        """Return direct user-owned rows and rows reachable through their foreign keys."""
+        from src.models.assessment import User, db
+
+        cls._import_all_models()
+        models_by_table = {}
+        for mapper in db.Model.registry.mappers:
+            model = mapper.class_
+            if len(mapper.primary_key) == 1:
+                models_by_table[mapper.local_table.fullname] = (model, mapper)
+
+        owned_ids = {}
+        for model, mapper in models_by_table.values():
+            if model is User or 'user_id' not in mapper.local_table.c:
+                continue
+            primary_key = getattr(model, mapper.primary_key[0].key)
+            owned_ids[model] = {
+                row[0]
+                for row in db.session.query(primary_key)
+                .filter(getattr(model, 'user_id') == user_id)
+                .all()
+            }
+
+        # Follow child-only tables such as assessment answers and MVP metrics.
+        changed = True
+        while changed:
+            changed = False
+            for child, child_mapper in models_by_table.values():
+                child_primary_key = getattr(child, child_mapper.primary_key[0].key)
+                for foreign_key in child_mapper.local_table.foreign_keys:
+                    parent_entry = models_by_table.get(foreign_key.column.table.fullname)
+                    if not parent_entry:
+                        continue
+                    parent, _ = parent_entry
+                    parent_ids = owned_ids.get(parent, set())
+                    if not parent_ids:
+                        continue
+                    child_ids = set()
+                    parent_id_list = sorted(parent_ids)
+                    for parent_chunk in cls._id_chunks(parent_id_list):
+                        child_query = db.session.query(child_primary_key).filter(
+                            getattr(child, foreign_key.parent.key).in_(parent_chunk)
+                        )
+                        # A child can carry both a parent FK and a direct owner.
+                        # Require both to match so corrupt or cross-tenant rows
+                        # cannot be pulled into another user's export/deletion.
+                        if 'user_id' in child_mapper.local_table.c:
+                            child_query = child_query.filter(
+                                child_mapper.local_table.c.user_id == user_id
+                            )
+                        child_ids.update(row[0] for row in child_query.all())
+                    known_ids = owned_ids.setdefault(child, set())
+                    new_ids = child_ids - known_ids
+                    if new_ids:
+                        known_ids.update(new_ids)
+                        changed = True
+
+        return models_by_table, owned_ids
+
+    @staticmethod
+    def _serialize_export_value(value: Any) -> Any:
+        if isinstance(value, (datetime, date)):
+            return value.isoformat()
+        if isinstance(value, Decimal):
+            return str(value)
+        if isinstance(value, bytes):
+            return '[binary data omitted]'
+        if isinstance(value, list):
+            return [DataPrivacyService._serialize_export_value(item) for item in value]
+        if isinstance(value, dict):
+            return {
+                str(key): DataPrivacyService._serialize_export_value(item)
+                for key, item in value.items()
+            }
+        return value
+
+    def _export_resources(self, user_id: int) -> dict[str, list[dict[str, Any]]]:
+        """Export every owned record while excluding authentication and provider secrets."""
+        _models_by_table, owned_ids = self._owned_model_ids(user_id)
+        resources: dict[str, list[dict[str, Any]]] = {}
+
+        for model, ids in sorted(owned_ids.items(), key=lambda item: item[0].__tablename__):
+            if not ids:
+                continue
+            exported_rows = []
+            primary_key = model.__mapper__.primary_key[0]
+            for id_chunk in self._id_chunks(sorted(ids)):
+                rows = model.query.filter(primary_key.in_(id_chunk)).order_by(primary_key.asc()).all()
+                for row in rows:
+                    record = {}
+                    redacted_fields = []
+                    for column in model.__table__.columns:
+                        if self._is_sensitive_export_column(column.key):
+                            redacted_fields.append(column.key)
+                            continue
+                        record[column.key] = self._serialize_export_value(getattr(row, column.key))
+                    if redacted_fields:
+                        record['_redacted_fields'] = sorted(redacted_fields)
+                    exported_rows.append(record)
+            resources[model.__tablename__] = exported_rows
+
+        return resources
+
     def _collect_export(self, user_id: int) -> dict[str, Any]:
         from src.models.assessment import User, UserSession, db, Assessment, AssessmentResponse
         from src.models.founder_profile import FounderReadinessProfile
         from src.models.user_action import UserAction
         from src.models.external_connection import ExternalConnection
 
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return {'error': 'User not found'}
 
@@ -134,29 +271,22 @@ class DataPrivacyService:
         ]
 
         # Evidence
-        try:
-            from src.models.venture_record import EvidenceLedgerEntry
-            evidence = EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
-            evidence_data = [
-                {
-                    'id': e.id,
-                    'evidence_type': e.evidence_type,
-                    'strength': e.strength,
-                    'description': e.description,
-                    'phase': e.phase,
-                    'recorded_at': e.recorded_at.isoformat() if e.recorded_at else None,
-                }
-                for e in evidence
-            ]
-        except Exception:
-            evidence_data = []
+        from src.models.ecosystem import EvidenceLedgerEntry
+        evidence_data = [
+            evidence.to_dict()
+            for evidence in EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
+        ]
 
         # Connected accounts
         connections = ExternalConnection.query.filter_by(user_id=user_id).all()
         connection_data = [
-            {'provider': c.provider, 'connected_at': c.created_at.isoformat() if hasattr(c, 'created_at') and c.created_at else None}
+            {'provider': c.platform, 'connected_at': c.connected_at.isoformat() if c.connected_at else None}
             for c in connections
         ]
+
+        # Keep the stable sections above for clients while providing the full
+        # record set promised by the privacy export contract.
+        resources = self._export_resources(user_id)
 
         return {
             'export_date': datetime.now(timezone.utc).isoformat(),
@@ -166,126 +296,142 @@ class DataPrivacyService:
             'actions': action_data,
             'evidence': evidence_data,
             'connected_accounts': connection_data,
+            'resources': resources,
             'privacy_note': (
-                'This export contains all your identifiable data. '
+                'This export contains all retained user-owned records, with authentication '
+                'and provider-secret fields redacted. '
                 'Aggregate benchmark statistics are retained separately without any identifiers.'
             ),
         }
 
     def _execute_deletion(self, user_id: int) -> dict[str, Any]:
-        from src.models.assessment import User, UserSession, db, Assessment, AssessmentResponse
-        from src.models.founder_profile import FounderReadinessProfile
-        from src.models.user_action import UserAction
-        from src.models.external_connection import ExternalConnection
+        from src.models.assessment import User, db
+        from src.models.subscription import UserSubscription
 
         counts: dict[str, int] = {}
-        errors: list[str] = []
+        errors: list[dict[str, str]] = []
 
-        def safe_delete(model, **kwargs) -> int:
+        def deletion_order(models_by_table, owned_ids):
+            """Delete dependants before the rows they reference."""
+            children_by_parent = {}
+            for child, child_mapper in models_by_table.values():
+                if not owned_ids.get(child):
+                    continue
+                for foreign_key in child_mapper.local_table.foreign_keys:
+                    parent_entry = models_by_table.get(foreign_key.column.table.fullname)
+                    if parent_entry and owned_ids.get(parent_entry[0]):
+                        children_by_parent.setdefault(parent_entry[0], set()).add(child)
+
+            ordered, visiting, visited = [], set(), set()
+
+            def visit(model):
+                if model in visited or model in visiting:
+                    return
+                visiting.add(model)
+                for child in sorted(children_by_parent.get(model, ()), key=lambda item: item.__tablename__):
+                    visit(child)
+                visiting.remove(model)
+                visited.add(model)
+                ordered.append(model)
+
+            for model in sorted(owned_ids, key=lambda item: item.__tablename__):
+                if not owned_ids.get(model):
+                    continue
+                visit(model)
+            return ordered
+
+        def safe_delete(model, ids) -> int:
+            if not ids:
+                return 0
             try:
-                rows = model.query.filter_by(**kwargs)
-                count = rows.count()
-                rows.delete()
+                primary_key = model.__mapper__.primary_key[0]
+                count = 0
+                for id_chunk in self._id_chunks(sorted(ids)):
+                    rows = model.query.filter(primary_key.in_(id_chunk))
+                    count += rows.count()
+                    rows.delete(synchronize_session=False)
                 return count
-            except Exception as exc:
-                errors.append(f'{model.__name__}: {exc}')
+            except Exception:
+                logger.exception(
+                    '[DataPrivacyService] purge failed for model=%s',
+                    model.__tablename__,
+                )
+                errors.append({'resource': model.__tablename__, 'code': 'delete_failed'})
                 return 0
 
-        # Delete identifiable MetricRecord entries (not aggregates)
-        try:
-            from src.models.vos_records import MetricRecord, VentureStateRecord, VentureOperatingSystem
-            from src.models.vos_records import DecisionRecord, TaskRecord, AssumptionRecord
-            from src.models.vos_records import DocumentRecord, ApprovalRecord, VersionRecord
+        # Serialize account deletion with owner writes.  PostgreSQL's foreign-key
+        # checks take a KEY SHARE lock on the referenced user row, so holding this
+        # FOR UPDATE lock until the purge commits prevents a concurrent request
+        # from inserting a new user-owned row between discovery and deletion.
+        user = User.query.filter_by(id=user_id).with_for_update().first()
+        if not user:
+            return {
+                'receipt_id': None,
+                'is_complete': False,
+                'error': 'User not found',
+                'code': 'user_not_found',
+            }
 
-            counts['vos_metric_records'] = safe_delete(MetricRecord, user_id=user_id)
-            counts['venture_state_records'] = safe_delete(VentureStateRecord, user_id=user_id)
-            counts['venture_os'] = safe_delete(VentureOperatingSystem, user_id=user_id)
-            counts['decision_records'] = safe_delete(DecisionRecord, user_id=user_id)
-            counts['task_records'] = safe_delete(TaskRecord, user_id=user_id)
-            counts['assumption_records'] = safe_delete(AssumptionRecord, user_id=user_id)
-            counts['document_records'] = safe_delete(DocumentRecord, user_id=user_id)
-            counts['approval_records'] = safe_delete(ApprovalRecord, user_id=user_id)
-            counts['version_records'] = safe_delete(VersionRecord, user_id=user_id)
-        except Exception as exc:
-            errors.append(f'VOS records: {exc}')
-
-        # Delete evidence
-        try:
-            from src.models.venture_record import EvidenceLedgerEntry
-            counts['evidence'] = safe_delete(EvidenceLedgerEntry, user_id=user_id)
-        except Exception as exc:
-            errors.append(f'EvidenceLedgerEntry: {exc}')
-
-        # Delete deliverables
-        try:
-            from src.models.deliverable import PhaseDeliverable
-            counts['deliverables'] = safe_delete(PhaseDeliverable, user_id=user_id)
-        except Exception as exc:
-            errors.append(f'PhaseDeliverable: {exc}')
-
-        # Delete actions
-        counts['actions'] = safe_delete(UserAction, user_id=user_id)
-
-        # Delete assessment responses
-        assessment_ids = [a.id for a in Assessment.query.filter_by(user_id=user_id).all()]
-        resp_count = 0
-        for aid in assessment_ids:
-            resp_count += safe_delete(AssessmentResponse, assessment_id=aid)
-        counts['assessment_responses'] = resp_count
-
-        # Delete assessments
-        counts['assessments'] = safe_delete(Assessment, user_id=user_id)
-
-        # Delete phase 1 profiles (raw answers included)
-        counts['phase1_profiles'] = safe_delete(FounderReadinessProfile, user_id=user_id)
-
-        # Revoke connected accounts
-        counts['connected_accounts'] = safe_delete(ExternalConnection, user_id=user_id)
-
-        # Delete sessions
-        counts['sessions'] = safe_delete(UserSession, user_id=user_id)
-
-        # Delete phase gate records
-        try:
-            from src.models.phase_gate import PhaseGate
-            counts['phase_gates'] = safe_delete(PhaseGate, user_id=user_id)
-        except Exception as exc:
-            errors.append(f'PhaseGate: {exc}')
-
-        # Anonymize user account (do not fully delete to preserve session flow)
-        # Real anonymization: overwrite PII fields, do not just replace with user_id
-        user = User.query.get(user_id)
-        if user:
-            anon_token = uuid.uuid4().hex
-            user.email = f'deleted_{anon_token}@anonymized.invalid'
-            user.username = f'deleted_{anon_token}'
-            user.password_hash = 'DELETED'
-            if hasattr(user, 'first_name'):
-                user.first_name = None
-            if hasattr(user, 'last_name'):
-                user.last_name = None
-            if hasattr(user, 'display_name'):
-                user.display_name = None
-            counts['user_anonymized'] = 1
+        subscription = UserSubscription.query.filter_by(user_id=user_id).first()
+        if subscription and subscription.stripe_subscription_id and subscription.is_active():
+            return {
+                'receipt_id': None,
+                'is_complete': False,
+                'error': 'Cancel the active recurring billing agreement before deleting this account.',
+                'code': 'active_subscription',
+            }
 
         try:
-            db.session.commit()
-        except Exception as exc:
+            models_by_table, owned_ids = self._owned_model_ids(user_id)
+            for model in deletion_order(models_by_table, owned_ids):
+                ids = owned_ids[model]
+                counts[model.__tablename__] = safe_delete(model, ids)
+        except Exception:
+            logger.exception('[DataPrivacyService] owned-record discovery/purge failed')
+            errors.append({'resource': 'user_owned_records', 'code': 'delete_failed'})
+
+        if errors:
             db.session.rollback()
             return {
                 'receipt_id': None,
                 'is_complete': False,
-                'error': f'DB commit failed: {exc}',
+                'error': 'Deletion was not completed; no account data was changed.',
+                'errors': errors,
+            }
+
+        # Anonymize user account (do not fully delete to preserve session flow)
+        # Real anonymization: overwrite PII fields, do not just replace with user_id
+        anon_token = uuid.uuid4().hex
+        user.email = f'deleted_{anon_token}@anonymized.invalid'
+        user.username = f'deleted_{anon_token}'
+        user.password_hash = 'DELETED'
+        if hasattr(user, 'first_name'):
+            user.first_name = None
+        if hasattr(user, 'last_name'):
+            user.last_name = None
+        if hasattr(user, 'display_name'):
+            user.display_name = None
+        counts['user_anonymized'] = 1
+
+        try:
+            db.session.commit()
+        except Exception:
+            logger.exception('[DataPrivacyService] account anonymization commit failed for user_id=%d', user_id)
+            db.session.rollback()
+            return {
+                'receipt_id': None,
+                'is_complete': False,
+                'error': 'Deletion failed while finalizing the account; no account data was changed.',
+                'code': 'commit_failed',
             }
 
         receipt_id = f'del_{uuid.uuid4().hex[:12]}'
-        is_complete = len(errors) == 0
         return {
             'receipt_id': receipt_id,
             'deleted_at': datetime.now(timezone.utc).isoformat(),
             'counts': counts,
-            'errors': errors if errors else None,
-            'is_complete': is_complete,
+            'errors': None,
+            'is_complete': True,
             'retained_note': (
                 'Irreversible aggregate benchmark statistics (no identifiers) may be retained '
                 'as required by platform integrity. All personal data has been removed or anonymized.'

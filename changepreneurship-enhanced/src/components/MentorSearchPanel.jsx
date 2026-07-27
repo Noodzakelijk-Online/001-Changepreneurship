@@ -5,7 +5,7 @@
  * CEO §12.1: "The system PROPOSES. The user APPROVES. The system SENDS."
  */
 import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   Users,
   ChevronDown,

@@ -3,14 +3,14 @@
  * Fixed on desktop, slide-over on mobile.
  */
 import React, { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../contexts/AuthContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
 import {
   LayoutDashboard, ClipboardList, TrendingUp, Users, Map,
   Brain, Settings, LogOut, ChevronRight, Menu, X,
   Compass, Lightbulb, Target, Plug, Shield, Zap, FlaskConical,
-  Trophy, ListChecks, Building2, BarChart3, Blocks,
+  Trophy, ListChecks, Building2, Blocks,
 } from 'lucide-react'
 
 const NAV_GROUPS = [
@@ -40,7 +40,6 @@ const NAV_GROUPS = [
   {
     label: 'Account',
     items: [
-      { label: 'Analytics',          path: '/admin/analytics',     icon: BarChart3 }, // TASK-12
       { label: 'Settings',           path: '/account-settings',    icon: Settings },
       { label: 'Connected Accounts', path: '/connected-accounts',  icon: Plug     },
       { label: 'Privacy & Consent',  path: '/consent-settings',    icon: Shield   },

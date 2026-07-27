@@ -1,8 +1,36 @@
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
 import json
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 db = SQLAlchemy()
+
+_DELETED_ACCOUNT_PASSWORD_SENTINEL = 'DELETED'
+
+
+@event.listens_for(Session, 'before_flush')
+def _reject_deleted_account_writes(session, _flush_context, _instances):
+    """Keep in-flight owner writes from recreating data after account deletion."""
+    candidate_ids = {
+        getattr(instance, 'user_id', None)
+        for instance in (*session.new, *session.dirty)
+        if getattr(instance, 'user_id', None) is not None
+    }
+    if not candidate_ids:
+        return
+
+    # Avoid autoflush while checking the sentinel user row.  The deletion
+    # service sets this value in the same transaction that purges owner rows;
+    # requests that started before the purge therefore fail before inserting
+    # anything after the deletion commits.
+    with session.no_autoflush:
+        deleted_user = session.query(User.id).filter(
+            User.id.in_(candidate_ids),
+            User.password_hash == _DELETED_ACCOUNT_PASSWORD_SENTINEL,
+        ).first()
+    if deleted_user:
+        raise ValueError('deleted accounts cannot receive new data')
 
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)

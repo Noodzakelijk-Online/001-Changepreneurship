@@ -14,7 +14,7 @@
  * After completion → /dashboard
  */
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import {
   ArrowRight, AlertTriangle, CheckCircle2, Brain,
   Lightbulb, TrendingUp, Users, DollarSign, Clock,

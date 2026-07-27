@@ -1,15 +1,11 @@
 """
 Phase Summary Service
 ---------------------
-Generates a brief AI-powered summary for a single completed assessment phase.
+Generates a brief local summary for a single completed assessment phase.
 Called immediately after the user completes a phase to show what was discovered.
 """
 import os
-import json
 import logging
-import time
-
-from groq import Groq
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +62,7 @@ PHASE_CONTEXT = {
 
 
 class PhaseSummaryService:
-    """Generate a brief AI summary for a single completed assessment phase."""
+    """Generate a brief rule-based summary for a completed assessment phase."""
 
     def __init__(self):
         self.groq_key = os.getenv("GROQ_API_KEY")
@@ -89,29 +85,11 @@ class PhaseSummaryService:
             Dict with keys: score, headline, summary, key_findings, next_focus, phase_id,
                             governance_label (P5-1)
         """
-        if not responses:
-            return self._fallback_summary(phase_id, phase_name, 0)
-
-        if not self.groq_key:
-            logger.warning("[PhaseSummary] No GROQ_API_KEY — returning fallback")
-            return self._fallback_summary(phase_id, phase_name, len(responses))
-
-        # P5-1: Build governance context string to inject into system prompt
-        governance_rules_str = ''
-        try:
-            from src.services.ai_context_builder import ai_context_builder
-            venture_ctx = ai_context_builder.build_venture_context(user_id)
-            governance_rules_str = (
-                '\n\nAI GOVERNANCE RULES (mandatory):\n'
-                + '\n'.join(f'- {r}' for r in venture_ctx.get('governance', {}).get('rules', []))
-            )
-        except Exception:
-            pass
-
-        prompt = self._build_prompt(phase_name, responses)
-        result = self._call_groq(phase_id, phase_name, prompt, len(responses), governance_rules_str)
-        # P5-1: Tag every AI output with governance label
-        result['governance_label'] = 'AI_INTERPRETATION'
+        # This immediate post-phase endpoint has no credit reservation or
+        # provider receipt. Keep it local; /api/ai/insights-report is the
+        # consented, pre-charged route for live provider analysis.
+        result = self._fallback_summary(phase_id, phase_name, len(responses))
+        result['governance_label'] = 'RULE_BASED'
         return result
 
     # ------------------------------------------------------------------
@@ -143,46 +121,7 @@ class PhaseSummaryService:
         self, phase_id: str, phase_name: str, prompt: str, response_count: int,
         governance_rules_str: str = ''
     ) -> dict:
-        phase_ctx = PHASE_CONTEXT.get(phase_id, f"Phase: {phase_name}")
-        system = (
-            "You are the Changepreneurship AI Analyst. "
-            "Your task is to generate a concise, insightful phase completion summary.\n\n"
-            f"Context: {phase_ctx}\n\n"
-            "Be specific about what the responses reveal. "
-            "Avoid generic statements — reference the actual answers where possible. "
-            "Score reflects response depth and quality (0–100).\n\n"
-            + PHASE_SUMMARY_SCHEMA
-            + governance_rules_str  # P5-1: governance rules injected
-        )
-        try:
-            client = Groq(api_key=self.groq_key)
-            t0 = time.time()
-            completion = client.chat.completions.create(
-                model=self.groq_model,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": prompt},
-                ],
-                response_format={"type": "json_object"},
-                temperature=0.3,
-                max_tokens=1024,
-                timeout=45,
-            )
-            elapsed = time.time() - t0
-            raw = completion.choices[0].message.content
-            logger.info(
-                f"[PhaseSummary] Groq {elapsed:.2f}s for phase={phase_id}, "
-                f"model={self.groq_model}"
-            )
-            result = json.loads(raw)
-            result["phase_id"] = phase_id
-            return result
-        except json.JSONDecodeError as e:
-            logger.error(f"[PhaseSummary] JSON parse error for {phase_id}: {e}")
-            return self._fallback_summary(phase_id, phase_name, response_count)
-        except Exception as e:
-            logger.error(f"[PhaseSummary] Groq error for {phase_id}: {e}")
-            return self._fallback_summary(phase_id, phase_name, response_count)
+        return self._fallback_summary(phase_id, phase_name, response_count)
 
     def _fallback_summary(
         self, phase_id: str, phase_name: str, response_count: int

@@ -4,7 +4,7 @@
  * Route: /get-professional-help?type=REGULATORY
  */
 import React, { useState, useEffect } from 'react'
-import { useSearchParams, Link } from 'react-router-dom'
+import { useSearchParams, Link } from 'react-router'
 import {
   ShieldAlert, CheckCircle2, HelpCircle, ArrowRight, RefreshCw,
 } from 'lucide-react'

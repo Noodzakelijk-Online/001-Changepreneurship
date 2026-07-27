@@ -24,6 +24,8 @@ depends_on = None
 
 
 def _has_column(table_name, column_name):
+    if not _has_table(table_name):
+        return False
     columns = sa.inspect(op.get_bind()).get_columns(table_name)
     return any(column['name'] == column_name for column in columns)
 
@@ -37,6 +39,14 @@ def _has_index(table_name, index_name):
 
 
 def upgrade():
+    # This revision is an intermediate branch in the Alembic DAG.  The
+    # current-head repair revision (20260724_01_external_connection) is a
+    # descendant of this revision and creates both ``external_connection`` and
+    # ``email_send_log`` for legacy databases that lack them.  Creating the log
+    # here without its referenced connection table would fail the upgrade, so
+    # leave ownership of both objects to that repair revision in this branch.
+    if not _has_table('external_connection'):
+        return
     if not _has_column('external_connection', 'smtp_host'):
         op.add_column('external_connection', sa.Column('smtp_host', sa.String(255), nullable=True))
     if not _has_column('external_connection', 'smtp_port'):
@@ -68,9 +78,15 @@ def upgrade():
 
 
 def downgrade():
-    op.drop_index('ix_email_send_log_action_id', table_name='email_send_log')
-    op.drop_index('ix_email_send_log_user_id', table_name='email_send_log')
-    op.drop_table('email_send_log')
-    op.drop_column('external_connection', 'smtp_username')
-    op.drop_column('external_connection', 'smtp_port')
-    op.drop_column('external_connection', 'smtp_host')
+    if _has_table('email_send_log'):
+        if _has_index('email_send_log', 'ix_email_send_log_action_id'):
+            op.drop_index('ix_email_send_log_action_id', table_name='email_send_log')
+        if _has_index('email_send_log', 'ix_email_send_log_user_id'):
+            op.drop_index('ix_email_send_log_user_id', table_name='email_send_log')
+        op.drop_table('email_send_log')
+    if _has_column('external_connection', 'smtp_username'):
+        op.drop_column('external_connection', 'smtp_username')
+    if _has_column('external_connection', 'smtp_port'):
+        op.drop_column('external_connection', 'smtp_port')
+    if _has_column('external_connection', 'smtp_host'):
+        op.drop_column('external_connection', 'smtp_host')

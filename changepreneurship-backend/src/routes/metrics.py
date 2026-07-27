@@ -121,73 +121,15 @@ def get_venture_safety():
     return jsonify({'safety': warnings}), 200
 
 
-# ── TASK-12: Platform KPIs (admin) ───────────────────────────────────────────
+# ── TASK-12: Platform KPIs (retired pending an admin authorization model) ────
 @metrics_bp.route('/metrics/platform-kpis', methods=['GET'])
 @limiter.limit('30 per hour')
 def get_platform_kpis():
-    """
-    TASK-12: Platform KPIs — WAU, phase funnel, blocker compliance.
-    CEO §1.4: "100k WAU target, phase completion rates, hard-blocker compliance."
-    Access is scoped to admin or the requesting user's own data.
-    """
-    user, _s, error, code = verify_session_token()
+    """Retire platform-wide diagnostics until a real admin role exists."""
+    _user, _s, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
-
-    try:
-        from datetime import datetime, timedelta
-        from src.models.assessment import db, Assessment, AssessmentResponse
-        from src.models.founder_profile import FounderReadinessProfile
-
-        # Weekly active users.
-        # Assessment has no updated_at in the canonical model; responses carry
-        # update timestamps, and fresh/complete assessments carry started/completed.
-        week_ago = datetime.utcnow() - timedelta(days=7)
-        response_wau = db.session.query(
-            db.func.count(db.distinct(Assessment.user_id))
-        ).join(
-            AssessmentResponse, AssessmentResponse.assessment_id == Assessment.id
-        ).filter(AssessmentResponse.updated_at >= week_ago).scalar() or 0
-        assessment_wau = db.session.query(
-            db.func.count(db.distinct(Assessment.user_id))
-        ).filter(
-            db.or_(
-                Assessment.started_at >= week_ago,
-                Assessment.completed_at >= week_ago,
-            )
-        ).scalar() or 0
-        wau = max(response_wau, assessment_wau)
-
-        # Phase funnel — count users who completed each phase
-        funnel = {}
-        for phase_id in ['self_discovery_assessment', 'idea_discovery', 'market_research',
-                         'business_pillars_planning', 'product_concept_testing',
-                         'business_development', 'business_prototype_testing']:
-            count = db.session.query(
-                db.func.count(db.distinct(Assessment.user_id))
-            ).filter(
-                Assessment.phase_id == phase_id,
-                Assessment.is_completed == True
-            ).scalar() or 0
-            funnel[phase_id] = count
-
-        # Hard-blocker compliance — % of hard-blocked users with stabilization plan viewed
-        hard_blocked = db.session.query(
-            db.func.count(db.distinct(FounderReadinessProfile.user_id))
-        ).filter(
-            FounderReadinessProfile.is_latest == True,
-            FounderReadinessProfile.overall_readiness_level >= 4
-        ).scalar() or 0
-
-        return jsonify({
-            'wau':          wau,
-            'phase_funnel': funnel,
-            'hard_blocked_users': hard_blocked,
-            'computed_at':  datetime.utcnow().isoformat(),
-        }), 200
-    except Exception as exc:
-        logger.warning("Platform KPIs computation failed: %s", exc)
-        return jsonify({'error': 'Could not compute platform KPIs'}), 500
+    return jsonify({'error': 'Platform diagnostics require an administrator role.'}), 403
 
 
 # ── TASK-12 / S10-1: User progress metrics ───────────────────────────────────

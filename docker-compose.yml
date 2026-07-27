@@ -56,9 +56,10 @@ services:
       FLASK_APP: src.main:app
       FLASK_ENV: production
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
       
       # LLM Settings
-      USE_LLM: "true"
+      USE_LLM: ${USE_LLM:-true}
       LLM_CONSENSUS: "true"
       LLM_PROVIDER: "groq"
       LLM_MODEL: "llama-3.3-70b-versatile"
@@ -102,11 +103,153 @@ services:
     networks:
       - changepreneurship-network
     healthcheck:
-      test: ["CMD", "python", "-c", "import requests; response = requests.get('http://localhost:5000/api/health', timeout=5); response.raise_for_status()"]
+      test: ["CMD", "python", "-c", "import requests; response = requests.get('http://localhost:5000/api/readiness', timeout=5); response.raise_for_status()"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
+
+  # The Playwright profile is deliberately isolated from the production stack.
+  # It has its own database, cache, backend, and frontend so known-password
+  # fixtures can never be written to the application database by accident.
+  e2e-config-guard:
+    profiles: ["e2e"]
+    image: alpine:3.20
+    restart: "no"
+    environment:
+      E2E_POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD}
+      E2E_REDIS_PASSWORD: ${E2E_REDIS_PASSWORD}
+      E2E_SECRET_KEY: ${E2E_SECRET_KEY}
+    command:
+      - sh
+      - -ec
+      - >-
+        test -n "$$E2E_POSTGRES_PASSWORD" || { echo 'E2E_POSTGRES_PASSWORD is required for the isolated e2e profile' >&2; exit 1; };
+        test -n "$$E2E_REDIS_PASSWORD" || { echo 'E2E_REDIS_PASSWORD is required for the isolated e2e profile' >&2; exit 1; };
+        test -n "$$E2E_SECRET_KEY" || { echo 'E2E_SECRET_KEY is required for the isolated e2e profile' >&2; exit 1; };
+        case "$$E2E_REDIS_PASSWORD" in *[!A-Za-z0-9._~-]*) echo 'E2E_REDIS_PASSWORD must use RFC3986 unreserved characters because it is embedded in REDIS_URL' >&2; exit 1 ;; esac;
+        echo 'isolated e2e configuration accepted'
+    networks:
+      - e2e-network
+
+  postgres-e2e:
+    profiles: ["e2e"]
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      POSTGRES_DB: changepreneurship_e2e
+      POSTGRES_USER: e2e
+      POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - e2e_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U e2e -d changepreneurship_e2e"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e-network
+    depends_on:
+      e2e-config-guard:
+        condition: service_completed_successfully
+
+  redis-e2e:
+    profiles: ["e2e"]
+    image: redis:7-alpine
+    restart: "no"
+    command: redis-server --appendonly yes --requirepass ${E2E_REDIS_PASSWORD:-}
+    volumes:
+      - e2e_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${E2E_REDIS_PASSWORD}", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e-network
+    depends_on:
+      e2e-config-guard:
+        condition: service_completed_successfully
+
+  backend-e2e:
+    profiles: ["e2e"]
+    build:
+      context: ./changepreneurship-backend
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://e2e@postgres-e2e:5432/changepreneurship_e2e
+      PGPASSWORD: ${E2E_POSTGRES_PASSWORD}
+      REDIS_URL: redis://:${E2E_REDIS_PASSWORD}@redis-e2e:6379/0
+      FLASK_APP: src.main:app
+      FLASK_ENV: development
+      SECRET_KEY: ${E2E_SECRET_KEY}
+      USE_LLM: "false"
+      RATELIMIT_ENABLED: "false"
+      ENABLE_TEST_HELPERS: "true"
+      ALLOWED_ORIGINS: http://frontend-e2e
+    depends_on:
+      postgres-e2e:
+        condition: service_healthy
+      redis-e2e:
+        condition: service_healthy
+      e2e-config-guard:
+        condition: service_completed_successfully
+    networks:
+      - e2e-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; response = requests.get('http://localhost:5000/api/readiness', timeout=5); response.raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  frontend-e2e:
+    profiles: ["e2e"]
+    build:
+      context: ./changepreneurship-enhanced
+      dockerfile: Dockerfile
+    restart: "no"
+    depends_on:
+      backend-e2e:
+        condition: service_healthy
+    volumes:
+      - ./changepreneurship-enhanced/nginx.e2e.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - e2e-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Deterministic Playwright users. This one-shot service has no Docker socket,
+  # so browser tests cannot accidentally execute arbitrary host containers.
+  fixture-seed:
+    profiles: ["e2e"]
+    build:
+      context: ./changepreneurship-backend
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://e2e@postgres-e2e:5432/changepreneurship_e2e
+      PGPASSWORD: ${E2E_POSTGRES_PASSWORD}
+      REDIS_URL: redis://:${E2E_REDIS_PASSWORD}@redis-e2e:6379/0
+      FLASK_APP: src.main:app
+      FLASK_ENV: development
+      SECRET_KEY: ${E2E_SECRET_KEY}
+      USE_LLM: "false"
+      RATELIMIT_ENABLED: "false"
+      ENABLE_TEST_HELPERS: "true"
+      ALLOWED_ORIGINS: http://frontend-e2e
+    command: ["sh", "-ec", "python /app/seed_demo_full.py && python /app/seed_draft_phase3.py"]
+    depends_on:
+      backend-e2e:
+        condition: service_healthy
+    networks:
+      - e2e-network
 
   # React Frontend
   frontend:
@@ -139,6 +282,7 @@ services:
       - "443:443"
     environment:
       CADDY_ADMIN_HASH: ${CADDY_ADMIN_HASH:?Set CADDY_ADMIN_HASH in .env}
+      CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:-changepreneurship.duckdns.org}
     command:
       - /bin/sh
       - -ec
@@ -180,41 +324,57 @@ services:
 
   # Playwright E2E + visual testing (run-once, not always-on)
   playwright:
+    # Keep this service out of the default stack: its dependencies are
+    # intentionally profile-scoped isolated E2E services.
     profiles: ["e2e"]
     build:
       context: ./playwright
       dockerfile: Dockerfile
     container_name: changepreneurship-playwright
     environment:
-      BASE_URL: http://frontend
+      BASE_URL: http://frontend-e2e
+      PLAYWRIGHT_ARTIFACT_DIR: /app/playwright-report
+      PLAYWRIGHT_TEST_RESULTS_DIR: /app/test-results
       CI: "true"
     volumes:
       - ./playwright/tests:/app/tests
-      - ./playwright/playwright-report:/app/playwright-report
-      - ./playwright/test-results:/app/test-results
+      - ./graphify-out/playwright-report:/app/playwright-report
+      - ./graphify-out/test-results:/app/test-results
+      - ./graphify-out/screenshots:/app/screenshots
       - ./playwright/tests/__snapshots__:/app/tests/__snapshots__
       - ./changepreneurship-enhanced/src:/workspace/changepreneurship-enhanced/src:ro
       - ./changepreneurship-backend/src:/workspace/changepreneurship-backend/src:ro
       - ./changepreneurship-backend:/workspace/changepreneurship-backend:ro
     depends_on:
-      frontend:
+      frontend-e2e:
         condition: service_healthy
-      backend:
-        condition: service_healthy
+      fixture-seed:
+        condition: service_completed_successfully
     networks:
-      - changepreneurship-network
+      - e2e-network
 
 networks:
   changepreneurship-network:
     driver: bridge
+  e2e-network:
+    driver: bridge
+    internal: true
 
 volumes:
   postgres_data:
   redis_data:
+  e2e_postgres_data:
+  e2e_redis_data:
   backend_logs:
   caddy_data:
   caddy_config:
   redisinsight_data:
 
-# Usage: docker compose --profile e2e run --rm playwright
-# Or:    docker compose --profile e2e run --rm playwright npm run test:smoke
+# Usage: pwsh ./run-e2e.ps1
+# Or:    pwsh ./run-e2e.ps1 -Suite smoke
+# The wrapper uses a dedicated Compose project and removes its E2E volumes in
+# finally; do not run the one-shot Playwright service directly against a reused
+# fixture database.
+# Set E2E_POSTGRES_PASSWORD, E2E_REDIS_PASSWORD, and E2E_SECRET_KEY in the
+# ignored .env before starting the isolated profile. fixture-seed creates
+# demo_full and draft_phase3 in the e2e-only database before Playwright starts.

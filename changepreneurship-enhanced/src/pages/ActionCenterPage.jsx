@@ -12,8 +12,8 @@
  *   POST /api/v1/actions/<id>/outcome
  *   GET  /api/v1/actions/mentors?q=  → mentor search + auto-creates SEARCH_MENTORS action
  */
-import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { Link } from 'react-router'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext' // Sprint E6
 import VentureGuidancePanel from '../components/VentureGuidancePanel'
@@ -153,6 +153,12 @@ const STATUS_META = {
   FAILED:                { label: 'Failed',               cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
   CANCELLED:             { label: 'Cancelled',            cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'   },
 }
+
+// History requests exclude pending proposals, so do not offer a filter that
+// can never match the endpoint's include_pending=false contract.
+const HISTORY_STATUS_META = Object.fromEntries(
+  Object.entries(STATUS_META).filter(([status]) => status !== 'PROPOSED'),
+)
 
 // P0-4: Legacy statuses — not created in new code paths, only rendered for existing DB rows
 const LEGACY_STATUS_META = {
@@ -558,6 +564,7 @@ function ActionCard({ action, onRefresh }) {
   const [showReject, setShowReject]       = useState(false)
   const [showOutcome, setShowOutcome]     = useState(false)
   const [expanded, setExpanded]           = useState(false)
+  const [draftCopied, setDraftCopied]     = useState(false)
   // S3-1: post-approval state
   const [postApprovalState, setPostApprovalState] = useState(null)
 
@@ -611,6 +618,20 @@ function ActionCard({ action, onRefresh }) {
   const confirmManualLabel = /OUTREACH|SEND|MESSAGE/i.test(action.action_type || '')
     ? 'Confirm Sent'
     : 'Confirm Completed'
+  const outreachDraft = action.action_type === 'DRAFT_OUTREACH' ? action.action_data : null
+  const outreachDraftText = outreachDraft?.subject && outreachDraft?.body
+    ? `Subject: ${outreachDraft.subject}\n\n${outreachDraft.body}`
+    : ''
+
+  async function copyOutreachDraft() {
+    if (!outreachDraftText || !navigator.clipboard?.writeText) return
+    try {
+      await navigator.clipboard.writeText(outreachDraftText)
+      setDraftCopied(true)
+    } catch {
+      setDraftCopied(false)
+    }
+  }
 
   return (
     <>
@@ -658,6 +679,23 @@ function ActionCard({ action, onRefresh }) {
 
             {action.rationale && (
               <p className="text-xs text-slate-400 leading-relaxed mb-2">{action.rationale}</p>
+            )}
+
+            {outreachDraftText && (
+              <div className="mb-2 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-sky-300">Saved outreach draft</span>
+                  <button
+                    onClick={copyOutreachDraft}
+                    className="text-[11px] text-sky-300 hover:underline"
+                  >
+                    {draftCopied ? 'Copied' : 'Copy draft'}
+                  </button>
+                </div>
+                <p className="text-xs text-slate-300"><span className="text-slate-500">Subject: </span>{outreachDraft.subject}</p>
+                <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-400">{outreachDraft.body}</pre>
+                <p className="mt-2 text-[11px] text-slate-500">Draft only — review and send it yourself when ready.</p>
+              </div>
             )}
 
             {/* Action data preview */}
@@ -858,6 +896,12 @@ function RecommendedActionHero({ recommendation }) {
 export default function ActionCenterPage() {
   const [pending, setPending]             = useState([])
   const [history, setHistory]             = useState([])
+  const [historyMeta, setHistoryMeta]     = useState({ pages: 0, has_next: false, has_previous: false, total: 0 })
+  const [historyPage, setHistoryPage]     = useState(1)
+  const [historySearch, setHistorySearch] = useState('')
+  const [debouncedHistorySearch, setDebouncedHistorySearch] = useState('')
+  const [historyStatus, setHistoryStatus] = useState('')
+  const [historySort, setHistorySort]     = useState('newest')
   const [recommendations, setRecs]        = useState([]) // Sprint E6
   const [loading, setLoading]             = useState(true)
   const [showHistory, setShowHistory]     = useState(false)
@@ -866,25 +910,58 @@ export default function ActionCenterPage() {
   const [stateActions, setStateActions]   = useState([])    // T6: canonical state-derived actions
   const [syncing, setSyncing]             = useState(false) // Sprint 1: sync from venture state
   const [syncResult, setSyncResult]       = useState(null)  // Sprint 1: result of sync
+  const historyLoadSequence = useRef(0)
 
   // Sprint E6: refresh venture state after outcome
   const { ventureState, refresh: refreshVentureState } = useVentureState()
 
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setDebouncedHistorySearch(historySearch)
+    }, 300)
+    return () => window.clearTimeout(timeoutId)
+  }, [historySearch])
+
   const load = useCallback(async () => {
+    const requestSequence = historyLoadSequence.current + 1
+    historyLoadSequence.current = requestSequence
     setLoading(true)
     const [pendRes, histRes, recRes, stateRes] = await Promise.allSettled([
       apiService.request('/v1/actions/pending'),
-      apiService.request('/v1/actions/history'),
+      apiService.request(`/v1/actions/history?${new URLSearchParams({
+        page: String(historyPage),
+        per_page: '20',
+        include_pending: 'false',
+        sort: historySort,
+        ...(debouncedHistorySearch ? { search: debouncedHistorySearch } : {}),
+        ...(historyStatus ? { status: historyStatus } : {}),
+      })}`),
       apiService.request('/v1/actions/recommended'), // Sprint E6
       apiService.request('/v1/venture/state/actions'), // T6: canonical state actions
     ])
+    // A slower request from an earlier filter/page selection must not
+    // overwrite the newer history response (or its canonical page metadata).
+    if (requestSequence !== historyLoadSequence.current) return
     setLoading(false)
 
     if (pendRes.status === 'fulfilled' && pendRes.value.success) {
       setPending(pendRes.value.data?.pending || [])
     }
     if (histRes.status === 'fulfilled' && histRes.value.success) {
-      setHistory(histRes.value.data?.history || [])
+      const historyData = histRes.value.data || {}
+      setHistory(historyData.history || [])
+      setHistoryMeta({
+        pages: historyData.pages ?? 0,
+        has_next: Boolean(historyData.has_next),
+        has_previous: Boolean(historyData.has_previous),
+        total: historyData.total ?? 0,
+      })
+      // The API clamps a page that became invalid after a refresh. Keep the
+      // controls aligned with that canonical page instead of showing stale
+      // page numbers or disabling the wrong navigation button.
+      if (Number.isInteger(historyData.page) && historyData.page !== historyPage) {
+        setHistoryPage(historyData.page)
+      }
     }
     if (recRes.status === 'fulfilled' && recRes.value.success) {
       setRecs(recRes.value.data?.recommendations || [])
@@ -898,7 +975,7 @@ export default function ActionCenterPage() {
     ) {
       setErr('Could not load actions. Make sure you are logged in.')
     }
-  }, [])
+  }, [historyPage, debouncedHistorySearch, historySort, historyStatus])
 
   useEffect(() => { load() }, [load])
 
@@ -926,7 +1003,8 @@ export default function ActionCenterPage() {
     }
   }, [load])
 
-  // Active = has been approved or beyond (PROPOSED/legacy REVIEWED are not active history)
+  // Keep the legacy guard even though the API excludes these states when
+  // include_pending=false; old deployments may still return them.
   const activeHistory = history.filter(a =>
     a.approval_status !== 'PROPOSED' && a.approval_status !== 'REVIEWED'
   )
@@ -1191,8 +1269,8 @@ export default function ActionCenterPage() {
             <h2 className="text-sm font-semibold text-slate-400 group-hover:text-white transition-colors">
               Action History
             </h2>
-            {activeHistory.length > 0 && (
-              <span className="text-[11px] text-slate-600 ml-1">{activeHistory.length} actions</span>
+            {historyMeta.total > 0 && (
+              <span className="text-[11px] text-slate-600 ml-1">{historyMeta.total} actions</span>
             )}
             <div className="ml-auto text-slate-600 group-hover:text-slate-400">
               {showHistory ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -1201,12 +1279,58 @@ export default function ActionCenterPage() {
 
           {showHistory && (
             <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <input
+                  value={historySearch}
+                  onChange={e => { setHistorySearch(e.target.value); setHistoryPage(1) }}
+                  placeholder="Search history"
+                  className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none"
+                />
+                <select
+                  value={historyStatus}
+                  onChange={e => { setHistoryStatus(e.target.value); setHistoryPage(1) }}
+                  className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-300 focus:outline-none"
+                >
+                  <option value="">All statuses</option>
+                  {Object.entries(HISTORY_STATUS_META).map(([status, meta]) => (
+                    <option key={status} value={status}>{meta.label}</option>
+                  ))}
+                </select>
+                <select
+                  value={historySort}
+                  onChange={e => { setHistorySort(e.target.value); setHistoryPage(1) }}
+                  className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-300 focus:outline-none"
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="type">Action type</option>
+                </select>
+              </div>
               {activeHistory.length === 0 ? (
                 <p className="text-xs text-slate-600 py-4 text-center">No action history yet.</p>
               ) : (
                 activeHistory.map(action => (
                   <ActionCard key={action.id} action={action} onRefresh={handleOutcomeRecorded} />
                 ))
+              )}
+              {historyMeta.pages > 1 && (
+                <div className="flex items-center justify-between pt-2 text-xs text-slate-500">
+                  <button
+                    onClick={() => setHistoryPage(current => Math.max(current - 1, 1))}
+                    disabled={!historyMeta.has_previous}
+                    className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span>Page {historyPage} of {historyMeta.pages}</span>
+                  <button
+                    onClick={() => setHistoryPage(current => current + 1)}
+                    disabled={!historyMeta.has_next}
+                    className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
               )}
             </div>
           )}

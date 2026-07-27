@@ -25,6 +25,21 @@ docker compose logs -f backend
 Public UI: https://changepreneurship.duckdns.org/
 Backend health through the proxy: https://changepreneurship.duckdns.org/api/health
 
+## Isolated Playwright E2E
+
+The `e2e` profile starts a separate Postgres volume, Redis service, backend,
+and frontend. It is safe to use deterministic `demo_full` and `draft_phase3`
+users because the fixture seed never connects to the application database.
+Set `E2E_POSTGRES_PASSWORD`, `E2E_REDIS_PASSWORD`, and `E2E_SECRET_KEY` in the
+ignored `.env`, then use the wrapper. It runs the isolated project and removes
+its fixture database/cache volumes even when the test command fails:
+
+```powershell
+pwsh ./run-e2e.ps1
+```
+
+Reports and traces are written under the ignored `graphify-out/` directory.
+
 ## Development Hints
 - For active backend coding you can still run local virtualenv; compose is mainly for integration.
 - DATABASE_URL uses SQLAlchemy psycopg driver.

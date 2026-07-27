@@ -11,7 +11,7 @@
  * Only renders for inactivity_level >= 1 (7+ days away).
  */
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import apiService from '../../services/api'
 import { Clock, RefreshCw, AlertCircle, ChevronDown, ChevronUp, X } from 'lucide-react'
 

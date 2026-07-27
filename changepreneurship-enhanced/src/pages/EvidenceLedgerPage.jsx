@@ -8,12 +8,12 @@
  *   - "What's missing" gap panel
  *   - Add evidence form with real-time strength feedback
  */
-import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import {
   FlaskConical, Plus, Filter, RefreshCw, CheckCircle2,
   AlertTriangle, Info, ChevronDown, ChevronUp, Shield,
-  TrendingUp, Users, FileText, Zap,
+  TrendingUp, Users, FileText, Zap, Search,
 } from 'lucide-react'
 import apiService from '../services/api'
 
@@ -441,6 +441,7 @@ function EvidenceRow({ entry, onValidated }) {
 // Main page
 // ---------------------------------------------------------------------------
 export default function EvidenceLedgerPage() {
+  const [searchParams] = useSearchParams()
   const [entries, setEntries] = useState([])
   const [gaps, setGaps] = useState(null)
   const [dist, setDist] = useState(null)
@@ -448,30 +449,56 @@ export default function EvidenceLedgerPage() {
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
   const [filterStrength, setFilterStrength] = useState('')
-  const [filterPhase, setFilterPhase] = useState('')
+  const [filterPhase, setFilterPhase] = useState(searchParams.get('phase') || '')
+  const [filterType, setFilterType] = useState('')
+  const [search, setSearch] = useState('')
+  const [sort, setSort] = useState('newest')
+  const [page, setPage] = useState(1)
+  const [pageInfo, setPageInfo] = useState({ pages: 0, has_next: false, has_previous: false })
+  const loadSequence = useRef(0)
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current
     setLoading(true)
     try {
       const params = new URLSearchParams()
       if (filterStrength) params.set('strength', filterStrength)
       if (filterPhase) params.set('phase', filterPhase)
+      if (filterType) params.set('type', filterType)
+      if (search) params.set('search', search)
+      params.set('sort', sort)
+      params.set('page', page)
+      params.set('per_page', 25)
       const qs = params.toString()
 
       const [evResp, gapsResp] = await Promise.all([
         apiService.get(`/v1/evidence${qs ? '?' + qs : ''}`),
         apiService.get('/v1/evidence/gaps'),
       ])
+      if (sequence !== loadSequence.current) return
       setEntries(evResp.data?.entries || [])
       setTotal(evResp.data?.total ?? 0)
       setDist(evResp.data?.strength_distribution)
+      setPageInfo({
+        pages: evResp.data?.pages ?? 0,
+        has_next: Boolean(evResp.data?.has_next),
+        has_previous: Boolean(evResp.data?.has_previous),
+      })
+      // The API clamps pages when evidence disappears between requests. Keep
+      // the pager aligned with that canonical page instead of showing an
+      // impossible page number (for example, Page 3 of 2).
+      const canonicalPage = evResp.data?.page
+      if (Number.isInteger(canonicalPage) && canonicalPage !== page) {
+        setPage(canonicalPage)
+      }
       setGaps(gapsResp.data)
     } catch {
+      if (sequence !== loadSequence.current) return
       // leave stale data on screen
     } finally {
-      setLoading(false)
+      if (sequence === loadSequence.current) setLoading(false)
     }
-  }, [filterStrength, filterPhase])
+  }, [filterStrength, filterPhase, filterType, search, sort, page])
 
   useEffect(() => { load() }, [load])
 
@@ -583,9 +610,20 @@ export default function EvidenceLedgerPage() {
             {/* Filters */}
             <div className="flex items-center gap-2 flex-wrap">
               <Filter className="h-3.5 w-3.5 text-slate-600" />
+              <label className="sr-only" htmlFor="evidence-search">Search evidence</label>
+              <div className="relative">
+                <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-600" />
+                <input
+                  id="evidence-search"
+                  value={search}
+                  onChange={e => { setSearch(e.target.value); setPage(1) }}
+                  placeholder="Search evidence"
+                  className="w-40 rounded bg-slate-900 border border-white/10 py-1.5 pl-7 pr-2 text-xs text-slate-300 placeholder:text-slate-600 focus:outline-none"
+                />
+              </div>
               <select
                 value={filterStrength}
-                onChange={e => setFilterStrength(e.target.value)}
+                onChange={e => { setFilterStrength(e.target.value); setPage(1) }}
                 className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
               >
                 <option value="">All strengths</option>
@@ -595,7 +633,7 @@ export default function EvidenceLedgerPage() {
               </select>
               <select
                 value={filterPhase}
-                onChange={e => setFilterPhase(e.target.value)}
+                onChange={e => { setFilterPhase(e.target.value); setPage(1) }}
                 className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
               >
                 <option value="">All phases</option>
@@ -603,15 +641,35 @@ export default function EvidenceLedgerPage() {
                   <option key={p} value={p}>Phase {p}</option>
                 ))}
               </select>
-              {(filterStrength || filterPhase) && (
+              <select
+                value={filterType}
+                onChange={e => { setFilterType(e.target.value); setPage(1) }}
+                className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
+              >
+                <option value="">All types</option>
+                {EVIDENCE_TYPES.map(type => (
+                  <option key={type} value={type}>{TYPE_LABELS[type]}</option>
+                ))}
+              </select>
+              <select
+                value={sort}
+                onChange={e => { setSort(e.target.value); setPage(1) }}
+                className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="type">Type</option>
+                <option value="phase">Phase</option>
+              </select>
+              {(search || filterStrength || filterPhase || filterType || sort !== 'newest') && (
                 <button
-                  onClick={() => { setFilterStrength(''); setFilterPhase('') }}
+                  onClick={() => { setSearch(''); setFilterStrength(''); setFilterPhase(''); setFilterType(''); setSort('newest'); setPage(1) }}
                   className="text-xs text-slate-500 hover:text-slate-300"
                 >
                   Clear
                 </button>
               )}
-              <span className="ml-auto text-xs text-slate-600">{entries.length} results</span>
+              <span className="ml-auto text-xs text-slate-600">{entries.length} of {total} results</span>
             </div>
 
             {loading ? (
@@ -629,6 +687,25 @@ export default function EvidenceLedgerPage() {
                 {entries.map(entry => (
                   <EvidenceRow key={entry.id} entry={entry} onValidated={load} />
                 ))}
+              </div>
+            )}
+            {pageInfo.pages > 1 && (
+              <div className="flex items-center justify-between pt-2 text-xs text-slate-500">
+                <button
+                  onClick={() => setPage(current => Math.max(current - 1, 1))}
+                  disabled={!pageInfo.has_previous}
+                  className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <span>Page {page} of {pageInfo.pages}</span>
+                <button
+                  onClick={() => setPage(current => current + 1)}
+                  disabled={!pageInfo.has_next}
+                  className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Next
+                </button>
               </div>
             )}
           </div>

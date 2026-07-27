@@ -12,6 +12,9 @@ Copy `.env.example` to the server's protected `.env` file and set:
   to newly generated secrets.
 - `ALLOWED_ORIGINS` and `PUBLIC_BASE_URL` to the one real HTTPS application
   origin, without a path or trailing slash.
+- `CADDY_SITE_ADDRESS` to that application's DNS hostname, without a scheme
+  or path. It defaults to `changepreneurship.duckdns.org` for the existing
+  deployment.
 - Current `LLM_INPUT_EUR_PER_M_TOKEN` and `LLM_OUTPUT_EUR_PER_M_TOKEN` values
   before setting any live LLM provider key. The app refuses metered live calls
   without both values.
@@ -28,7 +31,7 @@ docker compose config --quiet
 docker compose build
 docker compose up -d
 docker compose ps
-curl --fail https://YOUR_DOMAIN/api/health
+curl --fail https://YOUR_DOMAIN/api/readiness
 ```
 
 The backend applies the Alembic head at startup. Confirm the current revision
@@ -63,3 +66,6 @@ fulfilment path.
   and alert ownership.
 - Complete privacy, legal, and customer-support ownership review for the
   selected operating jurisdiction.
+
+Follow the [release, canary, and rollback procedure](RELEASE_CANARY_ROLLBACK.md)
+for promotion criteria, abort thresholds, rollback safety, and evidence.

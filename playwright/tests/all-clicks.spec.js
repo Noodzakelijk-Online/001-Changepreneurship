@@ -17,8 +17,7 @@
  *   - demo_full (full journey, token from globalSetup)
  *
  * Run:
- *   docker compose --profile e2e run --rm playwright \
- *     npx playwright test tests/all-clicks.spec.js --project=chromium
+ *   pwsh ./run-e2e.ps1
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync, mkdirSync } from 'fs'
@@ -78,12 +77,14 @@ async function login(page) {
 // ── Console error collector ────────────────────────────────────────────────────
 function collectConsoleErrors(page) {
   const errors = []
+  errors.details = []
   page.on('console', msg => {
     if (msg.type() === 'error') {
       const text = msg.text()
       // Ignore known browser extensions and third-party noise
       if (text.includes('favicon.ico') || text.includes('chrome-extension')) return
       errors.push(text)
+      errors.details.push({ text, url: msg.location().url })
     }
   })
   return errors
@@ -121,7 +122,6 @@ test.describe('Suite AQ-1 — Navigate all primary pages', () => {
     { name: 'venture-profile',       path: '/venture-profile' },
     { name: 'account-settings',      path: '/account-settings' },
     { name: 'privacy',               path: '/privacy' },
-    { name: 'admin-analytics',       path: '/admin/analytics' },
     { name: 'prepare',               path: '/prepare' },
     { name: 'assessment-history',    path: '/assessment-history' },
     { name: 'pricing',               path: '/pricing' },
@@ -130,10 +130,30 @@ test.describe('Suite AQ-1 — Navigate all primary pages', () => {
   for (const pg of PAGES) {
     test(`AQ-1 [${pg.name}] loads without blank or error`, async ({ page }) => {
       const errors = collectConsoleErrors(page)
+      const consentResponseChecks = []
+      const consentRejections = []
+      page.on('response', res => {
+        const url = new URL(res.url())
+        if (
+          pg.name === 'ai-insights' &&
+          url.pathname === '/api/ai/insights-report' &&
+          res.request().method() === 'GET' &&
+          res.status() === 403
+        ) {
+          consentResponseChecks.push(
+            res.json()
+              .then(data => {
+                if (data?.consent_required) consentRejections.push(res.url())
+              })
+              .catch(() => {})
+          )
+        }
+      })
       await login(page)
       await page.goto(pg.path)
       await page.waitForLoadState('networkidle')
       await page.waitForTimeout(400)
+      await Promise.all(consentResponseChecks)
 
       // Not blank
       await checkNotBlank(page, pg.name)
@@ -141,15 +161,24 @@ test.describe('Suite AQ-1 — Navigate all primary pages', () => {
       // No forbidden debug tokens
       await checkNoForbiddenTokens(page)
 
+      if (pg.name === 'ai-insights' && consentRejections.length > 0) {
+        await expect(page.getByRole('heading', { name: 'AI processing consent required' })).toBeVisible()
+      }
+
       // No critical JS errors (allow warnings)
-      const criticalErrors = errors.filter(e =>
-        !e.includes('Warning') &&
-        !e.includes('deprecated') &&
-        !e.includes('Non-critical') &&
-        !e.includes('ResizeObserver') &&
-        !e.includes('429') &&
-        !e.includes('TOO MANY REQUESTS')
-      )
+      const criticalErrors = errors.filter((e, index) => {
+        const location = errors.details[index]?.url
+        const isVerifiedConsentResourceError = pg.name === 'ai-insights' &&
+          e.includes('Failed to load resource') && e.includes('403') &&
+          consentRejections.includes(location)
+        return !e.includes('Warning') &&
+          !e.includes('deprecated') &&
+          !e.includes('Non-critical') &&
+          !e.includes('ResizeObserver') &&
+          !e.includes('429') &&
+          !e.includes('TOO MANY REQUESTS') &&
+          !isVerifiedConsentResourceError
+      })
       expect(criticalErrors, `${pg.name} must not have JS errors: ${criticalErrors.join('; ')}`).toHaveLength(0)
     })
   }
@@ -250,20 +279,6 @@ test.describe('Suite AQ-2 — Primary API calls return 2xx', () => {
     expect(apiErrors, `Privacy API 4xx/5xx: ${apiErrors.join(', ')}`).toHaveLength(0)
   })
 
-  test('AQ-2-7: Admin Analytics API calls return 2xx', async ({ page }) => {
-    const apiErrors = []
-    page.on('response', res => {
-      const url = res.url()
-      if (url.includes('/api/') && (res.status() === 404 || res.status() === 500)) {
-        apiErrors.push(`${res.status()} ${url}`)
-      }
-    })
-    await login(page)
-    await page.goto('/admin/analytics')
-    await page.waitForLoadState('networkidle')
-    await page.waitForTimeout(600)
-    expect(apiErrors, `Admin Analytics API 4xx/5xx: ${apiErrors.join(', ')}`).toHaveLength(0)
-  })
 })
 
 // =============================================================================

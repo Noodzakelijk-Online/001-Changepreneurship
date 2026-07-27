@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/card.jsx";
 import { Upload, Sparkles, FileText } from "lucide-react";
 
+const MAX_RESUME_BYTES = 5 * 1024 * 1024;
+
 const ProfileSettings = () => {
   const { userProfile, updateProfile } = useAssessment();
   const { user, apiService } = useAuth();
@@ -21,6 +23,7 @@ const ProfileSettings = () => {
   const [resumeLoading, setResumeLoading] = useState(false);
   const [resumeAnalysis, setResumeAnalysis] = useState(null);
   const [resumeData, setResumeData] = useState(null);
+  const [resumeInputKey, setResumeInputKey] = useState(0);
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -103,11 +106,26 @@ const ProfileSettings = () => {
 
       setResumeStatus("Resume analyzed successfully");
       setResumeFile(null);
+      setResumeInputKey((key) => key + 1);
     } catch {
       setResumeStatus("Failed to analyze resume");
     } finally {
       setResumeLoading(false);
     }
+  };
+
+  const handleResumeFileChange = (event) => {
+    const file = event.target.files?.[0] || null;
+    if (!file) return;
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    if (!['pdf', 'txt'].includes(extension) || file.size > MAX_RESUME_BYTES) {
+      setResumeFile(null);
+      setResumeInputKey((key) => key + 1);
+      setResumeStatus("Choose a PDF or TXT resume no larger than 5 MB");
+      return;
+    }
+    setResumeStatus("");
+    setResumeFile(file);
   };
 
   return (
@@ -210,14 +228,15 @@ const ProfileSettings = () => {
             <div className="flex items-start justify-between gap-4 mb-4">
               <div>
                 <div className="text-sm font-semibold text-white mb-1">Upload Resume / CV</div>
-                <p className="text-xs text-gray-500">Accepted formats: PDF or TXT. Best used to enrich founder-fit, venture-fit, and recommendations.</p>
+                <p className="text-xs text-gray-500">Accepted formats: PDF or TXT, up to 5 MB. Best used to enrich founder-fit, venture-fit, and recommendations.</p>
               </div>
               <FileText className="h-5 w-5 text-cyan-400" />
             </div>
             <input
+              key={resumeInputKey}
               type="file"
               accept=".pdf,.txt"
-              onChange={(e) => setResumeFile(e.target.files?.[0] || null)}
+              onChange={handleResumeFileChange}
               className="block w-full text-sm text-gray-400 file:mr-4 file:rounded-lg file:border-0 file:bg-cyan-500/15 file:px-3 file:py-2 file:text-sm file:font-medium file:text-cyan-300 hover:file:bg-cyan-500/20"
             />
             <div className="mt-4 flex items-center gap-3">

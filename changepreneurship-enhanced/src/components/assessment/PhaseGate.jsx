@@ -11,7 +11,7 @@
  *  - CTA to go back to the phase picker
  */
 import { Lock, ArrowRight, CheckCircle2, ChevronLeft, AlertTriangle } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { PHASES } from '../../lib/assessmentPhases.js';
 import StabilizationTrack from './StabilizationTrack.jsx';
 

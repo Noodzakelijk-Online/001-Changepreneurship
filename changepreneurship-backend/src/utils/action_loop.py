@@ -182,20 +182,27 @@ def create_phase_action(user_id: int, phase_num: int, is_blocked: bool,
         )
         return existing
 
-    status = 'APPROVED' if action_type in AUTO_APPROVE else 'PROPOSED'
+    now = datetime.utcnow()
     action = UserAction(
         user_id=user_id,
         action_type=action_type,
         action_data=action_data,
         rationale=rationale,
-        approval_status=status,
-        approved_at=datetime.utcnow() if status == 'APPROVED' else None,
+        approval_status='PROPOSED',
+        audit_trail=[{
+            'event': 'PROPOSED', 'at': now.isoformat(), 'by': 'system',
+            'data': {'source': 'phase_action_loop', 'phase': phase_num},
+        }],
     )
+    if action_type in AUTO_APPROVE:
+        action.transition('APPROVED', actor='system', data={
+            'reason': 'phase_action_auto_approve', 'phase': phase_num,
+        })
 
     db.session.add(action)
     db.session.commit()
     logger.info(
         "action_loop: created %s (status=%s) for user %s phase %s",
-        action_type, status, user_id, phase_num,
+        action_type, action.approval_status, user_id, phase_num,
     )
     return action

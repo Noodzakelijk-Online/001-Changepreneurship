@@ -158,7 +158,7 @@ def venture_record_id_for(venture_id: Optional[int]) -> Optional[int]:
     """
     if not venture_id:
         return None
-    venture = Venture.query.get(venture_id)
+    venture = db.session.get(Venture, venture_id)
     return venture.venture_record_id if venture else None
 
 

@@ -1,10 +1,15 @@
 from datetime import datetime
 
 from flask import Blueprint, jsonify, request, current_app
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
 from src.models.assessment import db, EntrepreneurProfile
-from src.services.resume_analysis_service import ResumeAnalysisService
+from src.services.resume_analysis_service import (
+    ResumeAnalysisService,
+    ResumeExtractionError,
+    ResumeFileTooLarge,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 
@@ -13,6 +18,9 @@ data_import_bp = Blueprint('data_import', __name__)
 resume_analysis_service = ResumeAnalysisService()
 
 ALLOWED_RESUME_EXTENSIONS = {'.pdf', '.txt'}
+MAX_RESUME_BYTES = 5 * 1024 * 1024
+MAX_RESUME_REQUEST_BYTES = MAX_RESUME_BYTES + 16 * 1024
+MAX_RESUME_TEXT_CHARS = 1_000_000
 
 
 def _get_or_create_profile(user_id):
@@ -30,7 +38,17 @@ def upload_resume():
     if error:
         return jsonify(error), status_code
 
-    file = request.files.get('file')
+    # Flask 3.1 supports a per-request content cap. Unlike a Content-Length
+    # check, this also bounds chunked multipart bodies before the parser reads
+    # them into FileStorage objects.
+    request.max_content_length = MAX_RESUME_REQUEST_BYTES
+    if request.content_length is not None and request.content_length > MAX_RESUME_REQUEST_BYTES:
+        return jsonify({'error': 'Resume file exceeds the 5 MB upload limit'}), 413
+
+    try:
+        file = request.files.get('file')
+    except RequestEntityTooLarge:
+        return jsonify({'error': 'Resume file exceeds the 5 MB upload limit'}), 413
     if not file or not file.filename:
         return jsonify({'error': 'Resume file is required'}), 400
 
@@ -40,7 +58,11 @@ def upload_resume():
         return jsonify({'error': 'Unsupported file type. Upload a PDF or TXT file.'}), 400
 
     try:
-        text = resume_analysis_service.extract_text(file)
+        text = resume_analysis_service.extract_text(
+            file,
+            max_bytes=MAX_RESUME_BYTES,
+            max_text_chars=MAX_RESUME_TEXT_CHARS,
+        )
         if not text or len(text.strip()) < 80:
             return jsonify({'error': 'Could not extract enough text from the uploaded resume'}), 400
 
@@ -59,6 +81,11 @@ def upload_resume():
             'suggested_profile': result['suggested_profile'],
             'profile': profile.to_dict(),
         }), 200
+    except ResumeFileTooLarge as exc:
+        return jsonify({'error': str(exc)}), 413
+    except ResumeExtractionError as exc:
+        return jsonify({'error': str(exc)}), 400
     except Exception as exc:
+        db.session.rollback()
         current_app.logger.error(f'Resume import error: {exc}')
         return jsonify({'error': 'Failed to analyze resume'}), 500

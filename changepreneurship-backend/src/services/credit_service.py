@@ -14,15 +14,21 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from src.models.assessment import db
+from src.models.assessment import db, User
 from src.models.credits import (
     CreditAccount, CreditLedgerEntry,
     INTRODUCTORY_CREDITS, STATUS_CHARGED, STATUS_CREDITED, STATUS_REFUNDED,
     billed_credits_for,
 )
 
-def get_or_create_account(user_id: int) -> CreditAccount:
-    account = CreditAccount.query.filter_by(user_id=user_id).first()
+def get_or_create_account(user_id: int, *, for_update: bool = False) -> CreditAccount:
+    # The account row may not exist yet, so serialize first creation on the
+    # stable owner row before checking the unique user_id account key.
+    User.query.filter_by(id=user_id).with_for_update().first()
+    query = CreditAccount.query.filter_by(user_id=user_id)
+    if for_update:
+        query = query.with_for_update()
+    account = query.first()
     if account:
         # Retire the old tier-derived cap without granting recurring credits.
         if account.monthly_cap in {50, 300, 800, 2000}:
@@ -43,7 +49,7 @@ def get_or_create_account(user_id: int) -> CreditAccount:
 
 
 def get_balance(user_id: int) -> dict:
-    account = get_or_create_account(user_id)
+    account = get_or_create_account(user_id, for_update=True)
     db.session.commit()
     return account.to_dict()
 
@@ -83,7 +89,7 @@ def charge(
     CEO §8.1 "No incurred cost means no passed-on cost" (19980-19983): if
     actual_cost_eur is 0, the action is logged but never blocks or costs credits.
     """
-    account = get_or_create_account(user_id)
+    account = get_or_create_account(user_id, for_update=True)
     credits_needed = billed_credits_for(actual_cost_eur)
 
     if credits_needed > 0:
@@ -143,15 +149,20 @@ def settle_quote(
     Quotes must never be increased after a provider call.  Any unused reserved
     credits are returned immediately, so the receipt shows the actual cost.
     """
-    entry = CreditLedgerEntry.query.filter_by(id=entry_id, user_id=user_id, status=STATUS_CHARGED).first()
+    entry = CreditLedgerEntry.query.filter_by(id=entry_id, user_id=user_id).first()
     if not entry:
+        return None
+    account = CreditAccount.query.filter_by(id=entry.account_id).with_for_update().first()
+    # The entry was read before the account lock so another settlement/refund
+    # may have changed it while we waited. Refresh and validate only now.
+    db.session.refresh(entry)
+    if entry.status != STATUS_CHARGED:
         return None
     actual_credits = billed_credits_for(actual_cost_eur)
     if actual_credits > entry.billed_credits:
         raise ValueError("Actual usage exceeds the approved usage quote")
 
     refund_credits = entry.billed_credits - actual_credits
-    account = CreditAccount.query.filter_by(id=entry.account_id).first()
     if account and refund_credits:
         account.balance += refund_credits
         account.monthly_spend = max(0, account.monthly_spend - refund_credits)
@@ -187,7 +198,21 @@ def grant_paid_credits(
     if existing:
         return existing.to_dict(), False
 
-    account = get_or_create_account(user_id)
+    account = get_or_create_account(user_id, for_update=True)
+    # A concurrent webhook may have committed the same provider reference
+    # while this request waited for the account row lock.  Re-check the unique
+    # idempotency key inside that lock before mutating the balance.
+    existing = (
+        CreditLedgerEntry.query
+        .filter_by(provider_reference=provider_reference)
+        .with_for_update()
+        .first()
+    )
+    if existing:
+        receipt = existing.to_dict()
+        db.session.rollback()
+        return receipt, False
+
     account.balance += credits
     entry = CreditLedgerEntry(
         user_id=user_id,
@@ -212,10 +237,15 @@ def grant_paid_credits(
 def refund(entry_id: int, user_id: int) -> bool:
     """Reverse a charge (CEO §8.1 refund rules, 19770-19786) — e.g. the action failed after billing."""
     entry = CreditLedgerEntry.query.filter_by(id=entry_id, user_id=user_id).first()
-    if not entry or entry.status != STATUS_CHARGED:
+    if not entry:
         return False
 
-    account = CreditAccount.query.filter_by(id=entry.account_id).first()
+    account = CreditAccount.query.filter_by(id=entry.account_id).with_for_update().first()
+    # Re-read the mutable receipt state after obtaining the shared account lock
+    # so concurrent refunds cannot both credit the same charged entry.
+    db.session.refresh(entry)
+    if entry.status != STATUS_CHARGED:
+        return False
     if account:
         account.balance += entry.billed_credits
         account.monthly_spend = max(0, account.monthly_spend - entry.billed_credits)

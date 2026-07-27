@@ -9,7 +9,7 @@
  * comes from the AI consensus response.
  */
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import {
   ArrowLeft,
   Brain,
@@ -194,17 +194,17 @@ const ConsentRequiredState = ({ onGrant, granting }) => (
 const ErrorState = ({ message, onRetry }) => (
   <div className="ai7-page">
     <div className="ai7-bg" />
-    <div className="ai7-container" style={{
+    <div className="ai7-container" role="status" aria-live="polite" style={{
       display: "flex", flexDirection: "column", alignItems: "center",
       justifyContent: "center", minHeight: "60vh", gap: 16
     }}>
-      <AlertTriangle style={{ width: 40, height: 40, color: "#ef4444" }} />
+      <AlertTriangle aria-hidden="true" style={{ width: 40, height: 40, color: "#ef4444" }} />
       <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>Could not generate report</h2>
       <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
         {message || "An unexpected error occurred. Please try again."}
       </p>
       <Button onClick={onRetry} variant="outline" style={{ display: "flex", gap: 8 }}>
-        <RefreshCw className="h-4 w-4" /> Retry
+        <RefreshCw aria-hidden="true" className="h-4 w-4" /> Retry
       </Button>
       <Link to="/assessment">
         <Button variant="ghost" style={{ color: "rgba(255,255,255,0.5)" }}>
@@ -223,6 +223,7 @@ const AIInsightsPage = () => {
   const [report, setReport]             = useState(null);
   const [loading, setLoading]           = useState(true);
   const [error, setError]               = useState(null);
+  const [generation, setGeneration]     = useState(null);
   const [needsConsent, setNeedsConsent] = useState(false);
   const [grantingConsent, setGrantingConsent] = useState(false);
   const [expandedPane, setExpandedPane] = useState(null); // null | "ent" | "ven"
@@ -246,9 +247,11 @@ const AIInsightsPage = () => {
       setLoading(true);
       setError(null);
       setNeedsConsent(false);
+      setGeneration(null);
       const result = await apiService.getInsightsReport(forceRefresh);
       if (result.success && result.data?.report) {
         setReport(result.data.report);
+        setGeneration(result.data.generation);
       } else if (result.consentRequired) {
         setNeedsConsent(true);
       } else {
@@ -383,6 +386,9 @@ const AIInsightsPage = () => {
   if (needsConsent) return <ConsentRequiredState onGrant={grantAiConsent} granting={grantingConsent} />;
   if (error)    return <ErrorState message={error} onRetry={() => fetchReport(false)} />;
   if (!report)  return <ErrorState message="No report data received." onRetry={() => fetchReport(false)} />;
+  if (generation?.mode === "fallback") {
+    return <ErrorState message={generation.message} onRetry={() => fetchReport(true)} />;
+  }
 
   // ── Derived values ────────────────────────────────────────────────────────
   const ent       = report.entrepreneur || {};
@@ -465,8 +471,7 @@ const AIInsightsPage = () => {
         )}
 
         {/* ── AI DISCLAIMER BANNER ──────────────────────────── */}
-        {!expandedPane && (
-          <div style={{
+        <div style={{
             display: "flex", alignItems: "flex-start", gap: 10,
             background: "rgba(168,85,247,0.08)", border: "1px solid rgba(168,85,247,0.25)",
             borderRadius: 10, padding: "10px 14px", marginBottom: 16,
@@ -479,20 +484,26 @@ const AIInsightsPage = () => {
               Treat them as a starting point for your own critical thinking.
             </p>
           </div>
-        )}
 
         {/* ── PANES ─────────────────────────────────────────── */}
         <section className={`ai7-panes ${expandedPane ? "is-expanded" : ""}`}>
 
           {/* ── ENTREPRENEUR ──────────────────────────────────── */}
           <article className={`ai7-pane ent ${expandedPane === "ent" ? "expanded" : ""} ${expandedPane === "ven" ? "collapsed" : ""}`}>
-            <div className="ai7-pane-head" onClick={() => !expandedPane && setExpandedPane("ent")}>
+            <button
+              type="button"
+              className="ai7-pane-head"
+              aria-expanded={expandedPane === "ent"}
+              aria-controls="entrepreneur-profile"
+              disabled={Boolean(expandedPane)}
+              onClick={() => setExpandedPane("ent")}
+            >
               <div>
                 <small>Entrepreneur Profile</small>
                 <h3>{ent.tagline || "The Founder"}</h3>
               </div>
               <div className="ai7-score ent">{entScore}</div>
-            </div>
+            </button>
 
             {!expandedPane && (
               <>
@@ -573,7 +584,7 @@ const AIInsightsPage = () => {
             )}
 
             {expandedPane === "ent" && (
-              <div className="ai7-expanded">
+              <div id="entrepreneur-profile" className="ai7-expanded">
                 <button className="back-btn" onClick={() => setExpandedPane(null)}>← Back to Dashboard</button>
                 {ent.summary && (
                   <div className="exp-section">
@@ -617,13 +628,20 @@ const AIInsightsPage = () => {
 
           {/* ── VENTURE ───────────────────────────────────────── */}
           <article className={`ai7-pane ven ${expandedPane === "ven" ? "expanded" : ""} ${expandedPane === "ent" ? "collapsed" : ""}`}>
-            <div className="ai7-pane-head" onClick={() => !expandedPane && setExpandedPane("ven")}>
+            <button
+              type="button"
+              className="ai7-pane-head"
+              aria-expanded={expandedPane === "ven"}
+              aria-controls="venture-profile"
+              disabled={Boolean(expandedPane)}
+              onClick={() => setExpandedPane("ven")}
+            >
               <div>
                 <small>Venture Profile</small>
                 <h3>{ven.tagline || "The Idea"}</h3>
               </div>
               <div className="ai7-score ven">{venScore}</div>
-            </div>
+            </button>
 
             {!expandedPane && (
               <>
@@ -755,7 +773,7 @@ const AIInsightsPage = () => {
             )}
 
             {expandedPane === "ven" && (
-              <div className="ai7-expanded">
+              <div id="venture-profile" className="ai7-expanded">
                 <button className="back-btn" onClick={() => setExpandedPane(null)}>← Back to Dashboard</button>
                 {ven.summary && (
                   <div className="exp-section">

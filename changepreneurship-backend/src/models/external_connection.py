@@ -26,6 +26,7 @@ import logging
 from datetime import datetime
 
 from src.models.assessment import db
+from src.utils.production_config import is_production_environment
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ def _get_fernet():
         key = os.environ.get('ENCRYPTION_KEY', '')
         if not key:
             # Dev fallback ΓÇö generate ephemeral key (tokens lost on restart)
-            if os.environ.get('FLASK_ENV') != 'production':
+            if not is_production_environment():
                 key = Fernet.generate_key().decode()
                 logger.warning('[ExternalConnection] No ENCRYPTION_KEY set ΓÇö using ephemeral key (dev only)')
             else:
@@ -48,7 +49,11 @@ def _get_fernet():
         if isinstance(key, str):
             key = key.encode()
         return Fernet(key)
-    except ImportError:
+    except ImportError as exc:
+        if is_production_environment():
+            raise RuntimeError(
+                'cryptography must be installed to store external connection tokens in production'
+            ) from exc
         logger.warning('[ExternalConnection] cryptography not installed ΓÇö tokens stored as plaintext (dev only)')
         return None
 

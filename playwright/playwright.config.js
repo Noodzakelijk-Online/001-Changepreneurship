@@ -1,9 +1,12 @@
 // @ts-check
 import { defineConfig, devices } from '@playwright/test'
 
+const ARTIFACT_DIR = process.env.PLAYWRIGHT_ARTIFACT_DIR || '../graphify-out/playwright-report'
+const TEST_RESULTS_DIR = process.env.PLAYWRIGHT_TEST_RESULTS_DIR || '../graphify-out/test-results'
+
 /**
  * Playwright config for Changepreneurship E2E + visual tests.
- * In Docker: BASE_URL=http://frontend (internal Docker network name).
+ * In Docker: BASE_URL=http://frontend-e2e (isolated internal Docker network).
  * Locally:   BASE_URL=http://127.0.0.1:3000
  */
 export default defineConfig({
@@ -14,8 +17,10 @@ export default defineConfig({
 
   reporter: [
     ['list'],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
+    ['html', { outputFolder: ARTIFACT_DIR, open: 'never' }],
   ],
+
+  outputDir: TEST_RESULTS_DIR,
 
   use: {
     baseURL: process.env.BASE_URL || 'http://127.0.0.1:3000',

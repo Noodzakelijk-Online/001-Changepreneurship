@@ -51,7 +51,7 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 # Configuration ΓÇö SECRET_KEY must be set via environment variable in production
 _secret_key = os.getenv("SECRET_KEY")
 if not _secret_key:
-    if os.getenv("FLASK_ENV") == "production":
+    if os.getenv("FLASK_ENV", "development").strip().lower() == "production":
         raise RuntimeError("SECRET_KEY environment variable must be set in production")
     _secret_key = "dev-only-insecure-key-do-not-use-in-production"
     print("[WARNING] SECRET_KEY not set ΓÇö using insecure dev key. Set SECRET_KEY in production!")
@@ -59,7 +59,7 @@ app.config["SECRET_KEY"] = _secret_key
 app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
 
 # CORS Configuration
-_flask_env = os.getenv("FLASK_ENV", "development")
+_flask_env = os.getenv("FLASK_ENV", "development").strip().lower()
 if _flask_env == "production":
     DEFAULT_ORIGINS = ""  # in production, ALLOWED_ORIGINS must be explicitly set
 else:
@@ -90,7 +90,7 @@ def set_security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    if os.getenv("FLASK_ENV") == "production":
+    if _flask_env == "production":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
@@ -112,7 +112,7 @@ def audit_log():
 @app.before_request
 def csrf_origin_check():
     """In production, reject state-changing requests from unexpected origins."""
-    if os.getenv('FLASK_ENV') != 'production':
+    if _flask_env != 'production':
         return
     if request.method in ('GET', 'HEAD', 'OPTIONS'):
         return

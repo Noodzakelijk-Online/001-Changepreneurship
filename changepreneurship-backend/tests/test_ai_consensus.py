@@ -79,10 +79,10 @@ def test_configured_provider_with_real_responses_uses_mock_backend_and_returns_i
     assert result["llm_responses"][0]["model"] == "Groq Llama"
 
 
-def test_governance_envelope_is_always_present(monkeypatch):
+def test_local_consensus_fallback_is_truthfully_labelled(monkeypatch):
     _clear_provider_keys(monkeypatch)
 
     service = AIConsensusService()
     result = service.generate_consensus(user_responses={}, phase_data={}, user_id=0)
 
-    assert result["governance"]["label"] == "AI_INTERPRETATION"
+    assert result["governance"]["label"] == "RULE_BASED"

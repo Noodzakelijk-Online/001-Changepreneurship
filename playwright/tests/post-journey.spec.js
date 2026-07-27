@@ -9,8 +9,7 @@
  * User must have all 7 phases validated before running.
  *
  * Run:
- *   docker compose --profile e2e run --rm playwright \
- *     npx playwright test tests/post-journey.spec.js --project=chromium
+ *   pwsh ./run-e2e.ps1
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
@@ -866,7 +865,7 @@ test.describe('Suite I — POST-JOURNEY: ecosystem surfaces share one truth', ()
     const surfaces = [
       { path: '/dashboard', mustInclude: [modeLabel, nextTitle, /Ops:|Growth:|Funding:|Export:/], mustNotInclude: [/Continue current phase task/i, /Review your AI Insights Report/i] },
       { path: '/post-journey', mustInclude: [modeLabel, nextTitle], mustNotInclude: [/Review your AI Insights Report/i] },
-      { path: '/strategy-engine', mustInclude: [modeLabel, nextTitle, /Strategic Control Room/i, /Do not do yet/i], mustNotInclude: [/Review your AI Insights Report/i] },
+      { path: '/strategy-engine', mustInclude: [modeLabel, nextTitle, /Strategy Engine/i, /Decision cockpit/i], mustNotInclude: [/Review your AI Insights Report/i] },
       { path: '/graduation', mustInclude: [modeLabel], mustNotInclude: [/\/mode\/continue/i, /\/mode\/pivot/i, /Review your AI Insights Report/i] },
       { path: '/action-center', mustInclude: [nextTitle], mustNotInclude: [/All caught up\s+Actions are generated automatically/i, /Review your AI Insights Report/i] },
       { path: '/mind-mapping', mustInclude: [/Venture Map/i], mustNotInclude: [/Review your AI Insights Report/i] },

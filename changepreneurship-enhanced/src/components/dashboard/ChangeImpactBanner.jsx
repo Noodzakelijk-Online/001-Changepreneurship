@@ -9,7 +9,7 @@
  * Calls POST /api/v1/venture/impacts/<id>/acknowledge on dismiss
  */
 import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   AlertTriangle,
   ArrowRight,

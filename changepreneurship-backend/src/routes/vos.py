@@ -125,8 +125,61 @@ def list_assumptions():
     q = AssumptionRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(AssumptionRecord.updated_at.desc()).all()
-    return jsonify({'assumptions': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+
+    status = (request.args.get('status') or '').upper()
+    if status:
+        q = q.filter_by(status=status)
+    assumption_type = (request.args.get('type') or '').upper()
+    if assumption_type:
+        q = q.filter_by(assumption_type=assumption_type)
+    search = (request.args.get('search') or '').strip()
+    if search:
+        q = q.filter(AssumptionRecord.assumption_text.ilike(f'%{search[:200]}%'))
+
+    sort = request.args.get('sort', 'newest')
+    orderings = {
+        'newest': (AssumptionRecord.updated_at.desc(), AssumptionRecord.id.desc()),
+        'oldest': (AssumptionRecord.updated_at.asc(), AssumptionRecord.id.asc()),
+        'type': (
+            AssumptionRecord.assumption_type.asc(),
+            AssumptionRecord.updated_at.desc(),
+            AssumptionRecord.id.desc(),
+        ),
+        'status': (
+            AssumptionRecord.status.asc(),
+            AssumptionRecord.updated_at.desc(),
+            AssumptionRecord.id.desc(),
+        ),
+    }
+    if sort not in orderings:
+        sort = 'newest'
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        per_page = min(max(int(request.args.get('per_page', 20)), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 20
+
+    total = q.count()
+    tested_count = q.filter(AssumptionRecord.status != 'UNTESTED').count()
+    ai_count = q.filter(AssumptionRecord.assumption_type == 'AI_RESEARCH').count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    recs = q.order_by(*orderings[sort]).offset((page - 1) * per_page).limit(per_page).all()
+    return jsonify({
+        'assumptions': [r.to_dict() for r in recs],
+        'count': total,
+        'tested_count': tested_count,
+        'ai_count': ai_count,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+        'sort': sort,
+    }), 200
 
 
 # ---------------------------------------------------------------------------

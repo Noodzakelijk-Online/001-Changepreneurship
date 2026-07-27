@@ -3,7 +3,7 @@
  * Redirects to the page the user was trying to access, or /dashboard.
  */
 import React, { useState, useEffect } from "react";
-import { useNavigate, useLocation, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router";
 import { Loader2, Eye, EyeOff, Brain } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
 import { markOnboardingDone } from "@/pages/OnboardingPage.jsx";

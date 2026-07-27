@@ -1,6 +1,9 @@
 // @ts-check
 import { defineConfig, devices } from '@playwright/test'
 
+const ARTIFACT_DIR = process.env.PLAYWRIGHT_ARTIFACT_DIR || '../graphify-out/playwright-report/landing'
+const TEST_RESULTS_DIR = process.env.PLAYWRIGHT_TEST_RESULTS_DIR || '../graphify-out/test-results/landing'
+
 export default defineConfig({
   testDir: './tests',
   timeout: 45_000,
@@ -9,8 +12,10 @@ export default defineConfig({
 
   reporter: [
     ['list'],
-    ['html', { outputFolder: 'playwright-report/landing', open: 'never' }],
+    ['html', { outputFolder: ARTIFACT_DIR, open: 'never' }],
   ],
+
+  outputDir: TEST_RESULTS_DIR,
 
   use: {
     baseURL: process.env.BASE_URL || 'http://127.0.0.1:3000',

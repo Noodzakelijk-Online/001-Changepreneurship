@@ -74,7 +74,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
         </span>
       </div>
 
-      <h2 className="text-2xl font-bold text-white text-center mb-1">Welcome back</h2>
+      <h2 id="login-dialog-title" className="text-2xl font-bold text-white text-center mb-1">Welcome back</h2>
       <p className="text-gray-500 text-sm text-center mb-8">Continue your founder journey</p>
 
       {errors.general && (
@@ -92,6 +92,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
             type="text"
             id="username"
             name="username"
+            autoComplete="username"
             value={formData.username}
             onChange={handleChange}
             className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
@@ -109,6 +110,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
             type="password"
             id="password"
             name="password"
+            autoComplete="current-password"
             value={formData.password}
             onChange={handleChange}
             className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"

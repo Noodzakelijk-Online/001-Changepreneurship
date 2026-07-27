@@ -4,9 +4,10 @@
 
 - Password/session handling is centralized in backend auth utilities and auth routes.
 - Production refuses to start without `SECRET_KEY`.
+- Production refuses to start without a valid Fernet `ENCRYPTION_KEY` for external-account tokens.
 - Production refuses to start without explicit CORS origins.
 - Production rejects enabled test helpers.
-- Security headers are set for frame, MIME sniffing, XSS mode, referrer policy, and HSTS in production.
+- Security headers are set for frame, MIME sniffing, referrer policy, restrictive API CSP, disabled browser hardware permissions, and HSTS in production.
 - Privacy export/delete endpoints require authentication and deletion confirmation text.
 - Runtime logs and local database artifacts are ignored.
 
@@ -14,11 +15,16 @@
 
 - Never set `ENABLE_TEST_HELPERS=true` with `FLASK_ENV=production`.
 - Never commit `.env`, provider keys, local databases, uploads, Playwright reports, or runtime logs.
-- Use real `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `SECRET_KEY`, and provider API keys only through deployment secrets.
+- Use real `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `SECRET_KEY`, `ENCRYPTION_KEY`, and provider API keys only through deployment secrets.
+- Keep the production `ENCRYPTION_KEY` stable and backed up securely; changing it makes retained external-account tokens unreadable.
 - Run provider checks in a non-production environment before enabling real LLM calls for users.
+- Follow [the credential rotation runbook](CREDENTIAL_ROTATION_RUNBOOK.md); it records operational evidence without ever recording secret values.
+- Use the [threat model and security design review](THREAT_MODEL.md) for release gates, trust boundaries, and residual risks.
+- Use the [privacy impact assessment](PRIVACY_IMPACT_ASSESSMENT.md) when changing data collection, consent, processors, retention, or deletion.
 
 ## Known Gaps
 
-- No CI workflow was present in the inspected checkout.
+- CI workflows exist; their remote execution and deployment-level validation
+  remain required release evidence.
 - Full dependency vulnerability and license review is still required.
-- Full threat model and penetration test are not completed in this pass.
+- A formal code/configuration threat model is complete; independent penetration testing and deployed-environment verification remain required.

@@ -357,8 +357,8 @@ def get_venture_strategy():
 
         # ── Diagnosis ──────────────────────────────────────────────────────
         phase_gates    = state.get('phase_gates') or {}
-        next_action    = state.get('next_required_action') or {}
-        journey_stage  = state.get('journey_stage', 'IN_PROGRESS')
+        state_next_action = state.get('next_required_action') or {}
+        state_journey_stage = state.get('journey_stage') or 'IN_PROGRESS'
         current_phase  = state.get('current_phase') or 1
         blockers_raw   = state.get('blockers') or []
 
@@ -372,19 +372,33 @@ def get_venture_strategy():
         except Exception:
             pass
 
+        # The post-journey decision is canonical once available.  State is
+        # still the source for in-journey users and as a compatibility fallback
+        # for older decision-service responses.
+        validated_phase_count = sum(
+            1 for gate in phase_gates.values()
+            if isinstance(gate, dict) and gate.get('status') == 'VALIDATED_COMPLETE'
+        )
+        decision_stage = pj_decision.get('journey_stage')
+        # The decision service's error fallback and stale state snapshots can
+        # both be POST_JOURNEY-shaped. Never promote an in-progress founder
+        # until all seven canonical gates are validated.
+        journey_stage = (
+            'IN_PROGRESS'
+            if validated_phase_count < 7
+            else decision_stage or state_next_action.get('journey_stage') or state_journey_stage
+        )
+        next_action = (
+            {**state_next_action, **(pj_decision.get('next_responsible_action') or {})}
+            if journey_stage == 'POST_JOURNEY'
+            else state_next_action
+        )
         is_post_journey = journey_stage == 'POST_JOURNEY'
 
         if is_post_journey and recommended_mode:
-            mode_map = {
-                'operations':   ('OPERATIONS_MODE',  'Operations Mode',  'Build the machine — systematize delivery and internal capacity.'),
-                'growth':       ('GROWTH_MODE',       'Growth Mode',      'Expand customer acquisition and market penetration.'),
-                'improvement':  ('IMPROVEMENT_MODE',  'Improvement Mode', 'Iterate on product/service based on customer feedback.'),
-                'stabilization':('STABILIZATION_MODE','Stabilization Mode','Protect current position and reduce operating risk.'),
-                'pivot':        ('PIVOT_MODE',        'Pivot Mode',       'Change strategic direction based on new evidence.'),
-            }
-            mode_id, mode_label, mode_default_why = mode_map.get(
-                recommended_mode, ('CUSTOM_MODE', recommended_mode.replace('_', ' ').title(), 'Mode selected based on your phase outcomes.')
-            )
+            mode_id = recommended_mode
+            mode_label = pj_decision.get('mode_label') or recommended_mode.replace('_', ' ').title()
+            mode_default_why = pj_decision.get('mode_description') or 'Mode selected based on your phase outcomes.'
             why_mode = pj_decision.get('mode_reason') or pj_decision.get('mode_description') or mode_default_why
             phase_label = 'Post-Journey Operating Phase'
             diagnosis_status = 'ACTIVE'
@@ -503,6 +517,7 @@ def get_venture_strategy():
         if next_action and isinstance(next_action, dict):
             na = {
                 'id':              next_action.get('id'),
+                'type':            next_action.get('type'),
                 'title':           next_action.get('title'),
                 'why_now':         next_action.get('why_now'),
                 'expected_effect': next_action.get('expected_effect'),
@@ -598,6 +613,51 @@ def _build_options(
                 'risks': ['Missed growth window', 'Competitor advantage'],
                 'tradeoffs': 'Lower risk, lower growth. Appropriate when core is fragile.',
                 'recommended': recommended_mode == 'stabilization',
+            },
+            {
+                'id': 'funding',
+                'title': 'Funding Mode',
+                'description': 'Prepare readiness materials and approach suitable funding partners.',
+                'evidence_for': ['Funding readiness is the current post-journey recommendation.'],
+                'risks': ['Premature outreach', 'Dilution or repayment pressure'],
+                'tradeoffs': 'More capital for execution, with additional external obligations.',
+                'recommended': recommended_mode == 'funding',
+            },
+            {
+                'id': 'monitoring',
+                'title': 'Monitoring Mode',
+                'description': 'Track venture health, runway, and operating signals without growth pressure.',
+                'evidence_for': ['The venture is stable and benefits from regular health checks.'],
+                'risks': ['Stagnation', 'Delayed response to changing conditions'],
+                'tradeoffs': 'Lower operating risk in exchange for slower expansion.',
+                'recommended': recommended_mode == 'monitoring',
+            },
+            {
+                'id': 'optimization',
+                'title': 'Optimization Mode',
+                'description': 'Fix delivery, pricing, or customer fit issues before accelerating.',
+                'evidence_for': ['Phase 7 identified issues to resolve before scaling.'],
+                'risks': ['Slower growth', 'Extended iteration cycle'],
+                'tradeoffs': 'Improve fundamentals before taking on additional demand.',
+                'recommended': recommended_mode == 'optimization',
+            },
+            {
+                'id': 'accountability',
+                'title': 'Accountability Mode',
+                'description': 'Resolve blockers and maintain responsible review checkpoints.',
+                'evidence_for': ['A blocker or missing decision requires explicit follow-through.'],
+                'risks': ['Execution pause', 'Decision fatigue'],
+                'tradeoffs': 'Protects the venture by making constraints visible before resuming.',
+                'recommended': recommended_mode == 'accountability',
+            },
+            {
+                'id': 'new_venture',
+                'title': 'New Venture Mode',
+                'description': 'Use accumulated learning to define a focused pivot or next venture.',
+                'evidence_for': ['Current direction needs a structured pivot or closure review.'],
+                'risks': ['Repeating prior assumptions', 'Resetting near-term momentum'],
+                'tradeoffs': 'Preserves learning while changing direction.',
+                'recommended': recommended_mode == 'new_venture',
             },
         ]
         # Sort recommended first, return top 3

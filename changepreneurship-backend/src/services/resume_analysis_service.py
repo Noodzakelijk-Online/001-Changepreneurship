@@ -1,8 +1,395 @@
 import io
+import base64
 import re
+import threading
+import zlib
+from contextlib import contextmanager
 from datetime import datetime
 
 from pypdf import PdfReader
+from pypdf.generic import ArrayObject, EncodedStreamObject, StreamObject
+import pypdf._text_extraction as _text_extraction
+from pypdf._text_extraction import _text_extractor
+from pypdf._text_extraction._text_extractor import TextExtraction
+
+
+class ResumeExtractionError(ValueError):
+    """The supplied resume cannot be safely processed."""
+
+
+class ResumeFileTooLarge(ResumeExtractionError):
+    """The uploaded resume exceeds a processing limit."""
+
+
+_PDF_DECODE_LOCK = threading.Lock()
+_BOUNDED_DATA_ATTRIBUTE = '_resume_bounded_data'
+
+
+class _BoundedPdfText(str):
+    """String used to stop pypdf text buffers before they exceed the budget."""
+
+    __slots__ = ('_limit',)
+
+    def __new__(cls, value: str = '', limit: int = 0):
+        if len(value) > limit:
+            raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+        instance = super().__new__(cls, value)
+        instance._limit = limit
+        return instance
+
+    def _append(self, other: str, *, reverse: bool = False):
+        if not isinstance(other, str):
+            return NotImplemented
+        if len(self) + len(other) > self._limit:
+            raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+        value = str.__add__(other, self) if reverse else str.__add__(self, other)
+        return type(self)(value, self._limit)
+
+    def __add__(self, other: str):
+        return self._append(other)
+
+    def __radd__(self, other: str):
+        return self._append(other, reverse=True)
+
+    __iadd__ = __add__
+
+
+def _resolve_pdf_object(value):
+    """Resolve an indirect PDF object without decoding stream contents."""
+    return value.get_object() if hasattr(value, 'get_object') else value
+
+
+def _bounded_flate_decode(data: bytes, limit: int) -> bytes:
+    """Decode Flate data without allowing an unbounded decompression result."""
+    try:
+        decoder = zlib.decompressobj()
+        output = decoder.decompress(data, limit + 1)
+        if len(output) > limit or decoder.unconsumed_tail or not decoder.eof:
+            raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+        output += decoder.flush(limit + 1 - len(output))
+    except ResumeFileTooLarge:
+        raise
+    except (TypeError, ValueError, zlib.error) as exc:
+        raise ResumeExtractionError('Could not decode a PDF content stream') from exc
+    if len(output) > limit:
+        raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+    return output
+
+
+def _bounded_ascii_hex_decode(data: bytes, limit: int) -> bytes:
+    output = bytearray()
+    pending = None
+    for value in data:
+        if value == ord('>'):
+            break
+        if chr(value).isspace():
+            continue
+        if value not in b'0123456789abcdefABCDEF':
+            raise ResumeExtractionError('Could not decode a PDF content stream')
+        if pending is None:
+            pending = value
+            continue
+        output.append(int(bytes((pending, value)), 16))
+        pending = None
+        if len(output) > limit:
+            raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+    if pending is not None:
+        output.append(int(bytes((pending, ord('0'))), 16))
+    if len(output) > limit:
+        raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+    return bytes(output)
+
+
+def _bounded_ascii85_decode(data: bytes, limit: int) -> bytes:
+    # PDF ASCII85 also supports the ``z`` shorthand, which expands four bytes
+    # from one input character.  Count it explicitly before calling the
+    # decoder; a plain four-for-five bound would let a run of ``z`` values
+    # allocate an arbitrarily large result first.
+    payload = data.split(b'~>', 1)[0]
+    if payload.startswith(b'<~'):
+        payload = payload[2:]
+    significant = [value for value in payload if value not in b' \t\r\n\x0b']
+    zero_groups = significant.count(ord('z'))
+    regular_groups = len(significant) - zero_groups
+    worst_case_size = zero_groups * 4 + ((regular_groups + 4) // 5) * 4
+    if worst_case_size > limit:
+        raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+    try:
+        # PDF ASCII85 streams use the ``~>`` terminator but do not require
+        # Adobe's ``<~`` opening marker.  Strip the PDF framing and use the
+        # non-Adobe decoder so valid PDF streams are accepted consistently.
+        decoded = base64.a85decode(payload, adobe=False, ignorechars=b' \t\r\n\x0b')
+        if len(decoded) > limit:
+            raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+        return decoded
+    except (ValueError, zlib.error) as exc:
+        raise ResumeExtractionError('Could not decode a PDF content stream') from exc
+
+
+def _bounded_run_length_decode(data: bytes, limit: int) -> bytes:
+    output = bytearray()
+    index = 0
+    while index < len(data):
+        length = data[index]
+        index += 1
+        if length == 128:
+            break
+        if length < 128:
+            count = length + 1
+            chunk = data[index:index + count]
+            index += count
+            if len(chunk) != count:
+                raise ResumeExtractionError('Could not decode a PDF content stream')
+            output.extend(chunk)
+        else:
+            count = 257 - length
+            if index >= len(data):
+                raise ResumeExtractionError('Could not decode a PDF content stream')
+            output.extend(data[index:index + 1] * count)
+            index += 1
+        if len(output) > limit:
+            raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+    return bytes(output)
+
+
+def _bounded_decode_pdf_stream(stream: StreamObject, limit: int) -> bytes:
+    """Bound supported PDF content filters before pypdf extracts text."""
+    raw_data = getattr(stream, '_data', b'')
+    if len(raw_data) > limit:
+        raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+
+    filter_value = _resolve_pdf_object(stream.get('/Filter')) if '/Filter' in stream else None
+    if filter_value is None:
+        filters = []
+    elif isinstance(filter_value, (ArrayObject, list, tuple)):
+        filters = list(filter_value)
+    else:
+        filters = [filter_value]
+
+    data = raw_data
+    for filter_name in filters:
+        normalized = str(_resolve_pdf_object(filter_name)).lstrip('/')
+        if normalized in {'FlateDecode', 'Fl'}:
+            data = _bounded_flate_decode(data, limit)
+        elif normalized in {'ASCIIHexDecode', 'AHx'}:
+            data = _bounded_ascii_hex_decode(data, limit)
+        elif normalized in {'ASCII85Decode', 'A85'}:
+            data = _bounded_ascii85_decode(data, limit)
+        elif normalized in {'RunLengthDecode', 'RL'}:
+            data = _bounded_run_length_decode(data, limit)
+        else:
+            # LZW/image/encryption filters can expand outside this bounded
+            # decoder. Refuse them before pypdf performs an unbounded decode.
+            raise ResumeExtractionError('PDF contains an unsupported content stream filter')
+        if len(data) > limit:
+            raise ResumeFileTooLarge('PDF content stream exceeds the processing limit')
+    return data
+
+
+class _PdfDecodeBudget:
+    """Reserve bounded decoded bytes for every stream pypdf touches."""
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self._reserved: dict[int, int] = {}
+        self._completed: set[int] = set()
+        self._total_reserved = 0
+
+    def preflight(self, stream: StreamObject) -> None:
+        key = id(stream)
+        if key in self._reserved or key in self._completed:
+            return
+        remaining = self.limit - self._total_reserved
+        if remaining <= 0:
+            raise ResumeFileTooLarge('PDF content streams exceed the processing limit')
+        decoded = _bounded_decode_pdf_stream(stream, remaining)
+        decoded_size = len(decoded)
+        self._reserved[key] = decoded_size
+        self._total_reserved += decoded_size
+
+    def complete(self, stream: StreamObject, decoded: bytes) -> None:
+        key = id(stream)
+        if key in self._completed:
+            return
+        expected_size = self._reserved.pop(key, None)
+        if expected_size is None:
+            self.preflight(stream)
+            expected_size = self._reserved.pop(key, 0)
+        self._total_reserved -= expected_size
+        if len(decoded) > self.limit - self._total_reserved:
+            raise ResumeFileTooLarge('PDF content streams exceed the processing limit')
+        self._total_reserved += len(decoded)
+        self._completed.add(key)
+
+
+@contextmanager
+def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | None = None):
+    """Guard pypdf's recursive stream decoding for one extraction request."""
+    budget = _PdfDecodeBudget(max_decoded_bytes)
+    text_limit = max_decoded_bytes if max_text_chars is None else max_text_chars
+    with _PDF_DECODE_LOCK:
+        original_stream_get_data = StreamObject.get_data
+        original_encoded_get_data = EncodedStreamObject.get_data
+        original_text_setattr = TextExtraction.__setattr__
+        original_handle_tj = TextExtraction._handle_tj
+        original_get_text_operands = _text_extractor.get_text_operands
+        original_get_display_str = _text_extractor.get_display_str
+
+        def guarded_stream_get_data(stream):
+            cached = getattr(stream, _BOUNDED_DATA_ATTRIBUTE, None)
+            if cached is not None:
+                return cached
+            budget.preflight(stream)
+            decoded = original_stream_get_data(stream)
+            budget.complete(stream, decoded)
+            setattr(stream, _BOUNDED_DATA_ATTRIBUTE, decoded)
+            return decoded
+
+        def guarded_encoded_get_data(stream):
+            cached = getattr(stream, _BOUNDED_DATA_ATTRIBUTE, None)
+            if cached is not None:
+                return cached
+            budget.preflight(stream)
+            # EncodedStreamObject.get_data creates a temporary decoded stream
+            # and calls StreamObject.get_data on it.  Restore the original base
+            # method for that internal call to avoid double-counting the same
+            # decoded bytes in the request budget.
+            StreamObject.get_data = original_stream_get_data
+            try:
+                decoded = original_encoded_get_data(stream)
+            finally:
+                StreamObject.get_data = guarded_stream_get_data
+            budget.complete(stream, decoded)
+            setattr(stream, _BOUNDED_DATA_ATTRIBUTE, decoded)
+            return decoded
+
+        def guarded_text_setattr(extractor, name, value):
+            if name in {'text', 'output'} and isinstance(value, str):
+                value = _BoundedPdfText(value, text_limit)
+            original_text_setattr(extractor, name, value)
+
+        def append_text(value: str, current: str, *, reverse: bool = False) -> str:
+            """Append mapped PDF text without allocating past the output budget."""
+            if len(current) + len(value) > text_limit:
+                raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+            return value + current if reverse else current + value
+
+        def guarded_get_text_operands(operands, cm_matrix, tm_matrix, font, orientations):
+            """Bound ToUnicode/font-encoding expansion before ``join`` allocates it."""
+            matrix = _text_extraction.mult(tm_matrix, cm_matrix)
+            if _text_extraction.orient(matrix) not in orientations or not operands:
+                return '', False
+            operand = operands[0]
+            if isinstance(operand, str):
+                return operand, True
+
+            encoded = operand
+            if isinstance(font.encoding, str):
+                try:
+                    decoded = encoded.decode(font.encoding, 'surrogatepass')
+                except Exception:
+                    decoded = encoded.decode(
+                        'utf-16-be' if font.encoding == 'charmap' else 'charmap',
+                        'surrogatepass',
+                    )
+                if len(decoded) > text_limit:
+                    raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+                return decoded, False
+
+            decoded = ''
+            for byte in encoded:
+                piece = font.encoding[byte] if byte in font.encoding else bytes((byte,)).decode()
+                decoded = append_text(piece, decoded)
+            return decoded, False
+
+        def guarded_get_display_str(
+            text,
+            cm_matrix,
+            tm_matrix,
+            font_resource,
+            font,
+            text_operands,
+            font_size,
+            rtl_dir,
+            visitor_text,
+        ):
+            """Bound character-map expansion while preserving pypdf's bidi handling."""
+            widths = 0.0
+            for raw_character in text_operands:
+                widths += font.space_width if raw_character == font.space_char else font.get_text_width(raw_character)
+                mapped = font.character_map.get(raw_character, raw_character)
+                codepoint = ord(mapped) if len(mapped) == 1 else 1
+                if (
+                    codepoint <= 0x2F
+                    or 0x3A <= codepoint <= 0x40
+                    or 0x2000 <= codepoint <= 0x206F
+                    or 0x20A0 <= codepoint <= 0x21FF
+                    or codepoint in _text_extraction.CUSTOM_RTL_SPECIAL_CHARS
+                ):
+                    text = append_text(mapped, text, reverse=rtl_dir)
+                elif (
+                    0x0590 <= codepoint <= 0x08FF
+                    or 0xFB1D <= codepoint <= 0xFDFF
+                    or 0xFE70 <= codepoint <= 0xFEFF
+                    or _text_extraction.CUSTOM_RTL_MIN <= codepoint <= _text_extraction.CUSTOM_RTL_MAX
+                ):
+                    if not rtl_dir:
+                        rtl_dir = True
+                        if visitor_text is not None:
+                            visitor_text(text, cm_matrix, tm_matrix, font_resource, font_size)
+                        text = ''
+                    text = append_text(mapped, text, reverse=True)
+                else:
+                    if rtl_dir:
+                        rtl_dir = False
+                        if visitor_text is not None:
+                            visitor_text(text, cm_matrix, tm_matrix, font_resource, font_size)
+                        text = ''
+                    text = append_text(mapped, text)
+            return text, rtl_dir, widths
+
+        def guarded_handle_tj(extractor, text, operands, *args, **kwargs):
+            # Reject a raw text operand before pypdf decodes it through a font
+            # map. This keeps a single malicious operand from creating a large
+            # temporary string before the bounded buffer sees it.
+            raw_size = sum(
+                len(operand)
+                for operand in operands
+                if isinstance(operand, (str, bytes, bytearray))
+            )
+            if len(text) + raw_size > text_limit:
+                raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+            return original_handle_tj(extractor, text, operands, *args, **kwargs)
+
+        StreamObject.get_data = guarded_stream_get_data
+        EncodedStreamObject.get_data = guarded_encoded_get_data
+        TextExtraction.__setattr__ = guarded_text_setattr
+        TextExtraction._handle_tj = guarded_handle_tj
+        _text_extractor.get_text_operands = guarded_get_text_operands
+        _text_extractor.get_display_str = guarded_get_display_str
+        try:
+            yield budget
+        finally:
+            StreamObject.get_data = original_stream_get_data
+            EncodedStreamObject.get_data = original_encoded_get_data
+            TextExtraction.__setattr__ = original_text_setattr
+            TextExtraction._handle_tj = original_handle_tj
+            _text_extractor.get_text_operands = original_get_text_operands
+            _text_extractor.get_display_str = original_get_display_str
+
+
+def _validate_pdf_content_streams(reader, budget: _PdfDecodeBudget) -> None:
+    """Preflight direct page streams before extraction follows resource links."""
+    for page in reader.pages:
+        if '/Contents' not in page:
+            continue
+        contents = _resolve_pdf_object(page.raw_get('/Contents'))
+        streams = list(contents) if isinstance(contents, (ArrayObject, list, tuple)) else [contents]
+        for stream in streams:
+            stream = _resolve_pdf_object(stream)
+            if not isinstance(stream, StreamObject):
+                raise ResumeExtractionError('Could not read a PDF content stream')
+            budget.preflight(stream)
 
 
 SKILL_CLUSTERS = {
@@ -28,19 +415,66 @@ INDUSTRY_KEYWORDS = {
 
 
 class ResumeAnalysisService:
-    def extract_text(self, file_storage):
+    def extract_text(
+        self,
+        file_storage,
+        *,
+        max_bytes: int,
+        max_pages: int = 50,
+        max_text_chars: int = 1_000_000,
+    ):
         filename = (file_storage.filename or '').lower()
-        data = file_storage.read()
+        data = file_storage.read(max_bytes + 1)
         file_storage.stream.seek(0)
 
-        if filename.endswith('.pdf'):
-            reader = PdfReader(io.BytesIO(data))
-            return '\n'.join((page.extract_text() or '') for page in reader.pages).strip()
+        if len(data) > max_bytes:
+            raise ResumeFileTooLarge('Resume file exceeds the upload size limit')
 
-        try:
-            return data.decode('utf-8', errors='ignore').strip()
-        except Exception:
-            return ''
+        if filename.endswith('.pdf'):
+            # PDF readers allow a short binary preamble before the header.
+            # Keep the search bounded so arbitrary leading data cannot bypass
+            # the upload-size and parser limits.
+            header_offset = data[:1024].find(b'%PDF-')
+            if header_offset < 0:
+                raise ResumeExtractionError('Uploaded file is not a valid PDF')
+            # Keep the original bytes: valid PDFs may include a bounded
+            # preamble, and their xref/startxref offsets include that prefix.
+            # PdfReader validates/repairs the bounded stream after the header
+            # check; stripping the prefix would shift those offsets.
+            pdf_data = data
+            try:
+                # Content streams contain drawing operators as well as text,
+                # so allow a bounded overhead over the extracted-text budget.
+                # The guard wraps pypdf itself so page trees, object streams,
+                # fonts, CMaps, and recursively referenced Form XObjects are
+                # all preflighted before pypdf can inflate them.
+                with _bounded_pdf_decode_context(max_text_chars * 2, max_text_chars=max_text_chars) as budget:
+                    reader = PdfReader(io.BytesIO(pdf_data))
+                    if len(reader.pages) > max_pages:
+                        raise ResumeFileTooLarge('PDF has too many pages to process')
+                    _validate_pdf_content_streams(reader, budget)
+                    text_parts = []
+                    extracted_chars = 0
+                    for page in reader.pages:
+                        page_text = page.extract_text() or ''
+                        # Count separators too, so the joined result never exceeds
+                        # the bounded text budget even when a PDF has many pages.
+                        extracted_chars += len(page_text) + (1 if text_parts else 0)
+                        if extracted_chars > max_text_chars:
+                            raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+                        text_parts.append(page_text)
+                    return '\n'.join(text_parts).strip()
+            except ResumeExtractionError:
+                raise
+            except Exception as exc:
+                raise ResumeExtractionError('Could not read the uploaded PDF') from exc
+
+        if b'\x00' in data:
+            raise ResumeExtractionError('Uploaded TXT file contains unsupported binary data')
+        text = data.decode('utf-8-sig', errors='replace')
+        if len(text) > max_text_chars:
+            raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+        return text.strip()
 
     def analyze(self, text):
         normalized = re.sub(r'\s+', ' ', text or '').strip()

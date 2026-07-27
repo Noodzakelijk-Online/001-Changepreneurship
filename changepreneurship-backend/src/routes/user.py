@@ -29,42 +29,30 @@ def get_users():
 
 @user_bp.route('/users', methods=['POST'])
 def create_user():
-    """Create a new user account. Requires authentication (admin path)."""
-    current_user, session, error, status_code = verify_session_token()
+    """Retire the legacy account-creation path.
+
+    There is no administrator role model behind this route, so allowing every
+    authenticated user to create accounts here bypasses the validated public
+    registration flow. Account creation belongs to ``/api/auth/register``.
+    """
+    _current_user, _session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
-
-    data = request.get_json()
-    if not data:
-        return jsonify({'error': 'Request body required'}), 400
-
-    username = data.get('username', '').strip()
-    email = data.get('email', '').strip()
-    password_hash = data.get('password_hash', '')
-
-    if not username or not email or not password_hash:
-        return jsonify({'error': 'username, email and password_hash are required'}), 400
-
-    if User.query.filter_by(email=email).first():
-        return jsonify({'error': 'Email already in use'}), 409
-
-    try:
-        user = User(username=username, email=email, password_hash=password_hash)
-        db.session.add(user)
-        db.session.commit()
-        return jsonify(user.to_dict()), 201
-    except Exception as e:
-        db.session.rollback()
-        from flask import current_app
-        current_app.logger.error(f'[Users] Create user error: {e}')
-        return jsonify({'error': 'Failed to create user'}), 500
+    return jsonify({
+        'error': 'This endpoint is retired',
+        'detail': 'Use POST /api/auth/register for account creation.',
+    }), 410
 
 @user_bp.route('/users/<int:user_id>', methods=['GET'])
 def get_user(user_id):
     current_user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
-    user = User.query.get_or_404(user_id)
+    if current_user.id != user_id:
+        return jsonify({'error': 'Forbidden'}), 403
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
     return jsonify(user.to_dict())
 
 @user_bp.route('/users/<int:user_id>', methods=['PUT'])

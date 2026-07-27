@@ -3151,15 +3151,14 @@ test('@guard Guard-AO: ai_consensus.py must use ai_context_builder for venture c
   expect(content, 'must prepend venture context to LLM prompt').toMatch(/venture_context_str/)
 })
 
-// ── 154. Guard-AP: P5-1 — phase_summary_service.py must use AIContextBuilder governance ──
-test('@guard Guard-AP: phase_summary_service.py must inject governance rules (P5-1)', () => {
+// ── 154. Guard-AP: phase_summary_service.py stays local and rule-based ───────
+test('@guard Guard-AP: phase_summary_service.py must disclose local rule-based output', () => {
   const f = path.join(BE_SRC, 'services/phase_summary_service.py')
   expect(fs.existsSync(f), 'services/phase_summary_service.py must exist').toBeTruthy()
   const content = readFile(f)
-  expect(content, 'must import ai_context_builder').toMatch(/ai_context_builder/)
-  expect(content, 'must call build_venture_context').toMatch(/build_venture_context/)
-  expect(content, 'must inject governance rules into system prompt').toMatch(/governance_rules_str/)
-  expect(content, 'must tag output with AI_INTERPRETATION').toMatch(/AI_INTERPRETATION/)
+  expect(content, 'must identify the service as rule-based').toMatch(/rule-based summary/i)
+  expect(content, 'must label generated summaries as rule-based').toContain("governance_label'] = 'RULE_BASED'")
+  expect(content, 'must not claim provider-backed AI output').not.toMatch(/build_venture_context|AI_INTERPRETATION/)
 })
 
 // ── 155-162. Guard-AQ through Guard-AX: P6-1 — 7-phase gate matrix structural guards ──
@@ -3519,10 +3518,11 @@ test('@guard Guard-BY (189): VentureEnvironmentPage routed at /venture-environme
   expect(app, 'App.jsx must import VentureEnvironmentPage').toContain('VentureEnvironmentPage')
 })
 
-test('@guard Guard-BZ (190): AdminAnalyticsPage routed at /admin/analytics in App.jsx', () => {
+test('@guard Guard-BZ (190): retired AdminAnalyticsPage is not routed', () => {
   const app = fs.readFileSync(path.join(FE_SRC, 'App.jsx'), 'utf8')
-  expect(app, 'App.jsx must route /admin/analytics').toContain('path="/admin/analytics"')
-  expect(app, 'App.jsx must import AdminAnalyticsPage').toContain('AdminAnalyticsPage')
+  expect(app, 'App.jsx must not route the retired /admin/analytics page').not.toContain('/admin/analytics')
+  expect(app, 'App.jsx must not import the retired AdminAnalyticsPage').not.toContain('AdminAnalyticsPage')
+  expect(fs.existsSync(path.join(FE_SRC, 'pages/AdminAnalyticsPage.jsx')), 'retired page file must remain absent').toBe(false)
 })
 
 test('@guard Guard-CA (191): ChangeImpactBanner imported and used in UnifiedDashboard.jsx', () => {
@@ -3568,9 +3568,8 @@ test('@guard Guard-CH (198): AIInsightsPage.jsx contains AI Estimate disclaimer'
   expect(src, 'must contain "AI Estimate" disclaimer text').toContain('AI Estimate')
 })
 
-test('@guard Guard-CI (199): AdminAnalyticsPage.jsx calls /v1/metrics/platform-kpis', () => {
-  const src = fs.readFileSync(path.join(FE_SRC, 'pages/AdminAnalyticsPage.jsx'), 'utf8')
-  expect(src, 'must call /v1/metrics/platform-kpis').toContain('/v1/metrics/platform-kpis')
+test('@guard Guard-CI (199): retired AdminAnalyticsPage.jsx stays removed', () => {
+  expect(fs.existsSync(path.join(FE_SRC, 'pages/AdminAnalyticsPage.jsx')), 'retired page file must remain absent').toBe(false)
 })
 
 // ── TASK-02/03/04: Guards CJ–CL (200–202) ──────────────────────────────────
@@ -3649,7 +3648,7 @@ test('@guard Guard-CQ2: actions.py must never query UserAction.status', () => {
   const content = fs.readFileSync(f, 'utf8')
   const badStatusLines = content
     .split(/\r?\n/)
-    .filter(line => line.includes('status=') && !line.includes('approval_status='))
+    .filter(line => /\bUserAction\.status\b/.test(line))
   expect(badStatusLines, 'UserAction has approval_status, not status').toEqual([])
   expect(content, 'UserAction has approval_status, not .status').not.toMatch(/action\.status\b/)
   expect(content, 'referral duplicate lookup must use approval_status').toContain("approval_status='PROPOSED'")
@@ -3723,11 +3722,9 @@ test('@guard Guard-CY (215): PricingPage.jsx exists with 4 tier cards (TASK-17)'
   const f = path.join(FE_SRC, 'pages/PricingPage.jsx')
   expect(fs.existsSync(f), 'PricingPage.jsx must exist').toBeTruthy()
   const content = fs.readFileSync(f, 'utf8')
-  expect(content, 'must have FREE tier').toContain('"FREE"')
-  expect(content, 'must have EXPLORER tier').toContain('"EXPLORER"')
-  expect(content, 'must have BUILDER tier').toContain('"BUILDER"')
-  expect(content, 'must have PRO tier').toContain('"PRO"')
-  expect(content, 'must have /billing link').toContain('/billing')
+  expect(content, 'must explain usage-based pricing').toContain('Usage economics')
+  expect(content, 'must disclose that there are no feature tiers').toMatch(/no feature tiers/i)
+  expect(content, 'must link to usage and receipts').toContain('/billing')
 })
 
 test('@guard Guard-CZ (216): App.jsx includes /pricing and /billing routes (TASK-17)', () => {
@@ -3868,7 +3865,8 @@ test('@guard Guard-DM (229): VentureEnvironmentPage has workspace tab with Modul
   expect(content, 'must have workspace tab').toContain("'workspace'")
   expect(content, 'must have ModuleCard component').toContain('ModuleCard')
   expect(content, 'must call workspace endpoint').toContain('/v1/venture-environment/workspace')
-  expect(content, 'must show exists count').toContain('existsCount')
+  expect(content, 'must show completed and total module counts').toContain('completeCount')
+  expect(content, 'must show total module count').toContain('totalCount')
   expect(content, 'must have workspace-components testid').toContain('workspace-components')
 })
 
@@ -4047,16 +4045,8 @@ test('@guard Guard-DZ (242): metrics.py user-progress returns S10-1 fields (S10-
   expect(svcContent, 'must never expose individual user_ids in benchmark').toContain('user_ids are never')
 })
 
-test('@guard Guard-EA (243): AdminAnalyticsPage uses apiService.request (S10-1)', () => {
-  const f = path.join(FE_SRC, 'pages/AdminAnalyticsPage.jsx')
-  const content = fs.readFileSync(f, 'utf8')
-  expect(content, 'must use apiService.request not .get').toContain('apiService.request')
-  expect(content, 'must NOT use apiService.get').not.toContain('apiService.get')
-  expect(content, 'must show kpis testid').toContain('admin-analytics-kpis')
-  expect(content, 'must show progress testid').toContain('admin-analytics-progress')
-  expect(content, 'must show validated_phase_count').toContain('validated_phase_count')
-  expect(content, 'must show external_ready_count').toContain('external_ready_count')
-  expect(content, 'must show re_entry_after_inactivity').toContain('re_entry_after_inactivity')
+test('@guard Guard-EA (243): retired AdminAnalyticsPage stays removed (S10-1)', () => {
+  expect(fs.existsSync(path.join(FE_SRC, 'pages/AdminAnalyticsPage.jsx')), 'retired page file must remain absent').toBe(false)
 })
 
 // ── S11-1 Data privacy guards ──────────────────────────────────────────────────

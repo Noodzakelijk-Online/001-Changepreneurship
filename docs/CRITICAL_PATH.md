@@ -21,6 +21,8 @@ The platform-critical path is:
 - Health: `/api/health` in `changepreneurship-backend/src/main.py`.
 - Security headers and production CORS/origin guards: `changepreneurship-backend/src/main.py`.
 - E2E/contract coverage: `playwright/tests/` plus backend tests under `changepreneurship-backend/tests/`.
+- The backend E2E test verifies registration, all seven assessment submissions, persisted dashboard progress, recommendations, response retrieval, authenticated privacy export, and `/api/health`.
+- Phase 085 maps each critical-path requirement to its implementation, tests, documentation, and remaining operational proof in `docs/REQUIREMENTS_TRACEABILITY.md`.
 
 ## Manual Smoke Path
 

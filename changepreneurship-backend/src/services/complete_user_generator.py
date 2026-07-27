@@ -7,6 +7,7 @@ import json
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 from ..models.assessment import db, User, Assessment, AssessmentResponse
+from ..utils.test_fixtures import require_non_production_test_helpers
 
 class CompleteUserGenerator:
     """
@@ -19,13 +20,17 @@ class CompleteUserGenerator:
     def __init__(self, session=None):
         self.session = session or db.session
     
-    def create_complete_user(self):
+    def create_complete_user(
+        self,
+        username='sarah_chen_founder',
+        email='sarah.chen@techvision.io',
+        password='test123',
+    ):
         """
         Create a fully populated test user with 100% completion
         """
+        require_non_production_test_helpers()
         try:
-            username = 'sarah_chen_founder'
-            
             # Check if user exists
             existing_user = self.session.query(User).filter_by(username=username).first()
             if existing_user:
@@ -35,8 +40,8 @@ class CompleteUserGenerator:
                 # Create new user with properly hashed password
                 test_user = User(
                     username=username,
-                    email='sarah.chen@techvision.io',
-                    password_hash=generate_password_hash('test123')
+                    email=email,
+                    password_hash=generate_password_hash(password)
                 )
                 self.session.add(test_user)
                 self.session.commit()

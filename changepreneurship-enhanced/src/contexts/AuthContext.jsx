@@ -11,35 +11,14 @@ export const useAuth = () => {
   return context;
 };
 
-// Development bypass mode - set to false to use real authentication
-const BYPASS_AUTH = false;
-
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(
-    BYPASS_AUTH
-      ? {
-          id: "demo-user",
-          username: "demo",
-          email: "demo@changepreneurship.com",
-        }
-      : null
-  );
-  const [isAuthenticated, setIsAuthenticated] = useState(BYPASS_AUTH);
-  const [isLoading, setIsLoading] = useState(!BYPASS_AUTH);
+  const [user, setUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Initialize authentication state
   useEffect(() => {
-    if (BYPASS_AUTH) {
-      setIsLoading(false);
-      return;
-    }
-
     const initAuth = async () => {
-      if (BYPASS_AUTH) {
-        setIsLoading(false);
-        return;
-      }
-
       // --- Restore from localStorage immediately so page renders before verify round-trip ---
       if (apiService.isAuthenticated()) {
         const cached = apiService.getUserData();
@@ -74,10 +53,6 @@ export const AuthProvider = ({ children }) => {
     initAuth();
   }, []);
   const register = async (userData) => {
-    if (BYPASS_AUTH) {
-      return { success: true, data: { user } };
-    }
-
     try {
       const result = await apiService.register(userData);
       if (result.success && result.data?.user) {
@@ -92,10 +67,6 @@ export const AuthProvider = ({ children }) => {
   };
 
   const login = async (credentials) => {
-    if (BYPASS_AUTH) {
-      return { success: true, data: { user } };
-    }
-
     try {
       const result = await apiService.login(credentials);
 
@@ -111,10 +82,6 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
-    if (BYPASS_AUTH) {
-      return;
-    }
-
     try {
       await apiService.logout();
     } catch (error) {
@@ -126,10 +93,6 @@ export const AuthProvider = ({ children }) => {
   };
 
   const getProfile = async () => {
-    if (BYPASS_AUTH) {
-      return { success: true, data: { user } };
-    }
-
     if (!apiService.isAuthenticated()) {
       return { success: false, error: "Not authenticated" };
     }
@@ -147,10 +110,6 @@ export const AuthProvider = ({ children }) => {
   };
 
   const apiCall = async (endpoint, options = {}) => {
-    if (BYPASS_AUTH) {
-      throw new Error("Auth bypass mode cannot call protected APIs.");
-    }
-
     if (!apiService.isAuthenticated()) {
       throw new Error("Not authenticated");
     }

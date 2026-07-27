@@ -13,7 +13,7 @@
  *   collapsed  — start collapsed (default false)
  */
 import React, { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { FlaskConical, ChevronDown, ChevronUp, CheckCircle2, AlertTriangle, Plus, ArrowRight } from 'lucide-react'
 import apiService from '../../services/api'
 import { useVentureState } from '../../contexts/VentureStateContext'
@@ -31,14 +31,20 @@ const STRENGTH_COLORS = {
 export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phase', minDirect = 0, collapsed = false }) {
   const [open, setOpen] = useState(!collapsed)
   const [evidence, setEvidence] = useState([])
+  const [evidenceTotal, setEvidenceTotal] = useState(0)
+  const [directCount, setDirectCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const { staleEvidence } = useVentureState()
 
   const fetchPhaseEvidence = useCallback(() => {
     setLoading(true)
-    apiService.get(`/v1/evidence?phase=${phaseNum}`)
+    apiService.get(`/v1/evidence?phase=${phaseNum}&per_page=3`)
       .then(res => {
-        if (res.success) setEvidence(res.data?.entries ?? [])
+        if (res.success) {
+          setEvidence(res.data?.entries ?? [])
+          setEvidenceTotal(res.data?.total ?? 0)
+          setDirectCount(res.data?.matching_direct_count ?? 0)
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false))
@@ -54,10 +60,6 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
     window.addEventListener('cp:evidence-added', onAdded)
     return () => window.removeEventListener('cp:evidence-added', onAdded)
   }, [fetchPhaseEvidence])
-
-  const directCount = evidence.filter(e =>
-    e.strength === 'DIRECT' || e.strength === 'BEHAVIORAL'
-  ).length
 
   const hasStale = staleEvidence.some(s => s.phase === phaseNum)
   const gapMet = minDirect === 0 ? true : directCount >= minDirect
@@ -84,7 +86,7 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
             Evidence for {phaseLabel}
           </span>
           <span className="ml-2 text-xs text-slate-500">
-            {loading ? '…' : `${evidence.length} item${evidence.length !== 1 ? 's' : ''} recorded`}
+            {loading ? '…' : `${evidenceTotal} item${evidenceTotal !== 1 ? 's' : ''} recorded`}
             {minDirect > 0 && !loading && (
               <span className={`ml-2 ${gapMet ? 'text-emerald-400' : 'text-amber-400'}`}>
                 · {directCount}/{minDirect} direct
@@ -97,7 +99,7 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
             Needed for gate
           </span>
         )}
-        {gapMet && evidence.length > 0 && (
+        {gapMet && evidenceTotal > 0 && (
           <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
         )}
         {open
@@ -139,13 +141,13 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
                   <span className="text-slate-400 truncate">{e.description}</span>
                 </div>
               ))}
-              {evidence.length > 3 && (
-                <p className="text-[11px] text-slate-600">+{evidence.length - 3} more in ledger</p>
+              {evidenceTotal > evidence.length && (
+                <p className="text-[11px] text-slate-600">+{evidenceTotal - evidence.length} more in ledger</p>
               )}
             </div>
           )}
 
-          {!loading && evidence.length === 0 && (
+          {!loading && evidenceTotal === 0 && (
             <p className="text-xs text-slate-600 italic">No evidence recorded for this phase yet.</p>
           )}
 
