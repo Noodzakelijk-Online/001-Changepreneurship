@@ -37,11 +37,23 @@ def app():
         # configured test database is actually used; otherwise tests mutate a
         # persistent, partially-created SQLite file between runs.
         db.session.remove()
-        engines = db._app_engines[_app]
+        engines_by_app = getattr(db, '_app_engines', None)
+        make_engine = getattr(db, '_make_engine', None)
+        try:
+            engines = engines_by_app[_app]
+            supports_reset = callable(make_engine) and hasattr(engines, 'clear')
+        except (AttributeError, KeyError, TypeError):
+            supports_reset = False
+        if not supports_reset:
+            db.engine.dispose()
+            pytest.fail(
+                'Flask-SQLAlchemy no longer exposes the engine-reset hooks '
+                'required by this isolated in-memory test fixture.'
+            )
         for engine in engines.values():
             engine.dispose()
         engines.clear()
-        engines[None] = db._make_engine(
+        engines[None] = make_engine(
             None,
             {'url': _app.config['SQLALCHEMY_DATABASE_URI']},
             _app,

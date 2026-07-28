@@ -19,6 +19,27 @@ from src.services.resume_analysis_service import (
 )
 
 
+class _ScannerSocket:
+    def __init__(self, response):
+        self.response = response
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def settimeout(self, _timeout):
+        pass
+
+    def sendall(self, _data):
+        pass
+
+    def recv(self, _size):
+        response, self.response = self.response, b''
+        return response
+
+
 def _register(client, username: str):
     response = client.post('/api/auth/register', json={
         'username': username,
@@ -285,6 +306,27 @@ def test_resume_upload_rejects_when_configured_scanner_is_unreachable(client, ap
 
     assert response.status_code == 503
     assert response.json['error'] == 'Upload safety scanner is unavailable'
+
+
+def test_resume_upload_reports_detected_malware_as_a_client_error(client, app, monkeypatch):
+    registration = _register(client, 'scanner_detected_resume')
+    monkeypatch.setitem(app.config, 'UPLOAD_MALWARE_SCANNER', 'clamav')
+    monkeypatch.setitem(app.config, 'UPLOAD_MALWARE_SCANNER_HOST', 'scanner.internal')
+    monkeypatch.setattr(
+        upload_malware_scanner.socket,
+        'create_connection',
+        lambda *_args: _ScannerSocket(b'stream: Eicar-Test-Signature FOUND\0'),
+    )
+
+    response = _resume_request(
+        client,
+        {'Authorization': f"Bearer {registration['session_token']}"},
+        b'Product manager with customer research experience. ' * 3,
+        'resume.txt',
+    )
+
+    assert response.status_code == 422
+    assert response.json['error'] == 'Uploaded file failed the safety scan'
 
 
 def test_resume_upload_sanitizes_a_path_traversal_filename_without_writing_to_disk(client, monkeypatch):

@@ -10,7 +10,11 @@ from src.services.resume_analysis_service import (
     ResumeExtractionError,
     ResumeFileTooLarge,
 )
-from src.services.upload_malware_scanner import UploadMalwareScanner, UploadScanError
+from src.services.upload_malware_scanner import (
+    UploadMalwareScanner,
+    UploadScanError,
+    UploadThreatDetectedError,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 from src.utils.production_config import is_production_environment
@@ -91,6 +95,9 @@ def upload_resume():
         return jsonify({'error': str(exc)}), 413
     except ResumeExtractionError as exc:
         return jsonify({'error': str(exc)}), 400
+    except UploadThreatDetectedError as exc:
+        current_app.logger.warning('Resume upload blocked by malware scanner: %s', exc)
+        return jsonify({'error': str(exc)}), 422
     except UploadScanError as exc:
         current_app.logger.warning('Resume upload rejected by safety scanner: %s', exc)
         return jsonify({'error': str(exc)}), 503
