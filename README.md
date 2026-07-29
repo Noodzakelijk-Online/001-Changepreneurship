@@ -1,380 +1,167 @@
-# Changepreneurship Platform Codebase
+# Changepreneurship
 
-## 🎉 **Complete 7-Part Entrepreneurship Assessment Platform**
+## Venture-building simplified.
 
-This package contains the Changepreneurship platform codebase with database integration, user authentication, assessment persistence, analytics, AI/provider integration points, and Docker deployment support. Production use requires the verification steps and operational safeguards documented in `docs/`.
+Changepreneurship is an evidence-led venture-building operating system for founders. It helps a founder move from personal readiness and a raw idea to validated decisions, experiments, operating plans, and a durable venture record.
 
-## 🌐 **Live Demo**
+The experience is intentionally simple: the founder focuses on the decision in front of them, the evidence behind it, and the next action. Changepreneurship connects the relevant business methods and frameworks in the background so the founder is not overloaded with a catalogue of models, templates, or jargon.
 
-**Deployment note**: No deployment URL in this README should be treated as production evidence. Verify the current deployment target, credentials, provider keys, database, cache, migrations, and privacy controls before using the platform with real user data.
+> This repository is the application source code. It is not a claim that a live production deployment is available. Follow the [live-launch runbook](docs/LIVE_LAUNCH_RUNBOOK.md) before handling real customer data.
 
-## 📦 **Package Contents**
+## What the product does
 
-### **Backend (Flask) - `changepreneurship-backend/`**
+### Guides a founder through a coherent venture journey
 
-- **Complete REST API** with authentication and assessment endpoints
-- **SQLite Database** with comprehensive schema
-- **User Management** with secure session handling
-- **Assessment Progress Tracking** and data persistence
-- **Analytics API** for dashboard insights
+The product structures venture building into seven connected areas:
 
-### **Frontend (React) - `changepreneurship-enhanced/`**
+| Area | Founder outcome |
+| --- | --- |
+| 1. Self discovery | A grounded founder-readiness view, including constraints and operating conditions. |
+| 2. Idea discovery | A clearer venture concept, problem, intended customer, and value direction. |
+| 3. Market research | Evidence about demand, alternatives, stakeholders, and market assumptions. |
+| 4. Business pillars | A coherent set of business-model, positioning, delivery, and viability choices. |
+| 5. Product concept testing | A testable concept, learning plan, and decision criteria. |
+| 6. Business development | Choices about resources, operating environment, relationships, and execution. |
+| 7. Business prototype testing | Evidence from real-world testing and a responsible next-step decision. |
 
-- **Complete 7-part assessment framework**
-- **User authentication** with beautiful modals
-- **Real-time progress tracking** across all phases
-- **Analytics dashboard** with comprehensive insights
-- **Professional UI/UX** with dark theme and orange branding
+The journey is adaptive: progress, evidence gaps, contradictions, and venture context affect what the founder sees next. It does not treat completing a questionnaire as proof that a venture is ready.
 
-## 🚀 **Key Features**
+### Keeps the Venture Brain behind the scenes
 
-### **✅ Complete Assessment Framework:**
+The Venture Brain maintains **44 connected venture components** - for example customer system, value proposition, economic model, operations, governance, risk, and performance learning. It uses a private business-knowledge catalogue to connect a founder's inputs to:
 
-1. **Self-Discovery Assessment** - Entrepreneurial personality analysis
-2. **Idea Discovery** - Business opportunity identification
-3. **Market Research** - Competitive analysis and validation
-4. **Business Pillars Planning** - Comprehensive business plan development
-5. **Product Concept Testing** - Market acceptability and pricing validation
-6. **Business Development** - Strategic decision-making and resource alignment
-7. **Business Prototype Testing** - Complete business model validation
+- the venture component that needs attention;
+- dependencies and missing information;
+- an evidence request;
+- a decision framing; and
+- a practical next action.
 
-### **✅ Database Integration:**
+Founders do not need to learn or navigate the underlying frameworks. They receive a focused Builder experience: describe the current state, desired state, accountable owner, and key assumption; then review the resulting decision and evidence request.
 
-- **User Registration/Login** with secure authentication (username or email)
-- **Session Management** with persistent login
-- **Assessment Progress** automatically saved to database
-- **Cross-device Continuity** - users can continue on any device
-- **Data Export** capabilities for users
+### Turns activity into accountable progress
 
-### **✅ Advanced Features:**
+The platform includes:
 
-- **AI-Powered Recommendations** with success probability analysis
-- **Venture Brain and Builder** — 44 connected, persistent venture components. The Brain maps the private MBA knowledge catalogue to the relevant component, evidence request and next action; founders are never asked to navigate the underlying frameworks.
-- **Usage billing** — live provider-token cost is metered, settled against actual usage and billed at direct cost × 2.5. There are no subscription access tiers.
-- **User Dashboard** with comprehensive analytics
-- **Progress Tracking** across all 7 phases
-- **Authentication Bypass Mode** for testing (configurable)
-- **Responsive Design** works on all devices
-- **Redis-backed Caching** for session tokens and principles dataset
-- **PostgreSQL-ready** with automated Alembic migrations on container start
-- **Healthcheck Endpoints & Docker Healthchecks** for observability
-- **SPA Routing via BrowserRouter + nginx fallback** in production container
+- venture profile and cross-phase synthesis;
+- a founder operating matrix and readiness signals;
+- evidence ledger, assumptions, contradiction detection, and change-impact prompts;
+- guided actions, manual-confirmation boundaries, and professional-referral flows;
+- phase deliverables with approval, regeneration, version history, and print-ready export;
+- venture cockpit, post-journey, stabilization, re-entry, and graduation paths; and
+- privacy controls for exporting or deleting a founder's data.
 
-## 🛠️ **Setup Instructions**
+### Uses AI carefully
 
-### **🐳 Docker Deployment (Recommended)**
+When an approved provider is configured, Changepreneurship can generate contextual summaries, recommendations, and consensus-oriented insights. AI output is support for a founder's decision-making - not a substitute for evidence, professional advice, or validation.
 
-**Prerequisites:**
-- Docker Desktop installed and running
-- 4GB+ RAM available
-- Ports 80, 5000, 5432, 6379 available
+The application is designed to fail safely when a provider cannot be used: it does not manufacture a successful AI result. Live provider usage is metered, and prepaid credit replenishment is optional and uses Stripe-hosted one-time Checkout with signed webhooks.
 
-**Quick Start:**
+## Product principles
+
+1. **Founder clarity over framework overload.** The product translates complexity into a clear current decision and next action.
+2. **Evidence before confidence.** Assumptions remain visible until direct evidence supports them.
+3. **Venture context is connected.** A choice about market, money, team, or delivery should influence the related parts of the venture.
+4. **No false readiness.** Missing evidence, contradictions, safety constraints, and unvalidated phases should slow down claims - not be hidden.
+5. **Founder data stays under the founder's control.** Authentication, privacy export/deletion, and access boundaries are first-class product concerns.
+6. **Actions remain controlled.** Higher-impact actions require clear policy boundaries and confirmation; untrusted inputs must not trigger autonomous execution.
+
+## Architecture
+
+| Layer | Technology and responsibility |
+| --- | --- |
+| Founder application | React 19, Vite, Tailwind CSS, Radix UI, and a responsive dashboard experience. |
+| Product API | Flask 3 and SQLAlchemy services for assessments, venture state, evidence, actions, privacy, billing, and integrations. |
+| Persistence and runtime | PostgreSQL, Redis, Alembic migrations, Docker Compose, Caddy reverse proxy, and health checks. |
+| AI and commercial controls | Configurable LLM providers, cost/credit controls, safe fallback behavior, optional Stripe prepaid-credit Checkout. |
+| Quality controls | Unit/API tests, frontend lint/build checks, Playwright smoke tests, and documented acceptance criteria. |
+
+The canonical frontend is in `changepreneurship-enhanced/`; the API and domain services are in `changepreneurship-backend/`. Founder sessions use the backend registration and login flow; there is no client-side authentication bypass.
+
+## Run locally
+
+### Prerequisites
+
+- Docker Desktop with Docker Compose
+- Git
+- A private `.env` file created from `.env.example`
+
+### Start the stack
+
 ```bash
-# 1. Clone repository
 git clone https://github.com/Noodzakelijk-Online/001-Changepreneurship.git
 cd 001-Changepreneurship
 
-# 2. Configure environment
-# Copy .env.example to .env and set real PostgreSQL, Redis, Flask and Caddy
-# secrets. Compose refuses to start when any of those values are blank.
-# If a live LLM provider key is configured, also set its current EUR-per-million
-# input and output token prices.
-
-# 3. Start the stack
-docker compose up -d --build
-
-# 4. Check status
-docker compose ps
-
-# 5. View logs
-docker compose logs -f
-
-# 6. Create test user (optional; non-production with ENABLE_TEST_HELPERS=true)
-docker exec changepreneurship-backend python seed_database.py
-```
-
-**Access the application:**
-- Frontend: http://localhost
-- Backend API: http://localhost:5000
-- API Docs: http://localhost:5000/api/docs
-
-**Test users:**
-Seeded/demo users are for local or E2E verification only. They must never be enabled, advertised, or accepted as production access.
-
-### Venture Brain data contract
-
-Every founder receives the same high-level Builder experience: describe the
-current state, desired state, accountable owner and key assumption. Behind that
-surface, Changepreneurship maintains a private master index of MBA concepts and
-maps relevant methods into one of 44 venture components. Each component keeps a
-durable record of its definition, boundaries, applicability, maturity, evidence,
-dependencies, stakeholders, capabilities, processes and activities, policies
-and business rules, systems, financial effects, metrics and thresholds, risks,
-obligations, decisions, actions, target/review dates and history. Framework
-names and routing context are intentionally not returned to the founder.
-
-### Commercial and launch gates
-
-- Live AI usage is refused unless both current provider price inputs are configured; this prevents invented usage receipts.
-- Optional prepaid-credit replenishment uses Stripe-hosted one-time Checkout, never a subscription. Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PUBLIC_BASE_URL`, then register the signed webhook endpoint at `/api/v1/billing/stripe/webhook` before accepting payments.
-- Confirm the real deployment domain, DNS/TLS issuance, database backup and restore, monitoring, and privacy/legal review before processing customer data.
-
-See [the live-launch runbook](docs/LIVE_LAUNCH_RUNBOOK.md) for the exact deployment, Stripe webhook and operational acceptance steps.
-
-### **Database Migrations (Inside Docker):**
-
-```bash
-# Apply migrations
-docker exec changepreneurship-backend flask db upgrade
-
-# Generate new migration (after model changes)
-docker exec changepreneurship-backend flask db migrate -m "describe changes"
-```
-
-### **Full-Stack Deployment:**
-
-1. Build the React frontend: `npm run build`
-2. Copy build files to Flask static directory: `cp -r dist/* ../changepreneurship-backend/src/static/`
-3. Run Flask backend: `python src/main.py`
-4. Access at: `http://localhost:5000`
-
-## 🔧 **Configuration Options**
-
-### **Authentication:**
-
-The frontend has no client-side authentication bypass. Every user session is
-created through the backend login or registration flow. Deterministic test
-fixtures and mock controls require explicit non-production test helpers and
-are visibly labelled as local test-only.
-
-### **Database Configuration:**
-
-In `/changepreneurship-backend/src/main.py`:
-
-- SQLite database automatically created as `assessment.db`
-- Modify database URI for PostgreSQL/MySQL if needed
-
-### **API Configuration:**
-
-In `/changepreneurship-enhanced/src/services/api.js`:
-
-- Update `BASE_URL` for production deployment
-- Configure CORS settings in Flask backend
-
-## 📊 **Database Schema**
-
-### **Core Tables:**
-
-- **users** - User accounts and authentication
-- **user_sessions** - Session management
-- **entrepreneur_profiles** - Assessment results and archetypes
-- **assessments** - Assessment progress tracking
-- **assessment_responses** - Individual question responses
-
-### **Key Features:**
-
-- **Automatic table creation** on first run
-- **JSON field support** for complex data structures
-- **Cascade delete** for data integrity
-- **Timestamp tracking** for all records
-
-## 🎯 **Testing Guide**
-
-### **Direct Phase Access (Recommended for Testing):**
-
-- **Phase 1**: `/assessment?phase=1` (Self Discovery)
-- **Phase 2**: `/assessment?phase=2` (Idea Discovery)
-- **Phase 3**: `/assessment?phase=3` (Market Research)
-- **Phase 4**: `/assessment?phase=4` (Business Pillars)
-- **Phase 5**: `/assessment?phase=5` (Product Concept Testing)
-- **Phase 6**: `/assessment?phase=6` (Business Development)
-- **Phase 7**: `/assessment?phase=7` (Business Prototype Testing)
-
-### **User Dashboard:**
-
-- Access at `/user-dashboard` (requires authentication)
-- View progress, analytics, and insights
-- Export assessment data
-
-### **AI Recommendations:**
-
-- Access at `/ai-recommendations`
-- View success probability and personalized insights
-
-## 🔐 **Security Features**
-
-### **Authentication:**
-
-- **Password hashing** with Werkzeug
-- **Secure session tokens** (32-byte URL-safe)
-- **Session expiration** management
-- **Email validation** and password strength requirements
-
-### **API Security:**
-
-- **CORS configuration** for cross-origin requests
-- **Protected routes** requiring authentication
-- **Input validation** and sanitization
-- **Error handling** without information leakage
-
-## 📈 **Analytics & Insights**
-
-### **User Analytics:**
-
-- **Progress tracking** across all 7 phases
-- **Time investment** monitoring
-- **Completion rates** and milestones
-- **Achievement system** with unlockable badges
-
-### **Assessment Analytics:**
-
-- **Response analysis** and pattern recognition
-- **Success probability** calculation
-- **Entrepreneur archetype** determination
-- **Personalized recommendations** based on progress
-
-## 🚀 **Deployment**
-
-### **🐳 Docker (Recommended - Production Ready)**
-
-**Complete stack with PostgreSQL, Redis, Backend, and Frontend:**
-
-```bash
-# 1. Configure environment
+# Create a local, uncommitted configuration file.
 cp .env.example .env
-# Edit .env with your GROQ_API_KEY, SECRET_KEY, etc.
 
-# 2. Start the stack
-docker compose up -d --build
+# Replace every CHANGE_ME value before starting. Keep real provider and Stripe
+# credentials blank unless you intend to configure and verify those integrations.
+docker compose up --build -d
 
-# 3. Check services
 docker compose ps
+curl http://localhost:5000/api/health
 ```
 
-**Services:**
-- Frontend (nginx): http://localhost
-- Backend API: http://localhost:5000 (health: /api/health)
-- PostgreSQL: localhost:5432 (internal: postgres:5432)
-- Redis: localhost:6379 (internal: redis:6379)
+For local access, the frontend container is exposed at `http://localhost:3000` and the backend health endpoint at `http://localhost:5000/api/health`. Caddy serves the configured HTTPS origin on ports 80 and 443; configure its domain, DNS, and secrets before treating it as a public deployment.
 
-**Automations:**
-- Database migrations run automatically on backend startup
-- Health checks ensure dependency readiness
-- Session caching via Redis (30 day TTL)
-- Principles dataset caching (1-5 min TTL)
+Do not set `ENABLE_TEST_HELPERS=true` in a production environment. Production startup is designed to reject that configuration.
 
-**SPA Routing:**
-- Frontend uses BrowserRouter
-- nginx.conf handles `try_files` fallback to index.html
+### Run checks
 
-**Useful Commands:**
 ```bash
-# View logs
-docker compose logs -f backend
-docker compose logs -f frontend
+# Backend
+cd changepreneurship-backend
+python -m pytest tests -q
 
-# Restart services
-docker compose restart backend
+# Frontend (pnpm 10.4.1 is pinned by package.json)
+cd ../changepreneurship-enhanced
+pnpm install --frozen-lockfile
+pnpm run lint
+pnpm run test
+pnpm run build
 
-# Rebuild after code changes
-docker compose build --no-cache backend
-docker compose up -d
-
-# Run migrations manually
-docker exec changepreneurship-backend flask db upgrade
-
-# Create test user (non-production with ENABLE_TEST_HELPERS=true)
-docker exec changepreneurship-backend python seed_database.py
-
-# Stop everything
-docker compose down
+# Browser smoke tests, with a non-production stack running
+cd ../playwright
+npm test -- --grep @smoke
 ```
 
-### **☁️ Cloud Deployment**
+See [acceptance tests](docs/ACCEPTANCE_TESTS.md) for the current required checks and [the operator runbook](docs/OPERATOR_RUNBOOK.md) for operating procedures.
 
-- **Heroku / Render** – Use gunicorn + auto migrations (adapt entrypoint)
-- **AWS/GCP** – Deploy container images or use managed services
-- **Vercel/Netlify** – Frontend only (configure `VITE_API_BASE` to backend URL)
+## Configuration and safety
 
-**Note:** Local venv development is deprecated. Use Docker for consistent environment.
-	* Duplicate table errors -> confirm you are not invoking `db.create_all()` on Postgres (code already skips it). Remove any manual create scripts.
-	* Connection refused -> check `DATABASE_URL`, Postgres running, and firewall/port 5432.
+Never commit `.env` files, provider keys, customer data, local databases, logs, uploads, or test reports.
 
-Summary: Outside Docker the only extra step vs. containers is to call `python migrate_upgrade.py` manually (the Docker entrypoint does this automatically). All other runtime behavior (CORS, caching, routes, migrations) is identical.
+Before a real launch, complete these external gates:
 
-## 📝 **File Structure**
+- configure real database, Redis, Flask, Caddy, and allowed-origin secrets;
+- run migrations and verify backup and restore procedures;
+- configure provider credentials and current token-cost inputs if AI is enabled;
+- configure Stripe secrets and register the signed webhook before offering prepaid credits;
+- verify the real domain, DNS, TLS, monitoring, and privacy/legal controls; and
+- complete the documented critical-path and browser checks against the running stack.
 
-```
-changepreneurship-final-package/
-├── changepreneurship-backend/          # Flask Backend
-│   ├── src/
-│   │   ├── main.py                     # Main Flask application
-│   │   ├── models/                     # Database models
-│   │   │   ├── user.py                 # User model
-│   │   │   └── assessment.py           # Assessment models
-│   │   ├── routes/                     # API routes
-│   │   │   ├── auth.py                 # Authentication endpoints
-│   │   │   ├── assessment.py           # Assessment endpoints
-│   │   │   └── analytics.py            # Analytics endpoints
-│   │   └── static/                     # Frontend build files
-│   ├── requirements.txt                # Python dependencies
-│   └── venv/                          # Virtual environment
-├── changepreneurship-enhanced/         # React Frontend
-│   ├── src/
-│   │   ├── components/                 # React components
-│   │   │   ├── assessment/             # Assessment components
-│   │   │   ├── auth/                   # Authentication components
-│   │   │   ├── dashboard/              # Dashboard components
-│   │   │   └── ui/                     # UI components
-│   │   ├── contexts/                   # React contexts
-│   │   │   ├── AuthContext.jsx         # Authentication state
-│   │   │   └── AssessmentContext.jsx   # Assessment state
-│   │   ├── services/                   # API services
-│   │   │   └── api.js                  # Backend API client
-│   │   ├── hooks/                      # Custom hooks
-│   │   │   └── useAssessmentAPI.js     # Assessment API hook
-│   │   ├── App.jsx                     # Main application
-│   │   └── main.jsx                    # Application entry point
-│   ├── package.json                    # Node.js dependencies
-│   ├── vite.config.js                  # Vite configuration
-│   └── dist/                          # Production build
-└── README.md                          # This file
+The repository includes local/test helpers for deterministic development and E2E testing. They are deliberately unavailable unless explicitly enabled outside production.
+
+## Repository map
+
+```text
+changepreneurship-enhanced/   React founder experience
+changepreneurship-backend/    Flask API, domain services, models, and migrations
+playwright/                   Browser smoke tests
+docs/                         Acceptance criteria, security notes, audits, and runbooks
+docker-compose.yml            Local/deployment-oriented service stack
+.env.example                  Safe configuration template (never commit a real .env)
 ```
 
-## 🎯 **Next Steps**
+## Operational documentation
 
-### **Immediate:**
+- [Acceptance tests](docs/ACCEPTANCE_TESTS.md)
+- [Security controls and requirements](docs/SECURITY.md)
+- [Operator runbook](docs/OPERATOR_RUNBOOK.md)
+- [Live-launch runbook](docs/LIVE_LAUNCH_RUNBOOK.md)
+- [Critical-path checks](docs/CRITICAL_PATH.md)
+- [Latest verification report](docs/FINAL_VERIFICATION_REPORT.md)
 
-1. **Test all 7 assessment phases** using direct URLs
-2. **Verify user authentication** and session management
-3. **Check database integration** and data persistence
-4. **Review analytics dashboard** functionality
+## Status
 
-### **Production Deployment:**
-
-1. **Configure production database** (PostgreSQL recommended)
-2. **Set up environment variables** for sensitive data
-3. **Configure domain and SSL** certificates
-4. **Set up monitoring** and logging
-5. **Implement backup strategy** for user data
-
-### **Future Enhancements:**
-
-1. **Email integration** for assessment results
-2. **Payment processing** for premium features
-3. **Mobile app** development
-4. **Advanced analytics** and reporting
-5. **Integration** with business tools and CRMs
-
-## 📞 **Support**
-
-This is an active entrepreneurship assessment platform codebase. Treat production readiness as evidence-based: run the tests, migrations, Docker checks, provider checks, privacy verification, and critical-path smoke test before deployment.
-
-**Platform Status**: Partial verification recorded in `docs/FINAL_VERIFICATION_REPORT.md`
-**Last Updated**: October 2025
-**Version**: 2.1 (Docker, Redis Caching, Healthchecks)
-
----
-
-Before real-world use, complete the remaining items in `docs/GOAL_COMPLETION_MATRIX.md` and `docs/FINAL_VERIFICATION_REPORT.md`.
+The repository has locally verified application checks recorded in `docs/`, but a live deployment is an external operational milestone. Do not infer production readiness from this README, a build, or a health endpoint alone.
