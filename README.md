@@ -1,91 +1,96 @@
+<div align="center">
+
 # Changepreneurship
 
-## Venture-building simplified.
+### Venture-building simplified.
 
-Changepreneurship is an evidence-led venture-building operating system for founders. It helps a founder move from personal readiness and a raw idea to validated decisions, experiments, operating plans, and a durable venture record.
+**An evidence-led operating system that helps founders turn a venture idea into clear decisions, practical experiments, and a venture they can actually run.**
 
-The experience is intentionally simple: the founder focuses on the decision in front of them, the evidence behind it, and the next action. Changepreneurship connects the relevant business methods and frameworks in the background so the founder is not overloaded with a catalogue of models, templates, or jargon.
+[![CI](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/workflows/ci.yml/badge.svg)](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/workflows/ci.yml)
 
-> This repository is the application source code. It is not a claim that a live production deployment is available. Follow the [live-launch runbook](docs/LIVE_LAUNCH_RUNBOOK.md) before handling real customer data.
+</div>
 
-## What the product does
+---
 
-### Guides a founder through a coherent venture journey
+## Stay with the bigger picture
 
-The product structures venture building into seven connected areas:
+Founders should not have to learn dozens of business frameworks before they can move forward. Changepreneurship keeps the experience focused on three things:
 
-| Area | Founder outcome |
-| --- | --- |
-| 1. Self discovery | A grounded founder-readiness view, including constraints and operating conditions. |
-| 2. Idea discovery | A clearer venture concept, problem, intended customer, and value direction. |
-| 3. Market research | Evidence about demand, alternatives, stakeholders, and market assumptions. |
-| 4. Business pillars | A coherent set of business-model, positioning, delivery, and viability choices. |
-| 5. Product concept testing | A testable concept, learning plan, and decision criteria. |
-| 6. Business development | Choices about resources, operating environment, relationships, and execution. |
-| 7. Business prototype testing | Evidence from real-world testing and a responsible next-step decision. |
+> **What is the decision? What evidence do we need? What should happen next?**
 
-The journey is adaptive: progress, evidence gaps, contradictions, and venture context affect what the founder sees next. It does not treat completing a questionnaire as proof that a venture is ready.
+Behind that simple experience, the Venture Brain connects business knowledge, venture context, dependencies, assumptions, and evidence. The frameworks stay in the background; the founder stays in control.
 
-### Keeps the Venture Brain behind the scenes
+```mermaid
+flowchart LR
+    F[Founder context] --> B[Changepreneurship Brain]
+    B --> D[Clear decision]
+    B --> E[Evidence to collect]
+    B --> A[Practical next action]
+    E --> V[Living venture record]
+    D --> V
+    A --> V
+```
 
-The Venture Brain maintains **44 connected venture components** - for example customer system, value proposition, economic model, operations, governance, risk, and performance learning. It uses a private business-knowledge catalogue to connect a founder's inputs to:
+## From possibility to a defensible next move
 
-- the venture component that needs attention;
-- dependencies and missing information;
-- an evidence request;
-- a decision framing; and
-- a practical next action.
+| | Founder focus | What changes |
+| --- | --- | --- |
+| 🧭 **1. Understand** | Readiness, motivation, constraints, and operating conditions | A grounded view of what is possible now. |
+| 💡 **2. Define** | Problem, customer, value direction, and venture concept | A clearer venture worth investigating. |
+| 🔎 **3. Validate** | Demand, alternatives, assumptions, and market signals | Evidence replaces intuition where it matters most. |
+| 🧱 **4. Design** | Business model, positioning, delivery, and viability | The choices start to form a coherent system. |
+| 🧪 **5. Test** | Concepts, experiments, learning criteria, and feedback | Claims become testable. |
+| ⚙️ **6. Build** | Resources, operating environment, relationships, and execution | The venture becomes more actionable and accountable. |
+| 🚀 **7. Prove** | Prototype evidence and responsible next-step decisions | A clearer basis to continue, adapt, pause, or scale. |
 
-Founders do not need to learn or navigate the underlying frameworks. They receive a focused Builder experience: describe the current state, desired state, accountable owner, and key assumption; then review the resulting decision and evidence request.
+The journey is adaptive. Progress, evidence gaps, contradictions, and venture context determine what the founder needs next. Completing a questionnaire is never treated as proof that a venture is ready.
 
-### Turns activity into accountable progress
+## What founders get
 
-The platform includes:
+| A living venture record | Evidence-led decisions | Guided momentum |
+| --- | --- | --- |
+| Cross-phase venture profile, founder operating matrix, and connected venture components. | Assumptions, evidence ledger, contradiction checks, change-impact prompts, and decision framing. | Action cards, deliverables, version history, print-ready exports, and post-journey paths. |
 
-- venture profile and cross-phase synthesis;
-- a founder operating matrix and readiness signals;
-- evidence ledger, assumptions, contradiction detection, and change-impact prompts;
-- guided actions, manual-confirmation boundaries, and professional-referral flows;
-- phase deliverables with approval, regeneration, version history, and print-ready export;
-- venture cockpit, post-journey, stabilization, re-entry, and graduation paths; and
-- privacy controls for exporting or deleting a founder's data.
+### The Venture Brain, kept out of the way
 
-### Uses AI carefully
+The Brain maintains **44 connected venture components** - including customer system, value proposition, economic model, operations, governance, risk, and performance learning.
 
-When an approved provider is configured, Changepreneurship can generate contextual summaries, recommendations, and consensus-oriented insights. AI output is support for a founder's decision-making - not a substitute for evidence, professional advice, or validation.
+For every component, it connects the founder's current input to the relevant dependency, evidence request, decision framing, and next action. A founder does not need to navigate the underlying models or see internal routing logic. They describe their current state, desired state, accountable owner, and key assumption; Changepreneurship handles the complexity in the background.
 
-The application is designed to fail safely when a provider cannot be used: it does not manufacture a successful AI result. Live provider usage is metered, and prepaid credit replenishment is optional and uses Stripe-hosted one-time Checkout with signed webhooks.
+## Built to keep founders in control
 
-## Product principles
+- **Evidence before confidence.** Assumptions remain visible until direct evidence supports them.
+- **No false readiness.** Missing evidence, contradictions, safety constraints, and unvalidated phases slow down claims instead of being hidden.
+- **AI is support, not authority.** Configured providers can generate contextual summaries and consensus-oriented insights, but never replace evidence, professional advice, or validation.
+- **Controlled actions.** Higher-impact actions use policy boundaries and confirmation. Untrusted input cannot silently trigger autonomous execution.
+- **Founder data matters.** Authentication, privacy export/deletion, and resource-level access boundaries are part of the product, not an afterthought.
 
-1. **Founder clarity over framework overload.** The product translates complexity into a clear current decision and next action.
-2. **Evidence before confidence.** Assumptions remain visible until direct evidence supports them.
-3. **Venture context is connected.** A choice about market, money, team, or delivery should influence the related parts of the venture.
-4. **No false readiness.** Missing evidence, contradictions, safety constraints, and unvalidated phases should slow down claims - not be hidden.
-5. **Founder data stays under the founder's control.** Authentication, privacy export/deletion, and access boundaries are first-class product concerns.
-6. **Actions remain controlled.** Higher-impact actions require clear policy boundaries and confirmation; untrusted inputs must not trigger autonomous execution.
+When a configured AI provider cannot be used, the application fails safely rather than manufacturing a successful result. Live usage is metered; optional prepaid-credit replenishment uses Stripe-hosted one-time Checkout and signed webhooks.
 
-## Architecture
+## For builders and operators
+
+<details>
+<summary><strong>Technology</strong></summary>
 
 | Layer | Technology and responsibility |
 | --- | --- |
 | Founder application | React 19, Vite, Tailwind CSS, Radix UI, and a responsive dashboard experience. |
 | Product API | Flask 3 and SQLAlchemy services for assessments, venture state, evidence, actions, privacy, billing, and integrations. |
-| Persistence and runtime | PostgreSQL, Redis, Alembic migrations, Docker Compose, Caddy reverse proxy, and health checks. |
-| AI and commercial controls | Configurable LLM providers, cost/credit controls, safe fallback behavior, optional Stripe prepaid-credit Checkout. |
+| Runtime | PostgreSQL, Redis, Alembic migrations, Docker Compose, Caddy reverse proxy, and health checks. |
 | Quality controls | Unit/API tests, frontend lint/build checks, Playwright smoke tests, and documented acceptance criteria. |
 
 The canonical frontend is in `changepreneurship-enhanced/`; the API and domain services are in `changepreneurship-backend/`. Founder sessions use the backend registration and login flow; there is no client-side authentication bypass.
 
-## Run locally
+</details>
+
+<details>
+<summary><strong>Run locally</strong></summary>
 
 ### Prerequisites
 
 - Docker Desktop with Docker Compose
 - Git
 - A private `.env` file created from `.env.example`
-
-### Start the stack
 
 ```bash
 git clone https://github.com/Noodzakelijk-Online/001-Changepreneurship.git
@@ -102,11 +107,14 @@ docker compose ps
 curl http://localhost:5000/api/health
 ```
 
-For local access, the frontend container is exposed at `http://localhost:3000` and the backend health endpoint at `http://localhost:5000/api/health`. Caddy serves the configured HTTPS origin on ports 80 and 443; configure its domain, DNS, and secrets before treating it as a public deployment.
+For local access, use `http://localhost:3000` for the frontend and `http://localhost:5000/api/health` for backend health. Caddy serves the configured HTTPS origin on ports 80 and 443; configure its domain, DNS, and secrets before treating it as public.
 
 Do not set `ENABLE_TEST_HELPERS=true` in a production environment. Production startup is designed to reject that configuration.
 
-### Run checks
+</details>
+
+<details>
+<summary><strong>Verify a change</strong></summary>
 
 ```bash
 # Backend
@@ -125,22 +133,7 @@ cd ../playwright
 npm test -- --grep @smoke
 ```
 
-See [acceptance tests](docs/ACCEPTANCE_TESTS.md) for the current required checks and [the operator runbook](docs/OPERATOR_RUNBOOK.md) for operating procedures.
-
-## Configuration and safety
-
-Never commit `.env` files, provider keys, customer data, local databases, logs, uploads, or test reports.
-
-Before a real launch, complete these external gates:
-
-- configure real database, Redis, Flask, Caddy, and allowed-origin secrets;
-- run migrations and verify backup and restore procedures;
-- configure provider credentials and current token-cost inputs if AI is enabled;
-- configure Stripe secrets and register the signed webhook before offering prepaid credits;
-- verify the real domain, DNS, TLS, monitoring, and privacy/legal controls; and
-- complete the documented critical-path and browser checks against the running stack.
-
-The repository includes local/test helpers for deterministic development and E2E testing. They are deliberately unavailable unless explicitly enabled outside production.
+</details>
 
 ## Repository map
 
@@ -162,6 +155,8 @@ docker-compose.yml            Local/deployment-oriented service stack
 - [Critical-path checks](docs/CRITICAL_PATH.md)
 - [Latest verification report](docs/FINAL_VERIFICATION_REPORT.md)
 
-## Status
+---
 
-The repository has locally verified application checks recorded in `docs/`, but a live deployment is an external operational milestone. Do not infer production readiness from this README, a build, or a health endpoint alone.
+### Launch status
+
+This repository contains locally verified application checks recorded in `docs/`. A live deployment remains an external operational milestone: do not infer production readiness from this README, a build, or a health endpoint alone.
