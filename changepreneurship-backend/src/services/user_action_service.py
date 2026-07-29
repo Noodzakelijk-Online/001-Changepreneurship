@@ -27,6 +27,7 @@ from src.models.user_action import (
     VALID_TRANSITIONS, REQUIRES_APPROVAL, AUTO_APPROVE,
 )
 from src.services.audit_log_service import AuditLogService
+from src.services.notification_service import NotificationService
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,23 @@ class UserActionService:
     Core business logic for UserAction state machine.
     All methods write to DB and append audit trail.
     """
+
+    @staticmethod
+    def _emit_lifecycle_notification(action: UserAction, event: str, title: str, body: str) -> None:
+        """Persist an idempotent post-commit inbox event without risking the action."""
+        action_label = action.title or action.action_type.replace('_', ' ').title()
+        NotificationService.emit_safely(
+            action.user_id,
+            kind=f'ACTION_{event}',
+            title=title,
+            body=body.format(action=action_label),
+            data={
+                'action_id': action.id,
+                'action_type': action.action_type,
+                'approval_status': action.approval_status,
+            },
+            dedupe_key=f'user_action:{action.id}:{event}',
+        )
 
     def propose_action(
         self,
@@ -89,6 +107,17 @@ class UserActionService:
 
         _audit.log_action_state_change(action, 'NEW', 'PROPOSED', 'system')
         db.session.commit()
+        if action.approval_status == 'APPROVED':
+            self._emit_lifecycle_notification(
+                action, 'PROPOSED', 'Action created', '{action} was created.',
+            )
+            self._emit_lifecycle_notification(
+                action, 'APPROVED', 'Action approved', '{action} is ready for the next step.',
+            )
+        else:
+            self._emit_lifecycle_notification(
+                action, 'PROPOSED', 'Action ready for review', 'Review {action} before it runs.',
+            )
         return action
 
     def approve_action(
@@ -117,6 +146,9 @@ class UserActionService:
 
         _audit.log_approval(action, actor)
         db.session.commit()
+        self._emit_lifecycle_notification(
+            action, 'APPROVED', 'Action approved', '{action} is ready for the next step.',
+        )
         return action
 
     def reject_action(
@@ -138,6 +170,9 @@ class UserActionService:
         action.rejection_reason = reason
         _audit.log_rejection(action, actor, reason)
         db.session.commit()
+        self._emit_lifecycle_notification(
+            action, 'REJECTED', 'Action rejected', '{action} was not approved.',
+        )
         return action
 
     def queue_action(self, action_id: int) -> UserAction:
@@ -186,6 +221,9 @@ class UserActionService:
             )
 
         db.session.commit()
+        self._emit_lifecycle_notification(
+            action, 'RESULT', 'Action completed', '{action} is complete. Record the outcome when you are ready.',
+        )
         return action
 
     def record_outcome(
@@ -212,6 +250,9 @@ class UserActionService:
         )
         action.result_data = {**(action.result_data or {}), 'outcome': outcome, **(outcome_data or {})}
         db.session.commit()
+        self._emit_lifecycle_notification(
+            action, 'OUTCOME_RECORDED', 'Action outcome recorded', 'The outcome for {action} has been recorded.',
+        )
         return action
 
     def mark_failed(self, action_id: int, reason: str) -> UserAction:
@@ -376,12 +417,21 @@ class UserActionService:
 
             # Dispatch to real executor (none exist yet in MVP)
             artifact = self._run_live_executor(action, user_id)
+            if artifact.get('requires_manual_resolution'):
+                action.failure_reason = artifact['reason']
+                action.execution_finished_at = datetime.utcnow()
+                action.transition('FAILED', actor='system', data={'reason': artifact['reason']})
+                db.session.commit()
+                raise ValueError(artifact['reason'])
 
             action.result_data = artifact
             action.execution_finished_at = datetime.utcnow()
             if not action.transition('EXECUTED', actor='system', data={'executor': 'live'}):
                 raise ValueError(f'Cannot transition to EXECUTED from {action.approval_status}')
             db.session.commit()
+            self._emit_lifecycle_notification(
+                action, 'RESULT', 'Action completed', '{action} is complete. Record the outcome when you are ready.',
+            )
 
             # P2-4: Record VOS TaskRecord COMPLETED + MetricRecord after live execution (non-blocking)
             try:
@@ -594,18 +644,24 @@ class UserActionService:
         real outreach types → EmailSmtpExecutor (Sprint 3).
         All other types raise — add to LIVE_EXECUTABLE_TYPES only when wired.
         """
+        reconciled = self._reconcile_live_execution(action, user_id)
+        if reconciled is not None:
+            return reconciled
+
         from src.models.venture_record import VentureRecord
         venture = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
         venture_id = venture.id if venture else None
 
-        # Find connection_id from policy if available (non-critical)
-        connection_id = None
-        try:
-            from src.services.action_execution_policy import ActionExecutionPolicyService
-            policy = ActionExecutionPolicyService().evaluate(action, user_id)
-            connection_id = policy.get('connection_id')
-        except Exception:
-            pass
+        # Re-evaluate immediately before provider dispatch. The worker also checks
+        # this policy before claiming execution, but a connection can be revoked
+        # while a job waits in Redis.
+        from src.services.action_execution_policy import ActionExecutionPolicyService
+        policy = ActionExecutionPolicyService().evaluate(action, user_id)
+        if not policy.get('can_execute_live', False):
+            raise RuntimeError(
+                f'Live execution is not permitted: {policy.get("blocked_reason", "policy_denied")}'
+            )
+        connection_id = policy.get('connection_id')
 
         if action.action_type == 'SANDBOX_OUTREACH':
             from src.services.sandbox_webhook_executor import SandboxWebhookExecutor
@@ -623,6 +679,91 @@ class UserActionService:
             f'No live executor registered for {action.action_type}. '
             'Add to LIVE_EXECUTABLE_TYPES only when a real integration is wired.'
         )
+
+    @staticmethod
+    def _reconcile_live_execution(action: UserAction, user_id: int) -> Optional[dict]:
+        """Return a durable provider receipt before retrying an external send."""
+        if action.action_type == 'SANDBOX_OUTREACH':
+            from src.models.sandbox_execution_log import SandboxExecutionLog
+
+            log = SandboxExecutionLog.query.filter_by(
+                action_id=action.id, user_id=user_id, status='DELIVERED',
+            ).first()
+            if log is None:
+                from src.models.sandbox_receipt import SandboxReceipt
+
+                pending = SandboxExecutionLog.query.filter_by(
+                    action_id=action.id, user_id=user_id, status='PENDING',
+                ).first()
+                receipt = pending and SandboxReceipt.query.filter_by(
+                    request_id=pending.external_request_id,
+                    action_id=action.id,
+                    user_id=user_id,
+                ).first()
+                if receipt:
+                    pending.external_receipt_id = receipt.receipt_id
+                    pending.execution_finished_at = receipt.received_at
+                    pending.status = 'DELIVERED'
+                    pending.result_summary = (
+                        f'Sandbox delivery reconciled. request_id={pending.external_request_id} '
+                        f'receipt_id={receipt.receipt_id}'
+                    )
+                    db.session.commit()
+                    log = pending
+            if log:
+                return {
+                    'artifact_type': 'SANDBOX_WEBHOOK_DELIVERY',
+                    'execution_mode': log.execution_mode,
+                    'executor_type': log.executor_type,
+                    'connection_id': log.connection_id,
+                    'external_request_id': log.external_request_id,
+                    'external_receipt_id': log.external_receipt_id,
+                    'content_hash': log.content_hash,
+                    'execution_started_at': log.execution_started_at.isoformat(),
+                    'execution_finished_at': (log.execution_finished_at or log.execution_started_at).isoformat(),
+                    'approval_id': log.approval_id,
+                    'approval_status_at_execution': log.approval_status,
+                    'result_summary': log.result_summary,
+                    'sandbox_log_id': log.id,
+                    'manual_confirmation_required': False,
+                    'reconciled_delivery': True,
+                }
+
+        if action.action_type in ('SEND_VALIDATION_OUTREACH', 'VALIDATION_OUTREACH', 'SEND_MESSAGE', 'SEND_OUTREACH'):
+            from src.models.email_send_log import EmailSendLog
+
+            log = EmailSendLog.query.filter_by(
+                action_id=action.id, user_id=user_id, status='SENT',
+            ).first()
+            if log:
+                return {
+                    'artifact_type': 'EMAIL_SMTP_DELIVERY',
+                    'execution_mode': 'LIVE_EXTERNAL_SEND',
+                    'executor_type': 'EMAIL_SMTP',
+                    'connection_id': log.connection_id,
+                    'recipient_email': log.recipient_email,
+                    'subject': log.subject,
+                    'content_hash': log.content_hash,
+                    'execution_started_at': log.created_at.isoformat(),
+                    'execution_finished_at': (log.sent_at or log.created_at).isoformat(),
+                    'result_summary': f'Email delivery previously recorded for {log.recipient_email}.',
+                    'email_log_id': log.id,
+                    'manual_confirmation_required': False,
+                    'reconciled_delivery': True,
+                }
+            pending = EmailSendLog.query.filter_by(
+                action_id=action.id, user_id=user_id, status='PENDING',
+            ).first()
+            if pending:
+                return {
+                    'requires_manual_resolution': True,
+                    'reason': (
+                        'Email delivery is ambiguous after an interrupted attempt. '
+                        'It will not be sent automatically again; verify with the recipient before retrying.'
+                    ),
+                }
+
+        return None
 
     def confirm_manual_execution(
         self,
@@ -678,6 +819,9 @@ class UserActionService:
 
         _audit.log_action_state_change(action, 'MANUAL_SEND_REQUIRED', 'EXECUTED', f'user:{user_id}')
         db.session.commit()
+        self._emit_lifecycle_notification(
+            action, 'RESULT', 'Action completed', '{action} is complete. Record the outcome when you are ready.',
+        )
         return {'action': action.to_dict(), 'artifact': artifact}
 
     def fail_action(self, action: UserAction, reason: str) -> UserAction:

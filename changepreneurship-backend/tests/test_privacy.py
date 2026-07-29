@@ -18,6 +18,7 @@ from src.models.subscription import UserSubscription
 from src.models.ecosystem import VentureStateSnapshot
 from src.models.user_action import BlockerEvent, UserAction
 from src.models.venture import Venture
+from src.models.workspace import Workspace, WorkspaceMembership
 from src.services.data_privacy_service import DataPrivacyService
 
 
@@ -253,6 +254,11 @@ def test_deleted_account_cannot_receive_new_owner_rows(app):
             db.session.commit()
         db.session.rollback()
 
+        db.session.add(Workspace(name='must not survive account deletion', owner_id=user.id))
+        with pytest.raises(ValueError, match='deleted accounts cannot receive new data'):
+            db.session.commit()
+        db.session.rollback()
+
 
 def test_privacy_delete_rolls_back_when_a_purge_step_fails(app, client, monkeypatch):
     registration = _register(client, 'privacy_rollback_owner')
@@ -347,3 +353,86 @@ def test_privacy_delete_purges_every_mapped_user_owned_model_and_child_rows(app,
             if model is not User and 'user_id' in mapper.local_table.c:
                 assert model.query.filter_by(user_id=user_id).count() == 0, model.__tablename__
         assert AssessmentResponse.query.filter_by(assessment_id=assessment_id).count() == 0
+
+
+def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_members(app, client):
+    owner = _register(client, 'privacy_workspace_owner')
+    member = _register(client, 'privacy_workspace_member')
+    shared_owner = _register(client, 'privacy_workspace_shared_owner')
+    owner_id = owner['user']['id']
+    member_id = member['user']['id']
+
+    with app.app_context():
+        owned_workspace = Workspace(name='Private owner workspace', owner_id=owner_id)
+        shared_workspace = Workspace(name='Shared workspace', owner_id=shared_owner['user']['id'])
+        db.session.add_all((owned_workspace, shared_workspace))
+        db.session.flush()
+        db.session.add_all((
+            WorkspaceMembership(workspace_id=owned_workspace.id, user_id=owner_id, role='owner'),
+            WorkspaceMembership(workspace_id=owned_workspace.id, user_id=member_id, role='member'),
+            WorkspaceMembership(workspace_id=shared_workspace.id, user_id=shared_owner['user']['id'], role='owner'),
+            WorkspaceMembership(workspace_id=shared_workspace.id, user_id=owner_id, role='reviewer'),
+            UserAction(user_id=owner_id, workspace_id=owned_workspace.id, action_type='SEND_MESSAGE'),
+            UserAction(user_id=member_id, workspace_id=owned_workspace.id, action_type='SEND_MESSAGE'),
+        ))
+        db.session.commit()
+        owned_workspace_id = owned_workspace.id
+        shared_workspace_id = shared_workspace.id
+
+    exported = client.get('/api/v1/privacy/export', headers=_headers(owner))
+
+    assert exported.status_code == 200
+    assert 'workspace' not in exported.json['resources']
+    assert 'workspace_membership' not in exported.json['resources']
+    assert exported.json['owned_workspaces'] == [{
+        'id': owned_workspace_id,
+        'name': 'Private owner workspace',
+        'created_at': exported.json['owned_workspaces'][0]['created_at'],
+        'updated_at': exported.json['owned_workspaces'][0]['updated_at'],
+        'memberships': [
+            {
+                'role': 'owner', 'is_owner': True, 'revoked_at': None,
+                'created_at': exported.json['owned_workspaces'][0]['memberships'][0]['created_at'],
+            },
+            {
+                'role': 'member', 'is_owner': False, 'revoked_at': None,
+                'created_at': exported.json['owned_workspaces'][0]['memberships'][1]['created_at'],
+            },
+        ],
+    }]
+    assert exported.json['member_workspaces'] == [{
+        'workspace': {
+            'id': shared_workspace_id,
+            'name': 'Shared workspace',
+            'created_at': exported.json['member_workspaces'][0]['workspace']['created_at'],
+            'updated_at': exported.json['member_workspaces'][0]['workspace']['updated_at'],
+        },
+        'membership': {
+            'id': exported.json['member_workspaces'][0]['membership']['id'],
+            'role': 'reviewer',
+            'revoked_at': None,
+            'created_at': exported.json['member_workspaces'][0]['membership']['created_at'],
+            'updated_at': exported.json['member_workspaces'][0]['membership']['updated_at'],
+        },
+    }]
+    assert 'owner_id' not in exported.json['member_workspaces'][0]['workspace']
+    assert 'user_id' not in exported.json['member_workspaces'][0]['membership']
+
+    deleted = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(owner),
+        json={'confirm': 'DELETE MY ACCOUNT'},
+    )
+
+    assert deleted.status_code == 200
+    assert deleted.json['is_complete'] is True
+    assert deleted.json['counts']['workspace'] == 1
+    assert deleted.json['counts']['workspace_membership'] == 3
+    assert deleted.json['counts']['workspace_action_links_cleared'] == 2
+    with app.app_context():
+        assert db.session.get(Workspace, owned_workspace_id) is None
+        assert WorkspaceMembership.query.filter_by(workspace_id=owned_workspace_id).count() == 0
+        assert db.session.get(Workspace, shared_workspace_id) is not None
+        assert WorkspaceMembership.query.filter_by(workspace_id=shared_workspace_id, user_id=owner_id).count() == 0
+        member_action = UserAction.query.filter_by(user_id=member_id).one()
+        assert member_action.workspace_id is None

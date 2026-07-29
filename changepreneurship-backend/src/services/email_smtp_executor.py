@@ -100,7 +100,10 @@ class EmailSmtpExecutor:
             status='PENDING',
         )
         db.session.add(log)
-        db.session.flush()
+        # Commit the attempt before SMTP accepts bytes. SMTP has no portable
+        # idempotency primitive, so an interrupted PENDING attempt must be
+        # resolved by a human rather than risking a duplicate email.
+        db.session.commit()
 
         started_at = datetime.utcnow()
         try:
@@ -134,7 +137,6 @@ class EmailSmtpExecutor:
             db.session.commit()
 
         except (smtplib.SMTPException, OSError, RuntimeError) as exc:
-            log.status = 'FAILED'
             log.smtp_response = str(exc)[:500]
             db.session.commit()
             logger.error('[EmailSmtpExecutor] send failed action_id=%s: %s', action.id, exc)

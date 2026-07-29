@@ -20,6 +20,23 @@ def test_production_backend_requires_encryption_key_from_environment():
     assert 'ENCRYPTION_KEY: ${ENCRYPTION_KEY:?' in backend_block
 
 
+def test_production_compose_runs_clamav_and_the_action_worker_after_readiness():
+    compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
+    backend_block = compose.split('  backend:', 1)[1].split('  action-worker:', 1)[0]
+    worker_block = compose.split('  action-worker:', 1)[1].split('  # The Playwright profile', 1)[0]
+
+    assert 'clamav:' in compose
+    assert 'image: clamav/clamav:1.4-debian13-slim' in compose
+    assert 'clamav_data:/var/lib/clamav' in compose
+    assert 'UPLOAD_MALWARE_SCANNER: clamav' in backend_block
+    assert 'UPLOAD_MALWARE_SCANNER_HOST: clamav' in backend_block
+    assert '      clamav:\n        condition: service_healthy' in backend_block
+    assert 'command: ["python", "-m", "src.services.action_queue_worker"]' in worker_block
+    assert 'environment: *backend-environment' in worker_block
+    assert '      backend:\n        condition: service_healthy' in worker_block
+    assert '      redis:\n        condition: service_healthy' in worker_block
+
+
 def test_playwright_fixture_stack_isolated_from_production_and_artifacts_are_redirected():
     compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
 

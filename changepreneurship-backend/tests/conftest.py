@@ -32,10 +32,32 @@ def app():
     limiter.enabled = False
 
     with _app.app_context():
-        # The application module may have initialized its development SQLite
-        # file before this fixture switches configuration.  Start from a
-        # clean schema so a prior run cannot leave partial tables or indexes.
+        # `src.main` initializes Flask-SQLAlchemy before this fixture switches
+        # to its in-memory URI. Drop the cached development engine so the
+        # configured test database is actually used; otherwise tests mutate a
+        # persistent, partially-created SQLite file between runs.
         db.session.remove()
+        engines_by_app = getattr(db, '_app_engines', None)
+        make_engine = getattr(db, '_make_engine', None)
+        try:
+            engines = engines_by_app[_app]
+            supports_reset = callable(make_engine) and hasattr(engines, 'clear')
+        except (AttributeError, KeyError, TypeError):
+            supports_reset = False
+        if not supports_reset:
+            db.engine.dispose()
+            pytest.fail(
+                'Flask-SQLAlchemy no longer exposes the engine-reset hooks '
+                'required by this isolated in-memory test fixture.'
+            )
+        for engine in engines.values():
+            engine.dispose()
+        engines.clear()
+        engines[None] = make_engine(
+            None,
+            {'url': _app.config['SQLALCHEMY_DATABASE_URI']},
+            _app,
+        )
         db.drop_all()
         db.create_all()
         inspector = inspect(db.engine)

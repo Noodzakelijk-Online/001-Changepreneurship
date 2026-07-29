@@ -10,7 +10,7 @@ import {
   LayoutDashboard, ClipboardList, TrendingUp, Users, Map,
   Brain, Settings, LogOut, ChevronRight, Menu, X,
   Compass, Lightbulb, Target, Plug, Shield, Zap, FlaskConical,
-  Trophy, ListChecks, Building2, Blocks,
+  Trophy, ListChecks, Building2, Blocks, Bell, CircleHelp, UsersRound,
 } from 'lucide-react'
 
 const NAV_GROUPS = [
@@ -35,6 +35,8 @@ const NAV_GROUPS = [
       { label: 'AI Insights',        path: '/ai-insights',     icon: Brain           },
       { label: 'Value Zone',      path: '/value-zone',      icon: Lightbulb       },
       { label: 'Mind Mapping',    path: '/mind-mapping',    icon: Compass         },
+      { label: 'Notifications',   path: '/notifications',   icon: Bell            },
+      { label: 'Workspace & Team', path: '/workspaces',      icon: UsersRound      },
     ],
   },
   {
@@ -43,6 +45,7 @@ const NAV_GROUPS = [
       { label: 'Settings',           path: '/account-settings',    icon: Settings },
       { label: 'Connected Accounts', path: '/connected-accounts',  icon: Plug     },
       { label: 'Privacy & Consent',  path: '/consent-settings',    icon: Shield   },
+      { label: 'Help Center',        path: '/help',                icon: CircleHelp },
     ],
   },
 ]
@@ -110,6 +113,8 @@ export default function SideNav() {
         {!mobile && (
           <button
             onClick={() => setCollapsed(v => !v)}
+            aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+            aria-expanded={!collapsed}
             className="ml-auto text-slate-700 hover:text-slate-400 transition-colors"
           >
             <Menu className="h-4 w-4" />
@@ -180,6 +185,8 @@ export default function SideNav() {
       {/* Mobile hamburger button */}
       <button
         onClick={() => setMobileOpen(true)}
+        aria-label="Open navigation"
+        aria-expanded={mobileOpen}
         className="md:hidden fixed top-3 left-3 z-50 p-2 rounded-lg bg-[#0a0a0f] border border-white/10 text-slate-400 hover:text-white"
       >
         <Menu className="h-5 w-5" />
@@ -196,6 +203,7 @@ export default function SideNav() {
             <Sidebar mobile />
             <button
               onClick={() => setMobileOpen(false)}
+              aria-label="Close navigation"
               className="absolute top-3 right-3 p-1.5 rounded-lg text-slate-500 hover:text-white"
             >
               <X className="h-4 w-4" />

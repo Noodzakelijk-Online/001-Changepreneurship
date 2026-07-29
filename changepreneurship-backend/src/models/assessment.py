@@ -13,9 +13,10 @@ _DELETED_ACCOUNT_PASSWORD_SENTINEL = 'DELETED'
 def _reject_deleted_account_writes(session, _flush_context, _instances):
     """Keep in-flight owner writes from recreating data after account deletion."""
     candidate_ids = {
-        getattr(instance, 'user_id', None)
+        owner_id
         for instance in (*session.new, *session.dirty)
-        if getattr(instance, 'user_id', None) is not None
+        for owner_id in (getattr(instance, 'user_id', None), getattr(instance, 'owner_id', None))
+        if owner_id is not None
     }
     if not candidate_ids:
         return

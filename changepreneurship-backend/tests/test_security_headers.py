@@ -1,6 +1,17 @@
 import src.main as main
 
 
+def _register(client, username: str):
+    response = client.post('/api/auth/register', json={
+        'username': username,
+        'email': f'{username}@example.test',
+        'password': 'SecurePass123!',
+        'password_confirmation': 'SecurePass123!',
+    })
+    assert response.status_code == 201
+    return response.json
+
+
 def test_api_responses_have_restrictive_security_headers(client):
     response = client.get('/api/health')
 
@@ -36,3 +47,14 @@ def test_production_csrf_check_rejects_referer_prefix_bypass(client, monkeypatch
     )
 
     assert response.status_code == 403
+
+
+def test_production_csrf_check_rejects_cookie_auth_without_origin_or_referer(client, monkeypatch):
+    _register(client, 'cookie_csrf_missing_origin')
+    monkeypatch.setenv('FLASK_ENV', 'production')
+    monkeypatch.setattr(main, 'origins', ['https://app.example.test'])
+
+    response = client.post('/api/auth/logout')
+
+    assert response.status_code == 403
+    assert response.json == {'error': 'Forbidden'}

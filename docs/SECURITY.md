@@ -18,6 +18,7 @@
 - Use real `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `SECRET_KEY`, `ENCRYPTION_KEY`, and provider API keys only through deployment secrets.
 - Keep the production `ENCRYPTION_KEY` stable and backed up securely; changing it makes retained external-account tokens unreadable.
 - Run provider checks in a non-production environment before enabling real LLM calls for users.
+- Resume uploads require a reachable ClamAV daemon in production (`UPLOAD_MALWARE_SCANNER=clamav` plus host, port, and timeout). The route accepts only ClamAV's clean response; unavailable, malformed, and infected scan results are rejected. `disabled` is explicitly non-production/test-only.
 - Follow [the credential rotation runbook](CREDENTIAL_ROTATION_RUNBOOK.md); it records operational evidence without ever recording secret values.
 - Use the [threat model and security design review](THREAT_MODEL.md) for release gates, trust boundaries, and residual risks.
 - Use the [privacy impact assessment](PRIVACY_IMPACT_ASSESSMENT.md) when changing data collection, consent, processors, retention, or deletion.

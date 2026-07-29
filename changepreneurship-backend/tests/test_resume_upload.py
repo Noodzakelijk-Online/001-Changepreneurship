@@ -11,11 +11,33 @@ from werkzeug.datastructures import FileStorage
 from werkzeug.test import EnvironBuilder
 
 from src.routes import data_import as data_import_routes
+from src.services import upload_malware_scanner
 from src.services.resume_analysis_service import (
     ResumeFileTooLarge,
     _bounded_ascii85_decode,
     _bounded_pdf_decode_context,
 )
+
+
+class _ScannerSocket:
+    def __init__(self, response):
+        self.response = response
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def settimeout(self, _timeout):
+        pass
+
+    def sendall(self, _data):
+        pass
+
+    def recv(self, _size):
+        response, self.response = self.response, b''
+        return response
 
 
 def _register(client, username: str):
@@ -258,6 +280,53 @@ def test_resume_upload_accepts_a_small_valid_txt_resume(client):
 
     assert response.status_code == 200
     assert response.json['profile']['resume_uploaded_at'] is not None
+
+
+def test_resume_upload_rejects_when_configured_scanner_is_unreachable(client, app, monkeypatch):
+    registration = _register(client, 'scanner_unavailable_resume')
+    for key, value in {
+        'UPLOAD_MALWARE_SCANNER': 'clamav',
+        'UPLOAD_MALWARE_SCANNER_HOST': 'scanner.internal',
+        'UPLOAD_MALWARE_SCANNER_PORT': '3310',
+        'UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS': '1',
+    }.items():
+        monkeypatch.setitem(app.config, key, value)
+    monkeypatch.setattr(
+        upload_malware_scanner.socket,
+        'create_connection',
+        Mock(side_effect=OSError('scanner unavailable')),
+    )
+
+    response = _resume_request(
+        client,
+        {'Authorization': f"Bearer {registration['session_token']}"},
+        b'Product manager with 8 years of SaaS, customer research, and growth experience. ' * 2,
+        'resume.txt',
+    )
+
+    assert response.status_code == 503
+    assert response.json['error'] == 'Upload safety scanner is unavailable'
+
+
+def test_resume_upload_reports_detected_malware_as_a_client_error(client, app, monkeypatch):
+    registration = _register(client, 'scanner_detected_resume')
+    monkeypatch.setitem(app.config, 'UPLOAD_MALWARE_SCANNER', 'clamav')
+    monkeypatch.setitem(app.config, 'UPLOAD_MALWARE_SCANNER_HOST', 'scanner.internal')
+    monkeypatch.setattr(
+        upload_malware_scanner.socket,
+        'create_connection',
+        lambda *_args: _ScannerSocket(b'stream: Eicar-Test-Signature FOUND\0'),
+    )
+
+    response = _resume_request(
+        client,
+        {'Authorization': f"Bearer {registration['session_token']}"},
+        b'Product manager with customer research experience. ' * 3,
+        'resume.txt',
+    )
+
+    assert response.status_code == 422
+    assert response.json['error'] == 'Uploaded file failed the safety scan'
 
 
 def test_resume_upload_sanitizes_a_path_traversal_filename_without_writing_to_disk(client, monkeypatch):
