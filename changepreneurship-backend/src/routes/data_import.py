@@ -99,8 +99,10 @@ def upload_resume():
         current_app.logger.warning('Resume upload blocked by malware scanner: %s', exc)
         return jsonify({'error': str(exc)}), 422
     except UploadScanError as exc:
-        current_app.logger.warning('Resume upload rejected by safety scanner: %s', exc)
-        return jsonify({'error': str(exc)}), 503
+        message = str(exc)
+        current_app.logger.warning('Resume upload rejected by safety scanner: %s', message)
+        status_code = 400 if message == 'Uploaded file failed the safety scan' else 503
+        return jsonify({'error': message}), status_code
     except Exception as exc:
         db.session.rollback()
         current_app.logger.error(f'Resume import error: {exc}')
