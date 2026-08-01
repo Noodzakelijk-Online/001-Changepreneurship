@@ -142,6 +142,49 @@ def test_support_bundle_rejects_repository_output_paths(repository_directory):
         )
 
 
+def test_support_bundle_protects_packaged_app_root_and_allows_external_output(
+    tmp_path, monkeypatch
+):
+    checkout = tmp_path / "checkout"
+    checkout_module = (
+        checkout
+        / "changepreneurship-backend"
+        / "src"
+        / "services"
+        / "support_bundle_service.py"
+    )
+    checkout_module.parent.mkdir(parents=True)
+    (checkout / "docker-compose.yml").touch()
+    assert support_bundle_module._protected_root(checkout_module) == checkout.resolve()
+
+    image_root = tmp_path / "image"
+    packaged_module = image_root / "app" / "src" / "services" / checkout_module.name
+    packaged_module.parent.mkdir(parents=True)
+    external_output = image_root / "tmp"
+    external_output.mkdir()
+    protected_root = support_bundle_module._protected_root(packaged_module)
+    assert protected_root == (image_root / "app").resolve()
+    monkeypatch.setattr(support_bundle_module, "_REPOSITORY_ROOT", protected_root)
+
+    with pytest.raises(ValueError, match="outside the repository"):
+        create_support_bundle(
+            consent_reference="consent-packaged-root",
+            output_directory=protected_root,
+            app_version="2.1.0",
+            dependency_checks={},
+            now=FIXED_TIME,
+        )
+
+    path = create_support_bundle(
+        consent_reference="consent-packaged-output",
+        output_directory=external_output,
+        app_version="2.1.0",
+        dependency_checks={},
+        now=FIXED_TIME,
+    )
+    assert path.parent == external_output.resolve()
+
+
 def test_support_bundle_rejects_symlink_into_repository(tmp_path):
     repository = Path(__file__).resolve().parents[2]
     link = tmp_path / "repository-link"

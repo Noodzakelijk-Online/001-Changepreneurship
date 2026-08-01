@@ -14,13 +14,23 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = "support_debug_bundle.v1"
-_REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 _SAFE_IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _SAFE_APP_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\Z")
 _SAFE_ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
 _SAFE_STATUSES = frozenset({"ready", "degraded", "unavailable", "unknown"})
 _MAX_DEPENDENCIES = 64
 _MAX_CONSENT_REFERENCE_LENGTH = 4096
+
+
+def _protected_root(module_path: Path) -> Path:
+    application_root = module_path.resolve().parents[2]
+    repository_root = application_root.parent
+    if (repository_root / "docker-compose.yml").is_file():
+        return repository_root
+    return application_root
+
+
+_REPOSITORY_ROOT = _protected_root(Path(__file__))
 
 
 def _is_within(path: Path, root: Path) -> bool:
