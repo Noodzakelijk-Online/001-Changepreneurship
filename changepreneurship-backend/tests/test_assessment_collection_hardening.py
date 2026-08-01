@@ -20,8 +20,10 @@ from src.models.assessment import (
     UserSession,
     db,
 )
+from src.models.owner_audit_event import OwnerAuditEvent
 from src.routes import assessment as assessment_routes
 from src.utils.limiter import limiter
+from tests.assessment_test_data import complete_phase_responses
 
 
 def _authenticated_user(suffix):
@@ -59,19 +61,32 @@ def _response(assessment_id, question_id, value, created_at=None):
     return response
 
 
-def test_repeated_phase_submit_upserts_instead_of_appending(app, client):
+def test_repeated_phase_submit_upserts_instead_of_appending(
+    app,
+    client,
+    monkeypatch,
+):
     with app.app_context():
         user_id, headers = _authenticated_user("repeat")
+    monkeypatch.setattr(
+        assessment_routes,
+        "require_phase_unlocked",
+        lambda *_args: None,
+    )
+
+    first_responses = complete_phase_responses("idea_discovery")
+    second_responses = complete_phase_responses("idea_discovery")
+    second_responses["problem-experiences"] = "updated problem evidence"
 
     first = client.post(
-        "/api/assessment/self_discovery/submit",
+        "/api/assessment/idea_discovery/submit",
         headers=headers,
-        json={"responses": {"q1": {"answer": "old"}, "q2": "keep"}},
+        json={"responses": first_responses},
     )
     second = client.post(
-        "/api/assessment/self_discovery/submit",
+        "/api/assessment/idea_discovery/submit",
         headers=headers,
-        json={"responses": {"q1": {"answer": "new"}, "q3": "added"}},
+        json={"responses": second_responses},
     )
 
     assert first.status_code == 201
@@ -81,31 +96,30 @@ def test_repeated_phase_submit_upserts_instead_of_appending(app, client):
     with app.app_context():
         assessments = Assessment.query.filter_by(
             user_id=user_id,
-            phase_id="self_discovery",
+            phase_id="idea_discovery",
         ).all()
         assert len(assessments) == 1
         responses = AssessmentResponse.query.filter_by(
             assessment_id=assessments[0].id
         ).all()
-        assert {response.question_id for response in responses} == {
-            "q1",
-            "q2",
-            "q3",
-        }
+        assert {response.question_id for response in responses} == set(
+            first_responses
+        )
         assert AssessmentResponse.query.filter_by(
             assessment_id=assessments[0].id,
-            question_id="q1",
-        ).one().get_response_value() == {"answer": "new"}
+            question_id="problem-experiences",
+        ).one().get_response_value() == "updated problem evidence"
 
 
 @pytest.mark.parametrize(
-    ("path", "payload", "expected_status"),
+    ("path", "payload", "expected_status", "phase_id"),
     (
-        ("/api/assessment/start/self_discovery", None, 200),
+        ("/api/assessment/start/self_discovery", None, 200, "self_discovery"),
         (
-            "/api/assessment/self_discovery/submit",
-            {"responses": {"q1": "saved after the race"}},
+            "/api/assessment/idea_discovery/submit",
+            {"responses": complete_phase_responses("idea_discovery")},
             201,
+            "idea_discovery",
         ),
     ),
 )
@@ -116,13 +130,14 @@ def test_first_assessment_unique_race_recovers_without_500(
     path,
     payload,
     expected_status,
+    phase_id,
 ):
     with app.app_context():
         user_id, headers = _authenticated_user(f"race-{expected_status}")
         winner = Assessment(
             user_id=user_id,
-            phase_id="self_discovery",
-            phase_name="Self Discovery",
+            phase_id=phase_id,
+            phase_name=assessment_routes.PHASE_NAMES[phase_id],
         )
         db.session.add(winner)
         db.session.commit()
@@ -143,6 +158,11 @@ def test_first_assessment_unique_race_recovers_without_500(
             return None
         return original_scalar(session, statement, *args, **kwargs)
 
+    monkeypatch.setattr(
+        assessment_routes,
+        "require_phase_unlocked",
+        lambda *_args: None,
+    )
     monkeypatch.setattr(Session, "scalar", simulate_initial_miss)
     result = client.post(path, headers=headers, json=payload)
 
@@ -151,13 +171,15 @@ def test_first_assessment_unique_race_recovers_without_500(
     with app.app_context():
         assert Assessment.query.filter_by(
             user_id=user_id,
-            phase_id="self_discovery",
+            phase_id=phase_id,
         ).count() == 1
         if payload:
             assert AssessmentResponse.query.filter_by(
                 assessment_id=winner_id,
-                question_id="q1",
-            ).one().get_response_value() == "saved after the race"
+                question_id="problem-experiences",
+            ).one().get_response_value() == payload["responses"][
+                "problem-experiences"
+            ]
 
 
 def test_first_assessment_race_recovers_across_two_connections(tmp_path):
@@ -167,6 +189,7 @@ def test_first_assessment_race_recovers_across_two_connections(tmp_path):
     )
     User.__table__.create(engine)
     Assessment.__table__.create(engine)
+    OwnerAuditEvent.__table__.create(engine)
     with engine.connect() as connection:
         connection.exec_driver_sql("PRAGMA journal_mode=WAL")
         connection.commit()
@@ -230,6 +253,14 @@ def test_first_assessment_race_recovers_across_two_connections(tmp_path):
             user_id=user_id,
             phase_id="self_discovery",
         ).count() == 1
+        audit_event = verification_session.query(OwnerAuditEvent).one()
+        assert audit_event.event_type == "assessment.started"
+        assert audit_event.actor_kind == "OWNER"
+        assert audit_event.resource_id == str(assessment_ids[0])
+        assert audit_event.event_metadata == {
+            "phase_id": "self_discovery",
+            "status": "IN_PROGRESS",
+        }
     assert assessment_ids[0] == assessment_ids[1]
     engine.dispose()
 
@@ -395,9 +426,18 @@ def test_assessment_response_page_is_bounded_and_deterministic(app, client):
     assert [item["id"] for item in second.json["responses"]] == expected_ids[3:6]
 
 
-def test_submit_validates_phase_question_count_values_and_total_growth(app, client):
+def test_submit_validates_phase_question_count_values_and_total_growth(
+    app,
+    client,
+    monkeypatch,
+):
     with app.app_context():
         user_id, headers = _authenticated_user("write-bounds")
+    monkeypatch.setattr(
+        assessment_routes,
+        "require_phase_unlocked",
+        lambda *_args: None,
+    )
 
     unknown = client.post(
         "/api/assessment/not_a_phase/submit",
@@ -405,7 +445,7 @@ def test_submit_validates_phase_question_count_values_and_total_growth(app, clie
         json={"responses": {"q1": "answer"}},
     )
     too_many = client.post(
-        "/api/assessment/self_discovery/submit",
+        "/api/assessment/idea_discovery/submit",
         headers=headers,
         json={
             "responses": {
@@ -417,7 +457,7 @@ def test_submit_validates_phase_question_count_values_and_total_growth(app, clie
         },
     )
     too_large = client.post(
-        "/api/assessment/self_discovery/submit",
+        "/api/assessment/idea_discovery/submit",
         headers=headers,
         json={
             "responses": {
@@ -430,35 +470,47 @@ def test_submit_validates_phase_question_count_values_and_total_growth(app, clie
     assert too_many.status_code == 400
     assert too_large.status_code == 400
 
+    complete_responses = complete_phase_responses("idea_discovery")
     with app.app_context():
         assert Assessment.query.filter_by(user_id=user_id).count() == 0
         assessment = Assessment(
             user_id=user_id,
-            phase_id="self_discovery",
-            phase_name="Self Discovery",
+            phase_id="idea_discovery",
+            phase_name="Idea Discovery",
         )
         db.session.add(assessment)
         db.session.flush()
-        db.session.add_all(
-            [
-                _response(assessment.id, f"q-{index:03d}", "old")
-                for index in range(
-                    assessment_routes.MAX_RESPONSES_PER_ASSESSMENT
-                )
-            ]
-        )
+        existing_values = dict(complete_responses)
+        existing_values.update({
+            f"q-{index:03d}": "old"
+            for index in range(
+                assessment_routes.MAX_RESPONSES_PER_ASSESSMENT
+                - len(complete_responses)
+            )
+        })
+        db.session.add_all([
+            _response(assessment.id, question_id, value)
+            for question_id, value in existing_values.items()
+        ])
         db.session.commit()
         assessment_id = assessment.id
 
+    update_payload = complete_phase_responses("idea_discovery")
+    update_payload["problem-experiences"] = "updated"
     update_at_capacity = client.post(
-        "/api/assessment/self_discovery/submit",
+        "/api/assessment/idea_discovery/submit",
         headers=headers,
-        json={"responses": {"q-000": "updated"}},
+        json={"responses": update_payload},
     )
     append_over_capacity = client.post(
-        "/api/assessment/self_discovery/submit",
+        "/api/assessment/idea_discovery/submit",
         headers=headers,
-        json={"responses": {"new-question": "rejected"}},
+        json={
+            "responses": {
+                **complete_phase_responses("idea_discovery"),
+                "new-question": "rejected",
+            }
+        },
     )
     single_update_at_capacity = client.post(
         f"/api/assessment/{assessment_id}/response",
@@ -507,7 +559,7 @@ def test_submit_validates_phase_question_count_values_and_total_growth(app, clie
         ).count() == assessment_routes.MAX_RESPONSES_PER_ASSESSMENT
         assert AssessmentResponse.query.filter_by(
             assessment_id=assessment_id,
-            question_id="q-000",
+            question_id="problem-experiences",
         ).one().get_response_value() == "updated"
         assert AssessmentResponse.query.filter_by(
             assessment_id=assessment_id,
@@ -576,9 +628,18 @@ def test_progress_metadata_is_object_only_and_bounded_after_merge(app, client):
         assert "second" not in metadata
 
 
-def test_lengthless_assessment_body_is_still_bounded(app, client):
+def test_lengthless_assessment_body_is_still_bounded(
+    app,
+    client,
+    monkeypatch,
+):
     with app.app_context():
         _user_id, headers = _authenticated_user("lengthless-body")
+    monkeypatch.setattr(
+        assessment_routes,
+        "require_phase_unlocked",
+        lambda *_args: None,
+    )
 
     body = json.dumps({
         "responses": {
@@ -586,7 +647,7 @@ def test_lengthless_assessment_body_is_still_bounded(app, client):
         }
     })
     result = client.open(
-        "/api/assessment/self_discovery/submit",
+        "/api/assessment/idea_discovery/submit",
         method="POST",
         headers={**headers, "Content-Type": "application/json"},
         data=body,
@@ -595,9 +656,11 @@ def test_lengthless_assessment_body_is_still_bounded(app, client):
             "wsgi.input_terminated": True,
         },
     )
-    small_body = json.dumps({"responses": {"q1": "bounded"}})
+    small_body = json.dumps({
+        "responses": complete_phase_responses("idea_discovery")
+    })
     small_result = client.open(
-        "/api/assessment/self_discovery/submit",
+        "/api/assessment/idea_discovery/submit",
         method="POST",
         headers={**headers, "Content-Type": "application/json"},
         data=small_body,
@@ -611,10 +674,67 @@ def test_lengthless_assessment_body_is_still_bounded(app, client):
     assert small_result.status_code == 201
 
 
-def test_compatibility_submit_is_rate_limited_per_authenticated_user(app, client):
+def test_lengthless_assessment_body_uses_the_same_exact_size_boundary(
+    app,
+    client,
+    monkeypatch,
+):
+    with app.app_context():
+        _user_id, headers = _authenticated_user("lengthless-exact-boundary")
+    monkeypatch.setattr(
+        assessment_routes,
+        "require_phase_unlocked",
+        lambda *_args: None,
+    )
+
+    valid_json = json.dumps({
+        "responses": complete_phase_responses("idea_discovery")
+    }).encode("utf-8")
+    exact_body = valid_json + (
+        b" "
+        * (assessment_routes.MAX_ASSESSMENT_REQUEST_BYTES - len(valid_json))
+    )
+    oversized_body = exact_body + b" "
+    request_headers = {**headers, "Content-Type": "application/json"}
+    lengthless_environ = {
+        "CONTENT_LENGTH": "",
+        "wsgi.input_terminated": True,
+    }
+
+    exact_result = client.open(
+        "/api/assessment/idea_discovery/submit",
+        method="POST",
+        headers=request_headers,
+        data=exact_body,
+        environ_overrides=lengthless_environ,
+    )
+    oversized_result = client.open(
+        "/api/assessment/idea_discovery/submit",
+        method="POST",
+        headers=request_headers,
+        data=oversized_body,
+        environ_overrides=lengthless_environ,
+    )
+
+    assert len(exact_body) == assessment_routes.MAX_ASSESSMENT_REQUEST_BYTES
+    assert exact_result.status_code == 201
+    assert oversized_result.status_code == 413
+
+
+def test_generic_submit_is_rate_limited_per_authenticated_user(
+    app,
+    client,
+    monkeypatch,
+):
     with app.app_context():
         _user_id, first_headers = _authenticated_user("limit-one")
         _other_user_id, second_headers = _authenticated_user("limit-two")
+    monkeypatch.setattr(
+        assessment_routes,
+        "require_phase_unlocked",
+        lambda *_args: None,
+    )
+    payload = {"responses": complete_phase_responses("idea_discovery")}
 
     previous_enabled = limiter.enabled
     limiter.enabled = True
@@ -622,20 +742,20 @@ def test_compatibility_submit_is_rate_limited_per_authenticated_user(app, client
     try:
         for _index in range(10):
             response = client.post(
-                "/api/assessment/self_discovery/submit",
+                "/api/assessment/idea_discovery/submit",
                 headers=first_headers,
-                json={"responses": {"q1": "answer"}},
+                json=payload,
             )
             assert response.status_code == 201
         limited = client.post(
-            "/api/assessment/self_discovery/submit",
+            "/api/assessment/idea_discovery/submit",
             headers=first_headers,
-            json={"responses": {"q1": "answer"}},
+            json=payload,
         )
         other_user = client.post(
-            "/api/assessment/self_discovery/submit",
+            "/api/assessment/idea_discovery/submit",
             headers=second_headers,
-            json={"responses": {"q1": "answer"}},
+            json=payload,
         )
     finally:
         limiter.reset()

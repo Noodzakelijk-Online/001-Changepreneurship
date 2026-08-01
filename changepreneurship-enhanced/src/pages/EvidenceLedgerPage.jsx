@@ -163,8 +163,9 @@ function AddEvidenceForm({ onAdded }) {
       {/* Type + Strength */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-slate-400 mb-1">Evidence Type *</label>
+          <label htmlFor="evidence-type" className="block text-xs font-medium text-slate-400 mb-1">Evidence Type *</label>
           <select
+            id="evidence-type"
             value={form.evidence_type}
             onChange={e => setForm(f => ({ ...f, evidence_type: e.target.value }))}
             className="w-full rounded-lg bg-slate-900 border border-white/10 text-slate-200 text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-cyan-500"
@@ -175,8 +176,9 @@ function AddEvidenceForm({ onAdded }) {
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-400 mb-1">Evidence Strength *</label>
+          <label htmlFor="evidence-strength" className="block text-xs font-medium text-slate-400 mb-1">Evidence Strength *</label>
           <select
+            id="evidence-strength"
             value={form.strength}
             onChange={e => setForm(f => ({ ...f, strength: e.target.value }))}
             className="w-full rounded-lg bg-slate-900 border border-white/10 text-slate-200 text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-cyan-500"
@@ -198,8 +200,9 @@ function AddEvidenceForm({ onAdded }) {
 
       {/* Description */}
       <div>
-        <label className="block text-xs font-medium text-slate-400 mb-1">Description * <span className="text-slate-600">(what did you learn?)</span></label>
+        <label htmlFor="evidence-description" className="block text-xs font-medium text-slate-400 mb-1">Description * <span className="text-slate-600">(what did you learn?)</span></label>
         <textarea
+          id="evidence-description"
           value={form.description}
           onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
           required
@@ -212,8 +215,9 @@ function AddEvidenceForm({ onAdded }) {
       {/* Optional fields */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label className="block text-xs font-medium text-slate-400 mb-1">Phase <span className="text-slate-600">(1–7)</span></label>
+          <label htmlFor="evidence-phase" className="block text-xs font-medium text-slate-400 mb-1">Phase <span className="text-slate-600">(1–7)</span></label>
           <input
+            id="evidence-phase"
             type="number" min={1} max={7}
             value={form.phase}
             onChange={e => setForm(f => ({ ...f, phase: e.target.value }))}
@@ -222,8 +226,9 @@ function AddEvidenceForm({ onAdded }) {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-400 mb-1">Date collected</label>
+          <label htmlFor="evidence-collected-at" className="block text-xs font-medium text-slate-400 mb-1">Date collected</label>
           <input
+            id="evidence-collected-at"
             type="date"
             value={form.collected_at}
             onChange={e => setForm(f => ({ ...f, collected_at: e.target.value }))}
@@ -231,8 +236,9 @@ function AddEvidenceForm({ onAdded }) {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-400 mb-1">Source URL</label>
+          <label htmlFor="evidence-source-url" className="block text-xs font-medium text-slate-400 mb-1">Source URL</label>
           <input
+            id="evidence-source-url"
             type="url"
             value={form.source_url}
             onChange={e => setForm(f => ({ ...f, source_url: e.target.value }))}
@@ -243,7 +249,7 @@ function AddEvidenceForm({ onAdded }) {
       </div>
 
       {error && (
-        <p className="text-xs text-red-400 flex items-center gap-1.5">
+        <p role="alert" className="text-xs text-red-400 flex items-center gap-1.5">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           {error}
         </p>
@@ -346,18 +352,20 @@ function EvidenceRow({ entry, onValidated }) {
   const [showValidate, setShowValidate] = useState(false)
   const [validatedBy, setValidatedBy] = useState('')
   const [saving, setSaving] = useState(false)
+  const [validationError, setValidationError] = useState(null)
 
   async function handleValidate(e) {
     e.preventDefault()
     if (!validatedBy.trim()) return
+    setValidationError(null)
     setSaving(true)
     try {
       const r = await apiService.post(`/v1/evidence/${entry.id}/validate`, { validated_by: validatedBy.trim() })
-      if (!r.success) throw new Error(r.error)
+      if (!r.success) throw new Error(r.error || 'Evidence validation failed')
       setShowValidate(false)
       onValidated?.()
-    } catch {
-      // ignore
+    } catch (error) {
+      setValidationError(error.message || 'Evidence validation failed')
     } finally {
       setSaving(false)
     }
@@ -416,21 +424,31 @@ function EvidenceRow({ entry, onValidated }) {
       </div>
 
       {showValidate && (
-        <form onSubmit={handleValidate} className="mt-2 flex gap-2">
-          <input
-            type="text"
-            value={validatedBy}
-            onChange={e => setValidatedBy(e.target.value)}
-            placeholder="Validated by (e.g. Mentor: Jane Smith)"
-            className="flex-1 rounded bg-slate-900 border border-white/10 text-slate-200 text-xs px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
-          />
-          <button
-            type="submit"
-            disabled={saving || !validatedBy.trim()}
-            className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
-          >
-            {saving ? '…' : 'Save'}
-          </button>
+        <form onSubmit={handleValidate} className="mt-2 space-y-2">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={validatedBy}
+              onChange={e => setValidatedBy(e.target.value)}
+              maxLength={200}
+              required
+              aria-label="Who validated this evidence"
+              placeholder="Validated by (e.g. Mentor: Jane Smith)"
+              className="flex-1 rounded bg-slate-900 border border-white/10 text-slate-200 text-xs px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            />
+            <button
+              type="submit"
+              disabled={saving || !validatedBy.trim()}
+              className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
+            >
+              {saving ? '…' : 'Save'}
+            </button>
+          </div>
+          {validationError && (
+            <p role="alert" className="text-xs text-red-400">
+              {validationError}. Check the name and try again.
+            </p>
+          )}
         </form>
       )}
     </div>
@@ -445,6 +463,7 @@ export default function EvidenceLedgerPage() {
   const [entries, setEntries] = useState([])
   const [gaps, setGaps] = useState(null)
   const [dist, setDist] = useState(null)
+  const [summary, setSummary] = useState(null)
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -455,11 +474,13 @@ export default function EvidenceLedgerPage() {
   const [sort, setSort] = useState('newest')
   const [page, setPage] = useState(1)
   const [pageInfo, setPageInfo] = useState({ pages: 0, has_next: false, has_previous: false })
+  const [listError, setListError] = useState(null)
   const loadSequence = useRef(0)
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current
     setLoading(true)
+    setListError(null)
     try {
       const params = new URLSearchParams()
       if (filterStrength) params.set('strength', filterStrength)
@@ -471,30 +492,33 @@ export default function EvidenceLedgerPage() {
       params.set('per_page', 25)
       const qs = params.toString()
 
-      const [evResp, gapsResp] = await Promise.all([
-        apiService.get(`/v1/evidence${qs ? '?' + qs : ''}`),
-        apiService.get('/v1/evidence/gaps'),
-      ])
+      const evResp = await apiService.get(`/v1/evidence${qs ? '?' + qs : ''}`)
       if (sequence !== loadSequence.current) return
-      setEntries(evResp.data?.entries || [])
-      setTotal(evResp.data?.total ?? 0)
-      setDist(evResp.data?.strength_distribution)
-      setPageInfo({
-        pages: evResp.data?.pages ?? 0,
-        has_next: Boolean(evResp.data?.has_next),
-        has_previous: Boolean(evResp.data?.has_previous),
-      })
-      // The API clamps pages when evidence disappears between requests. Keep
-      // the pager aligned with that canonical page instead of showing an
-      // impossible page number (for example, Page 3 of 2).
-      const canonicalPage = evResp.data?.page
-      if (Number.isInteger(canonicalPage) && canonicalPage !== page) {
-        setPage(canonicalPage)
+      if (!evResp.success) {
+        setListError(evResp.error || 'Evidence could not be loaded')
+      } else {
+        setEntries(evResp.data?.entries || [])
+        setTotal(evResp.data?.total ?? 0)
+        setSummary(evResp.data?.summary || null)
+        setDist(evResp.data?.summary?.strength_distribution || evResp.data?.strength_distribution)
+        setGaps(evResp.data?.gaps || null)
+        setPageInfo({
+          pages: evResp.data?.pages ?? 0,
+          has_next: Boolean(evResp.data?.has_next),
+          has_previous: Boolean(evResp.data?.has_previous),
+        })
+        // The API clamps pages when evidence disappears between requests. Keep
+        // the pager aligned with that canonical page instead of showing an
+        // impossible page number (for example, Page 3 of 2).
+        const canonicalPage = evResp.data?.page
+        if (Number.isInteger(canonicalPage) && canonicalPage !== page) {
+          setPage(canonicalPage)
+        }
       }
-      setGaps(gapsResp.data)
-    } catch {
+    } catch (error) {
       if (sequence !== loadSequence.current) return
-      // leave stale data on screen
+      const message = error.message || 'Evidence could not be loaded'
+      setListError(message)
     } finally {
       if (sequence === loadSequence.current) setLoading(false)
     }
@@ -502,7 +526,10 @@ export default function EvidenceLedgerPage() {
 
   useEffect(() => { load() }, [load])
 
-  const hasDirectEvidence = dist ? (dist.direct_count || 0) > 0 : false
+  const hasSnapshot = summary !== null
+  const hasDirectEvidence = summary ? summary.direct_count > 0 : false
+  const ledgerTotal = summary?.total ?? null
+  const hasActiveFilters = Boolean(search || filterStrength || filterPhase || filterType)
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">
@@ -521,6 +548,8 @@ export default function EvidenceLedgerPage() {
           <div className="flex items-center gap-2">
             <button
               onClick={load}
+              disabled={loading}
+              aria-label="Refresh evidence ledger"
               className="p-2 rounded-lg hover:bg-white/5 text-slate-500 hover:text-slate-300 transition-colors"
               title="Refresh"
             >
@@ -539,13 +568,29 @@ export default function EvidenceLedgerPage() {
 
       <div className="max-w-5xl mx-auto px-6 py-6 space-y-6">
 
+        {listError && (
+          <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/5 p-4">
+            <p className="text-sm font-semibold text-red-300">
+              {hasSnapshot ? 'Evidence could not be refreshed' : 'Evidence could not be loaded'}
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              {listError}. {hasSnapshot
+                ? 'The existing ledger snapshot and guidance may be out of date.'
+                : 'Ledger totals, entries, and guidance are unavailable.'}
+            </p>
+            <button onClick={load} className="mt-3 text-xs font-semibold text-cyan-400 hover:text-cyan-300">
+              Try again
+            </button>
+          </div>
+        )}
+
         {/* Stats row */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
-            { label: 'Total', value: total, icon: FileText, color: 'text-slate-300' },
-            { label: 'Direct/Behavioral', value: dist?.direct_count ?? 0, icon: Users, color: 'text-blue-400' },
-            { label: 'Stale items', value: entries.filter(e => e.is_stale).length, icon: AlertTriangle, color: 'text-yellow-400' },
-            { label: 'Validated', value: entries.filter(e => e.externally_validated).length, icon: Shield, color: 'text-emerald-400' },
+            { label: 'Ledger total', value: summary?.total ?? '—', icon: FileText, color: 'text-slate-300' },
+            { label: 'Direct/Behavioral', value: summary?.direct_count ?? '—', icon: Users, color: 'text-blue-400' },
+            { label: 'Stale items', value: summary?.stale_count ?? '—', icon: AlertTriangle, color: 'text-yellow-400' },
+            { label: 'Validated', value: summary?.validated_count ?? '—', icon: Shield, color: 'text-emerald-400' },
           ].map(({ label, value, icon: Icon, color }) => (
             <div key={label} className="rounded-xl border border-white/8 bg-white/[0.02] p-4 flex items-center gap-3">
               <Icon className={`h-5 w-5 shrink-0 ${color}`} />
@@ -558,7 +603,7 @@ export default function EvidenceLedgerPage() {
         </div>
 
         {/* Phase 4 gate banner */}
-        {!hasDirectEvidence && total > 0 && (
+        {!hasDirectEvidence && ledgerTotal > 0 && (
           <div className="flex items-start gap-3 p-4 rounded-xl bg-red-500/8 border border-red-500/20">
             <AlertTriangle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
             <div>
@@ -590,9 +635,9 @@ export default function EvidenceLedgerPage() {
                 Evidence Quality
               </p>
               {dist ? (
-                <StrengthBar distribution={dist.by_strength} total={total} />
+                <StrengthBar distribution={dist.by_strength} total={ledgerTotal ?? 0} />
               ) : (
-                <p className="text-xs text-slate-600">No data</p>
+                <p className="text-xs text-slate-600">Evidence data unavailable</p>
               )}
             </div>
 
@@ -601,7 +646,9 @@ export default function EvidenceLedgerPage() {
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">
                 What's Missing
               </p>
-              <GapPanel gaps={gaps} />
+              {gaps
+                ? <GapPanel gaps={gaps} />
+                : <p className="text-xs text-slate-600">Guidance unavailable</p>}
             </div>
           </div>
 
@@ -623,6 +670,7 @@ export default function EvidenceLedgerPage() {
               </div>
               <select
                 value={filterStrength}
+                aria-label="Filter evidence by strength"
                 onChange={e => { setFilterStrength(e.target.value); setPage(1) }}
                 className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
               >
@@ -633,6 +681,7 @@ export default function EvidenceLedgerPage() {
               </select>
               <select
                 value={filterPhase}
+                aria-label="Filter evidence by phase"
                 onChange={e => { setFilterPhase(e.target.value); setPage(1) }}
                 className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
               >
@@ -643,6 +692,7 @@ export default function EvidenceLedgerPage() {
               </select>
               <select
                 value={filterType}
+                aria-label="Filter evidence by type"
                 onChange={e => { setFilterType(e.target.value); setPage(1) }}
                 className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
               >
@@ -653,6 +703,7 @@ export default function EvidenceLedgerPage() {
               </select>
               <select
                 value={sort}
+                aria-label="Sort evidence"
                 onChange={e => { setSort(e.target.value); setPage(1) }}
                 className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
               >
@@ -669,26 +720,34 @@ export default function EvidenceLedgerPage() {
                   Clear
                 </button>
               )}
-              <span className="ml-auto text-xs text-slate-600">{entries.length} of {total} results</span>
+              <span className="ml-auto text-xs text-slate-600">
+                {hasSnapshot ? `${entries.length} of ${total} results` : 'Results unavailable'}
+              </span>
             </div>
 
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <RefreshCw className="h-5 w-5 text-slate-600 animate-spin" />
               </div>
-            ) : entries.length === 0 ? (
+            ) : !listError && entries.length === 0 ? (
               <div className="rounded-xl border border-white/8 bg-white/[0.02] p-8 text-center">
                 <FlaskConical className="h-8 w-8 text-slate-700 mx-auto mb-3" />
-                <p className="text-sm text-slate-500">No evidence items yet</p>
-                <p className="text-xs text-slate-600 mt-1">Add your first customer interview or market signal above.</p>
+                <p className="text-sm text-slate-500">
+                  {hasActiveFilters ? 'No evidence matches these filters' : 'No evidence items yet'}
+                </p>
+                <p className="text-xs text-slate-600 mt-1">
+                  {hasActiveFilters
+                    ? 'Adjust or clear the filters to see other evidence.'
+                    : 'Add your first customer interview or market signal above.'}
+                </p>
               </div>
-            ) : (
+            ) : entries.length > 0 ? (
               <div className="space-y-2">
                 {entries.map(entry => (
                   <EvidenceRow key={entry.id} entry={entry} onValidated={load} />
                 ))}
               </div>
-            )}
+            ) : null}
             {pageInfo.pages > 1 && (
               <div className="flex items-center justify-between pt-2 text-xs text-slate-500">
                 <button

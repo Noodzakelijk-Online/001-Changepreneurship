@@ -3,11 +3,14 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from time import monotonic, sleep
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 
 from migrate_upgrade import (
+    MIGRATION_ADVISORY_LOCK_ID,
     MINIMUM_SUPPORTED_UPGRADE_REVISION,
     _script_directory,
     get_head_revision,
@@ -19,9 +22,19 @@ CONSENT_APPEND_ONLY_TRIGGERS = {
     'data_consent_log_append_only_guard',
     'data_consent_log_truncate_guard',
 }
+OWNER_AUDIT_APPEND_ONLY_TRIGGERS = {
+    'owner_audit_event_append_only_guard',
+    'owner_audit_event_truncate_guard',
+}
+ERASURE_RECEIPT_IMMUTABLE_TRIGGERS = {
+    'account_erasure_receipt_immutable_guard',
+    'account_erasure_receipt_truncate_guard',
+}
 LATER_TABLES = {
+    'account_erasure_receipt',
     'credit_checkout_intent',
     'notification_reminder',
+    'owner_audit_event',
     'workspace_invitation',
     'workspace_audit_event',
 }
@@ -49,6 +62,9 @@ COLLECTION_INDEXES = {
     },
     'workspace_audit_event': {
         'ix_workspace_audit_event_workspace_id_id': ('workspace_id', 'id'),
+    },
+    'owner_audit_event': {
+        'ix_owner_audit_event_user_id_id': ('user_id', 'id'),
     },
     'evidence_ledger_entry': {
         'ix_evidence_ledger_entry_user_venture_created_id': (
@@ -82,6 +98,12 @@ POST_BASELINE_INDEXES = {
     'notification_reminder': {
         'ix_notification_reminder_user_id': ('user_id',),
         'ix_notification_reminder_due': ('status', 'due_at'),
+        'ix_notification_reminder_user_due_id_status': (
+            'user_id',
+            'due_at',
+            'id',
+            'status',
+        ),
     },
     'workspace_invitation': {
         'ix_workspace_invitation_workspace_id': ('workspace_id',),
@@ -112,6 +134,14 @@ POST_BASELINE_INDEXES = {
     },
 }
 REQUIRED_CHECKS = {
+    'account_erasure_receipt': {
+        'ck_account_erasure_receipt_id_format',
+        'ck_account_erasure_receipt_operation_hash_length',
+        'ck_account_erasure_receipt_user_id_positive',
+    },
+    'owner_audit_event': {
+        'ck_owner_audit_event_actor_kind',
+    },
     'notification_reminder': {
         'ck_notification_reminder_status',
         'ck_notification_reminder_recurrence',
@@ -128,6 +158,10 @@ REQUIRED_CHECKS = {
     },
 }
 REQUIRED_UNIQUES = {
+    'account_erasure_receipt': {
+        'uq_account_erasure_receipt_anonymized_user',
+        'uq_account_erasure_receipt_operation_token_hash',
+    },
     'assessment': {'uq_assessment_user_phase'},
     'assessment_response': {'uq_assessment_response_question'},
     'workspace_invitation': {
@@ -137,6 +171,9 @@ REQUIRED_UNIQUES = {
     'credit_checkout_intent': {
         'uq_credit_checkout_intent_checkout_key',
         'uq_credit_checkout_intent_provider_session_id',
+    },
+    'notification_reminder': {
+        'uq_notification_reminder_user_operation',
     },
 }
 REQUIRED_FOREIGN_KEYS = (
@@ -148,6 +185,13 @@ REQUIRED_FOREIGN_KEYS = (
     ('workspace_audit_event', 'workspace_id', 'workspace', 'CASCADE'),
     ('workspace_audit_event', 'actor_user_id', 'user', 'SET NULL'),
     ('workspace_audit_event', 'subject_user_id', 'user', 'SET NULL'),
+    ('owner_audit_event', 'user_id', 'user', 'CASCADE'),
+    (
+        'account_erasure_receipt',
+        'anonymized_user_id',
+        'user',
+        'RESTRICT',
+    ),
     ('assessment', 'user_id', 'user', 'CASCADE'),
     ('assessment_response', 'assessment_id', 'assessment', 'CASCADE'),
     ('credit_checkout_intent', 'user_id', 'user', 'RESTRICT'),
@@ -279,6 +323,14 @@ def _assert_head_schema(connection):
         connection,
         'data_consent_log',
     )
+    assert OWNER_AUDIT_APPEND_ONLY_TRIGGERS <= _trigger_names(
+        connection,
+        'owner_audit_event',
+    )
+    assert ERASURE_RECEIPT_IMMUTABLE_TRIGGERS <= _trigger_names(
+        connection,
+        'account_erasure_receipt',
+    )
 
 
 def _seed_duplicate_assessments(connection):
@@ -379,6 +431,66 @@ def test_postgres_upgrade_from_representative_prior_schema_to_head():
     partial_probe.drop(engine)
 
     _run(database_url, 'migrate_upgrade.py')
+
+    # A second replica must wait on the process-wide migration fence rather
+    # than inspecting or invoking Alembic concurrently with the lock holder.
+    contender_name = f"p116-migration-contender-{uuid4().hex}"
+    contender_env = _process_env(database_url)
+    contender_env['PGAPPNAME'] = contender_name
+    with engine.connect() as lock_owner:
+        lock_owner.execute(
+            sa.text('SELECT pg_advisory_lock(:lock_id)'),
+            {'lock_id': MIGRATION_ADVISORY_LOCK_ID},
+        )
+        lock_owner.commit()
+        contender = subprocess.Popen(
+            [sys.executable, 'migrate_upgrade.py'],
+            cwd=BACKEND_ROOT,
+            env=contender_env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        waiting = False
+        deadline = monotonic() + 10
+        try:
+            while monotonic() < deadline and contender.poll() is None:
+                with engine.connect() as observer:
+                    waiting = bool(observer.execute(
+                        sa.text(
+                            """
+                            SELECT EXISTS (
+                                SELECT 1
+                                FROM pg_catalog.pg_locks AS lock
+                                JOIN pg_catalog.pg_stat_activity AS activity
+                                  ON activity.pid = lock.pid
+                                WHERE activity.datname = current_database()
+                                  AND activity.application_name = :application_name
+                                  AND lock.locktype = 'advisory'
+                                  AND lock.granted = false
+                            )
+                            """
+                        ),
+                        {'application_name': contender_name},
+                    ).scalar_one())
+                if waiting:
+                    break
+                sleep(0.02)
+        finally:
+            lock_owner.execute(
+                sa.text('SELECT pg_advisory_unlock(:lock_id)'),
+                {'lock_id': MIGRATION_ADVISORY_LOCK_ID},
+            )
+            lock_owner.commit()
+    stdout, stderr = contender.communicate(timeout=60)
+    assert waiting, (
+        'Concurrent migration process did not wait on the advisory lock; '
+        f'stdout={stdout!r} stderr={stderr!r}'
+    )
+    assert contender.returncode == 0, (
+        f'Concurrent migration failed: stdout={stdout!r} stderr={stderr!r}'
+    )
 
     with engine.connect() as connection:
         _assert_head_schema(connection)

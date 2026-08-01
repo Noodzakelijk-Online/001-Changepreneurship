@@ -17,11 +17,14 @@ process, all three capabilities fail closed.
 ## Incident activation
 
 1. Stop promotion and identify the smallest affected capability set.
-2. Change `OPERATOR_SAFETY_STOP` in the protected deployment configuration. Do
-   not store the change in a repository `.env` file.
-3. Roll every process that can use the capability, including the backend and
-   action worker. Deployment environment changes do not alter an already
-   running process.
+2. Change `OPERATOR_SAFETY_STOP` in the protected deployment configuration. On
+   Render this is a service-local protected value: set the same intended value
+   on the backend, action worker, and notification reminder worker. Do not
+   store the change in a repository `.env` file.
+3. Verify all three Render service values, then roll every process. Deployment
+   environment changes do not alter an already running process. Treat a
+   partial rollout as unsafe because a worker with the old value can continue
+   outbound work.
 4. Run `flask operator-safety-stop-status`. It reports only configuration
    validity and known active capability identifiers.
 5. Check `/api/readiness`. A scoped stop returns HTTP 200 with
@@ -43,8 +46,9 @@ already-paid sessions can be verified and credited exactly once.
 
 1. Correct the incident and rotate or revoke credentials when required.
 2. Set `OPERATOR_SAFETY_STOP` to the remaining affected capability set, or
-   blank when all capabilities are safe.
-3. Roll the backend and workers again.
+   blank when all capabilities are safe. On Render, update and verify the same
+   value on all three services.
+3. Roll the backend and both workers again.
 4. Confirm `flask operator-safety-stop-status` reports the expected set.
 5. Confirm readiness returns `ready` when the set is blank.
 6. Perform the relevant local or staging smoke check before reopening traffic.

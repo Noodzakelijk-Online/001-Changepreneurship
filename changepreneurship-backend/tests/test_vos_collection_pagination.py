@@ -205,6 +205,7 @@ def test_assumption_filters_and_sort_are_applied_before_pagination(app, client):
                 user_id=user_id,
                 assumption_text=f'Customer signal {index}',
                 assumption_type='AI_RESEARCH',
+                provenance='AI_PROVIDER',
                 status='TESTED',
                 updated_at=base + timedelta(days=index),
             )
@@ -215,6 +216,7 @@ def test_assumption_filters_and_sort_are_applied_before_pagination(app, client):
                 user_id=user_id,
                 assumption_text='Customer signal with wrong status',
                 assumption_type='AI_RESEARCH',
+                provenance='AI_PROVIDER',
                 status='UNTESTED',
                 updated_at=base,
             ),
@@ -222,6 +224,7 @@ def test_assumption_filters_and_sort_are_applied_before_pagination(app, client):
                 user_id=other.id,
                 assumption_text='Customer signal owned by someone else',
                 assumption_type='AI_RESEARCH',
+                provenance='AI_PROVIDER',
                 status='TESTED',
                 updated_at=base,
             ),

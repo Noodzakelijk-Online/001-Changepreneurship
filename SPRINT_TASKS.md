@@ -1,4 +1,10 @@
-# Changepreneurship — Improvement Sprints (branch `feat/improvements-v2`)
+# Changepreneurship — Improvement Sprints
+
+> **Historical sprint record.** This file began on branch
+> `feat/improvements-v2`. The Sprint 2 pricing/credit and Sprint 3 email-safety
+> entries were reconciled with current source on 2026-08-01; other entries
+> retain historical context. This is not the Phase 1–116 completion matrix or
+> release verdict.
 
 Source of truth for priorities: `FULL - CHANGEPRENEURSHIP PLATFORM (1).txt` (CEO business-requirements doc).
 Secondary/process reference: `001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf` (generic audit template, not a feature spec).
@@ -30,7 +36,7 @@ frontend never sent. The dedicated backend endpoints were completely unwired fro
 
 ---
 
-## Sprint 2 — Monetization model conflict — **IN PROGRESS (ledger foundation shipped)**
+## Sprint 2 — Monetization model conflict — **ledger and prepaid-credit flow shipped; residual scope listed below**
 
 **Problem:** CEO doc §8.1 is explicit that a flat all-inclusive subscription is **not** the primary model
 ("Monthly subscription (all-inclusive) — No"). The mandated model is resource-metered **Venture Credits**
@@ -39,18 +45,18 @@ cost-plus (×1.75) tier for universities/incubators/nonprofits. The backend prev
 *opposite* half: a flat `UserSubscription` tier ladder (FREE/EXPLORER/BUILDER/PRO) with a read-only billing
 route and no credit ledger, no Stripe wiring despite the DB columns existing.
 
-- [x] `VentureCredit` ledger model (`src/models/credits.py`): `CreditAccount` (balance, monthly cap, monthly spend, 30-day cycle) + `CreditLedgerEntry` (action, category, actual cost, billed credits, balance-after, refund status) — mirrors CEO §8.1 "usage ledger / receipt schema". Migration: `migrations/versions/20260709_01_credit_ledger.py`.
-- [x] `credit_service.py`: `charge()` (blocks on insufficient balance or monthly-cap-exceeded, never over-charges), `refund()`, `get_balance()`, `get_history()`. Pricing formula (`billed_credits_for`) implements the CEO worked examples exactly: 1 credit = €0.10 of billed price, billed = actual cost × 2.5.
-- [x] Starter monthly allowance per tier (`TIER_MONTHLY_ALLOWANCE`: FREE=50, EXPLORER=300, BUILDER=800, PRO=2000) — the CEO "hybrid subscription+metered" base layer. `UserSubscription` tiers kept as-is for *phase access*; credits gate *resource-consuming actions* on top.
-- [x] `GET /api/v1/credits/balance`, `GET /api/v1/credits/history` (`src/routes/credits.py`).
-- [x] Wired the first real metered action: `GET /api/ai/insights-report` now charges on every real Groq generation, refunds automatically if the LLM call fails (`_fallback` report), and charges nothing on a cache hit (CEO's "no incurred cost means no passed-on cost") — verified live via `docker compose`: balance debited correctly, 402 + `INSUFFICIENT_CREDITS`/`MONTHLY_CAP_REACHED` fires correctly once balance is exhausted, failed charges never deduct.
-- [x] `INSIGHTS_REPORT_ACTUAL_COST_EUR = 0.50` is an explicit placeholder constant (documented in code) until real per-token costing exists — see next item.
-- [ ] Define a real actual-cost calculator per AI/action category (per-token pricing from `LLMClient`'s provider table) instead of the flat placeholder constant above.
-- [ ] Wire credit charging into the other resource-consuming actions: `ai_consensus.py` (`/api/ai/consensus`), `phase_summary_service.py` (`/api/ai/phase-summary`), and `actions.py`'s outreach/automation execution — currently only `/insights-report` is metered.
+- [x] Credit-ledger models (`src/models/credits.py`): `CreditAccount` (balance, optional monthly cap, spend this cycle) and durable `CreditLedgerEntry` receipts. Migration: `migrations/versions/20260709_01_credit_ledger.py`.
+- [x] `credit_service.py`: `charge()` blocks insufficient balance or a configured monthly cap, `settle_quote()` returns unused reservations, `refund()` reverses failed paid work, and balance/history reads come from the same ledger. `billed_credits_for()` implements 1 credit = €0.10 of billed price and billed price = actual cost × 2.5.
+- [x] New accounts receive a one-time 50-credit introduction (`INTRODUCTORY_CREDITS`), not a recurring tier allowance. Legacy tier-derived credit caps are retired when an account is loaded.
+- [x] `GET /api/v1/credits/balance`, `GET /api/v1/credits/history`, and the consolidated `GET /api/v1/billing/usage` surface the balance, usage, receipts, and replenishment availability.
+- [x] `POST /api/ai/insights-report` uses configured input/output EUR-per-million-token rates to reserve a conservative quote, then settles to verified provider-reported usage. Missing pricing fails closed; cached, zero-cost, failed, and unverifiable-provider-usage paths do not retain a charge.
+- [x] Removed the flat `INSIGHTS_REPORT_ACTUAL_COST_EUR = 0.50` placeholder. `src/services/token_pricing.py` now owns bounded token estimation and configured provider-cost calculation.
+- [ ] Meter or disable any other route that can still dispatch a paid provider call. The local rule-based `/api/ai/phase-summary` correctly incurs no provider charge; outreach/automation needs cost disclosure only when it has an attributable charge.
 - [ ] Add pre-execution cost estimate + manual-alternative surfacing to the `UserAction` propose flow (`actions.py`) per CEO §13.2/§8.1 (show "this will cost N credits" before the user approves an action).
 - [ ] Add institutional pricing path (cost × 1.75) for verified university/incubator/nonprofit accounts.
-- [ ] Frontend: `PricingPage`/`BillingPage`/a small header widget — surface credit balance, monthly spend, cap warnings (CEO's "Consumption, Credits & Cost Control Block"). Not built yet — `GET /api/v1/credits/balance` and `/history` exist and are ready to consume.
-- [ ] Real Stripe (or equivalent) integration for the base subscription layer; keep credit purchases as top-ups.
+- [ ] Reconcile the legacy `UserSubscription`/`SubscriptionService` feature-tier gates with the usage-only billing and pricing surfaces. Do not claim that tiers are fully retired while those backend paths remain.
+- [x] Frontend `PricingPage` and `BillingPage` explain the usage model and show credit balance, spend, the pricing rule, receipts, and prepaid-credit replenishment state.
+- [x] Stripe-hosted one-time Checkout and signed-webhook reconciliation fund prepaid credits without creating a subscription. Verification against a real Stripe event remains external-environment evidence, not a missing local implementation.
 
 ---
 
@@ -64,10 +70,12 @@ route and no credit ledger, no Stripe wiring despite the DB columns existing.
 - [x] `ExternalConnection` extended with `smtp_host`/`smtp_port`/`smtp_username` columns (migration `20260709_02_smtp_connection_fields.py`, adds `email_send_log` audit table too) — password reuses the existing encrypted `access_token` column. `POST /api/v1/connections` accepts these fields.
 - [x] Gated correctly: `LIVE_EXECUTABLE_TYPES` only gains the email types when `EMAIL_EXECUTOR_ENABLED=true` (off by default in `docker-compose.yml`, opt-in per environment — never hardcoded on). Fixed a real bug found while wiring this: `prepare_execution()` used to decide the live-vs-manual branch by type membership alone; now it also requires `ActionExecutionPolicyService.evaluate().can_execute_live`, so a user with no/broken EMAIL connection still safely falls back to `MANUAL_SEND_REQUIRED` (verified live — see below) instead of attempting a live send and crashing. `SANDBOX_OUTREACH`'s pre-existing behavior is unchanged.
 - [x] Verified live end-to-end via `docker compose` with a Mailhog SMTP catcher (`docker-compose.yml` `mailhog` service, `profiles: ["dev-tools"]`, never touches a real inbox): registered user → granted `ACCOUNT_CONNECTION` consent → created an `EMAIL` connection pointed at `mailhog:1025` → proposed/approved/executed `SEND_VALIDATION_OUTREACH` with an explicit `recipient_email` → action went `APPROVED → EXECUTING → EXECUTED` (not manual), `email_send_log` row written, **email actually appeared in Mailhog** (confirmed From/To/Subject via its API). Re-ran with a second user with no connection — correctly fell back to `MANUAL_SEND_REQUIRED` with `blocked_reason: missing_connection`, no crash. Test data cleaned up; `EMAIL_EXECUTOR_ENABLED` reverted to its default `false` afterward.
-- [ ] **Recipient resolution is not built.** The executor requires an explicit, already-approved `action_data.recipient_email` — there is no contact/CRM picker or pre-send UI yet showing "here is exactly who this will go to" (CEO §7.2 non-negotiable). Until that UI exists, this live path is only reachable via direct API calls that set `recipient_email` themselves, not from the normal Action Center flow.
+- [x] Action Center and workspace review show the recipient, subject, and full message. Approval is bound to the current computed `content_hash`; owner execution re-acknowledges it, and the worker revalidates the stored approval evidence before dispatch.
+- [ ] Contact/CRM recipient resolution is not built. Live SMTP still requires an explicit `action_data.recipient_email`; the review flow makes that supplied payload visible but does not discover recipients.
 - [ ] OAuth (Gmail/Outlook) is not implemented — only SMTP/app-password. Real Gmail OAuth needs a registered Google Cloud OAuth app (client ID/secret) that only the project owner can create.
-- [ ] Rate limiting / per-recipient send caps / suppression list are not implemented — before enabling this for real users, add a hard cap on sends-per-day per connection (CEO §7.2 "never manipulate/spam", never abuse user's network).
-- [ ] Never remove the manual-confirmation fallback — CEO doc requires it stays available regardless (§7.2 "never without approval"). (Confirmed still intact above.)
+- [x] SMTP safety includes an operator-managed hashed suppression list plus UTC-day attempt caps per user/recipient and per user/connection. Suppression is checked before attempt creation and immediately before dispatch. Production startup requires explicit suppression and cap configuration whenever `EMAIL_EXECUTOR_ENABLED=true`, which still defaults to `false`.
+- [ ] End-user unsubscribe/opt-out capture and a separate user-wide cap across multiple connections remain open.
+- [x] The manual-confirmation fallback remains available regardless of live-email configuration (§7.2 "never without approval").
 
 ---
 

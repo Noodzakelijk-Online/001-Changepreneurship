@@ -130,14 +130,64 @@ class VentureOperatingRecordService:
         Called when outcome_type is VALIDATED_ASSUMPTION or INVALIDATED_ASSUMPTION.
         """
         try:
+            from src.models.ecosystem import EvidenceLedgerEntry
             from src.models.vos_records import AssumptionRecord
             from src.models.assessment import db
+            from src.services.assumption_tracker import (
+                ASSUMPTION_TYPE_HYPOTHESIS,
+                PROVENANCE_ACTION_OUTCOME,
+                PROVENANCE_EVIDENCE,
+                evidence_supports_validation,
+                strongest_assumption_type_from_evidence,
+            )
 
             status_map = {
                 'VALIDATED_ASSUMPTION': 'VALIDATED',
                 'INVALIDATED_ASSUMPTION': 'INVALIDATED',
             }
             new_status = status_map.get(outcome_type, 'TESTED')
+
+            evidence_entries = []
+            if (
+                isinstance(evidence_id, int)
+                and not isinstance(evidence_id, bool)
+                and evidence_id > 0
+            ):
+                entry = EvidenceLedgerEntry.query.filter_by(
+                    id=evidence_id,
+                    user_id=user_id,
+                ).first()
+                if entry is not None and entry.venture_id in (None, venture_id):
+                    evidence_entries = [entry]
+                else:
+                    logger.warning(
+                        '[VOS] ignored invalid assumption evidence link '
+                        'user_id=%d evidence_id=%s',
+                        user_id,
+                        evidence_id,
+                    )
+
+            if (
+                new_status == 'VALIDATED'
+                and not evidence_supports_validation(evidence_entries)
+            ):
+                # An action outcome alone is not durable proof. Keep the claim
+                # tested until fresh qualifying evidence is linked.
+                new_status = 'TESTED'
+
+            assumption_type = (
+                strongest_assumption_type_from_evidence(evidence_entries)
+                if evidence_entries
+                else ASSUMPTION_TYPE_HYPOTHESIS
+            )
+            provenance = (
+                PROVENANCE_EVIDENCE
+                if evidence_entries
+                else PROVENANCE_ACTION_OUTCOME
+            )
+            linked_evidence_id = (
+                evidence_entries[0].id if evidence_entries else None
+            )
 
             # Try to find an existing UNTESTED assumption from this action's phase
             existing = AssumptionRecord.query.filter_by(
@@ -153,8 +203,15 @@ class VentureOperatingRecordService:
 
             if existing:
                 existing.status = new_status
-                if evidence_id and evidence_id not in (existing.evidence_ids or []):
-                    existing.evidence_ids = (existing.evidence_ids or []) + [evidence_id]
+                existing.assumption_type = assumption_type
+                existing.provenance = provenance
+                if (
+                    linked_evidence_id
+                    and linked_evidence_id not in (existing.evidence_ids or [])
+                ):
+                    existing.evidence_ids = (
+                        (existing.evidence_ids or []) + [linked_evidence_id]
+                    )
                 existing.updated_at = datetime.utcnow()
             else:
                 phase = self._safe_phase_int(action)
@@ -163,9 +220,12 @@ class VentureOperatingRecordService:
                     venture_id=venture_id,
                     phase=phase,
                     assumption_text=assumption_text[:500],
-                    assumption_type='HYPOTHESIS',
+                    assumption_type=assumption_type,
                     status=new_status,
-                    evidence_ids=[evidence_id] if evidence_id else [],
+                    evidence_ids=(
+                        [linked_evidence_id] if linked_evidence_id else []
+                    ),
+                    provenance=provenance,
                     source_action_id=action.id,
                     source_version=source_version,
                 )
@@ -177,6 +237,11 @@ class VentureOperatingRecordService:
                 new_status, user_id, action.id,
             )
         except Exception as exc:
+            try:
+                from src.models.assessment import db
+                db.session.rollback()
+            except Exception:
+                logger.exception('[VOS] assumption rollback failed')
             logger.error(
                 '[VOS] could not record assumption '
                 'user_id=%d error_type=%s',
@@ -711,8 +776,10 @@ class VentureOperatingRecordService:
         venture_id: int | None,
         action,
         result_summary: str = '',
+        *,
+        commit: bool = True,
     ) -> None:
-        """Update TaskRecord to COMPLETED and create a MetricRecord for the manual execution."""
+        """Project a manual completion once, optionally within the caller transaction."""
         try:
             from src.models.vos_records import TaskRecord, MetricRecord
             from src.models.assessment import db
@@ -720,24 +787,31 @@ class VentureOperatingRecordService:
             task = TaskRecord.query.filter_by(
                 user_id=user_id, source_action_id=action.id
             ).first()
-            if task:
+            if task and task.status != 'COMPLETED':
                 task.status = 'COMPLETED'
                 task.completed_at = datetime.utcnow()
                 task.updated_at = datetime.utcnow()
 
-            # Record metric: manual action completed
-            metric = MetricRecord(
+            metric = MetricRecord.query.filter_by(
                 user_id=user_id,
-                venture_id=venture_id,
-                phase=self._safe_phase_int(action),
-                metric_type='MANUAL_EXECUTION_COMPLETED',
-                metric_value=1.0,
-                event_source=getattr(action, 'action_type', 'unknown'),
-                recorded_at=datetime.utcnow(),
                 source_action_id=action.id,
-            )
-            db.session.add(metric)
-            db.session.commit()
+                metric_type='MANUAL_EXECUTION_COMPLETED',
+            ).first()
+            if metric is None:
+                db.session.add(MetricRecord(
+                    user_id=user_id,
+                    venture_id=venture_id,
+                    phase=self._safe_phase_int(action),
+                    metric_type='MANUAL_EXECUTION_COMPLETED',
+                    metric_value=1.0,
+                    event_source=getattr(action, 'action_type', 'unknown'),
+                    recorded_at=datetime.utcnow(),
+                    source_action_id=action.id,
+                ))
+            if commit:
+                db.session.commit()
+            else:
+                db.session.flush()
             logger.info('[VOS] TaskRecord COMPLETED + MetricRecord for user=%d action=%d', user_id, action.id)
         except Exception as exc:
             logger.error(
@@ -746,6 +820,10 @@ class VentureOperatingRecordService:
                 user_id,
                 type(exc).__name__,
             )
+            if commit:
+                db.session.rollback()
+            else:
+                raise
 
     def record_deliverable_approved(
         self,

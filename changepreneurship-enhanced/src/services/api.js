@@ -3,6 +3,8 @@
  * Handles all backend communication with proper session token management
  */
 
+import { normalizeRetryAfterSeconds } from '../utils/retryCooldown.js';
+
 const RAW_BASE =
   typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
     ? import.meta.env.VITE_API_BASE_URL.trim()
@@ -24,6 +26,24 @@ export const SESSION_INVALIDATED_EVENT = 'cp:session-invalidated';
 // Use sessionStorage for the auth token (cleared on tab close; not readable
 // across origins). userData is kept in memory only — never written to storage.
 const _storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+
+function mergeRequestHeaders(defaultHeaders, callerHeaders) {
+  const merged = { ...defaultHeaders };
+  if (!callerHeaders) return merged;
+  const entries = typeof callerHeaders.entries === 'function'
+    ? callerHeaders.entries()
+    : Array.isArray(callerHeaders)
+      ? callerHeaders
+      : Object.entries(callerHeaders);
+  for (const [name, value] of entries) {
+    const existingName = Object.keys(merged).find(
+      current => current.toLowerCase() === String(name).toLowerCase(),
+    );
+    if (existingName) delete merged[existingName];
+    merged[name] = value;
+  }
+  return merged;
+}
 
 class ApiService {
   constructor() {
@@ -80,6 +100,14 @@ class ApiService {
         ? data.data
         : data;
 
+    if (!this.isSessionCurrent(requestSession)) {
+      return {
+        success: false,
+        stale: true,
+        status: response.status,
+      };
+    }
+
     if (!response.ok) {
       const rawError = data && typeof data === "object"
         ? (data.error ?? data.message)
@@ -101,6 +129,23 @@ class ApiService {
         data: resultData,
         status: response.status,
       };
+      if (response.status === 429) {
+        const bodyRetryAfter = data && typeof data === 'object'
+          ? data.retry_after_seconds
+          : undefined;
+        const nestedRetryAfter = resultData && typeof resultData === 'object'
+          ? resultData.retry_after_seconds
+          : undefined;
+        const headerRetryAfter = response.headers?.get?.('Retry-After');
+        return {
+          ...failure,
+          code: data?.code || 'RATE_LIMITED',
+          retryAfterSeconds: normalizeRetryAfterSeconds(
+            bodyRetryAfter ?? nestedRetryAfter ?? headerRetryAfter,
+            60,
+          ),
+        };
+      }
       // Metered work is blocked before cost is incurred when the usage balance
       // is insufficient; this is not a subscription upgrade path.
       if (response.status === 402) {
@@ -120,23 +165,20 @@ class ApiService {
       }
       return failure;
     }
-    if (!this.isSessionCurrent(requestSession)) {
-      return {
-        success: false,
-        stale: true,
-        status: response.status,
-      };
-    }
     return { success: true, data: resultData };
   }
 
   async request(endpoint, options = {}) {
     const requestSession = this.captureSession();
+    const { headers: callerHeaders, ...requestOptions } = options;
     try {
       const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        headers: this.getHeaders(requestSession),
         credentials: 'include',
-        ...options,
+        ...requestOptions,
+        headers: mergeRequestHeaders(
+          this.getHeaders(requestSession),
+          callerHeaders,
+        ),
       });
       return await this.handleResponse(response, requestSession);
     } catch (error) {

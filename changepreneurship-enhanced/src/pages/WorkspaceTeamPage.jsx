@@ -15,6 +15,34 @@ const ROLE_OPTIONS = {
 }
 const REVIEWER_ROLES = new Set(['owner', 'admin', 'reviewer'])
 const PAGE_SIZE = 20
+const EMAIL_EXECUTION_TYPES = new Set([
+  'SEND_VALIDATION_OUTREACH',
+  'VALIDATION_OUTREACH',
+  'SEND_MESSAGE',
+  'SEND_OUTREACH',
+])
+
+function emailReviewPayload(action) {
+  if (!EMAIL_EXECUTION_TYPES.has(action?.action_type)) return null
+  const data = action?.action_data && typeof action.action_data === 'object'
+    ? action.action_data
+    : {}
+  const recipient = typeof data.recipient_email === 'string' ? data.recipient_email : ''
+  const subject = typeof data.subject === 'string' ? data.subject : ''
+  const message = typeof data.message_body === 'string' ? data.message_body : ''
+  return {
+    recipient,
+    subject,
+    message,
+    contentHash: action?.content_hash || '',
+    complete: Boolean(
+      recipient.trim()
+      && subject.trim()
+      && message.trim()
+      && action?.content_hash
+    ),
+  }
+}
 
 function isInvitationToken(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{32,256}$/.test(value)
@@ -133,10 +161,62 @@ function MemberRow({ member, actorRole, onRoleChange, onRemove, busy }) {
 
 function ReviewActionRow({ action, canDecide, reason, onReasonChange, onDecision, busy }) {
   const { t } = useI18n()
+  const emailReview = emailReviewPayload(action)
+  const [emailPayloadAcknowledged, setEmailPayloadAcknowledged] = useState(false)
+
+  useEffect(() => {
+    setEmailPayloadAcknowledged(false)
+  }, [emailReview?.contentHash])
+
   return (
     <li className="rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
       <p className="text-sm font-medium text-white">{action.title || action.action_type}</p>
       {action.rationale && <p className="mt-1 text-xs text-slate-400">{action.rationale}</p>}
+      {emailReview && (
+        <section
+          className="mt-3 rounded-lg border border-amber-400/30 bg-amber-500/[0.08] p-3"
+          aria-labelledby={`workspace-email-review-${action.id}`}
+          data-testid="workspace-email-payload-review"
+        >
+          <h4 id={`workspace-email-review-${action.id}`} className="text-xs font-semibold text-amber-100">
+            {t('action.emailReview.title')}
+          </h4>
+          <p className="mt-1 text-xs leading-relaxed text-amber-100/75">
+            {t('action.emailReview.description')}
+          </p>
+          <dl className="mt-3 space-y-2 text-xs">
+            <div>
+              <dt className="font-medium text-slate-400">{t('action.emailReview.recipient')}</dt>
+              <dd className="mt-0.5 break-all text-slate-100">{emailReview.recipient || '—'}</dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-400">{t('action.draft.subject')}</dt>
+              <dd className="mt-0.5 break-words text-slate-100">{emailReview.subject || '—'}</dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-400">{t('action.emailReview.message')}</dt>
+              <dd className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-white/10 bg-black/30 p-2 leading-relaxed text-slate-200">
+                {emailReview.message || '—'}
+              </dd>
+            </div>
+          </dl>
+          {!emailReview.complete ? (
+            <p className="mt-3 text-xs font-medium text-red-200" role="alert">
+              {t('action.emailReview.incomplete')}
+            </p>
+          ) : canDecide ? (
+            <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-amber-100">
+              <input
+                type="checkbox"
+                checked={emailPayloadAcknowledged}
+                onChange={event => setEmailPayloadAcknowledged(event.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-white/20 bg-black/30 accent-amber-400"
+              />
+              <span>{t('action.emailReview.acknowledge')}</span>
+            </label>
+          ) : null}
+        </section>
+      )}
       {canDecide && (
         <div className="mt-3 flex flex-wrap gap-2">
           <label className="sr-only" htmlFor={`review-reason-${action.id}`}>{t('workspace.reviewReason')}</label>
@@ -149,7 +229,7 @@ function ReviewActionRow({ action, canDecide, reason, onReasonChange, onDecision
             placeholder={t('workspace.reviewReasonPlaceholder')}
               className="min-w-0 basis-full flex-1 rounded-md border border-white/10 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-400 sm:basis-auto"
           />
-          <button type="button" disabled={busy || !reason.trim()} onClick={() => onDecision(action.id, 'approve')} className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.approve')}</button>
+          <button type="button" disabled={busy || !reason.trim() || (emailReview && !emailPayloadAcknowledged)} onClick={() => onDecision(action.id, 'approve', emailReview?.contentHash)} className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.approve')}</button>
           <button type="button" disabled={busy || !reason.trim()} onClick={() => onDecision(action.id, 'reject')} className="inline-flex items-center gap-1 rounded-md border border-red-400/30 px-2.5 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:opacity-50"><XCircle className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.reject')}</button>
         </div>
       )}
@@ -495,7 +575,7 @@ export default function WorkspaceTeamPage() {
     setWorkspaceSaving(workspaceId, false)
   }
 
-  async function decideReview(actionId, decision) {
+  async function decideReview(actionId, decision, acknowledgedContentHash) {
     if (!selectedWorkspace) return
     const reason = reviewReasons[actionId]?.trim()
     if (!reason) return
@@ -503,7 +583,13 @@ export default function WorkspaceTeamPage() {
     const nextPage = pageAfterRemoval(reviewPage, reviewActions.length)
     setWorkspaceSaving(workspaceId, true)
     setError('')
-    const result = await apiService.post(`/v1/workspaces/${workspaceId}/review-actions/${actionId}/decision`, { decision, reason })
+    const result = await apiService.post(`/v1/workspaces/${workspaceId}/review-actions/${actionId}/decision`, {
+      decision,
+      reason,
+      ...(decision === 'approve' && acknowledgedContentHash
+        ? { acknowledged_content_hash: acknowledgedContentHash }
+        : {}),
+    })
     if (!isCurrentWorkspaceResult(workspaceId, activeWorkspaceIdRef.current)) {
       setWorkspaceSaving(workspaceId, false)
       return

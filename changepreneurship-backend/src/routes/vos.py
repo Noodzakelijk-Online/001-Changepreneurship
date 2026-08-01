@@ -25,6 +25,19 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify
 
 from src.models.assessment import db
+from src.models.ecosystem import EvidenceLedgerEntry
+from src.services.assumption_tracker import (
+    ASSUMPTION_TYPE_HYPOTHESIS,
+    ASSUMPTION_TYPE_AI_RESEARCH,
+    ASSUMPTION_TYPE_USER_BELIEF,
+    PROVENANCE_AI_PROVIDER,
+    PROVENANCE_EVIDENCE,
+    PROVENANCE_LEGACY_UNKNOWN,
+    PROVENANCE_USER,
+    USER_CREATABLE_ASSUMPTION_TYPES,
+    evidence_supports_validation,
+    strongest_assumption_type_from_evidence,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 from src.services.vos_record_service import VentureOperatingRecordService
@@ -80,6 +93,35 @@ def _paginate_collection(query, collection_key, *order_by, extra=None):
     if extra:
         payload.update(extra)
     return payload
+
+
+def _normalize_evidence_ids(raw_ids):
+    """Validate a bounded evidence-link payload without accepting bools."""
+    if not isinstance(raw_ids, list) or len(raw_ids) > 100:
+        return None, 'evidence_ids must be an array of at most 100 IDs'
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value <= 0
+        for value in raw_ids
+    ):
+        return None, 'evidence_ids must contain positive integer IDs'
+    return list(dict.fromkeys(raw_ids)), None
+
+
+def _load_owned_evidence(user_id: int, venture_id, evidence_ids):
+    """Resolve evidence only from the authenticated owner's venture scope."""
+    if not evidence_ids:
+        return [], None
+    entries = EvidenceLedgerEntry.query.filter(
+        EvidenceLedgerEntry.id.in_(evidence_ids),
+        EvidenceLedgerEntry.user_id == user_id,
+    ).all()
+    if {entry.id for entry in entries} != set(evidence_ids):
+        return None, 'One or more evidence IDs were not found'
+    if any(entry.venture_id not in (None, venture_id) for entry in entries):
+        return None, 'Evidence belongs to another venture'
+    return entries, None
 
 
 # ---------------------------------------------------------------------------
@@ -216,10 +258,41 @@ def create_assumption():
     if error:
         return jsonify(error), code
 
-    data = request.get_json(silent=True) or {}
-    text = (data.get('assumption_text') or '').strip()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+    unsupported = set(data) - {'assumption_text', 'assumption_type', 'phase'}
+    if unsupported:
+        return jsonify({
+            'error': 'Unsupported assumption fields',
+            'fields': sorted(unsupported),
+        }), 400
+
+    raw_text = data.get('assumption_text')
+    if not isinstance(raw_text, str):
+        return jsonify({'error': 'assumption_text must be a string'}), 400
+    text = raw_text.strip()
     if not text:
         return jsonify({'error': 'assumption_text is required'}), 400
+    if len(text) > 500:
+        return jsonify({'error': 'assumption_text must be 500 characters or fewer'}), 400
+
+    raw_type = data.get('assumption_type', ASSUMPTION_TYPE_HYPOTHESIS)
+    if not isinstance(raw_type, str):
+        return jsonify({'error': 'assumption_type must be a string'}), 400
+    assumption_type = raw_type.strip().upper()
+    if assumption_type not in USER_CREATABLE_ASSUMPTION_TYPES:
+        return jsonify({
+            'error': 'Manual assumptions may only be HYPOTHESIS or USER_BELIEF',
+        }), 400
+
+    phase = data.get('phase')
+    if phase is not None and (
+        isinstance(phase, bool)
+        or not isinstance(phase, int)
+        or phase not in range(1, 8)
+    ):
+        return jsonify({'error': 'phase must be an integer from 1 to 7'}), 400
 
     from src.models.vos_records import AssumptionRecord
     venture_id = _get_venture_id(user.id)
@@ -227,10 +300,11 @@ def create_assumption():
     rec = AssumptionRecord(
         user_id=user.id,
         venture_id=venture_id,
-        phase=data.get('phase'),
-        assumption_text=text[:500],
-        assumption_type=data.get('assumption_type', 'HYPOTHESIS').upper(),
+        phase=phase,
+        assumption_text=text,
+        assumption_type=assumption_type,
         status='UNTESTED',
+        provenance=PROVENANCE_USER,
     )
     db.session.add(rec)
     db.session.commit()
@@ -245,8 +319,7 @@ def create_assumption():
 @limiter.limit('120 per hour')
 def update_assumption(assumption_id):
     """
-    Update an assumption: status (TESTED/VALIDATED/INVALIDATED),
-    assumption_type (upgrade confidence tier), or link evidence_ids.
+    Update status or evidence links. Confidence is always evidence-derived.
     """
     user, session, error, code = verify_session_token()
     if error:
@@ -257,23 +330,84 @@ def update_assumption(assumption_id):
     if not rec:
         return jsonify({'error': 'Assumption not found'}), 404
 
-    data = request.get_json(silent=True) or {}
-    allowed_statuses = {'UNTESTED', 'TESTED', 'VALIDATED', 'INVALIDATED'}
-    allowed_types = {
-        'USER_BELIEF', 'AI_RESEARCH', 'DESK_RESEARCH', 'PROFESSIONAL_OPINION',
-        'WEAK_SIGNAL', 'PARTIAL_VALIDATION', 'STRONG_VALIDATION',
-        'BEHAVIORAL_EVIDENCE', 'VERIFIED_FACT', 'HYPOTHESIS',
-    }
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+    if 'assumption_type' in data:
+        return jsonify({
+            'error': 'assumption_type is derived from linked evidence and cannot be supplied',
+        }), 400
+    unsupported = set(data) - {'status', 'evidence_ids'}
+    if unsupported:
+        return jsonify({
+            'error': 'Unsupported assumption fields',
+            'fields': sorted(unsupported),
+        }), 400
+    if not data:
+        return jsonify({'error': 'No supported changes were supplied'}), 400
 
-    if 'status' in data and data['status'].upper() in allowed_statuses:
-        rec.status = data['status'].upper()
-    if 'assumption_type' in data and data['assumption_type'].upper() in allowed_types:
-        # CEO invariant: user can only set AI_RESEARCH max if source is 'ai'
-        rec.assumption_type = data['assumption_type'].upper()
-    if 'evidence_ids' in data and isinstance(data['evidence_ids'], list):
-        existing = rec.evidence_ids or []
-        new_ids = [i for i in data['evidence_ids'] if isinstance(i, int)]
-        rec.evidence_ids = list(set(existing + new_ids))
+    allowed_statuses = {'UNTESTED', 'TESTED', 'VALIDATED', 'INVALIDATED'}
+
+    requested_status = None
+    if 'status' in data:
+        if not isinstance(data['status'], str):
+            return jsonify({'error': 'status must be a string'}), 400
+        requested_status = data['status'].strip().upper()
+        if requested_status not in allowed_statuses:
+            return jsonify({'error': 'Invalid assumption status'}), 400
+
+    if 'evidence_ids' in data:
+        evidence_ids, evidence_error = _normalize_evidence_ids(
+            data['evidence_ids']
+        )
+        if evidence_error:
+            return jsonify({'error': evidence_error}), 400
+    else:
+        evidence_ids, evidence_error = _normalize_evidence_ids(
+            rec.evidence_ids or []
+        )
+        if evidence_error:
+            return jsonify({'error': 'Stored evidence links are invalid'}), 409
+
+    evidence_entries, evidence_error = _load_owned_evidence(
+        user.id,
+        rec.venture_id,
+        evidence_ids,
+    )
+    if evidence_error:
+        return jsonify({'error': evidence_error}), 400
+
+    supports_validation = evidence_supports_validation(evidence_entries)
+    if requested_status == 'VALIDATED' and not supports_validation:
+        return jsonify({
+            'error': 'VALIDATED requires fresh direct, behavioral, or externally validated evidence',
+        }), 400
+
+    if 'evidence_ids' in data:
+        rec.evidence_ids = evidence_ids
+
+    if evidence_entries:
+        rec.assumption_type = strongest_assumption_type_from_evidence(
+            evidence_entries
+        )
+        rec.provenance = PROVENANCE_EVIDENCE
+    elif not (
+        rec.assumption_type == ASSUMPTION_TYPE_AI_RESEARCH
+        and rec.provenance == PROVENANCE_AI_PROVIDER
+    ):
+        if rec.assumption_type not in {
+            ASSUMPTION_TYPE_HYPOTHESIS,
+            ASSUMPTION_TYPE_USER_BELIEF,
+        }:
+            rec.assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
+        if 'evidence_ids' in data and rec.provenance == PROVENANCE_EVIDENCE:
+            rec.provenance = PROVENANCE_LEGACY_UNKNOWN
+
+    if requested_status is not None:
+        rec.status = requested_status
+    elif rec.status == 'VALIDATED' and not supports_validation:
+        # Removing or weakening the backing evidence revokes validation.
+        rec.status = 'TESTED'
 
     rec.updated_at = datetime.utcnow()
     db.session.commit()

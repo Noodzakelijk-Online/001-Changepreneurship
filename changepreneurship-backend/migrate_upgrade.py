@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import contextmanager
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -32,6 +33,7 @@ from sqlalchemy import create_engine, inspect, text
 
 ALEMBIC_VERSION_TABLE = "alembic_version"
 MINIMUM_SUPPORTED_UPGRADE_REVISION = "workspace_action_review_queue"
+MIGRATION_ADVISORY_LOCK_ID = 0x434850524D494752  # "CHPRMIGR"
 
 
 def _script_directory() -> ScriptDirectory:
@@ -122,27 +124,51 @@ def _migration_mode(connection) -> str:
     return "bootstrap"
 
 
-def main():
-    head_revision = get_head_revision()
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        print("[migrate_upgrade] No DATABASE_URL set; skipping.")
-        return
-    if url.startswith("sqlite"):
-        print("[migrate_upgrade] SQLite detected; skipping stamp logic (Flask create_all covers dev).")
-        return
-
-    # Normalize: strip +driver for SQLAlchemy engine creation if necessary
-    sa_url = url
-    try:
-        engine = create_engine(sa_url, pool_pre_ping=True)
-    except Exception as exc:
-        print(
-            f"[migrate_upgrade] Failed to create engine ({type(exc).__name__}).",
-            file=sys.stderr,
+@contextmanager
+def _migration_advisory_lock(engine):
+    """Serialize every replica's inspect/bootstrap/upgrade decision."""
+    if engine.dialect.name != "postgresql":
+        raise RuntimeError(
+            "Automatic production migrations require PostgreSQL advisory locks"
         )
-        raise
+    connection = engine.connect()
+    acquired = False
+    try:
+        connection.execute(
+            text("SELECT pg_advisory_lock(:lock_id)"),
+            {"lock_id": MIGRATION_ADVISORY_LOCK_ID},
+        )
+        # The lock is session-scoped, so ending SQLAlchemy's implicit
+        # transaction does not release it. Keeping this connection open holds
+        # the fence while Alembic uses its own connection.
+        connection.commit()
+        acquired = True
+        yield
+    finally:
+        try:
+            if acquired:
+                try:
+                    connection.execute(
+                        text("SELECT pg_advisory_unlock(:lock_id)"),
+                        {"lock_id": MIGRATION_ADVISORY_LOCK_ID},
+                    )
+                    connection.commit()
+                except Exception as exc:
+                    # Discarding the physical PostgreSQL session releases a
+                    # session advisory lock when explicit unlock cannot be
+                    # acknowledged. Do not return that session to the pool.
+                    print(
+                        "[migrate_upgrade] Advisory unlock required connection "
+                        f"cleanup ({type(exc).__name__}).",
+                        file=sys.stderr,
+                    )
+                    connection.invalidate()
+        finally:
+            connection.close()
 
+
+def _run_migration_with_lock_held(engine, head_revision: str) -> None:
+    """Inspect and mutate the schema while the process advisory lock is held."""
     bootstrap_attempted = False
     try:
         with engine.begin() as conn:  # transaction
@@ -205,7 +231,6 @@ def main():
         )
         return
 
-    # Already-versioned DB -> run upgrade() normally
     try:
         from src.main import app  # type: ignore
         from flask_migrate import upgrade
@@ -218,6 +243,34 @@ def main():
             file=sys.stderr,
         )
         raise
+
+
+def main():
+    head_revision = get_head_revision()
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        print("[migrate_upgrade] No DATABASE_URL set; skipping.")
+        return
+    if url.startswith("sqlite"):
+        print("[migrate_upgrade] SQLite detected; skipping stamp logic (Flask create_all covers dev).")
+        return
+
+    # Normalize: strip +driver for SQLAlchemy engine creation if necessary
+    sa_url = url
+    try:
+        engine = create_engine(sa_url, pool_pre_ping=True)
+    except Exception as exc:
+        print(
+            f"[migrate_upgrade] Failed to create engine ({type(exc).__name__}).",
+            file=sys.stderr,
+        )
+        raise
+
+    try:
+        with _migration_advisory_lock(engine):
+            _run_migration_with_lock_held(engine, head_revision)
+    finally:
+        engine.dispose()
 
 if __name__ == "__main__":
     try:

@@ -316,6 +316,8 @@ services:
     build:
       context: ./changepreneurship-enhanced
       dockerfile: Dockerfile
+      args:
+        VITE_APP_MODE: E2E
     restart: "no"
     depends_on:
       backend-e2e:
@@ -446,14 +448,17 @@ services:
       PLAYWRIGHT_TEST_RESULTS_DIR: /app/test-results
       CI: "true"
     volumes:
-      - ./playwright/tests:/app/tests
+      - ./playwright/tests:/app/tests:ro
       - ./graphify-out/playwright-report:/app/playwright-report
       - ./graphify-out/test-results:/app/test-results
       - ./graphify-out/screenshots:/app/screenshots
-      - ./playwright/tests/__snapshots__:/app/tests/__snapshots__
       - ./changepreneurship-enhanced/src:/workspace/changepreneurship-enhanced/src:ro
       - ./changepreneurship-backend/src:/workspace/changepreneurship-backend/src:ro
-      - ./changepreneurship-backend:/workspace/changepreneurship-backend:ro
+      - ./changepreneurship-backend/tests/test_value_zone_service.py:/workspace/changepreneurship-backend/tests/test_value_zone_service.py:ro
+      - ./changepreneurship-backend/migrations/versions:/workspace/changepreneurship-backend/migrations/versions:ro
+      - ./changepreneurship-backend/canonical_state_contract.md:/workspace/changepreneurship-backend/canonical_state_contract.md:ro
+      - ./changepreneurship-backend/migrate_upgrade.py:/workspace/changepreneurship-backend/migrate_upgrade.py:ro
+      - ./changepreneurship-backend/PHASE_GATE_MATRIX.md:/workspace/changepreneurship-backend/PHASE_GATE_MATRIX.md:ro
     depends_on:
       frontend-e2e:
         condition: service_healthy

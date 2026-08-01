@@ -6,3 +6,5 @@ const source = readFileSync(new URL('./AIInsightsPage.jsx', import.meta.url), 'u
 assert.ok(!source.includes('<div className="ai7-pane-head" onClick'));
 assert.match(source, /<button[\s\S]*aria-expanded=\{expandedPane === "ent"\}/);
 assert.match(source, /<button[\s\S]*aria-expanded=\{expandedPane === "ven"\}/);
+assert.doesNotMatch(source, /<Link\b[^>]*>\s*<Button\b/);
+assert.match(source, /<Button asChild className="min-h-11">\s*<Link to=\{billingUrl\}>/);

@@ -1,8 +1,8 @@
 # Goal Completion Matrix
 
-**Working branch:** `codex/phase-116-reliability-closeout`
+**Working branch:** `codex/phase-116-final-closeout`
 
-**Current base commit:** `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`
+**Current base commit:** `dfde4971fc657bbb0f2ecf02b126ede9bd6163f7`
 
 **Final candidate revision:** `pending`
 
@@ -109,7 +109,7 @@ is a required goal-level gate and remains `pending`.
 | 065 | Privacy impact assessment | Implemented | [`PRIVACY_IMPACT_ASSESSMENT.md`](PRIVACY_IMPACT_ASSESSMENT.md) covers processing, rights, route boundary, retention/legal holds, support bundles, and launch gates. |
 | 066 | Supply chain and dependency review | Partial | Application dependency audits are clean; workflow actions and container references are immutable, and the backend graph is exactly constrained. The E2E-only Playwright image retains the documented time-bounded one-High CVE exception; exact-candidate inventories/scans and container/OS SBOM evidence remain. |
 | 067 | License and third-party service review | Partial | The application license policy, exact-version Psycopg exceptions, and full service inventory exist, but final dependency/container inventory evidence and service-owner approvals are pending. This is not legal advice. |
-| 068 | CI/CD quality gates | Partial | CI/compliance workflows and local config tests exist; required PR #12 checks for the final pushed commit are pending. |
+| 068 | CI/CD quality gates | Partial | CI/compliance workflows and local config tests exist; required checks for the pending final-closeout PR are pending. No PR number is assigned. |
 | 069 | Release process, canary, and rollback | Implemented | Runbook, health/migration/backup/canary/rollback gates, and fail-closed stop criteria exist. Real deployed canary/rollback proof is excluded. |
 | 070 | Operator runbook | Implemented | [`OPERATOR_RUNBOOK.md`](OPERATOR_RUNBOOK.md) links readiness, workers, safety stops, migration, backup, retention, support, and rollback controls. |
 | 071 | User guide and help system | Implemented | Guide and localized Help Center/navigation exist; independent non-technical-user validation is excluded. |
@@ -164,7 +164,7 @@ The remaining `Partial` rows are explicit gates, not vague aspirations:
 freeze/review one revision; run final backend/frontend/security/compliance,
 affected PostgreSQL, Compose/Playwright, and four-viewport evidence; preserve
 the recorded 200,000-row query-plan baseline; refresh the
-documentation/no-excuses/graph/clean-clone artifacts; push PR #12 and obtain
-green checks; then run the mandatory Oracle consultation and resolve all
-non-excluded findings. No older test count or source presence closes those
-rows.
+documentation/no-excuses/graph/clean-clone artifacts; push the final-closeout
+PR (number pending) and obtain green checks; then run the mandatory Oracle
+consultation and resolve all non-excluded findings. No older test count or
+source presence closes those rows.

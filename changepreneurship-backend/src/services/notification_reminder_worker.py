@@ -14,15 +14,27 @@ from secrets import token_hex
 
 from sqlalchemy import and_, or_
 
-from src.models.assessment import db
+from src.models.assessment import db, lock_user_rows_for_update
 from src.models.notification import NotificationReminder
+from src.services.owner_audit_service import record_owner_event
 from src.services.notification_service import NotificationService
 
 logger = logging.getLogger(__name__)
 
 CLAIM_LEASE = timedelta(minutes=5)
 MAX_DELIVERY_ATTEMPTS = 3
+MAX_CLAIM_CONTENTION_RETRIES = 8
 RETRY_DELAYS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
+
+
+def _rollback_after_error() -> None:
+    try:
+        db.session.rollback()
+    except Exception as exc:
+        logger.warning(
+            "Notification reminder rollback failed (error_type=%s)",
+            type(exc).__name__,
+        )
 
 
 class NotificationReminderWorker:
@@ -30,7 +42,15 @@ class NotificationReminderWorker:
 
     def run_once(self, *, now: datetime | None = None) -> str:
         now = now or datetime.utcnow()
-        reminder, token = self._claim_due(now)
+        try:
+            reminder, token = self._claim_due(now)
+        except Exception as exc:
+            _rollback_after_error()
+            logger.warning(
+                "Notification reminder claim failed (error_type=%s)",
+                type(exc).__name__,
+            )
+            return "claim_failed"
         if reminder is None:
             return "idle"
 
@@ -44,39 +64,116 @@ class NotificationReminderWorker:
                 dedupe_key=f"reminder:{reminder.id}:{reminder.due_at.isoformat()}",
             )
         except Exception as exc:
-            db.session.rollback()
-            return self._record_failure(reminder.id, token, now, exc)
-        return self._record_delivery(reminder.id, token, now)
+            _rollback_after_error()
+            try:
+                return self._record_failure(reminder.id, token, now, exc)
+            except Exception as persistence_exc:
+                _rollback_after_error()
+                logger.warning(
+                    "Notification reminder failure persistence failed "
+                    "(error_type=%s)",
+                    type(persistence_exc).__name__,
+                )
+                return "persistence_failed"
+        try:
+            return self._record_delivery(reminder.id, token, now)
+        except Exception as exc:
+            _rollback_after_error()
+            logger.warning(
+                "Notification reminder delivery persistence failed "
+                "(error_type=%s)",
+                type(exc).__name__,
+            )
+            return "persistence_failed"
 
     @staticmethod
     def _claim_due(now: datetime) -> tuple[NotificationReminder | None, str | None]:
         stale_before = now - CLAIM_LEASE
-        reminder = (
-            NotificationReminder.query.filter(
-                or_(
-                    and_(NotificationReminder.status == "SCHEDULED", NotificationReminder.due_at <= now),
-                    and_(NotificationReminder.status == "PROCESSING", NotificationReminder.claimed_at < stale_before),
+        due_filter = or_(
+            and_(
+                NotificationReminder.status == "SCHEDULED",
+                NotificationReminder.due_at <= now,
+            ),
+            and_(
+                NotificationReminder.status == "PROCESSING",
+                NotificationReminder.claimed_at < stale_before,
+            ),
+        )
+        for _attempt in range(MAX_CLAIM_CONTENTION_RETRIES):
+            candidate = (
+                db.session.query(
+                    NotificationReminder.id,
+                    NotificationReminder.user_id,
                 )
+                .filter(due_filter)
+                .order_by(
+                    NotificationReminder.due_at.asc(),
+                    NotificationReminder.id.asc(),
+                )
+                .first()
             )
-            .order_by(NotificationReminder.due_at.asc(), NotificationReminder.id.asc())
+            if candidate is None:
+                return None, None
+
+            # Account erasure always locks User before dependent records. Do
+            # the same here so a claim cannot form Reminder -> User / User ->
+            # Reminder while the flush-time deleted-owner fence runs.
+            if not lock_user_rows_for_update([candidate.user_id]):
+                db.session.rollback()
+                continue
+            reminder = (
+                NotificationReminder.query.filter(
+                    NotificationReminder.id == candidate.id,
+                    due_filter,
+                )
+                .populate_existing()
+                .with_for_update()
+                .first()
+            )
+            if reminder is None:
+                db.session.rollback()
+                continue
+
+            token = token_hex(16)
+            reminder.status = "PROCESSING"
+            reminder.claim_token = token
+            reminder.claimed_at = now
+            db.session.commit()
+            return reminder, token
+        return None, None
+
+    @staticmethod
+    def _lock_claimed_reminder(
+        reminder_id: int,
+        token: str,
+    ) -> NotificationReminder | None:
+        owner_id = (
+            db.session.query(NotificationReminder.user_id)
+            .filter_by(id=reminder_id)
+            .scalar()
+        )
+        if owner_id is None or not lock_user_rows_for_update([owner_id]):
+            db.session.rollback()
+            return None
+        return (
+            NotificationReminder.query.filter_by(
+                id=reminder_id,
+                status="PROCESSING",
+                claim_token=token,
+            )
+            .populate_existing()
             .with_for_update()
             .first()
         )
-        if reminder is None:
-            return None, None
-        token = token_hex(16)
-        reminder.status = "PROCESSING"
-        reminder.claim_token = token
-        reminder.claimed_at = now
-        db.session.commit()
-        return reminder, token
 
     @staticmethod
     def _record_delivery(reminder_id: int, token: str, now: datetime) -> str:
-        reminder = NotificationReminder.query.filter_by(
-            id=reminder_id, status="PROCESSING", claim_token=token,
-        ).with_for_update().first()
+        reminder = NotificationReminderWorker._lock_claimed_reminder(
+            reminder_id,
+            token,
+        )
         if reminder is None:
+            db.session.rollback()
             return "cancelled"
         reminder.delivered_at = now
         reminder.attempt_count = 0
@@ -92,15 +189,28 @@ class NotificationReminderWorker:
         else:
             reminder.status = "DELIVERED"
             result = "delivered"
+        record_owner_event(
+            user_id=reminder.user_id,
+            event_type="reminder.delivery_recorded",
+            resource_type="notification_reminder",
+            resource_id=reminder.id,
+            actor_kind="WORKER",
+            metadata={
+                "delivery_result": result.upper(),
+                "status": reminder.status,
+            },
+        )
         db.session.commit()
         return result
 
     @staticmethod
     def _record_failure(reminder_id: int, token: str, now: datetime, exc: Exception) -> str:
-        reminder = NotificationReminder.query.filter_by(
-            id=reminder_id, status="PROCESSING", claim_token=token,
-        ).with_for_update().first()
+        reminder = NotificationReminderWorker._lock_claimed_reminder(
+            reminder_id,
+            token,
+        )
         if reminder is None:
+            db.session.rollback()
             return "cancelled"
         reminder.attempt_count += 1
         reminder.last_error = type(exc).__name__
@@ -113,6 +223,17 @@ class NotificationReminderWorker:
             reminder.status = "SCHEDULED"
             reminder.due_at = now + RETRY_DELAYS[reminder.attempt_count - 1]
             result = "retried"
+        record_owner_event(
+            user_id=reminder.user_id,
+            event_type="reminder.delivery_recorded",
+            resource_type="notification_reminder",
+            resource_id=reminder.id,
+            actor_kind="WORKER",
+            metadata={
+                "delivery_result": result.upper(),
+                "status": reminder.status,
+            },
+        )
         db.session.commit()
         logger.warning(
             "Notification reminder %s delivery %s (error_type=%s)",
@@ -124,7 +245,7 @@ class NotificationReminderWorker:
 
     def run_forever(self, *, poll_seconds: float = 5.0) -> None:
         while True:
-            if self.run_once() == "idle":
+            if self.run_once() in {"idle", "claim_failed", "persistence_failed"}:
                 time.sleep(poll_seconds)
 
 

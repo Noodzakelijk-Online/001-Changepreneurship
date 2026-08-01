@@ -92,7 +92,6 @@ const BusinessPillarsPlanning = () => {
   const gateBlocked = gate.locked ?? false
   const gateChecked = true // always immediately known from context
 
-  const businessPillarsCompleted = assessmentData.business_pillars?.completed ?? false
   const responses = useMemo(
     () => assessmentData.business_pillars?.responses || {},
     [assessmentData.business_pillars?.responses],
@@ -174,11 +173,7 @@ const BusinessPillarsPlanning = () => {
     const completedSections = Object.values(newProgress).filter(progress => progress >= 100).length
     const overallProgress = Math.round((completedSections / totalSections) * 100)
     updateProgress('business_pillars', overallProgress)
-    
-    if (overallProgress >= 100 && !businessPillarsCompleted) {
-      completePhase('business_pillars')
-    }
-  }, [responses, sections, businessPillarsCompleted, updateProgress, completePhase])
+  }, [responses, sections, updateProgress])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('business_pillars', questionId, answer, sectionId)
@@ -219,6 +214,7 @@ const BusinessPillarsPlanning = () => {
       sectionProgress={sectionProgress}
       onNext={() => completePhase('business_pillars', () => updatePhase('product_concept_testing'))}
       nextLabel="Next Phase: Product Concept Testing"
+      requireCompleteResponses
       skippedQuestions={getSkippedQuestions(
         sections.flatMap(s => s.questions || [])
       ).map(q => q.id)}

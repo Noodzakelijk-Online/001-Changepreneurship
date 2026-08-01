@@ -57,17 +57,21 @@ def get_user(user_id):
 
 @user_bp.route('/users/<int:user_id>', methods=['PUT'])
 def update_user(user_id):
-    current_user, session, error, status_code = verify_session_token()
+    """Retire the legacy account-update path.
+
+    Account settings are updated through the canonical self-service endpoint,
+    which validates the supported fields and does not accept an arbitrary user
+    identifier from the caller.
+    """
+    current_user, _session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
     if current_user.id != user_id:
         return jsonify({'error': 'Forbidden'}), 403
-    user = User.query.get_or_404(user_id)
-    data = request.json
-    user.username = data.get('username', user.username)
-    user.email = data.get('email', user.email)
-    db.session.commit()
-    return jsonify(user.to_dict())
+    return jsonify({
+        'error': 'This endpoint is retired',
+        'detail': 'Use PATCH /api/v1/users/me for account updates.',
+    }), 410
 
 @user_bp.route('/users/<int:user_id>', methods=['DELETE'])
 def delete_user(user_id):

@@ -35,3 +35,19 @@ export function resolveCanonicalPhaseCompletion(result) {
     error: PHASE_COMPLETION_UNCONFIRMED_MESSAGE,
   }
 }
+
+export function buildCanonicalAssessmentPhasePatch(assessment) {
+  const numericProgress = Number(assessment?.progress_percentage)
+  const progress = Number.isFinite(numericProgress)
+    ? Math.max(0, Math.min(100, Math.round(numericProgress)))
+    : 0
+  const completed = assessment?.is_completed === true
+
+  return {
+    assessmentId: assessment?.id ?? null,
+    progress,
+    completed,
+    startedAt: assessment?.started_at ?? null,
+    completedAt: completed ? assessment?.completed_at ?? null : null,
+  }
+}

@@ -3,7 +3,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, jsonify, request
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
@@ -218,9 +218,7 @@ def invite_member(workspace_id):
     if not _can_manage(actor, role):
         return jsonify({"error": "Insufficient workspace permission"}), 403
 
-    email_digest = invitation_email_digest(
-        normalized_email, current_app.config["SECRET_KEY"]
-    )
+    email_digest = invitation_email_digest(normalized_email)
     invitation = db.session.scalar(
         select(WorkspaceInvitation)
         .where(
@@ -350,9 +348,7 @@ def accept_invitation():
             db.session.commit()
         return jsonify({"error": "Invitation is invalid or no longer available"}), 404
 
-    expected_digest = invitation_email_digest(
-        user.email, current_app.config["SECRET_KEY"]
-    )
+    expected_digest = invitation_email_digest(user.email)
     if not secrets.compare_digest(invitation.email_digest, expected_digest):
         return jsonify({"error": "Invitation is invalid or no longer available"}), 404
 
@@ -482,9 +478,8 @@ def revoke_member(workspace_id, member_id):
     invitation = db.session.scalar(
         select(WorkspaceInvitation).where(
             WorkspaceInvitation.workspace_id == workspace.id,
-            WorkspaceInvitation.email_digest == invitation_email_digest(
-                target.user.email, current_app.config["SECRET_KEY"]
-            ),
+            WorkspaceInvitation.email_digest
+            == invitation_email_digest(target.user.email),
         ).with_for_update()
     )
     if invitation and invitation.status in INVITATION_STATUSES - {"REVOKED"}:

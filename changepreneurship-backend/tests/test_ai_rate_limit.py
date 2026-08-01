@@ -29,7 +29,13 @@ def test_insights_report_is_limited_per_authenticated_user(app, client):
         limiter.enabled = previous_enabled
 
     assert [response.status_code for response in responses[:10]] == [403] * 10
-    assert responses[10].status_code == 429
+    limited = responses[10]
+    assert limited.status_code == 429
+    assert limited.json['success'] is False
+    assert limited.json['code'] == 'RATE_LIMITED'
+    retry_after_seconds = limited.json['retry_after_seconds']
+    assert 1 <= retry_after_seconds <= 3_600
+    assert limited.headers['Retry-After'] == str(retry_after_seconds)
 
 
 def test_authenticated_user_rate_key_does_not_expose_the_session_token(app, client):

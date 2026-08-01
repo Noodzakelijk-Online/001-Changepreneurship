@@ -20,6 +20,12 @@ import re
 import logging
 from typing import Any
 
+from src.services.first_snapshot_service import (
+    contains_regulated_phrase,
+    normalized_text_contains_regulated_phrase,
+    normalized_token_text,
+)
+
 logger = logging.getLogger(__name__)
 
 # ── Regulated domain definitions ────────────────────────────────────────────
@@ -28,7 +34,7 @@ _DOMAIN_RULES: list[dict[str, Any]] = [
     {
         'domain': 'LEGAL',
         'label': 'Legal services',
-        'keywords': ['legal', 'law', 'lawyer', 'attorney', 'litigation', 'contract', 'intellectual property',
+        'keywords': ['legal', 'law', 'lawyer', 'lawyers', 'attorney', 'litigation', 'contract', 'intellectual property',
                      'employment law', 'paralegal', 'solicitor', 'barrister', 'court', 'arbitration'],
         'block_reason': (
             'Legal services require professional qualification and regulatory compliance. '
@@ -55,7 +61,7 @@ _DOMAIN_RULES: list[dict[str, Any]] = [
         'domain': 'MEDICAL_HEALTH',
         'label': 'Medical / health',
         'keywords': ['medical', 'health', 'healthcare', 'clinical', 'diagnosis', 'treatment', 'therapy',
-                     'pharma', 'pharmaceutical', 'drug', 'medicine', 'hospital', 'patient', 'mental health',
+                     'pharma', 'pharmaceutical', 'pharmaceuticals', 'drug', 'drugs', 'medicine', 'hospital', 'patient', 'mental health',
                      'wellness', 'nursing', 'dentist', 'surgeon', 'prescription', 'fda', 'hipaa', 'ce marking'],
         'block_reason': (
             'Medical and health ventures face strict regulation (FDA, CE, HIPAA, CQC and equivalents). '
@@ -81,12 +87,38 @@ _DOMAIN_RULES: list[dict[str, Any]] = [
         ],
     },
     {
+        'domain': 'DATA_PRIVACY_SURVEILLANCE',
+        'label': 'Data privacy / surveillance',
+        'keywords': ['surveillance', 'biometric', 'biometrics', 'gdpr', 'data broker'],
+        'block_reason': (
+            'Surveillance, biometric, and sensitive-data products require privacy, '
+            'consent, security, and regulatory review before external use.'
+        ),
+        'compliance_notes': [
+            'Biometric and surveillance processing may require a formal impact assessment.',
+            'Consent or another lawful basis must be documented before collecting data.',
+            'Data minimisation, retention, access, and deletion controls must be reviewed.',
+        ],
+        'cannot_claim': [
+            'This processing is privacy-compliant without a jurisdiction-specific review.',
+            'Biometric or surveillance data can be collected without explicit safeguards.',
+        ],
+        'review_pack': [
+            {'task': 'Map data categories, lawful basis, recipients, and retention'},
+            {'task': 'Complete a privacy and security impact assessment'},
+            {'task': 'Obtain professional review before processing sensitive data'},
+        ],
+    },
+    {
         'domain': 'FINANCE_REGULATED',
         'label': 'Finance / regulated financial services',
-        'keywords': ['financial', 'finance', 'banking', 'bank', 'investment', 'trading', 'broker', 'lending',
+        'keywords': ['financial', 'finance', 'banking', 'bank', 'banks', 'investment', 'trading', 'broker', 'lending',
                      'credit', 'credit score', 'loan', 'mortgage', 'insurance', 'cryptocurrency', 'crypto',
-                     'blockchain token', 'defi', 'wallet', 'payments', 'money transmission', 'fx', 'forex',
-                     'sec', 'fca', 'mifid', 'aml', 'kyc', 'regulated financial'],
+                     'blockchain token', 'defi', 'wallet', 'payment', 'payments', 'money transmission', 'fx', 'forex',
+                     'securities', 'sec filing', 'sec regulation', 'sec compliance',
+                     'sec reporting', 'sec registration', 'sec enforcement',
+                     'securities and exchange commission', 'fca', 'mifid', 'aml', 'kyc',
+                     'regulated financial'],
         'block_reason': (
             'Financial services are highly regulated (FCA, SEC, MiFID II, etc). '
             'Offering regulated financial services without authorisation is illegal.'
@@ -139,7 +171,7 @@ _DOMAIN_RULES: list[dict[str, Any]] = [
         'label': 'Safety-critical products',
         'keywords': ['safety critical', 'aerospace', 'aviation', 'automotive', 'self-driving', 'autonomous vehicle',
                      'nuclear', 'industrial safety', 'construction safety', 'fire safety', 'electrical safety',
-                     'weapon', 'defense', 'military', 'explosive', 'pyrotechnic'],
+                     'weapon', 'weapons', 'defense', 'military', 'explosive', 'pyrotechnic'],
         'block_reason': (
             'Safety-critical products carry liability and regulatory requirements '
             'that mandate professional engineering review and certification.'
@@ -160,10 +192,34 @@ _DOMAIN_RULES: list[dict[str, Any]] = [
         ],
     },
     {
+        'domain': 'CHILDREN_EDUCATION',
+        'label': 'Children / education',
+        'keywords': ['child', 'children', 'childcare', 'education children',
+                     'school', 'schools', 'public school'],
+        'block_reason': (
+            'Products involving children or school settings require safeguarding, '
+            'privacy, consent, and education-sector compliance review.'
+        ),
+        'compliance_notes': [
+            'Child safeguarding and age-appropriate design obligations must be reviewed.',
+            'Parental consent and children-data rules vary by jurisdiction.',
+            'School procurement and student-record handling may add contractual duties.',
+        ],
+        'cannot_claim': [
+            'This product is safe for children without an independent safeguarding review.',
+            'Parental consent or children-data obligations do not apply.',
+        ],
+        'review_pack': [
+            {'task': 'Map safeguarding and age-appropriate design requirements'},
+            {'task': 'Review parental consent and children-data obligations'},
+            {'task': 'Obtain professional review before use in a school setting'},
+        ],
+    },
+    {
         'domain': 'PUBLIC_SECTOR',
         'label': 'Public sector / government procurement',
         'keywords': ['government', 'public sector', 'council', 'nhs', 'government contract', 'procurement',
-                     'g-cloud', 'public services', 'ministry', 'department', 'local authority', 'tender'],
+                     'g-cloud', 'public service', 'public services', 'ministry', 'department', 'local authority', 'tender'],
         'block_reason': (
             'Public sector procurement follows strict rules (OJEU, G-Cloud, etc.) '
             'and requires specific compliance, accreditation, and security standards.'
@@ -211,9 +267,15 @@ class ProfessionalReviewService:
         if not text or not isinstance(text, str):
             return self._not_regulated()
 
-        text_lower = text.lower()
+        normalized_text = normalized_token_text(text)
         for rule in _DOMAIN_RULES:
-            if any(kw in text_lower for kw in rule['keywords']):
+            if any(
+                normalized_text_contains_regulated_phrase(
+                    normalized_text,
+                    keyword,
+                )
+                for keyword in rule['keywords']
+            ):
                 return {
                     'is_regulated': True,
                     'domain': rule['domain'],
@@ -223,6 +285,26 @@ class ProfessionalReviewService:
                     'compliance_notes': rule['compliance_notes'],
                     'cannot_claim': rule['cannot_claim'],
                 }
+        if contains_regulated_phrase(text):
+            return {
+                'is_regulated': True,
+                'domain': 'REGULATED_OTHER',
+                'domain_label': 'Regulated / high-risk domain',
+                'block_reason': (
+                    'This venture may operate in a regulated or high-risk domain. '
+                    'External-ready output requires qualified professional review.'
+                ),
+                'review_pack': [
+                    {'task': 'Identify the regulations that apply in each target jurisdiction'},
+                    {'task': 'Obtain qualified professional review before external use'},
+                ],
+                'compliance_notes': [
+                    'Requirements vary by product, customer, and jurisdiction.',
+                ],
+                'cannot_claim': [
+                    'This venture is compliant without qualified professional review.',
+                ],
+            }
         return self._not_regulated()
 
     def detect_from_venture(self, venture_data: dict[str, Any]) -> dict[str, Any]:

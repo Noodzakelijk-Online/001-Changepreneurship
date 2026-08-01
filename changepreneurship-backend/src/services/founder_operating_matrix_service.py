@@ -16,6 +16,8 @@ Public API:
 import logging
 from typing import Any, Dict, List, Optional
 
+from src.services.first_snapshot_service import contains_regulated_phrase
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -117,13 +119,6 @@ _LOW_RESOURCE_SIGNALS = [
     'very little money', 'limited budget', 'minimal capital', 'no capital',
     'bootstrap only', 'no investment',
 ]
-_REGULATED_KEYWORDS = (
-    'health', 'medical', 'pharma', 'drug', 'finance', 'financial', 'bank',
-    'insurance', 'legal', 'law', 'crypto', 'blockchain', 'weapon', 'defense',
-    'nuclear', 'alcohol', 'cannabis', 'cbd', 'gambling', 'child', 'childcare',
-    'school', 'surveillance', 'biometric', 'gdpr', 'data broker',
-    'credit score', 'lending', 'fda', 'hipaa', 'sec',
-)
 _OVERCONFIDENT_SCORE_THRESHOLD = 70   # self-reported Phase 1 score ≥ 70
 _OVERCONFIDENT_EVIDENCE_MAX    = 1    # but evidence count ≤ this
 
@@ -522,13 +517,17 @@ class FounderOperatingMatrixService:
     def _check_regulated(self, intake_data: Dict[str, Any]) -> bool:
         """Check if intake answers indicate a regulated domain."""
         raw = intake_data.get('raw_intake', {}) or {}
+        regulatory = str(raw.get('q_regulatory', '') or '').strip().lower()
         text_to_check = ' '.join([
             str(raw.get('q_problem', '') or ''),
-            str(raw.get('q_regulatory', '') or ''),
             str(raw.get('q_who', '') or ''),
+            str(raw.get('q_fear', '') or ''),
             str(intake_data.get('existing_evidence', '') or ''),
-        ]).lower()
-        return any(kw in text_to_check for kw in _REGULATED_KEYWORDS)
+        ])
+        return (
+            regulatory in {'yes', 'unsure'}
+            or contains_regulated_phrase(text_to_check)
+        )
 
     def _enrich_dimensions(self, dimensions: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -698,7 +697,11 @@ class FounderOperatingMatrixService:
                 enriched[dim_id] = dim_val
                 continue
 
-            level = dim_val.get('level', 3)
+            level = dim_val.get('level')
+            if not isinstance(level, (int, float)) or isinstance(level, bool):
+                # Unassessed dimensions must remain absent from the operating
+                # matrix instead of becoming an invented level-3 "Watch".
+                continue
             status_label = _LEVEL_LABELS.get(level, 'Watch')
 
             meta = _DIMENSION_META.get(dim_id, {})

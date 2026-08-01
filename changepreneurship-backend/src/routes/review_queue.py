@@ -5,7 +5,10 @@ from sqlalchemy import func, select
 from src.models.assessment import db, lock_user_rows_for_update
 from src.models.user_action import REQUIRES_APPROVAL, UserAction
 from src.models.workspace import Workspace, WorkspaceAuditEvent, WorkspaceMembership
-from src.services.user_action_service import UserActionService
+from src.services.user_action_service import (
+    ActionPayloadAcknowledgementError,
+    UserActionService,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import authenticated_user_or_ip, limiter
 
@@ -234,7 +237,11 @@ def decide_review_action(workspace_id, action_id):
     if not action.requires_approval() or action.approval_status not in _REVIEWABLE_STATUSES:
         return jsonify({"error": "Action is no longer reviewable"}), 409
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request body must be a JSON object"}), 400
     decision = data.get("decision")
     reason = data.get("reason")
     if not isinstance(decision, str) or decision not in {"approve", "reject"}:
@@ -243,14 +250,25 @@ def decide_review_action(workspace_id, action_id):
         return jsonify({"error": "reason is required"}), 400
 
     actor = f"user:{user.id}"
-    if not UserActionService.apply_workspace_review_decision(
-        action,
-        decision=decision,
-        reason=reason,
-        workspace_id=workspace_id,
-        reviewer_role=membership.role,
-        actor=actor,
-    ):
+    try:
+        applied = UserActionService.apply_workspace_review_decision(
+            action,
+            decision=decision,
+            reason=reason,
+            workspace_id=workspace_id,
+            reviewer_role=membership.role,
+            actor=actor,
+            acknowledged_content_hash=data.get("acknowledged_content_hash"),
+        )
+    except ActionPayloadAcknowledgementError:
+        return jsonify({
+            "error": (
+                "Review the current email recipient, subject, and message "
+                "before approving"
+            ),
+            "error_code": "ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED",
+        }), 409
+    if not applied:
         return jsonify({"error": "Action is no longer reviewable"}), 409
     _audit_event(
         workspace_id, "review.approved" if decision == "approve" else "review.rejected",

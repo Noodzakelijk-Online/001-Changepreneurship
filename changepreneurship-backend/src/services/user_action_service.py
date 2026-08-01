@@ -26,7 +26,9 @@ from sqlalchemy import or_
 
 from src.models.assessment import User, db, lock_user_rows_for_update
 from src.models.user_action import (
-    UserAction, AUTO_APPROVE,
+    AUTO_APPROVE,
+    EMAIL_EXECUTION_TYPES,
+    UserAction,
 )
 from src.services.audit_log_service import AuditLogService
 from src.services.notification_service import NotificationService
@@ -44,11 +46,76 @@ OPEN_RETRY_ACTION_STATUSES = (
 )
 
 
+class ActionPayloadAcknowledgementError(ValueError):
+    """The exact external email payload was not reviewed and acknowledged."""
+
+
 class UserActionService:
     """
     Core business logic for UserAction state machine.
     All methods write to DB and append audit trail.
     """
+
+    @staticmethod
+    def acknowledge_email_payload(
+        action: UserAction,
+        acknowledged_content_hash: Optional[str],
+    ) -> Optional[str]:
+        """Validate the exact recipient, subject, and body shown for review."""
+        if action.action_type not in EMAIL_EXECUTION_TYPES:
+            return None
+        data = action.action_data if isinstance(action.action_data, dict) else {}
+        required = (
+            data.get('recipient_email'),
+            data.get('subject'),
+            data.get('message_body'),
+        )
+        if not all(isinstance(value, str) and value.strip() for value in required):
+            raise ActionPayloadAcknowledgementError(
+                'Email recipient, subject, and message body must be complete before approval'
+            )
+        current_hash = UserAction.compute_content_hash(
+            action.action_type,
+            action.action_data,
+        )
+        if acknowledged_content_hash != current_hash:
+            raise ActionPayloadAcknowledgementError(
+                'The current email payload must be reviewed and acknowledged'
+            )
+        return current_hash
+
+    @classmethod
+    def require_approved_email_payload(
+        cls,
+        action: UserAction,
+        acknowledged_content_hash: Optional[str] = None,
+        *,
+        require_request_acknowledgement: bool = False,
+    ) -> Optional[str]:
+        """Prove the current email payload is the one in approval evidence."""
+        if action.action_type not in EMAIL_EXECUTION_TYPES:
+            return None
+        current_hash = UserAction.compute_content_hash(
+            action.action_type,
+            action.action_data if isinstance(action.action_data, dict) else {},
+        )
+        if (
+            require_request_acknowledgement
+            and acknowledged_content_hash != current_hash
+        ):
+            raise ActionPayloadAcknowledgementError(
+                'The current email payload must be reviewed before execution'
+            )
+        if action.content_hash != current_hash or not any(
+            entry.get('event') == 'APPROVED'
+            and (entry.get('data') or {}).get('acknowledged_content_hash') == current_hash
+            for entry in (action.audit_trail or [])
+            if isinstance(entry, dict)
+        ):
+            raise ActionPayloadAcknowledgementError(
+                'Email approval does not match the current payload'
+            )
+        return current_hash
 
     @staticmethod
     def _emit_lifecycle_notification(action: UserAction, event: str, title: str, body: str) -> None:
@@ -182,6 +249,7 @@ class UserActionService:
         action_id: int,
         user_id: int,
         actor: str = 'user',
+        acknowledged_content_hash: Optional[str] = None,
     ) -> UserAction:
         """
         User explicitly approves a PROPOSED action.
@@ -203,13 +271,21 @@ class UserActionService:
         else:
             raise ValueError(f'Cannot approve action in state {action.approval_status}')
 
+        approved_content_hash = self.acknowledge_email_payload(
+            action,
+            acknowledged_content_hash,
+        )
+
         approved_at = datetime.utcnow()
         trail = list(action.audit_trail or [])
+        audit_data = {'reason': reason}
+        if approved_content_hash:
+            audit_data['acknowledged_content_hash'] = approved_content_hash
         trail.append({
             'event': 'APPROVED',
             'at': approved_at.isoformat(),
             'by': actor,
-            'data': {'reason': reason},
+            'data': audit_data,
         })
         approved = UserAction.query.filter_by(
             id=action_id,
@@ -219,6 +295,7 @@ class UserActionService:
             'approval_status': 'APPROVED',
             'approved_at': approved_at,
             'audit_trail': trail,
+            'content_hash': approved_content_hash or action.content_hash,
         }, synchronize_session=False)
         if approved != 1:
             db.session.rollback()
@@ -270,6 +347,7 @@ class UserActionService:
         workspace_id: int,
         reviewer_role: str,
         actor: str,
+        acknowledged_content_hash: Optional[str] = None,
     ) -> bool:
         """Apply a peer-review decision inside the caller's locked transaction."""
         if decision not in {'approve', 'reject'}:
@@ -277,12 +355,22 @@ class UserActionService:
         if action.approval_status not in ('PROPOSED', 'REVIEWED'):
             return False
 
+        approved_content_hash = None
+        if decision == 'approve':
+            approved_content_hash = UserActionService.acknowledge_email_payload(
+                action,
+                acknowledged_content_hash,
+            )
+
         audit_data = {
             'review_decision': decision,
             'reason': reason[:1000],
             'workspace_id': workspace_id,
             'reviewer_role': reviewer_role,
         }
+        if approved_content_hash:
+            audit_data['acknowledged_content_hash'] = approved_content_hash
+            action.content_hash = approved_content_hash
         target_status = 'APPROVED' if decision == 'approve' else 'CANCELLED'
         if not action.transition(target_status, actor=actor, data=audit_data):
             return False
@@ -607,6 +695,12 @@ class UserActionService:
         if action.approval_status != 'EXECUTING':
             return None
 
+        # Match the account-erasure User -> dependent-row lock order before
+        # touching an EXECUTING retry. The initial read supplies the owner id;
+        # the locked query below remains authoritative after any wait.
+        if not lock_user_rows_for_update([action.user_id]):
+            db.session.rollback()
+            return None
         action = (
             UserAction.query
             .filter(
@@ -614,8 +708,8 @@ class UserActionService:
                 UserAction.approval_status == 'EXECUTING',
                 UserAction.queued_at.is_not(None),
             )
-            .with_for_update()
             .populate_existing()
+            .with_for_update()
             .first()
         )
         if action is None:
@@ -716,7 +810,12 @@ class UserActionService:
     # P0-1: Execution lifecycle — owned entirely by service, not routes.
     # ==================================================================
 
-    def prepare_execution(self, action_id: int, user_id: int) -> dict:
+    def prepare_execution(
+        self,
+        action_id: int,
+        user_id: int,
+        acknowledged_content_hash: Optional[str] = None,
+    ) -> dict:
         """
         P0-1/P0-2/P2-1: Execute an APPROVED action.
 
@@ -742,6 +841,11 @@ class UserActionService:
             raise ValueError(
                 'Cannot execute a stale action — venture state has changed. Sync a new action first.'
             )
+        self.require_approved_email_payload(
+            action,
+            acknowledged_content_hash,
+            require_request_acknowledgement=True,
+        )
         if (
             action.action_type in LIVE_EXECUTABLE_TYPES
             and action.approval_status in {'EXECUTING', 'EXECUTED', 'FAILED'}
@@ -803,7 +907,14 @@ class UserActionService:
                     'event': 'EXECUTION_REQUESTED',
                     'at': requested_at.isoformat(),
                     'by': f'user:{user_id}',
-                    'data': {'action_type': action.action_type},
+                    'data': {
+                        'action_type': action.action_type,
+                        **(
+                            {'acknowledged_content_hash': action.content_hash}
+                            if action.action_type in EMAIL_EXECUTION_TYPES
+                            else {}
+                        ),
+                    },
                 })
                 action.queued_at = requested_at
                 action.audit_trail = trail
@@ -1058,6 +1169,7 @@ class UserActionService:
         real outreach types → EmailSmtpExecutor (Sprint 3).
         All other types raise — add to LIVE_EXECUTABLE_TYPES only when wired.
         """
+        self.require_approved_email_payload(action)
         reconciled = self._reconcile_live_execution(action, user_id)
         if (
             reconciled is not None
@@ -1270,21 +1382,39 @@ class UserActionService:
         """
         from datetime import datetime
 
-        if not confirmation:
+        if confirmation is not True:
             raise ValueError('confirmation must be true to confirm manual execution')
 
         action = self._get_action_for_user(action_id, user_id, for_update=True)
 
+        existing_result = (
+            action.result_data
+            if isinstance(action.result_data, dict)
+            else {}
+        )
+        if (
+            existing_result.get('delivery_status') == 'AMBIGUOUS'
+            or existing_result.get('requires_manual_resolution') is True
+        ):
+            raise ValueError(
+                'Ambiguous delivery must use the verified delivery resolution flow'
+            )
+
+        idempotent_retry = (
+            action.approval_status in {'EXECUTED', 'OUTCOME_RECORDED'}
+            and existing_result.get('artifact_type') == 'MANUAL_CONFIRMATION'
+        )
+
         # P0-4: only MANUAL_SEND_REQUIRED is valid here.
         # Caller must call /execute first to generate the manual handoff artifact.
         # Allowing APPROVED → skip is architecturally wrong and removed.
-        if action.approval_status != 'MANUAL_SEND_REQUIRED':
+        if action.approval_status != 'MANUAL_SEND_REQUIRED' and not idempotent_retry:
             raise ValueError(
                 f'Action must be MANUAL_SEND_REQUIRED to confirm manual execution '
                 f'(currently {action.approval_status})'
             )
 
-        artifact = {
+        artifact = existing_result if idempotent_retry else {
             'artifact_type': 'MANUAL_CONFIRMATION',
             'execution_mode': 'MANUAL_SEND_REQUIRED',
             'message': result_summary or 'Manually executed by user.',
@@ -1292,23 +1422,54 @@ class UserActionService:
             'confirmed_at': (sent_at or datetime.utcnow().isoformat()),
             'notes': notes or '',
         }
-        action.result_data = artifact
-        action.executor_type = 'MANUAL'
-        action.execution_is_mock = False
-        action.execution_finished_at = datetime.utcnow()
+        if not idempotent_retry:
+            action.result_data = artifact
+            action.executor_type = 'MANUAL'
+            action.execution_is_mock = False
+            action.execution_finished_at = datetime.utcnow()
 
-        if not action.transition('EXECUTED', actor='user', data={
-            'executor_type': 'MANUAL',
-            'result_summary': result_summary,
-            'confirmed_at': sent_at or datetime.utcnow().isoformat(),
-        }):
-            raise ValueError(f'Cannot transition to EXECUTED from {action.approval_status}')
+            if not action.transition('EXECUTED', actor='user', data={
+                'executor_type': 'MANUAL',
+                'result_summary': result_summary,
+                'confirmed_at': sent_at or datetime.utcnow().isoformat(),
+            }):
+                raise ValueError(f'Cannot transition to EXECUTED from {action.approval_status}')
 
-        _audit.log_action_state_change(action, 'MANUAL_SEND_REQUIRED', 'EXECUTED', f'user:{user_id}')
-        db.session.commit()
-        self._emit_lifecycle_notification(
-            action, 'RESULT', 'Action completed', '{action} is complete. Record the outcome when you are ready.',
-        )
+        try:
+            from src.models.venture_record import VentureRecord
+            from src.services.vos_record_service import VentureOperatingRecordService
+
+            venture = (
+                VentureRecord.query
+                .filter_by(user_id=user_id)
+                .order_by(VentureRecord.id.desc())
+                .first()
+            )
+            VentureOperatingRecordService().record_manual_execution_confirmed(
+                user_id,
+                venture.id if venture else None,
+                action,
+                result_summary,
+                commit=False,
+            )
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            raise RuntimeError('Manual execution projection failed') from exc
+
+        if not idempotent_retry:
+            _audit.log_action_state_change(
+                action,
+                'MANUAL_SEND_REQUIRED',
+                'EXECUTED',
+                f'user:{user_id}',
+            )
+            self._emit_lifecycle_notification(
+                action,
+                'RESULT',
+                'Action completed',
+                '{action} is complete. Record the outcome when you are ready.',
+            )
         return {'action': action.to_dict(), 'artifact': artifact}
 
     def resolve_ambiguous_delivery(
@@ -1341,13 +1502,23 @@ class UserActionService:
                 return action, False
             db.session.rollback()
             raise ValueError('Ambiguous delivery was already resolved with a different result')
+        is_legacy_manual_ambiguity = (
+            action.approval_status == 'MANUAL_SEND_REQUIRED'
+            and result.get('delivery_status') == 'AMBIGUOUS'
+        )
         if (
-            action.approval_status != 'FAILED'
+            action.approval_status not in {'FAILED', 'MANUAL_SEND_REQUIRED'}
             or result.get('delivery_status') != 'AMBIGUOUS'
-            or result.get('requires_manual_resolution') is not True
         ):
             db.session.rollback()
             raise ValueError('Action does not have an unresolved ambiguous delivery')
+        if is_legacy_manual_ambiguity:
+            action.approval_status = 'FAILED'
+            action.failure_reason = (
+                action.failure_reason
+                or result.get('reason')
+                or 'Delivery outcome is unknown'
+            )
 
         resolved_at = datetime.utcnow()
         result.update({
@@ -1378,6 +1549,7 @@ class UserActionService:
             'data': {
                 'resolution': resolution,
                 'reason': 'ambiguous_delivery_verified_by_owner',
+                'legacy_state_normalized': is_legacy_manual_ambiguity,
             },
         })
         action.audit_trail = trail

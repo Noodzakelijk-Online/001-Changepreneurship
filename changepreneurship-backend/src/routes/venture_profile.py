@@ -13,7 +13,12 @@ import logging
 
 from flask import Blueprint, jsonify
 
-from src.models.assessment import db, Assessment, AssessmentResponse
+from src.models.assessment import (
+    Assessment,
+    AssessmentResponse,
+    db,
+    lock_user_rows_for_update,
+)
 from src.models.business_development import BusinessDevData, VentureEnvironment
 from src.models.business_pillars import BusinessPillarsData, BusinessPillarsBlueprint
 from src.models.concept_testing import ConceptTestData, ConceptTestResult
@@ -632,6 +637,11 @@ def start_new_venture():
     """
     Archive the current active venture and create a new draft.
     Founder profile (FounderReadinessProfile) is preserved and reused.
+
+    Assessment rows are currently unique per user and phase, so a completed
+    venture-scoped assessment cannot be archived without versioned assessment
+    history. Fail closed before mutating the active venture rather than erase
+    or overwrite a founder's prior journey.
     """
     from flask import request as _req
     user, _s, error, code = verify_session_token()
@@ -640,6 +650,29 @@ def start_new_venture():
 
     data = _req.get_json(silent=True) or {}
     initial_idea = data.get('idea_raw', '').strip()
+
+    # Serialize venture rotation with phase authorization and every other
+    # owner-scoped gate-input mutation before locking VentureRecord rows.
+    lock_user_rows_for_update({user.id})
+
+    venture_assessment = (
+        Assessment.query
+        .filter(
+            Assessment.user_id == user.id,
+            Assessment.phase_id != 'self_discovery',
+        )
+        .with_entities(Assessment.id)
+        .first()
+    )
+    if venture_assessment is not None:
+        return jsonify({
+            'success': False,
+            'code': 'assessment_history_required',
+            'error': (
+                'New Venture Mode cannot start safely until your existing '
+                'assessment journey can be preserved as history.'
+            ),
+        }), 409
 
     # Archive current active venture
     existing = (
@@ -659,10 +692,6 @@ def start_new_venture():
         status=VENTURE_STATUS_DRAFT,
         idea_raw=initial_idea or None,
     )
-
-    # Archive old phase assessments so new journey starts clean
-    from src.models.assessment import Assessment
-    Assessment.query.filter_by(user_id=user.id).update({'is_active': False})
 
     db.session.commit()
 

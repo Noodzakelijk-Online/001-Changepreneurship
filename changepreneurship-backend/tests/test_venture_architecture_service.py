@@ -175,7 +175,7 @@ def test_venture_builder_hides_foreign_venture_and_does_not_block_owner_deletion
             user_id=caller_id,
             venture_id=venture_id,
         ).count() == 0
-        receipt = DataPrivacyService().delete_account(owner_id)
+        receipt = DataPrivacyService().delete_account(owner_id, str(uuid4()))
         assert receipt["is_complete"] is True
         assert db.session.get(Venture, venture_id) is None
 

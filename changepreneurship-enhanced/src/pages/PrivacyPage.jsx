@@ -5,8 +5,8 @@
  * Data privacy dashboard: export data, delete account, revoke connections.
  * CEO §12: Users must be able to control and delete their data.
  */
-import React, { useEffect, useState, useCallback } from 'react'
-import { Link } from 'react-router'
+import React, { useEffect, useState, useCallback, useRef } from 'react'
+import { Link, useNavigate } from 'react-router'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -20,11 +20,36 @@ import {
   Unlink,
 } from 'lucide-react'
 import apiService from '@/services/api.js'
+import { useNavigation } from '@/contexts/NavigationContext.jsx'
+import {
+  ACCOUNT_DELETION_RECEIPT_TTL_MS,
+  clearDeletionOperationId,
+  createDeletionOperationId,
+  readDeletionOperationId,
+  sanitizeCompletedDeletionReceipt,
+  storeDeletionOperationId,
+  storeDeletionReceipt,
+} from '@/lib/accountDeletionState.js'
+import {
+  connectedAccountsPath,
+  connectionPagination,
+} from './connectedAccountPagination.js'
+import {
+  buildDeletionRecovery,
+  deletionConfirmationText,
+  isDeletionOutcomeAmbiguous,
+} from './privacyDeletionRecovery.js'
 
 export default function PrivacyPage() {
+  const navigate = useNavigate()
+  const { clearOwnerState } = useNavigation()
   const [connections, setConnections] = useState(null)
   const [loadingConns, setLoadingConns] = useState(true)
   const [connectionsError, setConnectionsError] = useState(null)
+  const [connectionsPage, setConnectionsPage] = useState(1)
+  const [failedConnectionsPage, setFailedConnectionsPage] = useState(null)
+  const [connectionsPagination, setConnectionsPagination] = useState(() => connectionPagination(null))
+  const connectionsLoadSequence = useRef(0)
 
   // Export
   const [exporting, setExporting] = useState(false)
@@ -34,28 +59,97 @@ export default function PrivacyPage() {
   // Delete account
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [deleting, setDeleting] = useState(false)
-  const [deleteReceipt, setDeleteReceipt] = useState(null)
-  const [deleteError, setDeleteError] = useState(null)
+  const [deleteRecovery, setDeleteRecovery] = useState(null)
+  const deletionOperationId = useRef(null)
 
-  const loadConnections = useCallback(async () => {
+  const completeDeletion = useCallback((receipt) => {
+    const receiptStoredAt = Date.now()
+    clearDeletionOperationId()
+    deletionOperationId.current = null
+    clearOwnerState()
+    storeDeletionReceipt(receipt, undefined, receiptStoredAt)
+    navigate('/account-deleted', {
+      replace: true,
+      state: {
+        receipt,
+        receiptExpiresAt: receiptStoredAt + ACCOUNT_DELETION_RECEIPT_TTL_MS,
+      },
+    })
+    apiService.invalidateSession('Account deletion completed')
+  }, [clearOwnerState, navigate])
+
+  const lookupDeletionReceipt = useCallback(async (operationId) => {
+    const result = await apiService.request('/v1/privacy/delete-account/recover', {
+      method: 'POST',
+      body: JSON.stringify({ deletion_operation_id: operationId }),
+    })
+    return {
+      receipt: result.success
+        ? sanitizeCompletedDeletionReceipt(result.data)
+        : null,
+      result,
+    }
+  }, [])
+
+  const loadConnections = useCallback(async (requestedPage = 1) => {
+    const requestSequence = connectionsLoadSequence.current + 1
+    connectionsLoadSequence.current = requestSequence
+    setFailedConnectionsPage(null)
     setLoadingConns(true)
     setConnections(null)
     setConnectionsError(null)
     try {
-      const res = await apiService.request('/v1/privacy/connected-accounts')
+      const res = await apiService.request(connectedAccountsPath(
+        '/v1/privacy/connected-accounts',
+        requestedPage,
+      ))
+      if (requestSequence !== connectionsLoadSequence.current) return
       if (res.success) {
         setConnections(res.data?.connections || [])
+        const responsePagination = connectionPagination(res.data?.pagination, requestedPage)
+        setConnectionsPagination(responsePagination)
+        setConnectionsPage(responsePagination.page)
       } else {
+        setFailedConnectionsPage(requestedPage)
         setConnectionsError(res.error || 'Connected accounts could not be loaded.')
       }
     } catch {
-      setConnectionsError('Connected accounts could not be loaded.')
+      if (requestSequence === connectionsLoadSequence.current) {
+        setFailedConnectionsPage(requestedPage)
+        setConnectionsError('Connected accounts could not be loaded.')
+      }
     } finally {
-      setLoadingConns(false)
+      if (requestSequence === connectionsLoadSequence.current) {
+        setLoadingConns(false)
+      }
     }
   }, [])
 
-  useEffect(() => { loadConnections() }, [loadConnections])
+  useEffect(() => {
+    loadConnections(1)
+    return () => { connectionsLoadSequence.current += 1 }
+  }, [loadConnections])
+
+  useEffect(() => {
+    const operationId = readDeletionOperationId()
+    if (!operationId) return undefined
+    deletionOperationId.current = operationId
+    let cancelled = false
+    setDeleting(true)
+    lookupDeletionReceipt(operationId).then(({ receipt, result }) => {
+      if (cancelled) return
+      if (receipt) {
+        completeDeletion(receipt)
+      } else {
+        setDeleteRecovery(buildDeletionRecovery(
+          result.status === 429 ? result : null,
+        ))
+      }
+    }).finally(() => {
+      if (!cancelled) setDeleting(false)
+    })
+    return () => { cancelled = true }
+  }, [completeDeletion, lookupDeletionReceipt])
 
   const handleExport = async () => {
     setExporting(true)
@@ -83,22 +177,76 @@ export default function PrivacyPage() {
   }
 
   const handleDelete = async () => {
-    if (deleteConfirm !== 'DELETE MY ACCOUNT') return
+    if (
+      deleteConfirm !== deletionConfirmationText()
+      || (deleteRecovery && !deleteRecovery.safeToRetry)
+    ) return
     setDeleting(true)
-    setDeleteError(null)
+    setDeleteRecovery(null)
+    let operationId = deletionOperationId.current || readDeletionOperationId()
     try {
+      if (!operationId) {
+        operationId = createDeletionOperationId()
+        if (!storeDeletionOperationId(operationId)) {
+          throw new Error('Secure deletion recovery could not be stored')
+        }
+        deletionOperationId.current = operationId
+      }
       const res = await apiService.request('/v1/privacy/delete-account', {
         method: 'POST',
-        body: JSON.stringify({ confirm: 'DELETE MY ACCOUNT' }),
+        body: JSON.stringify({
+          confirm: deletionConfirmationText(),
+          deletion_operation_id: operationId,
+        }),
       })
-      if (res.success || res.data?.receipt_id) {
-        setDeleteReceipt(res.data)
+      const receipt = res.success
+        ? sanitizeCompletedDeletionReceipt(res.data)
+        : null
+      if (receipt) {
+        completeDeletion(receipt)
+      } else if (isDeletionOutcomeAmbiguous(res)) {
+        const recovered = await lookupDeletionReceipt(operationId)
+        if (recovered.receipt) {
+          completeDeletion(recovered.receipt)
+        } else {
+          setDeleteRecovery(buildDeletionRecovery(
+            recovered.result.status === 429 ? recovered.result : res,
+          ))
+        }
       } else {
-        setDeleteError(res.error || res.data?.error || 'Deletion failed.')
+        clearDeletionOperationId()
+        deletionOperationId.current = null
+        setDeleteRecovery(buildDeletionRecovery(res))
       }
     } catch {
-      setDeleteError('Network error.')
+      if (operationId) {
+        const recovered = await lookupDeletionReceipt(operationId)
+        if (recovered.receipt) {
+          completeDeletion(recovered.receipt)
+        } else {
+          setDeleteRecovery(buildDeletionRecovery(
+            recovered.result.status === 429 ? recovered.result : null,
+          ))
+        }
+      } else {
+        setDeleteRecovery(buildDeletionRecovery(null))
+      }
     } finally {
+      setDeleting(false)
+    }
+  }
+
+  const checkDeletionStatus = async () => {
+    const operationId = deletionOperationId.current || readDeletionOperationId()
+    if (!operationId) return
+    setDeleting(true)
+    const recovered = await lookupDeletionReceipt(operationId)
+    if (recovered.receipt) {
+      completeDeletion(recovered.receipt)
+    } else {
+      setDeleteRecovery(buildDeletionRecovery(
+        recovered.result.status === 429 ? recovered.result : null,
+      ))
       setDeleting(false)
     }
   }
@@ -178,7 +326,7 @@ export default function PrivacyPage() {
               <span>{connectionsError}</span>
               <button
                 type="button"
-                onClick={loadConnections}
+                onClick={() => loadConnections(failedConnectionsPage ?? connectionsPage)}
                 className="inline-flex items-center gap-1 rounded-md border border-red-500/25 px-2 py-1 text-red-300 transition-colors hover:bg-red-500/10"
               >
                 <RefreshCw aria-hidden="true" className="h-3 w-3" />
@@ -201,6 +349,29 @@ export default function PrivacyPage() {
             </div>
           ) : (
             <p className="text-xs text-slate-500">No connected accounts.</p>
+          )}
+          {!loadingConns && !connectionsError && connectionsPagination.totalPages > 1 && (
+            <nav aria-label="Connected accounts pagination" className="mt-4 flex items-center justify-between gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() => loadConnections(connectionsPage - 1)}
+                disabled={!connectionsPagination.hasPrevious}
+                className="min-h-11 rounded-md border border-white/10 px-3 py-2 text-slate-300 transition-colors hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="text-slate-500" role="status" aria-live="polite">
+                Page {connectionsPagination.page} of {connectionsPagination.totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => loadConnections(connectionsPage + 1)}
+                disabled={!connectionsPagination.hasNext}
+                className="min-h-11 rounded-md border border-white/10 px-3 py-2 text-slate-300 transition-colors hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next
+              </button>
+            </nav>
           )}
         </div>
 
@@ -233,48 +404,74 @@ export default function PrivacyPage() {
             </div>
           </div>
 
-          {deleteReceipt ? (
-            <div className="space-y-2" data-testid="deletion-receipt">
-              <div className="flex items-center gap-2 text-sm text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" /> Account deleted.
+          <div className="mb-3 flex items-start gap-2 text-xs text-amber-400 bg-amber-500/5 border border-amber-500/15 rounded-lg px-3 py-2">
+            <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+            This action is irreversible. Your identifiable account data will be permanently removed.
+          </div>
+          <div className="mb-3">
+            <label
+              htmlFor="delete-account-confirmation"
+              className="text-xs text-slate-500 block mb-1"
+            >
+              Type <span className="font-mono text-red-400">DELETE MY ACCOUNT</span> to confirm
+            </label>
+            <input
+              id="delete-account-confirmation"
+              type="text"
+              value={deleteConfirm}
+              onChange={e => setDeleteConfirm(e.target.value)}
+              aria-describedby={deleteRecovery ? 'delete-account-recovery' : undefined}
+              autoComplete="off"
+              placeholder="DELETE MY ACCOUNT"
+              className="w-full bg-white/[0.03] border border-red-500/20 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-700 focus:outline-none focus:border-red-500/40"
+            />
+          </div>
+          <button
+            onClick={handleDelete}
+            disabled={
+              deleting
+              || deleteConfirm !== deletionConfirmationText()
+              || (deleteRecovery && !deleteRecovery.safeToRetry)
+            }
+            className="flex items-center gap-2 px-4 py-2 bg-red-500/15 border border-red-500/25 text-red-300 text-sm font-medium rounded-lg hover:bg-red-500/25 transition-colors disabled:opacity-40"
+          >
+            {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {deleting ? 'Deleting…' : 'Delete my account permanently'}
+          </button>
+          {deleteRecovery && (
+            <div
+              id="delete-account-recovery"
+              role="alert"
+              className="mt-3 space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/[0.07] p-3 text-xs text-amber-100"
+              data-testid={`deletion-recovery-${deleteRecovery.kind}`}
+            >
+              <p className="font-semibold">{deleteRecovery.title}</p>
+              <p className="leading-relaxed text-slate-300">{deleteRecovery.message}</p>
+              <p className="leading-relaxed text-slate-300">
+                <span className="font-semibold text-amber-200">Next:</span>{' '}
+                {deleteRecovery.nextAction}
+              </p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {deleteRecovery.actionHref && (
+                  <Link
+                    to={deleteRecovery.actionHref}
+                    className="inline-flex min-h-11 items-center rounded-md border border-amber-300/25 px-3 py-2 font-medium text-amber-100 hover:bg-amber-400/10"
+                  >
+                    {deleteRecovery.actionLabel}
+                  </Link>
+                )}
+                {deleteRecovery.canCheckStatus && (
+                  <button
+                    type="button"
+                    onClick={checkDeletionStatus}
+                    disabled={deleting}
+                    className="min-h-11 rounded-md border border-amber-300/25 px-3 py-2 font-medium text-amber-100 hover:bg-amber-400/10"
+                  >
+                    {deleting ? 'Checking status…' : 'Check deletion status'}
+                  </button>
+                )}
               </div>
-              <p className="text-xs text-slate-500">Receipt ID: <span className="font-mono text-slate-400">{deleteReceipt.receipt_id}</span></p>
-              <p className="text-xs text-slate-500">Deleted at: {deleteReceipt.deleted_at}</p>
-              <p className="text-xs text-slate-600 leading-relaxed">{deleteReceipt.retained_note}</p>
             </div>
-          ) : (
-            <>
-              <div className="mb-3 flex items-start gap-2 text-xs text-amber-400 bg-amber-500/5 border border-amber-500/15 rounded-lg px-3 py-2">
-                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                This action is irreversible. All your data will be permanently removed.
-              </div>
-              <div className="mb-3">
-                <label
-                  htmlFor="delete-account-confirmation"
-                  className="text-xs text-slate-500 block mb-1"
-                >
-                  Type <span className="font-mono text-red-400">DELETE MY ACCOUNT</span> to confirm
-                </label>
-                <input
-                  id="delete-account-confirmation"
-                  type="text"
-                  value={deleteConfirm}
-                  onChange={e => setDeleteConfirm(e.target.value)}
-                  autoComplete="off"
-                  placeholder="DELETE MY ACCOUNT"
-                  className="w-full bg-white/[0.03] border border-red-500/20 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-700 focus:outline-none focus:border-red-500/40"
-                />
-              </div>
-              <button
-                onClick={handleDelete}
-                disabled={deleting || deleteConfirm !== 'DELETE MY ACCOUNT'}
-                className="flex items-center gap-2 px-4 py-2 bg-red-500/15 border border-red-500/25 text-red-300 text-sm font-medium rounded-lg hover:bg-red-500/25 transition-colors disabled:opacity-40"
-              >
-                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                {deleting ? 'Deleting…' : 'Delete my account permanently'}
-              </button>
-              {deleteError && <p className="text-xs text-red-400 mt-2">{deleteError}</p>}
-            </>
           )}
         </div>
 

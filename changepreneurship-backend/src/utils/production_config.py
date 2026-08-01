@@ -26,6 +26,7 @@ LIVE_PROVIDER_KEYS = (
     "LLM_API_KEY", "AZURE_OPENAI_API_KEY",
 )
 _TRUE_VALUES = {"1", "true", "yes"}
+_HEX_DIGITS = frozenset("0123456789abcdef")
 
 
 def is_production_environment(env: Mapping[str, str] | None = None) -> bool:
@@ -64,6 +65,24 @@ def _is_valid_fernet_key(value: str | None) -> bool:
     return len(decoded) == 32
 
 
+def _is_bounded_positive_integer(value: str | None, maximum: int) -> bool:
+    try:
+        return value is not None and 1 <= int(value) <= maximum
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_valid_smtp_suppression_list(value: str | None) -> bool:
+    normalized = (value or "").strip().lower()
+    if normalized == "none":
+        return True
+    entries = [entry.strip() for entry in normalized.split(",") if entry.strip()]
+    return bool(entries) and all(
+        len(entry) == 64 and set(entry) <= _HEX_DIGITS
+        for entry in entries
+    )
+
+
 def validate_production_environment(env: Mapping[str, str] | None = None) -> list[str]:
     """Return all production configuration faults without disclosing secrets."""
     env = os.environ if env is None else env
@@ -99,6 +118,31 @@ def validate_production_environment(env: Mapping[str, str] | None = None) -> lis
 
     if _is_enabled(env.get("SANDBOX_EXECUTOR_ENABLED", "false")):
         errors.append("SANDBOX_EXECUTOR_ENABLED must be false in production")
+
+    if _is_enabled(env.get("EMAIL_EXECUTOR_ENABLED", "false")):
+        if not _is_valid_smtp_suppression_list(
+            env.get("SMTP_SUPPRESSION_LIST_SHA256")
+        ):
+            errors.append(
+                "SMTP_SUPPRESSION_LIST_SHA256 must be 'none' or a comma-separated "
+                "set of lowercase SHA-256 recipient hashes when email execution is enabled"
+            )
+        if not _is_bounded_positive_integer(
+            env.get("SMTP_RECIPIENT_DAILY_LIMIT"),
+            10,
+        ):
+            errors.append(
+                "SMTP_RECIPIENT_DAILY_LIMIT must be an integer from 1 to 10 "
+                "when email execution is enabled"
+            )
+        if not _is_bounded_positive_integer(
+            env.get("SMTP_CONNECTION_DAILY_LIMIT"),
+            500,
+        ):
+            errors.append(
+                "SMTP_CONNECTION_DAILY_LIMIT must be an integer from 1 to 500 "
+                "when email execution is enabled"
+            )
 
     if not _is_enabled(env.get("RATELIMIT_ENABLED", "true")):
         errors.append("RATELIMIT_ENABLED must be enabled in production")

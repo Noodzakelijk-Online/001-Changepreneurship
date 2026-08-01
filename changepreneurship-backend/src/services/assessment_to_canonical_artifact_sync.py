@@ -13,9 +13,28 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
-from src.models.assessment import db, Assessment, AssessmentResponse
+from src.models.assessment import (
+    Assessment,
+    AssessmentResponse,
+    db,
+    lock_user_rows_for_update,
+)
+from src.services.assessment_response_contract import (
+    completion_contract_gaps,
+    completion_response_map,
+)
 
 logger = logging.getLogger(__name__)
+
+def _rollback_failed_sync() -> None:
+    """Release owner fences and restore the scoped session after sync failure."""
+    try:
+        db.session.rollback()
+    except Exception as exc:
+        logger.error(
+            '[ArtifactSync] rollback failed error_type=%s',
+            type(exc).__name__,
+        )
 
 
 def _coerce_str(value: Any) -> str:
@@ -30,190 +49,127 @@ def _coerce_str(value: Any) -> str:
     return str(value).strip()
 
 
-def _build_resp_map(assessment_id: int) -> Dict[str, str]:
-    """Build {question_id: normalized_string_value} using get_response_value()."""
-    responses = AssessmentResponse.query.filter_by(assessment_id=assessment_id).all()
-    return {r.question_id: _coerce_str(r.get_response_value()) for r in responses}
+def _build_raw_resp_map(assessment_id: int) -> Dict[str, Any]:
+    responses = AssessmentResponse.query.filter_by(
+        assessment_id=assessment_id
+    ).all()
+    return {
+        response.question_id: response.get_response_value()
+        for response in responses
+    }
+
+
+def _current_completed_response_map(user_id: int, phase_id: str):
+    assessment = Assessment.query.filter_by(
+        user_id=user_id,
+        phase_id=phase_id,
+        is_completed=True,
+    ).filter(Assessment.progress_percentage >= 100).first()
+    if assessment is None:
+        return None, None
+    raw_map = _build_raw_resp_map(assessment.id)
+    missing, invalid = completion_contract_gaps(phase_id, raw_map)
+    if missing or invalid:
+        return assessment, None
+    return assessment, completion_response_map(phase_id, raw_map)
 
 
 class AssessmentToCanonicalArtifactSyncService:
     """Syncs assessment responses into canonical artifacts for all phases."""
 
     def sync_all(self, user_id: int) -> Dict[str, Any]:
-        results = {}
-        results['self_discovery'] = self.sync_phase1_founder_profile(user_id)
-        results['idea_discovery']  = self.sync_phase2_venture_record(user_id)
+        from src.models.founder_profile import FounderReadinessProfile
+
+        profile = FounderReadinessProfile.query.filter_by(
+            user_id=user_id,
+            is_latest=True,
+        ).first()
+        phase1_result = {
+            'synced': False,
+            'reason': (
+                'canonical_phase1_profile_present'
+                if profile is not None
+                else 'canonical_phase1_submit_required'
+            ),
+        }
+        if profile is not None:
+            phase1_result['profile_id'] = profile.id
+
+        results = {'self_discovery': phase1_result}
+        results['idea_discovery'] = self.sync_phase2_venture_record(user_id)
         results['market_research'] = self.sync_phase3_market_context(user_id)
-        for p in ('business_pillars', 'product_concept_testing', 'business_development', 'business_prototype_testing'):
-            results[p] = {'synced': False, 'reason': 'ai_generated_artifact_no_direct_sync'}
+        for phase_id in (
+            'business_pillars',
+            'product_concept_testing',
+            'business_development',
+            'business_prototype_testing',
+        ):
+            results[phase_id] = {
+                'synced': False,
+                'reason': 'ai_generated_artifact_no_direct_sync',
+            }
         return results
 
-    def sync_phase1_founder_profile(self, user_id: int) -> Dict[str, Any]:
+    def sync_phase2_venture_record(self, user_id: int) -> Dict[str, Any]:
+        """Sync a completed assessment through the canonical Phase 2 service."""
         try:
-            from src.models.founder_profile import FounderReadinessProfile
-            existing = FounderReadinessProfile.query.filter_by(user_id=user_id, is_latest=True).first()
-            if existing:
-                return {'synced': False, 'reason': 'profile_already_exists', 'profile_id': existing.id}
-            assessment = Assessment.query.filter_by(
-                user_id=user_id, phase_id='self_discovery'
-            ).filter(Assessment.progress_percentage >= 100).first()
+            lock_user_rows_for_update({user_id})
+            assessment, raw_map = _current_completed_response_map(
+                user_id,
+                'idea_discovery',
+            )
             if not assessment:
                 return {'synced': False, 'reason': 'assessment_not_complete'}
-            profile, created = FounderReadinessProfile.create_latest(
-                user_id,
-                replace=False,
-                # Minimal but valid profile for legacy users who completed the
-                # old generic SelfDiscoveryAssessment flow before /phase1/submit
-                # existed. Do not pass non-model fields here; that was breaking
-                # recovery and keeping Phase 1 stuck in DRAFT_COMPLETE.
-                financial_readiness_score=50,
-                financial_readiness_level=1,
-                time_capacity_score=50,
-                time_capacity_level=1,
-                personal_stability_score=50,
-                personal_stability_level=1,
-                motivation_quality_score=50,
-                motivation_quality_level=1,
-                skills_experience_score=50,
-                skills_experience_level=1,
-                founder_idea_fit_score=50,
-                founder_idea_fit_level=1,
-                founder_market_fit_score=50,
-                founder_market_fit_level=1,
-                idea_clarity_score=50,
-                idea_clarity_level=1,
-                market_validity_score=50,
-                market_validity_level=1,
-                business_model_score=50,
-                business_model_level=1,
-                legal_employment_score=50,
-                legal_employment_level=1,
-                health_energy_score=50,
-                health_energy_level=1,
-                network_mentorship_score=50,
-                network_mentorship_level=1,
-                overall_readiness_level=1,
-                recommended_route='CONTINUE',
-                active_blockers=[],
-                compensation_rules_applied=[],
-                burnout_signal=False,
-                overload_signal=False,
-            )
-            if not created:
+
+            if raw_map is None:
                 return {
                     'synced': False,
-                    'reason': 'profile_already_exists',
-                    'profile_id': profile.id,
+                    'reason': 'current_questionnaire_contract_required',
                 }
-            db.session.commit()
-            logger.info('[ArtifactSync] Created minimal FounderReadinessProfile for user_id=%d', user_id)
-            return {'synced': True, 'profile_id': profile.id, 'note': 'minimal_profile_created'}
-        except Exception as exc:
-            logger.error(
-                '[ArtifactSync] Phase 1 sync failed '
-                'user_id=%d error_type=%s',
-                user_id,
-                type(exc).__name__,
+            resp_map = {
+                question_id: _coerce_str(value)
+                for question_id, value in raw_map.items()
+            }
+            from src.services.phase2_artifact_service import (
+                Phase2ArtifactService,
+                phase2_service_responses,
             )
-            return {'synced': False, 'error': 'exception'}
 
-    def sync_phase2_venture_record(self, user_id: int) -> Dict[str, Any]:
-        """
-        Sync assessment responses into VentureRecord for Phase 2.
-        Handles both new QIDs (IdeaDiscoveryAssessment.jsx) and legacy QIDs.
-        Creates VentureRecord if missing; upserts any empty canonical fields.
+            normalized = phase2_service_responses(resp_map)
+            if not (
+                normalized.get('idea_description')
+                or normalized.get('problem_description')
+            ):
+                return {
+                    'synced': False,
+                    'reason': 'insufficient_data_from_assessment',
+                }
 
-        Current frontend QIDs (IdeaDiscoveryAssessment.jsx):
-          problem-experiences  -> problem_statement (also contributes to idea_raw)
-          problem-observation  -> idea_raw supplement
-          value-proposition    -> value_proposition
-          target-customer      -> target_user_hypothesis
-          opportunity-criteria -> (scoring only, ignored)
-
-        Legacy QIDs:
-          idea-description     -> idea_raw
-          problem-statement    -> problem_statement (fallback)
-          venture-type         -> venture_type
-          motivation           -> founder_motivation_summary
-        """
-        try:
-            assessment = Assessment.query.filter_by(
-                user_id=user_id, phase_id='idea_discovery'
-            ).filter(Assessment.progress_percentage >= 100).first()
-            if not assessment:
-                return {'synced': False, 'reason': 'assessment_not_complete'}
-
-            resp_map = _build_resp_map(assessment.id)
-
-            problem_experiences = resp_map.get('problem-experiences', '')
-            problem_observation = resp_map.get('problem-observation', '')
-            idea_description    = resp_map.get('idea-description', '')
-            problem_leg         = resp_map.get('problem-statement', '')
-            target_user         = resp_map.get('target-customer', '')
-            value_prop          = resp_map.get('value-proposition', '')
-            venture_type        = (resp_map.get('venture-type', '') or 'FOR_PROFIT').upper()
-            motivation          = resp_map.get('motivation', '')
-
-            idea_parts = [p for p in [problem_experiences, problem_observation, idea_description] if p]
-            idea_raw = '\n\n'.join(idea_parts)
-            problem_statement = problem_experiences or problem_leg or idea_raw
-
-            _VALID_TYPES = {'FOR_PROFIT', 'NON_PROFIT', 'SOCIAL_ENTERPRISE', 'COOPERATIVE', 'HYBRID'}
-            if venture_type not in _VALID_TYPES:
-                venture_type = 'FOR_PROFIT'
-
-            from src.models.venture_record import VentureRecord, VENTURE_STATUS_DRAFT
-            if not idea_raw and not problem_statement:
-                existing = VentureRecord.query.filter_by(
-                    user_id=user_id, is_active=True
-                ).first()
-                if not existing:
-                    return {'synced': False, 'reason': 'insufficient_data_from_assessment'}
-                created = False
-            else:
-                existing, created = VentureRecord.get_or_create_active(
-                    user_id,
-                    version=1,
-                    status=VENTURE_STATUS_DRAFT,
-                    idea_raw=idea_raw or problem_statement,
-                    idea_clarified=idea_raw,
-                    problem_statement=problem_statement,
-                    target_user_hypothesis=target_user,
-                    value_proposition=value_prop,
-                    venture_type=venture_type,
-                    founder_motivation_summary=motivation,
-                )
-                if created:
-                    db.session.commit()
-                    logger.info('[ArtifactSync] Created VentureRecord for user_id=%d', user_id)
-                    return {'synced': True, 'created': True, 'venture_id': existing.id}
-
-            updated_fields = []
-            if not (existing.idea_raw or '').strip() and idea_raw:
-                existing.idea_raw = idea_raw
-                updated_fields.append('idea_raw')
-            if not (existing.problem_statement or '').strip() and problem_statement:
-                existing.problem_statement = problem_statement
-                updated_fields.append('problem_statement')
-            if not (existing.target_user_hypothesis or '').strip() and target_user:
-                existing.target_user_hypothesis = target_user
-                updated_fields.append('target_user_hypothesis')
-            if not (existing.value_proposition or '').strip() and value_prop:
-                existing.value_proposition = value_prop
-                updated_fields.append('value_proposition')
-            if not (existing.venture_type or '').strip() and venture_type:
-                existing.venture_type = venture_type
-                updated_fields.append('venture_type')
-
-            if updated_fields:
-                db.session.commit()
-                logger.info('[ArtifactSync] Updated VentureRecord %s fields=%s for user_id=%d',
-                            existing.id, updated_fields, user_id)
-                return {'synced': True, 'upserted': True, 'venture_id': existing.id, 'updated_fields': updated_fields}
-
-            return {'synced': False, 'reason': 'venture_record_already_complete', 'venture_id': existing.id}
+            artifact = Phase2ArtifactService().persist(
+                user_id=user_id,
+                responses=resp_map,
+            )
+            db.session.commit()
+            logger.info(
+                '[ArtifactSync] Persisted Phase 2 artifacts venture_id=%s '
+                'user_id=%d venture_created=%s assumptions_created=%s',
+                artifact.venture.id,
+                user_id,
+                artifact.venture_created,
+                artifact.assumptions_created,
+            )
+            return {
+                'synced': True,
+                'created': artifact.venture_created,
+                'upserted': not artifact.venture_created,
+                'venture_id': artifact.venture.id,
+                'cvc_generated': artifact.phase_result.cvc_generated,
+                'assumptions_created': artifact.assumptions_created,
+                'assumptions_updated': artifact.assumptions_updated,
+            }
 
         except Exception as exc:
+            _rollback_failed_sync()
             logger.error(
                 '[ArtifactSync] Phase 2 sync failed '
                 'user_id=%d error_type=%s',
@@ -224,17 +180,20 @@ class AssessmentToCanonicalArtifactSyncService:
 
     def sync_phase3_market_context(self, user_id: int) -> Dict[str, Any]:
         try:
-            assessment = Assessment.query.filter_by(
-                user_id=user_id, phase_id='market_research'
-            ).filter(Assessment.progress_percentage >= 100).first()
+            lock_user_rows_for_update({user_id})
+            assessment, raw_map = _current_completed_response_map(
+                user_id,
+                'market_research',
+            )
             if not assessment:
                 return {'synced': False, 'reason': 'assessment_not_complete'}
 
-            resp_map = _build_resp_map(assessment.id)
-            segment = (
-                resp_map.get('target-segment') or resp_map.get('target_segment') or
-                resp_map.get('market-segment') or resp_map.get('market_segment') or ''
-            ).strip()
+            if raw_map is None:
+                return {
+                    'synced': False,
+                    'reason': 'current_questionnaire_contract_required',
+                }
+            segment = _coerce_str(raw_map.get('primary-persona')).strip()
 
             if not segment:
                 return {'synced': False, 'reason': 'no_segment_in_assessment_responses'}
@@ -257,6 +216,7 @@ class AssessmentToCanonicalArtifactSyncService:
             return {'synced': True, 'segment': segment}
 
         except Exception as exc:
+            _rollback_failed_sync()
             logger.error(
                 '[ArtifactSync] Phase 3 sync failed '
                 'user_id=%d error_type=%s',

@@ -23,6 +23,15 @@ const approveHandler = source.slice(approveHandlerStart, approveHandlerEnd);
 assert.match(source, /action\.requires_approval && isPending/);
 assert.match(source, /action\.rationale && \(/);
 assert.match(source, /action\.action_data && Object\.keys\(action\.action_data\)\.length > 0/);
+assert.match(source, /function emailReviewPayload\(action\)/);
+assert.match(source, /data\.recipient_email/);
+assert.match(source, /data\.subject/);
+assert.match(source, /data\.message_body/);
+assert.match(source, /data-testid="email-payload-review"/);
+assert.match(source, /checked=\{emailPayloadAcknowledged\}/);
+assert.match(source, /acknowledged_content_hash: emailReview\.contentHash/);
+assert.match(source, /disabled=\{approving \|\| \(emailReview && !emailPayloadAcknowledged\)\}/);
+assert.match(source, /disabled=\{executing \|\| \(emailReview && !emailPayloadAcknowledged\)\}/);
 assert.match(source, /\{isApproved && \([\s\S]*?onClick=\{handleExecute\}/);
 
 const executeIndex = source.indexOf('onClick={handleExecute}');
@@ -47,13 +56,24 @@ assert.match(source, /t\('action\.delivery\.sandbox'\)/);
 assert.match(source, /t\('action\.delivery\.emailSent'\)/);
 assert.match(source, /t\('action\.delivery\.verify'\)/);
 assert.match(source, /action\.result_data\.delivery_status === 'AMBIGUOUS'/);
-assert.match(source, /action\.result_data\?\.requires_manual_resolution === true/);
+assert.match(source, /const requiresManualResolution = action\.result_data\?\.delivery_status === 'AMBIGUOUS'/);
+assert.doesNotMatch(source, /requiresManualResolution =[^\n]*requires_manual_resolution/);
 assert.match(source, /action\.failure_reason \|\| action\.result_data\?\.reason/);
 assert.match(source, /\/resolve-ambiguous-delivery/);
 assert.match(source, /resolveAmbiguousDelivery\('DELIVERED'\)/);
 assert.match(source, /resolveAmbiguousDelivery\('NOT_DELIVERED'\)/);
 assert.match(source, /checked=\{resolutionVerified\}/);
 assert.match(source, /disabled=\{!resolutionVerified \|\| resolvingDelivery\}/);
+for (const sandboxKey of [
+  'sandboxTitle',
+  'verifySandboxBeforeRetry',
+  'sandboxVerifiedCheckbox',
+  'sandboxNotePlaceholder',
+  'sandboxDelivered',
+  'sandboxNotDelivered',
+]) {
+  assert.match(source, new RegExp(`action\\.resolution\\.${sandboxKey}`));
+}
 assert.match(source, /timeAgo\(action\.proposed_at, t\)/);
 assert.match(source, /const \[loadFailures, setLoadFailures\]\s*= useState\(\[\]\)/);
 assert.match(source, /sourceResults[\s\S]*\.filter\(source => source\.result\.status !== 'fulfilled' \|\| !source\.result\.value\?\.success\)[\s\S]*\.map\(\(\{ id, labelKey \}\) => \(\{ id, labelKey \}\)\)/);

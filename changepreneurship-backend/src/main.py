@@ -127,6 +127,9 @@ if not _secret_key:
     _secret_key = "dev-only-insecure-key-do-not-use-in-production"
     print("[WARNING] SECRET_KEY not set - using insecure dev key. Set SECRET_KEY in production!")
 app.config["SECRET_KEY"] = _secret_key
+# Invitation recipient lookups must survive SECRET_KEY rotation. Production
+# already requires ENCRYPTION_KEY to remain stable and recoverable.
+app.config["INVITATION_LOOKUP_KEY"] = os.getenv("ENCRYPTION_KEY") or _secret_key
 app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
 app.config["UPLOAD_MALWARE_SCANNER"] = os.getenv("UPLOAD_MALWARE_SCANNER", "disabled").strip().lower()
 app.config["UPLOAD_MALWARE_SCANNER_HOST"] = os.getenv("UPLOAD_MALWARE_SCANNER_HOST", "").strip()
@@ -151,7 +154,11 @@ CORS(
         r"/api/*": {
             "origins": origins,
             "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            "allow_headers": ["Content-Type", "Authorization"],
+            "allow_headers": [
+                "Content-Type",
+                "Authorization",
+                "Idempotency-Key",
+            ],
             "supports_credentials": True,
         }
     },
@@ -206,6 +213,16 @@ def normalize_api_error_envelope(response):
         )
     normalized['success'] = False
     normalized['error'] = error
+    if response.status_code == 429:
+        raw_retry_after = response.headers.get('Retry-After')
+        try:
+            retry_after_seconds = int(raw_retry_after)
+        except (TypeError, ValueError):
+            retry_after_seconds = 60
+        retry_after_seconds = max(1, min(retry_after_seconds, 86_400))
+        normalized['code'] = 'RATE_LIMITED'
+        normalized['retry_after_seconds'] = retry_after_seconds
+        response.headers['Retry-After'] = str(retry_after_seconds)
     response.set_data(app.json.dumps(normalized) + '\n')
     return response
 

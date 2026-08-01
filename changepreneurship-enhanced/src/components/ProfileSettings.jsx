@@ -11,15 +11,23 @@ import {
   CardTitle,
 } from "@/components/ui/card.jsx";
 import { Upload, Sparkles, FileText } from "lucide-react";
+import {
+  buildResumeImportFeedback,
+  validateResumeFile,
+} from './resumeImportRecovery.js';
 
-const MAX_RESUME_BYTES = 5 * 1024 * 1024;
+const RESUME_FEEDBACK_STYLES = {
+  success: 'border-emerald-500/20 bg-emerald-500/[0.07] text-emerald-100',
+  warning: 'border-amber-500/20 bg-amber-500/[0.07] text-amber-100',
+  error: 'border-red-500/20 bg-red-500/[0.07] text-red-100',
+};
 
 const ProfileSettings = () => {
   const { userProfile, updateProfile } = useAssessment();
   const { user, apiService } = useAuth();
   const [status, setStatus] = useState("");
   const [resumeFile, setResumeFile] = useState(null);
-  const [resumeStatus, setResumeStatus] = useState("");
+  const [resumeFeedback, setResumeFeedback] = useState(null);
   const [resumeLoading, setResumeLoading] = useState(false);
   const [resumeAnalysis, setResumeAnalysis] = useState(null);
   const [resumeData, setResumeData] = useState(null);
@@ -80,17 +88,23 @@ const ProfileSettings = () => {
   };
 
   const handleResumeUpload = async () => {
-    if (!resumeFile) {
-      setResumeStatus("Choose a PDF or TXT resume first");
+    const fileValidation = validateResumeFile(resumeFile);
+    if (fileValidation) {
+      setResumeFeedback(fileValidation);
       return;
     }
 
     setResumeLoading(true);
-    setResumeStatus("");
+    setResumeFeedback(null);
     try {
       const result = await apiService.uploadResume(resumeFile);
-      if (!result.success) {
-        setResumeStatus(result.error || "Failed to analyze resume");
+      const feedback = buildResumeImportFeedback(result);
+      if (!result?.success) {
+        setResumeFeedback(feedback);
+        if (feedback.clearFile) {
+          setResumeFile(null);
+          setResumeInputKey((key) => key + 1);
+        }
         return;
       }
 
@@ -104,27 +118,31 @@ const ProfileSettings = () => {
         experience: suggested.experience || prev.experience,
       }));
 
-      setResumeStatus("Resume analyzed successfully");
+      setResumeFeedback(feedback);
       setResumeFile(null);
       setResumeInputKey((key) => key + 1);
     } catch {
-      setResumeStatus("Failed to analyze resume");
+      setResumeFeedback(buildResumeImportFeedback(null));
     } finally {
       setResumeLoading(false);
     }
   };
 
   const handleResumeFileChange = (event) => {
-    const file = event.target.files?.[0] || null;
-    if (!file) return;
-    const extension = file.name.split('.').pop()?.toLowerCase();
-    if (!['pdf', 'txt'].includes(extension) || file.size > MAX_RESUME_BYTES) {
-      setResumeFile(null);
+    if (resumeFeedback?.kind === 'ambiguous_network') {
       setResumeInputKey((key) => key + 1);
-      setResumeStatus("Choose a PDF or TXT resume no larger than 5 MB");
       return;
     }
-    setResumeStatus("");
+    const file = event.target.files?.[0] || null;
+    if (!file) return;
+    const fileValidation = validateResumeFile(file);
+    if (fileValidation) {
+      setResumeFile(null);
+      setResumeInputKey((key) => key + 1);
+      setResumeFeedback(fileValidation);
+      return;
+    }
+    setResumeFeedback(null);
     setResumeFile(file);
   };
 
@@ -227,30 +245,56 @@ const ProfileSettings = () => {
           <div className="rounded-2xl border border-gray-800 bg-black/40 p-4">
             <div className="flex items-start justify-between gap-4 mb-4">
               <div>
-                <div className="text-sm font-semibold text-white mb-1">Upload Resume / CV</div>
+                <Label htmlFor="resume-upload" className="mb-1 block text-sm font-semibold text-white">Upload Resume / CV</Label>
                 <p className="text-xs text-gray-500">Accepted formats: PDF or TXT, up to 5 MB. Best used to enrich founder-fit, venture-fit, and recommendations.</p>
               </div>
-              <FileText className="h-5 w-5 text-cyan-400" />
+              <FileText aria-hidden="true" className="h-5 w-5 text-cyan-400" />
             </div>
             <input
+              id="resume-upload"
               key={resumeInputKey}
               type="file"
               accept=".pdf,.txt"
               onChange={handleResumeFileChange}
+              aria-describedby={resumeFeedback ? 'resume-upload-feedback' : undefined}
               className="block w-full text-sm text-gray-400 file:mr-4 file:rounded-lg file:border-0 file:bg-cyan-500/15 file:px-3 file:py-2 file:text-sm file:font-medium file:text-cyan-300 hover:file:bg-cyan-500/20"
             />
             <div className="mt-4 flex items-center gap-3">
               <Button
                 type="button"
                 onClick={handleResumeUpload}
-                disabled={resumeLoading || !resumeFile}
+                disabled={resumeLoading || !resumeFile || resumeFeedback?.kind === 'ambiguous_network'}
+                aria-busy={resumeLoading}
                 className="bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white"
               >
-                <Upload className="h-4 w-4 mr-2" />
+                <Upload aria-hidden="true" className="h-4 w-4 mr-2" />
                 {resumeLoading ? 'Analyzing...' : 'Analyze Resume'}
               </Button>
-              {resumeStatus && <span className="text-sm text-gray-400">{resumeStatus}</span>}
             </div>
+            {resumeFeedback && (
+              <div
+                id="resume-upload-feedback"
+                role={resumeFeedback.tone === 'success' ? 'status' : 'alert'}
+                className={`mt-4 space-y-2 rounded-xl border p-3 text-sm ${RESUME_FEEDBACK_STYLES[resumeFeedback.tone]}`}
+                data-testid={`resume-import-feedback-${resumeFeedback.kind}`}
+              >
+                <p className="font-semibold">{resumeFeedback.title}</p>
+                <p className="leading-relaxed text-gray-300">{resumeFeedback.message}</p>
+                <p className="leading-relaxed text-gray-300">
+                  <span className="font-semibold text-white">Next:</span>{' '}
+                  {resumeFeedback.nextAction}
+                </p>
+                {resumeFeedback.kind === 'ambiguous_network' && (
+                  <button
+                    type="button"
+                    onClick={() => globalThis.location?.reload()}
+                    className="min-h-11 rounded-md border border-amber-300/25 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-400/10"
+                  >
+                    {resumeFeedback.actionLabel}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {resumeData?.inferred_profile && (

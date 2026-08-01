@@ -10,6 +10,21 @@ permissions:
   contents: read
 
 jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan full Git history for secrets
+        run: |
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}:/repo:ro" \
+            zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --redact --no-banner --timeout 300 /repo
+
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -32,6 +47,8 @@ jobs:
         working-directory: changepreneurship-backend
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -44,6 +61,8 @@ jobs:
       - run: python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py312.txt
       - run: python -m pip check
       - run: python -m pip_audit --strict --no-deps -r constraints-py312.txt
+      - name: Verify onboarding taxonomy parity
+        run: python ../scripts/check_onboarding_taxonomy_parity.py
       - name: Install PostgreSQL 16 client tools
         run: |
           sudo apt-get update
@@ -161,11 +180,14 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: changepreneurship-enhanced
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10.4.1
@@ -189,21 +211,34 @@ jobs:
 
   compose-config:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       COMPOSE_DISABLE_ENV_FILE: 'true'
       POSTGRES_PASSWORD: ci-postgres-password
       REDIS_PASSWORD: ci-redis-password
       SECRET_KEY: ci-secret-key-not-for-production
-      # Valid Fernet key for disposable CI config validation only.
-      ENCRYPTION_KEY: Y2ktb25seS1mZXJuZXQta2V5LW5vdC1wcm9kLTAwMDE=
       ALLOWED_ORIGINS: https://changepreneurship.example.test
       CADDY_ADMIN_HASH: '$2a$14$KjI0n7NUORLNQIYRVQO6OuqOATGKXpuLOtNfjr0D0jmdtBRJNSAuG'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Generate disposable Compose encryption key
+        shell: bash
+        run: |
+          python - <<'PY'
+          import base64
+          import os
+          import secrets
+
+          value = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('ascii')
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env_file:
+              env_file.write(f'ENCRYPTION_KEY={value}\n')
+          PY
       - name: Validate pinned production Compose configuration
         run: >-
           docker compose -f docker-compose.yml config --format json
-          | python -c "import json, sys; services = json.load(sys.stdin)['services']; assert all(services[name]['environment']['FLASK_ENV'] == 'production' for name in ('backend', 'action-worker', 'notification-reminder-worker'))"
+          | python -c "import json, sys; services = json.load(sys.stdin)['services']; expected_reminder_environment = {'ALLOWED_ORIGINS', 'DATABASE_URL', 'ENCRYPTION_KEY', 'FLASK_ENV', 'REDIS_URL', 'SECRET_KEY', 'UPLOAD_MALWARE_SCANNER', 'UPLOAD_MALWARE_SCANNER_HOST', 'UPLOAD_MALWARE_SCANNER_PORT', 'UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS'}; assert all(services[name]['environment']['FLASK_ENV'] == 'production' for name in ('backend', 'action-worker', 'notification-reminder-worker')); assert set(services['notification-reminder-worker']['environment']) == expected_reminder_environment"
 
   e2e-smoke:
     runs-on: ubuntu-latest
@@ -215,7 +250,6 @@ jobs:
       POSTGRES_PASSWORD: ci-e2e-unused-postgres-password
       REDIS_PASSWORD: ci-e2e-unused-redis-password
       SECRET_KEY: ci-e2e-unused-secret-key-not-for-production
-      ENCRYPTION_KEY: Y2ktb25seS1mZXJuZXQta2V5LW5vdC1wcm9kLTAwMDE=
       ALLOWED_ORIGINS: https://changepreneurship.example.test
       CADDY_ADMIN_HASH: '$2a$14$KjI0n7NUORLNQIYRVQO6OuqOATGKXpuLOtNfjr0D0jmdtBRJNSAuG'
       E2E_POSTGRES_PASSWORD: ci-e2e-postgres-password
@@ -224,6 +258,8 @@ jobs:
       E2E_SANDBOX_WEBHOOK_SECRET: ci-e2e-sandbox-webhook-secret-not-for-production
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Run isolated Playwright smoke, Phase 116, queue, and compatibility suites
         shell: pwsh
         run: ./run-e2e.ps1 -Suite ci

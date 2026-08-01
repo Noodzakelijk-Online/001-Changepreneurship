@@ -72,8 +72,18 @@ def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
             'required_gates': [{'reason': r, 'met': False} for r in required],
             'all_required_met': len(required) == 0,
         }
-    except Exception:
-        return {'required_gates': [], 'all_required_met': True}
+    except Exception as exc:
+        logger.error(
+            'Phase gate response unavailable user_id=%s phase=%s error_type=%s',
+            user_id,
+            phase_num,
+            type(exc).__name__,
+        )
+        return {
+            'required_gates': [],
+            'all_required_met': False,
+            'evaluation_status': 'UNAVAILABLE',
+        }
 
 
 def _active_venture(user_id: int) -> VentureRecord | None:

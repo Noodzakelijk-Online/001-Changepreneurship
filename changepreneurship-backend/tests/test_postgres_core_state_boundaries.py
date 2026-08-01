@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from inspect import unwrap
 from threading import Event, local
 from time import monotonic, sleep
@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from flask import Flask
 from sqlalchemy import delete, select, text
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from src.models import assessment as assessment_models
 from src.models.assessment import (
@@ -16,9 +17,12 @@ from src.models.assessment import (
     AssessmentResponse,
     EntrepreneurProfile,
     User,
+    UserSession,
     db,
     lock_user_rows_for_update,
 )
+from src.models.founder_profile import FounderReadinessProfile
+from src.models.notification import Notification, NotificationReminder
 from src.models.user_action import UserAction
 from src.models.workspace import (
     Workspace,
@@ -27,10 +31,14 @@ from src.models.workspace import (
     WorkspaceMembership,
 )
 from src.routes import assessment as assessment_routes
+from src.routes import account as account_routes
 from src.routes import data_import as data_import_routes
 from src.routes import workspaces as workspace_routes
+from src.services.auth_service import AuthService
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsReportService
+from src.services.notification_reminder_worker import NotificationReminderWorker
+from src.services.user_action_service import UserActionService
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
 
 
@@ -140,6 +148,11 @@ def postgres_core_app():
                     )
                 )
                 connection.execute(
+                    delete(UserSession.__table__).where(
+                        UserSession.user_id.in_(user_ids)
+                    )
+                )
+                connection.execute(
                     text(
                         "SELECT set_config("
                         "'app.data_consent_erasure_user_id', :user_id, true)"
@@ -199,6 +212,100 @@ def _response_status(result):
     if isinstance(result, tuple):
         return result[1]
     return result.status_code
+
+
+def test_postgres_password_rotation_revokes_a_concurrent_old_password_login(
+    postgres_core_app,
+    monkeypatch,
+):
+    app, tracked_user_ids = postgres_core_app
+    suffix = uuid4().hex
+    username = f"password-race-{suffix}"
+    old_password = "OldPassword12345!"
+    new_password = "NewPassword67890!"
+    initial_token = f"password-race-initial-{suffix}"
+    with app.app_context():
+        user = User(
+            username=username,
+            email=f"{username}@example.test",
+            password_hash=generate_password_hash(old_password),
+        )
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(UserSession(
+            user_id=user.id,
+            session_token=initial_token,
+            expires_at=datetime.utcnow() + timedelta(hours=1),
+        ))
+        db.session.commit()
+        user_id = user.id
+        tracked_user_ids.append(user_id)
+
+    login_holds_user_lock = Event()
+    allow_login_commit = Event()
+    password_application_name = f"p116-password-rotation-{uuid4().hex}"
+    build_session = AuthService._build_session
+
+    def blocking_session_build(locked_user_id):
+        login_holds_user_lock.set()
+        assert allow_login_commit.wait(timeout=10)
+        return build_session(locked_user_id)
+
+    monkeypatch.setattr(
+        AuthService,
+        "_build_session",
+        staticmethod(blocking_session_build),
+    )
+
+    def old_password_login():
+        with app.app_context():
+            try:
+                authenticated = AuthService.authenticate(
+                    username,
+                    old_password,
+                )
+                assert authenticated is not None
+                return authenticated[1].session_token
+            finally:
+                db.session.remove()
+
+    def rotate_password():
+        with app.test_request_context(
+            "/api/v1/auth/change-password",
+            method="POST",
+            headers={"Authorization": f"Bearer {initial_token}"},
+            json={
+                "current_password": old_password,
+                "new_password": new_password,
+            },
+        ):
+            try:
+                _set_application_name(password_application_name)
+                return unwrap(account_routes.change_password)()
+            finally:
+                db.session.remove()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        logging_in = executor.submit(old_password_login)
+        assert login_holds_user_lock.wait(timeout=10)
+        rotating = executor.submit(rotate_password)
+        try:
+            _assert_database_lock_wait(app, password_application_name)
+        finally:
+            allow_login_commit.set()
+        concurrent_token = logging_in.result(timeout=20)
+        assert _response_status(rotating.result(timeout=20)) == 200
+
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        assert check_password_hash(user.password_hash, new_password)
+        assert not check_password_hash(user.password_hash, old_password)
+        sessions = UserSession.query.filter_by(user_id=user_id).all()
+        assert {session.session_token for session in sessions} == {
+            initial_token,
+            concurrent_token,
+        }
+        assert all(session.is_active is False for session in sessions)
 
 
 def test_postgres_assessment_update_locks_user_before_assessment(
@@ -288,6 +395,116 @@ def test_postgres_assessment_update_locks_user_before_assessment(
 
     with app.app_context():
         assert db.session.get(Assessment, assessment_id) is None
+
+
+def test_postgres_phase_write_rechecks_gate_after_concurrent_revocation(
+    postgres_core_app,
+    monkeypatch,
+):
+    app, tracked_user_ids = postgres_core_app
+    suffix = uuid4().hex
+    with app.app_context():
+        user = User(
+            username=f"phase-gate-race-{suffix}",
+            email=f"phase-gate-race-{suffix}@example.test",
+            password_hash="hashed",
+        )
+        db.session.add(user)
+        db.session.flush()
+        phase1 = Assessment(
+            user_id=user.id,
+            phase_id="self_discovery",
+            phase_name="Self Discovery",
+            is_completed=True,
+            progress_percentage=100.0,
+            completed_at=datetime.utcnow(),
+        )
+        phase2 = Assessment(
+            user_id=user.id,
+            phase_id="idea_discovery",
+            phase_name="Idea Discovery",
+        )
+        profile = FounderReadinessProfile(user_id=user.id)
+        db.session.add_all((phase1, phase2, profile))
+        db.session.commit()
+        user_id = user.id
+        phase1_id = phase1.id
+        phase2_id = phase2.id
+        tracked_user_ids.append(user_id)
+
+    monkeypatch.setattr(
+        assessment_routes,
+        "verify_session_token",
+        lambda: (SimpleNamespace(id=user_id), None, None, 200),
+    )
+    revocation_holds_owner_fence = Event()
+    allow_revocation_commit = Event()
+    writer_application_name = f"p116-phase-gate-writer-{uuid4().hex}"
+
+    def revoke_phase1_prerequisite():
+        with app.app_context():
+            try:
+                lock_user_rows_for_update({user_id})
+                phase1_row = db.session.scalar(
+                    select(Assessment)
+                    .where(Assessment.id == phase1_id)
+                    .with_for_update()
+                )
+                profile_row = db.session.scalar(
+                    select(FounderReadinessProfile)
+                    .where(FounderReadinessProfile.user_id == user_id)
+                    .with_for_update()
+                )
+                phase1_row.is_completed = False
+                phase1_row.progress_percentage = 0.0
+                phase1_row.completed_at = None
+                db.session.delete(profile_row)
+                revocation_holds_owner_fence.set()
+                assert allow_revocation_commit.wait(timeout=10)
+                db.session.commit()
+            finally:
+                db.session.remove()
+
+    def write_phase2_response():
+        with app.test_request_context(
+            f"/api/assessment/{phase2_id}/response",
+            method="POST",
+            json={
+                "section_id": "general",
+                "question_id": "problem-experiences",
+                "question_text": "What recurring problem have you observed?",
+                "response_type": "text",
+                "response_value": "This must not survive revocation",
+            },
+        ):
+            try:
+                _set_application_name(writer_application_name)
+                return unwrap(assessment_routes.save_response)(phase2_id)
+            finally:
+                db.session.remove()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        revoking = executor.submit(revoke_phase1_prerequisite)
+        assert revocation_holds_owner_fence.wait(timeout=10)
+        writing = executor.submit(write_phase2_response)
+        try:
+            _assert_database_lock_wait(app, writer_application_name)
+        finally:
+            allow_revocation_commit.set()
+        revoking.result(timeout=20)
+        assert _response_status(writing.result(timeout=20)) == 403
+
+    with app.app_context():
+        phase1 = db.session.get(Assessment, phase1_id)
+        assert phase1.is_completed is False
+        assert phase1.progress_percentage == 0.0
+        assert (
+            FounderReadinessProfile.query.filter_by(user_id=user_id).count()
+            == 0
+        )
+        assert AssessmentResponse.query.filter_by(
+            assessment_id=phase2_id
+        ).count() == 0
 
 
 def test_postgres_workspace_mutation_locks_user_before_membership(
@@ -646,3 +863,158 @@ def test_postgres_profile_creation_serializes_assessment_and_resume_paths(
         assert profiles[0].get_json_field("resume_data") == {
             "source": "concurrent resume import",
         }
+
+
+def test_postgres_reminder_claim_waits_for_user_before_reminder(
+    postgres_core_app,
+):
+    app, tracked_user_ids = postgres_core_app
+    suffix = uuid4().hex
+    with app.app_context():
+        user = User(
+            username=f"reminder-claim-lock-{suffix}",
+            email=f"reminder-claim-lock-{suffix}@example.test",
+            password_hash="hashed",
+        )
+        db.session.add(user)
+        db.session.flush()
+        reminder = NotificationReminder(
+            user_id=user.id,
+            title="Concurrent reminder",
+            due_at=datetime.utcnow() - timedelta(seconds=1),
+        )
+        db.session.add(reminder)
+        db.session.commit()
+        user_id = user.id
+        reminder_id = reminder.id
+        tracked_user_ids.append(user_id)
+
+    user_locked = Event()
+    allow_reminder_lock = Event()
+    worker_application_name = f"p116-reminder-worker-{uuid4().hex}"
+
+    def cancel_like_account_erasure():
+        with app.app_context():
+            try:
+                lock_user_rows_for_update([user_id])
+                user_locked.set()
+                assert allow_reminder_lock.wait(timeout=10)
+                row = db.session.scalar(
+                    select(NotificationReminder)
+                    .where(NotificationReminder.id == reminder_id)
+                    .with_for_update()
+                )
+                row.status = "CANCELLED"
+                row.cancelled_at = datetime.utcnow()
+                db.session.commit()
+            finally:
+                db.session.remove()
+
+    def claim_due_reminder():
+        with app.app_context():
+            try:
+                _set_application_name(worker_application_name)
+                return NotificationReminderWorker().run_once()
+            finally:
+                db.session.remove()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        cancelling = executor.submit(cancel_like_account_erasure)
+        assert user_locked.wait(timeout=10)
+        claiming = executor.submit(claim_due_reminder)
+        try:
+            _assert_database_lock_wait(app, worker_application_name)
+        finally:
+            allow_reminder_lock.set()
+        cancelling.result(timeout=20)
+        assert claiming.result(timeout=20) == "idle"
+
+    with app.app_context():
+        assert db.session.get(NotificationReminder, reminder_id).status == (
+            "CANCELLED"
+        )
+        assert Notification.query.filter_by(user_id=user_id).count() == 0
+
+
+def test_postgres_retry_claim_waits_for_user_before_action(
+    postgres_core_app,
+):
+    app, tracked_user_ids = postgres_core_app
+    suffix = uuid4().hex
+    with app.app_context():
+        user = User(
+            username=f"retry-claim-lock-{suffix}",
+            email=f"retry-claim-lock-{suffix}@example.test",
+            password_hash="hashed",
+        )
+        db.session.add(user)
+        db.session.flush()
+        action = UserAction(
+            user_id=user.id,
+            action_type="SEND_MESSAGE",
+            approval_status="EXECUTING",
+            queued_at=datetime.utcnow(),
+            execution_started_at=datetime.utcnow(),
+            is_stale=False,
+            audit_trail=[{
+                "event": "RETRY_SCHEDULED",
+                "at": datetime.utcnow().isoformat(),
+                "by": "action_queue_worker",
+                "data": {"attempt": 2, "due_at": 0},
+            }],
+        )
+        db.session.add(action)
+        db.session.commit()
+        user_id = user.id
+        action_id = action.id
+        tracked_user_ids.append(user_id)
+
+    user_locked = Event()
+    allow_action_lock = Event()
+    worker_application_name = f"p116-retry-worker-{uuid4().hex}"
+
+    def fail_like_account_erasure():
+        with app.app_context():
+            try:
+                lock_user_rows_for_update([user_id])
+                user_locked.set()
+                assert allow_action_lock.wait(timeout=10)
+                row = db.session.scalar(
+                    select(UserAction)
+                    .where(UserAction.id == action_id)
+                    .with_for_update()
+                )
+                row.approval_status = "FAILED"
+                row.failure_reason = "Account erasure won the race"
+                db.session.commit()
+            finally:
+                db.session.remove()
+
+    def claim_retry():
+        with app.app_context():
+            try:
+                _set_application_name(worker_application_name)
+                return UserActionService().claim_for_worker(
+                    action_id,
+                    2,
+                    f"user-action:{action_id}",
+                    "postgres-retry-lock-token",
+                )
+            finally:
+                db.session.remove()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        failing = executor.submit(fail_like_account_erasure)
+        assert user_locked.wait(timeout=10)
+        claiming = executor.submit(claim_retry)
+        try:
+            _assert_database_lock_wait(app, worker_application_name)
+        finally:
+            allow_action_lock.set()
+        failing.result(timeout=20)
+        assert claiming.result(timeout=20) is None
+
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        assert action.approval_status == "FAILED"
+        assert action.failure_reason == "Account erasure won the race"

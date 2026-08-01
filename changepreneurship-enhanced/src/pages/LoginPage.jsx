@@ -17,6 +17,7 @@ const LoginPage = () => {
   const { login, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const from = location.state?.from || "/dashboard";
+  const notice = location.state?.notice;
 
   const [credentials, setCredentials] = useState({ username: "", password: "" });
   const [showPass,    setShowPass]    = useState(false);
@@ -128,6 +129,10 @@ const LoginPage = () => {
         <div className="login-card">
           <h1 className="login-title">Welcome back</h1>
           <p className="login-sub">Sign in to continue your entrepreneur journey</p>
+
+          {notice && (
+            <div className="login-notice" role="status">{notice}</div>
+          )}
 
           <form onSubmit={handleSubmit} className="login-form" noValidate>
             <div className="login-field">

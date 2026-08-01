@@ -14,13 +14,16 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify
 
 from src.models.assessment import db
-from src.models.venture_record import (
-    VentureRecord,
-    VENTURE_STATUS_CLARIFIED, VENTURE_STATUS_DRAFT,
-)
+from src.models.venture_record import VentureRecord
 from src.models.ecosystem import EvidenceLedgerEntry
 from src.services.phase2_idea_service import Phase2IdeaService
-from src.services.assumption_tracker import AssumptionTracker
+from src.services.phase2_artifact_service import Phase2ArtifactService
+from src.services.assumption_tracker import (
+    AssumptionTracker,
+    PROVENANCE_EVIDENCE,
+    normalize_assumption_list,
+    strongest_assumption_type_from_evidence,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 from src.utils.phase_access import require_phase_unlocked
@@ -30,6 +33,7 @@ logger = logging.getLogger(__name__)
 phase2_bp = Blueprint('phase2', __name__)
 
 _phase2_service = Phase2IdeaService()
+_phase2_artifact_service = Phase2ArtifactService(_phase2_service)
 _assumption_tracker = AssumptionTracker()
 
 
@@ -76,8 +80,18 @@ def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
             'required_gates': [{'reason': r, 'met': False} for r in required],
             'all_required_met': len(required) == 0,
         }
-    except Exception:
-        return {'required_gates': [], 'all_required_met': True}
+    except Exception as exc:
+        logger.error(
+            'Phase gate response unavailable user_id=%s phase=%s error_type=%s',
+            user_id,
+            phase_num,
+            type(exc).__name__,
+        )
+        return {
+            'required_gates': [],
+            'all_required_met': False,
+            'evaluation_status': 'UNAVAILABLE',
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -103,28 +117,29 @@ def submit_phase2():
         return jsonify({'error': 'Request body must be a JSON object'}), 400
 
     responses = data.get('responses', {})
-    if not responses:
-        return jsonify({'error': 'responses is required'}), 400
+    if not isinstance(responses, dict) or not responses:
+        return jsonify({'error': 'responses must be a non-empty object'}), 400
 
-    # Layer 1: evaluate idea clarity
-    result = _phase2_service.evaluate_idea_clarity(responses)
-
-    # Layer 3: generate CVC if no hard block
-    if result.can_generate_cvc:
-        result = _phase2_service.generate_cvc_from_responses(responses, result)
-
-    # Persist VentureRecord
+    # Stage the VentureRecord and its normalized AssumptionRecord projection,
+    # then commit both artifacts as one transaction.
     try:
-        venture = _upsert_venture(user.id, responses, result)
+        artifact = _phase2_artifact_service.persist(
+            user_id=user.id,
+            responses=responses,
+        )
+        db.session.commit()
+        venture = artifact.venture
+        result = artifact.phase_result
         venture_id = venture.id
         venture_dict = venture.to_dict()
     except Exception as exc:
+        db.session.rollback()
         logger.error(
-            "Failed to persist VentureRecord user_id=%s error_type=%s",
+            "Failed to persist Phase 2 artifacts user_id=%s error_type=%s",
             user.id,
             type(exc).__name__,
         )
-        return jsonify({'error': 'Failed to save venture record'}), 500
+        return jsonify({'error': 'Failed to save Phase 2 artifacts'}), 500
 
     # --- Action Loop: auto-create follow-on action for Phase 2 ---
     try:
@@ -137,40 +152,12 @@ def submit_phase2():
             db=db,
         )
     except Exception as exc:
+        db.session.rollback()
         logger.warning(
             "Phase 2 action loop failed user_id=%s error_type=%s — skipping",
             user.id,
             type(exc).__name__,
         )
-
-    # --- TASK-03: Auto-persist AI-generated assumptions to AssumptionRecord table ---
-    if result.cvc_generated and result.assumptions:
-        try:
-            from src.models.vos_records import AssumptionRecord
-            for asmp in result.assumptions:
-                claim = (asmp.get('claim') or '').strip()
-                if not claim:
-                    continue
-                existing = AssumptionRecord.query.filter_by(
-                    user_id=user.id, assumption_text=claim[:500]
-                ).first()
-                if not existing:
-                    a_rec = AssumptionRecord(
-                        user_id=user.id,
-                        venture_id=venture_id,
-                        phase=2,
-                        assumption_text=claim[:500],
-                        assumption_type='AI_RESEARCH',  # CEO invariant: never VERIFIED_FACT
-                        status='UNTESTED',
-                    )
-                    db.session.add(a_rec)
-            db.session.commit()
-        except Exception as exc:
-            logger.warning(
-                "Phase 2 assumption auto-create failed user_id=%s error_type=%s",
-                user.id,
-                type(exc).__name__,
-            )
 
     # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
     gates_summary = _evaluate_phase_gates(user.id, venture_id, phase_num=2)
@@ -221,8 +208,10 @@ def get_venture():
     if not venture:
         return jsonify({'venture': None}), 200
 
-    summary = _assumption_tracker.compute_summary(venture.assumptions or [], venture.id)
+    assumptions = normalize_assumption_list(venture.assumptions or [])
+    summary = _assumption_tracker.compute_summary(assumptions, venture.id)
     d = venture.to_dict()
+    d['assumptions'] = assumptions
     d['assumption_summary'] = {
         'total': summary.total,
         'tested': summary.tested,
@@ -251,15 +240,25 @@ def update_venture(venture_id):
     if not venture:
         return jsonify({'error': 'Venture not found'}), 404
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
 
     # Allowed direct updates
-    allowed_fields = [
+    allowed_fields = {
         'idea_raw', 'idea_clarified', 'problem_statement',
         'target_user_hypothesis', 'value_proposition',
         'venture_type', 'founder_motivation_summary',
-        'assumptions', 'open_questions', 'status',
-    ]
+        'open_questions',
+    }
+    unsupported = set(data) - allowed_fields
+    if unsupported:
+        return jsonify({
+            'error': 'Unsupported venture fields',
+            'fields': sorted(unsupported),
+        }), 400
+    if not data:
+        return jsonify({'error': 'No supported changes were supplied'}), 400
     for field in allowed_fields:
         if field in data:
             setattr(venture, field, data[field])
@@ -284,35 +283,95 @@ def mark_assumption_tested():
     if error:
         return jsonify(error), status_code
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
     venture_id = data.get('venture_id')
     assumption_id = data.get('assumption_id')
     test_result = data.get('test_result')
-    new_type = data.get('new_type')
+    if 'new_type' in data or 'assumption_type' in data:
+        return jsonify({
+            'error': 'assumption_type is derived from linked evidence and cannot be supplied',
+        }), 400
+    evidence_ids = data.get('evidence_ids', [])
 
     if not all([venture_id, assumption_id, test_result]):
         return jsonify({'error': 'venture_id, assumption_id, test_result required'}), 400
+    if (
+        isinstance(venture_id, bool)
+        or not isinstance(venture_id, int)
+        or venture_id <= 0
+    ):
+        return jsonify({'error': 'venture_id must be a positive integer'}), 400
+    if not isinstance(test_result, str) or not test_result.strip():
+        return jsonify({'error': 'test_result must be a non-empty string'}), 400
+    if len(test_result) > 5000:
+        return jsonify({'error': 'test_result must be 5000 characters or fewer'}), 400
+    if not isinstance(evidence_ids, list) or len(evidence_ids) > 100:
+        return jsonify({'error': 'evidence_ids must be an array of at most 100 IDs'}), 400
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value <= 0
+        for value in evidence_ids
+    ):
+        return jsonify({'error': 'evidence_ids must contain positive integer IDs'}), 400
+    evidence_ids = list(dict.fromkeys(evidence_ids))
 
     venture = VentureRecord.query.filter_by(id=venture_id, user_id=user.id).first()
     if not venture:
         return jsonify({'error': 'Venture not found'}), 404
 
-    assumptions = list(venture.assumptions or [])
+    evidence_entries = []
+    if evidence_ids:
+        evidence_entries = EvidenceLedgerEntry.query.filter(
+            EvidenceLedgerEntry.id.in_(evidence_ids),
+            EvidenceLedgerEntry.user_id == user.id,
+        ).all()
+        evidence_by_id = {entry.id: entry for entry in evidence_entries}
+        if set(evidence_by_id) != set(evidence_ids):
+            return jsonify({'error': 'One or more evidence IDs were not found'}), 400
+        if any(
+            entry.venture_id not in (None, venture.id)
+            for entry in evidence_entries
+        ):
+            return jsonify({'error': 'Evidence belongs to another venture'}), 400
+
+    assumptions = normalize_assumption_list(venture.assumptions or [])
     updated = False
+    updated_assumption = None
     for a in assumptions:
         if a.get('id') == assumption_id:
             a['tested'] = True
-            a['test_result'] = test_result
+            a['test_result'] = test_result.strip()
             a['tested_at'] = datetime.utcnow().isoformat()
-            if new_type:
-                a['assumption_type'] = new_type
+            if evidence_entries:
+                a['evidence_ids'] = evidence_ids
+                a['assumption_type'] = strongest_assumption_type_from_evidence(
+                    evidence_entries
+                )
+                a['provenance'] = PROVENANCE_EVIDENCE
             updated = True
+            updated_assumption = a
             break
 
     if not updated:
         return jsonify({'error': 'Assumption not found'}), 404
 
     venture.assumptions = assumptions
+    from src.models.vos_records import AssumptionRecord
+    assumption_record = AssumptionRecord.query.filter_by(
+        user_id=user.id,
+        venture_id=venture.id,
+        phase=2,
+        assumption_text=str(updated_assumption.get('claim') or '').strip()[:500],
+    ).first()
+    if assumption_record is not None:
+        assumption_record.status = 'TESTED'
+        if evidence_entries:
+            assumption_record.evidence_ids = evidence_ids
+            assumption_record.assumption_type = updated_assumption['assumption_type']
+            assumption_record.provenance = PROVENANCE_EVIDENCE
     db.session.commit()
 
     summary = _assumption_tracker.compute_summary(assumptions, venture_id)
@@ -337,15 +396,41 @@ def submit_evidence():
     if error:
         return jsonify(error), status_code
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
 
     venture_id = data.get('venture_id')
     evidence_type = data.get('evidence_type')
     strength = data.get('strength', 'BELIEF')
     description = data.get('description', '')
+    source = data.get('source', '')
 
-    if not evidence_type or not description:
+    if not isinstance(evidence_type, str) or not evidence_type.strip():
         return jsonify({'error': 'evidence_type and description required'}), 400
+    if not isinstance(description, str) or not description.strip():
+        return jsonify({'error': 'evidence_type and description required'}), 400
+    if len(evidence_type.strip()) > 50 or len(description.strip()) > 5000:
+        return jsonify({'error': 'Evidence fields exceed their allowed length'}), 400
+    if not isinstance(strength, str) or strength.strip().upper() not in {
+        'BELIEF',
+        'OPINION',
+        'DESK_RESEARCH',
+        'AI_RESEARCH',
+        'INDIRECT',
+        'DIRECT',
+        'BEHAVIORAL',
+    }:
+        return jsonify({'error': 'Invalid evidence strength'}), 400
+    strength = strength.strip().upper()
+    if not isinstance(source, str):
+        return jsonify({'error': 'source must be a string'}), 400
+    if venture_id is not None and (
+        isinstance(venture_id, bool)
+        or not isinstance(venture_id, int)
+        or venture_id <= 0
+    ):
+        return jsonify({'error': 'venture_id must be a positive integer'}), 400
 
     # Verify venture belongs to user
     if venture_id:
@@ -358,58 +443,15 @@ def submit_evidence():
         user_id=user.id,
         venture_id=venture_id,
         phase=2,
-        evidence_type=evidence_type,
+        evidence_type=evidence_type.strip(),
         strength=strength,
-        description=description,
-        source_url=data.get('source', '')[:255],
+        description=description.strip(),
+        source_url=source[:255],
     )
     db.session.add(entry)
     db.session.commit()
 
     return jsonify({'evidence_id': entry.id, 'evidence': {'id': entry.id, 'evidence_type': entry.evidence_type, 'strength': entry.strength, 'description': entry.description}}), 201
-
-
-# ---------------------------------------------------------------------------
-# Private helpers
-# ---------------------------------------------------------------------------
-def _upsert_venture(user_id: int, responses: dict, result) -> VentureRecord:
-    """Create or update the active VentureRecord."""
-    venture, _created = VentureRecord.get_or_create_active(
-        user_id,
-        version=1,
-        idea_raw=responses.get('idea_description', ''),
-        idea_clarified=responses.get('idea_clarified', ''),
-        problem_statement=result.problem_statement,
-        target_user_hypothesis=result.target_user_hypothesis,
-        value_proposition=result.value_proposition,
-        venture_type=result.venture_type_hint,
-        founder_motivation_summary=responses.get('founder_motivation_summary', ''),
-        assumptions=result.assumptions,
-        open_questions=result.open_questions,
-        status=VENTURE_STATUS_CLARIFIED if result.cvc_generated else VENTURE_STATUS_DRAFT,
-    )
-
-    # Update in place (keep version — major changes would bump version).
-    if result.problem_statement:
-        venture.problem_statement = result.problem_statement
-    if result.target_user_hypothesis:
-        venture.target_user_hypothesis = result.target_user_hypothesis
-    if result.value_proposition:
-        venture.value_proposition = result.value_proposition
-    if result.assumptions:
-        venture.assumptions = result.assumptions
-    if result.open_questions:
-        venture.open_questions = result.open_questions
-    if responses.get('idea_description'):
-        venture.idea_raw = responses['idea_description']
-    if result.venture_type_hint and not venture.venture_type:
-        venture.venture_type = result.venture_type_hint
-
-    if result.cvc_generated and venture.status == VENTURE_STATUS_DRAFT:
-        venture.status = VENTURE_STATUS_CLARIFIED
-    venture.updated_at = datetime.utcnow()
-    db.session.commit()
-    return venture
 
 
 # ── TASK-10: Version History ──────────────────────────────────────────────────

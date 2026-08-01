@@ -1,6 +1,7 @@
 import pytest
 import sqlalchemy as sa
 
+import migrate_upgrade
 from migrate_upgrade import (
     MINIMUM_SUPPORTED_UPGRADE_REVISION,
     _migration_mode,
@@ -186,3 +187,171 @@ def test_inconsistent_version_metadata_fails_closed(
 
     with pytest.raises(RuntimeError, match=message):
         _migration_mode(connection)
+
+
+class _RecordingConnection:
+    def __init__(self, events, *, fail_unlock=False):
+        self.events = events
+        self.fail_unlock = fail_unlock
+
+    def execute(self, statement, parameters=None):
+        sql = str(statement)
+        if 'pg_advisory_unlock' in sql:
+            self.events.append('unlock')
+            if self.fail_unlock:
+                raise RuntimeError('unlock connection failed')
+        elif 'pg_advisory_lock' in sql:
+            self.events.append('lock')
+        else:
+            raise AssertionError(f'Unexpected SQL: {sql}')
+        assert parameters == {
+            'lock_id': migrate_upgrade.MIGRATION_ADVISORY_LOCK_ID,
+        }
+        return self
+
+    def commit(self):
+        self.events.append('commit')
+
+    def rollback(self):
+        self.events.append('rollback')
+
+    def invalidate(self):
+        self.events.append('invalidate')
+
+    def close(self):
+        self.events.append('close')
+
+
+class _RecordingEngine:
+    class _Dialect:
+        name = 'postgresql'
+
+    dialect = _Dialect()
+
+    def __init__(self, events, *, fail_unlock=False):
+        self.events = events
+        self.connection = _RecordingConnection(
+            events,
+            fail_unlock=fail_unlock,
+        )
+
+    def connect(self):
+        self.events.append('connect')
+        return self.connection
+
+    def dispose(self):
+        self.events.append('dispose')
+
+
+def _configure_locked_main(monkeypatch, events, *, fail_unlock=False):
+    engine = _RecordingEngine(events, fail_unlock=fail_unlock)
+    monkeypatch.setenv(
+        'DATABASE_URL',
+        'postgresql+psycopg://migration-lock.test/db',
+    )
+    monkeypatch.setenv('FLASK_SKIP_DOTENV', '1')
+    monkeypatch.setattr(migrate_upgrade, 'get_head_revision', lambda: 'head')
+    monkeypatch.setattr(
+        migrate_upgrade,
+        'create_engine',
+        lambda *args, **kwargs: engine,
+    )
+    return engine
+
+
+def test_postgres_lock_spans_complete_migration_and_releases_on_success(
+    monkeypatch,
+):
+    events = []
+    engine = _configure_locked_main(monkeypatch, events)
+
+    def run_migration(actual_engine, head_revision):
+        assert actual_engine is engine
+        assert head_revision == 'head'
+        events.append('inspect-bootstrap-or-upgrade')
+
+    monkeypatch.setattr(
+        migrate_upgrade,
+        '_run_migration_with_lock_held',
+        run_migration,
+    )
+
+    migrate_upgrade.main()
+
+    assert events == [
+        'connect',
+        'lock',
+        'commit',
+        'inspect-bootstrap-or-upgrade',
+        'unlock',
+        'commit',
+        'close',
+        'dispose',
+    ]
+
+
+def test_postgres_lock_releases_when_migration_fails(monkeypatch):
+    events = []
+    _configure_locked_main(monkeypatch, events)
+
+    def fail_migration(*_args):
+        events.append('inspect-bootstrap-or-upgrade')
+        raise RuntimeError('migration failed')
+
+    monkeypatch.setattr(
+        migrate_upgrade,
+        '_run_migration_with_lock_held',
+        fail_migration,
+    )
+
+    with pytest.raises(RuntimeError, match='migration failed'):
+        migrate_upgrade.main()
+
+    assert events == [
+        'connect',
+        'lock',
+        'commit',
+        'inspect-bootstrap-or-upgrade',
+        'unlock',
+        'commit',
+        'close',
+        'dispose',
+    ]
+
+
+def test_postgres_lock_discards_session_when_explicit_unlock_fails(
+    monkeypatch,
+):
+    events = []
+    _configure_locked_main(monkeypatch, events, fail_unlock=True)
+    monkeypatch.setattr(
+        migrate_upgrade,
+        '_run_migration_with_lock_held',
+        lambda *_args: events.append('inspect-bootstrap-or-upgrade'),
+    )
+
+    migrate_upgrade.main()
+
+    assert events == [
+        'connect',
+        'lock',
+        'commit',
+        'inspect-bootstrap-or-upgrade',
+        'unlock',
+        'invalidate',
+        'close',
+        'dispose',
+    ]
+
+
+def test_sqlite_keeps_existing_skip_path_without_advisory_lock(monkeypatch):
+    monkeypatch.setenv('DATABASE_URL', 'sqlite:///:memory:')
+    monkeypatch.setenv('FLASK_SKIP_DOTENV', '1')
+    monkeypatch.setattr(migrate_upgrade, 'get_head_revision', lambda: 'head')
+
+    def unexpected_engine(*_args, **_kwargs):
+        raise AssertionError('SQLite skip path must not create an engine')
+
+    monkeypatch.setattr(migrate_upgrade, 'create_engine', unexpected_engine)
+
+    migrate_upgrade.main()

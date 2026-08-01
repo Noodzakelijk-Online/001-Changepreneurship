@@ -5,6 +5,7 @@ import sqlalchemy as sa
 from flask import Flask
 from sqlalchemy import delete, text, update
 
+from src.models.account_erasure_receipt import AccountErasureReceipt
 from src.models.assessment import User, db
 from src.models.data_consent_log import (
     CATEGORY_ACCOUNT_CONN,
@@ -45,6 +46,9 @@ def postgres_consent_app():
     app = Flask(f"postgres-consent-append-only-{uuid4().hex}")
     app.config.update(
         SECRET_KEY="postgres-consent-test-secret-not-for-production",
+        INVITATION_LOOKUP_KEY=(
+            "postgres-consent-invitation-key-not-for-production"
+        ),
         SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         TESTING=True,
@@ -85,6 +89,16 @@ def postgres_consent_app():
         db.session.remove()
         for user_id in tracked_user_ids:
             with db.engine.begin() as connection:
+                if connection.scalar(
+                    sa.select(AccountErasureReceipt.receipt_id)
+                    .where(
+                        AccountErasureReceipt.anonymized_user_id == user_id
+                    )
+                    .limit(1)
+                ) is not None:
+                    # Receipt deletion is forbidden; the database itself is
+                    # explicitly disposable and is dropped after the suite.
+                    continue
                 _set_erasure_marker(connection, user_id)
                 connection.execute(
                     delete(User.__table__).where(User.id == user_id)
@@ -317,7 +331,7 @@ def test_postgres_real_account_erasure_can_delete_consent_history(
     )
 
     with app.app_context():
-        receipt = DataPrivacyService().delete_account(user_id)
+        receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
 
         assert receipt["is_complete"] is True
         assert receipt["counts"]["data_consent_log"] == 2

@@ -31,6 +31,10 @@ from src.models.venture_record import (
     EVIDENCE_STRENGTH_ORDER, EVIDENCE_TYPE_CHOICES,
 )
 from src.models.ecosystem import EvidenceLedgerEntry
+from src.services.assumption_tracker import (
+    ASSUMPTION_TYPE_HYPOTHESIS,
+    PROVENANCE_SYSTEM_RULE,
+)
 from src.services.phase3_market_service import Phase3MarketService
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
@@ -85,8 +89,18 @@ def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
             'required_gates': [{'reason': r, 'met': False} for r in required],
             'all_required_met': len(required) == 0,
         }
-    except Exception:
-        return {'required_gates': [], 'all_required_met': True}
+    except Exception as exc:
+        logger.error(
+            'Phase gate response unavailable user_id=%s phase=%s error_type=%s',
+            user_id,
+            phase_num,
+            type(exc).__name__,
+        )
+        return {
+            'required_gates': [],
+            'all_required_met': False,
+            'evaluation_status': 'UNAVAILABLE',
+        }
 _svc = Phase3MarketService()
 
 
@@ -554,7 +568,7 @@ def submit_phase3():
             type(exc).__name__,
         )
 
-    # --- TASK-03: Auto-persist market validation gaps as AI_RESEARCH assumptions ---
+    # --- TASK-03: Persist deterministic validation gaps as system hypotheses ---
     try:
         from src.models.vos_records import AssumptionRecord
         gaps = mvr_data.get('validation_gaps', [])
@@ -568,9 +582,10 @@ def submit_phase3():
                     venture_id=venture.id,
                     phase=3,
                     assumption_text=text,
-                    assumption_type='AI_RESEARCH',
+                    assumption_type=ASSUMPTION_TYPE_HYPOTHESIS,
                     status='UNTESTED',
-                    source_version='AI_GENERATED',
+                    provenance=PROVENANCE_SYSTEM_RULE,
+                    source_version='phase3_validation_gap_rule_v1',
                 ))
         db.session.commit()
     except Exception as exc:

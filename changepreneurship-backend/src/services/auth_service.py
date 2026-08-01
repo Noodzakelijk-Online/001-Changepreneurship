@@ -6,8 +6,10 @@ import secrets
 import re
 
 from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy import select
 from src.models.assessment import db, User, UserSession, EntrepreneurProfile
-from src.utils.redis_client import cache_session
+from src.services.owner_audit_service import record_owner_event
+from src.utils.redis_client import cache_session, delete_session_cache
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +44,13 @@ class AuthService:
         return True, ""
 
     @staticmethod
-    def create_user(username: str, email: str, password: str) -> Tuple[Optional[User], Optional[str]]:
+    def create_user(
+        username: str,
+        email: str,
+        password: str,
+        *,
+        commit: bool = True,
+    ) -> Tuple[Optional[User], Optional[str]]:
         """Create new user with profile. Returns (user, error_message)"""
         username = username.strip()
         email = email.strip().lower()
@@ -76,7 +84,15 @@ class AuthService:
             
             profile = EntrepreneurProfile(user_id=user.id)
             db.session.add(profile)
-            db.session.commit()
+            record_owner_event(
+                user_id=user.id,
+                event_type="account.created",
+                resource_type="user",
+                resource_id=user.id,
+                metadata={"status": "ACTIVE"},
+            )
+            if commit:
+                db.session.commit()
             
             return user, None
         except Exception as exc:
@@ -88,44 +104,145 @@ class AuthService:
             return None, "An error occurred while creating your account. Please try again."
 
     @staticmethod
-    def authenticate(username_or_email: str, password: str) -> Optional[User]:
-        """Authenticate user. Returns User or None"""
-        identifier = username_or_email.strip().lower()
-        
-        user = User.query.filter(
-            (User.username == identifier) | (User.email == identifier)
-        ).first()
-        
-        if not user or not check_password_hash(user.password_hash, password):
-            return None
-        
-        # Update last login
-        user.last_login = datetime.utcnow()
-        db.session.commit()
-        
-        return user
+    def register(
+        username: str,
+        email: str,
+        password: str,
+    ) -> Tuple[Optional[User], Optional[UserSession], Optional[str]]:
+        """Create an account, profile, initial session, and audits atomically."""
+        user, error = AuthService.create_user(
+            username,
+            email,
+            password,
+            commit=False,
+        )
+        if error:
+            return None, None, error
+
+        try:
+            session = AuthService.create_session(user.id, commit=False)
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            logger.error(
+                "[AuthService] registration failed (error_type=%s)",
+                type(exc).__name__,
+            )
+            return None, None, (
+                "An error occurred while creating your account. Please try again."
+            )
+
+        cache_session(
+            session.session_token,
+            user.id,
+            ttl_seconds=AuthService.SESSION_EXPIRY_DAYS * 86400,
+        )
+        return user, session, None
 
     @staticmethod
-    def create_session(user_id: int) -> UserSession:
-        """Create new user session with Redis caching"""
+    def authenticate(
+        username_or_email: str,
+        password: str,
+    ) -> Optional[Tuple[User, UserSession]]:
+        """Authenticate and create the session in one user-locked transaction."""
+        identifier = username_or_email.strip().lower()
+
+        try:
+            user = db.session.scalar(
+                select(User)
+                .where((User.username == identifier) | (User.email == identifier))
+                .with_for_update()
+            )
+
+            if (
+                not user
+                or user.password_hash == 'DELETED'
+                or not check_password_hash(user.password_hash, password)
+            ):
+                db.session.rollback()
+                return None
+
+            user.last_login = datetime.utcnow()
+            session = AuthService._build_session(user.id)
+            db.session.add(session)
+            db.session.flush()
+            record_owner_event(
+                user_id=user.id,
+                event_type="account.session_created",
+                resource_type="user_session",
+                resource_id=session.id,
+                metadata={"status": "ACTIVE"},
+            )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+
+        cache_session(
+            session.session_token,
+            user.id,
+            ttl_seconds=AuthService.SESSION_EXPIRY_DAYS * 86400,
+        )
+        return user, session
+
+    @staticmethod
+    def _build_session(user_id: int) -> UserSession:
         token = secrets.token_urlsafe(32)
         expires_at = datetime.utcnow() + timedelta(days=AuthService.SESSION_EXPIRY_DAYS)
-        
-        session = UserSession(
+        return UserSession(
             user_id=user_id,
             session_token=token,
-            expires_at=expires_at
+            expires_at=expires_at,
         )
-        db.session.add(session)
-        db.session.commit()
-        
-        # Cache in Redis (best-effort)
-        cache_session(token, user_id, ttl_seconds=AuthService.SESSION_EXPIRY_DAYS * 86400)
+
+    @staticmethod
+    def create_session(user_id: int, *, commit: bool = True) -> UserSession:
+        """Create new user session with Redis caching"""
+        try:
+            session = AuthService._build_session(user_id)
+            db.session.add(session)
+            db.session.flush()
+            record_owner_event(
+                user_id=user_id,
+                event_type="account.session_created",
+                resource_type="user_session",
+                resource_id=session.id,
+                metadata={"status": "ACTIVE"},
+            )
+            if commit:
+                db.session.commit()
+        except Exception:
+            if commit:
+                db.session.rollback()
+            raise
+
+        if commit:
+            # Cache in Redis (best-effort)
+            cache_session(
+                session.session_token,
+                user_id,
+                ttl_seconds=AuthService.SESSION_EXPIRY_DAYS * 86400,
+            )
         
         return session
 
     @staticmethod
     def invalidate_session(session: UserSession) -> None:
         """Invalidate user session"""
-        session.is_active = False
-        db.session.commit()
+        if session.is_active is False:
+            delete_session_cache(session.session_token)
+            return
+        try:
+            session.is_active = False
+            record_owner_event(
+                user_id=session.user_id,
+                event_type="account.session_revoked",
+                resource_type="user_session",
+                resource_id=session.id,
+                metadata={"status": "INACTIVE"},
+            )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+        delete_session_cache(session.session_token)

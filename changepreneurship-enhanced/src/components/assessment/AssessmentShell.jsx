@@ -25,7 +25,13 @@ import { AlertCircle, CheckCircle, ArrowRight, ArrowLeft, Info, Loader2, PenLine
 import { Slider } from '@/components/ui/slider.jsx'
 import { Textarea } from '@/components/ui/textarea.jsx'
 import DragDropRanking from '@/components/ui/drag-drop-ranking.jsx'
+import { useRetryCooldown } from '@/hooks/useRetryCooldown.js'
 import { useI18n } from '../../contexts/I18nContext.jsx'
+import {
+  areRequiredAssessmentResponsesComplete,
+  isAssessmentQuestionComplete,
+  isAssessmentSaveBlocking,
+} from './assessmentResponseCompletion.js'
 
 // ─── Question type renderers ───────────────────────────────────────────────────
 
@@ -79,6 +85,7 @@ const ScaleInput = ({ question, response, onResponse }) => {
         value={[numValue]}
         onValueChange={(value) => onResponse(value[0])}
         min={min} max={max} step={1}
+        aria-label={`${question.question} (${min} to ${max})`}
         className="w-full [&_.slider-track]:bg-gray-800 [&_.slider-range]:bg-gradient-to-r [&_.slider-range]:from-cyan-500 [&_.slider-range]:to-purple-500"
       />
       <div className="flex items-center justify-center">
@@ -120,6 +127,7 @@ const MultipleScaleInput = ({ question, response, onResponse }) => {
             value={[value[area] ?? min]}
             onValueChange={(v) => onResponse({ ...value, [area]: v[0] })}
             min={min} max={max} step={1}
+            aria-label={`${question.question}: ${area} (${min} to ${max})`}
             className="w-full"
           />
         </div>
@@ -194,9 +202,9 @@ const MatrixInput = ({ question, response, onResponse }) => {
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr>
-            <th className="text-left py-2 pr-4 text-xs text-gray-500 font-medium min-w-[160px]"></th>
+            <th scope="col" className="text-left py-2 pr-4 text-xs text-gray-500 font-medium min-w-[160px]"></th>
             {question.columns.map((col) => (
-              <th key={col.id} className="text-center py-2 px-2 text-xs text-gray-400 font-medium whitespace-nowrap">
+              <th scope="col" key={col.id} className="text-center py-2 px-2 text-xs text-gray-400 font-medium whitespace-nowrap">
                 {col.label}
               </th>
             ))}
@@ -205,7 +213,7 @@ const MatrixInput = ({ question, response, onResponse }) => {
         <tbody>
           {question.rows.map((row, ri) => (
             <tr key={row.id} className={ri % 2 === 0 ? 'bg-white/[0.02]' : ''}>
-              <td className="py-3 pr-4 text-xs text-gray-300 font-medium">{row.label}</td>
+              <th scope="row" className="py-3 pr-4 text-left text-xs text-gray-300 font-medium">{row.label}</th>
               {question.columns.map((col) => {
                 const current = value[row.id]?.[col.id]
                 return (
@@ -216,6 +224,8 @@ const MatrixInput = ({ question, response, onResponse }) => {
                           key={n}
                           type="button"
                           onClick={() => setValue(row.id, col.id, n)}
+                          aria-label={`${row.label}, ${col.label}: ${n} of 5`}
+                          aria-pressed={current === n}
                           className={`w-7 h-7 rounded-lg text-xs font-semibold transition-all ${
                             current === n
                               ? 'bg-cyan-500 text-white shadow-sm shadow-cyan-500/40'
@@ -338,7 +348,44 @@ const QuestionInput = ({ question, response, onResponse }) => {
 const SaveStatus = ({ saveState, onRetrySave }) => {
   const { t } = useI18n()
   const status = saveState?.status || 'idle'
+  const cooldownSeconds = useRetryCooldown(
+    saveState?.rateLimited ? saveState.retryAt : null,
+  )
   if (status === 'error') {
+    if (saveState?.rateLimited) {
+      const coolingDown = cooldownSeconds > 0
+      return (
+        <div className="flex min-w-0 flex-col items-start gap-1.5 text-xs text-amber-300">
+          <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {t(coolingDown
+              ? 'assessment.save.rateLimited'
+              : 'assessment.save.rateLimitReady')}
+          </span>
+          <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            {t(coolingDown
+              ? 'assessment.save.rateLimited'
+              : 'assessment.save.rateLimitReady')}
+          </span>
+          {coolingDown && (
+            <span className="text-amber-200/80">
+              {t('assessment.save.rateLimitNoManualAction')}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onRetrySave}
+            disabled={coolingDown}
+            aria-label={coolingDown ? t('assessment.save.rateLimited') : undefined}
+            className="font-medium text-amber-200 underline underline-offset-2 hover:text-white disabled:cursor-not-allowed disabled:no-underline disabled:opacity-60"
+          >
+            {coolingDown
+              ? t('assessment.save.retryIn', { seconds: cooldownSeconds })
+              : t('assessment.save.retry')}
+          </button>
+        </div>
+      )
+    }
     return (
       <div role="status" aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-amber-300">
         <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
@@ -378,6 +425,7 @@ const AssessmentShell = ({
   nextLabel = 'Next Phase',
   canAdvance = true,
   advanceBlockedMessage = null,
+  requireCompleteResponses = false,
   children,
   isCompletedPhase = false,
   skippedQuestions = [],    // A-3: array of question IDs to skip
@@ -401,8 +449,25 @@ const AssessmentShell = ({
   // A-3: filter out skipped questions (no-op if processedSections already handles this)
   const questions = (section?.questions || []).filter(q => !skippedQuestions.includes(q.id))
   const isResultsSection = !questions.length && !(section?.questions?.length)
+  const isSkippedSection = !questions.length && Boolean(section?.questions?.length)
   const currentQ = questions[questionIndex]
   const sectionResponse = responses[currentSection] || {}
+  const currentResponse = currentQ ? sectionResponse[currentQ.id] : undefined
+  const hasResponse = isAssessmentQuestionComplete(currentQ, currentResponse)
+  const currentQuestionCanAdvance = isSkippedSection
+    || currentQ?.required === false
+    || hasResponse
+  const requiredResponsesComplete = !requireCompleteResponses
+    || areRequiredAssessmentResponsesComplete({
+      sections: effectiveSections,
+      responses,
+      skippedQuestions,
+    })
+  const saveBlocksCompletion = requireCompleteResponses
+    && isAssessmentSaveBlocking(saveState)
+  const resultsCanAdvance = canAdvance
+    && requiredResponsesComplete
+    && !saveBlocksCompletion
   const totalSections = effectiveSections.filter(s => s.questions?.length > 0).length
   const sectionIdx = effectiveSections.findIndex(s => s.id === currentSection)
 
@@ -421,6 +486,16 @@ const AssessmentShell = ({
   const isLastSection = sectionIdx === effectiveSections.length - 1 || (sectionIdx === effectiveSections.length - 2 && isResultsSection)
 
   const handleNext = () => {
+    if (isSkippedSection) {
+      const nextSectionIdx = sectionIdx + 1
+      if (nextSectionIdx < effectiveSections.length) {
+        onSectionChange(effectiveSections[nextSectionIdx].id)
+      } else {
+        onNext?.()
+      }
+      return
+    }
+    if (!isResultsSection && !currentQuestionCanAdvance) return
     if (!isResultsSection && !isLastQuestion) {
       setQuestionIndex(i => i + 1)
     } else {
@@ -449,7 +524,7 @@ const AssessmentShell = ({
   }
 
   const handleResultsAdvance = async () => {
-    if (!canAdvance || isAdvancing) return
+    if (!resultsCanAdvance || isAdvancing) return
     setIsAdvancing(true)
     try {
       await onNext?.()
@@ -459,9 +534,13 @@ const AssessmentShell = ({
   }
 
   const isFirstQ = questionIndex === 0 && sectionIdx === 0
-  const currentResponse = currentQ ? sectionResponse[currentQ.id] : undefined
-  const hasResponse = currentResponse !== undefined && currentResponse !== '' &&
-    !(Array.isArray(currentResponse) && currentResponse.length === 0)
+  const resultsBlockedMessage = !canAdvance
+    ? (advanceBlockedMessage || t('assessment.shell.resultRequired'))
+    : !requiredResponsesComplete
+      ? t('assessment.shell.completeRequiredResponses')
+      : saveState?.status === 'error'
+        ? t('assessment.save.error')
+        : t('assessment.save.saving')
   const localizedPhaseName = {
     'Idea Discovery': t('assessment.phase.ideaDiscovery.title'),
     'Market Research': t('assessment.phase.marketResearch.title'),
@@ -621,28 +700,65 @@ const AssessmentShell = ({
             <div className="mt-8 flex flex-col gap-3 pb-4 sm:flex-row sm:items-center sm:justify-end">
               <div className="space-y-2 sm:mr-auto">
                 <SaveStatus saveState={saveState} onRetrySave={onRetrySave} />
-                {!canAdvance && (
+                {!resultsCanAdvance && (
                   <p
                     id={`phase-${phaseNumber}-advance-status`}
                     role="status"
                     className="max-w-sm text-xs text-amber-300"
                   >
-                    {advanceBlockedMessage || t('assessment.shell.resultRequired')}
+                    {resultsBlockedMessage}
                   </p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={handleResultsAdvance}
-                disabled={!canAdvance || isAdvancing}
+                disabled={!resultsCanAdvance || isAdvancing}
                 aria-busy={isAdvancing}
-                aria-describedby={!canAdvance ? `phase-${phaseNumber}-advance-status` : undefined}
+                aria-describedby={!resultsCanAdvance ? `phase-${phaseNumber}-advance-status` : undefined}
                 className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-500 px-8 py-3 font-semibold text-white shadow-lg shadow-cyan-500/20 transition-all hover:from-cyan-400 hover:to-purple-400 disabled:cursor-not-allowed disabled:from-gray-800 disabled:to-gray-800 disabled:text-gray-500 disabled:shadow-none"
               >
                 {localizedNextLabel}
                 {isAdvancing
                   ? <Loader2 className="h-4 w-4 animate-spin" />
                   : <ArrowRight className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+        ) : isSkippedSection ? (
+          <div className="flex flex-1 flex-col">
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-indigo-500/25 bg-indigo-500/10">
+                <Info className="h-7 w-7 text-indigo-300" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  {t('assessment.shell.skippedSectionTitle')}
+                </h2>
+                <p className="mt-2 max-w-md text-sm text-gray-400">
+                  {t('assessment.shell.skippedSectionBody')}
+                </p>
+              </div>
+            </div>
+            <div className="mt-10 flex items-center justify-between border-t border-gray-800/50 pt-6">
+              <button
+                type="button"
+                onClick={handlePrev}
+                disabled={isFirstQ}
+                className="flex items-center gap-2 text-sm text-gray-500 transition-colors hover:text-gray-300 disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                {t('common.previous')}
+              </button>
+              <button
+                type="button"
+                onClick={handleNext}
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-500 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 transition-all hover:from-cyan-400 hover:to-purple-400"
+              >
+                {sectionIdx < effectiveSections.length - 1
+                  ? t('assessment.shell.nextSection')
+                  : localizedNextLabel}
+                <ArrowRight className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -765,15 +881,28 @@ const AssessmentShell = ({
                 {t('common.previous')}
               </button>
 
-              <SaveStatus saveState={saveState} onRetrySave={onRetrySave} />
+              <div className="min-w-0 space-y-2">
+                <SaveStatus saveState={saveState} onRetrySave={onRetrySave} />
+                {!currentQuestionCanAdvance && (
+                  <p
+                    id={`phase-${phaseNumber}-question-required`}
+                    role="status"
+                    className="text-xs text-amber-300"
+                  >
+                    {t('assessment.shell.answerRequired')}
+                  </p>
+                )}
+              </div>
 
               <button
                 type="button"
                 onClick={handleNext}
+                disabled={!currentQuestionCanAdvance}
+                aria-describedby={!currentQuestionCanAdvance ? `phase-${phaseNumber}-question-required` : undefined}
                 className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-semibold text-sm transition-all shadow-lg ${
-                  hasResponse
+                  currentQuestionCanAdvance
                     ? 'bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white shadow-cyan-500/20'
-                    : 'bg-gray-800 text-gray-500 cursor-pointer hover:bg-gray-700'
+                    : 'bg-gray-800 text-gray-500 cursor-not-allowed shadow-none'
                 }`}
               >
                 {isLastQuestion && isLastSection ? localizedNextLabel : isLastQuestion ? t('assessment.shell.nextSection') : t('assessment.shell.nextQuestion')}

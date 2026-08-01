@@ -1,28 +1,38 @@
 # Supply-Chain And Dependency Review
 
-**Review date:** 2026-07-30
+**Review date:** 2026-08-01
 
-## Results And Scope
+## Historical Dependency Results And Current Scope
 
-- The exact working-tree frontend lockfile reports **0 vulnerabilities** in
+The numerical findings below are the retained 2026-07-30 reference. No image
+build or vulnerability scan was run for this documentation update; the next
+candidate must generate fresh evidence after source freeze.
+
+- The dated frontend lockfile reported **0 vulnerabilities** in
   both the production selection and the complete development graph.
-- The exact Playwright application lockfile reports **0 vulnerabilities**.
+- The dated Playwright application lockfile reported **0 vulnerabilities**.
 - The backend production requirements audit initially found 41 advisories in
   seven direct pins and an unavailable `psycopg[binary]==3.2.3` artifact.
-- The requirement pins now resolve and Python 3.12 `pip-audit 2.10.1` reports
+- The remediated requirement pins resolved and Python 3.12 `pip-audit 2.10.1`
+  reported
   **no known vulnerabilities** across all 97 pinned runtime and test/tool
   constraints.
 - The frontend's complete development dependency graph initially reported 25
-  advisories. Lockfile remediation now leaves **0 vulnerabilities** in both the
-  production and complete development graphs.
+  advisories. The dated remediated lockfile reported **0 vulnerabilities** in
+  both the production and complete development graphs.
 - The backend runtime and test graphs now resolve through the same universal
   Python 3.12 constraints file. The reviewed `Flask-Limiter==3.9.2` release is
   wheel-backed, so the compliance inventory can retain its binary-only gate.
 
-## Exact Working-Tree Container Verification
+## Historical Partial Container Verification
 
-The 2026-07-30 no-cache builds used Docker Engine 29.5.2 and the digest-pinned
-base images in each Dockerfile. Docker Scout 1.21.0 reported:
+The following 2026-07-30 result is retained as historical evidence only. It
+covered three locally built images, not the `backend-e2e-fixtures` target or
+any of the digest-pinned Dockerfile base and Compose service images. It is
+therefore a partial scan, not current release evidence. Do not reuse these
+image IDs after source, lockfile, Dockerfile, or base-image changes.
+
+Those no-cache builds used Docker Engine 29.5.2 and Docker Scout 1.21.0:
 
 | Image | Local image digest | Packages | Critical | High |
 | --- | --- | ---: | ---: | ---: |
@@ -30,7 +40,7 @@ base images in each Dockerfile. Docker Scout 1.21.0 reported:
 | Frontend | `sha256:b1c9a05e58dd9c7be5f3b951ee1692888492dc7f2f0b9a2751601e3c28c8837c` | 26 | 0 | 0 |
 | Playwright E2E | `sha256:717cac49d992be323989561ed345a406cd391368931fd2119ebfbc6240a6d582` | 827 | 0 | 1 |
 
-The Playwright result is Ubuntu `CVE-2025-3887` in
+The historical Playwright result is Ubuntu `CVE-2025-3887` in
 `gst-plugins-bad1.0 1.24.2-1ubuntu4`. Docker Scout reports no fix from the
 public Noble repositories consumed by this image. Canonical publishes
 `1.24.2-1ubuntu4+esm1` through Ubuntu Pro/ESM Apps, which this build does not
@@ -48,17 +58,13 @@ application import, non-root-user, and production-content checks. Its final
 `e2e-fixtures` target contains the two deterministic seed scripts. The frontend
 passed its frozen pnpm install, build, non-root launch, and HTTP health probe.
 The Playwright image passed `npm ci`, local CLI 1.59.1 verification, removal of
-global npm/npx, and all three browser launch probes. The ignored evidence
-directory retains the three scan reports, Scout version, exact image IDs,
-browser/package probes, and seven matching entries in
-`SUPPLY_CHAIN_SHA256SUMS`.
-
-The Playwright build is not bit-reproducible from its `FROM` digest alone:
-`apt-get update && apt-get upgrade` resolves the public Noble repositories at
-build time. The table and scan therefore bind this dated result to the exact
-final image ID, not merely to source plus base digest. Prefer a newly reviewed
-base carrying the required updates, or a repository snapshot with exact package
-versions, then rebuild and rescan.
+global npm/npx, and all three browser launch probes. The ignored historical
+evidence directory retains the three scan reports, Scout version, exact image
+IDs, browser/package probes, and seven matching entries in
+`SUPPLY_CHAIN_SHA256SUMS`. Those IDs remain unchanged in this dated record and
+do not describe the next candidate. The current Playwright Dockerfile freezes
+Ubuntu repositories to a dated snapshot, but its final image still needs a new
+image ID, complete scan, and browser proof before release.
 
 ## Remediated Direct Pins
 
@@ -89,12 +95,22 @@ container install remains the deployment-level confirmation.
   local setup, and compliance installs must all pass the constraints file.
 - Canonical Compose and Dockerfile images are immutable digest references,
   including PostgreSQL, Redis, Caddy, ClamAV, RedisInsight, MailHog, Alpine,
-  nginx, Python, Node, and Playwright. The application SBOM does not inventory
-  their image layers, so release evidence must retain the built image digests
-  and fresh image-scan reports separately.
+  nginx, Python, Node, and Playwright. Run the generator's
+  `--container-inventory-only` mode at the frozen revision; its
+  `container-images.json` is the authoritative release scan plan. The current
+  source produces 16 `scan_status: required` targets: five canonical built
+  artifacts and eleven unique source/base/service images. The application SBOM
+  does not inventory their image layers. The backend `wheels` stage is a
+  transient build input rather than a releasable artifact; the compliance gate
+  retains every wheel hash and the plan separately scans its pinned Python base.
 - Production Compose builds the final backend `runtime` target; only
-  `fixture-seed` selects `e2e-fixtures`. Production and E2E services remain on
-  different networks and the wrapper disables repository dotenv loading.
+  `fixture-seed` selects the separately scanned `backend-e2e-fixtures` target.
+  The production frontend and `frontend-e2e` are separate scan targets because
+  `frontend-e2e` compiles a distinct artifact with the exact
+  `VITE_APP_MODE=E2E` build argument. Reused backend artifacts are scanned once
+  while the plan records every default, `e2e`, and `dev-tools` Compose
+  consumer. Production and E2E services remain on different networks and the
+  wrapper disables repository dotenv loading.
 - Current CI blocks High/Critical findings in the full frontend-development and
   Playwright graphs; those thresholds do not prove that Low/Moderate findings
   are absent. The zero-advisory statements above come from the retained
@@ -106,30 +122,197 @@ container install remains the deployment-level confirmation.
   every lockfile or requirements change, and review provider/Stripe/service
   terms before enabling each processor.
 
-## Evidence
+## Release Image Evidence
 
-The Python audit uses an isolated Python 3.12 tool environment so the host's
-default interpreter cannot change marker evaluation. Run the block with
-PowerShell 7.3 or newer so native-command failures terminate the evidence run.
+Run this block only from the frozen candidate revision with PowerShell 7.3 or
+newer. It creates `container-images.json`, builds all five canonical local
+artifacts, pulls every digest-pinned source image (including the Alpine E2E
+configuration guard and every profile-gated service), and preserves four
+artifacts per image: image metadata (ID, OS, architecture, and platform),
+unfiltered CVEs, the Critical/High gate report, and a CycloneDX image-layer
+SBOM. Every build and pull explicitly targets `linux/amd64`; a different local
+image platform fails before vulnerability evidence is accepted. The plan starts at
+`scan_status: required`; the files produced by the commands are the evidence.
+No current scan result is asserted by this document.
+
+Use a clean detached worktree for the candidate. The command refuses tracked,
+staged, untracked, or ignored paths before it assigns `HEAD` to any build or
+evidence artifact. This also covers ignored files that a `COPY . .` build stage
+could include when its `.dockerignore` does not exclude them, so a working-tree
+image cannot be mislabeled as a commit.
+If the exact Playwright-only CVE exception is still needed, the accountable
+reviewer must re-review it for the frozen revision and set
+`PLAYWRIGHT_CVE_2025_3887_REVIEWED_REVISION` to that 40-character revision.
+The executable gate never accepts that exception after
+`2026-08-30T23:59:59Z`; renewal requires a reviewed source change. When the
+exception is accepted, its CVE, frozen and reviewed revisions, deadline, UTC
+gate time, and decision are retained in a hashed per-image JSON artifact.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+$releasePlatform = 'linux/amd64'
+$revision = (& git rev-parse HEAD).Trim()
+if ($revision -notmatch '^[0-9a-f]{40}$') { throw 'Freeze an exact Git revision first' }
+$playwrightExceptionDeadlineUtc = [DateTimeOffset]'2026-08-30T23:59:59Z'
+$playwrightExceptionReviewedRevision = [Environment]::GetEnvironmentVariable(
+  'PLAYWRIGHT_CVE_2025_3887_REVIEWED_REVISION',
+  'Process'
+)
+$dirtyPaths = @(
+  & git status --porcelain=v1 --untracked-files=all --ignored=matching --ignore-submodules=none
+)
+if ($dirtyPaths.Count -ne 0) {
+  $dirtyPaths | ForEach-Object { Write-Error $_ -ErrorAction Continue }
+  throw 'Refusing release evidence from a dirty, untracked, or ignored working tree'
+}
 $evidenceRoot = Join-Path 'graphify-out/supply-chain' (
-  'scan-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+  'release-' + $revision.Substring(0, 12) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
 )
 if (Test-Path -LiteralPath $evidenceRoot) { throw "Refusing stale output: $evidenceRoot" }
-New-Item -ItemType Directory -Path $evidenceRoot | Out-Null
+$planRoot = Join-Path $evidenceRoot 'plan'
+$imageEvidenceRoot = Join-Path $evidenceRoot 'images'
+New-Item -ItemType Directory -Path $planRoot, $imageEvidenceRoot | Out-Null
 
-$expectedImageIds = [ordered]@{
-  'changepreneurship-backend:phase116-verified' = 'sha256:1caf3582d90a9c0e3de6e25015450ee250bcd584f3da73ba806cce83a8940388'
-  'changepreneurship-frontend:phase116-verified' = 'sha256:b1c9a05e58dd9c7be5f3b951ee1692888492dc7f2f0b9a2751601e3c28c8837c'
-  'changepreneurship-playwright:phase116-verified' = 'sha256:717cac49d992be323989561ed345a406cd391368931fd2119ebfbc6240a6d582'
+python scripts/generate_compliance_artifacts.py `
+  --container-inventory-only `
+  --revision $revision `
+  --release-tag $revision `
+  --release-platform $releasePlatform `
+  --output $planRoot
+$planPath = Join-Path $planRoot 'container-images.json'
+$plan = Get-Content -Raw -LiteralPath $planPath | ConvertFrom-Json
+if (
+  $plan.scan_status -ne 'required' -or
+  [int]$plan.required_image_count -ne @($plan.images).Count -or
+  $plan.release_platform.os -ne 'linux' -or
+  $plan.release_platform.architecture -ne 'amd64' -or
+  $plan.release_platform.platform -ne $releasePlatform
+) { throw 'Container scan plan is incomplete' }
+
+foreach ($image in @($plan.images | Where-Object kind -eq 'built')) {
+  $command = @($image.build.command)
+  $commandArguments = @($command | Select-Object -Skip 1)
+  & $command[0] @commandArguments
 }
-foreach ($entry in $expectedImageIds.GetEnumerator()) {
-  $actual = (docker image inspect $entry.Key --format '{{.Id}}').Trim()
-  if ($actual -ne $entry.Value) { throw "Image ID mismatch for $($entry.Key)" }
+foreach ($image in @($plan.images | Where-Object kind -eq 'source')) {
+  docker pull --platform $releasePlatform $image.reference
 }
+
+docker scout version |
+  Out-File (Join-Path $evidenceRoot 'docker-scout-version.txt')
+$ordinal = 0
+$gateFailures = @()
+foreach ($image in @($plan.images)) {
+  $ordinal++
+  $slug = '{0:D2}-{1}' -f $ordinal, $image.role
+  $reference = [string]$image.reference
+  $localTarget = 'local://' + $reference
+  $inspection = @(docker image inspect $reference | ConvertFrom-Json)
+  if ($inspection.Count -ne 1) {
+    throw "Expected one local image for $reference, found $($inspection.Count)"
+  }
+  $actualOs = [string]$inspection[0].Os
+  $actualArchitecture = [string]$inspection[0].Architecture
+  $actualPlatform = "$actualOs/$actualArchitecture"
+  $imageMetadata = [ordered]@{
+    reference = $reference
+    image_id = [string]$inspection[0].Id
+    os = $actualOs
+    architecture = $actualArchitecture
+    platform = $actualPlatform
+    target_platform = $releasePlatform
+  }
+  $imageMetadata | ConvertTo-Json -Depth 3 |
+    Set-Content -Encoding utf8 `
+      (Join-Path $imageEvidenceRoot ($slug + '-image-metadata.json'))
+  if ($actualPlatform -ne $releasePlatform) {
+    throw "Unexpected local image platform for $reference: $actualPlatform"
+  }
+  docker scout cves `
+    --output (Join-Path $imageEvidenceRoot ($slug + '-cves-unfiltered.txt')) `
+    $localTarget
+
+  $gatePath = Join-Path $imageEvidenceRoot ($slug + '-critical-high.txt')
+  if ($image.kind -eq 'built' -and $image.role -eq 'playwright-e2e') {
+    docker scout cves --only-severity critical,high `
+      --output $gatePath $localTarget
+    $gate = Get-Content -Raw -LiteralPath $gatePath
+    $cves = @(
+      [regex]::Matches($gate, 'CVE-\d{4}-\d+').Value | Sort-Object -Unique
+    )
+    $zeroCriticalHigh = $gate -match '0C\s+0H'
+    $matchesKnownException = (
+      $gate -match '0C\s+1H' -and
+      $gate -match 'gst-plugins-bad1\.0 1\.24\.2-1ubuntu4' -and
+      $cves.Count -eq 1 -and $cves[0] -eq 'CVE-2025-3887'
+    )
+    $exceptionGateTimestampUtc = [DateTimeOffset]::UtcNow
+    $exceptionDecisionIsCurrent = (
+      $exceptionGateTimestampUtc -le $playwrightExceptionDeadlineUtc -and
+      $playwrightExceptionReviewedRevision -eq $revision
+    )
+    $exactException = $matchesKnownException -and $exceptionDecisionIsCurrent
+    if ($exactException) {
+      [ordered]@{
+        schema_version = 1
+        cve = 'CVE-2025-3887'
+        image_reference = $reference
+        frozen_revision = $revision
+        reviewed_revision = $playwrightExceptionReviewedRevision
+        reviewed_revision_matches = ($playwrightExceptionReviewedRevision -eq $revision)
+        review_deadline_utc = $playwrightExceptionDeadlineUtc.ToString('o')
+        gate_timestamp_utc = $exceptionGateTimestampUtc.ToString('o')
+        accepted = $true
+      } | ConvertTo-Json -Depth 3 |
+        Set-Content -Encoding utf8 `
+          (Join-Path $imageEvidenceRoot ($slug + '-exception-decision.json'))
+    }
+    if ($matchesKnownException -and -not $exceptionDecisionIsCurrent) {
+      $gateFailures += (
+        'Playwright CVE-2025-3887 exception expired or was not re-reviewed ' +
+        'for the frozen revision'
+      )
+    } elseif (-not ($zeroCriticalHigh -or $exactException)) {
+      $gateFailures += 'Final Playwright image is outside its exact one-High exception'
+    }
+  } else {
+    $PSNativeCommandUseErrorActionPreference = $false
+    docker scout cves --exit-code --only-severity critical,high `
+      --output $gatePath $localTarget
+    $gateExitCode = $LASTEXITCODE
+    $PSNativeCommandUseErrorActionPreference = $true
+    if ($gateExitCode -ne 0) {
+      $gateFailures += "$($image.role) failed its zero Critical/High gate"
+    }
+  }
+
+  docker scout sbom --format cyclonedx `
+    --output (Join-Path $imageEvidenceRoot ($slug + '-sbom.cdx.json')) `
+    $localTarget
+}
+
+$playwrightImage = (
+  $plan.images | Where-Object { $_.kind -eq 'built' -and $_.role -eq 'playwright-e2e' }
+)
+$playwrightReference = [string]$playwrightImage.reference
+$browserProbe = @'
+const { chromium, firefox, webkit } = require('playwright');
+(async () => {
+  for (const [name, type] of Object.entries({ chromium, firefox, webkit })) {
+    const browser = await type.launch({ headless: true });
+    console.log(`${name}: launched`);
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });
+'@
+docker run --rm --platform $releasePlatform `
+  --entrypoint node $playwrightReference -e $browserProbe |
+  Tee-Object (Join-Path $evidenceRoot 'playwright-browser-launches.txt')
+docker run --rm --platform $releasePlatform `
+  --entrypoint sh $playwrightReference `
+  -lc 'set -eu; command -v npm >/dev/null && exit 1 || true; command -v npx >/dev/null && exit 1 || true; dpkg -s libgstreamer-plugins-bad1.0-0 | grep -Fx "Status: install ok installed"; ! dpkg -s gstreamer1.0-plugins-bad >/dev/null 2>&1' |
+  Tee-Object (Join-Path $evidenceRoot 'playwright-runtime-packages.txt')
 
 pnpm --dir changepreneurship-enhanced audit --prod --json |
   Tee-Object (Join-Path $evidenceRoot 'frontend-production-audit.json') | Out-Null
@@ -141,51 +324,18 @@ uvx --python 3.12 --from pip-audit==2.10.1 pip-audit --strict --no-deps `
   -r changepreneurship-backend/constraints-py312.txt |
   Tee-Object (Join-Path $evidenceRoot 'python312-audit.txt') | Out-Null
 
-docker scout version | Out-File (Join-Path $evidenceRoot 'docker-scout-version.txt')
-docker scout cves --exit-code --only-severity critical,high `
-  --output (Join-Path $evidenceRoot 'backend-critical-high.txt') `
-  local://changepreneurship-backend:phase116-verified
-docker scout cves --exit-code --only-severity critical,high `
-  --output (Join-Path $evidenceRoot 'frontend-critical-high.txt') `
-  local://changepreneurship-frontend:phase116-verified
-docker scout cves --only-severity critical,high `
-  --output (Join-Path $evidenceRoot 'playwright-critical-high.txt') `
-  local://changepreneurship-playwright:phase116-verified
-
-$playwrightScan = Get-Content -Raw (
-  Join-Path $evidenceRoot 'playwright-critical-high.txt'
-)
-$cves = @(
-  [regex]::Matches($playwrightScan, 'CVE-\d{4}-\d+').Value |
-    Sort-Object -Unique
-)
-if (
-  $playwrightScan -notmatch '0C\s+1H' -or
-  $playwrightScan -notmatch 'gst-plugins-bad1\.0 1\.24\.2-1ubuntu4' -or
-  $cves.Count -ne 1 -or $cves[0] -ne 'CVE-2025-3887'
-) { throw 'Playwright Critical/High result is outside the approved exception' }
-
-$browserProbe = @'
-const { chromium, firefox, webkit } = require('playwright');
-(async () => {
-  for (const [name, type] of Object.entries({ chromium, firefox, webkit })) {
-    const browser = await type.launch({ headless: true });
-    console.log(`${name}: launched`);
-    await browser.close();
-  }
-})().catch(error => { console.error(error); process.exit(1); });
-'@
-docker run --rm --entrypoint node changepreneurship-playwright:phase116-verified `
-  -e $browserProbe |
-  Tee-Object (Join-Path $evidenceRoot 'playwright-browser-launches.txt')
-docker run --rm --entrypoint sh changepreneurship-playwright:phase116-verified `
-  -lc 'set -eu; command -v npm >/dev/null && exit 1 || true; command -v npx >/dev/null && exit 1 || true; dpkg -s libgstreamer-plugins-bad1.0-0 | grep -Fx "Status: install ok installed"; ! dpkg -s gstreamer1.0-plugins-bad >/dev/null 2>&1' |
-  Tee-Object (Join-Path $evidenceRoot 'playwright-runtime-packages.txt')
-
-python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
 python -m pytest changepreneurship-backend/tests/test_supply_chain_pins.py changepreneurship-backend/tests/test_python_dependency_lock.py changepreneurship-backend/tests/test_deployment_config.py -q
-Get-ChildItem -LiteralPath $evidenceRoot -File |
-  Get-FileHash -Algorithm SHA256
+$hashLines = foreach ($hash in (
+  Get-ChildItem -LiteralPath $evidenceRoot -Recurse -File |
+    Get-FileHash -Algorithm SHA256
+)) {
+  '{0}  {1}' -f $hash.Hash.ToLowerInvariant(), $hash.Path
+}
+$hashLines | Set-Content (Join-Path $evidenceRoot 'EVIDENCE_SHA256SUMS.txt')
+if ($gateFailures.Count -ne 0) {
+  $gateFailures | ForEach-Object { Write-Error $_ -ErrorAction Continue }
+  throw 'One or more image gates failed; retain all reports and stop the release'
+}
 ```
 
 Regenerate the Python constraints only with Python 3.12 compatibility:

@@ -12,8 +12,12 @@
 
 1. Build and record the immutable image/commit identifier; do not deploy an
    unrecorded local worktree.
-2. Apply migrations once, then deploy one canary instance or route only a small
-   internal/non-sensitive cohort to the new revision.
+2. For a manual or Compose rollout, apply migrations once before starting the
+   new services. For Render, the web service and both workers each run the same
+   idempotent, advisory-lock-serialized migrator before their own rollout, so
+   no service can start new code after a failed or stale-schema check. Then
+   deploy one canary instance or route only a small internal/non-sensitive
+   cohort to the new revision.
 3. For at least 30 minutes, monitor readiness, 5xx/429 rate, auth failures,
    database/Redis errors, provider fallback/refund behaviour, and action
    execution outcomes.

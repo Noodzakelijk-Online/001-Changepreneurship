@@ -1,12 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import delete, text
+from sqlalchemy import text
 
 from src.models.assessment import User, db
 from src.models.credits import CreditLedgerEntry
@@ -16,8 +16,9 @@ from src.models.data_consent_log import (
     record_consent,
 )
 from src.routes import ai_routes
+from src.services import credit_service
 from src.services.data_privacy_service import DataPrivacyService
-from src.services.insights_report_service import InsightsPrompt
+from src.services.insights_report_service import InsightsPrompt, InsightsReportService
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
 
 
@@ -28,6 +29,9 @@ def postgres_ai_app():
     app = Flask(f"postgres-ai-boundary-{uuid4().hex}")
     app.config.update(
         SECRET_KEY="postgres-ai-test-secret-not-for-production",
+        INVITATION_LOOKUP_KEY=(
+            "postgres-ai-invitation-key-not-for-production"
+        ),
         SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         TESTING=True,
@@ -44,20 +48,9 @@ def postgres_ai_app():
         for user_id in tracked_user_ids:
             user = db.session.get(User, user_id)
             if user is not None and user.password_hash != "DELETED":
-                receipt = DataPrivacyService().delete_account(user_id)
+                receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
                 assert receipt["is_complete"] is True
                 db.session.remove()
-            with db.engine.begin() as connection:
-                connection.execute(
-                    text(
-                        "SELECT set_config("
-                        "'app.data_consent_erasure_user_id', :user_id, true)"
-                    ),
-                    {"user_id": str(user_id)},
-                )
-                connection.execute(
-                    delete(User.__table__).where(User.id == user_id)
-                )
         db.engine.dispose()
 
 
@@ -78,6 +71,8 @@ def _seed_user(app, tracked_user_ids):
 
 
 def _configure_live_report(monkeypatch, user_id, provider_call):
+    cached_reports = {}
+
     class Provider:
         groq_key = "configured"
         groq_model = "test-model"
@@ -87,6 +82,10 @@ def _configure_live_report(monkeypatch, user_id, provider_call):
 
         def will_hit_cache(self, _user_id, _assessment_data):
             return False
+
+        def probe_cached_report(self, probe_user_id, prompt):
+            cached = cached_reports.get((probe_user_id, prompt))
+            return True, None if cached is None else dict(cached)
 
         def build_prompt(self, _user_id, _assessment_data):
             return InsightsPrompt("system", "assessment data")
@@ -105,6 +104,18 @@ def _configure_live_report(monkeypatch, user_id, provider_call):
                     "output_tokens": 10,
                 },
             }
+
+        def publish_cached_report(self, publish_user_id, prompt, report):
+            owner = (
+                User.query
+                .populate_existing()
+                .filter_by(id=publish_user_id)
+                .first()
+            )
+            if owner is None or owner.password_hash == "DELETED":
+                return False
+            cached_reports[(publish_user_id, prompt)] = dict(report)
+            return True
 
     monkeypatch.setattr(ai_routes, "InsightsReportService", Provider)
     monkeypatch.setattr(
@@ -270,7 +281,7 @@ def test_postgres_ai_account_deletion_before_final_boundary_skips_provider(
         requesting = executor.submit(_request_report, app)
         assert boundary_waiting.wait(timeout=10)
         with app.app_context():
-            receipt = DataPrivacyService().delete_account(user_id)
+            receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
             db.session.remove()
         assert receipt["is_complete"] is True
         release_boundary.set()
@@ -280,6 +291,138 @@ def test_postgres_ai_account_deletion_before_final_boundary_skips_provider(
     assert payload["error_code"] == "ACCOUNT_UNAVAILABLE"
     assert payload["credits_charged"] is False
     assert provider_calls == []
+    with app.app_context():
+        assert db.session.get(User, user_id).password_hash == "DELETED"
+        assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 0
+
+
+@pytest.mark.parametrize(
+    ("mutator", "expected_result"),
+    (
+        ("resolve_attempt", False),
+        ("renew_attempt_publication_lease", False),
+        ("relinquish_attempt_publication_lease", False),
+        ("settle_quote", None),
+        ("refund", False),
+    ),
+)
+def test_postgres_credit_mutators_lock_user_before_deletion_dependents(
+    postgres_ai_app,
+    monkeypatch,
+    mutator,
+    expected_result,
+):
+    app, tracked_user_ids = postgres_ai_app
+    user_id = _seed_user(app, tracked_user_ids)
+    attempt_key = f"credit-delete-{mutator}-{uuid4().hex}"
+    result_digest = "a" * 64
+    with app.app_context():
+        allowed, charge = credit_service.charge(
+            user_id,
+            "ai_insights_report",
+            "AI_USAGE",
+            0.40,
+            input_tokens=100,
+            output_tokens=100,
+            attempt_key=attempt_key,
+        )
+        assert allowed is True
+        entry_id = charge["entry"]["id"]
+        if mutator in {
+            "renew_attempt_publication_lease",
+            "relinquish_attempt_publication_lease",
+        }:
+            assert credit_service.settle_quote(
+                entry_id,
+                user_id,
+                0.10,
+                10,
+                10,
+                reconciliation_attempt_key=attempt_key,
+                reconciliation_result_digest=result_digest,
+                reconciliation_publication_lease_expires_at=int(time()) + 300,
+            ) is not None
+
+    deletion_holds_user = Event()
+    release_deletion = Event()
+    mutator_started = Event()
+    mutator_finished = Event()
+    application_name = f"p116-credit-{mutator[:8]}-{uuid4().hex[:12]}"
+
+    def blocking_cache_invalidation(_service, cache_user_id):
+        assert cache_user_id == user_id
+        deletion_holds_user.set()
+        assert release_deletion.wait(timeout=10)
+        return True
+
+    monkeypatch.setattr(
+        InsightsReportService,
+        "invalidate_cache",
+        blocking_cache_invalidation,
+    )
+
+    def delete_account():
+        with app.app_context():
+            try:
+                return DataPrivacyService().delete_account(user_id, str(uuid4()))
+            finally:
+                db.session.remove()
+
+    def mutate_credit():
+        with app.app_context():
+            try:
+                _set_application_name(application_name)
+                mutator_started.set()
+                if mutator == "resolve_attempt":
+                    return credit_service.resolve_attempt(
+                        entry_id,
+                        user_id,
+                        attempt_key,
+                        "AI insights report",
+                    )
+                if mutator == "renew_attempt_publication_lease":
+                    return credit_service.renew_attempt_publication_lease(
+                        entry_id,
+                        user_id,
+                        attempt_key,
+                        result_digest,
+                        300,
+                    )
+                if mutator == "relinquish_attempt_publication_lease":
+                    return credit_service.relinquish_attempt_publication_lease(
+                        entry_id,
+                        user_id,
+                        attempt_key,
+                        result_digest,
+                    )
+                if mutator == "settle_quote":
+                    return credit_service.settle_quote(
+                        entry_id,
+                        user_id,
+                        0.10,
+                        10,
+                        10,
+                    )
+                return credit_service.refund(entry_id, user_id)
+            finally:
+                mutator_finished.set()
+                db.session.remove()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        deleting = executor.submit(delete_account)
+        assert deletion_holds_user.wait(timeout=10)
+        mutating = executor.submit(mutate_credit)
+        assert mutator_started.wait(timeout=10)
+        try:
+            _assert_database_lock_wait(app, application_name)
+            assert not mutator_finished.is_set()
+        finally:
+            release_deletion.set()
+        deletion_result = deleting.result(timeout=20)
+        mutation_result = mutating.result(timeout=20)
+
+    assert deletion_result["is_complete"] is True
+    assert mutation_result is expected_result
     with app.app_context():
         assert db.session.get(User, user_id).password_hash == "DELETED"
         assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 0
@@ -319,13 +462,25 @@ def test_postgres_ai_final_boundary_serializes_revocation_and_deletion(
                     db.session.commit()
                     result = None
                 else:
-                    result = DataPrivacyService().delete_account(user_id)
+                    result = DataPrivacyService().delete_account(user_id, str(uuid4()))
                 mutation_finished.set()
                 return result
             finally:
                 db.session.remove()
 
     _configure_live_report(monkeypatch, user_id, provider_call)
+    real_settle_quote = ai_routes.credit_service.settle_quote
+
+    def settle_quote(*args, **kwargs):
+        receipt = real_settle_quote(*args, **kwargs)
+        assert mutation_finished.wait(timeout=10)
+        return receipt
+
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        "settle_quote",
+        settle_quote,
+    )
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         requesting = executor.submit(_request_report, app)
@@ -339,12 +494,15 @@ def test_postgres_ai_final_boundary_serializes_revocation_and_deletion(
         status, payload = requesting.result(timeout=20)
         mutation_result = mutating.result(timeout=20)
 
-    assert status == 200
-    assert payload["success"] is True
     assert provider_calls == [True]
     assert mutation_finished.is_set()
     with app.app_context():
         if mutation == "revoke":
+            assert status == 200
+            assert payload["success"] is True
+            assert payload["from_cache"] is False
+            assert payload["usage_receipt"]["status"] == "CHARGED"
+            assert "report" in payload
             assert not has_consent(user_id, CATEGORY_AI_PROCESSING)
             assert (
                 CreditLedgerEntry.query
@@ -354,5 +512,12 @@ def test_postgres_ai_final_boundary_serializes_revocation_and_deletion(
                 == "CHARGED"
             )
         else:
+            assert status == 503
+            assert payload["success"] is False
+            assert payload["error_code"] == "BILLING_RECONCILIATION_REQUIRED"
+            assert payload["retryable"] is True
+            assert payload["reconciliation_required"] is True
+            assert "report" not in payload
             assert mutation_result["is_complete"] is True
             assert db.session.get(User, user_id).password_hash == "DELETED"
+            assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 0

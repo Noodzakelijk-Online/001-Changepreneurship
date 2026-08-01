@@ -70,11 +70,11 @@ test('completion and summary continuations use the owner-generation guard', () =
   )
   assert.match(
     contextSource,
-    /await apiService\.updateAssessmentProgress[\s\S]*if \(!completionOwner\.isCurrent\(\)\)/,
+    /await apiService\.updateAssessmentProgress[\s\S]*if \(!completionIsCurrent\(\)\)/,
   )
   assert.match(
     contextSource,
-    /await Promise\.allSettled[\s\S]*if \(!completionOwner\.isCurrent\(\)\)/,
+    /await Promise\.allSettled[\s\S]*if \(!completionIsCurrent\(\)\)/,
   )
   assert.match(
     contextSource,
@@ -83,6 +83,25 @@ test('completion and summary continuations use the owner-generation guard', () =
   assert.match(
     contextSource,
     /runOwnerBoundCallback\(\s*after,\s*saveCoordinatorRef\.current,\s*session => apiService\.isSessionCurrent\(session\),\s*\)/,
+  )
+})
+
+test('a newer phase edit invalidates completion and routing continuations', () => {
+  assert.match(
+    contextSource,
+    /const completionRevision = markPhaseEdited\(phase\)/,
+  )
+  assert.match(
+    contextSource,
+    /const completionIsCurrent = \(\) => \([\s\S]*isPhaseEditRevisionCurrent\(/,
+  )
+  assert.match(
+    contextSource,
+    /flattenAssessmentResponses\(\s*assessmentDataRef\.current,\s*\)/,
+  )
+  assert.doesNotMatch(
+    contextSource,
+    /data: \{\s*\.\.\.state\.assessmentData\[phase\]/,
   )
 })
 

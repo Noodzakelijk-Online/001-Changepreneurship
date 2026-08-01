@@ -1,7 +1,7 @@
 import json
 import math
-from hashlib import sha256
 from datetime import datetime
+from hashlib import sha256
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func, select
@@ -15,8 +15,18 @@ from src.models.assessment import (
     db,
     lock_user_rows_for_update,
 )
+from src.services.assessment_response_contract import (
+    PHASE_REQUIRED_QUESTION_IDS,
+    completion_contract_gaps as _current_completion_contract_gaps,
+    completion_response_map as _current_completion_response_map,
+    current_response_domain_error,
+    is_substantive_response_value as _is_substantive_response_value,
+    unexpected_question_ids,
+)
+from src.services.owner_audit_service import record_owner_event
 from src.utils.auth import verify_session_token
 from src.utils.limiter import authenticated_user_or_ip, limiter
+from src.utils.phase_access import require_phase_unlocked
 
 assessment_bp = Blueprint('assessment', __name__)
 
@@ -35,9 +45,9 @@ PHASE_QUESTION_TOTALS = {
     'idea_discovery': 8,
     'market_research': 13,
     'business_pillars': 13,
-    'product_concept_testing': 3,
-    'business_development': 3,
-    'business_prototype_testing': 3,
+    'product_concept_testing': 4,
+    'business_development': 5,
+    'business_prototype_testing': 5,
 }
 
 DEFAULT_RESPONSE_PAGE_SIZE = 100
@@ -50,6 +60,9 @@ MAX_QUESTION_TEXT_CHARS = 10_000
 MAX_RESPONSE_VALUE_BYTES = 64 * 1024
 MAX_ASSESSMENT_METADATA_BYTES = 64 * 1024
 MAX_ASSESSMENT_REQUEST_BYTES = 512 * 1024
+ASSESSMENT_RESPONSES_REQUIRED_MESSAGE = (
+    'At least one saved response is required before completing an assessment.'
+)
 
 
 def _pagination_args(*, default_per_page, max_per_page):
@@ -93,9 +106,13 @@ def _json_object():
         return None, ({'error': 'Assessment payload is too large'}, 413)
     try:
         if not request.content_length:
+            # Read one bounded sentinel byte so an exact-size request stays
+            # valid while an oversized lengthless request receives a true 413.
+            request.max_content_length = MAX_ASSESSMENT_REQUEST_BYTES + 1
             body = request.get_data(cache=True)
-            if len(body) >= MAX_ASSESSMENT_REQUEST_BYTES:
+            if len(body) > MAX_ASSESSMENT_REQUEST_BYTES:
                 return None, ({'error': 'Assessment payload is too large'}, 413)
+            request.max_content_length = MAX_ASSESSMENT_REQUEST_BYTES
         data = request.get_json(silent=True)
     except RequestEntityTooLarge:
         return None, ({'error': 'Assessment payload is too large'}, 413)
@@ -180,6 +197,92 @@ def _response_capacity_error(assessment_id, question_ids):
     return None
 
 
+def _build_response_map(assessment, *, substantive_only=False):
+    """Return decoded responses, optionally excluding meaningless values."""
+    responses = AssessmentResponse.query.filter_by(
+        assessment_id=assessment.id
+    ).all()
+    response_map = {}
+    for response in responses:
+        value = response.get_response_value()
+        if substantive_only and not _is_substantive_response_value(value):
+            continue
+        response_map[response.question_id] = value
+    return response_map
+
+
+def _completion_contract_gaps(assessment, response_map=None):
+    if response_map is None:
+        response_map = _build_response_map(assessment)
+    return _current_completion_contract_gaps(
+        assessment.phase_id,
+        response_map,
+    )
+
+
+def _completion_response_map(assessment, response_map=None):
+    """Return substantive responses that may satisfy phase completion."""
+    if response_map is None:
+        response_map = _build_response_map(assessment)
+    return _current_completion_response_map(
+        assessment.phase_id,
+        response_map,
+    )
+
+
+def _canonical_phase1_profile_exists(user_id):
+    from src.models.founder_profile import FounderReadinessProfile
+
+    return FounderReadinessProfile.query.filter_by(
+        user_id=user_id,
+        is_latest=True,
+    ).first() is not None
+
+
+def _completion_responses_error(assessment):
+    if (
+        assessment.phase_id == 'self_discovery'
+        and _canonical_phase1_profile_exists(assessment.user_id)
+    ):
+        return None
+
+    response_map = _build_response_map(assessment)
+    if not _completion_response_map(assessment, response_map):
+        return jsonify({
+            'error': ASSESSMENT_RESPONSES_REQUIRED_MESSAGE,
+            'error_code': 'ASSESSMENT_RESPONSES_REQUIRED',
+        }), 400
+
+    missing, invalid = _completion_contract_gaps(
+        assessment,
+        response_map,
+    )
+    if missing or invalid:
+        return jsonify({
+            'error': (
+                'All required assessment responses must be complete before '
+                'submitting the phase.'
+            ),
+            'error_code': 'ASSESSMENT_RESPONSES_INCOMPLETE',
+            'missing_question_ids': list(missing),
+            'invalid_question_ids': list(invalid),
+        }), 400
+    if assessment.phase_id not in PHASE_REQUIRED_QUESTION_IDS:
+        required_count = PHASE_QUESTION_TOTALS.get(assessment.phase_id) or 1
+        saved_count = len(_completion_response_map(assessment, response_map))
+        if saved_count < required_count:
+            return jsonify({
+                'error': (
+                    'All current phase responses must be saved before '
+                    'submitting the phase.'
+                ),
+                'error_code': 'ASSESSMENT_RESPONSES_INCOMPLETE',
+                'required_response_count': required_count,
+                'saved_response_count': saved_count,
+            }), 400
+    return None
+
+
 def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
     session = db.session if db_session is None else db_session
     lock_user_rows_for_update({user_id}, session=session)
@@ -207,6 +310,18 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
             with session.begin_nested():
                 session.add(candidate)
                 session.flush()
+            record_owner_event(
+                user_id=user_id,
+                event_type='assessment.started',
+                resource_type='assessment',
+                resource_id=candidate.id,
+                actor_kind='OWNER',
+                metadata={
+                    'phase_id': phase_id,
+                    'status': 'IN_PROGRESS',
+                },
+                session=session,
+            )
             return candidate
         except IntegrityError:
             # A concurrent first request inserted the durable user/phase row.
@@ -228,15 +343,66 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
             session.rollback()
 
 
-def recompute_assessment_status(assessment, force_complete=False):
+def recompute_assessment_status(
+    assessment,
+    force_complete=False,
+    *,
+    completion_actor_kind='SYSTEM',
+    record_completion_event=True,
+):
     was_completed = bool(assessment.is_completed)
-    response_count = AssessmentResponse.query.filter_by(assessment_id=assessment.id).count()
+    response_map = _build_response_map(assessment)
+    completion_response_map = _completion_response_map(
+        assessment,
+        response_map,
+    )
+    response_count = len(completion_response_map)
+    completion_contract_exists = (
+        assessment.phase_id in PHASE_REQUIRED_QUESTION_IDS
+    )
+    missing_required, invalid_required = _completion_contract_gaps(
+        assessment,
+        response_map,
+    )
+    completion_contract_complete = not (
+        missing_required or invalid_required
+    )
+    is_phase1 = assessment.phase_id == 'self_discovery'
+    phase1_has_canonical_profile = (
+        is_phase1
+        and _canonical_phase1_profile_exists(assessment.user_id)
+    )
+    has_completion_evidence = (
+        phase1_has_canonical_profile
+        if is_phase1
+        else bool(completion_response_map)
+    )
+    completion_contract_satisfied = (
+        not completion_contract_exists
+        or completion_contract_complete
+    )
     total_questions = PHASE_QUESTION_TOTALS.get(assessment.phase_id) or 1
-    if force_complete or was_completed:
-        # Once completed, do NOT lower progress — edits should not un-complete a phase
+    should_complete = (
+        has_completion_evidence
+        and completion_contract_satisfied
+        and (
+            is_phase1
+            or force_complete
+            or response_count >= total_questions
+        )
+    )
+
+    if should_complete:
         progress = 100.0
     else:
-        progress = min(100.0, round((response_count / total_questions) * 100, 2))
+        progress = min(
+            100.0,
+            round((response_count / total_questions) * 100, 2),
+        )
+        if is_phase1 and not phase1_has_canonical_profile:
+            progress = min(99.0, progress)
+        if completion_contract_exists and not completion_contract_complete:
+            progress = min(99.0, progress)
 
     assessment.progress_percentage = progress
     metadata = assessment.get_assessment_data() or {}
@@ -245,15 +411,50 @@ def recompute_assessment_status(assessment, force_complete=False):
     metadata['last_synced_at'] = datetime.utcnow().isoformat()
     assessment.set_assessment_data(metadata)
 
-    should_complete = force_complete or was_completed or response_count >= total_questions
     assessment.is_completed = bool(should_complete)
     if should_complete and not assessment.completed_at:
         assessment.completed_at = datetime.utcnow()
-    elif not should_complete and not was_completed:
-        # Only clear completed_at if it was never completed
+    elif not should_complete:
+        # completed_at must represent the current completion state. In
+        # particular, clearing a required current answer revokes the timestamp.
         assessment.completed_at = None
 
+    if should_complete and not was_completed and record_completion_event:
+        _record_assessment_completed_event(
+            assessment,
+            actor_kind=completion_actor_kind,
+        )
+
     return assessment
+
+
+def _record_assessment_completed_event(assessment, *, actor_kind):
+    record_owner_event(
+        user_id=assessment.user_id,
+        event_type='assessment.completed',
+        resource_type='assessment',
+        resource_id=assessment.id,
+        actor_kind=actor_kind,
+        metadata={
+            'phase_id': assessment.phase_id,
+            'status': 'COMPLETE',
+        },
+    )
+
+
+def _record_assessment_invalidated_event(assessment, *, actor_kind, reason):
+    record_owner_event(
+        user_id=assessment.user_id,
+        event_type='assessment.invalidated',
+        resource_type='assessment',
+        resource_id=assessment.id,
+        actor_kind=actor_kind,
+        metadata={
+            'phase_id': assessment.phase_id,
+            'status': 'IN_PROGRESS',
+            'reason': reason,
+        },
+    )
 
 
 def _upsert_assessment_response(
@@ -320,15 +521,17 @@ def _response_page(user_id):
 
 def normalize_assessment_completion(assessment):
     """
-    Keep legacy rows consistent.
-    Older flows could leave progress_percentage at 100 while is_completed was
-    still false. Gates must treat 100% as completed and persist that truth.
+    Recompute completion from the current questionnaire contract.
+
+    Stored completion flags are not evidence. Retired or sparse response sets
+    are demoted instead of preserving a legacy one-answer completion escape.
     """
     if not assessment:
         return None
-    if assessment.is_completed or (assessment.progress_percentage or 0) >= 100:
-        return recompute_assessment_status(assessment, force_complete=True)
-    return assessment
+    return recompute_assessment_status(
+        assessment,
+        record_completion_event=False,
+    )
 
 # ---------------------------------------------------------------------------
 # Pipeline bridge: assessment completion → phase deliverable synthesis
@@ -344,21 +547,14 @@ _PHASE_ID_TO_NUM = {
 }
 
 
-def _build_response_map(assessment):
-    """Return {question_id: value} dict from AssessmentResponse rows."""
-    responses = AssessmentResponse.query.filter_by(assessment_id=assessment.id).all()
-    return {r.question_id: r.get_response_value() for r in responses}
-
-
 def _auto_bridge_pipeline(user_id: int, assessment, db):
     """
-    When a new-pipeline assessment phase is marked complete, synthesise the
-    corresponding old-pipeline deliverable if none exists yet.
+    When an assessment phase is marked complete, synthesize its canonical
+    deliverable if none exists yet.
 
     Currently bridges:
       idea_discovery    → VentureRecord (Phase 2)
       market_research   → MarketValidityReport (Phase 3)
-      self_discovery    → FounderReadinessProfile (Phase 1) — handled by POST /phase1/submit
 
     For phases 4-7 the Phase*Service requires formatted pillar/test data that
     the assessment system doesn't collect in the same structure, so those are
@@ -368,7 +564,18 @@ def _auto_bridge_pipeline(user_id: int, assessment, db):
     Returns a small dict describing what was synthesised (for the response body).
     """
     phase_id = assessment.phase_id
-    resp_map = _build_response_map(assessment)
+    if phase_id == 'self_discovery':
+        return {
+            'bridged': False,
+            'reason': 'canonical_phase1_submit_required',
+        }
+
+    resp_map = _completion_response_map(assessment)
+    if not resp_map:
+        return {
+            'bridged': False,
+            'reason': 'assessment_responses_required',
+        }
 
     if phase_id == 'idea_discovery':
         return _bridge_phase2(user_id, resp_map, db)
@@ -394,21 +601,25 @@ def _bridge_completed_assessment(user_id: int, assessment):
             phase_id,
             type(exc).__name__,
         )
-        if phase_id == 'market_research':
-            # GET is intentionally read-only. The caller keeps Phase 3
-            # assessment completion and report creation in one transaction, so
-            # this rollback leaves the whole mutation safely retryable.
+        if phase_id in {'idea_discovery', 'market_research'}:
+            # These phases require canonical artifacts for the next live gate.
+            # The caller keeps form completion and artifact creation in one
+            # transaction, so a bridge failure must fail the request after
+            # rolling the whole mutation back.
             raise
         return {'bridged': False, 'reason': 'bridge_failed'}
 
 
 def _persist_assessment_with_bridge(user_id: int, assessment):
     """
-    Persist Phase 3 completion and its required report atomically.
+    Persist Phase 2/3 completion and their required artifacts atomically.
 
     Other phases preserve their established post-commit bridge behavior.
     """
-    if assessment.is_completed and assessment.phase_id == 'market_research':
+    if (
+        assessment.is_completed
+        and assessment.phase_id in {'idea_discovery', 'market_research'}
+    ):
         bridge_result = _bridge_completed_assessment(user_id, assessment)
         db.session.commit()
         return bridge_result
@@ -418,99 +629,39 @@ def _persist_assessment_with_bridge(user_id: int, assessment):
 
 
 def _bridge_phase2(user_id: int, resp_map: dict, db):
-    """
-    Create or update a VentureRecord from idea_discovery assessment responses.
+    """Persist the canonical Phase 2 artifact and template hypotheses."""
+    from src.services.phase2_artifact_service import (
+        Phase2ArtifactService,
+        phase2_service_responses,
+    )
 
-    Current frontend QIDs (IdeaDiscoveryAssessment.jsx, problem-identification section):
-      'problem-experiences'  → idea_raw + problem_statement
-      'problem-observation'  → idea_raw supplement (merged)
-      'value-proposition'    → value_proposition
-      'target-customer'      → target_user_hypothesis
-      'opportunity-criteria' → no VentureRecord field (scoring only)
-
-    Legacy QIDs (kept for backward compat with older assessments in DB):
-      'idea-description'     → idea_raw
-      'problem-statement'    → problem_statement
-      'venture-type'         → venture_type
-      'motivation'           → founder_motivation_summary
-
-    T-SOT-4/T-SOT-2: UPSERT — if VentureRecord already exists, fill in any blank
-    canonical fields from the assessment. This handles the case where Phase 2 was
-    previously bridged with old QIDs that didn't match, leaving fields empty.
-    """
-    from src.models.venture_record import VENTURE_STATUS_DRAFT, VentureRecord
-
-    # Extract values from response map — try new QIDs first, then legacy aliases
-    problem_experiences   = str(resp_map.get('problem-experiences') or resp_map.get('problem_experiences') or '').strip()
-    problem_observation   = str(resp_map.get('problem-observation') or resp_map.get('problem_observation') or '').strip()
-    # legacy
-    idea_description      = str(resp_map.get('idea-description') or resp_map.get('idea_description') or '').strip()
-    problem_statement_leg = str(resp_map.get('problem-statement') or resp_map.get('problem_statement') or '').strip()
-
-    # Resolve canonical field values
-    # idea_raw: combine problem_experiences + problem_observation for richest description
-    idea_raw_parts = [p for p in [problem_experiences, problem_observation, idea_description] if p]
-    idea_raw = '\n\n'.join(idea_raw_parts) if idea_raw_parts else ''
-    # problem_statement: prefer new 'problem-experiences' over legacy 'problem-statement'
-    problem_statement = problem_experiences or problem_statement_leg or idea_raw
-    # target_user_hypothesis: 'target-customer' (both old and new same ID)
-    target_user = str(resp_map.get('target-customer') or resp_map.get('target_customer') or '').strip()
-    # value_proposition: 'value-proposition' (both old and new same ID)
-    value_prop = str(resp_map.get('value-proposition') or resp_map.get('value_proposition') or '').strip()
-    # venture_type, motivation (legacy)
-    venture_type = str(resp_map.get('venture-type') or resp_map.get('venture_type') or 'FOR_PROFIT').strip().upper()
-    motivation   = str(resp_map.get('motivation') or '').strip()
-
-    _VALID_TYPES = {'FOR_PROFIT', 'NON_PROFIT', 'SOCIAL_ENTERPRISE', 'COOPERATIVE', 'HYBRID'}
-    if venture_type not in _VALID_TYPES:
-        venture_type = 'FOR_PROFIT'
-
-    if not idea_raw and not problem_statement:
+    normalized = phase2_service_responses(resp_map)
+    if not (
+        str(normalized.get('idea_description') or '').strip()
+        or str(normalized.get('problem_description') or '').strip()
+    ):
         return {'bridged': False, 'reason': 'insufficient_data'}
 
-    existing, created = VentureRecord.get_or_create_active(
-        user_id,
-        version=1,
-        status=VENTURE_STATUS_DRAFT,
-        idea_raw=idea_raw or problem_statement,
-        idea_clarified=idea_raw,
-        problem_statement=problem_statement,
-        target_user_hypothesis=target_user,
-        value_proposition=value_prop,
-        venture_type=venture_type,
-        founder_motivation_summary=motivation,
+    artifact = Phase2ArtifactService().persist(
+        user_id=user_id,
+        responses=resp_map,
     )
-    if not created:
-        # UPSERT: fill in any blank canonical fields
-        updated_fields = []
-        if not (existing.idea_raw or '').strip() and idea_raw:
-            existing.idea_raw = idea_raw
-            updated_fields.append('idea_raw')
-        if not (existing.problem_statement or '').strip() and problem_statement:
-            existing.problem_statement = problem_statement
-            updated_fields.append('problem_statement')
-        if not (existing.target_user_hypothesis or '').strip() and target_user:
-            existing.target_user_hypothesis = target_user
-            updated_fields.append('target_user_hypothesis')
-        if not (existing.value_proposition or '').strip() and value_prop:
-            existing.value_proposition = value_prop
-            updated_fields.append('value_proposition')
-        if updated_fields:
-            db.session.commit()
-            current_app.logger.info(
-                'Pipeline bridge: updated VentureRecord %s fields %s for user %s',
-                existing.id, updated_fields, user_id,
-            )
-            return {'bridged': True, 'upserted': True, 'venture_id': existing.id, 'updated_fields': updated_fields}
-        return {'bridged': False, 'reason': 'venture_already_exists_and_complete', 'venture_id': existing.id}
-
-    db.session.commit()
-
     current_app.logger.info(
-        "Pipeline bridge: created VentureRecord %s for user %s from idea_discovery assessment",
-        existing.id, user_id,
+        'Pipeline bridge: persisted Phase 2 artifacts venture_id=%s '
+        'user_id=%s venture_created=%s assumptions_created=%s',
+        artifact.venture.id,
+        user_id,
+        artifact.venture_created,
+        artifact.assumptions_created,
     )
-    return {'bridged': True, 'upserted': False, 'venture_id': existing.id}
+    return {
+        'bridged': True,
+        'upserted': not artifact.venture_created,
+        'venture_id': artifact.venture.id,
+        'cvc_generated': artifact.phase_result.cvc_generated,
+        'assumptions_created': artifact.assumptions_created,
+        'assumptions_updated': artifact.assumptions_updated,
+    }
 
 
 def _assessment_response_fingerprint(assessment, resp_map: dict) -> str:
@@ -529,7 +680,11 @@ def _assessment_response_fingerprint(assessment, resp_map: dict) -> str:
 
 def _bridge_phase3(user_id: int, assessment, resp_map: dict, db):
     """Create one Market Validity Report from a completed assessment."""
-    from src.models.market_research import MarketValidityReport
+    from src.models.market_research import (
+        CompetitorEntry,
+        MarketContext,
+        MarketValidityReport,
+    )
     from src.models.venture_record import (
         VENTURE_STATUS_CLARIFIED,
         VENTURE_TYPE_FORPROFIT,
@@ -552,31 +707,6 @@ def _bridge_phase3(user_id: int, assessment, resp_map: dict, db):
         assessment,
         resp_map,
     )
-    existing_report = MarketValidityReport.query.filter_by(
-        user_id=user_id,
-        venture_id=venture.id,
-    ).first()
-    if existing_report is not None:
-        existing_data = (
-            existing_report.report_data
-            if isinstance(existing_report.report_data, dict)
-            else {}
-        )
-        source = existing_data.get('_generation_source')
-        if not isinstance(source, dict) or source.get('kind') != 'assessment':
-            return {
-                'bridged': False,
-                'reason': 'authoritative_report_already_exists',
-                'venture_id': venture.id,
-                'report_id': existing_report.id,
-            }
-        if source.get('response_fingerprint') == response_fingerprint:
-            return {
-                'bridged': False,
-                'reason': 'report_already_current',
-                'venture_id': venture.id,
-                'report_id': existing_report.id,
-            }
 
     evidence_items = []
     validation_method = str(resp_map.get('customer-validation') or '')
@@ -603,17 +733,29 @@ def _bridge_phase3(user_id: int, assessment, resp_map: dict, db):
             'source': 'assessment',
         })
 
-    try:
-        urgency = int(resp_map.get('problem-urgency') or 5)
-    except (TypeError, ValueError):
-        urgency = 5
-    urgency = max(1, min(10, urgency))
-    evidence_items.append({
-        'strength': 'OPINION',
-        'evidence_type': 'PROBLEM_VALIDATION',
-        'description': f'Problem urgency rated {urgency}/10',
-        'source': 'assessment',
-    })
+    raw_urgency = resp_map.get('problem-urgency')
+    urgency = None
+    if raw_urgency is not None and not isinstance(raw_urgency, bool):
+        try:
+            parsed_urgency = int(raw_urgency)
+        except (TypeError, ValueError, OverflowError):
+            parsed_urgency = None
+        if (
+            parsed_urgency is not None
+            and not (
+                isinstance(raw_urgency, float)
+                and not raw_urgency.is_integer()
+            )
+            and 1 <= parsed_urgency <= 10
+        ):
+            urgency = parsed_urgency
+    if urgency is not None:
+        evidence_items.append({
+            'strength': 'OPINION',
+            'evidence_type': 'PROBLEM_VALIDATION',
+            'description': f'Problem urgency rated {urgency}/10',
+            'source': 'assessment',
+        })
 
     journey = str(resp_map.get('customer-journey') or '')
     if journey:
@@ -643,14 +785,17 @@ def _bridge_phase3(user_id: int, assessment, resp_map: dict, db):
             })
 
     persona = str(resp_map.get('primary-persona') or '')
-    pain_intensity = {
-        10: 'CRITICAL',
-        9: 'CRITICAL',
-        8: 'HIGH',
-        7: 'HIGH',
-        6: 'MEDIUM',
-        5: 'MEDIUM',
-    }.get(urgency, 'LOW' if urgency < 4 else 'MEDIUM')
+    if urgency is None:
+        pain_intensity = 'UNKNOWN'
+    else:
+        pain_intensity = {
+            10: 'CRITICAL',
+            9: 'CRITICAL',
+            8: 'HIGH',
+            7: 'HIGH',
+            6: 'MEDIUM',
+            5: 'MEDIUM',
+        }.get(urgency, 'LOW' if urgency < 4 else 'MEDIUM')
     market_data = {
         'pain_intensity': pain_intensity,
         # Planning answers cannot establish willingness to pay. Only the
@@ -658,6 +803,79 @@ def _bridge_phase3(user_id: int, assessment, resp_map: dict, db):
         'willingness_to_pay': False,
         'target_segment': persona[:300],
     }
+
+    # The current questionnaire is the founder-facing Phase 3 write path, so
+    # its gate inputs must become durable canonical rows in the same
+    # transaction as completion and report generation. Otherwise a completed
+    # form can remain DRAFT_COMPLETE forever even though it contains a market
+    # segment and competitor.
+    market_context = MarketContext.query.filter_by(user_id=user_id).first()
+    if market_context is None:
+        market_context = MarketContext(
+            user_id=user_id,
+            venture_id=venture.id,
+            willingness_to_pay=False,
+        )
+        db.session.add(market_context)
+    elif market_context.venture_id != venture.id:
+        market_context.venture_id = venture.id
+        market_context.estimated_price_range = ''
+        market_context.market_timing = ''
+        market_context.market_size_note = ''
+        market_context.willingness_to_pay = False
+    market_context.target_segment = market_data['target_segment']
+    market_context.pain_intensity = market_data['pain_intensity']
+    market_context.updated_at = datetime.utcnow()
+
+    existing_competitors = {
+        competitor.name.strip().casefold(): competitor
+        for competitor in CompetitorEntry.query.filter_by(
+            user_id=user_id,
+            venture_id=venture.id,
+        ).all()
+        if competitor.name and competitor.name.strip()
+    }
+    for competitor in competitors:
+        normalized_name = competitor['name'].strip().casefold()
+        canonical_competitor = existing_competitors.get(normalized_name)
+        if canonical_competitor is None:
+            canonical_competitor = CompetitorEntry(
+                user_id=user_id,
+                venture_id=venture.id,
+                name=competitor['name'],
+                description=competitor['description'],
+                is_direct=True,
+            )
+            db.session.add(canonical_competitor)
+            existing_competitors[normalized_name] = canonical_competitor
+        else:
+            canonical_competitor.description = competitor['description']
+
+    existing_report = MarketValidityReport.query.filter_by(
+        user_id=user_id,
+        venture_id=venture.id,
+    ).first()
+    if existing_report is not None:
+        existing_data = (
+            existing_report.report_data
+            if isinstance(existing_report.report_data, dict)
+            else {}
+        )
+        source = existing_data.get('_generation_source')
+        if not isinstance(source, dict) or source.get('kind') != 'assessment':
+            return {
+                'bridged': False,
+                'reason': 'authoritative_report_already_exists',
+                'venture_id': venture.id,
+                'report_id': existing_report.id,
+            }
+        if source.get('response_fingerprint') == response_fingerprint:
+            return {
+                'bridged': False,
+                'reason': 'report_already_current',
+                'venture_id': venture.id,
+                'report_id': existing_report.id,
+            }
 
     report_data = Phase3MarketService().generate_market_validity_report(
         venture_record=venture,
@@ -854,6 +1072,10 @@ def start_assessment(phase_id):
         if phase_id not in PHASE_NAMES:
             return jsonify({'error': 'Invalid phase ID'}), 400
 
+        locked = require_phase_unlocked(user.id, phase_id)
+        if locked:
+            return locked
+
         assessment = _get_or_create_assessment(
             user_id=user.id,
             phase_id=phase_id,
@@ -887,13 +1109,26 @@ def save_response(assessment_id):
             payload, status = json_error
             return jsonify(payload), status
 
+        # The phase guard takes the stable owner fence and performs a live,
+        # non-committing gate check before this dependent-row lock.
+        assessment = Assessment.query.filter_by(
+            id=assessment_id,
+            user_id=user.id
+        ).first()
+
+        if not assessment:
+            return jsonify({'error': 'Assessment not found'}), 404
+
+        locked = require_phase_unlocked(user.id, assessment.phase_id)
+        if locked:
+            return locked
+
         lock_user_rows_for_update({user.id})
-        # Verify assessment belongs to user
         assessment = Assessment.query.filter_by(
             id=assessment_id,
             user_id=user.id
         ).with_for_update().first()
-        
+
         if not assessment:
             return jsonify({'error': 'Assessment not found'}), 404
         
@@ -913,6 +1148,32 @@ def save_response(assessment_id):
         if validation_error:
             return jsonify({'error': validation_error}), 400
 
+        unexpected = unexpected_question_ids(
+            assessment.phase_id,
+            [question_id],
+        )
+        if unexpected:
+            return jsonify({
+                'error': 'Question is not part of the active questionnaire',
+                'error_code': 'ASSESSMENT_QUESTION_RETIRED',
+                'unexpected_question_ids': list(unexpected),
+            }), 400
+        if (
+            assessment.phase_id in PHASE_REQUIRED_QUESTION_IDS
+            and _is_substantive_response_value(response_value)
+        ):
+            domain_error = current_response_domain_error(
+                assessment.phase_id,
+                question_id,
+                response_value,
+            )
+            if domain_error:
+                return jsonify({
+                    'error': domain_error,
+                    'error_code': 'ASSESSMENT_RESPONSE_INVALID',
+                    'invalid_question_ids': [question_id],
+                }), 400
+
         capacity_error = _response_capacity_error(
             assessment_id,
             [question_id],
@@ -928,8 +1189,37 @@ def save_response(assessment_id):
             response_type=response_type,
             response_value=response_value,
         )
-        
-        recompute_assessment_status(assessment)
+
+        was_completed = bool(assessment.is_completed)
+        recompute_assessment_status(
+            assessment,
+            completion_actor_kind='OWNER',
+            record_completion_event=False,
+        )
+        record_owner_event(
+            user_id=user.id,
+            event_type='assessment.response_saved',
+            resource_type='assessment',
+            resource_id=assessment.id,
+            actor_kind='OWNER',
+            metadata={
+                'phase_id': assessment.phase_id,
+                'status': (
+                    'COMPLETE' if assessment.is_completed else 'IN_PROGRESS'
+                ),
+            },
+        )
+        if assessment.is_completed and not was_completed:
+            _record_assessment_completed_event(
+                assessment,
+                actor_kind='OWNER',
+            )
+        elif was_completed and not assessment.is_completed:
+            _record_assessment_invalidated_event(
+                assessment,
+                actor_kind='OWNER',
+                reason='A saved response no longer satisfies the current contract',
+            )
         bridge_result = _persist_assessment_with_bridge(user.id, assessment)
         
         return jsonify({
@@ -960,13 +1250,26 @@ def update_progress(assessment_id):
             payload, status = json_error
             return jsonify(payload), status
 
+        # The phase guard takes the stable owner fence and performs a live,
+        # non-committing gate check before this dependent-row lock.
+        assessment = Assessment.query.filter_by(
+            id=assessment_id,
+            user_id=user.id
+        ).first()
+
+        if not assessment:
+            return jsonify({'error': 'Assessment not found'}), 404
+
+        locked = require_phase_unlocked(user.id, assessment.phase_id)
+        if locked:
+            return locked
+
         lock_user_rows_for_update({user.id})
-        # Verify assessment belongs to user
         assessment = Assessment.query.filter_by(
             id=assessment_id,
             user_id=user.id
         ).with_for_update().first()
-        
+
         if not assessment:
             return jsonify({'error': 'Assessment not found'}), 404
         
@@ -991,6 +1294,14 @@ def update_progress(assessment_id):
                 return jsonify({
                     'error': 'Invalid progress_percentage. Must be a finite numeric value.'
                 }), 400
+        completion_requested = (
+            (explicit_progress and progress >= 100.0)
+            or (not explicit_progress and bool(is_completed))
+        )
+        if completion_requested:
+            responses_error = _completion_responses_error(assessment)
+            if responses_error:
+                return responses_error
 
         if assessment_data:
             existing = assessment.get_assessment_data() or {}
@@ -1005,18 +1316,31 @@ def update_progress(assessment_id):
                 return jsonify({'error': metadata_error}), 400
             assessment.set_assessment_data(merged)
 
-        if explicit_progress and not is_completed:
+        if completion_requested:
+            recompute_assessment_status(
+                assessment,
+                force_complete=True,
+                completion_actor_kind='OWNER',
+            )
+        elif explicit_progress:
+            was_completed = bool(assessment.is_completed)
             assessment.progress_percentage = max(0.0, min(100.0, progress))
+            assessment.is_completed = False
+            assessment.completed_at = None
             metadata = assessment.get_assessment_data() or {}
             metadata['last_synced_at'] = datetime.utcnow().isoformat()
             assessment.set_assessment_data(metadata)
-
-            if assessment.progress_percentage >= 100.0:
-                assessment.is_completed = True
-                if not assessment.completed_at:
-                    assessment.completed_at = datetime.utcnow()
+            if was_completed:
+                _record_assessment_invalidated_event(
+                    assessment,
+                    actor_kind='OWNER',
+                    reason='The owner moved assessment progress below completion',
+                )
         else:
-            recompute_assessment_status(assessment, force_complete=bool(is_completed))
+            recompute_assessment_status(
+                assessment,
+                completion_actor_kind='OWNER',
+            )
         
         bridge_result = _persist_assessment_with_bridge(user.id, assessment)
         
@@ -1203,11 +1527,11 @@ def get_user_responses(user_id):
         return jsonify({'error': 'Internal server error'}), 500
 
 
-# Compatibility routes for tests
+# Generic submission route for current Phase 2-7 questionnaires.
 @assessment_bp.route('/<phase_id>/submit', methods=['POST'])
 @limiter.limit('10 per minute; 60 per hour', key_func=authenticated_user_or_ip)
 def submit_phase_assessment(phase_id):
-    """Submit assessment for a specific phase (compatibility route for tests)"""
+    """Submit the current questionnaire contract for a supported phase."""
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
@@ -1215,6 +1539,19 @@ def submit_phase_assessment(phase_id):
     try:
         if phase_id not in PHASE_NAMES:
             return jsonify({'error': 'Invalid phase ID'}), 400
+
+        if phase_id == 'self_discovery':
+            return jsonify({
+                'error': 'This endpoint is retired',
+                'detail': (
+                    'Use POST /api/v1/phase1/submit for the current '
+                    'Phase 1 assessment.'
+                ),
+            }), 410
+
+        locked = require_phase_unlocked(user.id, phase_id)
+        if locked:
+            return locked
 
         data, json_error = _json_object()
         if json_error:
@@ -1231,6 +1568,17 @@ def submit_phase_assessment(phase_id):
                     f'{MAX_RESPONSES_PER_ASSESSMENT} questions'
                 )
             }), 400
+        unexpected = unexpected_question_ids(phase_id, responses_data)
+        if unexpected:
+            return jsonify({
+                'error': 'Responses contain retired or unknown questions',
+                'error_code': 'ASSESSMENT_QUESTION_RETIRED',
+                'unexpected_question_ids': list(unexpected),
+            }), 400
+        required_question_ids = set(
+            PHASE_REQUIRED_QUESTION_IDS.get(phase_id, ())
+        )
+        invalid_optional_question_ids = []
         for question_key, answer in responses_data.items():
             validation_error = _response_fields_error(
                 section_id='general',
@@ -1241,6 +1589,26 @@ def submit_phase_assessment(phase_id):
             )
             if validation_error:
                 return jsonify({'error': validation_error}), 400
+            if (
+                question_key not in required_question_ids
+                and _is_substantive_response_value(answer)
+                and current_response_domain_error(
+                    phase_id,
+                    question_key,
+                    answer,
+                )
+            ):
+                invalid_optional_question_ids.append(question_key)
+        if invalid_optional_question_ids:
+            return jsonify({
+                'error': (
+                    'Optional responses must match the active questionnaire.'
+                ),
+                'error_code': 'ASSESSMENT_RESPONSE_INVALID',
+                'invalid_question_ids': sorted(
+                    invalid_optional_question_ids
+                ),
+            }), 400
 
         assessment = _get_or_create_assessment(
             user_id=user.id,
@@ -1263,11 +1631,40 @@ def submit_phase_assessment(phase_id):
                 response_type='text',
                 response_value=answer,
             )
-        
-        recompute_assessment_status(assessment, force_complete=True)
-        
+
+        responses_error = _completion_responses_error(assessment)
+        if responses_error:
+            db.session.rollback()
+            return responses_error
+
+        was_completed = bool(assessment.is_completed)
+        recompute_assessment_status(
+            assessment,
+            force_complete=True,
+            completion_actor_kind='OWNER',
+            record_completion_event=False,
+        )
+        record_owner_event(
+            user_id=user.id,
+            event_type='assessment.response_saved',
+            resource_type='assessment',
+            resource_id=assessment.id,
+            actor_kind='OWNER',
+            metadata={
+                'phase_id': assessment.phase_id,
+                'status': (
+                    'COMPLETE' if assessment.is_completed else 'IN_PROGRESS'
+                ),
+            },
+        )
+        if assessment.is_completed and not was_completed:
+            _record_assessment_completed_event(
+                assessment,
+                actor_kind='OWNER',
+            )
+
         bridge_result = _persist_assessment_with_bridge(user.id, assessment)
-        
+
         return jsonify({
             'success': True,
             'message': f'{phase_id} assessment submitted successfully',

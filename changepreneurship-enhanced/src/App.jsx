@@ -11,6 +11,7 @@ import {
 import { slugToPhaseId } from './lib/assessmentPhases.js';
 import { isPhaseAccessible, PHASE_NUMBER_TO_ID } from './lib/phaseAccess.js';
 import { loadOnboardingStatus, ONBOARDING_STATUS } from './lib/onboardingState.js';
+import { readDeletionReceipt } from './lib/accountDeletionState.js';
 import { WORKSPACE_INVITATION_STORAGE_KEY } from './lib/workspaceInvitationState.js';
 import PhaseGate from './components/assessment/PhaseGate.jsx';
 
@@ -62,6 +63,7 @@ const LoginPage = React.lazy(() => import('./pages/LoginPage.jsx'));
 import PhaseCompletionPanel from "./components/assessment/PhaseCompletionPanel.jsx";
 import SideNav from "./components/layout/SideNav.jsx";
 import GlobalPlatformAlerts from "./components/layout/GlobalPlatformAlerts.jsx";
+import NonProductionBanner from "./components/layout/NonProductionBanner.jsx";
 const VentureProfilePage = React.lazy(() => import('./pages/VentureProfilePage.jsx'));
 const ActionCenterPage = React.lazy(() => import('./pages/ActionCenterPage.jsx'));
 const StrategyEnginePage = React.lazy(() => import('./pages/StrategyEnginePage.jsx'));
@@ -85,6 +87,7 @@ const ProfessionalReferralPage = React.lazy(() => import('./pages/ProfessionalRe
 const PricingPage = React.lazy(() => import('./pages/PricingPage.jsx'));
 const BillingPage = React.lazy(() => import('./pages/BillingPage.jsx'));
 const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage.jsx'));
+const AccountDeletionConfirmationPage = React.lazy(() => import('./pages/AccountDeletionConfirmationPage.jsx'));
 const NotificationInboxPage = React.lazy(() => import('./pages/NotificationInboxPage.jsx'));
 const HelpCenterPage = React.lazy(() => import('./pages/HelpCenterPage.jsx'));
 const WorkspaceTeamPage = React.lazy(() => import('./pages/WorkspaceTeamPage.jsx'));
@@ -285,13 +288,19 @@ const AssessmentPage = () => {
     return Math.round((completed / phases.length) * 100);
   };
 
+  const liveRevokedPhaseId = selectedPhase
+    && !isPhaseAccessible(phaseGates, selectedPhase, gatesLoaded)
+      ? selectedPhase
+      : null;
+  const activeBlockedPhaseId = blockedPhaseId || liveRevokedPhaseId;
+
   // --- BLOCKED phase: show PhaseGate lock screen ---
-  if (blockedPhaseId) {
+  if (activeBlockedPhaseId) {
     return (
       <div className="flex flex-col min-h-screen bg-gray-950">
         <PhaseGate
-          phaseId={blockedPhaseId}
-          progress={phaseGates[blockedPhaseId]?.progress_percentage || 0}
+          phaseId={activeBlockedPhaseId}
+          progress={phaseGates[activeBlockedPhaseId]?.progress_percentage || 0}
           getProgress={(id) => phaseGates[id]?.progress_percentage || 0}
           onBack={handleBackToPhases}
           onSelectPhase={handlePhaseSelect}
@@ -604,6 +613,15 @@ function SessionVerificationUnavailable({ onRetry }) {
   );
 }
 
+function PublicNonProductionLayout() {
+  return (
+    <div className="min-h-screen bg-[#0a0a0f]">
+      <NonProductionBanner />
+      <Outlet />
+    </div>
+  );
+}
+
 function OnboardingGate({ children }) {
   const location = useLocation();
   const { t } = useI18n();
@@ -673,13 +691,16 @@ function AuthenticatedLayout() {
   if (sessionVerificationError) {
     return <SessionVerificationUnavailable onRetry={retrySessionVerification} />;
   }
-  if (!isAuthenticated) return <Navigate to="/" replace />;
+  if (!isAuthenticated) {
+    return <Navigate to={readDeletionReceipt() ? "/account-deleted" : "/"} replace />;
+  }
   return (
     <OnboardingGate>
       <VentureStateProvider>
         <div className="flex min-h-screen bg-[#0a0a0f]">
           <SideNav />
           <main className="flex-1 min-w-0 overflow-auto">
+            <NonProductionBanner withSidebarOffset />
             <GlobalPlatformAlerts />
             <PhaseCompletionPanel />
             <Outlet />
@@ -704,9 +725,12 @@ function App() {
             }>
             <Routes>
               {/* Public routes */}
-              <Route path="/" element={<PublicRoute><LandingPage /></PublicRoute>} />
-              <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
-              <Route path="/workspaces/invitations/accept" element={<WorkspaceInvitationPage storageKey={WORKSPACE_INVITATION_STORAGE_KEY} />} />
+              <Route element={<PublicNonProductionLayout />}>
+                <Route path="/" element={<PublicRoute><LandingPage /></PublicRoute>} />
+                <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
+                <Route path="/workspaces/invitations/accept" element={<WorkspaceInvitationPage storageKey={WORKSPACE_INVITATION_STORAGE_KEY} />} />
+                <Route path="/account-deleted" element={<AccountDeletionConfirmationPage />} />
+              </Route>
 
               {/* Authenticated routes — sidebar layout */}
               <Route element={<AuthenticatedLayout />}>

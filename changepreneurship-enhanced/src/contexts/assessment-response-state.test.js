@@ -34,6 +34,9 @@ test('routing receives exact question/value pairs across phases and sections', (
     q_customer: 'Independent service founders',
     q_interviews: 7,
   })
-  assert.match(contextSource, /flattenAssessmentResponses\(state\.assessmentData\)/)
+  assert.match(
+    contextSource,
+    /flattenAssessmentResponses\(\s*assessmentDataRef\.current,\s*\)/,
+  )
   assert.match(contextSource, /apiService\.evaluateRouting\(allResponses, phaseNum\)/)
 })

@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -159,7 +160,10 @@ def _post_delete(client, monkeypatch):
     )
     return client.post(
         "/api/v1/privacy/delete-account",
-        json={"confirm": "DELETE MY ACCOUNT"},
+        json={
+            "confirm": "DELETE MY ACCOUNT",
+            "deletion_operation_id": str(uuid4()),
+        },
     )
 
 
@@ -561,7 +565,7 @@ def test_checkout_response_returning_after_owner_erasure_is_not_exposed(
     )
 
     def create(**_kwargs):
-        receipt = DataPrivacyService().delete_account(USER_ID)
+        receipt = DataPrivacyService().delete_account(USER_ID, str(uuid4()))
         assert receipt["is_complete"] is True
         return {
             "id": "cs_returned_too_late",

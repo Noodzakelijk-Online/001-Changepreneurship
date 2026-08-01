@@ -4,7 +4,7 @@
  *
  * Lists all venture assumptions grouped by confidence tier.
  * CEO §2.5: "Every assumption must be tracked and labelled."
- * AI-generated assumptions are capped at AI_RESEARCH — never VERIFIED_FACT.
+ * Starter assumptions remain hypotheses until evidence supports a stronger tier.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -45,6 +45,8 @@ const STATUS_META = {
   INVALIDATED: { label: 'Invalidated', color: 'text-red-400 bg-red-500/10 border-red-500/20' },
 }
 
+const FOUNDER_ASSUMPTION_TYPES = new Set(['HYPOTHESIS', 'USER_BELIEF'])
+
 const tierOf = (type) => TIERS.find(t => t.key === type) || TIERS.find(t => t.key === 'HYPOTHESIS')
 
 // Tier rank order (strongest first for display)
@@ -53,6 +55,8 @@ const TIER_RANK_ORDER = [...TIERS].sort((a, b) => b.rank - a.rank)
 function AssumptionCard({ assumption, onStatusChange, onDelete }) {
   const tier = tierOf(assumption.assumption_type)
   const status = STATUS_META[assumption.status] || STATUS_META.UNTESTED
+  const evidenceCount = Array.isArray(assumption.evidence_ids) ? assumption.evidence_ids.length : 0
+  const hasLinkedEvidence = evidenceCount > 0
 
   return (
     <div className="bg-gray-900/70 border border-gray-700/50 rounded-xl px-4 py-3 flex items-start gap-3">
@@ -68,12 +72,12 @@ function AssumptionCard({ assumption, onStatusChange, onDelete }) {
           {assumption.phase && (
             <span className="text-[10px] text-gray-600">Phase {assumption.phase}</span>
           )}
-          {(assumption.evidence_ids || []).length > 0 && (
+          {hasLinkedEvidence && (
             <Link
               to="/evidence-ledger"
               className="text-[10px] text-cyan-500 hover:text-cyan-300 flex items-center gap-0.5"
             >
-              {assumption.evidence_ids.length} evidence <ArrowRight className="h-2.5 w-2.5" />
+              {evidenceCount} evidence item{evidenceCount === 1 ? '' : 's'} <ArrowRight aria-hidden="true" className="h-2.5 w-2.5" />
             </Link>
           )}
         </div>
@@ -82,37 +86,47 @@ function AssumptionCard({ assumption, onStatusChange, onDelete }) {
       <div className="flex items-center gap-1 flex-shrink-0 mt-0.5">
         {assumption.status === 'UNTESTED' && (
           <button
+            type="button"
             onClick={() => onStatusChange(assumption.id, 'TESTED')}
             title="Mark tested"
+            aria-label="Mark assumption as tested"
             className="p-1 text-gray-500 hover:text-yellow-400 transition-colors"
           >
-            <CheckCircle2 className="h-3.5 w-3.5" />
+            <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         )}
         {assumption.status === 'TESTED' && (
           <>
+            {hasLinkedEvidence && (
+              <button
+                type="button"
+                onClick={() => onStatusChange(assumption.id, 'VALIDATED')}
+                title="Mark validated"
+                aria-label="Mark assumption as validated"
+                className="p-1 text-gray-500 hover:text-emerald-400 transition-colors"
+              >
+                <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
-              onClick={() => onStatusChange(assumption.id, 'VALIDATED')}
-              title="Validated"
-              className="p-1 text-gray-500 hover:text-emerald-400 transition-colors"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-            </button>
-            <button
+              type="button"
               onClick={() => onStatusChange(assumption.id, 'INVALIDATED')}
-              title="Invalidated"
+              title="Mark invalidated"
+              aria-label="Mark assumption as invalidated"
               className="p-1 text-gray-500 hover:text-red-400 transition-colors"
             >
-              <XCircle className="h-3.5 w-3.5" />
+              <XCircle aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </>
         )}
         <button
+          type="button"
           onClick={() => onDelete(assumption.id)}
-          title="Delete"
+          title="Delete assumption"
+          aria-label="Delete assumption"
           className="p-1 text-gray-600 hover:text-red-400 transition-colors"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </div>
     </div>
@@ -123,6 +137,7 @@ export default function AssumptionTrackerPage() {
   const [assumptions, setAssumptions] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [actionError, setActionError] = useState(null)
   const [showAdd, setShowAdd] = useState(false)
   const [newText, setNewText] = useState('')
   const [newType, setNewType] = useState('HYPOTHESIS')
@@ -173,28 +188,41 @@ export default function AssumptionTrackerPage() {
   useEffect(() => { load() }, [load])
 
   const handleStatusChange = async (id, status) => {
+    setActionError(null)
     try {
       const res = await apiService.request(`/v1/vos/assumptions/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       })
-      if (res.success) {
-        load()
+      if (!res.success) {
+        setActionError(res.error || 'Unable to update the assumption. Check your connection and try again.')
+        return
       }
-    } catch (_) {}
+      load()
+    } catch {
+      setActionError('Unable to update the assumption. Check your connection and try again.')
+    }
   }
 
   const handleDelete = async (id) => {
+    if (!window.confirm('Delete this assumption permanently? This action cannot be undone.')) return
+    setActionError(null)
     try {
-      await apiService.request(`/v1/vos/assumptions/${id}`, { method: 'DELETE' })
+      const res = await apiService.request(`/v1/vos/assumptions/${id}`, { method: 'DELETE' })
+      if (!res.success) {
+        setActionError(res.error || 'Unable to delete the assumption. Check your connection and try again.')
+        return
+      }
       load()
-    } catch (_) {}
+    } catch {
+      setActionError('Unable to delete the assumption. Check your connection and try again.')
+    }
   }
 
   const handleAdd = async (e) => {
     e.preventDefault()
     if (!newText.trim()) return
-    setAdding(true); setError(null)
+    setAdding(true); setActionError(null)
     try {
       const res = await apiService.request('/v1/vos/assumptions', {
         method: 'POST',
@@ -209,10 +237,10 @@ export default function AssumptionTrackerPage() {
         if (page === 1) load()
         else setPage(1)
       } else {
-        setError(res.error || 'Could not save assumption.')
+        setActionError(res.error || 'Unable to save the assumption. Check your connection and try again.')
       }
-    } catch (_) {
-      setError('Could not save assumption.')
+    } catch {
+      setActionError('Unable to save the assumption. Check your connection and try again.')
     } finally {
       setAdding(false)
     }
@@ -235,8 +263,8 @@ export default function AssumptionTrackerPage() {
       {/* Header */}
       <div className="bg-black/80 border-b border-purple-500/20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 flex items-center gap-4">
-          <Link to="/dashboard" className="text-gray-400 hover:text-white transition-colors">
-            <ArrowLeft className="h-5 w-5" />
+          <Link to="/dashboard" aria-label="Back to dashboard" className="text-gray-400 hover:text-white transition-colors">
+            <ArrowLeft aria-hidden="true" className="h-5 w-5" />
           </Link>
           <div className="flex-1">
             <h1 className="text-xl font-bold text-white">Assumption Tracker</h1>
@@ -244,15 +272,21 @@ export default function AssumptionTrackerPage() {
               Track and test the beliefs your venture is built on
             </p>
           </div>
-          <button onClick={load} className="text-gray-500 hover:text-white transition-colors">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            aria-label="Refresh assumptions"
+            className="text-gray-500 hover:text-white transition-colors disabled:cursor-wait disabled:opacity-60"
+          >
+            <RefreshCw aria-hidden="true" className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <Button
             size="sm"
-            onClick={() => setShowAdd(v => !v)}
+            onClick={() => { setShowAdd(v => !v); setActionError(null) }}
             className="bg-purple-500/15 border border-purple-500/25 text-purple-300 hover:bg-purple-500/25 text-xs"
           >
-            <Plus className="h-3.5 w-3.5 mr-1" /> Add Assumption
+            <Plus aria-hidden="true" className="h-3.5 w-3.5 mr-1" /> Add assumption
           </Button>
         </div>
       </div>
@@ -261,10 +295,11 @@ export default function AssumptionTrackerPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-600" />
+            <Search aria-hidden="true" className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-600" />
             <input
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1) }}
+              aria-label="Search assumptions"
               placeholder="Search assumptions"
               className="w-44 rounded-lg border border-gray-700 bg-black/40 py-1.5 pl-7 pr-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-purple-500"
             />
@@ -272,6 +307,7 @@ export default function AssumptionTrackerPage() {
           <select
             value={statusFilter}
             onChange={e => { setStatusFilter(e.target.value); setPage(1) }}
+            aria-label="Filter assumptions by status"
             className="rounded-lg border border-gray-700 bg-black/40 px-2 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
           >
             <option value="">All statuses</option>
@@ -280,6 +316,7 @@ export default function AssumptionTrackerPage() {
           <select
             value={typeFilter}
             onChange={e => { setTypeFilter(e.target.value); setPage(1) }}
+            aria-label="Filter assumptions by confidence tier"
             className="rounded-lg border border-gray-700 bg-black/40 px-2 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
           >
             <option value="">All confidence tiers</option>
@@ -288,6 +325,7 @@ export default function AssumptionTrackerPage() {
           <select
             value={sort}
             onChange={e => { setSort(e.target.value); setPage(1) }}
+            aria-label="Sort assumptions"
             className="rounded-lg border border-gray-700 bg-black/40 px-2 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
           >
             <option value="newest">Newest first</option>
@@ -296,6 +334,12 @@ export default function AssumptionTrackerPage() {
             <option value="status">Status</option>
           </select>
         </div>
+
+        {actionError && (
+          <div role="alert" className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 text-red-300 text-sm">
+            {actionError}
+          </div>
+        )}
 
         {/* Progress summary */}
         {totalCount > 0 && (
@@ -308,14 +352,21 @@ export default function AssumptionTrackerPage() {
                 {pctTested}%
               </span>
             </div>
-            <div className="w-full bg-gray-800 rounded-full h-2">
+            <div
+              role="progressbar"
+              aria-label="Assumptions tested"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow={pctTested}
+              className="w-full bg-gray-800 rounded-full h-2"
+            >
               <div
                 className={`h-2 rounded-full transition-all ${pctTested >= 70 ? 'bg-emerald-500' : pctTested >= 40 ? 'bg-yellow-500' : 'bg-red-500'}`}
                 style={{ width: `${pctTested}%` }}
               />
             </div>
             <p className="text-xs text-gray-500 mt-2">
-              AI-generated assumptions are labelled "AI Research" and cannot be treated as market validation.
+              Template and system-generated starter items remain hypotheses until supported by evidence.
             </p>
           </div>
         )}
@@ -323,12 +374,15 @@ export default function AssumptionTrackerPage() {
         {/* Add assumption form */}
         {showAdd && (
           <form onSubmit={handleAdd} className="bg-gray-900/70 border border-purple-500/20 rounded-xl px-5 py-4 space-y-3">
-            <p className="text-sm font-semibold text-white">Add an assumption</p>
+            <label htmlFor="new-assumption-text" className="text-sm font-semibold text-white">Add an assumption</label>
             <textarea
+              id="new-assumption-text"
               value={newText}
               onChange={e => setNewText(e.target.value)}
               placeholder="e.g. Users are willing to pay €20/month for this feature..."
               rows={2}
+              required
+              disabled={adding}
               className="w-full bg-black/40 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 resize-none focus:outline-none focus:border-purple-500"
               maxLength={500}
             />
@@ -336,50 +390,52 @@ export default function AssumptionTrackerPage() {
               <select
                 value={newType}
                 onChange={e => setNewType(e.target.value)}
+                aria-label="Assumption type"
+                disabled={adding}
                 className="bg-black/40 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
               >
-                {TIERS.filter(t => !['AI_RESEARCH'].includes(t.key)).map(t => (
+                {TIERS.filter(t => FOUNDER_ASSUMPTION_TYPES.has(t.key)).map(t => (
                   <option key={t.key} value={t.key}>{t.label}</option>
                 ))}
               </select>
               <Button type="submit" disabled={adding || !newText.trim()} size="sm"
+                aria-busy={adding}
                 className="bg-purple-500 hover:bg-purple-600 text-white text-xs">
-                {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save'}
+                {adding
+                  ? <><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> Saving…</>
+                  : 'Save assumption'}
               </Button>
-              <button type="button" onClick={() => setShowAdd(false)} className="text-xs text-gray-500 hover:text-gray-300">
+              <button type="button" onClick={() => { setShowAdd(false); setActionError(null) }} className="text-xs text-gray-500 hover:text-gray-300">
                 Cancel
               </button>
             </div>
-            {error && showAdd && (
-              <p className="text-xs text-red-400 mt-1" role="alert">{error}</p>
-            )}
           </form>
         )}
 
         {/* Loading */}
         {loading && (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin text-purple-400 mr-3" />
+          <div role="status" className="flex items-center justify-center py-16">
+            <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-purple-400 mr-3" />
             <span className="text-gray-400">Loading assumptions…</span>
           </div>
         )}
 
         {/* Error */}
         {!loading && error && (
-          <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 text-red-300 text-sm">{error}</div>
+          <div role="alert" className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 text-red-300 text-sm">{error}</div>
         )}
 
         {/* Empty state */}
         {!loading && !error && totalCount === 0 && (
           <div className="bg-gray-900/50 border border-gray-700/40 rounded-xl p-8 text-center">
-            <CheckCircle2 className="h-10 w-10 text-gray-600 mx-auto mb-4" />
+            <CheckCircle2 aria-hidden="true" className="h-10 w-10 text-gray-600 mx-auto mb-4" />
             <p className="text-white font-semibold mb-2">No assumptions tracked yet</p>
             <p className="text-gray-400 text-sm mb-5">
-              Complete Phase 2 to auto-generate AI assumptions, or add your own beliefs manually.
+              Add a hypothesis or belief. Phase 2 may also create template hypotheses from your answers.
             </p>
             <Button onClick={() => setShowAdd(true)} size="sm"
               className="bg-purple-500/15 border border-purple-500/25 text-purple-300 hover:bg-purple-500/25">
-              <Plus className="h-3.5 w-3.5 mr-1" /> Add first assumption
+              <Plus aria-hidden="true" className="h-3.5 w-3.5 mr-1" /> Add first assumption
             </Button>
           </div>
         )}
@@ -392,7 +448,10 @@ export default function AssumptionTrackerPage() {
           return (
             <section key={tier.key}>
               <button
+                type="button"
                 onClick={() => setExpandedGroups(prev => ({ ...prev, [tier.key]: !isOpen }))}
+                aria-expanded={isOpen}
+                aria-controls={`assumption-group-${tier.key}`}
                 className="w-full flex items-center justify-between mb-2 group"
               >
                 <div className="flex items-center gap-2">
@@ -402,11 +461,11 @@ export default function AssumptionTrackerPage() {
                   <span className="text-xs text-gray-600">{items.length}</span>
                 </div>
                 {isOpen
-                  ? <ChevronDown className="h-3.5 w-3.5 text-gray-600 group-hover:text-gray-400" />
-                  : <ChevronRight className="h-3.5 w-3.5 text-gray-600 group-hover:text-gray-400" />}
+                  ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-gray-600 group-hover:text-gray-400" />
+                  : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-gray-600 group-hover:text-gray-400" />}
               </button>
               {isOpen && (
-                <div className="space-y-2">
+                <div id={`assumption-group-${tier.key}`} className="space-y-2">
                   {items.map(a => (
                     <AssumptionCard
                       key={a.id}
@@ -448,7 +507,7 @@ export default function AssumptionTrackerPage() {
               Add evidence from real-world testing to upgrade assumption tiers
             </p>
             <Link to="/evidence-ledger" className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1">
-              Evidence Ledger <ArrowRight className="h-3 w-3" />
+              Evidence Ledger <ArrowRight aria-hidden="true" className="h-3 w-3" />
             </Link>
           </div>
         )}

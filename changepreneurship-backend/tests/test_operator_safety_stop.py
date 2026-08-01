@@ -301,12 +301,22 @@ def test_user_execution_stays_approved_and_paused_when_stopped(
             action_type="SEND_VALIDATION_OUTREACH",
             action_data={
                 "recipient_email": "recipient@example.test",
+                "subject": "Reviewed subject",
                 "message_body": "Message",
             },
         )
-        service.approve_action(action.id, user.id)
+        digest = action.to_dict()["content_hash"]
+        service.approve_action(
+            action.id,
+            user.id,
+            acknowledged_content_hash=digest,
+        )
 
-        result = service.prepare_execution(action.id, user.id)
+        result = service.prepare_execution(
+            action.id,
+            user.id,
+            acknowledged_content_hash=digest,
+        )
 
         assert result["action"]["approval_status"] == "APPROVED"
         assert result["execution_policy"]["blocked_reason"] == "operator_safety_stop"

@@ -24,15 +24,19 @@ from src.models.external_connection import (
     ExternalConnection,
 )
 from src.models.user_action import UserAction
+from src.routes import safety as safety_routes
 from src.services import email_smtp_executor as smtp_executor_module
 from src.services.email_smtp_executor import (
     EmailSmtpExecutor,
     validate_smtp_destination,
+    validate_smtp_destination_with_deadline,
 )
 from tests.smtp_process_target import (
     exit_smtp_process,
     report_smtp_process,
     stall_smtp_process,
+    stall_smtp_resolver_process,
+    stall_smtp_setup_resolver_process,
 )
 
 TEST_FERNET_KEY = base64.urlsafe_b64encode(bytes(range(32))).decode("ascii")
@@ -110,6 +114,22 @@ def _safe_dns_answer(_host, port, **_kwargs):
             ("8.8.8.8", port),
         ),
     ]
+
+
+def _use_inline_smtp_setup_resolution(monkeypatch):
+    """Keep DNS-answer unit tests in-process; production always uses spawn."""
+
+    def resolve_inline(host, port):
+        normalized_host, normalized_port, _addresses = (
+            validate_smtp_destination(host, port)
+        )
+        return normalized_host, normalized_port
+
+    monkeypatch.setattr(
+        safety_routes,
+        "validate_smtp_destination_with_deadline",
+        resolve_inline,
+    )
 
 
 def test_production_refuses_plaintext_external_connection_tokens(monkeypatch):
@@ -409,6 +429,43 @@ def test_isolated_smtp_process_enforces_wall_clock_cutoff_for_any_blocking_stage
     assert elapsed < timeout + 2.0
     assert raised.value.error_code == "SMTP_DELIVERY_TIMEOUT"
     assert raised.value.data_started is expected_data_started
+
+
+def test_isolated_smtp_process_includes_dns_resolution_in_wall_clock_cutoff():
+    timeout = 1.5
+    delivery = (
+        "smtp.example.test",
+        587,
+        (),
+        "sender@example.test",
+        "sender@example.test",
+        "recipient@example.test",
+        "test-password",
+        "Subject: Test\n\nBody",
+    )
+    started_at = time.monotonic()
+
+    with pytest.raises(
+        smtp_executor_module._SmtpDeliveryFailure,
+    ) as raised:
+        smtp_executor_module._run_smtp_delivery_with_deadline(
+            delivery,
+            timeout,
+            process_target=stall_smtp_resolver_process,
+        )
+
+    elapsed = time.monotonic() - started_at
+    assert elapsed < timeout + 2.0
+    assert raised.value.error_code == "SMTP_DELIVERY_TIMEOUT"
+    assert raised.value.data_started is False
+
+
+def test_isolated_smtp_setup_validation_returns_normalized_public_literal():
+    assert validate_smtp_destination_with_deadline(
+        "8.8.8.8",
+        465,
+        timeout=5.0,
+    ) == ("8.8.8.8", 465)
 
 
 def test_isolated_smtp_process_cuts_off_real_makefile_slow_drip():
@@ -788,6 +845,7 @@ def test_connection_creation_rejects_unsafe_smtp_destination_without_persisting(
     client,
     monkeypatch,
 ):
+    _use_inline_smtp_setup_resolution(monkeypatch)
     monkeypatch.setattr(
         smtp_executor_module.socket,
         "getaddrinfo",
@@ -825,11 +883,62 @@ def test_connection_creation_rejects_unsafe_smtp_destination_without_persisting(
         assert ExternalConnection.query.count() == 0
 
 
+def test_connection_creation_bounds_non_returning_smtp_resolver(
+    app,
+    client,
+    monkeypatch,
+):
+    timeout = 1.5
+
+    def resolve_with_short_deadline(host, port):
+        return validate_smtp_destination_with_deadline(
+            host,
+            port,
+            timeout=timeout,
+            process_target=stall_smtp_setup_resolver_process,
+        )
+
+    monkeypatch.setattr(
+        safety_routes,
+        "validate_smtp_destination_with_deadline",
+        resolve_with_short_deadline,
+    )
+    with app.app_context():
+        _user, headers = _authenticated_connection_owner()
+
+    started_at = time.monotonic()
+    response = client.post(
+        "/api/v1/connections",
+        headers=headers,
+        json={
+            "platform": "EMAIL",
+            "smtp_host": "smtp.stalled-resolver.example",
+            "smtp_port": 587,
+            "smtp_username": "sender@example.test",
+            "external_account_email": "sender@example.test",
+        },
+    )
+    elapsed = time.monotonic() - started_at
+
+    assert elapsed < timeout + 2.0
+    assert response.status_code == 400
+    assert response.json == {
+        "error": (
+            "SMTP destination must be a public hostname or IP address "
+            "using port 465 or 587"
+        ),
+        "success": False,
+    }
+    with app.app_context():
+        assert ExternalConnection.query.count() == 0
+
+
 def test_connection_creation_stores_only_normalized_safe_smtp_destination(
     app,
     client,
     monkeypatch,
 ):
+    _use_inline_smtp_setup_resolution(monkeypatch)
     monkeypatch.setattr(
         smtp_executor_module.socket,
         "getaddrinfo",
@@ -876,6 +985,7 @@ def test_new_smtp_connection_requires_one_explicit_ascii_sender_mailbox(
     monkeypatch,
     sender_address,
 ):
+    _use_inline_smtp_setup_resolution(monkeypatch)
     monkeypatch.setattr(
         smtp_executor_module.socket,
         "getaddrinfo",
@@ -1066,11 +1176,12 @@ def test_smtp_dispatch_pins_validated_ip_and_locks_fresh_connection(
         ).count() == 1
 
 
-def test_dns_rebinding_is_rejected_at_dispatch_without_provider_contact(
+def test_dns_rebinding_is_rejected_inside_bounded_dispatch_before_smtp_contact(
     app,
     client,
     monkeypatch,
 ):
+    _use_inline_smtp_setup_resolution(monkeypatch)
     answers = iter((
         [
             (
@@ -1097,7 +1208,7 @@ def test_dns_rebinding_is_rejected_at_dispatch_without_provider_contact(
         "getaddrinfo",
         lambda *_args, **_kwargs: next(answers),
     )
-    _forbid_smtp_delivery(monkeypatch)
+    _use_inline_smtp_protocol(monkeypatch)
     monkeypatch.setattr(
         smtp_executor_module,
         "require_capability_enabled",
@@ -1138,14 +1249,16 @@ def test_dns_rebinding_is_rejected_at_dispatch_without_provider_contact(
         db.session.add(action)
         db.session.commit()
 
-        with pytest.raises(RuntimeError, match="SMTP destination is not permitted"):
+        with pytest.raises(RuntimeError, match="SMTP_DELIVERY_FAILED"):
             EmailSmtpExecutor().execute(
                 action,
                 user_id,
                 connection_id=created.json["connection"]["id"],
             )
 
-        assert EmailSendLog.query.filter_by(action_id=action.id).count() == 0
+        attempt = EmailSendLog.query.filter_by(action_id=action.id).one()
+        assert attempt.status == "FAILED"
+        assert attempt.smtp_response == "SMTP_DELIVERY_FAILED (ValueError)"
 
 
 @pytest.mark.parametrize(

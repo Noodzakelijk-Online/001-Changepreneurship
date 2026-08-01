@@ -15,6 +15,7 @@ ANONYMOUS_API_ENDPOINTS = MappingProxyType({
     "ai.health_check": "health",
     "dashboard.dashboard_health_check": "health",
     "billing.stripe_webhook": "signed_webhook",
+    "privacy.recover_account_deletion": "erasure_receipt_bearer",
     "sandbox.sandbox_receive": "signed_callback",
     "cors_preflight": "cors_preflight",
 })

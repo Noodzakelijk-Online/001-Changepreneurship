@@ -97,19 +97,16 @@ def _is_checkout_reconciliation_update(session, instance) -> bool:
 def _reject_deleted_account_writes(session, _flush_context, _instances):
     """Keep in-flight owner writes from recreating data after account deletion."""
     candidate_ids = set()
-    for instance in (*session.new, *session.dirty):
-        # A signed late payment may arrive after account erasure. Permit only
-        # lifecycle updates to the already-existing minimal liability record;
-        # inserts and purchase/user/value mutations remain tombstone-blocked.
-        if _is_checkout_reconciliation_update(session, instance):
-            continue
+    write_candidate_ids = set()
+    for instance in (*session.new, *session.dirty, *session.deleted):
+        instance_candidate_ids = set()
         if isinstance(instance, User) and instance.id is not None:
-            candidate_ids.add(instance.id)
+            instance_candidate_ids.add(instance.id)
         table = getattr(instance, '__table__', None)
         if table is not None:
             state = sa_inspect(instance)
             is_new = instance in session.new
-            candidate_ids.update(
+            instance_candidate_ids.update(
                 referenced_id
                 for foreign_key in table.foreign_keys
                 if foreign_key.column.table.name == 'user'
@@ -122,7 +119,7 @@ def _reject_deleted_account_writes(session, _flush_context, _instances):
                 if referenced_id is not None
             )
         # Keep guarding legacy owner columns that may not declare an FK.
-        candidate_ids.update(
+        instance_candidate_ids.update(
             referenced_id
             for referenced_id in (
                 getattr(instance, 'user_id', None),
@@ -130,6 +127,17 @@ def _reject_deleted_account_writes(session, _flush_context, _instances):
             )
             if referenced_id is not None
         )
+        candidate_ids.update(instance_candidate_ids)
+
+        # Deletion-only cleanup still participates in the owner fence, but it
+        # cannot recreate account data and therefore remains allowed after the
+        # owner has been tombstoned. A signed late payment is the only allowed
+        # dirty-row exception for an already-existing minimal liability record.
+        if (
+            instance not in session.deleted
+            and not _is_checkout_reconciliation_update(session, instance)
+        ):
+            write_candidate_ids.update(instance_candidate_ids)
     if not candidate_ids:
         return
 
@@ -138,7 +146,11 @@ def _reject_deleted_account_writes(session, _flush_context, _instances):
     # requests that started before the purge therefore fail before inserting
     # anything after the deletion commits.
     locked_users = lock_user_rows_for_update(candidate_ids, session=session)
-    if any(password_hash == _DELETED_ACCOUNT_PASSWORD_SENTINEL for _, password_hash in locked_users):
+    if any(
+        user_id in write_candidate_ids
+        and password_hash == _DELETED_ACCOUNT_PASSWORD_SENTINEL
+        for user_id, password_hash in locked_users
+    ):
         raise ValueError('deleted accounts cannot receive new data')
 
 class User(db.Model):
@@ -274,7 +286,9 @@ class AssessmentResponse(db.Model):
         return None
     
     def set_response_value(self, value):
-        if isinstance(value, (dict, list)):
+        if value is None:
+            self.response_value = None
+        elif isinstance(value, (dict, list)):
             self.response_value = json.dumps(value)
         else:
             self.response_value = str(value)

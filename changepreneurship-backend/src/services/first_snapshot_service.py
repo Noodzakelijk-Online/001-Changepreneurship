@@ -18,6 +18,8 @@ Computes:
 All logic is deterministic rule-based — AI may later explain it, not decide it.
 """
 import logging
+import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -35,14 +37,57 @@ _STARTING_POINT_PHASE = {
     'regulated_high_risk':  1,
 }
 
-# ── Regulated / high-risk keyword patterns ────────────────────────────────────
-_REGULATED_KEYWORDS = (
-    'health', 'medical', 'pharma', 'drug', 'finance', 'financial', 'bank',
-    'insurance', 'legal', 'law', 'crypto', 'blockchain', 'weapon', 'defense',
-    'nuclear', 'alcohol', 'cannabis', 'cbd', 'gambling', 'child', 'childcare',
-    'education children', 'school', 'surveillance', 'biometric', 'gdpr',
-    'data broker', 'credit score', 'lending', 'fda', 'hipaa', 'sec',
+_BROAD_AUDIENCE_PHRASES = (
+    'everyone',
+    'all businesses',
+    'iedereen',
+    'alle bedrijven',
 )
+
+# ── Regulated / high-risk keyword patterns ────────────────────────────────────
+# This boolean taxonomy must remain a superset of professional-review rules:
+# onboarding must never mark a venture safe when professional review blocks it.
+_REGULATED_KEYWORDS = (
+    'legal', 'law', 'lawyer', 'lawyers', 'attorney', 'litigation', 'contract',
+    'intellectual property', 'employment law', 'paralegal', 'solicitor',
+    'barrister', 'court', 'arbitration',
+    'health', 'healthcare', 'medical', 'clinical', 'diagnosis', 'treatment',
+    'therapy', 'pharma', 'pharmaceutical', 'pharmaceuticals', 'drug', 'drugs',
+    'medicine', 'hospital', 'patient', 'mental health', 'wellness', 'nursing',
+    'dentist', 'surgeon', 'prescription', 'fda', 'hipaa', 'ce marking',
+    'surveillance', 'biometric', 'biometrics', 'gdpr', 'data broker',
+    'finance', 'financial', 'bank', 'banks', 'banking', 'investment', 'trading',
+    'broker', 'lending', 'credit', 'credit score', 'loan', 'mortgage',
+    'insurance', 'cryptocurrency', 'crypto', 'blockchain', 'blockchain token',
+    'defi', 'wallet', 'payment', 'payments', 'money transmission', 'fx', 'forex',
+    'securities', 'sec filing', 'sec regulation', 'sec compliance',
+    'sec reporting', 'sec registration', 'sec enforcement',
+    'securities and exchange commission', 'fca', 'mifid', 'aml', 'kyc',
+    'regulated financial',
+    'employment', 'hr software', 'hiring', 'recruitment', 'payroll', 'patent',
+    'trademark', 'copyright', 'licensing', 'ip rights', 'non-compete',
+    'non-disclosure',
+    'safety critical', 'aerospace', 'aviation', 'automotive', 'self-driving',
+    'autonomous vehicle', 'nuclear', 'industrial safety', 'construction safety',
+    'fire safety', 'electrical safety', 'weapon', 'weapons', 'defense',
+    'military', 'explosive', 'pyrotechnic',
+    'child', 'children', 'childcare', 'education children', 'school', 'schools',
+    'public school',
+    'government', 'public sector', 'council', 'nhs', 'government contract',
+    'procurement', 'g-cloud', 'public service', 'public services', 'ministry', 'department',
+    'local authority', 'tender',
+    'alcohol', 'cannabis', 'cbd', 'gambling', 'food',
+    # Supported Dutch onboarding vocabulary and ordinary inflections.
+    'zorg', 'gezondheid', 'gezondheidszorg', 'medisch', 'medische', 'farmacie',
+    'farmaceutisch', 'farmaceutische', 'geneesmiddel', 'geneesmiddelen',
+    'financiën', 'financien', 'financieel', 'financiële', 'financiele',
+    'bankieren', 'verzekering', 'verzekeringen', 'juridisch', 'juridische',
+    'advocaat', 'advocaten', 'wapen', 'wapens', 'defensie', 'kind', 'kinderen',
+    'onderwijs', 'scholen', 'gegevensprivacy', 'gegevensmakelaar',
+    'biometrisch', 'biometrische', 'krediet', 'lening', 'leningen', 'voedsel',
+    'gokken', 'kansspel', 'kansspelen', 'overheid', 'publieke sector',
+)
+_TOKEN_PATTERN = re.compile(r'[^\W_]+', re.UNICODE)
 
 _EVIDENCE_CHOICES = {
     'none': False,
@@ -66,6 +111,109 @@ _TIME_CHOICES = {
 
 def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ''
+
+
+def normalize_tokens(value: Any) -> str:
+    normalized = unicodedata.normalize('NFKC', str(value or '')).lower()
+    return ' '.join(_TOKEN_PATTERN.findall(normalized))
+
+
+def _contains_sec_acronym(value: Any) -> bool:
+    normalized = unicodedata.normalize('NFKC', str(value or ''))
+    return 'SEC' in _TOKEN_PATTERN.findall(normalized)
+
+
+_IRREGULAR_PLURALS = {
+    'child': 'children',
+    'diagnosis': 'diagnoses',
+}
+
+
+def _normalized_phrase_variants(value: Any) -> tuple[str, ...]:
+    """Return exact-token variants for a phrase's common English plural."""
+    normalized = normalize_tokens(value)
+    if not normalized:
+        return ()
+    words = normalized.split()
+    last = words[-1]
+    plural = _IRREGULAR_PLURALS.get(last)
+    if plural is None and not last.endswith('s'):
+        if len(last) > 1 and last.endswith('y') and last[-2] not in 'aeiou':
+            plural = f'{last[:-1]}ies'
+        elif last.endswith(('x', 'z', 'ch', 'sh')):
+            plural = f'{last}es'
+        else:
+            plural = f'{last}s'
+    if not plural or plural == last:
+        return (normalized,)
+    return (normalized, ' '.join([*words[:-1], plural]))
+
+
+_REGULATED_PHRASES = tuple(
+    variant
+    for keyword in _REGULATED_KEYWORDS
+    for variant in _normalized_phrase_variants(keyword)
+)
+
+
+def normalized_token_text(value: Any) -> str:
+    """Return one token-normalized string padded for phrase-boundary checks."""
+    return f' {normalize_tokens(value)} '
+
+
+def normalized_text_contains_phrase(
+    normalized_text: str,
+    phrase: Any,
+) -> bool:
+    """Match a phrase in an already-normalized and boundary-padded string."""
+    normalized_phrase = normalize_tokens(phrase)
+    return bool(normalized_phrase) and f' {normalized_phrase} ' in normalized_text
+
+
+def normalized_text_contains_regulated_phrase(
+    normalized_text: str,
+    phrase: Any,
+) -> bool:
+    """Match one regulated phrase including its controlled plural variant."""
+    return any(
+        normalized_text_contains_phrase(normalized_text, variant)
+        for variant in _normalized_phrase_variants(phrase)
+    )
+
+
+def contains_normalized_phrase(
+    value: Any,
+    phrase: Any,
+) -> bool:
+    """Match a normalized phrase on token boundaries."""
+    return normalized_text_contains_phrase(
+        normalized_token_text(value),
+        phrase,
+    )
+
+
+def contains_regulated_phrase(value: Any) -> bool:
+    """Match the canonical regulated-domain phrases on normalized tokens."""
+    normalized_text = normalized_token_text(value)
+    return _contains_sec_acronym(value) or any(
+        normalized_text_contains_phrase(normalized_text, phrase)
+        for phrase in _REGULATED_PHRASES
+    )
+
+
+def _has_problem_statement(value: Any) -> bool:
+    return len(_text(value)) >= 20
+
+
+def _has_specific_audience(value: Any) -> bool:
+    audience = _text(value)
+    if len(audience) < 15:
+        return False
+    normalized_audience = normalized_token_text(audience)
+    return not any(
+        normalized_text_contains_phrase(normalized_audience, phrase)
+        for phrase in _BROAD_AUDIENCE_PHRASES
+    )
 
 
 class FirstSnapshotService:
@@ -109,7 +257,7 @@ class FirstSnapshotService:
         evidence = _text(answers.get('q_evidence')).lower()
         problem = _text(answers.get('q_problem'))
         who = _text(answers.get('q_who'))
-        fear = _text(answers.get('q_fear')).lower()
+        fear = _text(answers.get('q_fear'))
         regulatory = _text(answers.get('q_regulatory')).lower()
 
         # ── Signals ──────────────────────────────────────────────────────
@@ -131,18 +279,16 @@ class FirstSnapshotService:
                 any(word in evidence for word in ['none', 'no proof', 'zero', 'nothing'])
                 or len(evidence) < 10
             )
-        no_problem  = len(problem.strip()) < 20
-        broad_who   = len(who.strip()) < 15 or 'everyone' in who.lower()
-
-        has_problem  = not no_problem
-        has_who      = not broad_who
+        has_problem = _has_problem_statement(problem)
+        has_who = _has_specific_audience(who)
+        no_problem = not has_problem
 
         # ── Regulated / high-risk classification ─────────────────────────
-        combined_text = ' '.join([problem, who, regulatory, fear]).lower()
+        combined_text = ' '.join([problem, who, regulatory, fear])
         is_regulated = (
             starting_point == 'regulated_high_risk'
             or regulatory in {'yes', 'unsure'}
-            or any(kw in combined_text for kw in _REGULATED_KEYWORDS)
+            or contains_regulated_phrase(combined_text)
         )
 
         regulatory_caution: Optional[str] = None

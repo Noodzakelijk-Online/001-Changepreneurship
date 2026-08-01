@@ -11,7 +11,7 @@ frontend state, or hardcoded assumptions.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from flask import jsonify
 
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 ALWAYS_ACCESSIBLE_PHASE = 'self_discovery'
 
 # Human-readable phase names for error messages.
-PHASE_NAMES: Dict[str, str] = {
+PHASE_NAMES: dict[str, str] = {
     'self_discovery':            'Self Discovery',
     'idea_discovery':            'Idea Discovery',
     'market_research':           'Market Research',
@@ -31,29 +31,85 @@ PHASE_NAMES: Dict[str, str] = {
     'business_prototype_testing':'Business Prototype Testing',
 }
 
+ALLOWED_GATE_STATUSES = frozenset({
+    'NOT_STARTED',
+    'IN_PROGRESS',
+    'DRAFT_COMPLETE',
+    'VALIDATED_COMPLETE',
+})
 
-def get_phase_access(user_id: int, phase_id: str) -> Dict[str, Any]:
+
+def _unavailable_access() -> dict[str, Any]:
+    """Return one sanitized fail-closed verdict for invalid state."""
+    return {
+        'allowed': False,
+        'gate': {
+            'status': 'BLOCKED',
+            'lock_reason': 'Phase access check unavailable. Please try again.',
+            'unlock_conditions': [],
+        },
+    }
+
+
+def get_phase_access(user_id: int, phase_id: str) -> dict[str, Any]:
     """
     Return access verdict for (user, phase_id) based on live VentureState.
 
     Returns:
         {
             'allowed': bool,
-            'gate': dict,   # the phase gate from VentureState (may be empty)
+            'gate': dict,   # validated phase gate or sanitized denial gate
         }
+
+    Transaction contract:
+        This helper acquires the stable owner-row lock, then performs a fresh,
+        non-committing gate computation. The caller must keep this transaction
+        open through its mutation and final commit or rollback.
     """
-    if phase_id == ALWAYS_ACCESSIBLE_PHASE:
-        return {'allowed': True, 'gate': {}}
+    if phase_id not in PHASE_NAMES:
+        return _unavailable_access()
 
     try:
+        from src.models.assessment import lock_user_rows_for_update
         from src.services.venture_state_service import VentureStateService
-        state = VentureStateService().get_or_compute(user_id)
-        gate = state.get('phase_gates', {}).get(phase_id, {})
-        locked = bool(gate.get('locked')) or gate.get('status') == 'BLOCKED'
-        return {
-            'allowed': not locked,
-            'gate': gate,
-        }
+
+        locked_users = lock_user_rows_for_update({user_id})
+        if len(locked_users) != 1:
+            return _unavailable_access()
+
+        # Phase 1 has no prerequisite, but its writes still hold the owner fence
+        # because its state is a prerequisite for Phase 2 authorization.
+        if phase_id == ALWAYS_ACCESSIBLE_PHASE:
+            return {'allowed': True, 'gate': {}}
+
+        # A write decision must reflect current prerequisites while the shared
+        # owner fence prevents concurrent prerequisite revocation.
+        state = VentureStateService().compute_phase_gates_for_authorization(
+            user_id
+        )
+        if not isinstance(state, dict) or '_error' in state:
+            return _unavailable_access()
+
+        phase_gates = state.get('phase_gates')
+        if not isinstance(phase_gates, dict):
+            return _unavailable_access()
+
+        gate = phase_gates.get(phase_id)
+        if not isinstance(gate, dict):
+            return _unavailable_access()
+
+        locked = gate.get('locked')
+        blocked = gate.get('blocked')
+        status = gate.get('status')
+        if (
+            locked is False
+            and blocked is False
+            and status in ALLOWED_GATE_STATUSES
+        ):
+            return {'allowed': True, 'gate': gate}
+        if locked is True and blocked is True and status == 'BLOCKED':
+            return {'allowed': False, 'gate': gate}
+        return _unavailable_access()
     except Exception as exc:
         logger.error(
             '[PhaseAccess] get_phase_access failed '
@@ -63,10 +119,7 @@ def get_phase_access(user_id: int, phase_id: str) -> Dict[str, Any]:
             type(exc).__name__,
         )
         # Fail safe: deny if we cannot determine the gate status.
-        return {
-            'allowed': False,
-            'gate': {'lock_reason': 'Phase access check unavailable. Please try again.'},
-        }
+        return _unavailable_access()
 
 
 def require_phase_unlocked(user_id: int, phase_id: str):
@@ -89,11 +142,22 @@ def require_phase_unlocked(user_id: int, phase_id: str):
 
     gate = access['gate']
     phase_name = PHASE_NAMES.get(phase_id, phase_id)
+    lock_reason = gate.get('lock_reason')
+    if not isinstance(lock_reason, str) or not lock_reason.strip():
+        lock_reason = (
+            f'{phase_name} is locked. Complete the previous phase first.'
+        )
+    unlock_conditions = gate.get('unlock_conditions')
+    if not (
+        isinstance(unlock_conditions, list)
+        and all(isinstance(item, str) for item in unlock_conditions)
+    ):
+        unlock_conditions = []
     return jsonify({
         'error': 'PHASE_LOCKED',
         'phase_id': phase_id,
         'phase_name': phase_name,
-        'status': gate.get('status', 'BLOCKED'),
-        'lock_reason': gate.get('lock_reason', f'{phase_name} is locked. Complete the previous phase first.'),
-        'unlock_conditions': gate.get('unlock_conditions', []),
+        'status': 'BLOCKED',
+        'lock_reason': lock_reason,
+        'unlock_conditions': unlock_conditions,
     }), 403

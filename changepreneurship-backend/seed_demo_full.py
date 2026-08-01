@@ -1,4 +1,6 @@
 """Seed the deterministic fully validated fixture used by Playwright."""
+from uuid import uuid4
+
 from src.main import app
 from src.models.assessment import db, User
 from src.models.business_development import VentureEnvironment
@@ -35,18 +37,12 @@ def _reset_existing_fixture_user():
     if existing is None:
         return
 
-    result = DataPrivacyService().delete_account(existing.id)
+    result = DataPrivacyService().delete_account(existing.id, str(uuid4()))
     if not result.get('is_complete'):
         raise RuntimeError(f'Could not reset demo_full fixture: {result.get("error", "unknown error")}')
 
-    # DataPrivacyService intentionally retains an anonymized account. Restore
-    # the stable fixture identity so the next generator call reuses this user
-    # while all assessments, evidence, actions, and history start empty.
-    existing = db.session.get(User, existing.id)
-    existing.username = USERNAME
-    existing.email = EMAIL
-    existing.password_hash = generate_password_hash(PASSWORD)
-    db.session.commit()
+    # The immutable erasure receipt keeps this tombstone deleted. The generator
+    # creates a fresh fixture account under the now-available stable username.
 
 
 def seed_demo_full():

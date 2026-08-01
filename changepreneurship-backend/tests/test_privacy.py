@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime
+from uuid import uuid4
 
 import pytest
 
@@ -31,6 +32,7 @@ from src.models.workspace import (
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsReportService
 from src.services import credit_service
+from src.utils import redis_client
 
 
 def _register(client, username: str):
@@ -46,6 +48,13 @@ def _register(client, username: str):
 
 def _headers(registration: dict):
     return {'Authorization': f"Bearer {registration['session_token']}"}
+
+
+def _deletion_payload(operation_id=None):
+    return {
+        'confirm': 'DELETE MY ACCOUNT',
+        'deletion_operation_id': operation_id or str(uuid4()),
+    }
 
 
 def test_privacy_export_redacts_credentials_without_removing_usage_token_counts():
@@ -141,7 +150,7 @@ def test_privacy_deletion_failure_hides_private_exception_details(
     registration = _register(client, 'privacy_deletion_failure')
     private_detail = 'private-deletion-founder-data'
 
-    def fail_deletion(_user_id):
+    def fail_deletion(_user_id, _operation_hash):
         raise RuntimeError(private_detail)
 
     monkeypatch.setattr(
@@ -156,7 +165,7 @@ def test_privacy_deletion_failure_hides_private_exception_details(
         response = client.post(
             '/api/v1/privacy/delete-account',
             headers=_headers(registration),
-            json={'confirm': 'DELETE MY ACCOUNT'},
+            json=_deletion_payload(),
         )
 
     assert response.status_code == 500
@@ -169,6 +178,10 @@ def test_privacy_deletion_failure_hides_private_exception_details(
     assert 'RuntimeError' in caplog.text
     assert private_detail not in caplog.text
     assert private_detail not in response.get_data(as_text=True)
+    assert not any(
+        header.startswith('session_token=;')
+        for header in response.headers.getlist('Set-Cookie')
+    )
 
 
 @pytest.mark.parametrize('path', (
@@ -332,16 +345,30 @@ def test_privacy_delete_requires_confirmation_and_invalidates_the_session(app, c
     missing_confirmation = client.post('/api/v1/privacy/delete-account', headers=headers, json={})
 
     assert missing_confirmation.status_code == 422
+    invalid_operation = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=headers,
+        json={
+            'confirm': 'DELETE MY ACCOUNT',
+            'deletion_operation_id': 'not-a-recovery-uuid',
+        },
+    )
+    assert invalid_operation.status_code == 422
+    assert invalid_operation.json['code'] == 'invalid_deletion_operation'
 
     deleted = client.post(
         '/api/v1/privacy/delete-account',
         headers=headers,
-        json={'confirm': 'DELETE MY ACCOUNT'},
+        json=_deletion_payload(),
     )
 
     assert deleted.status_code == 200
     assert deleted.json['is_complete'] is True
     assert deleted.json['counts']['user_anonymized'] == 1
+    assert any(
+        header.startswith('session_token=;') and 'Path=/' in header
+        for header in deleted.headers.getlist('Set-Cookie')
+    )
     assert client.get('/api/v1/privacy/export', headers=headers).status_code == 401
     with app.app_context():
         user = db.session.get(User, registration['user']['id'])
@@ -361,6 +388,67 @@ def test_privacy_delete_requires_confirmation_and_invalidates_the_session(app, c
         assert MvpFounderReadinessProfile.query.filter_by(user_id=user.id).count() == 0
         assert BlockerEvent.query.filter_by(user_id=user.id).count() == 0
         assert Venture.query.filter_by(user_id=user.id).count() == 0
+
+
+def test_lost_delete_response_is_recovered_without_an_erased_session(app, client):
+    registration = _register(client, 'privacy_lost_http_success')
+    operation_id = str(uuid4())
+
+    deleted = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(registration),
+        json=_deletion_payload(operation_id),
+    )
+    assert deleted.status_code == 200
+    original_receipt_id = deleted.json['receipt_id']
+
+    anonymous_client = app.test_client()
+    recovered = anonymous_client.post(
+        '/api/v1/privacy/delete-account/recover',
+        json={'deletion_operation_id': operation_id},
+    )
+    repeated = anonymous_client.post(
+        '/api/v1/privacy/delete-account/recover',
+        json={'deletion_operation_id': operation_id},
+    )
+
+    assert recovered.status_code == repeated.status_code == 200
+    assert recovered.json == repeated.json
+    assert recovered.json['receipt_id'] == original_receipt_id
+    assert recovered.json['is_complete'] is True
+    assert set(recovered.json) == {
+        'deleted_at',
+        'is_complete',
+        'receipt_id',
+    }
+    assert any(
+        header.startswith('session_token=;') and 'Path=/' in header
+        for header in recovered.headers.getlist('Set-Cookie')
+    )
+
+
+def test_deletion_recovery_unknown_and_invalid_bearers_fail_identically(
+    app,
+    client,
+):
+    invalid = client.post(
+        '/api/v1/privacy/delete-account/recover',
+        json={'deletion_operation_id': 'founder@example.test'},
+    )
+    unknown = client.post(
+        '/api/v1/privacy/delete-account/recover',
+        json={'deletion_operation_id': str(uuid4())},
+    )
+
+    assert invalid.status_code == unknown.status_code == 404
+    assert invalid.json == unknown.json == {
+        'error': 'Deletion receipt not found',
+        'success': False,
+    }
+    assert not any(
+        header.startswith('session_token=;')
+        for header in invalid.headers.getlist('Set-Cookie')
+    )
 
 
 def test_privacy_delete_fences_and_removes_only_the_owners_insights_cache(
@@ -401,7 +489,7 @@ def test_privacy_delete_fences_and_removes_only_the_owners_insights_cache(
     deleted = client.post(
         '/api/v1/privacy/delete-account',
         headers=_headers(registration),
-        json={'confirm': 'DELETE MY ACCOUNT'},
+        json=_deletion_payload(),
     )
 
     assert deleted.status_code == 200
@@ -413,6 +501,90 @@ def test_privacy_delete_fences_and_removes_only_the_owners_insights_cache(
         for key in redis.values
     )
     assert redis.values[f'insights:report:{other_id}:first'] == 'other-report'
+
+
+def test_privacy_delete_evicts_every_cached_session(app, client, monkeypatch):
+    class RecordingRedis:
+        def __init__(self):
+            self.values = {}
+
+        def set(self, key, value, ex=None):
+            self.values[key] = str(value)
+            return True
+
+        def get(self, key):
+            return self.values.get(key)
+
+        def scan_iter(self, pattern):
+            prefix = pattern.removesuffix('*')
+            return [key for key in self.values if key.startswith(prefix)]
+
+        def delete(self, key):
+            return int(self.values.pop(key, None) is not None)
+
+    redis = RecordingRedis()
+    monkeypatch.setattr(redis_client, 'get_redis', lambda: redis)
+    monkeypatch.setattr(
+        InsightsReportService,
+        '_get_redis',
+        lambda _service: redis,
+    )
+    registration = _register(client, 'privacy_session_cache')
+    login = client.post('/api/auth/login', json={
+        'username': 'privacy_session_cache',
+        'password': 'SecurePass123!',
+    })
+    assert login.status_code == 200
+    tokens = [registration['session_token'], login.json['session_token']]
+    assert all(f'session:{token}' in redis.values for token in tokens)
+
+    deleted = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(registration),
+        json=_deletion_payload(),
+    )
+
+    assert deleted.status_code == 200
+    assert deleted.json['is_complete'] is True
+    assert all(f'session:{token}' not in redis.values for token in tokens)
+    for token in tokens:
+        assert client.get(
+            '/api/auth/verify',
+            headers={'Authorization': f'Bearer {token}'},
+        ).status_code == 401
+
+
+def test_privacy_delete_rolls_back_when_configured_session_cache_is_unavailable(
+    app,
+    client,
+    monkeypatch,
+):
+    monkeypatch.setenv('REDIS_URL', 'redis://configured-but-unavailable.test/0')
+    monkeypatch.setattr(redis_client, 'get_redis', lambda: None)
+    monkeypatch.setattr(
+        InsightsReportService,
+        'invalidate_cache',
+        lambda *_: True,
+    )
+    registration = _register(client, 'privacy_session_cache_failure')
+    user_id = registration['user']['id']
+
+    response = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(registration),
+        json=_deletion_payload(),
+    )
+
+    assert response.status_code == 500
+    assert response.json['is_complete'] is False
+    assert response.json['receipt_id'] is None
+    assert response.json['code'] == 'session_cache_eviction_failed'
+    with app.app_context():
+        assert db.session.get(User, user_id).password_hash != 'DELETED'
+        from src.models.account_erasure_receipt import AccountErasureReceipt
+        assert AccountErasureReceipt.query.filter_by(
+            anonymized_user_id=user_id,
+        ).count() == 0
 
 
 def test_privacy_delete_fails_closed_when_insights_cache_cannot_be_fenced(
@@ -436,7 +608,7 @@ def test_privacy_delete_fails_closed_when_insights_cache_cannot_be_fenced(
     response = client.post(
         '/api/v1/privacy/delete-account',
         headers=_headers(registration),
-        json={'confirm': 'DELETE MY ACCOUNT'},
+        json=_deletion_payload(),
     )
 
     assert response.status_code == 500
@@ -472,7 +644,7 @@ def test_privacy_delete_refuses_to_claim_success_while_a_recurring_subscription_
     response = client.post(
         '/api/v1/privacy/delete-account',
         headers=headers,
-        json={'confirm': 'DELETE MY ACCOUNT'},
+        json=_deletion_payload(),
     )
 
     assert response.status_code == 409
@@ -533,6 +705,49 @@ def test_deleted_account_cannot_receive_new_owner_rows(app):
         db.session.rollback()
 
 
+def test_deleted_account_can_remove_lingering_owner_rows(app):
+    with app.app_context():
+        user = User(
+            username='privacy_deleted_cleanup_owner',
+            email='privacy_deleted_cleanup_owner@example.test',
+            password_hash='hashed',
+        )
+        db.session.add(user)
+        db.session.flush()
+        lingering_entry = EvidenceLedgerEntry(
+            user_id=user.id,
+            evidence_type='customer_interview',
+            strength='DIRECT',
+            description='legacy row awaiting deletion-only cleanup',
+        )
+        db.session.add(lingering_entry)
+        db.session.commit()
+
+        user.password_hash = 'DELETED'
+        db.session.commit()
+        lingering_entry_id = lingering_entry.id
+
+        db.session.delete(lingering_entry)
+        db.session.commit()
+
+        assert db.session.get(EvidenceLedgerEntry, lingering_entry_id) is None
+
+        db.session.add(EvidenceLedgerEntry(
+            user_id=user.id,
+            evidence_type='customer_interview',
+            strength='DIRECT',
+            description='must still be rejected after deletion-only cleanup',
+        ))
+        with pytest.raises(ValueError, match='deleted accounts cannot receive new data'):
+            db.session.commit()
+        db.session.rollback()
+
+        user.last_login = datetime.utcnow()
+        with pytest.raises(ValueError, match='deleted accounts cannot receive new data'):
+            db.session.commit()
+        db.session.rollback()
+
+
 def test_privacy_delete_rolls_back_when_a_purge_step_fails(app, client, monkeypatch):
     registration = _register(client, 'privacy_rollback_owner')
     headers = _headers(registration)
@@ -565,7 +780,7 @@ def test_privacy_delete_rolls_back_when_a_purge_step_fails(app, client, monkeypa
     response = client.post(
         '/api/v1/privacy/delete-account',
         headers=headers,
-        json={'confirm': 'DELETE MY ACCOUNT'},
+        json=_deletion_payload(),
     )
 
     assert response.status_code == 500
@@ -615,7 +830,7 @@ def test_privacy_delete_purges_every_mapped_user_owned_model_and_child_rows(app,
     response = client.post(
         '/api/v1/privacy/delete-account',
         headers=headers,
-        json={'confirm': 'DELETE MY ACCOUNT'},
+        json=_deletion_payload(),
     )
 
     assert response.status_code == 200
@@ -648,7 +863,7 @@ def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_me
             WorkspaceInvitation(
                 workspace_id=shared_workspace.id,
                 email_digest=invitation_email_digest(
-                    owner['user']['email'], app.config['SECRET_KEY']
+                    owner['user']['email'], app.config['INVITATION_LOOKUP_KEY']
                 ),
                 token_hash='1' * 64,
                 role='reviewer',
@@ -657,7 +872,7 @@ def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_me
             WorkspaceInvitation(
                 workspace_id=shared_workspace.id,
                 email_digest=invitation_email_digest(
-                    member['user']['email'], app.config['SECRET_KEY']
+                    member['user']['email'], app.config['INVITATION_LOOKUP_KEY']
                 ),
                 token_hash='2' * 64,
                 role='member',
@@ -743,7 +958,7 @@ def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_me
     deleted = client.post(
         '/api/v1/privacy/delete-account',
         headers=_headers(owner),
-        json={'confirm': 'DELETE MY ACCOUNT'},
+        json=_deletion_payload(),
     )
 
     assert deleted.status_code == 200
@@ -777,3 +992,56 @@ def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_me
         assert member_action.audit_trail[0]['by'] == 'deleted_user'
         assert member_action.audit_trail[0]['data']['reviewer_user_id'] is None
         assert member_action.audit_trail[0]['data']['subject_user_id'] == member_id
+
+
+def test_secret_key_rotation_does_not_leave_the_deleted_invitee_digest(
+    app,
+    client,
+):
+    owner = _register(client, 'privacy_invite_rotation_owner')
+    target = _register(client, 'privacy_invite_rotation_target')
+    other = _register(client, 'privacy_invite_rotation_other')
+    workspace = client.post(
+        '/api/v1/workspaces',
+        headers=_headers(owner),
+        json={'name': 'Rotation-safe invitations'},
+    )
+    assert workspace.status_code == 201
+    workspace_id = workspace.json['workspace']['id']
+    for registration in (target, other):
+        invited = client.post(
+            f'/api/v1/workspaces/{workspace_id}/members',
+            headers=_headers(owner),
+            json={
+                'email': registration['user']['email'],
+                'role': 'member',
+            },
+        )
+        assert invited.status_code == 202
+
+    with app.app_context():
+        target_digest = invitation_email_digest(target['user']['email'])
+        other_digest = invitation_email_digest(other['user']['email'])
+        assert WorkspaceInvitation.query.filter_by(
+            workspace_id=workspace_id,
+            email_digest=target_digest,
+        ).count() == 1
+        app.config['SECRET_KEY'] = 'rotated-session-secret'
+
+    deleted = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(target),
+        json=_deletion_payload(),
+    )
+
+    assert deleted.status_code == 200
+    with app.app_context():
+        assert WorkspaceInvitation.query.filter_by(
+            workspace_id=workspace_id,
+            email_digest=target_digest,
+        ).count() == 0
+        surviving = WorkspaceInvitation.query.filter_by(
+            workspace_id=workspace_id,
+        ).one()
+        assert surviving.email_digest == other_digest
+        assert surviving.status == 'PENDING'

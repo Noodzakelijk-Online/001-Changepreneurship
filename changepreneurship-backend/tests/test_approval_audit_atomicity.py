@@ -20,7 +20,7 @@ def test_approval_audit_is_atomic_and_survives_later_cancellation(
         db.session.flush()
         action = UserAction(
             user_id=user.id,
-            action_type='SEND_OUTREACH',
+            action_type='HIGH_IMPACT_ACTION',
             approval_status='PROPOSED',
             audit_trail=[],
         )

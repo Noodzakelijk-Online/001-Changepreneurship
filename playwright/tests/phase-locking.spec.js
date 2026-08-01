@@ -14,6 +14,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
+import { phase1IdempotencyHeaders } from './phase1-fixture.js'
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000'
 
@@ -230,7 +231,10 @@ test('POST /api/v1/phase1/submit is NOT blocked for draft user', async ({ reques
   // Phase 1 must not return 403
   const resp = await request.post(`${BASE}/api/v1/phase1/submit`, {
     data: { responses: {} },
-    headers: { Authorization: `Bearer ${_draftToken}` },
+    headers: phase1IdempotencyHeaders(
+      { Authorization: `Bearer ${_draftToken}` },
+      'phase1-locking-draft-access',
+    ),
   })
   // Anything except 403 is acceptable (could be 400/422 for missing data, but NOT locked)
   expect(resp.status()).not.toBe(403)

@@ -106,6 +106,37 @@ class VentureStateService:
             )
             return self._empty_state(user_id)
 
+    def compute_phase_gates_for_authorization(
+        self,
+        user_id: int,
+    ) -> Dict[str, Any]:
+        """Compute current gates without syncing artifacts or committing.
+
+        Write authorization calls this while holding the user's owner-row lock.
+        Keeping the read in the caller's transaction makes the gate verdict and
+        the subsequent owner mutation one serializable critical section.
+        """
+        try:
+            phase_gates, _venture_id = self._compute_phase_gates(
+                user_id,
+                sync_canonical_artifacts=False,
+                raise_on_evaluator_error=True,
+                enforce_current_blocks=True,
+                validate_evaluator_contract=True,
+            )
+            return {'phase_gates': phase_gates}
+        except Exception as exc:
+            logger.error(
+                '[VentureState] authorization gate computation failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
+            return {
+                'phase_gates': {},
+                '_error': 'Authorization gate computation failed',
+            }
+
     # ------------------------------------------------------------------
     # Internal: state assembly
     # ------------------------------------------------------------------
@@ -288,7 +319,13 @@ class VentureStateService:
     # ------------------------------------------------------------------
 
     def _compute_phase_gates(
-        self, user_id: int
+        self,
+        user_id: int,
+        *,
+        sync_canonical_artifacts: bool = True,
+        raise_on_evaluator_error: bool = False,
+        enforce_current_blocks: bool = False,
+        validate_evaluator_contract: bool = False,
     ) -> Tuple[Dict[str, Any], Optional[int]]:
         """
         Returns (phase_gates_dict, active_venture_id).
@@ -312,11 +349,17 @@ class VentureStateService:
         # Older frontend flows could mark Phase 1 as 100% complete without
         # creating the canonical FounderReadinessProfile. Without this sync,
         # Phase 1 remains DRAFT_COMPLETE and Phase 2 stays locked forever.
-        try:
-            from src.services.assessment_to_canonical_artifact_sync import AssessmentToCanonicalArtifactSyncService
-            AssessmentToCanonicalArtifactSyncService().sync_all(user_id)
-        except Exception:
-            logger.warning('[VentureState] canonical artifact sync failed before gate evaluation')
+        if sync_canonical_artifacts:
+            try:
+                from src.services.assessment_to_canonical_artifact_sync import (
+                    AssessmentToCanonicalArtifactSyncService,
+                )
+                AssessmentToCanonicalArtifactSyncService().sync_all(user_id)
+            except Exception:
+                logger.warning(
+                    '[VentureState] canonical artifact sync failed before '
+                    'gate evaluation'
+                )
 
         assessments = Assessment.query.filter_by(user_id=user_id).all()
         assessment_map = {a.phase_id: a for a in assessments}
@@ -335,7 +378,48 @@ class VentureStateService:
             gate_verdicts = PhaseGateEvaluator().evaluate_all(user_id, venture_id)
         except Exception:
             logger.warning('[VentureState] PhaseGateEvaluator failed, using empty verdicts')
+            if raise_on_evaluator_error:
+                raise
             gate_verdicts = {}
+
+        if validate_evaluator_contract:
+            if not isinstance(gate_verdicts, dict):
+                raise ValueError('Gate evaluator returned a non-object result')
+            for phase_order in range(1, 8):
+                if phase_order not in gate_verdicts:
+                    raise ValueError(
+                        f'Gate evaluator omitted phase {phase_order}'
+                    )
+                phase_verdict = gate_verdicts[phase_order]
+                if not isinstance(phase_verdict, dict):
+                    raise ValueError(
+                        f'Gate evaluator returned an invalid phase '
+                        f'{phase_order} verdict'
+                    )
+                if type(phase_verdict.get('blocked')) is not bool:
+                    raise ValueError(
+                        f'Gate evaluator returned invalid blocked state for '
+                        f'phase {phase_order}'
+                    )
+                if (
+                    'validated' not in phase_verdict
+                    or (
+                        phase_verdict['validated'] is not None
+                        and type(phase_verdict['validated']) is not bool
+                    )
+                ):
+                    raise ValueError(
+                        f'Gate evaluator returned invalid validated state for '
+                        f'phase {phase_order}'
+                    )
+                if (
+                    'evaluation_error' in phase_verdict
+                    and type(phase_verdict['evaluation_error']) is not bool
+                ):
+                    raise ValueError(
+                        f'Gate evaluator returned invalid evaluation error '
+                        f'state for phase {phase_order}'
+                    )
 
         gates: Dict[str, Any] = {}
         prev_completed = True  # Phase 1 is always unlocked
@@ -375,7 +459,11 @@ class VentureStateService:
                     'Gate evaluation error — contact support or retry'
                 ])
 
-            elif verdict.get('blocked') and not locked and not form_complete:
+            elif (
+                verdict.get('blocked')
+                and not locked
+                and (enforce_current_blocks or not form_complete)
+            ):
                 locked = True
                 lock_reason = verdict.get('reason')
                 unlock_conditions = verdict.get('unlock_conditions', [])

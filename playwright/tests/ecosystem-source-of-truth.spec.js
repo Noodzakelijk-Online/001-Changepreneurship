@@ -25,6 +25,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
+import { phase1SubmissionOptions } from './phase1-fixture.js'
 
 // ─── Token loading (written by global-setup.js) ───────────────────────────────
 let _demoToken = null
@@ -1315,58 +1316,15 @@ test.describe('Suite 10 — N1-2: Fresh-user Phase 1 → Phase 2 unlock', () => 
       'Phase 2 must start blocked for a fresh user (Phase 1 not yet complete)'
     ).toBe(true)
 
-    // 3. Submit Phase 1 with valid founder readiness answers (all healthy defaults)
-    const p1Res = await page.request.post('/api/v1/phase1/submit', {
-      headers: h,
-      data: {
-        // Financial
-        financial_runway_months: 12,
-        income_stable: true,
-        debt_pressure_level: 0,
-        has_dependants: false,
-        high_debt: false,
-        // Time
-        weekly_available_hours: 20,
-        schedule_flexibility: 4,
-        paying_customers_exist: false,
-        // Stability
-        stress_level: 1,
-        burnout_signals: [],
-        life_chaos_signals: [],
-        acute_personal_crisis: false,
-        // Motivation
-        motivation_type: 'MISSION',
-        mission_clarity: 4,
-        urgency_type: 'NORMAL',
-        // Skills
-        domain_skill_level: 4,
-        relevant_experience_years: 3,
-        execution_history: true,
-        has_technical_cofounder: false,
-        using_nocode_tools: false,
-        // Idea
-        problem_defined: true,
-        target_user_specific: true,
-        value_prop_clear: true,
-        idea_is_just_features: false,
-        user_customer_payer_same: true,
-        // Fit
-        risk_tolerance: 3,
-        venture_risk_level: 2,
-        lifestyle_fit: 4,
-        values_alignment: 4,
-        // Legal
-        has_non_compete: false,
-        non_compete_in_same_area: false,
-        employer_ip_risk: false,
-        immigration_restriction: false,
-        illegal_venture: false,
-        // Health
-        energy_level: 4,
-        affects_work_capacity: false,
-        active_intensive_treatment: false,
-      },
-    })
+    // 3. Submit the exact current Phase 1 founder-readiness contract.
+    const p1Res = await page.request.post(
+      '/api/v1/phase1/submit',
+      phase1SubmissionOptions(
+        h,
+        { financial_runway_months: 12, stress_level: 1 },
+        `phase1-sequential-unlock-${ts}`,
+      ),
+    )
     expect(
       p1Res.status(),
       `phase1/submit must return 200, got ${p1Res.status()}: ${await p1Res.text()}`
@@ -1446,23 +1404,11 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
   /** Shared helper: complete Phases 1 and 2 for a fresh user. */
   async function _completePhasesOneAndTwo(page, headers) {
     // Phase 1: submit the founder readiness assessment
-    const p1r = await page.request.post('/api/v1/phase1/submit', {
+    const phase1Request = phase1SubmissionOptions(
       headers,
-      data: {
-        financial_runway_months: 12,
-        income_stable: true,
-        debt_pressure_level: 0,
-        weekly_available_hours: 20,
-        schedule_flexibility: 4,
-        problem_defined: true,
-        target_user_specific: true,
-        value_prop_clear: true,
-        motivation_type: 'MISSION',
-        mission_clarity: 4,
-        risk_tolerance: 3,
-        energy_level: 4,
-      },
-    })
+      { financial_runway_months: 12 },
+    )
+    const p1r = await page.request.post('/api/v1/phase1/submit', phase1Request)
     expect(p1r.status(), `phase1/submit failed: ${p1r.status()}`).toBe(200)
 
     // Phase 2: submit via assessment compatibility route (stores responses + marks complete)
@@ -2821,46 +2767,13 @@ test.describe('Suite 25 -- P7-1: FounderOperatingMatrixService', () => {
   test('P7-1: high Phase 1 confidence with low evidence triggers overconfident-under-validated', async ({ page }) => {
     const token = await createUser(page, 'p7_overconf')
     const h = headersFor(token)
-    const p1 = await page.request.post('/api/v1/phase1/submit', {
-      headers: h,
-      data: {
-        financial_runway_months: 12,
-        income_stable: true,
-        debt_pressure_level: 0,
-        has_dependants: false,
-        high_debt: false,
-        weekly_available_hours: 25,
-        schedule_flexibility: 5,
-        paying_customers_exist: false,
-        stress_level: 1,
-        burnout_signals: [],
-        life_chaos_signals: [],
-        acute_personal_crisis: false,
-        motivation_type: 'MISSION',
-        mission_clarity: 5,
-        domain_skill_level: 5,
-        relevant_experience_years: 8,
-        execution_history: true,
-        has_technical_cofounder: true,
-        using_nocode_tools: true,
-        problem_defined: true,
-        target_user_specific: true,
-        value_prop_clear: true,
-        idea_is_just_features: false,
-        user_customer_payer_same: true,
-        risk_tolerance: 4,
-        venture_risk_level: 2,
-        lifestyle_fit: 5,
-        values_alignment: 5,
-        has_non_compete: false,
-        employer_ip_risk: false,
-        immigration_restriction: false,
-        illegal_venture: false,
-        energy_level: 5,
-        affects_work_capacity: false,
-        active_intensive_treatment: false,
-      },
+    const phase1Request = phase1SubmissionOptions(h, {
+      financial_runway_months: 12,
+      weekly_available_hours: 25,
+      stress_level: 0,
+      energy_level: 5,
     })
+    const p1 = await page.request.post('/api/v1/phase1/submit', phase1Request)
     expect(p1.status(), `phase1/submit must return 200, got ${p1.status()}: ${await p1.text()}`).toBe(200)
     await page.request.post('/api/v1/venture/state/refresh', { headers: h })
 

@@ -1,5 +1,10 @@
 # MVP Relationship Review and Integration Backlog
 
+> **Historical infrastructure review.** This document records the MVP branch
+> snapshot described below. Current source and migrations supersede its backlog
+> status; the token-encryption note is corrected against current production
+> behavior.
+
 This document records the review status of the MVP infrastructure branch after adding the readiness/action/mentor-source systems.
 
 ## Current status
@@ -51,8 +56,8 @@ This is acceptable for an MVP infrastructure pass because it reduces the risk of
    - Later, add indexes for frequently filtered fields such as `status`, `action_type`, `evidence_strength`, `gate_status`, and `outcome_status` if query volume grows.
 
 5. **ExternalConnection tokens**
-   - Token fields exist but real encryption is not implemented yet.
-   - Do not store real OAuth tokens until encryption/key management is added and reviewed.
+   - Access and refresh tokens are encrypted at rest with Fernet through the model's token properties; SMTP app passwords use the same encrypted access-token field.
+   - Production startup requires a valid, non-placeholder `ENCRYPTION_KEY`. Keep that key stable and recoverable, and follow `docs/CREDENTIAL_ROTATION_RUNBOOK.md` before rotating it because retained tokens otherwise become unreadable.
 
 ## Migration review
 

@@ -256,9 +256,11 @@ class AssumptionPolicy:
             user_id=user_id,
             venture_id=venture_record_id_for(venture_id, user_id=user_id),
             assumption_text=assumption_text,
+            assumption_type="HYPOTHESIS",
             category=category,
             risk_level=risk_level,
             status="UNTESTED",
+            provenance="USER",
         )
         db.session.add(assumption)
         db.session.commit()

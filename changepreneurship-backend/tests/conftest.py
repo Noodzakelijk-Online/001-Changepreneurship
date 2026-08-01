@@ -31,6 +31,7 @@ def app():
         SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SECRET_KEY="test-secret-key",
+        INVITATION_LOOKUP_KEY="test-invitation-lookup-key",
         RATELIMIT_ENABLED=False,
     )
     limiter.enabled = False

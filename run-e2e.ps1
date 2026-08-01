@@ -136,8 +136,24 @@ try {
         }
     }
 
+    $playwrightRunArgs = @('run', '--rm')
+    if ($UpdateSnapshots) {
+        # Keep the test tree read-only during normal/CI runs. An explicit
+        # baseline refresh overlays only Playwright's visual snapshot folder.
+        $snapshotSource = (
+            Resolve-Path -LiteralPath (
+                Join-Path $root 'playwright\tests\visual.spec.js-snapshots'
+            )
+        ).Path
+        $playwrightRunArgs += @(
+            '--volume',
+            "${snapshotSource}:/app/tests/visual.spec.js-snapshots:rw"
+        )
+    }
+    $playwrightRunArgs += @('playwright', 'sh', '-c', $cmd)
+
     Write-Host "==> Running: $cmd" -ForegroundColor Cyan
-    docker @composeArgs run --rm playwright sh -c $cmd
+    docker @composeArgs @playwrightRunArgs
     $exitCode = $LASTEXITCODE
     $testRunFinished = $true
 }

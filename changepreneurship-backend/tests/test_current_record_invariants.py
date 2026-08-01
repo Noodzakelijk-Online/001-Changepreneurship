@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from threading import Event, local
@@ -11,7 +12,13 @@ from sqlalchemy import create_engine, delete, event, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.models.assessment import db, User
+from src.models.assessment import (
+    Assessment,
+    AssessmentResponse,
+    User,
+    UserSession,
+    db,
+)
 from src.models.founder_profile import FounderReadinessProfile
 from src.models.venture_record import VentureRecord
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
@@ -111,6 +118,149 @@ def test_get_or_create_active_recovers_the_concurrent_winner(app, monkeypatch):
             user_id=user.id,
             is_active=True,
         ).count() == 1
+
+
+def test_start_new_venture_preserves_founder_phase_without_venture_assessments(
+    app,
+    client,
+):
+    with app.app_context():
+        user = User(
+            username='safe-new-venture-owner',
+            email='safe-new-venture-owner@example.test',
+            password_hash='hashed',
+        )
+        db.session.add(user)
+        db.session.flush()
+        old_venture = VentureRecord(
+            user_id=user.id,
+            version=1,
+            is_active=True,
+            idea_raw='prior venture',
+        )
+        founder_assessment = Assessment(
+            user_id=user.id,
+            phase_id='self_discovery',
+            phase_name='Self Discovery',
+            progress_percentage=100,
+            is_completed=True,
+        )
+        founder_profile = FounderReadinessProfile(user_id=user.id, is_latest=True)
+        db.session.add_all([
+            old_venture,
+            founder_assessment,
+            founder_profile,
+            UserSession(
+                user_id=user.id,
+                session_token='safe-new-venture-token',
+                expires_at=datetime.utcnow() + timedelta(hours=1),
+                is_active=True,
+            ),
+        ])
+        db.session.commit()
+        user_id = user.id
+        old_venture_id = old_venture.id
+        founder_assessment_id = founder_assessment.id
+        founder_profile_id = founder_profile.id
+
+    response = client.post(
+        '/api/v1/ventures/new',
+        headers={'Authorization': 'Bearer safe-new-venture-token'},
+        json={'idea_raw': 'next venture'},
+    )
+
+    assert response.status_code == 201
+    assert response.json['success'] is True
+    with app.app_context():
+        ventures = (
+            VentureRecord.query
+            .filter_by(user_id=user_id)
+            .order_by(VentureRecord.version)
+            .all()
+        )
+        assert [(venture.version, venture.is_active) for venture in ventures] == [
+            (1, False),
+            (2, True),
+        ]
+        assert ventures[0].id == old_venture_id
+        assert ventures[0].status == 'ARCHIVED'
+        assert ventures[1].idea_raw == 'next venture'
+        assert db.session.get(Assessment, founder_assessment_id) is not None
+        assert db.session.get(FounderReadinessProfile, founder_profile_id) is not None
+
+
+def test_start_new_venture_fails_closed_when_assessment_history_is_required(
+    app,
+    client,
+):
+    with app.app_context():
+        user = User(
+            username='blocked-new-venture-owner',
+            email='blocked-new-venture-owner@example.test',
+            password_hash='hashed',
+        )
+        db.session.add(user)
+        db.session.flush()
+        old_venture = VentureRecord(
+            user_id=user.id,
+            version=4,
+            is_active=True,
+            idea_raw='completed venture',
+        )
+        venture_assessment = Assessment(
+            user_id=user.id,
+            phase_id='idea_discovery',
+            phase_name='Idea Discovery',
+            progress_percentage=100,
+            is_completed=True,
+        )
+        founder_profile = FounderReadinessProfile(user_id=user.id, is_latest=True)
+        db.session.add_all([old_venture, venture_assessment, founder_profile])
+        db.session.flush()
+        prior_response = AssessmentResponse(
+            assessment_id=venture_assessment.id,
+            section_id='idea',
+            question_id='problem-experiences',
+            question_text='What problem did you observe?',
+            response_type='text',
+        )
+        prior_response.set_response_value('founder history that must survive')
+        db.session.add_all([
+            prior_response,
+            UserSession(
+                user_id=user.id,
+                session_token='blocked-new-venture-token',
+                expires_at=datetime.utcnow() + timedelta(hours=1),
+                is_active=True,
+            ),
+        ])
+        db.session.commit()
+        user_id = user.id
+        old_venture_id = old_venture.id
+        assessment_id = venture_assessment.id
+        response_id = prior_response.id
+        founder_profile_id = founder_profile.id
+
+    response = client.post(
+        '/api/v1/ventures/new',
+        headers={'Authorization': 'Bearer blocked-new-venture-token'},
+        json={'idea_raw': 'must not partially start'},
+    )
+
+    assert response.status_code == 409
+    assert response.json['code'] == 'assessment_history_required'
+    with app.app_context():
+        ventures = VentureRecord.query.filter_by(user_id=user_id).all()
+        assert len(ventures) == 1
+        assert ventures[0].id == old_venture_id
+        assert ventures[0].is_active is True
+        assert ventures[0].version == 4
+        assert db.session.get(Assessment, assessment_id).is_completed is True
+        assert (
+            db.session.get(AssessmentResponse, response_id).get_response_value()
+            == 'founder history that must survive'
+        )
+        assert db.session.get(FounderReadinessProfile, founder_profile_id) is not None
 
 
 def test_create_latest_can_preserve_an_existing_legacy_profile(app):

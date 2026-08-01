@@ -17,8 +17,12 @@ Endpoints:
 import logging
 
 from flask import Blueprint, request, jsonify
+from werkzeug.exceptions import RequestEntityTooLarge
 
-from src.services.user_action_service import UserActionService
+from src.services.user_action_service import (
+    ActionPayloadAcknowledgementError,
+    UserActionService,
+)
 from src.services.micromentor_integration import (
     MicroMentorIntegration,
     MicroMentorUnavailable,
@@ -56,6 +60,10 @@ _MAX_FOUNDER_NAME_LENGTH = 200
 _MAX_FOUNDER_ASK_LENGTH = 2_000
 _MAX_VENTURE_SUMMARY_LENGTH = 5_000
 _MAX_REFERRAL_CONTEXT_LENGTH = 2_000
+_MAX_MANUAL_CONFIRMATION_REQUEST_BYTES = 16_384
+_MAX_MANUAL_RESULT_SUMMARY_LENGTH = 2_000
+_MAX_MANUAL_SENT_AT_LENGTH = 64
+_MAX_MANUAL_NOTES_LENGTH = 5_000
 _USER_TYPE_MENTOR_TAGS = {
     'SIDE_HUSTLER': ('small-business', 'customer-acquisition', 'growth'),
     'CAREER_SWITCHER': (
@@ -131,6 +139,39 @@ def _normalize_bounded_text(
     if len(value) > max_length:
         return None, f'{field_name} must be at most {max_length} characters'
     return value, None
+
+
+def _manual_confirmation_json_object():
+    request.max_content_length = _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES
+    if (
+        request.content_length is not None
+        and request.content_length > _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES
+    ):
+        return None, (jsonify({
+            'error': 'Manual confirmation request is too large',
+            'error_code': 'MANUAL_CONFIRMATION_REQUEST_TOO_LARGE',
+        }), 413)
+    try:
+        if not request.content_length:
+            request.max_content_length = _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES + 1
+            body = request.get_data(cache=True)
+            if len(body) > _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES:
+                return None, (jsonify({
+                    'error': 'Manual confirmation request is too large',
+                    'error_code': 'MANUAL_CONFIRMATION_REQUEST_TOO_LARGE',
+                }), 413)
+            request.max_content_length = _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES
+        data = request.get_json(silent=True)
+    except RequestEntityTooLarge:
+        return None, (jsonify({
+            'error': 'Manual confirmation request is too large',
+            'error_code': 'MANUAL_CONFIRMATION_REQUEST_TOO_LARGE',
+        }), 413)
+    except RecursionError:
+        return None, (jsonify({'error': 'Request body is too deeply nested'}), 400)
+    if not isinstance(data, dict):
+        return None, (jsonify({'error': 'Request body must be a JSON object'}), 400)
+    return data, None
 
 
 def _normalized_mentor_draft_payload(data):
@@ -391,12 +432,27 @@ def approve_action(action_id):
     if error:
         return jsonify(error), status_code
 
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+
     try:
         action = _action_service.approve_action(
             action_id=action_id,
             user_id=user.id,
             actor=f'user:{user.id}',
+            acknowledged_content_hash=data.get('acknowledged_content_hash'),
         )
+    except ActionPayloadAcknowledgementError:
+        return jsonify({
+            'error': (
+                'Review the current email recipient, subject, and message '
+                'before approving'
+            ),
+            'error_code': 'ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED',
+        }), 409
     except ValueError as exc:
         logger.warning(
             'Action approval rejected user_id=%s action_id=%s error_type=%s',
@@ -1039,8 +1095,18 @@ def execute_action(action_id):
     if not action:
         return jsonify({'error': 'Action not found'}), 404
 
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+
     try:
-        result = _action_service.prepare_execution(action_id=action_id, user_id=user.id)
+        result = _action_service.prepare_execution(
+            action_id=action_id,
+            user_id=user.id,
+            acknowledged_content_hash=data.get('acknowledged_content_hash'),
+        )
 
         # P1-2: Record TaskRecord IN_PROGRESS when execution transitions to MANUAL_SEND_REQUIRED
         action_after = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
@@ -1056,6 +1122,14 @@ def execute_action(action_id):
 
         status_code = 202 if result.get('artifact', {}).get('execution_pending') else 200
         return jsonify(result), status_code
+    except ActionPayloadAcknowledgementError:
+        return jsonify({
+            'error': (
+                'The email payload changed or was not acknowledged. '
+                'Review it again before execution.'
+            ),
+            'error_code': 'ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED',
+        }), 409
     except ValueError as exc:
         logger.warning(
             '[Actions] execute_action rejected user_id=%s action_id=%s '
@@ -1113,14 +1187,39 @@ def confirm_manual_execution(action_id):
     if error:
         return jsonify(error), status_code
 
-    data = request.get_json(silent=True) or {}
+    data, payload_error = _manual_confirmation_json_object()
+    if payload_error:
+        return payload_error
+
     confirmation = data.get('confirmation')
-    result_summary = data.get('result_summary', '').strip() or 'Manually executed by user.'
+    result_summary = data.get('result_summary', '')
+    if not isinstance(result_summary, str):
+        return jsonify({'error': 'result_summary must be a string'}), 400
+    if len(result_summary) > _MAX_MANUAL_RESULT_SUMMARY_LENGTH:
+        return jsonify({
+            'error': (
+                'result_summary must be at most '
+                f'{_MAX_MANUAL_RESULT_SUMMARY_LENGTH} characters'
+            ),
+        }), 400
+    result_summary = result_summary.strip() or 'Manually executed by user.'
     sent_at = data.get('sent_at')
     notes = data.get('notes', '')
+    if 'sent_at' in data and not isinstance(sent_at, str):
+        return jsonify({'error': 'sent_at must be a string'}), 400
+    if sent_at is not None and len(sent_at) > _MAX_MANUAL_SENT_AT_LENGTH:
+        return jsonify({
+            'error': f'sent_at must be at most {_MAX_MANUAL_SENT_AT_LENGTH} characters',
+        }), 400
+    if not isinstance(notes, str):
+        return jsonify({'error': 'notes must be a string'}), 400
+    if len(notes) > _MAX_MANUAL_NOTES_LENGTH:
+        return jsonify({
+            'error': f'notes must be at most {_MAX_MANUAL_NOTES_LENGTH} characters',
+        }), 400
 
-    # P0-2: Reject missing or falsy confirmation immediately in the route
-    if not confirmation:
+    # P0-2: Accept only the literal JSON boolean true.
+    if confirmation is not True:
         return jsonify({'error': 'confirmation must be true to confirm manual execution'}), 400
 
     from src.models.user_action import UserAction
@@ -1132,23 +1231,11 @@ def confirm_manual_execution(action_id):
         result = _action_service.confirm_manual_execution(
             action_id=action_id,
             user_id=user.id,
-            confirmation=bool(confirmation),
+            confirmation=confirmation,
             result_summary=result_summary,
             sent_at=sent_at,
             notes=notes,
         )
-
-        # P1-2: Record TaskRecord COMPLETED + MetricRecord (non-blocking)
-        try:
-            from src.services.vos_record_service import VentureOperatingRecordService
-            from src.models.venture_record import VentureRecord
-            action_obj = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
-            if action_obj:
-                _vos = VentureOperatingRecordService()
-                _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
-                _vos.record_manual_execution_confirmed(user.id, _v.id if _v else None, action_obj, result_summary)
-        except Exception:
-            logger.warning('[Actions] VOS confirm wiring failed user_id=%d', user.id)
 
         return jsonify(result), 200
     except ValueError as exc:
@@ -1192,7 +1279,14 @@ def resolve_ambiguous_delivery(action_id):
     if not UserAction.query.filter_by(id=action_id, user_id=user.id).first():
         return jsonify({'error': 'Action not found'}), 404
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({
+            'error': 'Request body must be a JSON object',
+            'error_code': 'INVALID_DELIVERY_RESOLUTION',
+        }), 400
     try:
         action, resolved = _action_service.resolve_ambiguous_delivery(
             action_id,

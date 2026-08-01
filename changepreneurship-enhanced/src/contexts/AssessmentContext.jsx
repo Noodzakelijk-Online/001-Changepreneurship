@@ -12,12 +12,14 @@ import React, {
 import { useAuth } from "./AuthContext.jsx";
 import apiService from "../services/api";
 import { createAssessmentSaveCoordinator } from "./assessmentSaveCoordinator";
+import { buildAssessmentResponseWirePayload } from "./assessmentResponseWire";
 import {
   advancePhaseEditRevision,
   canEditAssessment,
   canApplyHydratedPhase,
   capturePhaseEditRevisions,
   createAssessmentHydrationState,
+  isPhaseEditRevisionCurrent,
   isAssessmentHydratedForOwner,
   resolveAssessmentHydrationBatch,
 } from "./assessmentHydrationState.js";
@@ -28,6 +30,7 @@ import {
 import { flattenAssessmentResponses } from "./assessmentResponseState.js";
 import {
   PHASE_COMPLETION_UNCONFIRMED_MESSAGE,
+  buildCanonicalAssessmentPhasePatch,
   resolveCanonicalPhaseCompletion,
   resolvePhaseSummaryResult,
 } from "./phaseSummaryState.js";
@@ -182,13 +185,21 @@ function assessmentReducer(state, action) {
     case ACTIONS.UPDATE_PROGRESS: {
       const { phase: progressPhase, progress } = action.payload;
       if (!state.assessmentData[progressPhase]) return state;
+      const currentPhaseData = state.assessmentData[progressPhase];
+      const revokesCompletion = progress < 100;
       return {
         ...state,
         assessmentData: {
           ...state.assessmentData,
           [progressPhase]: {
-            ...state.assessmentData[progressPhase],
+            ...currentPhaseData,
             progress,
+            completed: revokesCompletion
+              ? false
+              : currentPhaseData.completed,
+            completedAt: revokesCompletion
+              ? null
+              : currentPhaseData.completedAt,
           },
         },
       };
@@ -415,6 +426,8 @@ const AssessmentContext = createContext();
 
 export function AssessmentProvider({ children }) {
   const [state, dispatch] = useReducer(assessmentReducer, initialState);
+  const assessmentDataRef = useRef(state.assessmentData);
+  assessmentDataRef.current = state.assessmentData;
   const { user, isAuthenticated } = useAuth();
   const activeOwnerId = isAuthenticated ? user?.id ?? null : null;
   const capturedActiveSession = apiService.captureSession();
@@ -460,7 +473,7 @@ export function AssessmentProvider({ children }) {
   }, []);
 
   const markPhaseEdited = (phase) => {
-    advancePhaseEditRevision(phaseEditRevisionsRef.current, phase);
+    return advancePhaseEditRevision(phaseEditRevisionsRef.current, phase);
   };
 
   useLayoutEffect(() => {
@@ -768,7 +781,12 @@ export function AssessmentProvider({ children }) {
           return { success: false, stale: true };
         }
         if (!startResult.success || !startResult.data?.assessment) {
-          throw new Error(startResult.error || "Unable to start assessment");
+          return {
+            success: false,
+            error: startResult.error || "Unable to start assessment",
+            status: startResult.status,
+            retryAfterSeconds: startResult.retryAfterSeconds,
+          };
         }
         assessmentId = startResult.data.assessment.id;
         assessmentIdsRef.current[phase] = assessmentId;
@@ -778,43 +796,40 @@ export function AssessmentProvider({ children }) {
         });
       }
 
-      const result = await apiService.saveAssessmentResponse(assessmentId, {
-        question_id: questionId,
-        response_value: typeof answer === 'object' ? JSON.stringify(answer) : String(answer),
-        section_id: section,
-        response_type: typeof answer === 'object' ? 'multiple-scale' : (typeof answer === 'number' ? 'scale' : 'text'),
-        question_text: `Question ${questionId}`,
-      });
+      const result = await apiService.saveAssessmentResponse(
+        assessmentId,
+        buildAssessmentResponseWirePayload({ questionId, answer, section }),
+      );
       if (!requestIsCurrent()) {
         return { success: false, stale: true };
       }
       if (!result.success || !result.data?.assessment) {
-        throw new Error(result.error || "Unable to save assessment response");
+        return {
+          success: false,
+          error: result.error || "Unable to save assessment response",
+          status: result.status,
+          retryAfterSeconds: result.retryAfterSeconds,
+        };
       }
 
       const serverAssessment = result.data.assessment;
       assessmentIdsRef.current[phase] = serverAssessment.id;
-      const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
-      const mergedCompleted = wasCompleted || Boolean(serverAssessment.is_completed);
       dispatch({
         type: ACTIONS.BULK_UPDATE_PHASE_DATA,
         payload: {
           phase,
-          data: {
-            assessmentId: serverAssessment.id,
-            progress: mergedCompleted
-              ? Math.max(100, Math.round(serverAssessment.progress_percentage || 0))
-              : Math.round(serverAssessment.progress_percentage || 0),
-            completed: mergedCompleted,
-            startedAt: serverAssessment.started_at,
-            completedAt: serverAssessment.completed_at,
-          },
+          data: buildCanonicalAssessmentPhasePatch(serverAssessment),
         },
       });
       return { success: true };
     } catch (error) {
       console.error(`[AssessmentContext] Error saving response:`, error);
-      return { success: false, error };
+      return {
+        success: false,
+        error,
+        status: error?.status,
+        retryAfterSeconds: error?.retryAfterSeconds,
+      };
     }
   };
 
@@ -868,14 +883,11 @@ export function AssessmentProvider({ children }) {
     if (!validatePhase(phase)) return;
     if (!assessmentEditingAllowed) return;
     markPhaseEdited(phase);
-    // Always update local state — but preserve completed flag if already done
-    const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
     dispatch({
       type: ACTIONS.UPDATE_PROGRESS,
       payload: {
         phase,
-        // If phase was already completed, keep progress at 100
-        progress: wasCompleted ? 100 : progress,
+        progress,
       }
     });
   };
@@ -900,10 +912,22 @@ export function AssessmentProvider({ children }) {
     if (!completionOwner.isCurrent()) {
       return { success: false, stale: true };
     }
-    markPhaseEdited(phase);
+    const completionRevision = markPhaseEdited(phase);
+    const completionIsCurrent = () => (
+      completionOwner.isCurrent()
+      && isPhaseEditRevisionCurrent(
+        phaseEditRevisionsRef.current,
+        phase,
+        completionRevision,
+      )
+    );
 
     if (saveCoordinatorRef.current.hasOutstanding(phase)) {
-      return;
+      return {
+        success: false,
+        saveBlocked: true,
+        error: saveStates[phase]?.error || 'Assessment responses are not durably saved.',
+      };
     }
 
     if (!isAuthenticated || !user?.id) {
@@ -912,16 +936,20 @@ export function AssessmentProvider({ children }) {
       return;
     }
 
-    const assessmentId = state.assessmentData[phase]?.assessmentId;
+    const assessmentId = assessmentIdsRef.current[phase]
+      || state.assessmentData[phase]?.assessmentId;
     if (!assessmentId) {
-      // No assessment ID yet — mark complete locally, then ask VentureState to
-      // recompute from canonical backend artifacts. This is important for
-      // phase-specific submit routes (e.g. /phase1/submit) that create the
-      // canonical artifact before AssessmentContext has hydrated the assessment.
-      dispatch({ type: ACTIONS.COMPLETE_PHASE, payload: phase });
-      window.dispatchEvent(new CustomEvent('cp:phase-complete', { detail: { phase } }));
-      afterClose?.();
-      return;
+      phaseSummaryAfterRef.current = null;
+      setPhaseSummary({
+        phaseId: phase,
+        data: null,
+        error: PHASE_COMPLETION_UNCONFIRMED_MESSAGE,
+        completionFailed: true,
+      });
+      return {
+        success: false,
+        error: PHASE_COMPLETION_UNCONFIRMED_MESSAGE,
+      };
     }
 
     // If the phase is already marked completed locally, skip the summary panel
@@ -930,7 +958,7 @@ export function AssessmentProvider({ children }) {
 
     try {
       const result = await apiService.updateAssessmentProgress(assessmentId, 100, true);
-      if (!completionOwner.isCurrent()) {
+      if (!completionIsCurrent()) {
         return { success: false, stale: true };
       }
       const completionState = resolveCanonicalPhaseCompletion(result);
@@ -950,12 +978,7 @@ export function AssessmentProvider({ children }) {
         type: ACTIONS.BULK_UPDATE_PHASE_DATA,
         payload: {
           phase,
-          data: {
-            ...state.assessmentData[phase],
-            progress: Math.round(serverAssessment.progress_percentage || 100),
-            completed: true,
-            completedAt: serverAssessment.completed_at,
-          },
+          data: buildCanonicalAssessmentPhasePatch(serverAssessment),
         },
       });
       // Notify VentureStateContext to refresh (bridge across provider boundary)
@@ -963,7 +986,7 @@ export function AssessmentProvider({ children }) {
 
       if (alreadyCompleted) {
         // Phase was already done — just navigate, no panel
-        if (completionOwner.isCurrent()) afterClose?.();
+        if (completionIsCurrent()) afterClose?.();
         return { success: true };
       }
 
@@ -986,14 +1009,16 @@ export function AssessmentProvider({ children }) {
       const phaseNum = PHASE_NUMS[phase] || 1;
 
       // Collect all current responses from state for routing evaluate
-      const allResponses = flattenAssessmentResponses(state.assessmentData);
+      const allResponses = flattenAssessmentResponses(
+        assessmentDataRef.current,
+      );
 
       // Run AI summary and routing evaluate in parallel
       const [summaryRes, routingRes] = await Promise.allSettled([
         apiService.getPhaseAISummary(phase),
         apiService.evaluateRouting(allResponses, phaseNum),
       ]);
-      if (!completionOwner.isCurrent()) {
+      if (!completionIsCurrent()) {
         return { success: false, stale: true };
       }
 
@@ -1013,7 +1038,7 @@ export function AssessmentProvider({ children }) {
       });
       return { success: true };
     } catch (error) {
-      if (!completionOwner.isCurrent()) {
+      if (!completionIsCurrent()) {
         return { success: false, stale: true };
       }
       console.error(`[AssessmentContext] Error completing phase:`, error);

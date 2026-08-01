@@ -10,7 +10,10 @@ Platform blocks external-ready output until professional review or redesign.
 import logging
 
 from flask import Blueprint, jsonify, request
+from werkzeug.exceptions import RequestEntityTooLarge
 
+from src.models.founder_profile import FounderReadinessProfile
+from src.models.venture_record import VentureRecord
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 from src.services.professional_review_service import ProfessionalReviewService
@@ -19,6 +22,58 @@ logger = logging.getLogger(__name__)
 
 professional_review_bp = Blueprint('professional_review', __name__)
 _review_svc = ProfessionalReviewService()
+MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES = 64 * 1024
+MAX_PROFESSIONAL_REVIEW_TEXT_CHARS = 20_000
+
+
+def _founder_blocker_text(blocker) -> str:
+    """Return privacy-safe canonical blocker text for regulation detection."""
+    if isinstance(blocker, str):
+        return blocker.strip()
+    if not isinstance(blocker, dict):
+        return ''
+    return ' '.join(
+        value.strip()
+        for key in ('reason', 'unlock_condition', 'message')
+        if isinstance((value := blocker.get(key)), str) and value.strip()
+    )
+
+
+def _professional_review_json_object():
+    request.max_content_length = MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES
+    if (
+        request.content_length is not None
+        and request.content_length > MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES
+    ):
+        return None, (jsonify({'error': 'Request body is too large'}), 413)
+    try:
+        if not request.content_length:
+            request.max_content_length = (
+                MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES + 1
+            )
+            body = request.get_data(cache=True)
+            if len(body) > MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES:
+                return None, (
+                    jsonify({'error': 'Request body is too large'}),
+                    413,
+                )
+            request.max_content_length = MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES
+        data = request.get_json(silent=True)
+    except RequestEntityTooLarge:
+        return None, (jsonify({'error': 'Request body is too large'}), 413)
+    except RecursionError:
+        return None, (
+            jsonify({'error': 'Request body is too deeply nested'}),
+            400,
+        )
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return None, (
+            jsonify({'error': 'Request body must be a JSON object'}),
+            400,
+        )
+    return data, None
 
 
 @professional_review_bp.route('/professional-review', methods=['GET'])
@@ -41,32 +96,40 @@ def get_professional_review():
     if error:
         return jsonify({'error': error}), status_code
 
-    # Gather idea text from available sources (non-fatal if missing)
+    # Gather only owner-scoped canonical text. Query failures must propagate to
+    # the safe API error boundary rather than being mistaken for "not regulated".
     text_parts = []
-    try:
-        from src.models import FounderReadinessProfile
-        profile = (
-            FounderReadinessProfile.query
-            .filter_by(user_id=user.id, is_latest=True)
-            .first()
+    profile = (
+        FounderReadinessProfile.query
+        .filter_by(user_id=user.id, is_latest=True)
+        .first()
+    )
+    if profile:
+        text_parts.extend(
+            text
+            for blocker in (profile.active_blockers or [])
+            if (text := _founder_blocker_text(blocker))
         )
-        if profile and profile.active_blockers:
-            text_parts.extend(
-                b if isinstance(b, str) else b.get('message', '') for b in profile.active_blockers
-            )
-    except Exception:
-        pass
 
-    try:
-        from src.models import VentureProfile
-        vp = VentureProfile.query.filter_by(user_id=user.id).first()
-        if vp:
-            for field in ('idea_description', 'problem_statement', 'sector', 'venture_name'):
-                val = getattr(vp, field, None)
-                if isinstance(val, str) and val:
-                    text_parts.append(val)
-    except Exception:
-        pass
+    venture = (
+        VentureRecord.query
+        .filter_by(user_id=user.id, is_active=True)
+        .order_by(VentureRecord.version.desc(), VentureRecord.id.desc())
+        .first()
+    )
+    if venture:
+        for field in (
+            'idea_raw',
+            'idea_clarified',
+            'problem_statement',
+            'target_user_hypothesis',
+            'value_proposition',
+            'venture_type',
+            'founder_motivation_summary',
+        ):
+            value = getattr(venture, field, None)
+            if isinstance(value, str) and value.strip():
+                text_parts.append(value.strip())
 
     combined = ' '.join(text_parts)
     result = _review_svc.detect(combined)
@@ -91,10 +154,19 @@ def check_text_for_review():
     if error:
         return jsonify({'error': error}), status_code
 
-    data = request.get_json(silent=True) or {}
+    data, error_response = _professional_review_json_object()
+    if error_response:
+        return error_response
     text = data.get('text', '')
     if not isinstance(text, str) or not text.strip():
         return jsonify({'error': 'text is required'}), 400
+    if len(text) > MAX_PROFESSIONAL_REVIEW_TEXT_CHARS:
+        return jsonify({
+            'error': (
+                'text must be at most '
+                f'{MAX_PROFESSIONAL_REVIEW_TEXT_CHARS} characters'
+            ),
+        }), 400
 
     result = _review_svc.detect(text)
 

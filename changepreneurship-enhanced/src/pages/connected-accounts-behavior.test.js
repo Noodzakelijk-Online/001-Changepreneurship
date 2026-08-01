@@ -7,7 +7,7 @@ const source = readFileSync(new URL('./ConnectedAccountsPage.jsx', import.meta.u
 
 test('connected accounts renders truthful retryable EN/NL states', () => {
   assert.match(source, /from ['"]\.\.\/contexts\/I18nContext\.jsx['"]/)
-  assert.match(source, /const loadConnections = useCallback\(async \(\) =>/)
+  assert.match(source, /const loadConnections = useCallback\(async \(requestedPage = 1\) =>/)
   assert.match(source, /if \(!res\.success\) \{[\s\S]*setLoadError[\s\S]*return/)
   assert.match(source, /res\.error \|\| res\.data\?\.error \|\| t\('connections\.error\.load'\)/)
   assert.match(source, /res\.error \|\| res\.data\?\.error \|\| t\('connections\.error\.revoke'\)/)

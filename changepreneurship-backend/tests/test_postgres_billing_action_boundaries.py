@@ -7,8 +7,9 @@ from uuid import uuid4
 import pytest
 import requests
 from flask import Flask
-from sqlalchemy import delete, text
+from sqlalchemy import delete, select, text
 
+from src.models.account_erasure_receipt import AccountErasureReceipt
 from src.models.assessment import User, db
 from src.models.credits import CreditCheckoutIntent
 from src.models.sandbox_execution_log import SandboxExecutionLog
@@ -32,6 +33,9 @@ def postgres_billing_action_app():
     app = Flask(f"postgres-billing-action-{uuid4().hex}")
     app.config.update(
         SECRET_KEY="postgres-boundary-test-secret-not-for-production",
+        INVITATION_LOOKUP_KEY=(
+            "postgres-boundary-invitation-key-not-for-production"
+        ),
         SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         TESTING=True,
@@ -47,6 +51,16 @@ def postgres_billing_action_app():
         db.session.remove()
         for user_id in tracked_user_ids:
             with db.engine.begin() as connection:
+                if connection.scalar(
+                    select(AccountErasureReceipt.receipt_id)
+                    .where(
+                        AccountErasureReceipt.anonymized_user_id == user_id
+                    )
+                    .limit(1)
+                ) is not None:
+                    # Immutable erasure proof deliberately retains its fully
+                    # anonymized parent inside this disposable database.
+                    continue
                 connection.execute(
                     delete(CreditCheckoutIntent.__table__).where(
                         CreditCheckoutIntent.user_id == user_id
@@ -145,7 +159,7 @@ def test_postgres_cancellation_wins_over_concurrent_approval(
     with app.app_context():
         action = UserAction(
             user_id=user_id,
-            action_type="SEND_OUTREACH",
+            action_type="HIGH_IMPACT_ACTION",
             approval_status="PROPOSED",
             audit_trail=[],
         )
@@ -252,7 +266,7 @@ def test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure(
                 User.query.filter_by(id=user_id).with_for_update().one()
                 deletion_locked.set()
                 assert release_deletion.wait(timeout=10)
-                return DataPrivacyService().delete_account(user_id)
+                return DataPrivacyService().delete_account(user_id, str(uuid4()))
             finally:
                 db.session.remove()
 
@@ -346,7 +360,7 @@ def test_postgres_sandbox_contact_holds_owner_fence_against_deletion(
         with app.app_context():
             try:
                 _set_application_name(deletion_name)
-                return DataPrivacyService().delete_account(user_id)
+                return DataPrivacyService().delete_account(user_id, str(uuid4()))
             finally:
                 db.session.remove()
 

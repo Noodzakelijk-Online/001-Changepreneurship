@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import event
+from sqlalchemy.orm import Query
 
 from src.models.assessment import User, UserSession, db
 from src.models.email_send_log import EmailSendLog
@@ -11,6 +12,7 @@ from src.models.external_connection import ExternalConnection, PERM_SEND, STATUS
 from src.models.sandbox_execution_log import SandboxExecutionLog
 from src.models.sandbox_receipt import SandboxReceipt
 from src.models.user_action import UserAction
+from src.models.vos_records import MetricRecord, TaskRecord
 from src.services.action_queue_worker import (
     ActionQueueWorker,
     PROCESSING_KEY,
@@ -20,6 +22,7 @@ from src.services.action_queue_worker import (
 from src.services.email_smtp_executor import EmailSmtpExecutor
 from src.services.sandbox_webhook_executor import PRE_CONTACT_RETRYABLE
 from src.services.user_action_service import UserActionService
+from src.services.vos_record_service import VentureOperatingRecordService
 import src.services.user_action_service as user_action_service_module
 
 
@@ -452,7 +455,11 @@ def test_proposal_retry_does_not_create_second_open_action_after_approval(app):
         service = UserActionService()
         data = {'recipient_email': 'recipient@example.com', 'subject': 'Subject', 'message_body': 'Body'}
         action = service.propose_action(user.id, 'SEND_OUTREACH', data)
-        service.approve_action(action.id, user.id)
+        service.approve_action(
+            action.id,
+            user.id,
+            acknowledged_content_hash=action.to_dict()['content_hash'],
+        )
 
         try:
             service.propose_action(user.id, 'SEND_OUTREACH', data)
@@ -735,7 +742,12 @@ def test_pending_smtp_execution_becomes_a_truthful_failed_action(app, monkeypatc
         action = service.propose_action(user.id, 'SEND_OUTREACH', {
             'recipient_email': 'recipient@example.com', 'subject': 'Subject', 'message_body': 'Body',
         })
-        service.approve_action(action.id, user.id)
+        digest = action.to_dict()['content_hash']
+        service.approve_action(
+            action.id,
+            user.id,
+            acknowledged_content_hash=digest,
+        )
         db.session.add(EmailSendLog(
             user_id=user.id, action_id=action.id, recipient_email='recipient@example.com',
             subject='Subject', content_hash='x', status='PENDING',
@@ -757,7 +769,11 @@ def test_pending_smtp_execution_becomes_a_truthful_failed_action(app, monkeypatc
             staticmethod(lambda action_id: worker.ensure_enqueued(action_id)),
         )
 
-        queued = service.prepare_execution(action.id, user.id)
+        queued = service.prepare_execution(
+            action.id,
+            user.id,
+            acknowledged_content_hash=digest,
+        )
 
         assert queued['action']['approval_status'] == 'APPROVED'
         assert queued['artifact']['provider_contacted'] is False
@@ -824,6 +840,64 @@ def test_worker_claim_and_cancellation_are_mutually_exclusive(app):
         assert 'claim_token' not in claimed.to_dict()['audit_trail'][-1]['data']
         with pytest.raises(ValueError, match='Cannot cancel action in state EXECUTING'):
             service.cancel_action(claimed.id, user.id)
+
+
+def test_retried_worker_claim_locks_owner_before_action(
+    app,
+    monkeypatch,
+):
+    with app.app_context():
+        user = User(
+            username='retry-lock-order',
+            email='retry-lock-order@example.com',
+            password_hash='hashed',
+        )
+        db.session.add(user)
+        db.session.flush()
+        action = UserAction(
+            user_id=user.id,
+            action_type='SEND_MESSAGE',
+            approval_status='EXECUTING',
+            queued_at=datetime.utcnow(),
+            execution_started_at=datetime.utcnow(),
+            is_stale=False,
+            audit_trail=[{
+                'event': 'RETRY_SCHEDULED',
+                'at': datetime.utcnow().isoformat(),
+                'by': 'action_queue_worker',
+                'data': {'attempt': 2, 'due_at': 0},
+            }],
+        )
+        db.session.add(action)
+        db.session.commit()
+        events = []
+        original_with_for_update = Query.with_for_update
+
+        def track_owner_lock(user_ids):
+            assert list(user_ids) == [user.id]
+            events.append('user')
+            return [(user.id, 'hashed')]
+
+        def track_dependent_lock(query, *args, **kwargs):
+            events.append('action')
+            return original_with_for_update(query, *args, **kwargs)
+
+        monkeypatch.setattr(
+            user_action_service_module,
+            'lock_user_rows_for_update',
+            track_owner_lock,
+        )
+        monkeypatch.setattr(Query, 'with_for_update', track_dependent_lock)
+
+        claimed = UserActionService().claim_for_worker(
+            action.id,
+            2,
+            f'user-action:{action.id}',
+            'retry-lock-order-token',
+        )
+
+        assert claimed.id == action.id
+        assert events == ['user', 'action']
 
 
 def test_smtp_executor_refuses_a_second_send_after_a_durable_pending_attempt(
@@ -916,6 +990,320 @@ def test_owner_can_resolve_ambiguous_delivery_without_rewriting_provider_log(app
         assert EmailSendLog.query.filter_by(action_id=action.id, status='PENDING').count() == 1
 
 
+@pytest.mark.parametrize('include_resolution_flag', [True, False])
+def test_generic_manual_confirmation_cannot_bypass_ambiguous_delivery_verification(
+    app,
+    include_resolution_flag,
+):
+    with app.app_context():
+        user, action = _user_action('SEND_OUTREACH')
+        action.approval_status = 'MANUAL_SEND_REQUIRED'
+        action.result_data = {
+            'executor_type': 'EMAIL_SMTP',
+            'execution_mode': 'LIVE_EXTERNAL_SEND',
+            'delivery_status': 'AMBIGUOUS',
+        }
+        if include_resolution_flag:
+            action.result_data = {
+                **action.result_data,
+                'requires_manual_resolution': True,
+            }
+        db.session.commit()
+
+        with pytest.raises(
+            ValueError,
+            match='verified delivery resolution flow',
+        ):
+            UserActionService().confirm_manual_execution(
+                action.id,
+                user.id,
+                True,
+                'Confirmed from Action Center.',
+            )
+
+        db.session.rollback()
+        persisted = db.session.get(UserAction, action.id)
+        assert persisted.approval_status == 'MANUAL_SEND_REQUIRED'
+        assert persisted.result_data['delivery_status'] == 'AMBIGUOUS'
+        assert (
+            persisted.result_data.get('requires_manual_resolution') is True
+        ) == include_resolution_flag
+
+
+@pytest.mark.parametrize(
+    ('resolution', 'expected_status', 'expected_delivery_status'),
+    [
+        ('DELIVERED', 'EXECUTED', 'CONFIRMED_DELIVERED'),
+        ('NOT_DELIVERED', 'FAILED', 'CONFIRMED_NOT_DELIVERED'),
+    ],
+)
+def test_legacy_ambiguous_manual_action_has_owner_resolution_path(
+    app,
+    client,
+    resolution,
+    expected_status,
+    expected_delivery_status,
+):
+    with app.app_context():
+        user, action = _user_action('SEND_OUTREACH')
+        action.approval_status = 'MANUAL_SEND_REQUIRED'
+        action.result_data = {
+            'execution_mode': 'LIVE_EXTERNAL_SEND',
+            'executor_type': 'EMAIL_SMTP',
+            'delivery_status': 'AMBIGUOUS',
+            'reason': 'Legacy interrupted SMTP attempt.',
+        }
+        db.session.add(UserSession(
+            user_id=user.id,
+            session_token='legacy-ambiguous-resolution-token',
+            expires_at=datetime.utcnow() + timedelta(hours=1),
+        ))
+        db.session.commit()
+        action_id = action.id
+
+    response = client.post(
+        f'/api/v1/actions/{action_id}/resolve-ambiguous-delivery',
+        headers={'Authorization': 'Bearer legacy-ambiguous-resolution-token'},
+        json={
+            'resolution': resolution,
+            'note': 'Owner checked the recipient.',
+        },
+    )
+
+    assert response.status_code == 200
+    with app.app_context():
+        persisted = db.session.get(UserAction, action_id)
+        assert persisted.approval_status == expected_status
+        assert persisted.result_data['delivery_status'] == expected_delivery_status
+        assert persisted.result_data['requires_manual_resolution'] is False
+        assert persisted.result_data['manual_resolution']['resolution'] == resolution
+
+
+@pytest.mark.parametrize('confirmation', [False, None, 1, 'false'])
+def test_manual_confirmation_service_requires_literal_true(confirmation):
+    with pytest.raises(ValueError, match='confirmation must be true'):
+        UserActionService().confirm_manual_execution(
+            action_id=1,
+            user_id=1,
+            confirmation=confirmation,
+            result_summary='Not executed.',
+        )
+
+
+@pytest.mark.parametrize(
+    'payload',
+    [
+        ['not-an-object'],
+        {'confirmation': 'true'},
+        {'confirmation': 1},
+        {'confirmation': True, 'result_summary': ['not-a-string']},
+        {'confirmation': True, 'result_summary': {'text': 'not-a-string'}},
+        {'confirmation': True, 'result_summary': None},
+        {'confirmation': True, 'sent_at': ['not-a-string']},
+        {'confirmation': True, 'sent_at': {'at': 'not-a-string'}},
+        {'confirmation': True, 'sent_at': 123},
+        {'confirmation': True, 'sent_at': None},
+        {'confirmation': True, 'notes': ['not-a-string']},
+        {'confirmation': True, 'notes': {'text': 'not-a-string'}},
+        {'confirmation': True, 'notes': 123},
+        {'confirmation': True, 'notes': None},
+        {'confirmation': True, 'result_summary': 'x' * 2_001},
+        {'confirmation': True, 'sent_at': 'x' * 65},
+        {'confirmation': True, 'notes': 'x' * 5_001},
+    ],
+)
+def test_manual_confirmation_endpoint_rejects_malformed_payloads_without_mutation(
+    app,
+    client,
+    payload,
+):
+    with app.app_context():
+        user, action = _user_action('SEND_MESSAGE')
+        action.approval_status = 'MANUAL_SEND_REQUIRED'
+        db.session.add(UserSession(
+            user_id=user.id,
+            session_token='manual-confirmation-validation-token',
+            expires_at=datetime.utcnow() + timedelta(hours=1),
+        ))
+        db.session.commit()
+        action_id = action.id
+
+    response = client.post(
+        f'/api/v1/actions/{action_id}/confirm-manual-execution',
+        headers={'Authorization': 'Bearer manual-confirmation-validation-token'},
+        json=payload,
+    )
+
+    assert response.status_code == 400
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).approval_status == 'MANUAL_SEND_REQUIRED'
+
+
+def test_manual_confirmation_rejects_oversized_body_without_mutation(app, client):
+    with app.app_context():
+        user, action = _user_action('SEND_MESSAGE')
+        action.approval_status = 'MANUAL_SEND_REQUIRED'
+        db.session.add(UserSession(
+            user_id=user.id,
+            session_token='manual-confirmation-size-token',
+            expires_at=datetime.utcnow() + timedelta(hours=1),
+        ))
+        db.session.commit()
+        action_id = action.id
+
+    response = client.post(
+        f'/api/v1/actions/{action_id}/confirm-manual-execution',
+        headers={'Authorization': 'Bearer manual-confirmation-size-token'},
+        data=(
+            '{"confirmation":true,"notes":"'
+            + ('x' * 16_384)
+            + '"}'
+        ),
+        content_type='application/json',
+    )
+
+    assert response.status_code == 413
+    assert response.json['error_code'] == 'MANUAL_CONFIRMATION_REQUEST_TOO_LARGE'
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).approval_status == 'MANUAL_SEND_REQUIRED'
+
+
+def test_manual_confirmation_projection_failure_is_retryable(app, client, monkeypatch):
+    with app.app_context():
+        user, action = _user_action('SEND_MESSAGE')
+        action.approval_status = 'MANUAL_SEND_REQUIRED'
+        db.session.add_all([
+            TaskRecord(
+                user_id=user.id,
+                task_type='MANUAL_EXECUTION',
+                title='Send the message',
+                status='IN_PROGRESS',
+                source_action_id=action.id,
+            ),
+            UserSession(
+                user_id=user.id,
+                session_token='manual-confirmation-retry-token',
+                expires_at=datetime.utcnow() + timedelta(hours=1),
+            ),
+        ])
+        db.session.commit()
+        action_id = action.id
+
+    original_projection = (
+        VentureOperatingRecordService.record_manual_execution_confirmed
+    )
+    attempts = 0
+
+    def fail_once(service, *args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError('injected projection failure')
+        return original_projection(service, *args, **kwargs)
+
+    monkeypatch.setattr(
+        VentureOperatingRecordService,
+        'record_manual_execution_confirmed',
+        fail_once,
+    )
+    url = f'/api/v1/actions/{action_id}/confirm-manual-execution'
+    headers = {'Authorization': 'Bearer manual-confirmation-retry-token'}
+    payload = {
+        'confirmation': True,
+        'result_summary': 'Message sent by the founder.',
+    }
+
+    failed = client.post(url, headers=headers, json=payload)
+
+    assert failed.status_code == 500
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        task = TaskRecord.query.filter_by(source_action_id=action_id).one()
+        assert action.approval_status == 'MANUAL_SEND_REQUIRED'
+        assert task.status == 'IN_PROGRESS'
+        assert MetricRecord.query.filter_by(source_action_id=action_id).count() == 0
+
+    retried = client.post(url, headers=headers, json=payload)
+
+    assert retried.status_code == 200
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        task = TaskRecord.query.filter_by(source_action_id=action_id).one()
+        assert action.approval_status == 'EXECUTED'
+        assert task.status == 'COMPLETED'
+        assert MetricRecord.query.filter_by(
+            source_action_id=action_id,
+            metric_type='MANUAL_EXECUTION_COMPLETED',
+        ).count() == 1
+
+
+def test_manual_confirmation_duplicate_retry_does_not_duplicate_projection(app, client):
+    with app.app_context():
+        user, action = _user_action('SEND_MESSAGE')
+        action.approval_status = 'MANUAL_SEND_REQUIRED'
+        db.session.add_all([
+            TaskRecord(
+                user_id=user.id,
+                task_type='MANUAL_EXECUTION',
+                title='Send the message',
+                status='IN_PROGRESS',
+                source_action_id=action.id,
+            ),
+            UserSession(
+                user_id=user.id,
+                session_token='manual-confirmation-idempotency-token',
+                expires_at=datetime.utcnow() + timedelta(hours=1),
+            ),
+        ])
+        db.session.commit()
+        action_id = action.id
+
+    url = f'/api/v1/actions/{action_id}/confirm-manual-execution'
+    headers = {'Authorization': 'Bearer manual-confirmation-idempotency-token'}
+    first = client.post(
+        url,
+        headers=headers,
+        json={
+            'confirmation': True,
+            'result_summary': 'Original confirmation.',
+            'notes': 'Original notes.',
+        },
+    )
+    with app.app_context():
+        completed_at = TaskRecord.query.filter_by(
+            source_action_id=action_id,
+        ).one().completed_at
+    duplicate = client.post(
+        url,
+        headers=headers,
+        json={
+            'confirmation': True,
+            'result_summary': 'Duplicate retry.',
+            'notes': 'Must not overwrite the original.',
+        },
+    )
+
+    assert first.status_code == 200
+    assert duplicate.status_code == 200
+    assert duplicate.json['artifact'] == first.json['artifact']
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        assert action.approval_status == 'EXECUTED'
+        assert action.result_data['message'] == 'Original confirmation.'
+        assert action.result_data['notes'] == 'Original notes.'
+        assert TaskRecord.query.filter_by(
+            source_action_id=action_id,
+        ).one().completed_at == completed_at
+        assert sum(
+            entry.get('event') == 'EXECUTED'
+            for entry in action.audit_trail
+        ) == 1
+        assert MetricRecord.query.filter_by(
+            source_action_id=action_id,
+            metric_type='MANUAL_EXECUTION_COMPLETED',
+        ).count() == 1
+
+
 def test_ambiguous_delivery_resolution_endpoint_is_owner_scoped_and_idempotent(
     app,
     client,
@@ -957,6 +1345,14 @@ def test_ambiguous_delivery_resolution_endpoint_is_owner_scoped_and_idempotent(
         headers={'Authorization': 'Bearer delivery-resolution-other-token'},
         json={'resolution': 'NOT_DELIVERED'},
     )
+    non_object_response = client.post(
+        url,
+        headers={'Authorization': 'Bearer delivery-resolution-owner-token'},
+        json=['NOT_DELIVERED'],
+    )
+    with app.app_context():
+        unresolved = db.session.get(UserAction, action_id)
+        assert unresolved.result_data['requires_manual_resolution'] is True
     invalid_response = client.post(
         url,
         headers={'Authorization': 'Bearer delivery-resolution-owner-token'},
@@ -984,6 +1380,8 @@ def test_ambiguous_delivery_resolution_endpoint_is_owner_scoped_and_idempotent(
     )
 
     assert other_response.status_code == 404
+    assert non_object_response.status_code == 400
+    assert non_object_response.json['error_code'] == 'INVALID_DELIVERY_RESOLUTION'
     assert invalid_response.status_code == 400
     assert invalid_note_response.status_code == 400
     assert first_response.status_code == 200

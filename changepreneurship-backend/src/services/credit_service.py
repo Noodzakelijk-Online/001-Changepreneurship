@@ -12,15 +12,186 @@ monthly cap — no hidden meter, no surprise debt.
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
 import math
+import time
 from typing import Optional
 
-from src.models.assessment import db, User
+from src.models.assessment import db, User, lock_user_rows_for_update
 from src.models.credits import (
-    CreditAccount, CreditLedgerEntry,
+    AI_INSIGHTS_ATTEMPT_PREFIX, CreditAccount, CreditLedgerEntry,
     INTRODUCTORY_CREDITS, STATUS_CHARGED, STATUS_CREDITED, STATUS_REFUNDED,
     billed_credits_for,
 )
+
+
+_ATTEMPT_RECONCILIATION_PREFIX = (
+    f'{AI_INSIGHTS_ATTEMPT_PREFIX}reconcile:'
+)
+_MAX_ATTEMPT_PUBLICATION_LEASE_SECONDS = 600
+_MAX_RAW_ATTEMPT_IN_PROGRESS_SECONDS = 180
+
+
+def _lock_available_owner(user_id: int) -> bool:
+    locked_owners = lock_user_rows_for_update([user_id])
+    return (
+        len(locked_owners) == 1
+        and locked_owners[0][1] != 'DELETED'
+    )
+
+
+def _is_sha256_digest(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(
+            character in '0123456789abcdef'
+            for character in value
+        )
+    )
+
+
+def _parse_attempt_reconciliation_description(
+    description: object,
+) -> tuple[str, str, int | None] | None:
+    if (
+        not isinstance(description, str)
+        or not description.startswith(_ATTEMPT_RECONCILIATION_PREFIX)
+    ):
+        return None
+    parts = description.removeprefix(
+        _ATTEMPT_RECONCILIATION_PREFIX,
+    ).split(':')
+    if len(parts) not in {2, 3}:
+        return None
+    attempt_digest, result_digest = parts[:2]
+    if not (
+        _is_sha256_digest(attempt_digest)
+        and _is_sha256_digest(result_digest)
+    ):
+        return None
+    publication_lease_expires_at = None
+    if len(parts) == 3:
+        try:
+            publication_lease_expires_at = int(parts[2])
+        except (TypeError, ValueError):
+            return None
+        if (
+            publication_lease_expires_at <= 0
+            or publication_lease_expires_at - int(time.time())
+            > _MAX_ATTEMPT_PUBLICATION_LEASE_SECONDS
+        ):
+            return None
+    return (
+        attempt_digest,
+        result_digest,
+        publication_lease_expires_at,
+    )
+
+
+def _is_attempt_reconciliation_description(description: object) -> bool:
+    return _parse_attempt_reconciliation_description(description) is not None
+
+
+def _publication_lease_is_live(
+    publication_lease_expires_at: int | None,
+) -> bool:
+    if publication_lease_expires_at is None:
+        return False
+    remaining = publication_lease_expires_at - int(time.time())
+    return 0 < remaining <= _MAX_ATTEMPT_PUBLICATION_LEASE_SECONDS
+
+
+def _refund_unresolved_attempt_locked(
+    entry: CreditLedgerEntry,
+    account: CreditAccount,
+) -> None:
+    account.balance += entry.billed_credits
+    account.monthly_spend = max(
+        0,
+        account.monthly_spend - entry.billed_credits,
+    )
+    entry.status = STATUS_REFUNDED
+    entry.refunded_at = datetime.utcnow()
+
+
+def _raw_attempt_is_stale(entry: CreditLedgerEntry) -> bool:
+    created_at = entry.created_at
+    if not isinstance(created_at, datetime):
+        return True
+    now = (
+        datetime.now(created_at.tzinfo)
+        if created_at.tzinfo is not None
+        else datetime.utcnow()
+    )
+    return (
+        now - created_at
+    ).total_seconds() >= _MAX_RAW_ATTEMPT_IN_PROGRESS_SECONDS
+
+
+def _attempt_reconciliation_prefix(attempt_key: str) -> str:
+    digest = hashlib.sha256(attempt_key.encode('utf-8')).hexdigest()
+    return f'{AI_INSIGHTS_ATTEMPT_PREFIX}reconcile:{digest}:'
+
+
+def _attempt_reconciliation_description(
+    attempt_key: str,
+    result_digest: str,
+    publication_lease_expires_at: int | None = None,
+) -> str:
+    if not _is_sha256_digest(result_digest):
+        raise ValueError('Result digest must be a lowercase SHA-256 hex digest')
+    description = f'{_attempt_reconciliation_prefix(attempt_key)}{result_digest}'
+    if publication_lease_expires_at is None:
+        return description
+    if (
+        isinstance(publication_lease_expires_at, bool)
+        or not isinstance(publication_lease_expires_at, int)
+    ):
+        raise ValueError('Publication lease expiry must be an integer timestamp')
+    remaining = publication_lease_expires_at - int(time.time())
+    if not 0 < remaining <= _MAX_ATTEMPT_PUBLICATION_LEASE_SECONDS:
+        raise ValueError('Publication lease expiry is outside the allowed window')
+    return f'{description}:{publication_lease_expires_at}'
+
+
+def get_reconciliation_attempt(
+    user_id: int,
+    action_type: str,
+    attempt_key: str,
+) -> dict | None:
+    """Return a settled attempt explicitly left for synchronous recovery."""
+    reconciliation_prefix = _attempt_reconciliation_prefix(attempt_key)
+    entry = (
+        CreditLedgerEntry.query
+        .filter_by(
+            user_id=user_id,
+            action_type=action_type,
+            status=STATUS_CHARGED,
+        )
+        .filter(CreditLedgerEntry.description.like(f'{reconciliation_prefix}%'))
+        .first()
+    )
+    if entry is None:
+        return None
+    parsed_description = _parse_attempt_reconciliation_description(
+        entry.description,
+    )
+    expected_attempt_digest = hashlib.sha256(
+        attempt_key.encode('utf-8'),
+    ).hexdigest()
+    if (
+        parsed_description is None
+        or parsed_description[0] != expected_attempt_digest
+    ):
+        return None
+    receipt = entry.to_dict()
+    receipt['reconciliation_result_digest'] = parsed_description[1]
+    receipt['reconciliation_publication_lease_expires_at'] = (
+        parsed_description[2]
+    )
+    return receipt
+
 
 def get_or_create_account(user_id: int, *, for_update: bool = False) -> CreditAccount:
     # The account row may not exist yet, so serialize first creation on the
@@ -71,6 +242,159 @@ def estimate_credits(actual_cost_eur: float) -> int:
     return billed_credits_for(actual_cost_eur)
 
 
+def _reconcile_attempts_locked(
+    account: CreditAccount,
+    user_id: int,
+    action_type: str,
+    attempt_key: str,
+    *,
+    required: int = 0,
+) -> dict | None:
+    """Reconcile account-wide AI attempt markers under the account lock."""
+    if not isinstance(attempt_key, str) or not attempt_key or len(attempt_key) > 255:
+        raise ValueError("Attempt key must be a non-empty string of at most 255 characters")
+
+    reconciliation_prefix = _attempt_reconciliation_prefix(attempt_key)
+    unresolved_attempts = (
+        CreditLedgerEntry.query
+        .filter_by(
+            user_id=user_id,
+            account_id=account.id,
+            action_type=action_type,
+            status=STATUS_CHARGED,
+        )
+        .filter(
+            CreditLedgerEntry.description.like(
+                f'{AI_INSIGHTS_ATTEMPT_PREFIX}%'
+            )
+        )
+        .order_by(CreditLedgerEntry.id.asc())
+        .all()
+    )
+    current_raw_attempts = []
+    current_stale_raw_attempts = []
+    current_live_attempts = []
+    current_reconciliation_attempts = []
+    non_current_live_attempts = []
+    non_current_reconciliation_attempts = []
+    non_current_ambiguous_attempts = []
+    for unresolved_attempt in unresolved_attempts:
+        unresolved_description = unresolved_attempt.description
+        parsed_description = _parse_attempt_reconciliation_description(
+            unresolved_description,
+        )
+        if unresolved_description == attempt_key:
+            if _raw_attempt_is_stale(unresolved_attempt):
+                current_stale_raw_attempts.append(unresolved_attempt)
+            else:
+                current_raw_attempts.append(unresolved_attempt)
+        elif (
+            isinstance(unresolved_description, str)
+            and unresolved_description.startswith(reconciliation_prefix)
+            and parsed_description is not None
+        ):
+            if _publication_lease_is_live(parsed_description[2]):
+                current_live_attempts.append(unresolved_attempt)
+            else:
+                current_reconciliation_attempts.append(unresolved_attempt)
+        elif parsed_description is not None:
+            if _publication_lease_is_live(parsed_description[2]):
+                non_current_live_attempts.append(unresolved_attempt)
+            else:
+                non_current_reconciliation_attempts.append(
+                    unresolved_attempt,
+                )
+        else:
+            non_current_ambiguous_attempts.append(unresolved_attempt)
+
+    # A settled marker for another exact provider identity can no longer be
+    # resolved from this request's cache key. Refund it under the same
+    # owner/account lock before reusing a result or reserving more credit.
+    for settled_attempt in non_current_reconciliation_attempts:
+        _refund_unresolved_attempt_locked(settled_attempt, account)
+
+    if non_current_ambiguous_attempts:
+        return {
+            'error': 'ACTION_MANUAL_RECONCILIATION_REQUIRED',
+            'balance': account.balance,
+            'required': required,
+            'pending_entry_id': non_current_ambiguous_attempts[0].id,
+        }
+
+    if current_stale_raw_attempts:
+        return {
+            'error': 'ACTION_MANUAL_RECONCILIATION_REQUIRED',
+            'balance': account.balance,
+            'required': required,
+            'pending_entry_id': current_stale_raw_attempts[0].id,
+        }
+
+    if non_current_live_attempts:
+        return {
+            'error': 'ACTION_IN_PROGRESS',
+            'balance': account.balance,
+            'required': required,
+            'pending_entry_id': non_current_live_attempts[0].id,
+        }
+
+    pending_attempt = None
+    reconciliation_required = False
+    if current_raw_attempts:
+        pending_attempt = current_raw_attempts[0]
+    elif current_live_attempts:
+        pending_attempt = current_live_attempts[0]
+    elif current_reconciliation_attempts:
+        pending_attempt = current_reconciliation_attempts[0]
+        reconciliation_required = True
+    if pending_attempt is None:
+        return None
+    return {
+        'error': (
+            'ACTION_RECONCILIATION_REQUIRED'
+            if reconciliation_required
+            else 'ACTION_IN_PROGRESS'
+        ),
+        'balance': account.balance,
+        'required': required,
+        'pending_entry_id': pending_attempt.id,
+    }
+
+
+def reconcile_attempts_before_reuse(
+    user_id: int,
+    action_type: str,
+    attempt_key: str,
+) -> dict | None:
+    """Reconcile unresolved attempts before returning an unmetered result."""
+    owner = (
+        User.query
+        .populate_existing()
+        .filter_by(id=user_id)
+        .with_for_update()
+        .first()
+    )
+    if owner is None or owner.password_hash == 'DELETED':
+        db.session.commit()
+        return {'error': 'ACCOUNT_UNAVAILABLE'}
+    account = (
+        CreditAccount.query
+        .filter_by(user_id=user_id)
+        .with_for_update()
+        .first()
+    )
+    if account is None:
+        db.session.commit()
+        return None
+    blocked = _reconcile_attempts_locked(
+        account,
+        user_id,
+        action_type,
+        attempt_key,
+    )
+    db.session.commit()
+    return blocked
+
+
 def charge(
     user_id: int,
     action_type: str,
@@ -96,29 +420,19 @@ def charge(
     credits_needed = billed_credits_for(actual_cost_eur)
 
     if attempt_key is not None:
-        if not isinstance(attempt_key, str) or not attempt_key or len(attempt_key) > 255:
-            raise ValueError("Attempt key must be a non-empty string of at most 255 characters")
-        pending_attempt = (
-            CreditLedgerEntry.query
-            .filter_by(
-                user_id=user_id,
-                action_type=action_type,
-                status=STATUS_CHARGED,
-                description=attempt_key,
-            )
-            .first()
+        blocked = _reconcile_attempts_locked(
+            account,
+            user_id,
+            action_type,
+            attempt_key,
+            required=credits_needed,
         )
-        if pending_attempt is not None:
+        if blocked is not None:
             # Release the account lock without changing the balance. A
             # REFUNDED attempt is intentionally retryable; a CHARGED marker is
             # cleared only after the result is durably published for reuse.
-            current_balance = account.balance
             db.session.commit()
-            return False, {
-                'error': 'ACTION_IN_PROGRESS',
-                'balance': current_balance,
-                'required': credits_needed,
-            }
+            return False, blocked
 
     if credits_needed > 0:
         if account.balance < credits_needed:
@@ -172,12 +486,16 @@ def resolve_attempt(
     user_id: int,
     attempt_key: str,
     description: Optional[str] = None,
+    reconciliation_result_digest: Optional[str] = None,
 ) -> bool:
     """Clear a pending-attempt fence after settlement and result publication.
 
     The account lock serializes this transition with ``charge()`` so another
     request either observes the CHARGED fence or its completed removal.
     """
+    if not _lock_available_owner(user_id):
+        db.session.rollback()
+        return False
     account = (
         CreditAccount.query
         .filter_by(user_id=user_id)
@@ -197,14 +515,147 @@ def resolve_attempt(
         .with_for_update()
         .first()
     )
+    description_matches = entry is not None and entry.description == attempt_key
+    if reconciliation_result_digest is not None:
+        parsed_description = _parse_attempt_reconciliation_description(
+            entry.description if entry is not None else None,
+        )
+        description_matches = bool(
+            parsed_description is not None
+            and parsed_description[0]
+            == hashlib.sha256(attempt_key.encode('utf-8')).hexdigest()
+            and parsed_description[1] == reconciliation_result_digest
+        )
     if (
         entry is None
         or entry.status != STATUS_CHARGED
-        or entry.description != attempt_key
+        or not description_matches
     ):
         db.session.rollback()
         return False
     entry.description = description
+    db.session.commit()
+    return True
+
+
+def renew_attempt_publication_lease(
+    entry_id: int,
+    user_id: int,
+    attempt_key: str,
+    reconciliation_result_digest: str,
+    publication_lease_seconds: int,
+) -> bool:
+    """Extend a live settled-attempt marker from an isolated DB session.
+
+    The account row is the serialization boundary shared with reconciliation,
+    refund, and charge. The caller must treat ``False`` as ownership loss and
+    compensate instead of retaining the charge.
+    """
+    if (
+        isinstance(publication_lease_seconds, bool)
+        or not isinstance(publication_lease_seconds, int)
+        or not 0 < publication_lease_seconds
+        <= _MAX_ATTEMPT_PUBLICATION_LEASE_SECONDS
+    ):
+        raise ValueError('Publication lease duration is outside the allowed window')
+    if not _lock_available_owner(user_id):
+        db.session.rollback()
+        return False
+    account = (
+        CreditAccount.query
+        .filter_by(user_id=user_id)
+        .with_for_update()
+        .first()
+    )
+    if account is None:
+        db.session.rollback()
+        return False
+    entry = (
+        CreditLedgerEntry.query
+        .filter_by(
+            id=entry_id,
+            user_id=user_id,
+            account_id=account.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    parsed_description = _parse_attempt_reconciliation_description(
+        entry.description if entry is not None else None,
+    )
+    expected_attempt_digest = hashlib.sha256(
+        attempt_key.encode('utf-8'),
+    ).hexdigest()
+    if (
+        entry is None
+        or entry.status != STATUS_CHARGED
+        or parsed_description is None
+        or parsed_description[2] is None
+        or not _publication_lease_is_live(parsed_description[2])
+        or parsed_description[0] != expected_attempt_digest
+        or parsed_description[1] != reconciliation_result_digest
+    ):
+        db.session.rollback()
+        return False
+    renewal_description = _attempt_reconciliation_description(
+        attempt_key,
+        reconciliation_result_digest,
+        int(time.time()) + publication_lease_seconds,
+    )
+    entry.description = renewal_description
+    db.session.commit()
+    return True
+
+
+def relinquish_attempt_publication_lease(
+    entry_id: int,
+    user_id: int,
+    attempt_key: str,
+    reconciliation_result_digest: str,
+) -> bool:
+    """Make a stopped publisher's settled marker immediately recoverable."""
+    if not _lock_available_owner(user_id):
+        db.session.rollback()
+        return False
+    account = (
+        CreditAccount.query
+        .filter_by(user_id=user_id)
+        .with_for_update()
+        .first()
+    )
+    if account is None:
+        db.session.rollback()
+        return False
+    entry = (
+        CreditLedgerEntry.query
+        .filter_by(
+            id=entry_id,
+            user_id=user_id,
+            account_id=account.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    parsed_description = _parse_attempt_reconciliation_description(
+        entry.description if entry is not None else None,
+    )
+    expected_attempt_digest = hashlib.sha256(
+        attempt_key.encode('utf-8'),
+    ).hexdigest()
+    if (
+        entry is None
+        or entry.status != STATUS_CHARGED
+        or parsed_description is None
+        or parsed_description[2] is None
+        or parsed_description[0] != expected_attempt_digest
+        or parsed_description[1] != reconciliation_result_digest
+    ):
+        db.session.rollback()
+        return False
+    entry.description = _attempt_reconciliation_description(
+        attempt_key,
+        reconciliation_result_digest,
+    )
     db.session.commit()
     return True
 
@@ -217,14 +668,31 @@ def settle_quote(
     output_tokens: int,
     provider: Optional[str] = None,
     model: Optional[str] = None,
+    reconciliation_attempt_key: Optional[str] = None,
+    reconciliation_result_digest: Optional[str] = None,
+    reconciliation_publication_lease_expires_at: Optional[int] = None,
 ) -> dict | None:
     """Settle a conservative token quote to actual provider-reported usage.
 
     Quotes must never be increased after a provider call.  Any unused reserved
     credits are returned immediately, so the receipt shows the actual cost.
     """
+    if (reconciliation_attempt_key is None) != (
+        reconciliation_result_digest is None
+    ):
+        raise ValueError(
+            'Reconciliation attempt key and result digest must be provided together'
+        )
+    if (
+        reconciliation_attempt_key is None
+        and reconciliation_publication_lease_expires_at is not None
+    ):
+        raise ValueError('Publication lease expiry requires an attempt key')
     entry = CreditLedgerEntry.query.filter_by(id=entry_id, user_id=user_id).first()
     if not entry:
+        return None
+    if not _lock_available_owner(user_id):
+        db.session.rollback()
         return None
     account = CreditAccount.query.filter_by(id=entry.account_id).with_for_update().first()
     # The entry was read before the account lock so another settlement/refund
@@ -232,6 +700,15 @@ def settle_quote(
     db.session.refresh(entry)
     if entry.status != STATUS_CHARGED:
         return None
+    reconciliation_description = None
+    if reconciliation_attempt_key is not None:
+        # Build and validate the absolute deadline only after the account lock.
+        # A long lock wait must never commit an already-expired publisher lease.
+        reconciliation_description = _attempt_reconciliation_description(
+            reconciliation_attempt_key,
+            reconciliation_result_digest,
+            reconciliation_publication_lease_expires_at,
+        )
     if isinstance(input_tokens, bool) or not isinstance(input_tokens, int):
         raise ValueError("Actual input usage must be an integer")
     if isinstance(output_tokens, bool) or not isinstance(output_tokens, int):
@@ -248,6 +725,12 @@ def settle_quote(
     actual_credits = billed_credits_for(actual_cost_eur)
     if actual_credits > entry.billed_credits:
         raise ValueError("Actual usage exceeds the approved usage quote")
+    if (
+        reconciliation_description is not None
+        and entry.description
+        not in {reconciliation_attempt_key, reconciliation_description}
+    ):
+        raise ValueError('Attempt key does not match the reserved usage quote')
 
     refund_credits = entry.billed_credits - actual_credits
     if account and refund_credits:
@@ -260,6 +743,11 @@ def settle_quote(
     entry.provider = provider or entry.provider
     entry.model = model or entry.model
     entry.billed_credits = actual_credits
+    if reconciliation_description is not None:
+        # Commit the settled-output identity in the same transaction as the
+        # provider receipt. A process crash after this commit therefore leaves
+        # a recoverable marker, never an active-attempt lookalike.
+        entry.description = reconciliation_description
     if account:
         entry.balance_after = account.balance
     db.session.commit()
@@ -347,6 +835,9 @@ def refund(entry_id: int, user_id: int) -> bool:
     if not entry:
         return False
 
+    if not _lock_available_owner(user_id):
+        db.session.rollback()
+        return False
     account = CreditAccount.query.filter_by(id=entry.account_id).with_for_update().first()
     # Re-read the mutable receipt state after obtaining the shared account lock
     # so concurrent refunds cannot both credit the same charged entry.

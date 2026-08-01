@@ -26,13 +26,23 @@ and `verification_required=true`. Broader schedules cannot be activated until
 a data owner, applicable law, backup provider, and
 restoration-versus-erasure process have been recorded outside the repository.
 
+Authenticated account erasure is a separate transactional control, not a
+retention-cleanup schedule. Owner lifecycle audit events exist for the lifetime
+of the active account and are deleted in that same erasure transaction. The
+application has no legal-hold switch or other exception that may retain those
+owner-linked events after erasure. A legal preservation obligation that cannot
+follow this contract requires a separately reviewed system and data model; it
+must not be improvised through application metadata.
+
 | Data class | Current behavior | Before enabling a schedule |
 | --- | --- | --- |
 | Founder account, assessment, venture, evidence, action, and workspace records | Authenticated export/delete paths exist; no unattended time-based purge runs. | Approve retention period, legal-hold override, backup erasure process, and deletion verification query before adding a class. |
 | Read/dismissed notifications and terminal reminders | The operator command previews or deletes records older than 365/90 days respectively; unread/current and held records remain. | Schedule only after the operator owner and exact release environment are approved; retain aggregate dry-run/apply evidence. |
 | Expired pending workspace invitations | The operator command marks them expired and redacts email/token digests; it does not expose invitation secrets. | Preserve audit requirements and verify no active invitation is selected. |
 | Resume uploads | Bounded in-memory processing; no application upload directory is retained. | Confirm proxy/object-storage behavior before adding storage or a schedule. |
-| Audit, consent, delivery, and payment/credit receipts | Kept as operational records; immutable evidence is never edited by a retention task. | Approve minimum retention, access owner, redaction rule, and regulator/provider preservation requirements. |
+| Owner lifecycle audit events | Append-only while the account exists; deleted with the owner during authenticated account erasure. No application legal-hold exception exists. | Do not add a retention exception without a separately reviewed lawful basis, non-identifying design, and erasure contract. |
+| Account-erasure receipts | Retain one immutable minimal receipt linked only to the anonymized retained account row: a high-entropy random receipt ID, deletion time, and bounded integer record counts. A browser-generated UUIDv4 can recover that proof after a lost response, but only its SHA-256 hash is stored. The unauthenticated recovery response is rate-limited, non-enumerating for invalid/unknown bearers, and returns only the receipt ID, deletion time, and completion state. The receipt contains no identity, answer, credential, free text, or recovery bearer and is outside transient cleanup. | Approve an eventual receipt-destruction schedule only if erasure proof is no longer required; never enrich the receipt with personal data. Schema downgrade is deliberately refused while either an erasure receipt or owner lifecycle audit event remains, so operators must not destroy evidence merely to roll code back. |
+| Consent, delivery, and payment/credit receipts | Kept as operational records; immutable evidence is never edited by a retention task. | Approve minimum retention, access owner, redaction rule, and regulator/provider preservation requirements. |
 | Backups and support/debug bundles | Must remain outside the checkout in encrypted access-controlled storage. | Record storage location, encryption owner, expiry/deletion mechanism, restore drill, and evidence of deletion. |
 | LLM/provider and Stripe metadata | Provider payloads/credentials are not repository artifacts; live provider/Stripe verification is separately excluded. | Obtain processor terms, region/retention terms, incident contact, and any required data-processing approval. |
 

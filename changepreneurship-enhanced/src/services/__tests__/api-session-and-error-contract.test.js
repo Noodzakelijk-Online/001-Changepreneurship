@@ -153,6 +153,7 @@ test('a stale 401 cannot invalidate a replacement session', async (t) => {
   const sessionStorage = new MemoryStorage([[tokenKey, 'session-a']]);
   const events = [];
   let resolveFetch;
+  let capturedRequest;
 
   globalThis.window = {
     localStorage: new MemoryStorage(),
@@ -162,7 +163,8 @@ test('a stale 401 cannot invalidate a replacement session', async (t) => {
       return true;
     },
   };
-  globalThis.fetch = () => new Promise(resolve => {
+  globalThis.fetch = (url, options) => new Promise(resolve => {
+    capturedRequest = { url, options };
     resolveFetch = resolve;
   });
   t.after(() => {
@@ -171,8 +173,16 @@ test('a stale 401 cannot invalidate a replacement session', async (t) => {
   });
 
   const { default: apiService } = await import(`../api.js?stale-401=${Date.now()}`);
-  const staleRequest = apiService.get('/slow-owner-a-resource');
+  const staleRequest = apiService.request('/slow-owner-a-resource', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'phase1-stale-request' },
+    body: JSON.stringify({ owner: 'a' }),
+  });
   await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(capturedRequest.options.headers.Authorization, 'Bearer session-a');
+  assert.equal(capturedRequest.options.headers['Content-Type'], 'application/json');
+  assert.equal(capturedRequest.options.headers['Idempotency-Key'], 'phase1-stale-request');
 
   apiService.setSession(
     'session-b',
@@ -189,6 +199,7 @@ test('a stale 401 cannot invalidate a replacement session', async (t) => {
   const staleResult = await staleRequest;
 
   assert.equal(staleResult.status, 401);
+  assert.equal(staleResult.stale, true);
   assert.equal(apiService.getSessionToken(), 'session-b');
   assert.equal(sessionStorage.getItem(tokenKey), 'session-b');
   assert.equal(events.length, 0);
@@ -249,4 +260,87 @@ test('GET, POST, and PATCH shorthand methods forward an AbortSignal', async (t) 
   }
   assert.equal(requests[1].options.body, JSON.stringify({ value: 1 }));
   assert.equal(requests[2].options.body, JSON.stringify({ value: 2 }));
+});
+
+test('stale success and error responses are inert after a session swap', async (t) => {
+  const originalWindow = globalThis.window;
+  const tokenKey = 'changepreneurship_session_token';
+  const sessionStorage = new MemoryStorage([[tokenKey, 'session-a']]);
+  const events = [];
+
+  globalThis.window = {
+    localStorage: new MemoryStorage(),
+    sessionStorage,
+    dispatchEvent: event => {
+      events.push(event);
+      return true;
+    },
+  };
+  t.after(() => {
+    globalThis.window = originalWindow;
+  });
+
+  const { default: apiService } = await import(
+    `../api.js?stale-boundary=${Date.now()}`
+  );
+  const ownerASession = apiService.captureSession();
+  apiService.setSession(
+    'session-b',
+    { id: 2, username: 'owner-b' },
+    '2030-01-02T03:04:05+00:00',
+  );
+
+  for (const status of [200, 401, 402, 403, 429]) {
+    const result = await apiService.handleResponse({
+      ok: status === 200,
+      status,
+      statusText: status === 200 ? 'OK' : 'Rejected',
+      headers: { get: () => '60' },
+      json: async () => ({
+        error: `Owner A response ${status}`,
+        consent_required: 'AI_PROCESSING',
+      }),
+    }, ownerASession);
+
+    assert.deepEqual(result, {
+      success: false,
+      stale: true,
+      status,
+    });
+  }
+
+  assert.equal(apiService.getSessionToken(), 'session-b');
+  assert.equal(sessionStorage.getItem(tokenKey), 'session-b');
+  assert.equal(events.length, 0);
+});
+
+test('429 responses preserve a bounded retry cooldown', async (t) => {
+  const originalWindow = globalThis.window;
+  globalThis.window = {
+    localStorage: new MemoryStorage(),
+    sessionStorage: new MemoryStorage(),
+    dispatchEvent: () => true,
+  };
+  t.after(() => {
+    globalThis.window = originalWindow;
+  });
+
+  const { default: apiService } = await import(`../api.js?rate-limit=${Date.now()}`);
+  const result = await apiService.handleResponse({
+    ok: false,
+    status: 429,
+    statusText: 'Too Many Requests',
+    headers: { get: name => (name === 'Retry-After' ? '120' : null) },
+    json: async () => ({
+      success: false,
+      error: 'Too many requests',
+      code: 'RATE_LIMITED',
+      retry_after_seconds: 37,
+    }),
+  });
+
+  assert.equal(result.success, false);
+  assert.equal(result.status, 429);
+  assert.equal(result.code, 'RATE_LIMITED');
+  assert.equal(result.retryAfterSeconds, 37);
 });

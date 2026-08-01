@@ -1,21 +1,27 @@
 import json
 import fnmatch
 import threading
+import time
+from contextlib import contextmanager
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
-from src.models.credits import CreditLedgerEntry
+from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX, CreditLedgerEntry
 from src.routes import ai_routes
 from src.services.ai_context_builder import ai_context_builder
 from src.services import insights_report_service as insights_report_module
+from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import (
     InsightsContextMetadata,
     InsightsPrompt,
     InsightsReportService,
 )
+from src.utils import redis_client
 
 
 class _FakeRedisLock:
@@ -324,6 +330,108 @@ def _register(client):
     )
     assert consent.status_code == 201
     return registration
+
+
+def _assert_truthful_deduplication_failure(response):
+    assert response.status_code == 503
+    assert response.json == {
+        'success': False,
+        'error': 'AI request deduplication is temporarily unavailable.',
+        'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+        'retryable': True,
+        'credits_charged': False,
+    }
+    assert 'report' not in response.json
+    assert 'usage_receipt' not in response.json
+
+
+def _patch_metered_insights_dependencies(monkeypatch, provider):
+    monkeypatch.setattr(ai_routes, 'InsightsReportService', provider)
+    monkeypatch.setattr(ai_routes, 'has_consent', lambda *_args: True)
+    monkeypatch.setattr(ai_routes, 'is_capability_stopped', lambda *_args: False)
+    monkeypatch.setattr(ai_routes, 'token_pricing_configured', lambda: True)
+    monkeypatch.setattr(
+        ai_routes,
+        'collect_assessment_data',
+        lambda _user_id: {'phases': [], 'responses': {}},
+    )
+    monkeypatch.setattr(
+        ai_routes,
+        'quote',
+        lambda *_args, **_kwargs: {
+            'actual_cost_eur': 0.40,
+            'input_tokens': 100,
+            'output_tokens': 100,
+        },
+    )
+    monkeypatch.setattr(ai_routes, 'cost_eur', lambda *_args: 0.10)
+    monkeypatch.setattr(
+        ai_routes,
+        '_lock_metered_ai_dispatch',
+        lambda _user_id: None,
+    )
+
+
+def _count_generation_boundaries(monkeypatch, counters):
+    original_boundary = ai_routes._insights_generation_boundary
+
+    @contextmanager
+    def counted_boundary(*args, **kwargs):
+        counters['boundary'] += 1
+        with original_boundary(*args, **kwargs) as renew:
+            yield renew
+
+    monkeypatch.setattr(
+        ai_routes,
+        '_insights_generation_boundary',
+        counted_boundary,
+    )
+
+
+def _identity_only_insights_service(model):
+    service = object.__new__(InsightsReportService)
+    service.groq_model = model
+    return service
+
+
+def _reserve_insights_attempt(
+    user_id,
+    attempt_key,
+    model,
+    *,
+    settled_report=None,
+):
+    allowed, info = ai_routes.credit_service.charge(
+        user_id=user_id,
+        action_type='ai_insights_report',
+        category='AI_REASONING',
+        actual_cost_eur=0.40,
+        description='AI Insights Report token usage',
+        input_tokens=100,
+        output_tokens=100,
+        provider='groq',
+        model=model,
+        attempt_key=attempt_key,
+    )
+    assert allowed is True
+    entry_id = info['entry']['id']
+    if settled_report is not None:
+        receipt = ai_routes.credit_service.settle_quote(
+            entry_id,
+            user_id,
+            0.10,
+            10,
+            10,
+            'groq',
+            model,
+            reconciliation_attempt_key=attempt_key,
+            reconciliation_result_digest=(
+                ai_routes._insights_report_digest(settled_report)
+            ),
+        )
+        assert receipt is not None
+        assert receipt['status'] == 'CHARGED'
+    return entry_id
 
 
 def test_provider_failure_is_truthful_retryable_and_refunded(client, app, monkeypatch):
@@ -1403,6 +1511,103 @@ def test_account_erasure_fence_removes_and_permanently_blocks_user_cache(
     )
 
 
+def test_account_erasure_cache_invalidation_rejects_false_fence_write(
+    monkeypatch,
+):
+    service = InsightsReportService()
+
+    class RejectedFenceRedis:
+        def set(self, _key, _value):
+            return False
+
+        def scan_iter(self, _pattern):
+            return pytest.fail('cache deletion must not start without a fence')
+
+    monkeypatch.setattr(service, '_get_redis', lambda: RejectedFenceRedis())
+
+    assert service.invalidate_cache(7) is False
+
+
+def test_account_erasure_fence_makes_cache_probe_unavailable(
+    _insights_redis,
+):
+    service = InsightsReportService()
+    prompt = InsightsPrompt('system', 'user')
+
+    assert _insights_redis.set('insights:erasure:7', '1') is True
+
+    assert service.probe_cached_report(7, prompt) == (False, None)
+
+
+def test_post_fence_deletion_rollback_blocks_billing_and_provider_dispatch(
+    client,
+    monkeypatch,
+    _insights_redis,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+
+    # Force a failure after the persistent insights fence is installed and
+    # after the SQL purge has been staged. The service must roll SQL back while
+    # deliberately retaining the Redis fence.
+    monkeypatch.setenv(
+        'REDIS_URL',
+        'redis://configured-but-unavailable.example.test/0',
+    )
+    monkeypatch.setattr(redis_client, 'get_redis', lambda: None)
+
+    deletion = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=headers,
+        json={
+            'confirm': 'DELETE MY ACCOUNT',
+            'deletion_operation_id': str(uuid4()),
+        },
+    )
+
+    assert deletion.status_code == 500
+    assert deletion.json['code'] == 'session_cache_eviction_failed'
+    assert deletion.json['is_complete'] is False
+    assert _insights_redis.get(f'insights:erasure:{user_id}') == '1'
+
+    service = InsightsReportService()
+    service.groq_key = 'configured'
+    service.groq_model = 'test-model'
+    side_effects = []
+    monkeypatch.setattr(
+        service,
+        'build_prompt',
+        lambda *_args: InsightsPrompt('system', 'assessment data'),
+    )
+    monkeypatch.setattr(
+        service,
+        '_call_groq',
+        lambda _prompt: side_effects.append('provider') or pytest.fail(
+            'a fenced active account must not contact the provider'
+        ),
+    )
+    _patch_metered_insights_dependencies(monkeypatch, lambda: service)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: side_effects.append('charge') or pytest.fail(
+            'a fenced active account must not reserve credit'
+        ),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers=headers,
+        json={},
+    )
+
+    _assert_truthful_deduplication_failure(response)
+    assert side_effects == []
+
+
 def test_report_service_defaults_to_no_provider_dispatch(monkeypatch):
     service = InsightsReportService()
     service.groq_key = 'configured'
@@ -1736,13 +1941,14 @@ def test_confirmed_settlement_and_publication_exception_never_refund(
 ):
     registration = _register(client)
     events = []
+    cached_report = {'value': None}
 
     class Provider:
         groq_key = 'configured'
         groq_model = 'test-model'
 
-        def will_hit_cache(self, _user_id, _assessment_data):
-            return False
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report['value'])
 
         def build_prompt(self, _user_id, _assessment_data):
             return InsightsPrompt('system', 'assessment data')
@@ -1759,8 +1965,9 @@ def test_confirmed_settlement_and_publication_exception_never_refund(
                 },
             }
 
-        def publish_cached_report(self, *_args, **_kwargs):
+        def publish_cached_report(self, _user_id, _prompt, report):
             events.append('publish')
+            cached_report['value'] = deepcopy(report)
             events.append('cache-visible')
             raise RuntimeError('post-write transport failure')
 
@@ -1792,7 +1999,13 @@ def test_confirmed_settlement_and_publication_exception_never_refund(
     monkeypatch.setattr(
         ai_routes.credit_service,
         'charge',
-        lambda **_kwargs: (True, {'entry': {'id': 42}}),
+        lambda **kwargs: (
+            True,
+            {
+                'entry': {'id': 42},
+                'attempt_key': kwargs['attempt_key'],
+            },
+        ),
     )
     monkeypatch.setattr(
         ai_routes.credit_service,
@@ -1806,6 +2019,11 @@ def test_confirmed_settlement_and_publication_exception_never_refund(
         ai_routes.credit_service,
         'refund',
         lambda *_args: events.append('refund') or True,
+    )
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'resolve_attempt',
+        lambda *_args: events.append('resolve') or True,
     )
     monkeypatch.setattr(
         ai_routes,
@@ -1835,7 +2053,2417 @@ def test_confirmed_settlement_and_publication_exception_never_refund(
         'serialize',
         'publish',
         'cache-visible',
+        'resolve',
     ]
+
+
+def test_prewrite_publication_failure_refunds_settled_attempt_before_retry(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    cached_report = {'value': None}
+    counters = {
+        'charge': 0,
+        'provider': 0,
+        'settle': 0,
+        'publish': 0,
+        'refund': 0,
+        'resolve': 0,
+    }
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report['value'])
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return InsightsPrompt('system', 'assessment data')
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return {
+                **_valid_report(),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+        def publish_cached_report(self, _user_id, _prompt, report):
+            counters['publish'] += 1
+            if counters['publish'] == 1:
+                return False
+            cached_report['value'] = deepcopy(report)
+            return True
+
+    monkeypatch.setattr(ai_routes, 'InsightsReportService', Provider)
+    monkeypatch.setattr(ai_routes, 'has_consent', lambda *_args: True)
+    monkeypatch.setattr(ai_routes, 'is_capability_stopped', lambda *_args: False)
+    monkeypatch.setattr(ai_routes, 'token_pricing_configured', lambda: True)
+    monkeypatch.setattr(
+        ai_routes,
+        'collect_assessment_data',
+        lambda _user_id: {'phases': [], 'responses': {}},
+    )
+    monkeypatch.setattr(
+        ai_routes,
+        'quote',
+        lambda *_args, **_kwargs: {
+            'actual_cost_eur': 0.40,
+            'input_tokens': 100,
+            'output_tokens': 100,
+        },
+    )
+    monkeypatch.setattr(ai_routes, 'cost_eur', lambda *_args: 0.10)
+    monkeypatch.setattr(
+        ai_routes,
+        '_lock_metered_ai_dispatch',
+        lambda _user_id: None,
+    )
+
+    real_charge = ai_routes.credit_service.charge
+    real_settle = ai_routes.credit_service.settle_quote
+    real_refund = ai_routes.credit_service.refund
+    real_resolve = ai_routes.credit_service.resolve_attempt
+
+    def charge(**kwargs):
+        counters['charge'] += 1
+        return real_charge(**kwargs)
+
+    def settle(*args, **kwargs):
+        counters['settle'] += 1
+        return real_settle(*args, **kwargs)
+
+    def refund(*args, **kwargs):
+        counters['refund'] += 1
+        return real_refund(*args, **kwargs)
+
+    def resolve(*args, **kwargs):
+        counters['resolve'] += 1
+        return real_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(ai_routes.credit_service, 'charge', charge)
+    monkeypatch.setattr(ai_routes.credit_service, 'settle_quote', settle)
+    monkeypatch.setattr(ai_routes.credit_service, 'refund', refund)
+    monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
+
+    with app.app_context():
+        starting_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+    first = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    _assert_truthful_deduplication_failure(first)
+
+    # The compensated attempt is retryable, so an identical request regenerates.
+    second = client.post('/api/ai/insights-report', headers=headers, json={})
+    third = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert second.status_code == 200
+    assert second.json['success'] is True
+    assert second.json['from_cache'] is False
+    assert third.status_code == 200
+    assert third.json['success'] is True
+    assert third.json['from_cache'] is True
+    assert third.json['usage_receipt'] is None
+    assert counters == {
+        'charge': 2,
+        'provider': 2,
+        'settle': 2,
+        'publish': 2,
+        'refund': 1,
+        'resolve': 1,
+    }
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
+        entry_statuses = [entry.status for entry in entries]
+        charged_credits = entries[1].billed_credits
+        ending_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+
+    assert len(entries) == 2
+    assert entry_statuses == ['REFUNDED', 'CHARGED']
+    assert ending_balance == starting_balance - charged_credits
+    assert second.json['usage_receipt']['status'] == 'CHARGED'
+
+
+def test_missing_publication_contract_refunds_without_returning_provider_output(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    counters = {'boundary': 0, 'provider': 0}
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def will_hit_cache(self, _user_id, _assessment_data):
+            return False
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return InsightsPrompt('system', 'assessment data')
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return {
+                **_valid_report(),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    _assert_truthful_deduplication_failure(response)
+    assert counters == {'boundary': 1, 'provider': 1}
+
+    with app.app_context():
+        entry = CreditLedgerEntry.query.one()
+        entry_state = (entry.status, entry.refunded_at)
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    assert entry_state[0] == 'REFUNDED'
+    assert entry_state[1] is not None
+    assert ending_account['balance'] == starting_account['balance']
+    assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+
+
+@pytest.mark.parametrize('resolution_failure', ['returns_false', 'raises'])
+def test_resolution_failure_refunds_settlement_before_cache_expiry_retry(
+    app,
+    client,
+    monkeypatch,
+    resolution_failure,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    cached_report = {'value': None}
+    counters = {
+        'charge': 0,
+        'provider': 0,
+        'settle': 0,
+        'publish': 0,
+        'refund': 0,
+        'resolve': 0,
+    }
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report['value'])
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return InsightsPrompt('system', 'assessment data')
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return {
+                **_valid_report(),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+        def publish_cached_report(self, _user_id, _prompt, report):
+            counters['publish'] += 1
+            cached_report['value'] = deepcopy(report)
+            return True
+
+    monkeypatch.setattr(ai_routes, 'InsightsReportService', Provider)
+    monkeypatch.setattr(ai_routes, 'has_consent', lambda *_args: True)
+    monkeypatch.setattr(ai_routes, 'is_capability_stopped', lambda *_args: False)
+    monkeypatch.setattr(ai_routes, 'token_pricing_configured', lambda: True)
+    monkeypatch.setattr(
+        ai_routes,
+        'collect_assessment_data',
+        lambda _user_id: {'phases': [], 'responses': {}},
+    )
+    monkeypatch.setattr(
+        ai_routes,
+        'quote',
+        lambda *_args, **_kwargs: {
+            'actual_cost_eur': 0.40,
+            'input_tokens': 100,
+            'output_tokens': 100,
+        },
+    )
+    monkeypatch.setattr(ai_routes, 'cost_eur', lambda *_args: 0.10)
+    monkeypatch.setattr(
+        ai_routes,
+        '_lock_metered_ai_dispatch',
+        lambda _user_id: None,
+    )
+
+    real_charge = ai_routes.credit_service.charge
+    real_settle = ai_routes.credit_service.settle_quote
+    real_refund = ai_routes.credit_service.refund
+    real_resolve = ai_routes.credit_service.resolve_attempt
+
+    def charge(**kwargs):
+        counters['charge'] += 1
+        return real_charge(**kwargs)
+
+    def settle(*args, **kwargs):
+        counters['settle'] += 1
+        return real_settle(*args, **kwargs)
+
+    def refund(*args, **kwargs):
+        counters['refund'] += 1
+        return real_refund(*args, **kwargs)
+
+    def resolve(*args, **kwargs):
+        counters['resolve'] += 1
+        if counters['resolve'] == 1:
+            if resolution_failure == 'raises':
+                raise RuntimeError('resolution transport failure')
+            return False
+        return real_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(ai_routes.credit_service, 'charge', charge)
+    monkeypatch.setattr(ai_routes.credit_service, 'settle_quote', settle)
+    monkeypatch.setattr(ai_routes.credit_service, 'refund', refund)
+    monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
+
+    with app.app_context():
+        starting_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+    first = client.post('/api/ai/insights-report', headers=headers, json={})
+    replay = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    _assert_truthful_deduplication_failure(first)
+    assert replay.status_code == 200
+    assert replay.json['from_cache'] is True
+
+    # Simulate cache TTL expiry; the compensated attempt must no longer fence it.
+    cached_report['value'] = None
+    after_expiry = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert after_expiry.status_code == 200
+    assert after_expiry.json['success'] is True
+    assert after_expiry.json['from_cache'] is False
+    assert counters == {
+        'charge': 2,
+        'provider': 2,
+        'settle': 2,
+        'publish': 2,
+        'refund': 1,
+        'resolve': 2,
+    }
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
+        entry_statuses = [entry.status for entry in entries]
+        charged_credits = entries[1].billed_credits
+        ending_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+
+    assert len(entries) == 2
+    assert entry_statuses == ['REFUNDED', 'CHARGED']
+    assert ending_balance == starting_balance - charged_credits
+    assert after_expiry.json['usage_receipt']['status'] == 'CHARGED'
+
+
+def test_serialization_failure_refunds_settlement_before_identical_retry(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    cached_report = {'value': None}
+    counters = {
+        'boundary': 0,
+        'charge': 0,
+        'provider': 0,
+        'settle': 0,
+        'serialize': 0,
+        'publish': 0,
+        'refund': 0,
+        'resolve': 0,
+    }
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report['value'])
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return InsightsPrompt('system', 'assessment data')
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return {
+                **_valid_report(),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+        def publish_cached_report(self, _user_id, _prompt, report):
+            counters['publish'] += 1
+            cached_report['value'] = deepcopy(report)
+            return True
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+
+    real_charge = ai_routes.credit_service.charge
+    real_settle = ai_routes.credit_service.settle_quote
+    real_refund = ai_routes.credit_service.refund
+    real_resolve = ai_routes.credit_service.resolve_attempt
+    real_success_response = ai_routes._insights_success_response
+
+    def charge(**kwargs):
+        counters['charge'] += 1
+        return real_charge(**kwargs)
+
+    def settle(*args, **kwargs):
+        counters['settle'] += 1
+        return real_settle(*args, **kwargs)
+
+    def refund(*args, **kwargs):
+        counters['refund'] += 1
+        return real_refund(*args, **kwargs)
+
+    def resolve(*args, **kwargs):
+        counters['resolve'] += 1
+        return real_resolve(*args, **kwargs)
+
+    def serialize(*args, **kwargs):
+        counters['serialize'] += 1
+        if counters['serialize'] == 1:
+            settled_entry = CreditLedgerEntry.query.one()
+            expected_digest = ai_routes._insights_report_digest(args[0])
+            assert settled_entry.status == 'CHARGED'
+            assert settled_entry.description.startswith(
+                f'{AI_INSIGHTS_ATTEMPT_PREFIX}reconcile:'
+            )
+            assert settled_entry.description.endswith(expected_digest)
+            raise TypeError('one-shot response serialization failure')
+        return real_success_response(*args, **kwargs)
+
+    monkeypatch.setattr(ai_routes.credit_service, 'charge', charge)
+    monkeypatch.setattr(ai_routes.credit_service, 'settle_quote', settle)
+    monkeypatch.setattr(ai_routes.credit_service, 'refund', refund)
+    monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
+    monkeypatch.setattr(ai_routes, '_insights_success_response', serialize)
+
+    with app.app_context():
+        starting_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+    failed = client.post('/api/ai/insights-report', headers=headers, json={})
+    recovered = client.post('/api/ai/insights-report', headers=headers, json={})
+    replay = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert failed.status_code == 500
+    assert failed.json['success'] is False
+    assert recovered.status_code == 200
+    assert recovered.json['from_cache'] is False
+    assert replay.status_code == 200
+    assert replay.json['from_cache'] is True
+    assert counters == {
+        'boundary': 2,
+        'charge': 2,
+        'provider': 2,
+        'settle': 2,
+        'serialize': 3,
+        'publish': 1,
+        'refund': 1,
+        'resolve': 1,
+    }
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
+        entry_statuses = [entry.status for entry in entries]
+        charged_credits = entries[1].billed_credits
+        ending_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+
+    assert len(entries) == 2
+    assert entry_statuses == ['REFUNDED', 'CHARGED']
+    assert ending_balance == starting_balance - charged_credits
+
+
+@pytest.mark.parametrize(
+    'stale_cache_visible',
+    [False, True],
+    ids=['cache-absent', 'stale-cache-visible'],
+)
+def test_failed_compensation_without_exact_cache_recovers_under_generation_boundary(
+    app,
+    client,
+    monkeypatch,
+    stale_cache_visible,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    stale_report = _valid_report()
+    stale_report['venture']['idea_name'] = 'Stale pre-refresh report'
+    cached_report = {
+        'value': deepcopy(stale_report) if stale_cache_visible else None,
+    }
+    counters = {
+        'boundary': 0,
+        'charge': 0,
+        'provider': 0,
+        'settle': 0,
+        'publish': 0,
+        'refund': 0,
+        'resolve': 0,
+    }
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report['value'])
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return InsightsPrompt('system', 'assessment data')
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            report = {
+                **_valid_report(),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+            report['venture']['idea_name'] = (
+                f'Provider result {counters["provider"]}'
+            )
+            return report
+
+        def publish_cached_report(self, _user_id, _prompt, report):
+            counters['publish'] += 1
+            if counters['publish'] == 1:
+                return False
+            cached_report['value'] = deepcopy(report)
+            return True
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+
+    real_charge = ai_routes.credit_service.charge
+    real_settle = ai_routes.credit_service.settle_quote
+    real_refund = ai_routes.credit_service.refund
+    real_resolve = ai_routes.credit_service.resolve_attempt
+
+    def charge(**kwargs):
+        result = real_charge(**kwargs)
+        if result[0]:
+            counters['charge'] += 1
+        return result
+
+    def settle(*args, **kwargs):
+        counters['settle'] += 1
+        return real_settle(*args, **kwargs)
+
+    def refund(*args, **kwargs):
+        counters['refund'] += 1
+        if counters['refund'] <= 2:
+            raise RuntimeError('one-shot refund dependency failure')
+        return real_refund(*args, **kwargs)
+
+    def resolve(*args, **kwargs):
+        counters['resolve'] += 1
+        return real_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(ai_routes.credit_service, 'charge', charge)
+    monkeypatch.setattr(ai_routes.credit_service, 'settle_quote', settle)
+    monkeypatch.setattr(ai_routes.credit_service, 'refund', refund)
+    monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
+
+    with app.app_context():
+        starting_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+    failed = client.post(
+        '/api/ai/insights-report',
+        headers=headers,
+        json={'refresh': True},
+    )
+    recovered = client.post('/api/ai/insights-report', headers=headers, json={})
+    replay = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert failed.status_code == 503
+    assert failed.json['error_code'] == 'BILLING_RECONCILIATION_REQUIRED'
+    assert failed.json['retryable'] is True
+    assert recovered.status_code == 200
+    assert recovered.json['from_cache'] is False, counters
+    assert recovered.json['report']['venture']['idea_name'] == (
+        'Provider result 2'
+    )
+    assert replay.status_code == 200
+    assert replay.json['from_cache'] is True
+    assert counters == {
+        'boundary': 2,
+        'charge': 2,
+        'provider': 2,
+        'settle': 2,
+        'publish': 2,
+        'refund': 3,
+        'resolve': 1,
+    }
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
+        entry_statuses = [entry.status for entry in entries]
+        charged_credits = entries[1].billed_credits
+        ending_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+
+    assert len(entries) == 2
+    assert entry_statuses == ['REFUNDED', 'CHARGED']
+    assert ending_balance == starting_balance - charged_credits
+
+
+def test_failed_compensation_with_exact_cache_resolves_without_redispatch(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    cached_report = {'value': None}
+    counters = {
+        'boundary': 0,
+        'charge': 0,
+        'provider': 0,
+        'settle': 0,
+        'publish': 0,
+        'refund': 0,
+        'resolve': 0,
+    }
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report['value'])
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return InsightsPrompt('system', 'assessment data')
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return {
+                **_valid_report(),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+        def publish_cached_report(self, _user_id, _prompt, report):
+            counters['publish'] += 1
+            cached_report['value'] = deepcopy(report)
+            return True
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+
+    real_charge = ai_routes.credit_service.charge
+    real_settle = ai_routes.credit_service.settle_quote
+    real_refund = ai_routes.credit_service.refund
+    real_resolve = ai_routes.credit_service.resolve_attempt
+
+    def charge(**kwargs):
+        counters['charge'] += 1
+        return real_charge(**kwargs)
+
+    def settle(*args, **kwargs):
+        counters['settle'] += 1
+        return real_settle(*args, **kwargs)
+
+    def refund(*args, **kwargs):
+        counters['refund'] += 1
+        if counters['refund'] == 1:
+            return False
+        return real_refund(*args, **kwargs)
+
+    def resolve(*args, **kwargs):
+        counters['resolve'] += 1
+        if counters['resolve'] == 1:
+            return False
+        return real_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(ai_routes.credit_service, 'charge', charge)
+    monkeypatch.setattr(ai_routes.credit_service, 'settle_quote', settle)
+    monkeypatch.setattr(ai_routes.credit_service, 'refund', refund)
+    monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+    failed = client.post(
+        '/api/ai/insights-report',
+        headers=headers,
+        json={'refresh': True},
+    )
+    recovered = client.post(
+        '/api/ai/insights-report',
+        headers=headers,
+        json={'refresh': True},
+    )
+    replay = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert failed.status_code == 503
+    assert failed.json['error_code'] == 'BILLING_RECONCILIATION_REQUIRED'
+    assert failed.json['retryable'] is True
+    assert recovered.status_code == 200
+    assert recovered.json['from_cache'] is True
+    assert recovered.json['usage_receipt']['status'] == 'CHARGED'
+    assert recovered.json['usage_receipt']['description'] == (
+        'AI Insights Report token usage'
+    )
+    assert 'reconciliation_result_digest' not in (
+        recovered.json['usage_receipt']
+    )
+    assert 'reconciliation_publication_lease_expires_at' not in (
+        recovered.json['usage_receipt']
+    )
+    assert AI_INSIGHTS_ATTEMPT_PREFIX not in json.dumps(
+        recovered.json['usage_receipt'],
+    )
+    assert replay.status_code == 200
+    assert replay.json['from_cache'] is True
+    assert counters == {
+        'boundary': 2,
+        'charge': 1,
+        'provider': 1,
+        'settle': 1,
+        'publish': 1,
+        'refund': 1,
+        'resolve': 2,
+    }
+
+    with app.app_context():
+        entry = CreditLedgerEntry.query.one()
+        entry_status = entry.status
+        entry_description = entry.description
+        billed_credits = entry.billed_credits
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    assert entry_status == 'CHARGED'
+    assert entry_description == 'AI Insights Report token usage'
+    assert ending_account['balance'] == (
+        starting_account['balance'] - billed_credits
+    )
+    assert ending_account['monthly_spend'] == (
+        starting_account['monthly_spend'] + billed_credits
+    )
+
+
+def test_exact_cache_serialization_failure_preserves_recoverable_marker(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    prompt = InsightsPrompt('system', 'assessment data')
+    cached_report = _valid_cached_report(model)
+    counters = {
+        'boundary': 0,
+        'provider': 0,
+        'resolve': 0,
+        'serialize': 0,
+    }
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = model
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report)
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('exact cache recovery must not redispatch')
+
+    attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        prompt,
+    )
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        entry_id = _reserve_insights_attempt(
+            user_id,
+            attempt_key,
+            model,
+            settled_report=cached_report,
+        )
+        marker_description = CreditLedgerEntry.query.filter_by(
+            id=entry_id,
+        ).one().description
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    real_serialize = ai_routes._insights_success_response
+    real_resolve = ai_routes.credit_service.resolve_attempt
+
+    def serialize(*args, **kwargs):
+        counters['serialize'] += 1
+        if counters['serialize'] == 1:
+            raise TypeError('serialization failed')
+        return real_serialize(*args, **kwargs)
+
+    def resolve(*args, **kwargs):
+        counters['resolve'] += 1
+        return real_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(ai_routes, '_insights_success_response', serialize)
+    monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail('exact cache recovery must not charge'),
+    )
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+
+    failed = client.post('/api/ai/insights-report', headers=headers, json={})
+    with app.app_context():
+        marker_after_failure = CreditLedgerEntry.query.filter_by(
+            id=entry_id,
+        ).one()
+        marker_state_after_failure = (
+            marker_after_failure.status,
+            marker_after_failure.description,
+        )
+    recovered = client.post(
+        '/api/ai/insights-report',
+        headers=headers,
+        json={},
+    )
+
+    assert failed.status_code == 500
+    assert marker_state_after_failure == ('CHARGED', marker_description)
+    assert recovered.status_code == 200
+    assert recovered.json['from_cache'] is True
+    assert recovered.json['report'] == cached_report
+    assert recovered.json['usage_receipt']['status'] == 'CHARGED'
+    assert recovered.json['usage_receipt']['description'] == (
+        'AI Insights Report token usage'
+    )
+    assert 'reconciliation_result_digest' not in (
+        recovered.json['usage_receipt']
+    )
+    assert 'reconciliation_publication_lease_expires_at' not in (
+        recovered.json['usage_receipt']
+    )
+    assert AI_INSIGHTS_ATTEMPT_PREFIX not in json.dumps(
+        recovered.json['usage_receipt'],
+    )
+    assert counters == {
+        'boundary': 2,
+        'provider': 0,
+        'resolve': 1,
+        'serialize': 2,
+    }
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        entry_status = entry.status
+        entry_description = entry.description
+        billed_credits = entry.billed_credits
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    assert len(entries) == 1
+    assert entry_status == 'CHARGED'
+    assert entry_description == 'AI Insights Report token usage'
+    assert ending_account['balance'] == (
+        starting_account['balance'] - billed_credits
+    )
+    assert ending_account['monthly_spend'] == (
+        starting_account['monthly_spend'] + billed_credits
+    )
+
+
+@pytest.mark.parametrize('attempt_state', ['settled', 'raw'])
+@pytest.mark.parametrize(
+    'identity_change',
+    ['prompt', 'model', 'context'],
+)
+def test_changed_exact_identity_reconciles_all_prior_attempts_before_dispatch(
+    app,
+    client,
+    monkeypatch,
+    identity_change,
+    attempt_state,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    old_context = InsightsContextMetadata(
+        source_version='source-v1',
+        evidence_count=1,
+        blockers_remain=False,
+        cannot_override=(),
+    )
+    new_context = old_context
+    old_prompt = InsightsPrompt('system', 'assessment-v1', old_context)
+    new_prompt = old_prompt
+    old_model = 'model-v1'
+    new_model = old_model
+    if identity_change == 'prompt':
+        new_prompt = InsightsPrompt('system', 'assessment-v2', old_context)
+    elif identity_change == 'model':
+        new_model = 'model-v2'
+    else:
+        new_context = InsightsContextMetadata(
+            source_version='source-v2',
+            evidence_count=2,
+            blockers_remain=True,
+            cannot_override=('verified milestone',),
+        )
+        new_prompt = InsightsPrompt('system', 'assessment-v1', new_context)
+
+    old_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(old_model),
+        user_id,
+        old_prompt,
+    )
+    new_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(new_model),
+        user_id,
+        new_prompt,
+    )
+    assert new_attempt_key != old_attempt_key
+
+    cached_report = {'value': None}
+    counters = {'boundary': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = new_model
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report['value'])
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return new_prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return {
+                **_valid_report(),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+        def publish_cached_report(self, _user_id, _prompt, report):
+            cached_report['value'] = deepcopy(report)
+            return True
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        old_entry_id = _reserve_insights_attempt(
+            user_id,
+            old_attempt_key,
+            old_model,
+            settled_report=(
+                _valid_report() if attempt_state == 'settled' else None
+            ),
+        )
+        old_entry = CreditLedgerEntry.query.filter_by(id=old_entry_id).one()
+        old_billed_credits = old_entry.billed_credits
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+        entry_records = [
+            {
+                'status': entry.status,
+                'description': entry.description,
+                'billed_credits': entry.billed_credits,
+                'refunded': entry.refunded_at is not None,
+            }
+            for entry in entries
+        ]
+
+    assert counters['boundary'] == (1 if attempt_state == 'settled' else 0)
+    if attempt_state == 'settled':
+        assert response.status_code == 200
+        assert response.json['from_cache'] is False
+        assert counters['provider'] == 1
+        assert len(entry_records) == 2
+        assert [entry['status'] for entry in entry_records] == [
+            'REFUNDED',
+            'CHARGED',
+        ]
+        assert entry_records[0]['refunded'] is True
+        assert entry_records[1]['description'] == (
+            'AI Insights Report token usage'
+        )
+        assert ending_account['balance'] == (
+            starting_account['balance']
+            - entry_records[1]['billed_credits']
+        )
+        assert ending_account['monthly_spend'] == (
+            starting_account['monthly_spend']
+            + entry_records[1]['billed_credits']
+        )
+    else:
+        assert response.status_code == 503
+        assert response.json['error_code'] == (
+            'BILLING_RECONCILIATION_REQUIRED'
+        )
+        assert response.json['retryable'] is False
+        assert response.json['reconciliation_required'] is True
+        assert counters['provider'] == 0
+        assert len(entry_records) == 1
+        assert entry_records[0]['status'] == 'CHARGED'
+        assert entry_records[0]['description'] == old_attempt_key
+        assert entry_records[0]['refunded'] is False
+        assert ending_account['balance'] == (
+            starting_account['balance'] - old_billed_credits
+        )
+        assert ending_account['monthly_spend'] == (
+            starting_account['monthly_spend'] + old_billed_credits
+        )
+
+
+@pytest.mark.parametrize('cache_timing', ['initial', 'after-boundary'])
+def test_cached_identity_refunds_non_current_settled_attempt_before_success(
+    app,
+    client,
+    monkeypatch,
+    cache_timing,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    old_prompt = InsightsPrompt('system', 'assessment-A')
+    cached_prompt = InsightsPrompt('system', 'assessment-B')
+    old_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        old_prompt,
+    )
+    cached_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        cached_prompt,
+    )
+    assert cached_attempt_key != old_attempt_key
+    cached_report = _valid_cached_report(model)
+    counters = {
+        'boundary': 0,
+        'cache_probe': 0,
+        'provider': 0,
+        'reconcile': 0,
+    }
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = model
+
+        def probe_cached_report(self, _user_id, _prompt):
+            counters['cache_probe'] += 1
+            if cache_timing == 'after-boundary' and counters['cache_probe'] == 1:
+                return True, None
+            return True, deepcopy(cached_report)
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return cached_prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('a validated cache hit must not dispatch')
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        old_entry_id = _reserve_insights_attempt(
+            user_id,
+            old_attempt_key,
+            model,
+            settled_report=_valid_report(),
+        )
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    real_reconcile = ai_routes.credit_service.reconcile_attempts_before_reuse
+
+    def reconcile(*args, **kwargs):
+        counters['reconcile'] += 1
+        if cache_timing == 'after-boundary' and counters['reconcile'] == 1:
+            # Model a settled marker committed after the initial account-lock
+            # snapshot while this request waits for its generation boundary.
+            return None
+        return real_reconcile(*args, **kwargs)
+
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'reconcile_attempts_before_reuse',
+        reconcile,
+    )
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail('cache reuse must not create a ledger row'),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 200
+    assert response.json['from_cache'] is True
+    assert response.json['report'] == cached_report
+    waited_for_boundary = int(cache_timing == 'after-boundary')
+    assert counters == {
+        'boundary': waited_for_boundary,
+        'cache_probe': 1 + waited_for_boundary,
+        'provider': 0,
+        'reconcile': 1 + waited_for_boundary,
+    }
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+        old_entry = CreditLedgerEntry.query.filter_by(id=old_entry_id).one()
+
+    assert len(entries) == 1
+    assert old_entry.status == 'REFUNDED'
+    assert old_entry.refunded_at is not None
+    assert ending_account['balance'] == starting_account['balance']
+    assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+
+
+def test_tombstoned_owner_after_cache_snapshot_never_receives_report(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    cached_report = _valid_cached_report('test-model')
+    counters = {'cache_probe': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = 'test-model'
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def probe_cached_report(self, _user_id, _prompt):
+            counters['cache_probe'] += 1
+            owner = ai_routes.User.query.filter_by(id=user_id).one()
+            owner.password_hash = 'DELETED'
+            ai_routes.db.session.commit()
+            return True, deepcopy(cached_report)
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('a tombstoned owner must not receive a report')
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail('a tombstoned owner must not be charged'),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 503
+    assert response.json['success'] is False
+    assert response.json['error_code'] == 'AI_DEDUPLICATION_UNAVAILABLE'
+    assert response.json['credits_charged'] is False
+    assert 'report' not in response.json
+    assert counters == {'cache_probe': 1, 'provider': 0}
+    with app.app_context():
+        owner = ai_routes.User.query.filter_by(id=user_id).one()
+        assert owner.password_hash == 'DELETED'
+        assert CreditLedgerEntry.query.count() == 0
+
+
+def test_account_deletion_after_settlement_resolution_allows_authorized_response_without_retention(
+    app,
+    client,
+    monkeypatch,
+    _insights_redis,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    provider_report = _valid_cached_report('test-model')
+    deletion_receipt = {}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = 'test-model'
+            self._redis = None
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            return {
+                **deepcopy(provider_report),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    real_resolve_attempt = ai_routes.credit_service.resolve_attempt
+
+    def resolve_then_delete(*args, **kwargs):
+        resolved = real_resolve_attempt(*args, **kwargs)
+        assert resolved is True
+        receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
+        deletion_receipt.update(receipt)
+        assert receipt['is_complete'] is True
+        return True
+
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'resolve_attempt',
+        resolve_then_delete,
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 200
+    assert response.json['success'] is True
+    assert response.json['report'] == provider_report
+    assert response.json['from_cache'] is False
+    assert response.json['usage_receipt']['status'] == 'CHARGED'
+    assert deletion_receipt['is_complete'] is True
+    with app.app_context():
+        owner = ai_routes.User.query.filter_by(id=user_id).one()
+        assert owner.password_hash == 'DELETED'
+        assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 0
+    assert _insights_redis.get(f'insights:erasure:{user_id}') == '1'
+    assert not any(
+        key.startswith(f'insights:report:{user_id}:')
+        for key in _insights_redis._values
+    )
+
+
+@pytest.mark.parametrize('release_mode', ['publication', 'expiry'])
+def test_cached_identity_waits_for_live_non_current_settlement(
+    app,
+    client,
+    monkeypatch,
+    release_mode,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    old_prompt = InsightsPrompt('system', 'assessment-A')
+    cached_prompt = InsightsPrompt('system', 'assessment-B')
+    old_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        old_prompt,
+    )
+    cached_report = _valid_cached_report(model)
+    settled_result_digest = ai_routes._insights_report_digest(cached_report)
+    lease_expires_at = int(time.time()) + int(
+        ai_routes.INSIGHTS_REPORT_GENERATION_LOCK_TTL
+    )
+    counters = {'boundary': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = model
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report)
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return cached_prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('live settlement must block cache reuse')
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        entry_id = _reserve_insights_attempt(
+            user_id,
+            old_attempt_key,
+            model,
+        )
+        receipt = ai_routes.credit_service.settle_quote(
+            entry_id,
+            user_id,
+            0.10,
+            10,
+            10,
+            'groq',
+            model,
+            reconciliation_attempt_key=old_attempt_key,
+            reconciliation_result_digest=settled_result_digest,
+            reconciliation_publication_lease_expires_at=lease_expires_at,
+        )
+        assert receipt is not None
+        billed_credits = receipt['billed_credits']
+        account_while_live = ai_routes.credit_service.get_balance(user_id)
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail('cache reuse must not create a charge'),
+    )
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+
+    blocked = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert blocked.status_code == 503
+    assert blocked.json['error_code'] == 'AI_DEDUPLICATION_UNAVAILABLE'
+    assert blocked.json['retryable'] is True
+    with app.app_context():
+        live_entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        assert live_entry.status == 'CHARGED'
+        assert live_entry.refunded_at is None
+        assert ai_routes.credit_service.get_balance(user_id) == account_while_live
+
+        if release_mode == 'publication':
+            assert ai_routes.credit_service.resolve_attempt(
+                entry_id,
+                user_id,
+                old_attempt_key,
+                'AI Insights Report token usage',
+                settled_result_digest,
+            ) is True
+        else:
+            live_entry.description = (
+                f"{live_entry.description.rsplit(':', 1)[0]}:"
+                f"{int(time.time()) - 1}"
+            )
+            ai_routes.db.session.commit()
+
+    released = client.post('/api/ai/insights-report', headers=headers, json={})
+    replay = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert released.status_code == 200
+    assert released.json['from_cache'] is True
+    assert replay.status_code == 200
+    assert replay.json['from_cache'] is True
+    assert counters == {'boundary': 0, 'provider': 0}
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        entry_status = entry.status
+        entry_refunded = entry.refunded_at is not None
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    assert len(entries) == 1
+    if release_mode == 'publication':
+        assert entry_status == 'CHARGED'
+        assert entry_refunded is False
+        assert ending_account['balance'] == (
+            starting_account['balance'] - billed_credits
+        )
+        assert ending_account['monthly_spend'] == (
+            starting_account['monthly_spend'] + billed_credits
+        )
+    else:
+        assert entry_status == 'REFUNDED'
+        assert entry_refunded is True
+        assert ending_account['balance'] == starting_account['balance']
+        assert ending_account['monthly_spend'] == (
+            starting_account['monthly_spend']
+        )
+
+
+@pytest.mark.parametrize('release_mode', ['publication', 'expiry'])
+def test_exact_identity_waits_for_live_settlement_before_cache_recovery(
+    app,
+    client,
+    monkeypatch,
+    release_mode,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    prompt = InsightsPrompt('system', 'assessment data')
+    cached_report = _valid_cached_report(model)
+    attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        prompt,
+    )
+    settled_result_digest = ai_routes._insights_report_digest(cached_report)
+    lease_expires_at = int(time.time()) + int(
+        ai_routes.INSIGHTS_REPORT_GENERATION_LOCK_TTL
+    )
+    counters = {'boundary': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = model
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report)
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('exact cache recovery must not redispatch')
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        entry_id = _reserve_insights_attempt(
+            user_id,
+            attempt_key,
+            model,
+        )
+        receipt = ai_routes.credit_service.settle_quote(
+            entry_id,
+            user_id,
+            0.10,
+            10,
+            10,
+            'groq',
+            model,
+            reconciliation_attempt_key=attempt_key,
+            reconciliation_result_digest=settled_result_digest,
+            reconciliation_publication_lease_expires_at=lease_expires_at,
+        )
+        assert receipt is not None
+        billed_credits = receipt['billed_credits']
+        account_while_live = ai_routes.credit_service.get_balance(user_id)
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail('exact cache recovery must not charge'),
+    )
+    headers = {
+        'Authorization': f"Bearer {registration['session_token']}",
+    }
+
+    blocked = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert blocked.status_code == 503
+    assert blocked.json['error_code'] == 'AI_DEDUPLICATION_UNAVAILABLE'
+    assert blocked.json['retryable'] is True
+    assert counters == {'boundary': 0, 'provider': 0}
+    with app.app_context():
+        live_entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        assert live_entry.status == 'CHARGED'
+        assert live_entry.refunded_at is None
+        assert ai_routes.credit_service.get_balance(user_id) == account_while_live
+
+        if release_mode == 'publication':
+            assert ai_routes.credit_service.resolve_attempt(
+                entry_id,
+                user_id,
+                attempt_key,
+                'AI Insights Report token usage',
+                settled_result_digest,
+            ) is True
+        else:
+            live_entry.description = (
+                f"{live_entry.description.rsplit(':', 1)[0]}:"
+                f"{int(time.time()) - 1}"
+            )
+            ai_routes.db.session.commit()
+
+    released = client.post('/api/ai/insights-report', headers=headers, json={})
+    replay = client.post('/api/ai/insights-report', headers=headers, json={})
+
+    assert released.status_code == 200
+    assert released.json['from_cache'] is True
+    assert replay.status_code == 200
+    assert replay.json['from_cache'] is True
+    assert counters == {
+        'boundary': int(release_mode == 'expiry'),
+        'provider': 0,
+    }
+    if release_mode == 'expiry':
+        assert released.json['usage_receipt']['status'] == 'CHARGED'
+        assert released.json['usage_receipt']['description'] == (
+            'AI Insights Report token usage'
+        )
+        assert AI_INSIGHTS_ATTEMPT_PREFIX not in json.dumps(
+            released.json['usage_receipt'],
+        )
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        entry_state = (
+            entry.status,
+            entry.refunded_at,
+            entry.description,
+        )
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    assert len(entries) == 1
+    assert entry_state == (
+        'CHARGED',
+        None,
+        'AI Insights Report token usage',
+    )
+    assert ending_account['balance'] == (
+        starting_account['balance'] - billed_credits
+    )
+    assert ending_account['monthly_spend'] == (
+        starting_account['monthly_spend'] + billed_credits
+    )
+
+
+def test_publication_lease_renewal_before_expiry_extends_then_refunds_once(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    old_attempt_key = f'{AI_INSIGHTS_ATTEMPT_PREFIX}{"a" * 64}'
+    new_attempt_key = f'{AI_INSIGHTS_ATTEMPT_PREFIX}{"b" * 64}'
+    settled_report = _valid_cached_report(model)
+    result_digest = ai_routes._insights_report_digest(settled_report)
+    clock = {'now': 1_700_000_000}
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'time',
+        SimpleNamespace(time=lambda: clock['now']),
+    )
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        entry_id = _reserve_insights_attempt(
+            user_id,
+            old_attempt_key,
+            model,
+        )
+        receipt = ai_routes.credit_service.settle_quote(
+            entry_id,
+            user_id,
+            0.10,
+            10,
+            10,
+            'groq',
+            model,
+            reconciliation_attempt_key=old_attempt_key,
+            reconciliation_result_digest=result_digest,
+            reconciliation_publication_lease_expires_at=clock['now'] + 2,
+        )
+        assert receipt is not None
+        billed_credits = receipt['billed_credits']
+
+        original_expiry = clock['now'] + 2
+        clock['now'] += 1
+        assert ai_routes.credit_service.renew_attempt_publication_lease(
+            entry_id,
+            user_id,
+            old_attempt_key,
+            result_digest,
+            3,
+        ) is True
+        renewed_expiry = clock['now'] + 3
+        clock['now'] = original_expiry + 1
+
+        blocked = ai_routes.credit_service.reconcile_attempts_before_reuse(
+            user_id,
+            'ai_insights_report',
+            new_attempt_key,
+        )
+        assert blocked is not None
+        assert blocked['error'] == 'ACTION_IN_PROGRESS'
+        assert blocked['pending_entry_id'] == entry_id
+        entry_while_renewed = CreditLedgerEntry.query.filter_by(
+            id=entry_id,
+        ).one()
+        assert entry_while_renewed.status == 'CHARGED'
+        account_while_renewed = ai_routes.credit_service.get_balance(user_id)
+
+        clock['now'] = renewed_expiry + 1
+        assert ai_routes.credit_service.renew_attempt_publication_lease(
+            entry_id,
+            user_id,
+            old_attempt_key,
+            result_digest,
+            3,
+        ) is False
+        assert ai_routes.credit_service.reconcile_attempts_before_reuse(
+            user_id,
+            'ai_insights_report',
+            new_attempt_key,
+        ) is None
+        assert ai_routes.credit_service.reconcile_attempts_before_reuse(
+            user_id,
+            'ai_insights_report',
+            new_attempt_key,
+        ) is None
+        assert ai_routes.credit_service.refund(entry_id, user_id) is False
+
+        entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        entry_state = (entry.status, entry.refunded_at)
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    assert account_while_renewed['balance'] == (
+        starting_account['balance'] - billed_credits
+    )
+    assert account_while_renewed['monthly_spend'] == (
+        starting_account['monthly_spend'] + billed_credits
+    )
+    assert entry_state[0] == 'REFUNDED'
+    assert entry_state[1] is not None
+    assert ending_account['balance'] == starting_account['balance']
+    assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+
+
+def test_publication_lease_heartbeat_uses_an_isolated_app_session(
+    app,
+    monkeypatch,
+):
+    renewed = threading.Event()
+    observations = []
+
+    with app.app_context():
+        main_thread_id = threading.get_ident()
+        main_session = ai_routes.db.session()
+
+        def renew(*_args, **_kwargs):
+            observations.append({
+                'thread_id': threading.get_ident(),
+                'session_is_main': ai_routes.db.session() is main_session,
+            })
+            renewed.set()
+            return True
+
+        monkeypatch.setattr(
+            ai_routes.credit_service,
+            'renew_attempt_publication_lease',
+            renew,
+        )
+        heartbeat = ai_routes._InsightsPublicationLeaseHeartbeat(
+            1,
+            1,
+            f'{AI_INSIGHTS_ATTEMPT_PREFIX}{"a" * 64}',
+            'b' * 64,
+            2,
+        )
+        heartbeat._renewal_interval = 0.01
+        heartbeat.start()
+        assert renewed.wait(timeout=1)
+        assert heartbeat.stop() is True
+
+    assert observations
+    assert all(
+        observation['thread_id'] != main_thread_id
+        and observation['session_is_main'] is False
+        for observation in observations
+    )
+
+
+def test_publication_lease_loss_forces_settled_charge_compensation(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    counters = {
+        'boundary': 0,
+        'provider': 0,
+        'publish': 0,
+        'heartbeat_start': 0,
+        'heartbeat_stop': 0,
+        'resolve': 0,
+    }
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, None
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return InsightsPrompt('system', 'assessment data')
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return {
+                **_valid_report(),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+        def publish_cached_report(self, _user_id, _prompt, _report):
+            counters['publish'] += 1
+            return True
+
+    class LostPublicationLease:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def start(self):
+            counters['heartbeat_start'] += 1
+            return self
+
+        def stop(self):
+            counters['heartbeat_stop'] += 1
+            return False
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    monkeypatch.setattr(
+        ai_routes,
+        '_InsightsPublicationLeaseHeartbeat',
+        LostPublicationLease,
+    )
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'resolve_attempt',
+        lambda *_args, **_kwargs: (
+            counters.__setitem__('resolve', counters['resolve'] + 1)
+            or pytest.fail('lost publication lease must not retain the charge')
+        ),
+    )
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={'refresh': True},
+    )
+
+    _assert_truthful_deduplication_failure(response)
+    assert counters == {
+        'boundary': 1,
+        'provider': 1,
+        'publish': 1,
+        'heartbeat_start': 1,
+        'heartbeat_stop': 1,
+        'resolve': 0,
+    }
+
+    with app.app_context():
+        entry = CreditLedgerEntry.query.one()
+        entry_state = (entry.status, entry.refunded_at)
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+        history = ai_routes.credit_service.get_history(user_id)
+
+    assert entry_state[0] == 'REFUNDED'
+    assert entry_state[1] is not None
+    assert ending_account['balance'] == starting_account['balance']
+    assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+    assert history[0]['description'] == 'AI Insights Report token usage'
+    assert AI_INSIGHTS_ATTEMPT_PREFIX not in json.dumps(history)
+
+
+def test_operator_stop_flip_immediately_before_dispatch_refunds_reservation(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    stop_state = {'active': False}
+    counters = {'boundary': 0, 'cache_probe': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = 'test-model'
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def probe_cached_report(self, _user_id, _prompt):
+            counters['cache_probe'] += 1
+            if counters['cache_probe'] == 3:
+                stop_state['active'] = True
+            return True, None
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('operator stop must block provider dispatch')
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    monkeypatch.setattr(
+        ai_routes,
+        'is_capability_stopped',
+        lambda _capability: stop_state['active'],
+    )
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={'refresh': True},
+    )
+
+    assert response.status_code == 503
+    assert response.json['error_code'] == 'PROVIDER_UNAVAILABLE'
+    assert response.json['retryable'] is True
+    assert response.json['credits_charged'] is False
+    assert counters == {'boundary': 1, 'cache_probe': 3, 'provider': 0}
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        entry_state = [
+            (entry.status, entry.refunded_at)
+            for entry in entries
+        ]
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    assert len(entries) == 1
+    assert entry_state[0][0] == 'REFUNDED'
+    assert entry_state[0][1] is not None
+    assert ending_account['balance'] == starting_account['balance']
+    assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+
+
+@pytest.mark.parametrize('provider_state', ['missing-key', 'operator-stop'])
+def test_provider_disabled_success_refunds_non_current_settled_attempt(
+    app,
+    client,
+    monkeypatch,
+    provider_state,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    old_prompt = InsightsPrompt('system', 'assessment-A')
+    old_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        old_prompt,
+    )
+    local_report = _valid_cached_report(model)
+    counters = {'boundary': 0, 'cache_only': 0}
+
+    class Provider:
+        groq_key = None if provider_state == 'missing-key' else 'configured'
+        groq_model = model
+
+        def will_hit_cache(self, _user_id, _assessment_data):
+            return False
+
+        def generate_report(
+            self,
+            _user_id,
+            _assessment_data,
+            prompt=None,
+            *,
+            allow_provider_dispatch=True,
+        ):
+            assert prompt is None
+            assert allow_provider_dispatch is False
+            counters['cache_only'] += 1
+            return deepcopy(local_report)
+
+    current_attempt_key = ai_routes._insights_attempt_key(
+        Provider(),
+        user_id,
+        None,
+    )
+    assert current_attempt_key != old_attempt_key
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        old_entry_id = _reserve_insights_attempt(
+            user_id,
+            old_attempt_key,
+            model,
+            settled_report=_valid_report(),
+        )
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    monkeypatch.setattr(
+        ai_routes,
+        'is_capability_stopped',
+        lambda _capability: provider_state == 'operator-stop',
+    )
+    _count_generation_boundaries(monkeypatch, counters)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail(
+            'provider-disabled reuse must not create a ledger row'
+        ),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 200
+    assert response.json['from_cache'] is False
+    assert response.json['report'] == local_report
+    assert counters == {'boundary': 0, 'cache_only': 1}
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+        old_entry = CreditLedgerEntry.query.filter_by(id=old_entry_id).one()
+
+    assert len(entries) == 1
+    assert old_entry.status == 'REFUNDED'
+    assert old_entry.refunded_at is not None
+    assert ending_account['balance'] == starting_account['balance']
+    assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+
+
+@pytest.mark.parametrize('marker_identity', ['exact', 'non-current'])
+def test_malformed_redis_cache_with_settled_marker_is_refunded_truthfully(
+    app,
+    client,
+    monkeypatch,
+    _insights_redis,
+    marker_identity,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    current_prompt = InsightsPrompt('system', 'assessment-B')
+    marker_prompt = (
+        current_prompt
+        if marker_identity == 'exact'
+        else InsightsPrompt('system', 'assessment-A')
+    )
+    current_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        current_prompt,
+    )
+    marker_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        marker_prompt,
+    )
+    counters = {'boundary': 0, 'cache_only': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = ''
+            self.groq_model = model
+            self._redis = None
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return current_prompt
+
+        def generate_report(self, *_args, **kwargs):
+            if kwargs.get('allow_provider_dispatch'):
+                counters['provider'] += 1
+                return pytest.fail('provider-disabled recovery must not dispatch')
+            counters['cache_only'] += 1
+            return self._fallback_report()
+
+    cache_key = Provider()._cache_key(user_id, current_prompt)
+    _insights_redis.set(cache_key, '{invalid-json')
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        entry_id = _reserve_insights_attempt(
+            user_id,
+            marker_attempt_key,
+            model,
+            settled_report=_valid_report(),
+        )
+        entry_before = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        billed_credits = entry_before.billed_credits
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail(
+            'malformed-cache recovery must not add a charge'
+        ),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 503
+    assert response.json['error_code'] == 'PROVIDER_UNAVAILABLE'
+    assert response.json['retryable'] is True
+    assert response.json['credits_charged'] is False
+    assert counters == {
+        'boundary': int(marker_identity == 'exact'),
+        'cache_only': int(marker_identity == 'non-current'),
+        'provider': 0,
+    }
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        entry_state = (entry.status, entry.refunded_at)
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    if marker_identity == 'exact':
+        assert marker_attempt_key == current_attempt_key
+    else:
+        assert marker_attempt_key != current_attempt_key
+    assert len(entries) == 1
+    assert billed_credits > 0
+    assert entry_state[0] == 'REFUNDED'
+    assert entry_state[1] is not None
+    assert ending_account['balance'] == starting_account['balance']
+    assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+
+
+def test_stale_raw_reservation_requires_manual_reconciliation(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    prompt = InsightsPrompt('system', 'assessment data')
+    attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        prompt,
+    )
+    cached_report = _valid_cached_report(model)
+    counters = {'boundary': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = model
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report)
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('a stale raw reservation must not dispatch')
+
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        entry_id = _reserve_insights_attempt(
+            user_id,
+            attempt_key,
+            model,
+        )
+        entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        billed_credits = entry.billed_credits
+        entry.created_at = datetime.utcnow() - timedelta(seconds=181)
+        ai_routes.db.session.commit()
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail(
+            'a stale raw reservation must not create another charge'
+        ),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 503
+    assert response.json['error_code'] == 'BILLING_RECONCILIATION_REQUIRED'
+    assert response.json['retryable'] is False
+    assert response.json['reconciliation_required'] is True
+    assert 'report' not in response.json
+    assert counters == {'boundary': 0, 'provider': 0}
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        entry_state = (entry.status, entry.description, entry.refunded_at)
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+
+    assert len(entries) == 1
+    assert entry_state == ('CHARGED', attempt_key, None)
+    assert ending_account['balance'] == (
+        starting_account['balance'] - billed_credits
+    )
+    assert ending_account['monthly_spend'] == (
+        starting_account['monthly_spend'] + billed_credits
+    )
+
+
+@pytest.mark.parametrize('prior_state', ['raw', 'malformed'])
+def test_cached_identity_blocks_ambiguous_non_current_attempt(
+    app,
+    client,
+    monkeypatch,
+    prior_state,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    model = 'test-model'
+    old_prompt = InsightsPrompt('system', 'assessment-A')
+    cached_prompt = InsightsPrompt('system', 'assessment-B')
+    old_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        old_prompt,
+    )
+    cached_attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        cached_prompt,
+    )
+    assert cached_attempt_key != old_attempt_key
+    cached_report = _valid_cached_report(model)
+    counters = {'boundary': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = model
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report)
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return cached_prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('ambiguous billing must block cache reuse')
+
+    with app.app_context():
+        old_entry_id = _reserve_insights_attempt(
+            user_id,
+            old_attempt_key,
+            model,
+            settled_report=(
+                _valid_report() if prior_state == 'malformed' else None
+            ),
+        )
+        old_entry = CreditLedgerEntry.query.filter_by(id=old_entry_id).one()
+        if prior_state == 'malformed':
+            old_entry.description = old_entry.description[:-1]
+            ai_routes.db.session.commit()
+        description_before = old_entry.description
+        billed_credits_before = old_entry.billed_credits
+        account_before = ai_routes.credit_service.get_balance(user_id)
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail('blocked cache reuse must not add a charge'),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 503
+    assert response.json['error_code'] == 'BILLING_RECONCILIATION_REQUIRED'
+    assert response.json['retryable'] is False
+    assert response.json['reconciliation_required'] is True
+    assert counters == {'boundary': 0, 'provider': 0}
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+        old_entry = CreditLedgerEntry.query.filter_by(id=old_entry_id).one()
+
+    assert len(entries) == 1
+    assert old_entry.status == 'CHARGED'
+    assert old_entry.description == description_before
+    assert old_entry.billed_credits == billed_credits_before
+    assert old_entry.refunded_at is None
+    assert ending_account['balance'] == account_before['balance']
+    assert ending_account['monthly_spend'] == account_before['monthly_spend']
+
+
+@pytest.mark.parametrize(
+    ('failing_lookup_call', 'expected_boundary_count'),
+    [(1, 0), (2, 1)],
+    ids=['pre-boundary', 'locked-boundary'],
+)
+def test_reconciliation_lookup_failure_never_serves_stale_cache_or_dispatches(
+    app,
+    client,
+    monkeypatch,
+    failing_lookup_call,
+    expected_boundary_count,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt(
+        'system',
+        'assessment data',
+        InsightsContextMetadata(
+            source_version='source-v1',
+            evidence_count=1,
+            blockers_remain=False,
+            cannot_override=(),
+        ),
+    )
+    model = 'test-model'
+    stale_report = _valid_report()
+    stale_report['venture']['idea_name'] = 'Stale cached report'
+    settled_report = _valid_report()
+    settled_report['venture']['idea_name'] = 'Settled uncached report'
+    cached_report = {'value': stale_report}
+    counters = {
+        'boundary': 0,
+        'cache_probe': 0,
+        'lookup': 0,
+        'provider': 0,
+    }
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = model
+
+        def probe_cached_report(self, _user_id, _prompt):
+            counters['cache_probe'] += 1
+            return True, deepcopy(cached_report['value'])
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('lookup failure must block provider dispatch')
+
+    attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service(model),
+        user_id,
+        prompt,
+    )
+    with app.app_context():
+        marker_entry_id = _reserve_insights_attempt(
+            user_id,
+            attempt_key,
+            model,
+            settled_report=settled_report,
+        )
+        account_before = ai_routes.credit_service.get_balance(user_id)
+        marker_before = CreditLedgerEntry.query.filter_by(
+            id=marker_entry_id,
+        ).one()
+        marker_description = marker_before.description
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    _count_generation_boundaries(monkeypatch, counters)
+    real_lookup = ai_routes.credit_service.get_reconciliation_attempt
+
+    def lookup(*args, **kwargs):
+        counters['lookup'] += 1
+        if counters['lookup'] == failing_lookup_call:
+            raise RuntimeError('reconciliation lookup unavailable')
+        return real_lookup(*args, **kwargs)
+
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'get_reconciliation_attempt',
+        lookup,
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 503
+    assert response.json == {
+        'success': False,
+        'error': 'AI request deduplication is temporarily unavailable.',
+        'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+        'retryable': True,
+        'credits_charged': False,
+    }
+    assert counters == {
+        'boundary': expected_boundary_count,
+        'cache_probe': 1 + expected_boundary_count,
+        'lookup': failing_lookup_call,
+        'provider': 0,
+    }
+
+    with app.app_context():
+        entries = CreditLedgerEntry.query.all()
+        account_after = ai_routes.credit_service.get_balance(user_id)
+        marker_after = CreditLedgerEntry.query.filter_by(
+            id=marker_entry_id,
+        ).one()
+
+    assert len(entries) == 1
+    assert marker_after.status == 'CHARGED'
+    assert marker_after.description == marker_description
+    assert marker_after.refunded_at is None
+    assert account_after['balance'] == account_before['balance']
+    assert account_after['monthly_spend'] == account_before['monthly_spend']
 
 
 def test_cache_read_failure_blocks_charge_and_provider_dispatch(
@@ -2184,7 +4812,13 @@ def test_lease_loss_during_provider_call_cannot_dispatch_or_settle_twice(
             receipt_id = counters['settle']
         return {'id': receipt_id, 'status': 'CHARGED'}
 
-    def resolve(entry_id, _user_id, attempt_key, _description):
+    def resolve(
+        entry_id,
+        _user_id,
+        attempt_key,
+        _description,
+        _reconciliation_result_digest=None,
+    ):
         with counter_guard:
             assert attempts.pop(attempt_key) == entry_id
             counters['resolve'] += 1
@@ -2220,6 +4854,16 @@ def test_lease_loss_during_provider_call_cannot_dispatch_or_settle_twice(
     monkeypatch.setattr(ai_routes.credit_service, 'charge', charge)
     monkeypatch.setattr(ai_routes.credit_service, 'settle_quote', settle)
     monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'get_reconciliation_attempt',
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'reconcile_attempts_before_reuse',
+        lambda *_args, **_kwargs: None,
+    )
     monkeypatch.setattr(
         ai_routes,
         '_lock_metered_ai_dispatch',
@@ -2351,6 +4995,16 @@ def test_concurrent_normal_and_refresh_requests_single_flight_and_reuse_cache(
     monkeypatch.setattr(ai_routes.credit_service, 'charge', charge)
     monkeypatch.setattr(ai_routes.credit_service, 'settle_quote', settle)
     monkeypatch.setattr(ai_routes.credit_service, 'refund', refund)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'get_reconciliation_attempt',
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'reconcile_attempts_before_reuse',
+        lambda *_args, **_kwargs: None,
+    )
     monkeypatch.setattr(
         ai_routes,
         '_lock_metered_ai_dispatch',

@@ -63,8 +63,7 @@ def add_evidence():
       "description": "30-min call with Maria, confirmed pain point",
       "source_url": "https://calendly.com/...",   // optional
       "collected_at": "2026-05-01",                // optional, ISO date
-      "phase": 3,                                   // optional, 1-7
-      "externally_validated": false                 // optional
+      "phase": 3                                    // optional, 1-7
     }
 
     Response:
@@ -113,6 +112,10 @@ def add_evidence():
         return jsonify({'error': 'description is required'}), 400
     if len(description) > 2000:
         return jsonify({'error': 'description must be ≤ 2000 characters'}), 400
+    if 'externally_validated' in data or 'validated_by' in data:
+        return jsonify({
+            'error': 'New evidence cannot be pre-validated. Use the evidence validation endpoint.'
+        }), 400
 
     # --- Optional fields ---
     source_url = (data.get('source_url') or '').strip() or None
@@ -136,8 +139,6 @@ def add_evidence():
         except (ValueError, TypeError):
             return jsonify({'error': 'collected_at must be ISO date (YYYY-MM-DD)'}), 400
 
-    externally_validated = bool(data.get('externally_validated', False))
-
     # --- Resolve active venture ---
     venture_id = _active_venture_id(user.id)
 
@@ -154,7 +155,6 @@ def add_evidence():
         description=description,
         source_url=source_url,
         collected_at=collected_at,
-        externally_validated=externally_validated,
         stale_at=stale_at,
     )
     db.session.add(entry)
@@ -250,63 +250,78 @@ def list_evidence():
     if error:
         return jsonify(error), code
 
-    q = EvidenceLedgerEntry.query.filter_by(user_id=user.id)
+    # Load the owner's ledger once, then derive the filtered page, summary, and
+    # gap guidance from that immutable request snapshot. This prevents a
+    # concurrent validation/addition from producing contradictory rows and
+    # counts under PostgreSQL READ COMMITTED.
+    owner_entries = EvidenceLedgerEntry.query.filter_by(user_id=user.id).all()
+    filtered_entries = list(owner_entries)
 
     # Filters
     phase_filter = request.args.get('phase')
     if phase_filter:
         try:
-            q = q.filter_by(phase=int(phase_filter))
+            phase_value = int(phase_filter)
+            filtered_entries = [entry for entry in filtered_entries if entry.phase == phase_value]
         except ValueError:
             pass
 
     strength_filter = (request.args.get('strength') or '').upper()
     if strength_filter and strength_filter in VALID_STRENGTHS:
-        q = q.filter_by(strength=strength_filter)
+        filtered_entries = [
+            entry for entry in filtered_entries if entry.strength == strength_filter
+        ]
 
     type_filter = (request.args.get('type') or '').lower()
     if type_filter and type_filter in VALID_EVIDENCE_TYPES:
-        q = q.filter_by(evidence_type=type_filter)
+        filtered_entries = [
+            entry for entry in filtered_entries if entry.evidence_type == type_filter
+        ]
 
     now = datetime.utcnow()
     fresh_filter = request.args.get('fresh', '').lower()
     stale_filter = request.args.get('stale', '').lower()
     if fresh_filter in ('1', 'true'):
-        q = q.filter(
-            (EvidenceLedgerEntry.stale_at.is_(None)) |
-            (EvidenceLedgerEntry.stale_at > now)
-        )
+        filtered_entries = [
+            entry for entry in filtered_entries
+            if entry.stale_at is None or entry.stale_at > now
+        ]
     elif stale_filter in ('1', 'true'):
-        q = q.filter(
-            EvidenceLedgerEntry.stale_at.isnot(None),
-            EvidenceLedgerEntry.stale_at <= now,
-        )
+        filtered_entries = [
+            entry for entry in filtered_entries
+            if entry.stale_at is not None and entry.stale_at <= now
+        ]
 
     search = (request.args.get('search') or '').strip()
     if search:
-        pattern = f'%{search[:200]}%'
-        q = q.filter(
-            (EvidenceLedgerEntry.description.ilike(pattern)) |
-            (EvidenceLedgerEntry.evidence_type.ilike(pattern))
-        )
+        needle = search[:200].casefold()
+        filtered_entries = [
+            entry for entry in filtered_entries
+            if needle in (entry.description or '').casefold()
+            or needle in (entry.evidence_type or '').casefold()
+        ]
 
     sort = request.args.get('sort', 'newest')
-    orderings = {
-        'newest': (EvidenceLedgerEntry.created_at.desc(), EvidenceLedgerEntry.id.desc()),
-        'oldest': (EvidenceLedgerEntry.created_at.asc(), EvidenceLedgerEntry.id.asc()),
-        'type': (
-            EvidenceLedgerEntry.evidence_type.asc(),
-            EvidenceLedgerEntry.created_at.desc(),
-            EvidenceLedgerEntry.id.desc(),
-        ),
-        'phase': (
-            EvidenceLedgerEntry.phase.asc(),
-            EvidenceLedgerEntry.created_at.desc(),
-            EvidenceLedgerEntry.id.desc(),
-        ),
-    }
-    if sort not in orderings:
+    if sort not in {'newest', 'oldest', 'type', 'phase'}:
         sort = 'newest'
+
+    if sort == 'oldest':
+        filtered_entries.sort(key=lambda entry: (entry.created_at, entry.id))
+    else:
+        # Stable secondary ordering: newest first within type/phase groups.
+        filtered_entries.sort(
+            key=lambda entry: (entry.created_at, entry.id),
+            reverse=True,
+        )
+        if sort == 'type':
+            filtered_entries.sort(key=lambda entry: entry.evidence_type or '')
+        elif sort == 'phase':
+            filtered_entries.sort(
+                key=lambda entry: (
+                    entry.phase is None,
+                    entry.phase if entry.phase is not None else 0,
+                )
+            )
 
     try:
         page = max(int(request.args.get('page', 1)), 1)
@@ -317,22 +332,31 @@ def list_evidence():
     except (TypeError, ValueError):
         per_page = 25
 
-    total = q.count()
-    matching_direct_count = q.filter(
-        EvidenceLedgerEntry.strength.in_(['DIRECT', 'BEHAVIORAL'])
-    ).count()
+    total = len(filtered_entries)
+    matching_direct_count = sum(
+        entry.strength in DIRECT_STRENGTHS for entry in filtered_entries
+    )
     pages = (total + per_page - 1) // per_page
     # A record can disappear between page requests (for example after
     # validation/deletion). Return the nearest canonical page instead of an
     # empty out-of-range page that hides earlier matching evidence.
     page = min(page, pages) if pages else 1
-    entries = (
-        q.order_by(*orderings[sort])
-        .offset((page - 1) * per_page)
-        .limit(per_page)
-        .all()
-    )
-    dist = _analysis_svc.strength_distribution(user.id)
+    offset = (page - 1) * per_page
+    entries = filtered_entries[offset:offset + per_page]
+    dist = _analysis_svc.strength_distribution(user.id, entries=owner_entries)
+    summary = {
+        'total': dist['ledger_count'],
+        'direct_count': dist['direct_count'],
+        'stale_count': sum(
+            entry.stale_at is not None and entry.stale_at <= now
+            for entry in owner_entries
+        ),
+        'validated_count': sum(
+            entry.externally_validated is True for entry in owner_entries
+        ),
+        'strength_distribution': dist,
+    }
+    gaps = _analysis_svc.get_gaps(user.id, entries=owner_entries)
 
     return jsonify({
         'entries': [e.to_dict() for e in entries],
@@ -345,6 +369,8 @@ def list_evidence():
         'sort': sort,
         'matching_direct_count': matching_direct_count,
         'strength_distribution': dist,
+        'summary': summary,
+        'gaps': gaps,
         'has_direct': dist['has_direct'],
     }), 200
 

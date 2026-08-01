@@ -1433,11 +1433,11 @@ test('@guard assessment_to_canonical_artifact_sync must NOT import from src.exte
 
   // The module src.extensions does not exist in this project — importing it crashes at runtime
   expect(content, 'sync service must NOT import from src.extensions (module does not exist)').not.toMatch(
-    /from src\.extensions import/
+    /^\s*from src\.extensions import/m
   )
   // Must use the correct import: db comes from src.models.assessment
   expect(content, 'sync service must import db from src.models.assessment').toMatch(
-    /from src\.models\.assessment import.*db/
+    /^\s*from src\.models\.assessment import\s*\([\s\S]*?\bdb\b[\s\S]*?\)/m
   )
   // AssessmentResponse must NOT be imported from a non-existent src.models.assessment_response
   expect(content, 'sync service must NOT import from src.models.assessment_response (does not exist)').not.toMatch(
@@ -1445,7 +1445,7 @@ test('@guard assessment_to_canonical_artifact_sync must NOT import from src.exte
   )
   // AssessmentResponse must be imported from src.models.assessment
   expect(content, 'sync service must import AssessmentResponse from src.models.assessment').toMatch(
-    /from src\.models\.assessment import.*AssessmentResponse/
+    /^\s*from src\.models\.assessment import\s*\([\s\S]*?\bAssessmentResponse\b[\s\S]*?\)/m
   )
 })
 
@@ -1767,12 +1767,15 @@ test('@guard OnboardingPage must POST to /api/v1/onboarding/intake on completion
   const content = readFile(f)
 
   // S3-1: Frontend must POST to backend on completion (localStorage is cache only)
-  expect(content, "OnboardingPage must POST to /api/v1/onboarding/intake").toMatch(
-    /\/api\/v1\/onboarding\/intake/
+  expect(content, "OnboardingPage must POST to the canonical /v1/onboarding/intake API").toMatch(
+    /fetch\(`\$\{apiService\.getApiBaseUrl\(\)\}\/v1\/onboarding\/intake`/
   )
-  // S3-1: Must use Authorization: Bearer token (authenticated endpoint)
-  expect(content, "intake POST must include Authorization header").toMatch(
-    /Authorization.*Bearer/
+  // S3-1: Must use the session-bound shared API headers and reject missing auth.
+  expect(content, "intake POST must use session-bound API headers").toMatch(
+    /apiService\.getHeaders\(requestSession\)/
+  )
+  expect(content, "intake POST must require a Bearer authorization header").toMatch(
+    /headers\.Authorization[\s\S]*startsWith\(['"]Bearer /
   )
 })
 
@@ -1905,8 +1908,11 @@ test('@guard migrate_upgrade.py dynamically resolves the actual single Alembic h
   expect(content, 'must define a dynamic Alembic head resolver').toMatch(
     /def\s+get_head_revision\s*\(/
   )
-  expect(content, 'must resolve heads through ScriptDirectory').toMatch(
-    /ScriptDirectory\.from_config\([^)]*\)\.get_heads\(\)/
+  expect(content, 'must build the migration graph through ScriptDirectory').toMatch(
+    /return\s+ScriptDirectory\.from_config\(config\)/
+  )
+  expect(content, 'must resolve heads from that migration graph').toMatch(
+    /heads\s*=\s*_script_directory\(\)\.get_heads\(\)/
   )
   expect(content, 'must fail closed unless Alembic exposes exactly one head').toMatch(
     /if\s+len\(heads\)\s*!=\s*1\s*:/
@@ -1922,7 +1928,10 @@ test('@guard migrate_upgrade.py dynamically resolves the actual single Alembic h
   // connection, and stamp the same resolved revision. Executable release
   // guards separately verify the resulting current-head table set.
   expect(content, 'fresh bootstrap must create and stamp registered metadata atomically').toMatch(
-    /def\s+main\(\):[\s\S]*head_revision\s*=\s*get_head_revision\(\)[\s\S]*with\s+engine\.begin\(\)\s+as\s+conn:[\s\S]*from\s+src\.main\s+import\s+app\s+as\s+_app[\s\S]*from\s+src\.models\.assessment\s+import\s+db\s+as\s+_db[\s\S]*with\s+_app\.app_context\(\):[\s\S]*_db\.metadata\.create_all\s*\(\s*bind\s*=\s*conn\s*\)[\s\S]*\{\s*["']v["']\s*:\s*head_revision\s*\}/
+    /def\s+_run_migration_with_lock_held\([^)]*head_revision[^)]*\)[\s\S]*with\s+engine\.begin\(\)\s+as\s+conn:[\s\S]*from\s+src\.main\s+import\s+app\s+as\s+_app[\s\S]*from\s+src\.models\.assessment\s+import\s+db\s+as\s+_db[\s\S]*with\s+_app\.app_context\(\):[\s\S]*_db\.metadata\.create_all\s*\(\s*bind\s*=\s*conn\s*\)[\s\S]*\{\s*["']v["']\s*:\s*head_revision\s*\}/
+  )
+  expect(content, 'main must hold the advisory lock around the complete migration operation').toMatch(
+    /def\s+main\(\):[\s\S]*head_revision\s*=\s*get_head_revision\(\)[\s\S]*with\s+_migration_advisory_lock\(engine\):[\s\S]*_run_migration_with_lock_held\(engine,\s*head_revision\)/
   )
   // P0-1: Upgrade exception must re-raise (not silently swallow)
   expect(content, "Upgrade exception must call raise (not just print)").toMatch(
@@ -1956,9 +1965,9 @@ test('@guard OnboardingPage must not call markOnboardingDone() before backend PO
   expect(fs.existsSync(f), 'pages/OnboardingPage.jsx must exist').toBeTruthy()
   const content = readFile(f)
 
-  // P1-1: markOnboardingDone() must come AFTER the fetch('/api/v1/onboarding/intake') call
+  // P1-1: markOnboardingDone() must come AFTER the canonical intake call.
   // Check that markOnboardingDone appears after the fetch, not before it
-  const fetchIdx = content.indexOf('/api/v1/onboarding/intake')
+  const fetchIdx = content.indexOf('/v1/onboarding/intake')
   const markIdx  = content.lastIndexOf('markOnboardingDone()')
   expect(fetchIdx, "OnboardingPage must call /api/v1/onboarding/intake before markOnboardingDone()").toBeGreaterThan(-1)
   expect(markIdx, "OnboardingPage must call markOnboardingDone()").toBeGreaterThan(-1)

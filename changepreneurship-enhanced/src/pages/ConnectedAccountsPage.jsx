@@ -2,10 +2,15 @@
  * ConnectedAccountsPage — External platform connections
  * Shows the user's actual external connections.
  */
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import apiService from '../services/api'
 import { useI18n } from '../contexts/I18nContext.jsx'
 import { Link2, Mail, Users, Loader2, CheckCircle2, XCircle, AlertTriangle, RefreshCw } from 'lucide-react'
+import {
+  connectedAccountsPath,
+  connectionPagination,
+  pageAfterConnectionRemoval,
+} from './connectedAccountPagination.js'
 
 const PLATFORM_META = {
   EMAIL:       { labelKey: 'connections.platform.email',       icon: Mail },
@@ -19,29 +24,51 @@ export default function ConnectedAccountsPage() {
   const [loadError, setLoadError]     = useState('')
   const [notice, setNotice]           = useState('')
   const [revokingId, setRevokingId]   = useState(null)
+  const [page, setPage]               = useState(1)
+  const [failedPage, setFailedPage]   = useState(null)
+  const [pagination, setPagination]   = useState(() => connectionPagination(null))
+  const loadSequence                  = useRef(0)
 
-  const loadConnections = useCallback(async () => {
+  const loadConnections = useCallback(async (requestedPage = 1) => {
+    const requestSequence = loadSequence.current + 1
+    loadSequence.current = requestSequence
+    setFailedPage(null)
     setLoading(true)
     setLoadError('')
     try {
-      const res = await apiService.request('/v1/connections')
+      const res = await apiService.request(connectedAccountsPath(
+        '/v1/connections',
+        requestedPage,
+        { activeOnly: true },
+      ))
+      if (requestSequence !== loadSequence.current) return
       if (!res.success) {
+        setFailedPage(requestedPage)
         setLoadError(res.error || res.data?.error || t('connections.error.load'))
         return
       }
       const activeConnections = Array.isArray(res.data?.connections)
         ? res.data.connections.filter(connection => connection?.is_active === true)
         : []
+      const responsePagination = connectionPagination(res.data?.pagination, requestedPage)
       setConnections(activeConnections)
+      setPagination(responsePagination)
+      setPage(responsePagination.page)
     } catch {
-      setLoadError(t('connections.error.load'))
+      if (requestSequence === loadSequence.current) {
+        setFailedPage(requestedPage)
+        setLoadError(t('connections.error.load'))
+      }
     } finally {
-      setLoading(false)
+      if (requestSequence === loadSequence.current) {
+        setLoading(false)
+      }
     }
   }, [t])
 
   useEffect(() => {
-    loadConnections()
+    loadConnections(1)
+    return () => { loadSequence.current += 1 }
   }, [loadConnections])
 
   async function revoke(id) {
@@ -55,8 +82,9 @@ export default function ConnectedAccountsPage() {
         setLoadError(res.error || res.data?.error || t('connections.error.revoke'))
         return
       }
-      setConnections(prev => prev.filter(c => c.id !== id))
+      setConnections(prev => prev.filter(connection => connection.id !== id))
       setNotice(t('connections.notice.revoked'))
+      await loadConnections(pageAfterConnectionRemoval(page, connections.length))
     } catch {
       setLoadError(t('connections.error.revoke'))
     } finally {
@@ -84,7 +112,7 @@ export default function ConnectedAccountsPage() {
               <p className="break-words text-sm">{loadError}</p>
               <button
                 type="button"
-                onClick={loadConnections}
+                onClick={() => loadConnections(failedPage ?? page)}
                 disabled={loading}
                 className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-red-400/30 px-2.5 py-1.5 text-xs font-medium hover:bg-red-500/10 disabled:opacity-50"
               >
@@ -148,6 +176,29 @@ export default function ConnectedAccountsPage() {
                   </div>
                 )
               })
+            )}
+            {pagination.totalPages > 1 && (
+              <nav aria-label={t('common.pagination')} className="flex items-center justify-between gap-3 pt-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => loadConnections(page - 1)}
+                  disabled={loading || revokingId !== null || !pagination.hasPrevious}
+                  className="min-h-11 rounded-md border border-white/10 px-3 py-2 text-slate-300 hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {t('common.previous')}
+                </button>
+                <span className="text-slate-500" role="status" aria-live="polite">
+                  {t('common.pageOf', { page: pagination.page, totalPages: pagination.totalPages })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => loadConnections(page + 1)}
+                  disabled={loading || revokingId !== null || !pagination.hasNext}
+                  className="min-h-11 rounded-md border border-white/10 px-3 py-2 text-slate-300 hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {t('common.next')}
+                </button>
+              </nav>
             )}
           </div>
         )}

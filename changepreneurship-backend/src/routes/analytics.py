@@ -6,7 +6,7 @@ Uses token-based authentication and aligns with current model fields
 from flask import Blueprint, request, jsonify, current_app
 from src.models.assessment import db, Assessment, AssessmentResponse, EntrepreneurProfile
 from src.utils.auth import verify_session_token
-from sqlalchemy import case, func, desc
+from sqlalchemy import func, desc
 from datetime import datetime, timedelta
 import json
 
@@ -133,35 +133,62 @@ def get_progress_history():
     days = min(max(days, 1), 365)
     
     try:
-        # Aggregate in SQL so a busy account returns at most one row per day.
+        # Aggregate response activity and phase completion separately. A phase
+        # completes once at completed_at; later response edits must not count it
+        # again on every activity date.
         start_date = datetime.utcnow() - timedelta(days=days)
-        date_bucket = func.date(AssessmentResponse.updated_at)
-        rows = (
+        response_date = func.date(AssessmentResponse.updated_at)
+        response_rows = (
             db.session.query(
-                date_bucket.label('date'),
+                response_date.label('date'),
                 func.count(AssessmentResponse.id).label('responses_count'),
                 func.count(func.distinct(AssessmentResponse.assessment_id)).label(
                     'assessments_updated'
                 ),
-                func.sum(
-                    case((Assessment.is_completed.is_(True), 1), else_=0)
-                ).label('phases_completed'),
             )
             .join(Assessment)
             .filter(Assessment.user_id == user_id)
             .filter(AssessmentResponse.updated_at >= start_date)
-            .group_by(date_bucket)
-            .order_by(date_bucket)
+            .group_by(response_date)
             .all()
         )
+        completion_date = func.date(Assessment.completed_at)
+        completion_rows = (
+            db.session.query(
+                completion_date.label('date'),
+                func.count(Assessment.id).label('phases_completed'),
+            )
+            .filter(Assessment.user_id == user_id)
+            .filter(Assessment.is_completed.is_(True))
+            .filter(Assessment.completed_at >= start_date)
+            .group_by(completion_date)
+            .all()
+        )
+
+        daily = {
+            value: {
+                'responses_count': int(responses_count),
+                'assessments_updated': int(assessments_updated),
+                'phases_completed': 0,
+            }
+            for value, responses_count, assessments_updated in response_rows
+        }
+        for value, phases_completed in completion_rows:
+            daily.setdefault(
+                value,
+                {
+                    'responses_count': 0,
+                    'assessments_updated': 0,
+                    'phases_completed': 0,
+                },
+            )['phases_completed'] = int(phases_completed)
+
         history_data = [
             {
                 'date': value.isoformat() if hasattr(value, 'isoformat') else str(value),
-                'responses_count': int(responses_count),
-                'assessments_updated': int(assessments_updated),
-                'phases_completed': int(phases_completed or 0),
+                **daily[value],
             }
-            for value, responses_count, assessments_updated, phases_completed in rows
+            for value in sorted(daily)
         ]
         
         return jsonify({

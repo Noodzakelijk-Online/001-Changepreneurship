@@ -15,7 +15,8 @@ Verdict shape:
   }
 
 Phase gate rules:
-  Phase 1 — validated = form 100% + FounderReadinessProfile exists
+  Phase 1 — blocked = latest profile has Level 5 hard stop;
+            validated = form 100% + non-hard-stop FounderReadinessProfile exists
   Phase 2 — validated = form 100% + VentureRecord exists + problem_statement + target_user_hypothesis + value_proposition
   Phase 3 — validated = form 100% + market segment + ≥1 competitor + ≥2 evidence + ≥1 DIRECT/BEHAVIORAL
   Phase 4 — blocked = no DIRECT/BEHAVIORAL evidence; validated = not blocked
@@ -140,14 +141,19 @@ class PhaseGateEvaluator:
         Phase 1 VALIDATED_COMPLETE requires:
           1. Form is 100% complete (handled upstream in VentureStateService)
           2. FounderReadinessProfile record exists (bridge must have created it)
+          3. The latest profile has no active Level 5 hard stop
 
         If form complete but FounderReadinessProfile missing → DRAFT_COMPLETE.
+        A current hard stop blocks Phase 1 and therefore every later phase until
+        a replacement assessment produces a non-hard-stop latest profile.
         Note: the FounderReadinessProfile is created by POST /phase1/submit, which
         should be triggered when the assessment form is submitted.
         """
         missing: List[str] = []
         try:
             from src.models.founder_profile import FounderReadinessProfile
+            from src.services.phase1_rule_engine import LEVEL_HARD_STOP
+
             profile = FounderReadinessProfile.query.filter_by(
                 user_id=user_id, is_latest=True
             ).first()
@@ -155,6 +161,37 @@ class PhaseGateEvaluator:
                 missing.append(
                     'Founder Readiness Profile not generated — submit the Phase 1 assessment to create it'
                 )
+            else:
+                blockers = profile.get_active_blockers()
+                if not isinstance(blockers, list):
+                    blockers = []
+                hard_stop_blockers = [
+                    blocker
+                    for blocker in blockers
+                    if (
+                        isinstance(blocker, dict)
+                        and type(blocker.get('severity')) is int
+                        and blocker['severity'] == LEVEL_HARD_STOP
+                    )
+                ]
+                if profile.has_hard_stop() or hard_stop_blockers:
+                    blocker = hard_stop_blockers[0] if hard_stop_blockers else {}
+                    reason = blocker.get('reason')
+                    if not isinstance(reason, str) or not reason.strip():
+                        reason = (
+                            'Phase 1 has an active critical blocker. '
+                            'Resolve it before continuing.'
+                        )
+                    unlock_condition = blocker.get('unlock_condition')
+                    if (
+                        not isinstance(unlock_condition, str)
+                        or not unlock_condition.strip()
+                    ):
+                        unlock_condition = (
+                            'Submit an updated Phase 1 assessment after resolving '
+                            'the critical blocker.'
+                        )
+                    return _hard_block(reason, [unlock_condition])
         except Exception:
             logger.warning(
                 '[PhaseGateEvaluator] Phase 1 profile check failed for user_id=%d, failing safe',

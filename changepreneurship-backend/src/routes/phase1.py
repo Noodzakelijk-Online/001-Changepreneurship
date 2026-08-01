@@ -7,19 +7,324 @@ Orchestrates the 4-layer Phase 1 evaluation:
   Layer 3: Phase1NarrativeService (AI reasoning) ΓÇö after Layer 1
   Layer 4: PhaseGate management (unlock / lock gates)
 """
+import hashlib
+import json
 import logging
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
-from src.models.assessment import db
-from src.models.assessment import Assessment
+from src.models.assessment import Assessment, db, lock_user_rows_for_update
 from src.models.founder_profile import FounderReadinessProfile, PhaseGate, initialize_phase_gates
 from src.models.user_action import UserAction
 from src.services.phase1_rule_engine import Phase1RuleEngine, LEVEL_HARD_STOP, LEVEL_HARD_BLOCK
 from src.services.phase1_narrative_service import Phase1NarrativeService
+from src.services.owner_audit_service import record_owner_event
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 
 logger = logging.getLogger(__name__)
+
+MAX_PHASE1_REQUEST_BYTES = 128 * 1024
+MAX_PHASE1_TEXT_CHARS = 4_000
+MAX_PHASE1_IDEMPOTENCY_KEY_CHARS = 128
+_PHASE1_IDEMPOTENCY_KEY = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$')
+_PHASE1_RECEIPT_IN_PROGRESS = 'IN_PROGRESS'
+_PHASE1_RECEIPT_FINAL = 'FINAL'
+_PHASE1_RECEIPT_LEASE_MINUTES = 30
+
+_PHASE1_REQUIRED_TEXT_FIELDS = (
+    'idea_description',
+    'motivation_raw',
+    'target_user_description',
+    'primary_fear',
+)
+_PHASE1_REQUIRED_BOOLEAN_FIELDS = (
+    'income_stable',
+    'has_non_compete',
+    'employer_ip_risk',
+    'immigration_restriction',
+    'illegal_venture',
+    'target_user_specific',
+    'problem_defined',
+    'paying_customers_exist',
+)
+_PHASE1_BURNOUT_SIGNALS = frozenset({
+    'persistent-exhaustion',
+    'sleep-disruption',
+    'cynicism-or-detachment',
+    'concentration-difficulty',
+    'physical-stress-symptoms',
+    'reduced-performance',
+    'social-withdrawal',
+})
+_PHASE1_LIFE_CHAOS_SIGNALS = frozenset({
+    'housing-instability',
+    'caregiving-crisis',
+    'relationship-crisis',
+    'legal-or-safety-crisis',
+})
+_PHASE1_VALID_USER_CONVERSATION_STATES = frozenset({
+    'yes_multiple',
+    'yes_briefly',
+    'no_but_know_them',
+    'no',
+})
+_PHASE1_VALID_MOTIVATION_TYPES = frozenset({
+    'ESCAPIST',
+    'FINANCIAL_ONLY',
+    'MISSION',
+    'PASSION',
+    'IMPACT',
+    'MIXED',
+})
+_PHASE1_ALLOWED_FIELDS = frozenset({
+    *_PHASE1_REQUIRED_TEXT_FIELDS,
+    *_PHASE1_REQUIRED_BOOLEAN_FIELDS,
+    'weekly_available_hours',
+    'financial_runway_months',
+    'stress_level',
+    'energy_level',
+    'has_spoken_to_users',
+    'motivation_type',
+    'burnout_signals',
+    'life_chaos_signals',
+})
+
+
+def _phase1_submission_validation_error(data):
+    """Validate the current Phase1Form contract before creating trusted state."""
+    unexpected = sorted(set(data) - _PHASE1_ALLOWED_FIELDS)
+    if unexpected:
+        return f"Unsupported Phase 1 fields: {', '.join(unexpected)}"
+    missing = sorted(_PHASE1_ALLOWED_FIELDS - set(data))
+    if missing:
+        return f"Missing required Phase 1 fields: {', '.join(missing)}"
+
+    for field_name in _PHASE1_REQUIRED_TEXT_FIELDS:
+        value = data.get(field_name)
+        if (
+            not isinstance(value, str)
+            or len(value.strip()) < 5
+            or len(value) > MAX_PHASE1_TEXT_CHARS
+        ):
+            return (
+                f'{field_name} must contain between 5 and '
+                f'{MAX_PHASE1_TEXT_CHARS} characters'
+            )
+
+    for field_name, minimum, maximum in (
+        ('weekly_available_hours', 0, 80),
+        ('financial_runway_months', 0, 36),
+        ('stress_level', 0, 5),
+        ('energy_level', 0, 5),
+    ):
+        value = data.get(field_name)
+        if (
+            type(value) is not int
+            or not minimum <= value <= maximum
+        ):
+            return (
+                f'{field_name} must be an integer from '
+                f'{minimum} to {maximum}'
+            )
+
+    for field_name in _PHASE1_REQUIRED_BOOLEAN_FIELDS:
+        if type(data.get(field_name)) is not bool:
+            return f'{field_name} must be a boolean'
+
+    if data.get('has_spoken_to_users') not in (
+        _PHASE1_VALID_USER_CONVERSATION_STATES
+    ):
+        return 'has_spoken_to_users is invalid'
+    if data.get('motivation_type') not in _PHASE1_VALID_MOTIVATION_TYPES:
+        return 'motivation_type is invalid'
+    for field_name, allowed_values in (
+        ('burnout_signals', _PHASE1_BURNOUT_SIGNALS),
+        ('life_chaos_signals', _PHASE1_LIFE_CHAOS_SIGNALS),
+    ):
+        values = data.get(field_name)
+        if (
+            not isinstance(values, list)
+            or len(values) > len(allowed_values)
+            or any(not isinstance(value, str) for value in values)
+            or len(values) != len(set(values))
+            or any(value not in allowed_values for value in values)
+        ):
+            return f'{field_name} contains unsupported or duplicate values'
+    return None
+
+
+def _phase1_json_object():
+    request.max_content_length = MAX_PHASE1_REQUEST_BYTES
+    if (
+        request.content_length is not None
+        and request.content_length > MAX_PHASE1_REQUEST_BYTES
+    ):
+        return None, ({'error': 'Phase 1 payload is too large'}, 413)
+    try:
+        if not request.content_length:
+            request.max_content_length = MAX_PHASE1_REQUEST_BYTES + 1
+            body = request.get_data(cache=True)
+            if len(body) > MAX_PHASE1_REQUEST_BYTES:
+                return None, ({'error': 'Phase 1 payload is too large'}, 413)
+            request.max_content_length = MAX_PHASE1_REQUEST_BYTES
+        data = request.get_json(silent=False)
+    except RequestEntityTooLarge:
+        return None, ({'error': 'Phase 1 payload is too large'}, 413)
+    except (BadRequest, RecursionError):
+        return None, ({'error': 'Request body must be a JSON object'}, 400)
+    if not isinstance(data, dict):
+        return None, ({'error': 'Request body must be a JSON object'}, 400)
+    return data, None
+
+
+def _phase1_idempotency_identity(data):
+    key = request.headers.get('Idempotency-Key')
+    if (
+        not isinstance(key, str)
+        or len(key) > MAX_PHASE1_IDEMPOTENCY_KEY_CHARS
+        or not _PHASE1_IDEMPOTENCY_KEY.fullmatch(key)
+    ):
+        return None, None, (
+            'Idempotency-Key must contain 8-128 letters, numbers, dots, '
+            'underscores, colons, or hyphens'
+        )
+    payload = json.dumps(
+        data,
+        sort_keys=True,
+        separators=(',', ':'),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode('utf-8')
+    return (
+        hashlib.sha256(key.encode('utf-8')).hexdigest(),
+        hashlib.sha256(payload).hexdigest(),
+        None,
+    )
+
+
+def _phase1_submission_metadata(profile):
+    raw = profile.raw_ai_analysis
+    if not isinstance(raw, dict):
+        return None
+    metadata = raw.get('_phase1_submission')
+    return metadata if isinstance(metadata, dict) else None
+
+
+def _phase1_receipt_lease_expiry():
+    return datetime.now(timezone.utc) + timedelta(
+        minutes=_PHASE1_RECEIPT_LEASE_MINUTES,
+    )
+
+
+def _phase1_receipt_lease(metadata):
+    value = metadata.get('lease_expires_at')
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError('Invalid Phase 1 receipt lease')
+    lease = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if lease.tzinfo is None:
+        lease = lease.replace(tzinfo=timezone.utc)
+    return lease.astimezone(timezone.utc)
+
+
+def _find_phase1_replay(user_id, key_hash, payload_hash):
+    profiles = (
+        FounderReadinessProfile.query
+        .filter_by(user_id=user_id)
+        .order_by(FounderReadinessProfile.version.desc())
+        .all()
+    )
+    for profile in profiles:
+        metadata = _phase1_submission_metadata(profile)
+        if not metadata or metadata.get('key_hash') != key_hash:
+            continue
+        if metadata.get('payload_hash') != payload_hash:
+            return profile, None, 'mismatch'
+        state = metadata.get('state')
+        if state == _PHASE1_RECEIPT_IN_PROGRESS:
+            pending_response = metadata.get('response')
+            if isinstance(pending_response, dict):
+                return profile, pending_response, 'in_progress'
+            try:
+                lease = _phase1_receipt_lease(metadata)
+            except (TypeError, ValueError):
+                return profile, None, 'invalid'
+            if lease is not None and lease > datetime.now(timezone.utc):
+                return profile, None, 'busy'
+            return (
+                profile,
+                None,
+                'stale_in_progress',
+            )
+        response = metadata.get('response')
+        if state != _PHASE1_RECEIPT_FINAL or not isinstance(response, dict):
+            return profile, None, 'invalid'
+        return profile, response, 'replay'
+    return None, None, None
+
+
+def _set_phase1_submission_response(
+    profile,
+    *,
+    key_hash,
+    payload_hash,
+    state,
+    response=None,
+    claim_id=None,
+    lease_expires_at=None,
+):
+    if state not in {_PHASE1_RECEIPT_IN_PROGRESS, _PHASE1_RECEIPT_FINAL}:
+        raise ValueError('Unsupported Phase 1 receipt state')
+    if state == _PHASE1_RECEIPT_FINAL and not isinstance(response, dict):
+        raise ValueError('A final Phase 1 receipt requires a response')
+    if state == _PHASE1_RECEIPT_IN_PROGRESS:
+        if not isinstance(claim_id, str) or len(claim_id) != 32:
+            raise ValueError('An in-progress Phase 1 receipt requires a claim')
+        if response is None and not isinstance(lease_expires_at, datetime):
+            raise ValueError('An active Phase 1 receipt requires a lease')
+    raw = dict(profile.raw_ai_analysis or {})
+    receipt = {
+        'key_hash': key_hash,
+        'payload_hash': payload_hash,
+        'state': state,
+        'response': response,
+    }
+    if state == _PHASE1_RECEIPT_IN_PROGRESS:
+        receipt['claim_id'] = claim_id
+        if lease_expires_at is not None:
+            receipt['lease_expires_at'] = lease_expires_at.astimezone(
+                timezone.utc,
+            ).isoformat()
+    raw['_phase1_submission'] = receipt
+    profile.raw_ai_analysis = raw
+
+
+def _phase1_claim_is_current(profile, *, key_hash, payload_hash, claim_id):
+    metadata = _phase1_submission_metadata(profile)
+    return bool(
+        metadata
+        and metadata.get('key_hash') == key_hash
+        and metadata.get('payload_hash') == payload_hash
+        and metadata.get('state') == _PHASE1_RECEIPT_IN_PROGRESS
+        and metadata.get('claim_id') == claim_id
+    )
+
+
+def _fallback_narrative():
+    return {
+        'founder_readiness_narrative': '',
+        'primary_strength': '',
+        'primary_risk': '',
+        'next_step_explanation': '',
+        'what_not_to_do': [],
+        'confidence': 'LOW',
+        'is_template': True,
+    }
 
 phase1_bp = Blueprint('phase1', __name__)
 _rule_engine = Phase1RuleEngine()
@@ -166,17 +471,98 @@ def submit_phase1():
     if error:
         return jsonify({'error': error}), status_code
 
-    # --- Validate input ---
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify({'error': 'Request body must be a JSON object'}), 400
+    # --- Validate input and establish the client replay boundary ---
+    data, json_error = _phase1_json_object()
+    if json_error:
+        payload, error_status = json_error
+        return jsonify(payload), error_status
+    validation_error = _phase1_submission_validation_error(data)
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+    key_hash, payload_hash, key_error = _phase1_idempotency_identity(data)
+    if key_error:
+        return jsonify({
+            'error': key_error,
+            'error_code': 'PHASE1_IDEMPOTENCY_KEY_REQUIRED',
+        }), 400
 
     user_id = user.id
+    claim_id = secrets.token_hex(16)
+
+    try:
+        lock_user_rows_for_update({user_id})
+        replay_profile, replay_response, replay_status = _find_phase1_replay(
+            user_id,
+            key_hash,
+            payload_hash,
+        )
+        if replay_status == 'mismatch':
+            db.session.rollback()
+            return jsonify({
+                'error': 'Idempotency-Key was already used with another payload',
+                'error_code': 'PHASE1_IDEMPOTENCY_MISMATCH',
+            }), 409
+        if replay_status == 'replay':
+            db.session.rollback()
+            return jsonify({
+                **replay_response,
+                'idempotent_replay': True,
+            }), 200
+        if replay_status == 'invalid':
+            db.session.rollback()
+            return jsonify({
+                'error': 'The prior Phase 1 submission receipt is invalid',
+                'error_code': 'PHASE1_IDEMPOTENCY_RECEIPT_INVALID',
+            }), 409
+        if replay_status == 'in_progress' and isinstance(replay_response, dict):
+            # Downstream work completed and its response is durable, but the
+            # final receipt-state commit failed. Promote that exact response;
+            # do not rerun narrative generation or create another action.
+            _set_phase1_submission_response(
+                replay_profile,
+                key_hash=key_hash,
+                payload_hash=payload_hash,
+                state=_PHASE1_RECEIPT_FINAL,
+                response=replay_response,
+            )
+            db.session.commit()
+            return jsonify({
+                **replay_response,
+                'idempotent_replay': True,
+            }), 200
+        if replay_status == 'busy':
+            db.session.rollback()
+            response = jsonify({
+                'error': 'The matching Phase 1 submission is still processing',
+                'error_code': 'PHASE1_SUBMISSION_IN_PROGRESS',
+            })
+            response.headers['Retry-After'] = '2'
+            return response, 409
+        if replay_status == 'stale_in_progress':
+            _set_phase1_submission_response(
+                replay_profile,
+                key_hash=key_hash,
+                payload_hash=payload_hash,
+                state=_PHASE1_RECEIPT_IN_PROGRESS,
+                claim_id=claim_id,
+                lease_expires_at=_phase1_receipt_lease_expiry(),
+            )
+            db.session.commit()
+            replay_status = 'in_progress'
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(
+            'Phase 1 replay lookup failed user_id=%s error_type=%s',
+            user_id,
+            type(exc).__name__,
+        )
+        return jsonify({'error': 'Failed to establish submission boundary'}), 500
 
     # --- Layer 1: Rule Engine (pure Python, no DB, no AI) ---
     try:
         result = _rule_engine.evaluate_all(data)
     except Exception as exc:
+        db.session.rollback()
         logger.error(
             "Phase1RuleEngine failed user_id=%s error_type=%s",
             user_id,
@@ -184,32 +570,110 @@ def submit_phase1():
         )
         return jsonify({'error': 'Rule engine evaluation failed'}), 500
 
-    # --- Layer 2: Persist to DB ---
-    # TASK-04: capture previous profile score BEFORE creating new version
-    _prev_financial_score: int = 50
-    _had_prev_profile: bool = False
+    # --- Persist the trusted profile, assessment, and owner events atomically ---
+    _prev_financial_score = 50
+    _had_prev_profile = False
     try:
-        _prev = (
-            FounderReadinessProfile.query
-            .filter_by(user_id=user_id, is_latest=True)
-            .first()
+        resuming = replay_status == 'in_progress'
+        if not resuming:
+            _prev = (
+                FounderReadinessProfile.query
+                .filter_by(user_id=user_id, is_latest=True)
+                .first()
+            )
+            if _prev is not None:
+                _prev_financial_score = _prev.financial_readiness_score or 50
+                _had_prev_profile = True
+        if resuming:
+            profile = (
+                FounderReadinessProfile.query
+                .filter_by(id=replay_profile.id, user_id=user_id)
+                .with_for_update()
+                .one()
+            )
+        else:
+            profile = _upsert_profile(user_id, result, data)
+        assessment = Assessment.query.filter_by(
+            user_id=user_id,
+            phase_id='self_discovery',
+        ).with_for_update().first()
+        assessment_created = assessment is None
+        if resuming and assessment_created:
+            raise RuntimeError(
+                'In-progress Phase 1 receipt is missing its assessment'
+            )
+        if assessment is None:
+            assessment = Assessment(
+                user_id=user_id,
+                phase_id='self_discovery',
+                phase_name='Self Discovery',
+                started_at=profile.created_at,
+            )
+            db.session.add(assessment)
+            db.session.flush()
+        was_completed = bool(assessment.is_completed)
+        assessment.is_completed = True
+        assessment.progress_percentage = 100.0
+        assessment.completed_at = (
+            assessment.completed_at or profile.created_at
         )
-        if _prev:
-            _prev_financial_score = _prev.financial_readiness_score or 50
-            _had_prev_profile = True
-    except Exception:
-        pass  # Non-fatal — will just not trigger change impact
-
-    try:
-        profile = _upsert_profile(user_id, result, data)
+        if assessment_created:
+            record_owner_event(
+                user_id=user_id,
+                event_type='assessment.started',
+                resource_type='assessment',
+                resource_id=assessment.id,
+                actor_kind='OWNER',
+                metadata={
+                    'phase_id': 'self_discovery',
+                    'status': 'IN_PROGRESS',
+                },
+                session=db.session,
+            )
+        if not resuming:
+            record_owner_event(
+                user_id=user_id,
+                event_type='assessment.response_saved',
+                resource_type='assessment',
+                resource_id=assessment.id,
+                actor_kind='OWNER',
+                metadata={
+                    'phase_id': 'self_discovery',
+                    'status': 'COMPLETE',
+                },
+                session=db.session,
+            )
+            if not was_completed:
+                record_owner_event(
+                    user_id=user_id,
+                    event_type='assessment.completed',
+                    resource_type='assessment',
+                    resource_id=assessment.id,
+                    actor_kind='OWNER',
+                    metadata={
+                        'phase_id': 'self_discovery',
+                        'status': 'COMPLETE',
+                    },
+                    session=db.session,
+                )
+            _set_phase1_submission_response(
+                profile,
+                key_hash=key_hash,
+                payload_hash=payload_hash,
+                state=_PHASE1_RECEIPT_IN_PROGRESS,
+                claim_id=claim_id,
+                lease_expires_at=_phase1_receipt_lease_expiry(),
+            )
+        db.session.commit()
     except Exception as exc:
+        db.session.rollback()
         logger.error(
-            "Failed to persist FounderReadinessProfile "
+            "Failed to persist atomic Phase 1 submission "
             "user_id=%s error_type=%s",
             user_id,
             type(exc).__name__,
         )
-        return jsonify({'error': 'Failed to save assessment profile'}), 500
+        return jsonify({'error': 'Failed to save Phase 1 assessment'}), 500
 
     # TASK-04: fire change impact trigger when financial score changes materially (CEO §3.5)
     if _had_prev_profile:
@@ -228,34 +692,6 @@ def submit_phase1():
         except Exception:
             db.session.rollback()
             pass  # Non-fatal
-
-    # --- Ensure Assessment record exists and is marked complete ---
-    # This allows the frontend to find the assessmentId on revisit
-    # and prevents re-submit from resetting progress.
-    try:
-        assessment = Assessment.query.filter_by(
-            user_id=user_id, phase_id='self_discovery'
-        ).first()
-        if not assessment:
-            assessment = Assessment(
-                user_id=user_id,
-                phase_id='self_discovery',
-                phase_name='Self Discovery',
-                started_at=profile.created_at,
-            )
-            db.session.add(assessment)
-        assessment.is_completed = True
-        assessment.progress_percentage = 100.0
-        assessment.completed_at = assessment.completed_at or profile.created_at
-        db.session.commit()
-    except Exception as exc:
-        logger.warning(
-            "Could not upsert Phase 1 Assessment record "
-            "user_id=%s error_type=%s",
-            user_id,
-            type(exc).__name__,
-        )
-        db.session.rollback()
 
     # --- Layer 4 (gate management) runs before AI to avoid spending tokens on hard-stops ---
     try:
@@ -289,23 +725,98 @@ def submit_phase1():
             user_id,
             type(exc).__name__,
         )
-        narrative = {
-            'founder_readiness_narrative': '',
-            'primary_strength': '',
-            'primary_risk': '',
-            'next_step_explanation': '',
-            'what_not_to_do': [],
-            'confidence': 'LOW',
-            'is_template': True,
-        }
+        narrative = _fallback_narrative()
 
-    # --- Persist AI narrative back to profile ---
+    # --- TASK-09: build stabilization plan when hard-blocked ---
+    stabilization_plan = None
+    if result.overall_level >= LEVEL_HARD_BLOCK:
+        try:
+            from src.services.stabilization_track_service import StabilizationTrackService
+            dims = {k: {'score': getattr(getattr(result, k, None), 'score', 50)} for k in (
+                'financial', 'time_capacity', 'personal_stability'
+            )}
+            stabilization_plan = StabilizationTrackService().build_plan(
+                blockers=result.active_blockers,
+                result_dimensions=dims,
+            )
+        except Exception:
+            logger.warning('[phase1] stabilization plan build failed for user %s', user_id)
+
+    final_response = _build_response(
+        profile,
+        result,
+        narrative,
+        gates,
+        first_action,
+        stabilization_plan,
+    )
+    final_response['idempotent_replay'] = False
     try:
+        lock_user_rows_for_update({user_id})
+        profile = (
+            FounderReadinessProfile.query
+            .filter_by(id=profile.id, user_id=user_id)
+            .with_for_update()
+            .one()
+        )
+        if not _phase1_claim_is_current(
+            profile,
+            key_hash=key_hash,
+            payload_hash=payload_hash,
+            claim_id=claim_id,
+        ):
+            db.session.rollback()
+            return jsonify({
+                'error': 'The Phase 1 submission claim is no longer current',
+                'error_code': 'PHASE1_SUBMISSION_CLAIM_LOST',
+            }), 409
         if narrative.get('founder_readiness_narrative'):
             profile.ai_narrative = narrative['founder_readiness_narrative']
-            db.session.commit()
-    except Exception:
-        pass  # Non-fatal
+        _set_phase1_submission_response(
+            profile,
+            key_hash=key_hash,
+            payload_hash=payload_hash,
+            state=_PHASE1_RECEIPT_IN_PROGRESS,
+            response=final_response,
+            claim_id=claim_id,
+            lease_expires_at=_phase1_receipt_lease_expiry(),
+        )
+        db.session.commit()
+        lock_user_rows_for_update({user_id})
+        profile = (
+            FounderReadinessProfile.query
+            .filter_by(id=profile.id, user_id=user_id)
+            .with_for_update()
+            .one()
+        )
+        if not _phase1_claim_is_current(
+            profile,
+            key_hash=key_hash,
+            payload_hash=payload_hash,
+            claim_id=claim_id,
+        ):
+            db.session.rollback()
+            return jsonify({
+                'error': 'The Phase 1 submission claim is no longer current',
+                'error_code': 'PHASE1_SUBMISSION_CLAIM_LOST',
+            }), 409
+        _set_phase1_submission_response(
+            profile,
+            key_hash=key_hash,
+            payload_hash=payload_hash,
+            state=_PHASE1_RECEIPT_FINAL,
+            response=final_response,
+        )
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(
+            'Failed to finalize Phase 1 replay receipt '
+            'user_id=%s error_type=%s',
+            user_id,
+            type(exc).__name__,
+        )
+        return jsonify({'error': 'Failed to finalize Phase 1 assessment'}), 500
 
     # --- Sprint E2: refresh venture state snapshot (non-blocking) ---
     try:
@@ -323,22 +834,7 @@ def submit_phase1():
     except Exception:
         pass  # Non-fatal
 
-    # --- TASK-09: build stabilization plan when hard-blocked ---
-    stabilization_plan = None
-    if result.overall_level >= LEVEL_HARD_BLOCK:
-        try:
-            from src.services.stabilization_track_service import StabilizationTrackService
-            dims = {k: {'score': getattr(getattr(result, k, None), 'score', 50)} for k in (
-                'financial', 'time_capacity', 'personal_stability'
-            )}
-            stabilization_plan = StabilizationTrackService().build_plan(
-                blockers=result.active_blockers,
-                result_dimensions=dims,
-            )
-        except Exception:
-            logger.warning('[phase1] stabilization plan build failed for user %s', user_id)
-
-    return jsonify(_build_response(profile, result, narrative, gates, first_action, stabilization_plan)), 200
+    return jsonify(final_response), 200
 
 
 def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadinessProfile:
@@ -346,6 +842,12 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
     Create a new versioned FounderReadinessProfile, marking any existing
     profiles for this user as is_latest=False.
     """
+    def score(dimension):
+        return dimension.score if dimension is not None else None
+
+    def level(dimension):
+        return dimension.level if dimension is not None else None
+
     profile, _created = FounderReadinessProfile.create_latest(
         user_id,
         # Dimension scores
@@ -357,26 +859,26 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
         personal_stability_level=result.personal_stability.level,
         motivation_quality_score=result.motivation_quality.score,
         motivation_quality_level=result.motivation_quality.level,
-        skills_experience_score=result.skills_experience.score,
-        skills_experience_level=result.skills_experience.level,
+        skills_experience_score=score(result.skills_experience),
+        skills_experience_level=level(result.skills_experience),
         idea_clarity_score=result.idea_clarity.score,
         idea_clarity_level=result.idea_clarity.level,
-        founder_idea_fit_score=result.founder_idea_fit.score,
-        founder_idea_fit_level=result.founder_idea_fit.level,
+        founder_idea_fit_score=score(result.founder_idea_fit),
+        founder_idea_fit_level=level(result.founder_idea_fit),
         # legal_employment maps to strategic_position column (pre-migration name)
         strategic_position_score=result.legal_employment.score,
         strategic_position_level=result.legal_employment.level,
         # health_energy maps to evidence_quality column (pre-migration name)
         evidence_quality_score=result.health_energy.score,
         evidence_quality_level=result.health_energy.level,
-        founder_market_fit_score=result.founder_market_fit.score,
-        founder_market_fit_level=result.founder_market_fit.level,
-        market_validity_score=result.market_validity.score,
-        market_validity_level=result.market_validity.level,
-        business_model_score=result.business_model.score,
-        business_model_level=result.business_model.level,
-        network_mentorship_score=result.network_mentorship.score,
-        network_mentorship_level=result.network_mentorship.level,
+        founder_market_fit_score=score(result.founder_market_fit),
+        founder_market_fit_level=level(result.founder_market_fit),
+        market_validity_score=score(result.market_validity),
+        market_validity_level=level(result.market_validity),
+        business_model_score=score(result.business_model),
+        business_model_level=level(result.business_model),
+        network_mentorship_score=score(result.network_mentorship),
+        network_mentorship_level=level(result.network_mentorship),
 
         # Composite
         overall_readiness_level=result.overall_level,
@@ -388,7 +890,6 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
         overload_signal_detected=result.overload_signal,
         detected_scenario=result.detected_scenario,
     )
-    db.session.commit()
     return profile
 
 
@@ -523,6 +1024,11 @@ def _create_first_action(user_id: int, result, profile: FounderReadinessProfile)
 def _build_response(profile: FounderReadinessProfile, result, narrative: dict,
                     gates: dict, first_action=None, stabilization_plan=None) -> dict:
     """Assemble the final API response."""
+    def dimension_payload(dimension):
+        if dimension is None:
+            return {'score': None, 'level': None}
+        return {'score': dimension.score, 'level': dimension.level}
+
     resp = {
         'profile_id': profile.id,
         'version': profile.version,
@@ -541,9 +1047,9 @@ def _build_response(profile: FounderReadinessProfile, result, narrative: dict,
             'time_capacity': {'score': result.time_capacity.score, 'level': result.time_capacity.level},
             'personal_stability': {'score': result.personal_stability.score, 'level': result.personal_stability.level},
             'motivation_quality': {'score': result.motivation_quality.score, 'level': result.motivation_quality.level},
-            'skills_experience': {'score': result.skills_experience.score, 'level': result.skills_experience.level},
+            'skills_experience': dimension_payload(result.skills_experience),
             'idea_clarity': {'score': result.idea_clarity.score, 'level': result.idea_clarity.level},
-            'founder_idea_fit': {'score': result.founder_idea_fit.score, 'level': result.founder_idea_fit.level},
+            'founder_idea_fit': dimension_payload(result.founder_idea_fit),
             'legal_employment': {'score': result.legal_employment.score, 'level': result.legal_employment.level},
             'health_energy': {'score': result.health_energy.score, 'level': result.health_energy.level},
         },

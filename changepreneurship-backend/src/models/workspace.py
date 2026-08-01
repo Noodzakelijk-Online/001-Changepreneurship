@@ -3,6 +3,7 @@ import hashlib
 import hmac
 from datetime import datetime
 
+from flask import current_app
 from sqlalchemy import event
 
 from src.models.assessment import db
@@ -12,9 +13,22 @@ WORKSPACE_ROLES = frozenset({"owner", "admin", "member", "reviewer"})
 INVITATION_STATUSES = frozenset({"PENDING", "ACCEPTED", "REVOKED", "EXPIRED"})
 
 
-def invitation_email_digest(email, secret_key):
-    """Return a keyed lookup digest without retaining a third-party email."""
-    key = secret_key if isinstance(secret_key, bytes) else str(secret_key).encode("utf-8")
+def invitation_email_digest(email, lookup_key=None):
+    """Return a rotation-independent keyed lookup for an invite recipient."""
+    if lookup_key is None:
+        lookup_key = current_app.config.get("INVITATION_LOOKUP_KEY")
+    if not lookup_key:
+        raise RuntimeError("INVITATION_LOOKUP_KEY is required")
+    key = (
+        lookup_key
+        if isinstance(lookup_key, bytes)
+        else str(lookup_key).encode("utf-8")
+    )
+    key = hmac.new(
+        key,
+        b"changepreneurship.workspace-invitation-email.v1",
+        hashlib.sha256,
+    ).digest()
     normalized = email.strip().casefold().encode("utf-8")
     return hmac.new(key, normalized, hashlib.sha256).hexdigest()
 

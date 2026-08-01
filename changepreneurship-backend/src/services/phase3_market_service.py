@@ -184,7 +184,7 @@ class Phase3MarketService:
 
         market_data keys expected:
           - target_segment: str
-          - pain_intensity: LOW | MEDIUM | HIGH | CRITICAL
+          - pain_intensity: UNKNOWN | LOW | MEDIUM | HIGH | CRITICAL
           - willingness_to_pay: bool
           - estimated_price_range: str (optional)
           - market_timing: str (optional)

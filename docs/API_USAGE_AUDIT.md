@@ -1,4 +1,13 @@
-# API Usage Audit
+# API Route and Authentication Inventory
+
+## Scope and Limitations
+
+This document inventories registered route groups, authentication boundaries,
+and the shared API error contract. It does **not** map every backend endpoint to
+frontend, service, worker, or external callers. It also does not prove runtime
+usage or establish that every duplicate or dead path has been retired. Those
+claims require a separate endpoint-to-caller trace on the frozen release
+candidate.
 
 ## Core API Surfaces
 

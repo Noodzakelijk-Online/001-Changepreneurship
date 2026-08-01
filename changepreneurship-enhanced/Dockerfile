@@ -13,6 +13,11 @@ RUN npm install -g pnpm@10.4.1 && \
 # Copy application code
 COPY . .
 
+# Vite exposes only VITE_-prefixed build-time values. Production builds leave
+# this unset; isolated demo/E2E images may inject an allowlisted label.
+ARG VITE_APP_MODE
+ENV VITE_APP_MODE=${VITE_APP_MODE}
+
 # Build the application
 RUN pnpm build
 

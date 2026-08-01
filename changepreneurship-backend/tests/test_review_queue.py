@@ -53,7 +53,26 @@ def _accept(client, token, headers):
 def _action(user_id):
     action = UserAction(
         user_id=user_id,
+        action_type="HIGH_IMPACT_ACTION",
+        approval_status="PROPOSED",
+        audit_trail=[],
+    )
+    db.session.add(action)
+    db.session.commit()
+    return action.id
+
+
+def _email_action(user_id):
+    action_data = {
+        "recipient_email": "review-recipient@example.com",
+        "subject": "Exact review subject",
+        "message_body": "Exact review message body",
+    }
+    action = UserAction(
+        user_id=user_id,
         action_type="SEND_OUTREACH",
+        action_data=action_data,
+        content_hash=UserAction.compute_content_hash("SEND_OUTREACH", action_data),
         approval_status="PROPOSED",
         audit_trail=[],
     )
@@ -147,6 +166,72 @@ def test_reviewer_decision_records_actor_reason_and_time(app, client):
     assert decision["data"]["reason"] == "Evidence is sufficient."
     assert decision["data"]["reviewer_role"] == "reviewer"
     assert decision["at"]
+
+
+def test_email_peer_review_exposes_and_binds_the_exact_payload_digest(app, client):
+    with app.app_context():
+        owner, owner_headers = _user("email-review-owner")
+        reviewer, reviewer_headers = _user("email-reviewer")
+        db.session.commit()
+        owner_id = owner.id
+        reviewer_email = reviewer.email
+    workspace_id = _workspace(client, owner_headers, "Email review team")
+    _accept(
+        client,
+        _invite(client, workspace_id, owner_headers, reviewer_email, "reviewer"),
+        reviewer_headers,
+    )
+    with app.app_context():
+        action_id = _email_action(owner_id)
+    assert client.post(
+        f"/api/v1/workspaces/{workspace_id}/review-actions/{action_id}/submit",
+        headers=owner_headers,
+    ).status_code == 200
+
+    queue_action = client.get(
+        f"/api/v1/workspaces/{workspace_id}/review-actions",
+        headers=reviewer_headers,
+    ).json["actions"][0]
+    assert queue_action["action_data"] == {
+        "recipient_email": "review-recipient@example.com",
+        "subject": "Exact review subject",
+        "message_body": "Exact review message body",
+    }
+    digest = queue_action["content_hash"]
+    decision_url = (
+        f"/api/v1/workspaces/{workspace_id}/review-actions/{action_id}/decision"
+    )
+    missing = client.post(
+        decision_url,
+        headers=reviewer_headers,
+        json={"decision": "approve", "reason": "Reviewed exact content."},
+    )
+    wrong = client.post(
+        decision_url,
+        headers=reviewer_headers,
+        json={
+            "decision": "approve",
+            "reason": "Reviewed exact content.",
+            "acknowledged_content_hash": "0" * 64,
+        },
+    )
+    approved = client.post(
+        decision_url,
+        headers=reviewer_headers,
+        json={
+            "decision": "approve",
+            "reason": "Reviewed exact content.",
+            "acknowledged_content_hash": digest,
+        },
+    )
+
+    assert missing.status_code == wrong.status_code == 409
+    assert approved.status_code == 200
+    assert (
+        approved.json["action"]["review_decisions"][-1]["data"]
+        ["acknowledged_content_hash"]
+        == digest
+    )
 
 
 def test_reviewer_rejection_uses_the_existing_cancelled_lifecycle(app, client):

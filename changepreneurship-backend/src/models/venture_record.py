@@ -8,10 +8,11 @@ Evidence strength hierarchy (CEO Section 2.5):
 VentureRecord versioning: one user can have multiple ventures + history.
 """
 from datetime import datetime
+
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from src.models.assessment import db
+from src.models.assessment import db, lock_user_rows_for_update
 
 
 # ---------------------------------------------------------------------------
@@ -104,6 +105,8 @@ class VentureRecord(db.Model):
     @classmethod
     def get_or_create_active(cls, user_id, **defaults):
         """Return the active venture, recovering cleanly from a concurrent insert."""
+        if not lock_user_rows_for_update({user_id}):
+            raise ValueError('Cannot create a venture for a missing user')
         existing = (
             cls.query
             .filter_by(user_id=user_id, is_active=True)

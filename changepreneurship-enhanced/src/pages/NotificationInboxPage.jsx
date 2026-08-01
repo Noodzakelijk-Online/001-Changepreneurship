@@ -14,6 +14,11 @@ import { useI18n } from '@/contexts/I18nContext.jsx'
 import { notificationInternalPath } from '@/lib/internalNavigation.js'
 import { buildNotificationListQuery } from './notificationListQuery.js'
 import { notificationOwnerKey, runOwnerBoundRequest } from './notificationOwnerSession.js'
+import {
+  buildReminderListQuery,
+  mergeReminderRecords,
+  reminderOperationForPayload,
+} from './notificationReminderPagination.js'
 
 export default function NotificationInboxPage() {
   const { isAuthenticated, user } = useAuth()
@@ -39,18 +44,27 @@ function NotificationInboxContent({ ownerSession }) {
   const [notifications, setNotifications] = useState([])
   const [nextCursor, setNextCursor] = useState(null)
   const [reminders, setReminders] = useState([])
+  const [nextReminderCursor, setNextReminderCursor] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
   const [reminderError, setReminderError] = useState('')
+  const [reminderRetry, setReminderRetry] = useState(null)
   const [remindersLoading, setRemindersLoading] = useState(false)
+  const [remindersLoadingMore, setRemindersLoadingMore] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [busyId, setBusyId] = useState(null)
   const [announcement, setAnnouncement] = useState('')
   const [reminderForm, setReminderForm] = useState({ title: '', dueAt: '', recurrence: '' })
-  const [reminderBusy, setReminderBusy] = useState(false)
+  const [reminderSaving, setReminderSaving] = useState(false)
+  const [cancellingReminderId, setCancellingReminderId] = useState(null)
+  const [retryingReminderId, setRetryingReminderId] = useState(null)
   const notificationLoadSequence = useRef(0)
   const reminderLoadSequence = useRef(0)
+  const reminderOperation = useRef(null)
+  const reminderMutationPending = (
+    cancellingReminderId !== null || retryingReminderId !== null
+  )
   const isOwnerSessionCurrent = useCallback(
     () => apiService.isSessionCurrent(ownerSession),
     [ownerSession],
@@ -93,20 +107,48 @@ function NotificationInboxContent({ ownerSession }) {
     setLoadingMore(false)
   }, [isOwnerSessionCurrent, requestForOwner, t, unreadOnly])
 
-  const loadReminders = useCallback(async () => {
+  const loadReminders = useCallback(async ({ cursor = null, append = false } = {}) => {
     if (!isOwnerSessionCurrent()) return
     const requestSequence = reminderLoadSequence.current + 1
     reminderLoadSequence.current = requestSequence
-    setRemindersLoading(true)
+    if (append) setRemindersLoadingMore(true)
+    else {
+      setRemindersLoading(true)
+      setRemindersLoadingMore(false)
+      setNextReminderCursor(null)
+    }
     setReminderError('')
+    setReminderRetry(null)
+    const query = buildReminderListQuery(cursor)
     const outcome = await requestForOwner(
-      () => apiService.get('/v1/notifications/reminders'),
+      () => apiService.get(`/v1/notifications/reminders?${query}`),
     )
-    if (outcome.stale || requestSequence !== reminderLoadSequence.current) return
+    if (outcome.stale || requestSequence !== reminderLoadSequence.current) {
+      if (append) setRemindersLoadingMore(false)
+      else setRemindersLoading(false)
+      return
+    }
     const result = outcome.result
-    if (result.success) setReminders(Array.isArray(result.data?.reminders) ? result.data.reminders : [])
-    else setReminderError(result.error || t('notifications.reminders.error.load'))
-    setRemindersLoading(false)
+    if (result.success) {
+      const incoming = Array.isArray(result.data?.reminders) ? result.data.reminders : []
+      setReminders(current => mergeReminderRecords(append ? current : [], incoming))
+      setNextReminderCursor(result.data?.pagination?.next_cursor || null)
+    } else if (
+      append
+      && result.status === 409
+      && result.data?.error_code === 'REMINDER_CURSOR_STALE'
+    ) {
+      setRemindersLoadingMore(false)
+      setNextReminderCursor(null)
+      setAnnouncement(t('notifications.reminders.notice.refreshed'))
+      await loadReminders()
+      return
+    } else {
+      setReminderError(result.error || t('notifications.reminders.error.load'))
+      setReminderRetry({ cursor, append })
+    }
+    if (append) setRemindersLoadingMore(false)
+    else setRemindersLoading(false)
   }, [isOwnerSessionCurrent, requestForOwner, t])
 
   useEffect(() => {
@@ -152,54 +194,116 @@ function NotificationInboxContent({ ownerSession }) {
   const scheduleReminder = async event => {
     event.preventDefault()
     if (
-      reminderBusy
+      reminderSaving
+      || reminderMutationPending
+      || remindersLoading
+      || remindersLoadingMore
       || !isOwnerSessionCurrent()
       || !reminderForm.title.trim()
       || !reminderForm.dueAt
     ) return
     const dueAt = new Date(reminderForm.dueAt)
     if (Number.isNaN(dueAt.getTime()) || dueAt <= new Date()) {
-      setError(t('notifications.reminders.error.future'))
+      setReminderError(t('notifications.reminders.error.future'))
+      setReminderRetry(null)
       return
     }
-    setReminderBusy(true)
-    setError('')
+    setReminderSaving(true)
+    setReminderError('')
+    setReminderRetry(null)
     const recurrence = reminderForm.recurrence ? Number(reminderForm.recurrence) : null
+    const reminderPayload = {
+      title: reminderForm.title.trim(),
+      due_at: dueAt.toISOString(),
+      recurrence_seconds: recurrence,
+    }
+    const operation = reminderOperationForPayload(
+      reminderOperation.current,
+      reminderPayload,
+    )
+    reminderOperation.current = operation
     const outcome = await requestForOwner(
       () => apiService.post('/v1/notifications/reminders', {
-        title: reminderForm.title.trim(),
-        due_at: dueAt.toISOString(),
-        recurrence_seconds: recurrence,
+        ...reminderPayload,
+        operation_id: operation.operationId,
       }),
     )
-    if (outcome.stale) return
+    if (outcome.stale) {
+      setReminderSaving(false)
+      return
+    }
     const result = outcome.result
     if (result.success) {
-      setReminders(current => [...current, result.data.reminder].sort((left, right) => new Date(left.due_at) - new Date(right.due_at)))
+      reminderOperation.current = null
       setReminderForm({ title: '', dueAt: '', recurrence: '' })
       setAnnouncement(t('notifications.reminders.notice.scheduled'))
+      await loadReminders()
     } else {
-      setError(result.error || t('notifications.reminders.error.schedule'))
+      setReminderError(result.error || t('notifications.reminders.error.schedule'))
     }
-    setReminderBusy(false)
+    setReminderSaving(false)
+  }
+
+  const updateReminderForm = (field, value) => {
+    reminderOperation.current = null
+    setReminderForm(current => ({ ...current, [field]: value }))
   }
 
   const cancelReminder = async reminder => {
-    if (reminderBusy || !isOwnerSessionCurrent()) return
-    setReminderBusy(true)
-    setError('')
+    if (
+      reminderSaving
+      || reminderMutationPending
+      || remindersLoading
+      || remindersLoadingMore
+      || !isOwnerSessionCurrent()
+    ) return
+    setCancellingReminderId(reminder.id)
+    setReminderError('')
+    setReminderRetry(null)
     const outcome = await requestForOwner(
       () => apiService.post(`/v1/notifications/reminders/${reminder.id}/cancel`, {}),
     )
-    if (outcome.stale) return
+    if (outcome.stale) {
+      setCancellingReminderId(null)
+      return
+    }
     const result = outcome.result
     if (result.success) {
-      setReminders(current => current.filter(item => item.id !== reminder.id))
       setAnnouncement(t('notifications.reminders.notice.cancelled'))
+      setCancellingReminderId(null)
+      await loadReminders()
     } else {
-      setError(result.error || t('notifications.reminders.error.cancel'))
+      setReminderError(result.error || t('notifications.reminders.error.cancel'))
+      setCancellingReminderId(null)
     }
-    setReminderBusy(false)
+  }
+
+  const retryReminder = async reminder => {
+    if (
+      reminderSaving
+      || reminderMutationPending
+      || remindersLoading
+      || remindersLoadingMore
+      || !isOwnerSessionCurrent()
+    ) return
+    setRetryingReminderId(reminder.id)
+    setReminderError('')
+    setReminderRetry(null)
+    const outcome = await requestForOwner(
+      () => apiService.post(`/v1/notifications/reminders/${reminder.id}/retry`, {}),
+    )
+    if (outcome.stale) {
+      setRetryingReminderId(null)
+      return
+    }
+    const result = outcome.result
+    if (result.success) {
+      setAnnouncement(t('notifications.reminders.notice.retried'))
+      await loadReminders()
+    } else {
+      setReminderError(result.error || t('notifications.reminders.error.retry'))
+    }
+    setRetryingReminderId(null)
   }
 
   return (
@@ -218,17 +322,17 @@ function NotificationInboxContent({ ownerSession }) {
           <button
             type="button"
             onClick={() => { loadNotifications(); loadReminders() }}
-            disabled={loading}
+            disabled={loading || remindersLoading || remindersLoadingMore || reminderSaving || reminderMutationPending}
             className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 transition-colors hover:bg-white/5 disabled:opacity-50"
           >
-            <RefreshCw aria-hidden="true" className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw aria-hidden="true" className={`h-4 w-4 ${loading || remindersLoading ? 'animate-spin' : ''}`} />
             {t('common.refresh')}
           </button>
         </header>
 
         <div aria-live="polite" className="sr-only">{announcement}</div>
 
-        <details className="mb-4 rounded-lg border border-white/[0.08] bg-white/[0.02] px-4 py-3">
+        <details aria-busy={remindersLoading || remindersLoadingMore} className="mb-4 rounded-lg border border-white/[0.08] bg-white/[0.02] px-4 py-3">
           <summary className="cursor-pointer text-sm font-medium text-slate-200">{t('notifications.reminders.schedule')}</summary>
           <form onSubmit={scheduleReminder} className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-sm text-slate-300 sm:col-span-2">
@@ -236,9 +340,10 @@ function NotificationInboxContent({ ownerSession }) {
               <input
                 required
                 maxLength={255}
+                disabled={reminderSaving}
                 value={reminderForm.title}
-                onChange={event => setReminderForm(current => ({ ...current, title: event.target.value }))}
-                className="rounded-md border border-white/10 bg-black/20 px-3 py-2 text-white"
+                onChange={event => updateReminderForm('title', event.target.value)}
+                className="rounded-md border border-white/10 bg-black/20 px-3 py-2 text-white disabled:opacity-50"
               />
             </label>
             <label className="grid gap-1 text-sm text-slate-300">
@@ -246,39 +351,78 @@ function NotificationInboxContent({ ownerSession }) {
               <input
                 required
                 type="datetime-local"
+                disabled={reminderSaving}
                 value={reminderForm.dueAt}
-                onChange={event => setReminderForm(current => ({ ...current, dueAt: event.target.value }))}
-                className="rounded-md border border-white/10 bg-black/20 px-3 py-2 text-white"
+                onChange={event => updateReminderForm('dueAt', event.target.value)}
+                className="rounded-md border border-white/10 bg-black/20 px-3 py-2 text-white disabled:opacity-50"
               />
             </label>
             <label className="grid gap-1 text-sm text-slate-300">
               {t('notifications.reminders.repeat')}
-              <select value={reminderForm.recurrence} onChange={event => setReminderForm(current => ({ ...current, recurrence: event.target.value }))} className="rounded-md border border-white/10 bg-black/20 px-3 py-2 text-white">
+              <select disabled={reminderSaving} value={reminderForm.recurrence} onChange={event => updateReminderForm('recurrence', event.target.value)} className="rounded-md border border-white/10 bg-black/20 px-3 py-2 text-white disabled:opacity-50">
                 <option value="">{t('notifications.reminders.noRepeat')}</option>
                 <option value="86400">{t('notifications.reminders.daily')}</option>
                 <option value="604800">{t('notifications.reminders.weekly')}</option>
               </select>
             </label>
-            <button type="submit" disabled={reminderBusy} className="justify-self-start rounded-md bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50">
-              {reminderBusy ? t('common.saving') : t('notifications.reminders.schedule')}
+            <button type="submit" disabled={reminderSaving || reminderMutationPending || remindersLoading || remindersLoadingMore} className="min-h-11 justify-self-start rounded-md bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50">
+              {reminderSaving ? t('common.saving') : t('notifications.reminders.schedule')}
             </button>
           </form>
           {reminderError && (
             <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs text-red-200">
               <span>{reminderError}</span>
-              <button type="button" onClick={loadReminders} className="rounded border border-red-300/30 px-2 py-1">{t('common.tryAgain')}</button>
+              {reminderRetry && <button type="button" onClick={() => loadReminders(reminderRetry)} className="min-h-11 rounded border border-red-300/30 px-2 py-1">{t('common.tryAgain')}</button>}
             </div>
           )}
           {remindersLoading && <p role="status" className="mt-3 flex items-center gap-2 text-xs text-slate-400"><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />{t('notifications.reminders.loading')}</p>}
           {reminders.length > 0 && (
             <ul aria-label={t('notifications.reminders.scheduledLabel')} className="mt-4 divide-y divide-white/[0.08] text-sm">
-              {reminders.map(reminder => (
-                <li key={reminder.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-slate-300">
-                  <span><span className="font-medium text-white">{reminder.title}</span> · {formatDate(reminder.due_at, { dateStyle: 'medium', timeStyle: 'short' })}</span>
-                  <button type="button" disabled={reminderBusy} onClick={() => cancelReminder(reminder)} className="text-xs text-slate-400 hover:text-white disabled:opacity-50">{t('common.cancel')}</button>
-                </li>
-              ))}
+              {reminders.map(reminder => {
+                const failed = reminder.status === 'FAILED'
+                return (
+                  <li key={reminder.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-slate-300">
+                    <div className="min-w-0 break-words">
+                      <span><span className="font-medium text-white">{reminder.title}</span> · {formatDate(reminder.due_at, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                      {failed && <p className="mt-1 text-xs text-red-200">{t('notifications.reminders.failed')}</p>}
+                    </div>
+                    {failed ? (
+                      <button
+                        type="button"
+                        aria-busy={retryingReminderId === reminder.id}
+                        disabled={reminderSaving || reminderMutationPending || remindersLoading || remindersLoadingMore}
+                        onClick={() => retryReminder(reminder)}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-red-300/25 px-2.5 text-xs text-red-100 hover:bg-red-500/10 disabled:opacity-50"
+                      >
+                        {retryingReminderId === reminder.id && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
+                        {t(retryingReminderId === reminder.id ? 'notifications.reminders.retrying' : 'notifications.reminders.retry')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-busy={cancellingReminderId === reminder.id}
+                        disabled={reminderSaving || reminderMutationPending || remindersLoading || remindersLoadingMore}
+                        onClick={() => cancelReminder(reminder)}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 text-xs text-slate-400 hover:bg-white/5 hover:text-white disabled:opacity-50"
+                      >
+                        {cancellingReminderId === reminder.id && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
+                        {t(cancellingReminderId === reminder.id ? 'notifications.reminders.cancelling' : 'common.cancel')}
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
+          )}
+          {nextReminderCursor && (
+            <button
+              type="button"
+              disabled={remindersLoadingMore || reminderSaving || reminderMutationPending}
+              onClick={() => loadReminders({ cursor: nextReminderCursor, append: true })}
+              className="mt-3 inline-flex min-h-11 items-center rounded-md border border-white/10 px-3 py-2 text-sm text-slate-300 hover:bg-white/5 disabled:opacity-50"
+            >
+              {remindersLoadingMore ? t('common.loading') : t('notifications.loadMore')}
+            </button>
           )}
         </details>
 

@@ -30,6 +30,27 @@ class AssumptionRecord(db.Model):
     __table_args__ = (
         db.Index('ix_assumption_record_user_venture_updated_at', 'user_id', 'venture_id', 'updated_at'),
         db.Index('ix_assumption_record_user_updated_at', 'user_id', 'updated_at'),
+        db.CheckConstraint(
+            "assumption_type IN ('HYPOTHESIS', 'USER_BELIEF', "
+            "'AI_RESEARCH', 'DESK_RESEARCH', 'PROFESSIONAL_OPINION', "
+            "'WEAK_SIGNAL', 'PARTIAL_VALIDATION', 'STRONG_VALIDATION', "
+            "'BEHAVIORAL_EVIDENCE', 'VERIFIED_FACT')",
+            name='ck_assumption_record_type',
+        ),
+        db.CheckConstraint(
+            "status IN ('UNTESTED', 'TESTED', 'VALIDATED', 'INVALIDATED')",
+            name='ck_assumption_record_status',
+        ),
+        db.CheckConstraint(
+            "provenance IN ('USER', 'TEMPLATE', 'SYSTEM_RULE', "
+            "'ACTION_OUTCOME', 'EVIDENCE', 'AI_PROVIDER', "
+            "'LEGACY_UNKNOWN')",
+            name='ck_assumption_record_provenance',
+        ),
+        db.CheckConstraint(
+            "assumption_type <> 'AI_RESEARCH' OR provenance = 'AI_PROVIDER'",
+            name='ck_assumption_record_ai_provenance',
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -38,10 +59,15 @@ class AssumptionRecord(db.Model):
     phase = db.Column(db.Integer, nullable=True)
 
     assumption_text = db.Column(db.Text, nullable=False)
-    assumption_type = db.Column(db.String(50), nullable=False, default='BELIEF')
-    # BELIEF | HYPOTHESIS | TESTED | VALIDATED | INVALIDATED
+    assumption_type = db.Column(db.String(50), nullable=False, default='HYPOTHESIS')
     status = db.Column(db.String(30), nullable=False, default='UNTESTED')
     evidence_ids = db.Column(db.JSON, nullable=False, default=list)
+    # Truthful origin of the claim. AI_RESEARCH is valid only with AI_PROVIDER.
+    provenance = db.Column(
+        db.String(30),
+        nullable=False,
+        default='LEGACY_UNKNOWN',
+    )
     source_action_id = db.Column(
         db.Integer, db.ForeignKey('user_action.id', ondelete='SET NULL'), nullable=True
     )
@@ -67,6 +93,7 @@ class AssumptionRecord(db.Model):
             'assumption_type': self.assumption_type,
             'status': self.status,
             'evidence_ids': self.evidence_ids or [],
+            'provenance': self.provenance,
             'source_action_id': self.source_action_id,
             'source_version': self.source_version,
             'category': self.category,

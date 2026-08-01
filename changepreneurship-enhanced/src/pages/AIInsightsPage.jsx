@@ -31,13 +31,22 @@ import {
   Tooltip,
 } from "chart.js";
 import { Button } from "@/components/ui/button.jsx";
+import { useAuth } from "@/contexts/AuthContext.jsx";
+import { useRetryCooldown } from "@/hooks/useRetryCooldown.js";
 import apiService from "@/services/api.js";
 import { sanitizeInsightHtml } from "@/lib/sanitize.js";
 import { scoreColorHex } from "@/lib/utils.js";
+import {
+  createRetryDeadline,
+  persistRetryDeadline,
+  readRetryDeadline,
+} from "@/utils/retryCooldown.js";
 import { useI18n } from '@/contexts/I18nContext.jsx';
 import "./AIInsightsPage.css";
 
 Chart.register(RadarController, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
+
+const AI_INSIGHTS_RETRY_STORAGE_PREFIX = 'changepreneurship_ai_insights_retry_at';
 
 // ---------------------------------------------------------------------------
 // Static reference data (labels + benchmark lines only; runtime scores come from backend)
@@ -217,28 +226,72 @@ const ConsentRequiredState = ({ onGrant, granting, error }) => {
   );
 };
 
-const ErrorState = ({ message, onRetry }) => {
+const ErrorState = ({
+  message,
+  onRetry,
+  rateLimited = false,
+  retryAt = null,
+  requiresCredits = false,
+  billingUrl = '/billing',
+}) => {
   const { t } = useI18n();
+  const cooldownSeconds = useRetryCooldown(rateLimited ? retryAt : null);
+  const coolingDown = rateLimited && cooldownSeconds > 0;
+  const statusMessage = requiresCredits
+    ? t('insights.error.creditsRequired')
+    : rateLimited
+      ? t(coolingDown
+          ? 'insights.error.rateLimited'
+          : 'insights.error.rateLimitReady')
+      : (message || t('insights.error.unexpected'));
   return (
     <div className="ai7-page">
     <div className="ai7-bg" />
-    <div className="ai7-container" role="status" aria-live="polite" style={{
-      display: "flex", flexDirection: "column", alignItems: "center",
-      justifyContent: "center", minHeight: "60vh", gap: 16
-    }}>
+    <div className="ai7-container" style={{
+       display: "flex", flexDirection: "column", alignItems: "center",
+       justifyContent: "center", minHeight: "60vh", gap: 16
+      }}>
+      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {statusMessage}
+      </span>
       <AlertTriangle aria-hidden="true" style={{ width: 40, height: 40, color: "#ef4444" }} />
-      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>{t('insights.error.title')}</h2>
+      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>
+        {t(requiresCredits
+          ? 'insights.error.creditsTitle'
+          : rateLimited
+            ? 'insights.error.rateLimitTitle'
+            : 'insights.error.title')}
+      </h2>
       <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
-        {message || t('insights.error.unexpected')}
+        {statusMessage}
       </p>
-      <Button onClick={onRetry} variant="outline" style={{ display: "flex", gap: 8 }}>
-        <RefreshCw aria-hidden="true" className="h-4 w-4" /> {t('insights.error.retry')}
-      </Button>
-      <Link to="/assessment">
-        <Button variant="ghost" style={{ color: "rgba(255,255,255,0.5)" }}>
-          {t('insights.continueAssessment')}
+      {rateLimited && (
+        <p style={{ color: "rgba(255,255,255,0.65)", fontSize: 12, textAlign: "center", maxWidth: 420 }}>
+          {t('insights.error.rateLimitNoManualAction')}
+        </p>
+      )}
+      {requiresCredits ? (
+        <Button asChild className="min-h-11">
+          <Link to={billingUrl}>{t('insights.error.addCredits')}</Link>
         </Button>
-      </Link>
+      ) : (
+        <Button
+          onClick={onRetry}
+          disabled={coolingDown}
+          variant="outline"
+          style={{ display: "flex", gap: 8 }}
+        >
+          <RefreshCw aria-hidden="true" className="h-4 w-4" />
+          {coolingDown
+            ? t('insights.error.retryIn', { seconds: cooldownSeconds })
+            : t('insights.error.retry')}
+        </Button>
+      )}
+      <Button asChild variant="ghost" style={{ color: "rgba(255,255,255,0.5)" }}>
+        <Link to="/assessment">
+          {t('insights.continueAssessment')}
+        </Link>
+      </Button>
     </div>
     </div>
   );
@@ -275,13 +328,15 @@ const ConfidenceSummary = ({ confidence, t }) => {
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
-const AIInsightsPage = () => {
+const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) => {
   const navigate = useNavigate();
   const { t, formatDate } = useI18n();
   const [report, setReport]             = useState(null);
   const [aiConfidence, setAiConfidence] = useState(null);
-  const [loading, setLoading]           = useState(true);
-  const [error, setError]               = useState(null);
+  const [loading, setLoading]           = useState(() => !initialRetryAt);
+  const [error, setError]               = useState(() => initialRetryAt
+    ? { rateLimited: true, retryAt: initialRetryAt }
+    : null);
   const [generation, setGeneration]     = useState(null);
   const [needsConsent, setNeedsConsent] = useState(false);
   const [grantingConsent, setGrantingConsent] = useState(false);
@@ -295,6 +350,20 @@ const AIInsightsPage = () => {
   const venFullRef    = useRef(null);
   const compactCharts = useRef({ ent: null, ven: null });
   const fullCharts    = useRef({ ent: null, ven: null });
+  const mountedRef = useRef(true);
+  const reportRequestSequence = useRef(0);
+  const consentRequestSequence = useRef(0);
+  const refreshSequence = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reportRequestSequence.current += 1;
+      consentRequestSequence.current += 1;
+      refreshSequence.current += 1;
+    };
+  }, []);
 
   // ── Fetch ────────────────────────────────────────────────────────────────
   const fetchReport = useCallback(async (forceRefresh = false) => {
@@ -303,6 +372,24 @@ const AIInsightsPage = () => {
       navigate("/login", { replace: true, state: { from: "/ai-insights" } });
       return;
     }
+
+    const requestSession = apiService.captureSession();
+    if (requestSession.token !== sessionToken) return;
+
+    const persistedRetryAt = readRetryDeadline(retryStorageKey);
+    if (persistedRetryAt) {
+      reportRequestSequence.current += 1;
+      setLoading(false);
+      setNeedsConsent(false);
+      setError({ rateLimited: true, retryAt: persistedRetryAt });
+      return;
+    }
+
+    const requestSequence = ++reportRequestSequence.current;
+    const requestIsCurrent = () => (
+      mountedRef.current && requestSequence === reportRequestSequence.current
+    );
+    let discarded = false;
     try {
       setLoading(true);
       setError(null);
@@ -310,6 +397,14 @@ const AIInsightsPage = () => {
       setNeedsConsent(false);
       setGeneration(null);
       const result = await apiService.getInsightsReport(forceRefresh);
+      if (
+        !requestIsCurrent()
+        || result.stale
+        || (result.status !== 401 && !apiService.isSessionCurrent(requestSession))
+      ) {
+        discarded = true;
+        return;
+      }
       if (result.success && result.data?.report) {
         setReport(result.data.report);
         setAiConfidence(result.data.ai_confidence || null);
@@ -322,30 +417,59 @@ const AIInsightsPage = () => {
           navigate("/login", { replace: true, state: { from: "/ai-insights" } });
           return;
         }
-        const errMsg = result.error || result.data?.error || "";
-        setError({
-          message: errMsg,
-          fallbackKey: 'insights.error.fetch',
-        });
+        if (result.status === 429) {
+          const retryAt = Math.max(
+            readRetryDeadline(retryStorageKey) || 0,
+            createRetryDeadline(result.retryAfterSeconds || 60),
+          );
+          persistRetryDeadline(retryStorageKey, retryAt);
+          setError({
+            rateLimited: true,
+            retryAt,
+          });
+        } else if (result.status === 402 && result.requiresCredits) {
+          setError({
+            requiresCredits: true,
+            billingUrl: result.billingUrl || '/billing',
+          });
+        } else {
+          const errMsg = result.error || result.data?.error || "";
+          setError({
+            message: errMsg,
+            fallbackKey: 'insights.error.fetch',
+          });
+        }
       }
     } catch (err) {
+      if (!requestIsCurrent() || !apiService.isSessionCurrent(requestSession)) {
+        discarded = true;
+        return;
+      }
       setError({
         message: err.message,
         fallbackKey: 'insights.error.network',
       });
     } finally {
-      setLoading(false);
+      if (!discarded && requestIsCurrent()) setLoading(false);
     }
-  }, [navigate]);
+  }, [navigate, retryStorageKey, sessionToken]);
 
   const grantAiConsent = useCallback(async () => {
+    const requestSequence = ++consentRequestSequence.current;
+    const requestSession = apiService.captureSession();
+    const requestIsCurrent = () => (
+      mountedRef.current
+      && requestSequence === consentRequestSequence.current
+      && apiService.isSessionCurrent(requestSession)
+    );
     setGrantingConsent(true);
     setConsentError(null);
     try {
       const res = await apiService.post('/v1/consent/grant', { categories: ['AI_PROCESSING'] });
+      if (!requestIsCurrent() || res.stale) return;
       if (res.success) {
         setNeedsConsent(false);
-        fetchReport(false);
+        await fetchReport(false);
       } else {
         setConsentError({
           message: res.error || res.data?.error || '',
@@ -353,21 +477,30 @@ const AIInsightsPage = () => {
         });
       }
     } catch (err) {
+      if (!requestIsCurrent()) return;
       setConsentError({
         message: err?.message || '',
         fallbackKey: 'insights.error.network',
       });
     } finally {
-      setGrantingConsent(false);
+      if (requestIsCurrent()) setGrantingConsent(false);
     }
   }, [fetchReport]);
 
-  useEffect(() => { fetchReport(false); }, [fetchReport]);
+  useEffect(() => { void fetchReport(false); }, [fetchReport]);
 
   const handleRefresh = async () => {
+    const requestSequence = ++refreshSequence.current;
+    const requestSession = apiService.captureSession();
     setRefreshing(true);
     await fetchReport(true);
-    setRefreshing(false);
+    if (
+      mountedRef.current
+      && requestSequence === refreshSequence.current
+      && apiService.isSessionCurrent(requestSession)
+    ) {
+      setRefreshing(false);
+    }
   };
 
   // ── Compact radar charts ──────────────────────────────────────────────────
@@ -465,7 +598,16 @@ const AIInsightsPage = () => {
   if (needsConsent) {
     return <ConsentRequiredState onGrant={grantAiConsent} granting={grantingConsent} error={consentError} />;
   }
-  if (error)    return <ErrorState message={error.message || t(error.fallbackKey)} onRetry={() => fetchReport(false)} />;
+  if (error)    return (
+    <ErrorState
+      message={error.message || (error.fallbackKey ? t(error.fallbackKey) : null)}
+      onRetry={() => fetchReport(false)}
+      rateLimited={error.rateLimited}
+      retryAt={error.retryAt}
+      requiresCredits={error.requiresCredits}
+      billingUrl={error.billingUrl}
+    />
+  );
   if (!report)  return <ErrorState message={t('insights.error.noData')} onRetry={() => fetchReport(false)} />;
   if (generation?.mode === "fallback") {
     return <ErrorState message={generation.message} onRetry={() => fetchReport(true)} />;
@@ -1031,12 +1173,30 @@ const AIInsightsPage = () => {
         {/* ── FOOTER ────────────────────────────────────────── */}
         {!expandedPane && (
           <footer style={{ display: "flex", gap: 12, justifyContent: "center", padding: "0 0 40px" }}>
-            <Link to="/dashboard"><Button>{t('insights.backDashboard')}</Button></Link>
-            <Link to="/assessment"><Button variant="outline">{t('insights.continueAssessment')}</Button></Link>
+            <Button asChild><Link to="/dashboard">{t('insights.backDashboard')}</Link></Button>
+            <Button asChild variant="outline"><Link to="/assessment">{t('insights.continueAssessment')}</Link></Button>
           </footer>
         )}
       </div>
     </div>
+  );
+};
+
+const AIInsightsPage = () => {
+  const { user, sessionToken } = useAuth();
+  const sessionGeneration = apiService.captureSession().generation;
+  const retryStorageKey = user?.id
+    ? `${AI_INSIGHTS_RETRY_STORAGE_PREFIX}:${user.id}`
+    : null;
+  const initialRetryAt = readRetryDeadline(retryStorageKey);
+
+  return (
+    <AIInsightsOwnerPage
+      key={`${user?.id || 'unknown'}:${sessionGeneration}`}
+      retryStorageKey={retryStorageKey}
+      initialRetryAt={initialRetryAt}
+      sessionToken={sessionToken}
+    />
   );
 };
 

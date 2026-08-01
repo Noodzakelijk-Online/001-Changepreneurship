@@ -11,8 +11,8 @@ const phaseFiles = [
 
 test('the results action exposes an accessible disabled and busy state', () => {
   assert.match(shell, /canAdvance = true/)
-  assert.match(shell, /if \(!canAdvance \|\| isAdvancing\) return/)
-  assert.match(shell, /disabled=\{!canAdvance \|\| isAdvancing\}/)
+  assert.match(shell, /if \(!resultsCanAdvance \|\| isAdvancing\) return/)
+  assert.match(shell, /disabled=\{!resultsCanAdvance \|\| isAdvancing\}/)
   assert.match(shell, /aria-busy=\{isAdvancing\}/)
   assert.match(shell, /assessment\.shell\.resultRequired/)
 })

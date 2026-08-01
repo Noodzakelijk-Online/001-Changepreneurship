@@ -12,8 +12,8 @@ Historical starting commit: `cd4e506`
 
 ## Current Closeout Notice (2026-07-29)
 
-The working branch is `codex/phase-116-reliability-closeout`; its current base
-is `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`, but the final candidate revision
+The working branch is `codex/phase-116-final-closeout`; its current base is
+`dfde4971fc657bbb0f2ecf02b126ede9bd6163f7`, but the final candidate revision
 is still pending. The numbered entries below are a useful historical evidence
 index, but their branch names, test counts, environment limits, and status
 labels are point-in-time facts. They are **not** the current closeout verdict.

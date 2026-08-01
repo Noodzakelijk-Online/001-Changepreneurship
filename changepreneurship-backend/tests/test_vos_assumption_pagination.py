@@ -56,6 +56,7 @@ def test_assumption_summary_counts_all_owner_records_beyond_first_page(app, clie
                 user_id=user_id,
                 assumption_text=f'Owner assumption {index}',
                 assumption_type='AI_RESEARCH' if index < 5 else 'HYPOTHESIS',
+                provenance='AI_PROVIDER' if index < 5 else 'LEGACY_UNKNOWN',
                 status='TESTED' if index % 2 == 0 else 'UNTESTED',
                 updated_at=base + timedelta(minutes=index),
             )
@@ -65,6 +66,7 @@ def test_assumption_summary_counts_all_owner_records_beyond_first_page(app, clie
             user_id=other.id,
             assumption_text='Other owner AI assumption',
             assumption_type='AI_RESEARCH',
+            provenance='AI_PROVIDER',
             status='TESTED',
             updated_at=base,
         ))

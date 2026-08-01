@@ -18,13 +18,13 @@ Decisions: SCALE_CAREFULLY | FIX_OPERATIONS | REVISE_PRICING | REVISE_CUSTOMER |
 from datetime import datetime
 
 # ΓöÇΓöÇ Required IDs to unlock submit ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
-REQUIRED_FOR_SUBMIT = {
+REQUIRED_FOR_SUBMIT = (
     'pt-s1-1',   # traction_type
     'pt-s2-1',   # outreach_count
     'pt-s3-1',   # delivery_success
     'pt-s4-1',   # revenue_achieved
     'pt-s5-1',   # customer_satisfaction
-}
+)
 
 # ΓöÇΓöÇ Scale readiness scoring components ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 def assess_scale_readiness(responses: dict) -> dict:

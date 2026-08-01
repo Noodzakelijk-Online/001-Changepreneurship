@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { fromCode, toCode, normalizePath } from '../lib/navigation.js';
 import { getNavigationStructure } from '../lib/navigation-structure.js';
+import { clearOwnerScopedUiStorage } from '../lib/accountDeletionState.js';
 
 const NavigationContext = createContext();
 
@@ -56,6 +57,10 @@ export const NavigationProvider = ({ children }) => {
   }, [path, structure]);
 
   useEffect(() => {
+    if (Object.keys(progress).length === 0) {
+      localStorage.removeItem('questionProgress');
+      return;
+    }
     localStorage.setItem('questionProgress', JSON.stringify(progress));
   }, [progress]);
 
@@ -68,8 +73,21 @@ export const NavigationProvider = ({ children }) => {
     setProgress((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
   };
 
+  const clearOwnerState = useCallback(() => {
+    clearOwnerScopedUiStorage();
+    setPath(null);
+    setProgress({});
+  }, []);
+
   return (
-    <NavigationContext.Provider value={{ structure, path, navigateTo, progress, markVisited }}>
+    <NavigationContext.Provider value={{
+      structure,
+      path,
+      navigateTo,
+      progress,
+      markVisited,
+      clearOwnerState,
+    }}>
       {children}
     </NavigationContext.Provider>
   );

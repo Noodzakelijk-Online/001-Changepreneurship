@@ -69,6 +69,21 @@ def get_session_user(token: str):
         )
         return None
 
+def delete_session_cache(token: str) -> bool:
+    """Best-effort removal of a cached session mapping."""
+    client = get_redis()
+    if not client:
+        return False
+    try:
+        client.delete(f"session:{token}")
+        return True
+    except Exception as exc:
+        logger.warning(
+            "[Redis] delete_session_cache failed (error_type=%s)",
+            type(exc).__name__,
+        )
+        return False
+
 # -------------------- Generic JSON/object caching helpers --------------------
 
 def cache_json(key: str, data, ttl_seconds: int = 60 * 5) -> bool:

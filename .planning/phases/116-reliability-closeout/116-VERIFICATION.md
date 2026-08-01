@@ -24,9 +24,10 @@ pending:
 program, leaving only the four explicitly excluded real external proofs
 unclaimed.
 
-**Working branch:** `codex/phase-116-reliability-closeout`
-**Current base commit:** `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`
+**Working branch:** `codex/phase-116-final-closeout`
+**Current base commit:** `dfde4971fc657bbb0f2ecf02b126ede9bd6163f7`
 **Final candidate revision:** `pending`
+**Final-closeout PR:** `pending` (no PR number assigned)
 **Current verdict:** `in_progress`
 
 No `.env` file was read while refreshing this report. Commands that may load
@@ -109,10 +110,13 @@ exact-revision reruns for truths 1–5 are pending.
 
 Do not fill a result from another revision.
 
+The repository has no standalone Ruff gate. Backend source-contract checks run
+inside the Pytest regression suite.
+
 | Gate | Required command/evidence | Result |
 | --- | --- | --- |
 | Backend regression | Python 3.12 image: `python -m pytest tests -q` | `pending` |
-| Backend lint/static/security/dependencies | Ruff plus configured dependency/security/compliance commands | Production backend audit: 0 advisories. Remaining lint/static and frozen-candidate compliance results are `pending`. |
+| Backend dependency/security/compliance | `python -m pip check`; `python -m pip_audit --strict --no-deps -r constraints-py312.txt`; compliance artifact self-test/generator from the configured workflow | Production backend audit: 0 advisories. Remaining exact-candidate backend and compliance results are `pending`. |
 | Frontend regression | Node 22.22 / pnpm 10.4.1: `pnpm run test` | `pending` |
 | Frontend lint | `pnpm run lint` | `pending` |
 | Frontend build and tracked artifact consistency | `pnpm run build`, then prove the intended generated output is current | `pending` |
@@ -131,7 +135,7 @@ Do not fill a result from another revision.
 | Final source/no-excuses scan | exact frozen diff and registered route/artifact inventories | `pending` |
 | Code graph | `$build-graph` against frozen source | `pending` |
 | Clean clone | install/build/test/config rehearsal of the exact commit | `pending` |
-| PR checks | PR #12 required GitHub checks green for the pushed commit | `pending` |
+| PR checks | Final-closeout PR (`pending`; no PR number assigned) has green required GitHub checks for the pushed commit | `pending` |
 | Oracle | supplied ChatGPT conversation, GPT-5.6 Sol Pro, PR link, resolve all non-excluded findings | `pending` |
 
 ## Phase Coverage State
@@ -173,9 +177,9 @@ failure-masking defects. Those findings were reproduced and the working source
 now contains direct fixes/regressions, but that earlier consultation is not the
 required completion audit.
 
-The mandatory audit is still `pending`: after PR #12 is pushed, use the
-specified existing ChatGPT conversation, include the PR link, ask whether every
-non-excluded PDF phase is implemented, wait for the full GPT-5.6 Sol Pro
+The mandatory audit is still `pending`: after the final-closeout PR is pushed,
+use the specified existing ChatGPT conversation, include the PR link, and ask
+whether every non-excluded PDF phase is implemented. Wait for the full GPT-5.6 Sol Pro
 answer, verify each finding against the actual code, fix accepted in-scope
 findings, rerun affected gates, and record the final verdict here.
 

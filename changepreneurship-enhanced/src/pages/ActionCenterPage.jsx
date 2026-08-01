@@ -142,6 +142,35 @@ const ACTION_META = {
   SANDBOX_OUTREACH:            { labelKey: 'action.type.sandboxOutreach',          icon: Zap,           color: 'cyan'  },
 }
 
+const EMAIL_EXECUTION_TYPES = new Set([
+  'SEND_VALIDATION_OUTREACH',
+  'VALIDATION_OUTREACH',
+  'SEND_MESSAGE',
+  'SEND_OUTREACH',
+])
+
+function emailReviewPayload(action) {
+  if (!EMAIL_EXECUTION_TYPES.has(action?.action_type)) return null
+  const data = action?.action_data && typeof action.action_data === 'object'
+    ? action.action_data
+    : {}
+  const recipient = typeof data.recipient_email === 'string' ? data.recipient_email : ''
+  const subject = typeof data.subject === 'string' ? data.subject : ''
+  const message = typeof data.message_body === 'string' ? data.message_body : ''
+  return {
+    recipient,
+    subject,
+    message,
+    contentHash: action?.content_hash || '',
+    complete: Boolean(
+      recipient.trim()
+      && subject.trim()
+      && message.trim()
+      && action?.content_hash
+    ),
+  }
+}
+
 const STATUS_META = {
   PROPOSED:              { labelKey: 'action.status.proposed',           cls: 'bg-amber-500/10   border-amber-500/20   text-amber-400'   },
   APPROVED:              { labelKey: 'action.status.approved',           cls: 'bg-indigo-500/10  border-indigo-500/20  text-indigo-400'  },
@@ -608,7 +637,6 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   const isAmbiguousEmailDelivery = action.result_data?.executor_type === 'EMAIL_SMTP'
     && action.result_data?.delivery_status === 'AMBIGUOUS'
   const requiresManualResolution = action.result_data?.delivery_status === 'AMBIGUOUS'
-    && action.result_data?.requires_manual_resolution === true
   const failureReason = action.failure_reason || action.result_data?.reason || ''
 
   const [executing, setExecuting] = useState(false)
@@ -617,6 +645,12 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   const [resolvingDelivery, setResolvingDelivery] = useState(false)
   const [resolutionError, setResolutionError] = useState('')
   const [mutationError, setMutationError] = useState('')
+  const [emailPayloadAcknowledged, setEmailPayloadAcknowledged] = useState(false)
+  const emailReview = emailReviewPayload(action)
+
+  useEffect(() => {
+    setEmailPayloadAcknowledged(false)
+  }, [emailReview?.contentHash])
 
   useEffect(() => {
     if (action.approval_status !== 'APPROVED') {
@@ -642,7 +676,12 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   async function handleApprove() {
     setApproving(true)
     clearMutationFailure()
-    const approveRes = await apiService.request(`/v1/actions/${action.id}/approve`, { method: 'POST' })
+    const approveRes = await apiService.request(`/v1/actions/${action.id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(emailReview
+        ? { acknowledged_content_hash: emailReview.contentHash }
+        : {}),
+    })
     if (approveRes.success) {
       // S3-1: capture and display post-approval state
       const pas = approveRes.data?.post_approval_state
@@ -657,7 +696,12 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   async function handleExecute() {
     setExecuting(true)
     clearMutationFailure()
-    const result = await apiService.request(`/v1/actions/${action.id}/execute`, { method: 'POST' })
+    const result = await apiService.request(`/v1/actions/${action.id}/execute`, {
+      method: 'POST',
+      body: JSON.stringify(emailReview
+        ? { acknowledged_content_hash: emailReview.contentHash }
+        : {}),
+    })
     if (!result.success) reportMutationFailure(result)
     else setPostApprovalState(postApprovalStateAfterExecution(result))
     setExecuting(false)
@@ -772,6 +816,52 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
               <p className="text-xs text-slate-400 leading-relaxed mb-2">{action.rationale}</p>
             )}
 
+            {emailReview && (
+              <section
+                className="mb-3 rounded-xl border border-amber-400/30 bg-amber-500/[0.08] p-3"
+                aria-labelledby={`email-review-title-${action.id}`}
+                data-testid="email-payload-review"
+              >
+                <h3 id={`email-review-title-${action.id}`} className="text-xs font-semibold text-amber-100">
+                  {t('action.emailReview.title')}
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-amber-100/75">
+                  {t('action.emailReview.description')}
+                </p>
+                <dl className="mt-3 space-y-2 text-xs">
+                  <div>
+                    <dt className="font-medium text-slate-400">{t('action.emailReview.recipient')}</dt>
+                    <dd className="mt-0.5 break-all text-slate-100">{emailReview.recipient || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-medium text-slate-400">{t('action.draft.subject')}</dt>
+                    <dd className="mt-0.5 break-words text-slate-100">{emailReview.subject || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-medium text-slate-400">{t('action.emailReview.message')}</dt>
+                    <dd className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-white/10 bg-black/30 p-2 leading-relaxed text-slate-200">
+                      {emailReview.message || '—'}
+                    </dd>
+                  </div>
+                </dl>
+                {!emailReview.complete ? (
+                  <p className="mt-3 text-xs font-medium text-red-200" role="alert">
+                    {t('action.emailReview.incomplete')}
+                  </p>
+                ) : (isPending || isApproved) ? (
+                  <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-amber-100">
+                    <input
+                      type="checkbox"
+                      checked={emailPayloadAcknowledged}
+                      onChange={event => setEmailPayloadAcknowledged(event.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-white/20 bg-black/30 accent-amber-400"
+                    />
+                    <span>{t('action.emailReview.acknowledge')}</span>
+                  </label>
+                ) : null}
+              </section>
+            )}
+
             {outreachDraftText && (
               <div className="mb-2 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
@@ -872,14 +962,18 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                   <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${requiresManualResolution ? 'text-amber-300' : 'text-red-400'}`} />
                   <div className="min-w-0 flex-1">
                     <p className={`text-xs font-semibold ${requiresManualResolution ? 'text-amber-200' : 'text-red-300'}`}>
-                      {t(requiresManualResolution ? 'action.resolution.ambiguousTitle' : 'action.resolution.failedTitle')}
+                      {t(requiresManualResolution
+                        ? (isSandboxDelivery ? 'action.resolution.sandboxTitle' : 'action.resolution.ambiguousTitle')
+                        : 'action.resolution.failedTitle')}
                     </p>
                     <p className="mt-1 break-words text-xs text-slate-300">
                       {failureReason || t('action.resolution.unknownReason')}
                     </p>
                     <p className="mt-2 text-xs leading-relaxed text-amber-100/80">
                       {requiresManualResolution
-                        ? t('action.resolution.verifyBeforeRetry')
+                        ? t(isSandboxDelivery
+                          ? 'action.resolution.verifySandboxBeforeRetry'
+                          : 'action.resolution.verifyBeforeRetry')
                         : t('action.resolution.failedGuidance')}
                     </p>
 
@@ -895,14 +989,18 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                             }}
                             className="mt-0.5 h-4 w-4 rounded border-white/20 bg-black/30 accent-amber-400"
                           />
-                          <span>{t('action.resolution.verifiedCheckbox')}</span>
+                          <span>{t(isSandboxDelivery
+                            ? 'action.resolution.sandboxVerifiedCheckbox'
+                            : 'action.resolution.verifiedCheckbox')}</span>
                         </label>
                         <label className="block text-xs text-slate-300">
                           <span className="mb-1 block">{t('action.resolution.note')}</span>
                           <input
                             value={resolutionNote}
                             onChange={event => setResolutionNote(event.target.value)}
-                            placeholder={t('action.resolution.notePlaceholder')}
+                            placeholder={t(isSandboxDelivery
+                              ? 'action.resolution.sandboxNotePlaceholder'
+                              : 'action.resolution.notePlaceholder')}
                             className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-amber-400/50 focus:outline-none"
                           />
                         </label>
@@ -916,7 +1014,11 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                             onClick={() => resolveAmbiguousDelivery('DELIVERED')}
                             className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            {resolvingDelivery ? t('action.resolution.saving') : t('action.resolution.delivered')}
+                            {resolvingDelivery
+                              ? t('action.resolution.saving')
+                              : t(isSandboxDelivery
+                                ? 'action.resolution.sandboxDelivered'
+                                : 'action.resolution.delivered')}
                           </button>
                           <button
                             type="button"
@@ -924,7 +1026,11 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                             onClick={() => resolveAmbiguousDelivery('NOT_DELIVERED')}
                             className="rounded-lg border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            {resolvingDelivery ? t('action.resolution.saving') : t('action.resolution.notDelivered')}
+                            {resolvingDelivery
+                              ? t('action.resolution.saving')
+                              : t(isSandboxDelivery
+                                ? 'action.resolution.sandboxNotDelivered'
+                                : 'action.resolution.notDelivered')}
                           </button>
                         </div>
                       </div>
@@ -956,7 +1062,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                     </button>
                     <button
                       onClick={handleApprove}
-                      disabled={approving}
+                      disabled={approving || (emailReview && !emailPayloadAcknowledged)}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
                     >
                       {approving
@@ -970,7 +1076,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                   <>
                     <button
                       onClick={handleExecute}
-                      disabled={executing}
+                      disabled={executing || (emailReview && !emailPayloadAcknowledged)}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-violet-300 bg-violet-500/15 border border-violet-500/30 hover:bg-violet-500/25 transition-colors disabled:opacity-40"
                     >
                       {executing
@@ -980,7 +1086,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                     </button>
                   </>
                 )}
-                {isManualSendRequired && (
+                {isManualSendRequired && !requiresManualResolution && (
                   <>
                     <span className="text-[11px] text-amber-400/70 bg-amber-500/5 border border-amber-500/15 px-2 py-0.5 rounded-lg">
                       {t('action.manual.awaiting')}

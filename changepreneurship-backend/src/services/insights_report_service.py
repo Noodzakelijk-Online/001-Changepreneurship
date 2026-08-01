@@ -20,6 +20,7 @@ from typing import NamedTuple, Optional
 from groq import Groq
 
 from src.utils.operator_safety_stop import AI_PROVIDER, require_capability_enabled
+from src.utils.redis_client import get_redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -938,7 +939,12 @@ class InsightsReportService:
       # No configured Redis means there is no persistent cache to erase.
       return not bool(os.getenv("REDIS_URL", ""))
     try:
-      redis.set(self._erasure_fence_key(user_id), "1")
+      fence_written = redis.set(self._erasure_fence_key(user_id), "1")
+      if fence_written is not True:
+        logger.error(
+          "[InsightsReport] cache erasure fence was not persisted"
+        )
+        return False
       pattern = f"insights:report:{user_id}:*"
       for key in redis.scan_iter(pattern):
         redis.delete(key)
@@ -1088,19 +1094,8 @@ class InsightsReportService:
   def _get_redis(self):
     if self._redis is not None:
       return self._redis
-    try:
-      import redis as redis_lib
-      url = os.getenv("REDIS_URL", "")
-      if url:
-        self._redis = redis_lib.from_url(url, decode_responses=True)
-        self._redis.ping()
-        return self._redis
-    except Exception as exc:
-      logger.warning(
-        "[InsightsReport] Redis unavailable error_type=%s",
-        type(exc).__name__,
-      )
-    return None
+    self._redis = get_redis_client()
+    return self._redis
 
   def _cache_key(self, user_id: int, prompt: InsightsPrompt) -> str:
     if prompt.context is None:
@@ -1156,7 +1151,11 @@ class InsightsReportService:
       if not isinstance(result, (list, tuple)) or len(result) != 2:
         return False, None
       if int(result[0]) != 1:
-        return True, None
+        # A durable erasure fence is also a privacy stop for AI work. If the
+        # surrounding SQL deletion later rolls back, the account may remain
+        # active, but no provider request or billing may proceed until an
+        # operator resolves the persistent fence.
+        return False, None
       raw = result[1]
       if raw:
         return True, json.loads(raw)

@@ -15,8 +15,9 @@ def page_args(args, *, default_per_page: int, max_per_page: int = 100) -> tuple[
 
 def paginate_query(query, *, page: int, per_page: int):
     total = query.order_by(None).count()
-    rows = query.offset((page - 1) * per_page).limit(per_page).all()
     total_pages = (total + per_page - 1) // per_page if total else 0
+    page = min(page, total_pages) if total_pages else 1
+    rows = query.offset((page - 1) * per_page).limit(per_page).all()
     return rows, {
         "page": page,
         "per_page": per_page,

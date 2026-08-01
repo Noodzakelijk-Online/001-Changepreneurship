@@ -88,6 +88,16 @@ def _with_email_types_live(monkeypatch):
     )
 
 
+def _approve_email_action(service, action, user_id):
+    digest = action.to_dict()["content_hash"]
+    service.approve_action(
+        action.id,
+        user_id,
+        acknowledged_content_hash=digest,
+    )
+    return digest
+
+
 def test_user_without_connection_falls_back_to_manual_even_though_type_is_live_executable(app, monkeypatch):
     _with_email_types_live(monkeypatch)
     svc = UserActionService()
@@ -100,9 +110,13 @@ def test_user_without_connection_falls_back_to_manual_even_though_type_is_live_e
             action_type="SEND_VALIDATION_OUTREACH",
             action_data={"recipient_email": "x@example.com", "subject": "hi", "message_body": "hi"},
         )
-        svc.approve_action(action.id, user.id)
+        digest = _approve_email_action(svc, action, user.id)
 
-        result = svc.prepare_execution(action_id=action.id, user_id=user.id)
+        result = svc.prepare_execution(
+            action_id=action.id,
+            user_id=user.id,
+            acknowledged_content_hash=digest,
+        )
 
         assert result["action"]["approval_status"] == "MANUAL_SEND_REQUIRED"
         assert result["execution_policy"]["blocked_reason"] == "missing_connection"
@@ -136,10 +150,18 @@ def test_user_with_healthy_connection_is_queued_without_provider_dispatch(app, m
             action_type="SEND_VALIDATION_OUTREACH",
             action_data={"recipient_email": "x@example.com", "subject": "hi", "message_body": "hi"},
         )
-        svc.approve_action(action.id, user.id)
+        digest = _approve_email_action(svc, action, user.id)
 
-        result = svc.prepare_execution(action_id=action.id, user_id=user.id)
-        duplicate = svc.prepare_execution(action_id=action.id, user_id=user.id)
+        result = svc.prepare_execution(
+            action_id=action.id,
+            user_id=user.id,
+            acknowledged_content_hash=digest,
+        )
+        duplicate = svc.prepare_execution(
+            action_id=action.id,
+            user_id=user.id,
+            acknowledged_content_hash=digest,
+        )
 
         assert result["action"]["approval_status"] == "APPROVED"
         assert result["artifact"]["artifact_type"] == "ACTION_EXECUTION_QUEUED"
@@ -187,9 +209,13 @@ def test_user_without_outreach_consent_is_not_queued(
                 "message_body": "hi",
             },
         )
-        svc.approve_action(action.id, user.id)
+        digest = _approve_email_action(svc, action, user.id)
 
-        result = svc.prepare_execution(action.id, user.id)
+        result = svc.prepare_execution(
+            action.id,
+            user.id,
+            acknowledged_content_hash=digest,
+        )
 
         assert result["action"]["approval_status"] == "MANUAL_SEND_REQUIRED"
         assert result["execution_policy"]["blocked_reason"] == (

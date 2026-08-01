@@ -256,6 +256,7 @@ def test_progress_history_caps_range_and_aggregates_only_the_owner(app, client):
             phase_id="self_discovery",
             phase_name="Self Discovery",
             is_completed=True,
+            completed_at=now - timedelta(days=2),
         )
         old_assessment = Assessment(
             user_id=user.id,
@@ -305,6 +306,7 @@ def test_progress_history_caps_range_and_aggregates_only_the_owner(app, client):
         ])
         db.session.add_all(rows)
         db.session.commit()
+        completed_date = assessment.completed_at.date().isoformat()
 
     response = client.get(
         "/api/analytics/dashboard/progress-history?days=999999",
@@ -312,9 +314,17 @@ def test_progress_history_caps_range_and_aggregates_only_the_owner(app, client):
     )
 
     assert response.status_code == 200
-    assert response.json["data"] == [{
-        "date": recent_at.date().isoformat(),
-        "responses_count": 2,
-        "assessments_updated": 1,
-        "phases_completed": 2,
-    }]
+    assert response.json["data"] == [
+        {
+            "date": completed_date,
+            "responses_count": 0,
+            "assessments_updated": 0,
+            "phases_completed": 1,
+        },
+        {
+            "date": recent_at.date().isoformat(),
+            "responses_count": 2,
+            "assessments_updated": 1,
+            "phases_completed": 0,
+        },
+    ]

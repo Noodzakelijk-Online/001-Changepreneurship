@@ -201,7 +201,8 @@ def test_pending_invitation_requires_its_token_after_registration_and_events_are
         invitation = WorkspaceInvitation.query.filter_by(
             workspace_id=workspace_id,
             email_digest=invitation_email_digest(
-                "new-collaborator@example.com", app.config["SECRET_KEY"]
+                "new-collaborator@example.com",
+                app.config["INVITATION_LOOKUP_KEY"],
             ),
         ).one()
         assert invitation.status == "PENDING"

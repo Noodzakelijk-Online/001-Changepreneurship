@@ -32,6 +32,13 @@ must already be versioned at `workspace_action_review_queue` or a descendant;
 non-empty unversioned schemas, older/unknown revisions, and revision metadata
 without application tables fail closed for operator review.
 
+The Render Blueprint runs this same idempotent migrator as a pre-deploy command
+for the web service and both workers. The migrator holds a PostgreSQL advisory
+lock across inspection, bootstrap, and upgrade, so concurrent Render hooks
+serialize and each service rollout stops if its own migration check fails.
+Docker Compose remains separate: its workers wait for backend readiness after
+the backend performs the migration during startup.
+
 Do not use raw `flask db upgrade` to bootstrap an empty database and do not
 stamp a legacy schema by inference. The historical Alembic chain contains an
 incomplete legacy branch. For an unsupported database, preserve a verified
@@ -98,8 +105,18 @@ cd changepreneurship-backend
 python -m pytest tests -q
 cd ..\changepreneurship-enhanced
 pnpm install --frozen-lockfile
+pnpm run test
+pnpm run lint
 pnpm run build
+$distChanges = git status --porcelain --untracked-files=all -- dist
+if ($distChanges) {
+    $distChanges
+    throw 'Tracked production bundle is stale.'
+}
 ```
+
+Run the isolated browser suites from the repository root as documented under
+**E2E Fixtures**. Do not bypass the wrapper with a raw Playwright command.
 
 ## Backend Self-Diagnostic
 
@@ -182,8 +199,14 @@ ledger-derived balance fields automatically.
 
 Test helpers are for non-production environments only. The supported local
 Playwright path is the isolated `e2e` Compose profile, which uses its own
-database, cache, backend, and frontend. Run `pwsh ./run-e2e.ps1`; the wrapper
-disables repository dotenv loading, supplies disposable process-scoped E2E
+database, cache, backend, and frontend. From the repository root, run:
+
+```powershell
+pwsh ./run-e2e.ps1 -Suite all
+pwsh ./run-e2e.ps1 -Suite compat
+```
+
+The wrapper disables repository dotenv loading, supplies disposable process-scoped E2E
 credentials, uses a dedicated Compose project, and removes its fixture volumes
 in `finally`, so repeated runs start from clean state.
 Production startup fails when `ENABLE_TEST_HELPERS=true`; do not seed the

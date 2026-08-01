@@ -47,7 +47,7 @@ flowchart TD
   Browser --> Candidate
   Support --> Candidate
   Candidate --> Clone["Clean-clone and graph refresh"]
-  Clone --> PR["Push PR #12 and green required checks"]
+  Clone --> PR["Push final-closeout PR (number pending) and green required checks"]
   PR --> Oracle["Required Oracle audit with PR link"]
   Oracle --> Complete["Evidence-backed Phase 116 decision"]
 

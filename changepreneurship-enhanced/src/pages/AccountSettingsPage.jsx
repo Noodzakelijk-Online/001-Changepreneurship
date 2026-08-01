@@ -2,13 +2,15 @@
  * AccountSettingsPage — Change username and password
  */
 import React, { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useAuth } from '../contexts/AuthContext'
 import { useI18n } from '../contexts/I18nContext.jsx'
 import apiService from '../services/api'
 import { KeyRound, CheckCircle2, Loader2 } from 'lucide-react'
 
 export default function AccountSettingsPage() {
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
   const { locale, setLocale, t } = useI18n()
   const [username, setUsername]     = useState(user?.username || '')
   const [current, setCurrent]       = useState('')
@@ -33,15 +35,27 @@ export default function AccountSettingsPage() {
   async function changePassword(e) {
     e.preventDefault()
     if (newPw !== confirmPw) { setErr(t('settings.passwordMismatch')); return }
-    if (newPw.length < 8)   { setErr(t('settings.passwordTooShort')); return }
+    if (newPw.length < 12)  { setErr(t('settings.passwordTooShort')); return }
     setSaving(true); setMsg(''); setErr('')
     const res = await apiService.request('/v1/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ current_password: current, new_password: newPw }),
     })
     setSaving(false)
-    if (res.success) { setMsg(t('settings.passwordChanged')); setCurrent(''); setNewPw(''); setConfirmPw('') }
-    else setErr(res.data?.error || t('settings.passwordFailed'))
+    if (!res.success) {
+      setErr(res.data?.error || t('settings.passwordFailed'))
+      return
+    }
+    setCurrent(''); setNewPw(''); setConfirmPw('')
+    if (res.data?.reauthentication_required) {
+      await logout()
+      navigate('/login', {
+        replace: true,
+        state: { notice: t('settings.passwordChangedReauth') },
+      })
+      return
+    }
+    setMsg(t('settings.passwordChanged'))
   }
 
   return (

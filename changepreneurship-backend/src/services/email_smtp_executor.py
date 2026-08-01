@@ -19,8 +19,10 @@ Required action.action_data fields:
   subject          (str, optional)  — falls back to the drafted subject in action.result_data
   message_body     (str, optional) — falls back to the drafted body in action.result_data
 """
+import hashlib
 import ipaddress
 import logging
+import os
 import re
 import smtplib
 import socket
@@ -32,6 +34,8 @@ from email.mime.text import MIMEText
 from multiprocessing import get_context
 from time import monotonic
 from typing import Optional
+
+from sqlalchemy import func
 
 from src.utils.operator_safety_stop import (
     EXTERNAL_ACTIONS,
@@ -47,9 +51,18 @@ ALLOWED_SMTP_PORTS = frozenset({465, 587})
 MAX_SMTP_CONNECTION_ATTEMPTS = 8
 SMTP_CONNECT_DEADLINE_SECONDS = 15.0
 SMTP_DELIVERY_DEADLINE_SECONDS = 30.0
+SMTP_DESTINATION_VALIDATION_DEADLINE_SECONDS = 5.0
 MAX_SMTP_CREDENTIAL_LENGTH = 4096
 MAX_SMTP_MESSAGE_BYTES = 1024 * 1024
+SMTP_SUPPRESSION_LIST_ENV = 'SMTP_SUPPRESSION_LIST_SHA256'
+SMTP_RECIPIENT_DAILY_LIMIT_ENV = 'SMTP_RECIPIENT_DAILY_LIMIT'
+SMTP_CONNECTION_DAILY_LIMIT_ENV = 'SMTP_CONNECTION_DAILY_LIMIT'
+DEFAULT_SMTP_RECIPIENT_DAILY_LIMIT = 2
+DEFAULT_SMTP_CONNECTION_DAILY_LIMIT = 100
+MAX_SMTP_RECIPIENT_DAILY_LIMIT = 10
+MAX_SMTP_CONNECTION_DAILY_LIMIT = 500
 _HOST_LABEL = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$')
+_SHA256_HEX = re.compile(r'^[0-9a-f]{64}$')
 
 
 def _require_smtp_consents(user_id: int, *, for_update: bool = False) -> None:
@@ -70,6 +83,70 @@ def _require_smtp_consents(user_id: int, *, for_update: bool = False) -> None:
             'Active consent is required before SMTP delivery: '
             + ', '.join(missing)
         )
+
+
+def _configured_daily_limit(name: str, default: int, maximum: int) -> int:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 0
+    if not 1 <= value <= maximum:
+        raise RuntimeError(f'{name} is not safely configured')
+    return value
+
+
+def _suppressed_recipient_hashes() -> frozenset[str]:
+    raw = (os.getenv(SMTP_SUPPRESSION_LIST_ENV, 'none') or '').strip().lower()
+    if raw == 'none':
+        return frozenset()
+    values = tuple(value.strip() for value in raw.split(',') if value.strip())
+    if not values or any(not _SHA256_HEX.fullmatch(value) for value in values):
+        raise RuntimeError(f'{SMTP_SUPPRESSION_LIST_ENV} is not safely configured')
+    return frozenset(values)
+
+
+def _require_recipient_not_suppressed(recipient_email: str) -> None:
+    digest = hashlib.sha256(recipient_email.casefold().encode('utf-8')).hexdigest()
+    if digest in _suppressed_recipient_hashes():
+        raise RuntimeError('SMTP recipient is suppressed from outreach')
+
+
+def _require_daily_send_capacity(
+    email_send_log_model,
+    *,
+    user_id: int,
+    connection_id: int,
+    recipient_email: str,
+) -> None:
+    """Reserve only within bounded UTC-day recipient and connection budgets."""
+    day_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    recipient_count = email_send_log_model.query.filter(
+        email_send_log_model.user_id == user_id,
+        func.lower(email_send_log_model.recipient_email)
+        == recipient_email.casefold(),
+        email_send_log_model.created_at >= day_start,
+    ).count()
+    if recipient_count >= _configured_daily_limit(
+        SMTP_RECIPIENT_DAILY_LIMIT_ENV,
+        DEFAULT_SMTP_RECIPIENT_DAILY_LIMIT,
+        MAX_SMTP_RECIPIENT_DAILY_LIMIT,
+    ):
+        raise RuntimeError('SMTP recipient daily send limit reached')
+
+    connection_count = email_send_log_model.query.filter(
+        email_send_log_model.user_id == user_id,
+        email_send_log_model.connection_id == connection_id,
+        email_send_log_model.created_at >= day_start,
+    ).count()
+    if connection_count >= _configured_daily_limit(
+        SMTP_CONNECTION_DAILY_LIMIT_ENV,
+        DEFAULT_SMTP_CONNECTION_DAILY_LIMIT,
+        MAX_SMTP_CONNECTION_DAILY_LIMIT,
+    ):
+        raise RuntimeError('SMTP connection daily send limit reached')
 
 
 def _is_public_smtp_address(value: str) -> bool:
@@ -166,6 +243,19 @@ def validate_smtp_mailbox(value, field_name: str = 'email address') -> str:
     return value
 
 
+def _validate_smtp_destination_input(smtp_host, smtp_port=None) -> tuple[str, int]:
+    """Validate destination syntax without performing potentially blocking DNS."""
+    host = _normalize_smtp_host(smtp_host)
+    port = 587 if smtp_port is None else smtp_port
+    if (
+        isinstance(port, bool)
+        or not isinstance(port, int)
+        or port not in ALLOWED_SMTP_PORTS
+    ):
+        raise ValueError('smtp_port must be 465 or 587')
+    return host, port
+
+
 def validate_smtp_destination(smtp_host, smtp_port=None) -> tuple[str, int, tuple[str, ...]]:
     """
     Normalize and resolve an SMTP destination, rejecting every non-public answer.
@@ -173,10 +263,7 @@ def validate_smtp_destination(smtp_host, smtp_port=None) -> tuple[str, int, tupl
     The returned numeric addresses must be used for the socket connection so a
     second DNS lookup cannot redirect the request after this check.
     """
-    host = _normalize_smtp_host(smtp_host)
-    port = 587 if smtp_port is None else smtp_port
-    if isinstance(port, bool) or not isinstance(port, int) or port not in ALLOWED_SMTP_PORTS:
-        raise ValueError('smtp_port must be 465 or 587')
+    host, port = _validate_smtp_destination_input(smtp_host, smtp_port)
 
     try:
         literal = ipaddress.ip_address(host)
@@ -345,7 +432,7 @@ def _smtp_failure_type(exc: Exception) -> str:
 
 
 def _run_smtp_protocol(delivery, timeout: float, mark_data_started) -> None:
-    """Run one SMTP delivery using a single monotonic protocol deadline."""
+    """Resolve and run one SMTP delivery under one monotonic deadline."""
     (
         host,
         port,
@@ -359,6 +446,10 @@ def _run_smtp_protocol(delivery, timeout: float, mark_data_started) -> None:
     deadline = monotonic() + timeout
     server = None
     try:
+        if not addresses:
+            host, port, addresses = validate_smtp_destination(host, port)
+            if monotonic() >= deadline:
+                raise TimeoutError('SMTP delivery deadline exceeded')
         server, context = _connect_pinned_smtp(
             host,
             port,
@@ -440,6 +531,33 @@ def _smtp_delivery_process_entry(
             _smtp_failure_code(exc),
             type(exc).__name__[:64],
             _smtp_failure_proves_not_accepted(exc),
+        )
+    else:
+        result = ('SENT',)
+
+    try:
+        result_sender.send(result)
+    except (BrokenPipeError, EOFError, OSError):
+        pass
+    finally:
+        result_sender.close()
+
+
+def _smtp_destination_validation_process_entry(
+    destination,
+    _timeout: float,
+    _data_started,
+    result_sender,
+) -> None:
+    """Resolve one setup destination in a killable child process."""
+    try:
+        validate_smtp_destination(*destination)
+    except Exception as exc:
+        result = (
+            'FAILED',
+            'SMTP_DESTINATION_INVALID',
+            type(exc).__name__[:64],
+            False,
         )
     else:
         result = ('SENT',)
@@ -593,10 +711,38 @@ def _run_smtp_delivery_with_deadline(
     )
 
 
-def _prepare_smtp_delivery(connection, recipient_email, subject, body):
-    """Validate every local input and serialize the exact SMTP payload."""
+def validate_smtp_destination_with_deadline(
+    smtp_host,
+    smtp_port=None,
+    *,
+    timeout: float = SMTP_DESTINATION_VALIDATION_DEADLINE_SECONDS,
+    process_target=None,
+) -> tuple[str, int]:
+    """Validate setup DNS under a killable parent-owned wall-clock cutoff.
+
+    Only the normalized host and port cross back into the request process. The
+    child still validates every DNS answer as public. Actual delivery resolves
+    again inside the delivery child and connects only to its validated numeric
+    addresses, preserving the DNS-rebinding/SSRF pinning boundary.
+    """
+    host, port = _validate_smtp_destination_input(smtp_host, smtp_port)
     try:
-        host, port, addresses = validate_smtp_destination(
+        _run_smtp_delivery_with_deadline(
+            (host, port),
+            timeout,
+            process_target=(
+                process_target or _smtp_destination_validation_process_entry
+            ),
+        )
+    except _SmtpDeliveryFailure:
+        raise ValueError('smtp_host could not be safely resolved') from None
+    return host, port
+
+
+def _prepare_smtp_delivery(connection, recipient_email, subject, body):
+    """Validate local input and serialize a payload for bounded resolution."""
+    try:
+        host, port = _validate_smtp_destination_input(
             connection.smtp_host,
             connection.smtp_port,
         )
@@ -668,7 +814,7 @@ def _prepare_smtp_delivery(connection, recipient_email, subject, body):
     return (
         host,
         port,
-        addresses,
+        (),
         auth_username,
         from_address,
         recipient_email,
@@ -729,16 +875,17 @@ class EmailSmtpExecutor:
         selected_connection_id = connection.id
 
         data = action.action_data or {}
-        draft = (action.result_data or {}).get('draft') or action.result_data or {}
         recipient_email = data.get('recipient_email')
-        subject = data.get('subject') or draft.get('subject') or f'Regarding {action.title or "your venture"}'
-        body = data.get('message_body') or draft.get('message_body') or data.get('body')
+        subject = data.get('subject')
+        body = data.get('message_body')
 
         if not recipient_email:
             raise RuntimeError(
                 'EmailSmtpExecutor requires action_data.recipient_email — '
                 'no recipient has been approved for this action yet'
             )
+        if not subject:
+            raise RuntimeError('EmailSmtpExecutor requires action_data.subject')
         if not body:
             raise RuntimeError('EmailSmtpExecutor requires a message body (action_data.message_body)')
 
@@ -786,11 +933,19 @@ class EmailSmtpExecutor:
 
         # Prove all deterministic destination, credential, header, body, and
         # serialization failures before recording an ambiguous-capable attempt.
-        _prepare_smtp_delivery(
+        prepared_delivery = _prepare_smtp_delivery(
             connection,
             recipient_email,
             subject,
             body,
+        )
+        recipient_email = prepared_delivery[5]
+        _require_recipient_not_suppressed(recipient_email)
+        _require_daily_send_capacity(
+            EmailSendLog,
+            user_id=user_id,
+            connection_id=selected_connection_id,
+            recipient_email=recipient_email,
         )
 
         log = EmailSendLog(
@@ -833,6 +988,8 @@ class EmailSmtpExecutor:
                 raise RuntimeError('No active EMAIL connection found for this user')
             if not connection.can_perform(PERM_SEND):
                 raise RuntimeError('EMAIL connection no longer permits sending')
+
+            _require_recipient_not_suppressed(recipient_email)
 
             delivery = _prepare_smtp_delivery(
                 connection,

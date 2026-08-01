@@ -6,6 +6,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
+import { phase1SubmissionOptions } from './phase1-fixture.js'
 
 const CREDS       = { username: 'demo_full', password: 'DemoFull2024!' }
 const TEST_CREDS  = { username: 'test_user', password: 'Changepreneurship2024!' }
@@ -252,41 +253,15 @@ test('@smoke [gate] new user — Phase 1 submit unlocks Phase 2', async ({ reque
   expect(beforeState.venture_state.phase_gates.self_discovery.locked).toBe(false)
   expect(beforeState.venture_state.phase_gates.idea_discovery.locked).toBe(true)
 
-  const phase1Resp = await request.post(`${BASE}/api/v1/phase1/submit`, {
+  const phase1Request = phase1SubmissionOptions(
     headers,
-    data: {
-      financial_runway_months: 12,
-      income_stable: true,
-      debt_pressure_level: 0,
-      has_dependants: false,
-      high_debt: false,
-      weekly_available_hours: 20,
-      schedule_flexibility: 4,
-      paying_customers_exist: false,
-      stress_level: 2,
-      burnout_signals: [],
-      life_chaos_signals: [],
-      acute_personal_crisis: false,
-      motivation_type: 'MISSION',
-      mission_clarity: 4,
-      urgency_type: 'STRATEGIC',
-      domain_skill_level: 4,
-      relevant_experience_years: 3,
-      execution_history: true,
-      problem_defined: true,
-      target_user_specific: true,
-      value_prop_clear: true,
-      risk_tolerance: 3,
-      venture_risk_level: 2,
-      lifestyle_fit: 4,
-      values_alignment: 4,
-      has_non_compete: false,
-      employer_ip_risk: false,
-      immigration_restriction: false,
-      illegal_venture: false,
-      energy_level: 4,
-    },
-  })
+    { financial_runway_months: 12 },
+    `phase1-smoke-${suffix}`,
+  )
+  const phase1Resp = await request.post(
+    `${BASE}/api/v1/phase1/submit`,
+    phase1Request,
+  )
   expect(phase1Resp.ok(), `phase1 submit failed: ${phase1Resp.status()} ${await phase1Resp.text()}`).toBeTruthy()
 
   const afterResp = await request.post(`${BASE}/api/v1/venture/state/refresh`, { headers, data: {} })

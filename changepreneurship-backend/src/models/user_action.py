@@ -123,14 +123,19 @@ AUTO_APPROVE = {
 # can_execute_live=True (i.e. the specific user has a healthy connection).
 # P2-2: SANDBOX_OUTREACH added when SANDBOX_EXECUTOR_ENABLED=true.
 # Sprint 3: real EMAIL_SMTP outreach types added when EMAIL_EXECUTOR_ENABLED=true.
+EMAIL_EXECUTION_TYPES = frozenset({
+    'SEND_VALIDATION_OUTREACH',
+    'VALIDATION_OUTREACH',
+    'SEND_MESSAGE',
+    'SEND_OUTREACH',
+})
+
 LIVE_EXECUTABLE_TYPES: set[str] = set()
 if _os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         _os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
     LIVE_EXECUTABLE_TYPES = LIVE_EXECUTABLE_TYPES | {'SANDBOX_OUTREACH'}
 if _os.getenv('EMAIL_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes'):
-    LIVE_EXECUTABLE_TYPES = LIVE_EXECUTABLE_TYPES | {
-        'SEND_VALIDATION_OUTREACH', 'VALIDATION_OUTREACH', 'SEND_MESSAGE', 'SEND_OUTREACH',
-    }
+    LIVE_EXECUTABLE_TYPES = LIVE_EXECUTABLE_TYPES | EMAIL_EXECUTION_TYPES
 
 # P0-2: Action types the user must execute manually.
 # System generates a draft/instructions artifact then waits for explicit confirmation.
@@ -341,6 +346,12 @@ class UserAction(db.Model):
             'action_data': self.action_data,
             'rationale': self.rationale,
             'external_platform': self.external_platform,
+            # Recompute from the current payload so every review screen and
+            # mutation request acknowledges exactly what would be executed.
+            'content_hash': self.compute_content_hash(
+                self.action_type,
+                self.action_data or {},
+            ),
             'proposed_at': self.proposed_at.isoformat() if self.proposed_at else None,
             'approved_at': self.approved_at.isoformat() if self.approved_at else None,
             'queued_at': self.queued_at.isoformat() if self.queued_at else None,

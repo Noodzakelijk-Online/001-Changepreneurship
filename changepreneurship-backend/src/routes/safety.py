@@ -25,6 +25,7 @@ Endpoints:
 from datetime import datetime
 
 from flask import Blueprint, jsonify, request
+from sqlalchemy import or_
 
 from src.models.assessment import db
 from src.models.data_consent_log import (
@@ -53,7 +54,7 @@ from src.models.external_connection import (
 from src.models.venture import STATUS_ACTIVE as VENTURE_ACTIVE
 from src.models.venture import Venture
 from src.services.email_smtp_executor import (
-    validate_smtp_destination,
+    validate_smtp_destination_with_deadline,
     validate_smtp_mailbox,
 )
 from src.utils.auth import verify_session_token
@@ -197,13 +198,34 @@ def get_consent_log():
 
 @safety_bp.route('/connections', methods=['GET'])
 def list_connections():
-    """List all external account connections for the current user."""
+    """List one bounded, newest-first page of the user's connections."""
     user, _session, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
-    user_id = user.id
-    connections = ExternalConnection.query.filter_by(user_id=user_id).all()
-    return jsonify({'connections': [c.to_dict() for c in connections]}), 200
+
+    query = ExternalConnection.query.filter_by(user_id=user.id)
+    if request.args.get('active_only', '').strip().lower() == 'true':
+        query = query.filter(
+            ExternalConnection.connection_status == STATUS_ACTIVE,
+            or_(
+                ExternalConnection.expires_at.is_(None),
+                ExternalConnection.expires_at > datetime.utcnow(),
+            ),
+        )
+
+    page, per_page = page_args(request.args, default_per_page=50)
+    connections, pagination = paginate_query(
+        query.order_by(
+            ExternalConnection.created_at.desc(),
+            ExternalConnection.id.desc(),
+        ),
+        page=page,
+        per_page=per_page,
+    )
+    return jsonify({
+        'connections': [c.to_dict() for c in connections],
+        'pagination': pagination,
+    }), 200
 
 
 @safety_bp.route('/connections', methods=['POST'])
@@ -244,7 +266,7 @@ def create_connection():
                 'error': 'SMTP settings require an EMAIL connection and smtp_host'
             }), 400
         try:
-            smtp_host, smtp_port, _addresses = validate_smtp_destination(
+            smtp_host, smtp_port = validate_smtp_destination_with_deadline(
                 smtp_host,
                 smtp_port,
             )

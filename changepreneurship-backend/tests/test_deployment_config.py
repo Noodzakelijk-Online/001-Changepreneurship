@@ -1,10 +1,72 @@
 import base64
 import json
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+BACKEND_ROOT = ROOT / 'changepreneurship-backend'
+TEST_FERNET_KEY = base64.urlsafe_b64encode(
+    b'ci-only-fernet-key-not-prod-0001'
+).decode('ascii')
+REMINDER_WORKER_ENVIRONMENT_KEYS = {
+    'ALLOWED_ORIGINS',
+    'DATABASE_URL',
+    'ENCRYPTION_KEY',
+    'FLASK_ENV',
+    'REDIS_URL',
+    'SECRET_KEY',
+    'UPLOAD_MALWARE_SCANNER',
+    'UPLOAD_MALWARE_SCANNER_HOST',
+    'UPLOAD_MALWARE_SCANNER_PORT',
+    'UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS',
+}
+RENDER_PROTECTED_ENVIRONMENT_KEYS = {
+    'ALLOWED_ORIGINS',
+    'DATABASE_URL',
+    'ENCRYPTION_KEY',
+    'OPERATOR_SAFETY_STOP',
+    'REDIS_URL',
+    'SECRET_KEY',
+    'UPLOAD_MALWARE_SCANNER_HOST',
+}
+
+
+def _resolved_production_compose():
+    environment = os.environ.copy()
+    environment.pop('COMPOSE_ENV_FILES', None)
+    environment.update({
+        'COMPOSE_DISABLE_ENV_FILE': 'true',
+        'POSTGRES_PASSWORD': 'ci-postgres-password',
+        'REDIS_PASSWORD': 'ci-redis-password',
+        'SECRET_KEY': 'ci-secret-key-not-for-production',
+        'ENCRYPTION_KEY': TEST_FERNET_KEY,
+        'ALLOWED_ORIGINS': 'https://changepreneurship.example.test',
+        'CADDY_ADMIN_HASH': (
+            '$2a$14$KjI0n7NUORLNQIYRVQO6OuqOATGKXpuLOtNfjr0D0jmdtBRJNSAuG'
+        ),
+        'E2E_POSTGRES_PASSWORD': 'ci-e2e-postgres-password',
+        'E2E_REDIS_PASSWORD': 'ci-e2e-redis-password',
+        'E2E_SECRET_KEY': 'ci-e2e-secret-key-not-for-production',
+        'E2E_ENCRYPTION_KEY': TEST_FERNET_KEY,
+        'E2E_SANDBOX_WEBHOOK_SECRET': (
+            'ci-e2e-sandbox-webhook-secret-not-for-production'
+        ),
+    })
+    result = subprocess.run(
+        ['docker', 'compose', '-f', 'docker-compose.yml', 'config', '--format', 'json'],
+        cwd=ROOT,
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
 
 
 def test_caddy_hostname_is_configurable_through_compose():
@@ -31,17 +93,19 @@ def test_production_postgres_healthcheck_uses_configured_database_identity():
     assert 'pg_isready -U admin -d changepreneurship' not in postgres_block
 
 
-def test_render_runs_migrations_once_and_declares_required_workers():
+def test_render_blocks_every_service_rollout_on_migrations_and_required_checks():
     render = (ROOT / 'changepreneurship-backend' / 'render.yaml').read_text(
         encoding='utf-8'
     )
-    web_block, worker_blocks = render.split('  - type: web', 1)[1].split(
-        '  - type: worker', 1
+    operator_runbook = (ROOT / 'docs' / 'OPERATOR_RUNBOOK.md').read_text(
+        encoding='utf-8'
+    )
+    release_runbook = (ROOT / 'docs' / 'RELEASE_CANARY_ROLLBACK.md').read_text(
+        encoding='utf-8'
     )
 
-    assert render.count('python migrate_upgrade.py') == 1
-    assert 'preDeployCommand: "python migrate_upgrade.py"' in web_block
-    assert 'preDeployCommand:' not in worker_blocks
+    assert render.count('preDeployCommand: "python migrate_upgrade.py"') == 3
+    assert render.count('autoDeployTrigger: checksPass') == 3
     assert 'startCommand: "gunicorn src.main:app"' in render
     assert 'startCommand: "python -m src.services.action_queue_worker"' in render
     assert (
@@ -51,15 +115,41 @@ def test_render_runs_migrations_once_and_declares_required_workers():
     assert render.count('type: worker') == 2
     assert render.count('plan: starter') == 3
     assert render.count('fromGroup: changepreneurship-production') == 3
-    for key in (
-        'DATABASE_URL',
-        'REDIS_URL',
-        'SECRET_KEY',
-        'ENCRYPTION_KEY',
-        'ALLOWED_ORIGINS',
-        'UPLOAD_MALWARE_SCANNER_HOST',
+    group_block = render.split('envVarGroups:', 1)[1].split('\nservices:', 1)[0]
+    assert 'sync: false' not in group_block
+
+    service_blocks = {}
+    for block in re.split(r'(?m)(?=^  - type: )', render.split('\nservices:', 1)[1]):
+        name = re.search(r'(?m)^    name: ([^\s]+)\s*$', block)
+        if name:
+            service_blocks[name.group(1)] = block
+
+    assert set(service_blocks) == {
+        'changepreneurship-backend',
+        'changepreneurship-action-worker',
+        'changepreneurship-notification-reminder-worker',
+    }
+    for service_name, service_block in service_blocks.items():
+        assert 'preDeployCommand: "python migrate_upgrade.py"' in service_block
+        assert 'autoDeployTrigger: checksPass' in service_block
+        for key in RENDER_PROTECTED_ENVIRONMENT_KEYS:
+            declaration = rf'(?m)^      - key: {re.escape(key)}\n        sync: false$'
+            assert len(re.findall(declaration, service_block)) == 1, (
+                f'{service_name} must declare protected Render value {key} exactly once'
+            )
+    assert 'healthCheckPath: /api/readiness' in service_blocks[
+        'changepreneurship-backend'
+    ]
+    for worker_name in (
+        'changepreneurship-action-worker',
+        'changepreneurship-notification-reminder-worker',
     ):
-        assert f'- key: {key}\n        sync: false' in render
+        assert 'healthCheckPath:' not in service_blocks[worker_name]
+    assert 'web service and both workers' in operator_runbook
+    assert 'PostgreSQL advisory' in operator_runbook
+    assert 'concurrent Render hooks' in operator_runbook
+    assert 'web service and both workers each run' in release_runbook
+    assert 'advisory-lock-serialized migrator' in release_runbook
 
 
 def test_production_compose_runs_clamav_and_the_action_worker_after_readiness():
@@ -87,25 +177,36 @@ def test_production_compose_runs_reminder_worker_after_migrated_backend_readines
     reminder_block = compose.split('  notification-reminder-worker:', 1)[1].split(
         '  # The Playwright profile', 1,
     )[0]
-    environment_block = reminder_block.split('    environment:', 1)[1].split(
-        '    depends_on:', 1,
-    )[0]
-    environment_keys = set(re.findall(r'^      ([A-Z0-9_]+):', environment_block, re.MULTILINE))
+    reminder_environment = _resolved_production_compose()['services'][
+        'notification-reminder-worker'
+    ]['environment']
 
     assert 'command: ["python", "-m", "src.services.notification_reminder_worker"]' in reminder_block
-    assert environment_keys == {
-        'ALLOWED_ORIGINS',
-        'DATABASE_URL',
-        'ENCRYPTION_KEY',
-        'FLASK_ENV',
-        'REDIS_URL',
-        'SECRET_KEY',
-        'UPLOAD_MALWARE_SCANNER',
-        'UPLOAD_MALWARE_SCANNER_HOST',
-        'UPLOAD_MALWARE_SCANNER_PORT',
-        'UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS',
-    }
+    assert set(reminder_environment) == REMINDER_WORKER_ENVIRONMENT_KEYS
+    assert reminder_environment['FLASK_ENV'] == 'production'
     assert '      backend:\n        condition: service_healthy' in reminder_block
+
+    startup_environment = {
+        key: str(value) for key, value in reminder_environment.items()
+    }
+    for key in (
+        'COMSPEC', 'PATH', 'PATHEXT', 'PYTHONPATH', 'SYSTEMROOT', 'TEMP', 'TMP',
+        'WINDIR',
+    ):
+        if value := os.environ.get(key):
+            startup_environment[key] = value
+    startup_environment['FLASK_SKIP_DOTENV'] = '1'
+    result = subprocess.run(
+        [sys.executable, '-c', 'import src.main'],
+        cwd=BACKEND_ROOT,
+        env=startup_environment,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
 
 
 def test_optional_operator_and_dev_images_are_immutable_and_profile_scoped():
@@ -162,10 +263,42 @@ def test_playwright_fixture_stack_isolated_from_production_and_artifacts_are_red
     assert 'profiles: ["e2e"]' in playwright_block
     assert '      - e2e-network' in playwright_block
     assert 'changepreneurship-network' not in playwright_block
+    assert './playwright/tests:/app/tests:ro' in playwright_block
+    assert './playwright/tests/__snapshots__' not in playwright_block
+    assert './playwright/tests/visual.spec.js-snapshots' not in playwright_block
+    assert (
+        './changepreneurship-backend:/workspace/changepreneurship-backend:ro'
+        not in playwright_block
+    )
+    for mount in (
+        './changepreneurship-backend/src:/workspace/changepreneurship-backend/src:ro',
+        './changepreneurship-backend/tests/test_value_zone_service.py:'
+        '/workspace/changepreneurship-backend/tests/test_value_zone_service.py:ro',
+        './changepreneurship-backend/migrations/versions:'
+        '/workspace/changepreneurship-backend/migrations/versions:ro',
+        './changepreneurship-backend/canonical_state_contract.md:'
+        '/workspace/changepreneurship-backend/canonical_state_contract.md:ro',
+        './changepreneurship-backend/migrate_upgrade.py:'
+        '/workspace/changepreneurship-backend/migrate_upgrade.py:ro',
+        './changepreneurship-backend/PHASE_GATE_MATRIX.md:'
+        '/workspace/changepreneurship-backend/PHASE_GATE_MATRIX.md:ro',
+    ):
+        assert mount in playwright_block
+    assert './changepreneurship-backend/tests:/workspace/changepreneurship-backend/tests:ro' not in playwright_block
+    assert './changepreneurship-backend/migrations:/workspace/changepreneurship-backend/migrations:ro' not in playwright_block
     assert '      action-worker-e2e:\n        condition: service_healthy' in playwright_block
     wrapper = (ROOT / 'run-e2e.ps1').read_text(encoding='utf-8')
     assert 'build fixture-seed action-worker-e2e playwright' in wrapper
     assert 'docker exec changepreneurship-backend' not in wrapper
+    assert "@('run', '--rm')" in wrapper
+    snapshot_override = re.search(
+        r'(?ms)^    if \(\$UpdateSnapshots\) \{\n'
+        r'(?:(?!^    \}).)*visual\.spec\.js-snapshots:rw'
+        r'(?:(?!^    \}).)*^    \}$',
+        wrapper,
+    )
+    assert snapshot_override, 'writable snapshot mount must stay update-only'
+    assert 'docker @composeArgs @playwrightRunArgs' in wrapper
 
 
 def test_sandbox_signing_secret_is_wired_without_a_committed_value():
@@ -221,16 +354,56 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
 
 def test_ci_compose_key_is_valid_and_e2e_suite_uses_isolated_wrapper():
     ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
-    ci_fernet_key = 'Y2ktb25seS1mZXJuZXQta2V5LW5vdC1wcm9kLTAwMDE='
+    compose_job = ci.split('  compose-config:', 1)[1].split('\n\n  e2e-smoke:', 1)[0]
+    compose_step = ci.split(
+        '      - name: Validate pinned production Compose configuration', 1,
+    )[1].split('\n\n  e2e-smoke:', 1)[0]
     e2e_job = ci.split('  e2e-smoke:', 1)[1]
+    expected_literal = '{' + ', '.join(
+        repr(key) for key in sorted(REMINDER_WORKER_ENVIRONMENT_KEYS)
+    ) + '}'
 
-    assert len(base64.urlsafe_b64decode(ci_fernet_key)) == 32
-    assert f'ENCRYPTION_KEY: {ci_fernet_key}' in ci
+    assert len(base64.urlsafe_b64decode(TEST_FERNET_KEY)) == 32
+    assert 'Generate disposable Compose encryption key' in compose_job
+    assert 'urlsafe_b64encode(secrets.token_bytes(32))' in compose_job
+    assert "os.environ['GITHUB_ENV']" in compose_job
+    assert not re.search(
+        r'(?m)^\s+ENCRYPTION_KEY:\s+[A-Za-z0-9_-]{40,}={0,2}\s*$',
+        ci,
+    )
     assert 'docker compose -f docker-compose.yml config --format json' in ci
     assert "'backend', 'action-worker', 'notification-reminder-worker'" in ci
+    assert f'expected_reminder_environment = {expected_literal}' in compose_step
+    assert (
+        "set(services['notification-reminder-worker']['environment']) == "
+        'expected_reminder_environment'
+    ) in compose_step
     assert 'run: ./run-e2e.ps1 -Suite ci' in ci
     assert 'graphify-out/playwright-report' in ci
     assert 'timeout-minutes: 40' in e2e_job
+
+
+def test_frontend_compose_and_mvp_jobs_have_bounded_timeouts():
+    ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
+    mvp = (ROOT / '.github' / 'workflows' / 'mvp-infra-checks.yml').read_text(
+        encoding='utf-8'
+    )
+
+    frontend_job = ci.split('  frontend:', 1)[1].split(
+        '\n\n  compose-config:', 1
+    )[0]
+    compose_job = ci.split('  compose-config:', 1)[1].split(
+        '\n\n  e2e-smoke:', 1
+    )[0]
+    backend_import_job = mvp.split('  backend-import-check:', 1)[1].split(
+        '\n\n  frontend-build-check:', 1
+    )[0]
+    frontend_build_job = mvp.split('  frontend-build-check:', 1)[1]
+
+    assert 'timeout-minutes: 30' in frontend_job
+    assert 'timeout-minutes: 10' in compose_job
+    assert 'timeout-minutes: 20' in backend_import_job
+    assert 'timeout-minutes: 20' in frontend_build_job
 
 
 def test_default_compose_path_cannot_be_weakened_by_a_tracked_local_override():
@@ -398,6 +571,75 @@ def test_ci_pins_postgres_clients_and_preserves_playwright_evidence():
     assert 'if: always()' in evidence_block
     assert 'graphify-out/screenshots' in evidence_block
     assert 'if-no-files-found: error' in evidence_block
+
+
+def test_ci_scans_full_history_with_a_pinned_gitleaks_image():
+    ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
+    secret_scan = ci.split('  secret-scan:', 1)[1].split('\n\n  backend:', 1)[0]
+
+    assert 'timeout-minutes: 10' in secret_scan
+    assert 'fetch-depth: 0' in secret_scan
+    assert (
+        'zricethezav/gitleaks@sha256:'
+        'c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f'
+    ) in secret_scan
+    assert 'git --redact --no-banner --timeout 300 /repo' in secret_scan
+    assert (ROOT / '.gitleaksignore').is_file()
+    tracked_ignore = subprocess.run(
+        ['git', 'ls-files', '--error-unmatch', '--', '.gitleaksignore'],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert tracked_ignore.returncode == 0, tracked_ignore.stderr
+
+
+def test_bounded_ci_monitor_is_executable_and_documented():
+    script_path = ROOT / 'scripts' / 'ci_monitor.cjs'
+    test_path = ROOT / 'scripts' / 'ci_monitor.test.cjs'
+    traceability = (ROOT / 'docs' / 'REQUIREMENTS_TRACEABILITY.md').read_text(
+        encoding='utf-8'
+    )
+
+    assert script_path.is_file()
+    assert test_path.is_file()
+    result = subprocess.run(
+        ['node', str(script_path), '--help'],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert '--repo OWNER/REPO' in result.stdout
+    assert '--pr NUMBER' in result.stdout
+    assert '--timeout-seconds' in result.stdout
+    assert (
+        'node scripts/ci_monitor.cjs --repo OWNER/REPO --pr NUMBER '
+        '--timeout-seconds 1800'
+    ) in traceability
+    assert 'gh pr checks' not in traceability
+    assert 'gh run watch' not in traceability
+
+
+def test_ci_checkouts_do_not_persist_repository_credentials():
+    workflow_root = ROOT / '.github' / 'workflows'
+    for workflow_path in workflow_root.glob('*.yml'):
+        workflow = workflow_path.read_text(encoding='utf-8')
+        checkout_count = workflow.count('uses: actions/checkout@')
+        if checkout_count:
+            assert workflow.count('persist-credentials: false') == checkout_count
+
+
+def test_ci_enforces_cross_image_onboarding_taxonomy_parity():
+    ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
+
+    assert 'python ../scripts/check_onboarding_taxonomy_parity.py' in ci
 
 
 def test_ci_checks_untracked_frontend_build_outputs_and_postgres_retention():

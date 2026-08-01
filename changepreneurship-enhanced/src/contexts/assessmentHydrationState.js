@@ -8,6 +8,10 @@ export function advancePhaseEditRevision(revisions, phase) {
   return nextRevision
 }
 
+export function isPhaseEditRevisionCurrent(revisions, phase, revision) {
+  return (revisions[phase] || 0) === revision
+}
+
 export function canApplyHydratedPhase({
   currentRevisions,
   phase,
