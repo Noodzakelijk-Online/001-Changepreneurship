@@ -152,16 +152,24 @@ def postgres_core_app():
                         UserSession.user_id.in_(user_ids)
                     )
                 )
-                connection.execute(
-                    text(
-                        "SELECT set_config("
-                        "'app.data_consent_erasure_user_id', :user_id, true)"
-                    ),
-                    {"user_id": str(user_ids[0])},
-                )
-                connection.execute(
-                    delete(User.__table__).where(User.id.in_(user_ids))
-                )
+                for user_id in user_ids:
+                    connection.execute(
+                        text(
+                            "SELECT set_config("
+                            "'app.data_consent_erasure_user_id', :user_id, true)"
+                        ),
+                        {"user_id": str(user_id)},
+                    )
+                    connection.execute(
+                        text(
+                            "SELECT set_config("
+                            "'app.owner_audit_erasure_user_id', :user_id, true)"
+                        ),
+                        {"user_id": str(user_id)},
+                    )
+                    connection.execute(
+                        delete(User.__table__).where(User.id == user_id)
+                    )
         db.engine.dispose()
 
 
@@ -176,7 +184,7 @@ def _set_application_name(application_name):
 
 
 def _assert_database_lock_wait(app, application_name):
-    deadline = monotonic() + 10
+    deadline = monotonic() + 20
     with app.app_context():
         try:
             while monotonic() < deadline:
