@@ -168,7 +168,17 @@ services:
     container_name: changepreneurship-notification-reminder-worker
     restart: unless-stopped
     command: ["python", "-m", "src.services.notification_reminder_worker"]
-    environment: *backend-environment
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-changepreneurship}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
+      FLASK_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      UPLOAD_MALWARE_SCANNER: clamav
+      UPLOAD_MALWARE_SCANNER_HOST: clamav
+      UPLOAD_MALWARE_SCANNER_PORT: "3310"
+      UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS: ${UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS:-5}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org}
     depends_on:
       backend:
         condition: service_healthy

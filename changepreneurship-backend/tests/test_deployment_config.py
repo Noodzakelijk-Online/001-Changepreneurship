@@ -87,9 +87,24 @@ def test_production_compose_runs_reminder_worker_after_migrated_backend_readines
     reminder_block = compose.split('  notification-reminder-worker:', 1)[1].split(
         '  # The Playwright profile', 1,
     )[0]
+    environment_block = reminder_block.split('    environment:', 1)[1].split(
+        '    depends_on:', 1,
+    )[0]
+    environment_keys = set(re.findall(r'^      ([A-Z0-9_]+):', environment_block, re.MULTILINE))
 
     assert 'command: ["python", "-m", "src.services.notification_reminder_worker"]' in reminder_block
-    assert 'environment: *backend-environment' in reminder_block
+    assert environment_keys == {
+        'ALLOWED_ORIGINS',
+        'DATABASE_URL',
+        'ENCRYPTION_KEY',
+        'FLASK_ENV',
+        'REDIS_URL',
+        'SECRET_KEY',
+        'UPLOAD_MALWARE_SCANNER',
+        'UPLOAD_MALWARE_SCANNER_HOST',
+        'UPLOAD_MALWARE_SCANNER_PORT',
+        'UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS',
+    }
     assert '      backend:\n        condition: service_healthy' in reminder_block
 
 
