@@ -1,8 +1,11 @@
 from types import SimpleNamespace
+from uuid import uuid4
 
 from src.data.venture_knowledge_catalog import MBA_KNOWLEDGE_INDEX, MBA_MASTER_CONCEPTS, VentureKnowledgeCatalog
-from src.models.assessment import db
+from src.models.assessment import User, db
 from src.models.mvp_logic import VentureComponentRecord
+from src.models.venture import Venture
+from src.services.data_privacy_service import DataPrivacyService
 from src.services.venture_architecture_service import VentureArchitectureService
 
 
@@ -110,3 +113,112 @@ def test_component_record_preserves_the_complete_standard_contract(client, monke
     assert record["metric_thresholds"][0]["target"] == ">= 95%"
     assert record["target_date"].startswith("2026-12-31")
     assert record["review_date"].startswith("2026-10-01T09:30:00")
+
+
+def test_venture_builder_hides_foreign_venture_and_does_not_block_owner_deletion(
+    app,
+    client,
+    monkeypatch,
+):
+    suffix = uuid4().hex
+    with app.app_context():
+        owner = User(
+            username=f"venture-owner-{suffix}",
+            email=f"venture-owner-{suffix}@example.test",
+            password_hash="hashed",
+        )
+        caller = User(
+            username=f"venture-caller-{suffix}",
+            email=f"venture-caller-{suffix}@example.test",
+            password_hash="hashed",
+        )
+        db.session.add_all((owner, caller))
+        db.session.flush()
+        venture = Venture(user_id=owner.id, venture_name="Private venture")
+        db.session.add(venture)
+        db.session.commit()
+        owner_id = owner.id
+        caller_id = caller.id
+        venture_id = venture.id
+
+    monkeypatch.setattr(
+        "src.routes.venture_builder.verify_session_token",
+        lambda: (SimpleNamespace(id=caller_id), None, None, 200),
+    )
+    missing_id = venture_id + 1_000_000
+    requests = (
+        lambda candidate: client.get(
+            f"/api/v1/venture-builder/components?venture_id={candidate}"
+        ),
+        lambda candidate: client.post(
+            "/api/v1/venture-builder/components/venture_identity/compose",
+            json={"venture_id": candidate, "inputs": {}},
+        ),
+        lambda candidate: client.put(
+            "/api/v1/venture-builder/components/venture_identity",
+            json={"venture_id": candidate, "maturity_level": "defined"},
+        ),
+    )
+
+    for invoke in requests:
+        foreign = invoke(venture_id)
+        missing = invoke(missing_id)
+        assert foreign.status_code == missing.status_code == 404
+        assert foreign.get_json() == missing.get_json() == {
+            "error": "Venture not found",
+            "error_code": "VENTURE_NOT_FOUND",
+            "success": False,
+        }
+
+    with app.app_context():
+        assert VentureComponentRecord.query.filter_by(
+            user_id=caller_id,
+            venture_id=venture_id,
+        ).count() == 0
+        receipt = DataPrivacyService().delete_account(owner_id)
+        assert receipt["is_complete"] is True
+        assert db.session.get(Venture, venture_id) is None
+
+
+def test_venture_builder_rejects_malformed_venture_ids_without_creating_records(
+    app,
+    client,
+    monkeypatch,
+):
+    suffix = uuid4().hex
+    with app.app_context():
+        caller = User(
+            username=f"venture-invalid-{suffix}",
+            email=f"venture-invalid-{suffix}@example.test",
+            password_hash="hashed",
+        )
+        db.session.add(caller)
+        db.session.commit()
+        caller_id = caller.id
+
+    monkeypatch.setattr(
+        "src.routes.venture_builder.verify_session_token",
+        lambda: (SimpleNamespace(id=caller_id), None, None, 200),
+    )
+    responses = (
+        client.get("/api/v1/venture-builder/components?venture_id=not-an-id"),
+        client.post(
+            "/api/v1/venture-builder/components/venture_identity/compose",
+            json={"venture_id": True, "inputs": {}},
+        ),
+        client.put(
+            "/api/v1/venture-builder/components/venture_identity",
+            json={"venture_id": 1.5, "maturity_level": "defined"},
+        ),
+    )
+
+    for response in responses:
+        assert response.status_code == 400
+        assert response.get_json() == {
+            "error": "Invalid venture ID",
+            "error_code": "INVALID_VENTURE_ID",
+            "success": False,
+        }
+
+    with app.app_context():
+        assert VentureComponentRecord.query.filter_by(user_id=caller_id).count() == 0

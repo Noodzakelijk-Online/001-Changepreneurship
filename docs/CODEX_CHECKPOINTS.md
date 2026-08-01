@@ -1,5 +1,11 @@
 # Codex Checkpoints
 
+> Historical checkpoint ledger. Branches, gaps, and numeric test results below
+> describe the date of each checkpoint, not the current Phase-116 candidate.
+> Use `GOAL_COMPLETION_MATRIX.md` and
+> `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` for current
+> status.
+
 ## Checkpoint 1: Clean Start
 
 - Branch: `main`
@@ -78,3 +84,38 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
 
 - Ignored local clone: `graphify-out/phase092-clean-clone`, clean at `main` / `6b08e394f36876843b3ccb2ec33ce96a3f3b7321`.
 - It proves only the tracked candidate structure. Do not treat it as evidence for uncommitted work, dependencies, runtime health, or Docker/Playwright.
+
+## Checkpoint 13: Phase 095/116 Closeout Evidence
+
+- Candidate at this checkpoint: `codex/phase-116-reliability-closeout` /
+  `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`.
+- Use `GOAL_COMPLETION_MATRIX.md` as the current per-phase source of truth;
+  `PDF_PHASE_EXECUTION_REPORT.md` is historical detail only and contains
+  point-in-time branch/test facts.
+- Keep the four user-excluded proofs explicit: real LLM/provider connection,
+  deployed external-environment proof, independent non-technical-user result,
+  and real Stripe event where applicable. Do not convert an exception into a
+  claim that the proof happened.
+- Repository-side closeout remains open for the matrix's `Partial — local gap`
+  rows. In particular, refresh the candidate-clone/no-excuses/final-verdict
+  evidence before claiming a completed program.
+- After the final PR push, the requested Oracle consultation in the supplied
+  ChatGPT conversation is a required goal-level gate. Record its exact verdict
+  and any accepted remediation before a final completion claim.
+
+## Checkpoint 14: Phase 116 Documentation Reconciliation
+
+- The matrix now uses only the PDF vocabulary: `Implemented`, `Partial`,
+  `Missing`, `Blocked`, and `Not applicable`.
+- Rechecked the earlier public-route, raw-error, dashboard failure/export,
+  unreferenced `TBD`, obsolete `main_v2.py`, English-only, unknown-license,
+  queue-helper-only, retention-design-only, and support-design-only claims
+  against current source. The old claims are removed or explicitly marked
+  historical.
+- Rewrote README architecture/setup so the independently served frontend is
+  never copied into Flask static storage and production PostgreSQL/Redis,
+  ClamAV, workers, Caddy, authentication, provider, Stripe, and artifact
+  boundaries are described truthfully.
+- Final aggregate/database/browser/visual/clean-clone/PR/Oracle results remain
+  `pending`; no older numeric total was promoted to current evidence.
+- No `.env` file was read.

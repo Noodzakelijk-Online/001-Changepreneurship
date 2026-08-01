@@ -14,14 +14,24 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("user_action", sa.Column("workspace_id", sa.Integer(), nullable=True))
-    op.create_foreign_key(
-        "fk_user_action_workspace_id", "user_action", "workspace", ["workspace_id"], ["id"], ondelete="SET NULL"
-    )
-    op.create_index("ix_user_action_workspace_id", "user_action", ["workspace_id"], unique=False)
+    with op.batch_alter_table("user_action") as batch_op:
+        batch_op.add_column(sa.Column("workspace_id", sa.Integer(), nullable=True))
+        batch_op.create_foreign_key(
+            "fk_user_action_workspace_id",
+            "workspace",
+            ["workspace_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
+        batch_op.create_index(
+            "ix_user_action_workspace_id", ["workspace_id"], unique=False
+        )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_user_action_workspace_id", table_name="user_action")
-    op.drop_constraint("fk_user_action_workspace_id", "user_action", type_="foreignkey")
-    op.drop_column("user_action", "workspace_id")
+    with op.batch_alter_table("user_action") as batch_op:
+        batch_op.drop_index("ix_user_action_workspace_id")
+        batch_op.drop_constraint(
+            "fk_user_action_workspace_id", type_="foreignkey"
+        )
+        batch_op.drop_column("workspace_id")

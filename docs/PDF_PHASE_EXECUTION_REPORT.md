@@ -6,11 +6,23 @@ Source prompt: `D:/001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf`
 
 Repository: `Noodzakelijk-Online/001-Changepreneurship`
 
-Branch: `codex/phase-116-goal-completion`
+Historical starting branch: `codex/phase-116-goal-completion`
 
-Starting commit: `cd4e506`
+Historical starting commit: `cd4e506`
 
-Current evidence: phase-116 working-tree verification before the next commit
+## Current Closeout Notice (2026-07-29)
+
+The working branch is `codex/phase-116-reliability-closeout`; its current base
+is `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`, but the final candidate revision
+is still pending. The numbered entries below are a useful historical evidence
+index, but their branch names, test counts, environment limits, and status
+labels are point-in-time facts. They are **not** the current closeout verdict.
+
+[`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md) is the authoritative
+provisional per-phase 000–115 classification for the working source. The
+Phase-116 verification ledger is the exact-candidate gate. Do not infer that a
+historical `Implemented` row, older test total, obsolete environment blocker,
+or old `main` reference applies to this branch.
 
 ## Executive Summary
 
@@ -164,9 +176,9 @@ Status vocabulary:
 | 091 | Feature-level definition of done | Partial | `docs/REQUIREMENTS_TRACEABILITY.md` now defines completion criteria for workflow, data, UI, AI, external-action, and deployment features. Runtime evidence remains. |
 | 092 | Fresh-clone dry run | Partial | An ignored local clone of `main` at `6b08e394` is clean and contains CI/manifests/Compose/acceptance docs. It excludes uncommitted work and did not run dependencies, Docker, or `.env`-loading runtime commands. |
 | 093 | Manual verification evidence | Partial | Local command evidence recorded; browser/Docker manual evidence blocked. |
-| 094 | Final no-excuses search | Partial | Current source sweep confirms live paths use `src.main`, but records unsafe token-fragment logging in unused `src/main_v2.py` as open legacy cleanup. |
-| 095 | Completion matrix | Partial | `docs/GOAL_COMPLETION_MATRIX.md` is current with runtime/provider and `main_v2.py` legacy-cleanup gaps; it cannot prove whole-program completion. |
-| 096 | Final verification report | Partial | The report's current verdict is not production-ready; it separates local proof from runtime/provider/deployment gaps and legacy `main_v2.py` cleanup. |
+| 094 | Final no-excuses search | Partial | The obsolete `src/main_v2.py` entry point has been removed. A new exact-candidate search remains part of Phase-116 closeout. |
+| 095 | Completion matrix | Partial | `docs/GOAL_COMPLETION_MATRIX.md` is the provisional current matrix; final revision/test/CI/Oracle evidence is still pending. |
+| 096 | Final verification report | Partial | The historical report is superseded by the Phase-116 verification document, whose final verdict awaits the frozen candidate gates. |
 | 097 | Final response requirements | Partial | `FINAL_VERIFICATION_REPORT.md` now defines an evidence-only final handoff contract; it cannot substitute for the still-missing runtime proof. |
 | 098 | Post-completion maintenance plan | Partial | `docs/MAINTENANCE_PLAN.md` provides change, release, monthly, and incident cadence; execution evidence remains required. |
 | 099 | Roadmap and blocked items | Partial | `docs/ROADMAP_AND_BLOCKERS.md` orders legacy cleanup and required runtime/provider/deployment/legal evidence. Completion depends on external authority. |

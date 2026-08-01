@@ -842,7 +842,12 @@ test('@p1-cockpit operating cockpit dashboard renders all 6 panels', async ({ pa
   // Dashboard heading visible
   await expect(page.getByRole('heading', { name: /dashboard/i }).first()).toBeVisible({ timeout: 8_000 })
 
-  // Phase Progress section should be visible with all 7 phases
+  // Secondary metrics are deliberately collapsed on the operational cockpit.
+  const progressDetails = page.getByText('Progress details & metrics', { exact: true })
+  await expect(progressDetails).toBeVisible({ timeout: 8_000 })
+  await progressDetails.click()
+
+  // Phase Progress section should be visible with all 7 phases once expanded.
   await expect(page.getByText('Phase Progress').first()).toBeVisible({ timeout: 8_000 })
   await expect(page.getByText('Self Discovery').first()).toBeVisible()
   await expect(page.getByText('Business Pillars').first()).toBeVisible()
@@ -895,20 +900,21 @@ test('@deliverables deliverable approve and HTML export work', async ({ page, re
 // ─────────────────────────────────────────────────────────────────────────────
 // LAYER 2 — Sprint P3: No-mock enforcement — mentor search returns gracefully
 // ─────────────────────────────────────────────────────────────────────────────
-test('@p3-guard mentor search returns 200 with integration_available flag', async ({ page, request }) => {
+test('@p3-guard mentor search reports integration availability truthfully', async ({ page, request }) => {
   await login(page)
   const token = await page.evaluate(() => sessionStorage.getItem('changepreneurship_session_token'))
   const headers = { 'Authorization': `Bearer ${token}` }
 
-  const resp = await request.get(`${BASE}/api/v1/actions/mentors?q=saas+growth`, { headers })
-  // Must be 200 (not 503) — Sprint P3 fix
-  expect(resp.ok()).toBeTruthy()
-  expect(resp.status()).toBe(200)
+  const resp = await request.post(`${BASE}/api/v1/actions/mentors`, {
+    headers,
+    data: { q: 'saas growth' },
+  })
 
   const body = await resp.json()
   expect(Array.isArray(body.mentors)).toBe(true)
   // integration_available must be a boolean (not undefined)
   expect(typeof body.integration_available).toBe('boolean')
+  expect(resp.status()).toBe(body.integration_available ? 200 : 503)
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1005,13 +1011,14 @@ test('@vsa-gates [area1] demo_full: backend phaseGates drives all completed/lock
     expect(gates[pk].locked).toBe(false)
   }
 
-  // Frontend /assessment should show all phases as accessible (no lock icons visible)
+  // Frontend /assessment should expose all seven stages as actionable.
   await page.goto('/assessment')
   await page.waitForLoadState('networkidle')
-  // Locked phases show a lock icon - demo_full should have none
-  const lockIcons = page.locator('[data-testid="phase-locked"], [aria-label*="locked"], svg[class*="lock"]')
-  const lockCount = await lockIcons.count()
-  expect(lockCount).toBe(0)
+  const stageButtons = page.getByRole('button', { name: /^Stage [1-7]\b/ })
+  await expect(stageButtons).toHaveCount(7)
+  for (let index = 0; index < 7; index += 1) {
+    await expect(stageButtons.nth(index)).toBeEnabled()
+  }
 })
 
 test('@vsa-gates [area1] phase gates shape: has status, locked, progress_percentage', async ({ page }) => {
@@ -1179,7 +1186,10 @@ test('@s1-gates [area1] phase 3 form-only user gets DRAFT_COMPLETE status', asyn
   })
   expect(resp.ok()).toBeTruthy()
   const body = await resp.json()
-  const gate = body.venture_state?.phase_gates?.market_research
+  const gates = body.venture_state?.phase_gates
+  expect(gates?.self_discovery?.status).toBe('VALIDATED_COMPLETE')
+  expect(gates?.idea_discovery?.status).toBe('VALIDATED_COMPLETE')
+  const gate = gates?.market_research
   expect(gate).toBeDefined()
   expect(gate.status).toBe('DRAFT_COMPLETE')
   expect(gate.locked).toBe(false)
@@ -1261,14 +1271,11 @@ test('@s1-gates [area1] draft_phase3 — completed excludes draft phase, draft_c
 
   // completed_phases (validated only) = [1, 2] — P3 is NOT in completed
   const completedNums = vs.completed_phases
-  expect(Array.isArray(completedNums)).toBe(true)
-  expect(completedNums).not.toContain(3)
-  expect(completedNums.length).toBeGreaterThanOrEqual(2) // P1+P2 done
+  expect(completedNums).toEqual([1, 2])
 
   // draft_complete_phases includes P3
   const draftPhases = vs.draft_complete_phases
-  expect(Array.isArray(draftPhases)).toBe(true)
-  expect(draftPhases).toContain(3)
+  expect(draftPhases).toEqual([3])
 
   // evidence_summary.missing_required is NOT empty (evidence is missing)
   const missing = vs.evidence_summary?.missing_required

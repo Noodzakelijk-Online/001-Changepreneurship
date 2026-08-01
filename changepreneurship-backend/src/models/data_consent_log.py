@@ -31,8 +31,9 @@ Design:
 """
 from datetime import datetime
 
-from src.models.assessment import db
+from sqlalchemy import DDL, event
 
+from src.models.assessment import db
 
 # ---------------------------------------------------------------------------
 # Consent categories
@@ -125,16 +126,108 @@ class DataConsentLog(db.Model):
         }
 
 
+# PostgreSQL migrations install the same trigger for upgraded databases.
+# ``create_all`` is also a supported bootstrap path, so fresh schemas must
+# receive the database-level invariant before they are stamped at the head.
+_POSTGRES_APPEND_ONLY_DDL = DDL(
+    """
+    CREATE OR REPLACE FUNCTION enforce_data_consent_log_append_only()
+    RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        IF TG_OP = 'TRUNCATE' THEN
+            RAISE EXCEPTION
+                'data_consent_log is append-only; truncation is forbidden'
+                USING ERRCODE = '55000';
+        END IF;
+
+        IF TG_OP = 'UPDATE' THEN
+            RAISE EXCEPTION
+                'data_consent_log is append-only; updates are forbidden'
+                USING ERRCODE = '55000';
+        END IF;
+
+        IF current_setting(
+            'app.data_consent_erasure_user_id',
+            true
+        ) IS DISTINCT FROM OLD.user_id::text THEN
+            RAISE EXCEPTION
+                'data_consent_log deletion requires matching account erasure context'
+                USING ERRCODE = '55000';
+        END IF;
+
+        RETURN OLD;
+    END;
+    $$;
+
+    DROP TRIGGER IF EXISTS data_consent_log_append_only_guard
+        ON data_consent_log;
+    CREATE TRIGGER data_consent_log_append_only_guard
+        BEFORE UPDATE OR DELETE ON data_consent_log
+        FOR EACH ROW
+        EXECUTE FUNCTION enforce_data_consent_log_append_only();
+
+    DROP TRIGGER IF EXISTS data_consent_log_truncate_guard
+        ON data_consent_log;
+    CREATE TRIGGER data_consent_log_truncate_guard
+        BEFORE TRUNCATE ON data_consent_log
+        FOR EACH STATEMENT
+        EXECUTE FUNCTION enforce_data_consent_log_append_only();
+    """
+).execute_if(dialect='postgresql')
+
+event.listen(
+    DataConsentLog.__table__,
+    'after_create',
+    _POSTGRES_APPEND_ONLY_DDL,
+)
+
+
+@event.listens_for(DataConsentLog, 'before_update')
+def _reject_consent_record_update(_mapper, _connection, _target):
+    raise RuntimeError('data_consent_log is append-only; updates are forbidden')
+
+
+@event.listens_for(DataConsentLog, 'before_delete')
+def _reject_consent_record_delete(_mapper, _connection, _target):
+    # Account erasure deliberately uses a bulk delete. PostgreSQL separately
+    # requires its transaction-local, owner-scoped erasure marker.
+    raise RuntimeError(
+        'data_consent_log is append-only; deletion requires account erasure'
+    )
+
+
 # ---------------------------------------------------------------------------
 # Helper: query current consent state for a user
 # ---------------------------------------------------------------------------
 
-def get_user_consent_status(user_id: int) -> dict:
+def lock_user_consent_state(user_id: int):
+    """Lock the stable user row used to serialize consent changes and use."""
+    from src.models.assessment import User
+
+    return (
+        User.query
+        .filter_by(id=user_id)
+        .with_for_update()
+        .first()
+    )
+
+
+def get_user_consent_status(user_id: int, *, for_update: bool = False) -> dict:
     """
     Returns current consent state for all categories.
     Latest record per category wins.
+
+    ``for_update`` locks the user's stable parent row. Consent rows are
+    append-only, so locking only the latest row would not serialize a
+    concurrent revocation insert.
     """
     from sqlalchemy import func
+
+    result = {cat: False for cat in ALL_CATEGORIES}
+    if for_update and lock_user_consent_state(user_id) is None:
+        return result
 
     # Get the latest record per category
     subq = (
@@ -153,7 +246,6 @@ def get_user_consent_status(user_id: int) -> dict:
         .all()
     )
 
-    result = {cat: False for cat in ALL_CATEGORIES}
     for row in rows:
         result[row.data_category] = row.consent_given
 
@@ -185,6 +277,11 @@ def record_consent(
     """
     if category not in ALL_CATEGORIES:
         raise ValueError(f'Unknown consent category: {category}')
+
+    # Serialize appends with send boundaries that consume consent. Locking a
+    # consent row is insufficient because revocation creates a new row.
+    if lock_user_consent_state(user_id) is None:
+        raise ValueError(f'Unknown user: {user_id}')
 
     record = DataConsentLog(
         user_id=user_id,

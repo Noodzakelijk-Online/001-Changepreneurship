@@ -36,6 +36,8 @@ const IdeaDiscoveryAssessment = () => {
     isProfileDetected,
     getSkippedQuestions,
     processQuestionsWithAdaptiveLogic,
+    saveStates,
+    retryFailedSaves,
   } = useAssessment()
 
   const profileType = getUserProfileType()
@@ -143,6 +145,8 @@ const IdeaDiscoveryAssessment = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
+      saveState={saveStates.idea_discovery}
+      onRetrySave={() => retryFailedSaves('idea_discovery')}
       sectionProgress={sectionProgress}
       onNext={() => completePhase('idea_discovery', () => updatePhase('market_research'))}
       nextLabel="Next Phase: Market Research"

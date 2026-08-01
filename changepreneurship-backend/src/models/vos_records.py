@@ -29,6 +29,7 @@ class AssumptionRecord(db.Model):
     __tablename__ = 'assumption_record'
     __table_args__ = (
         db.Index('ix_assumption_record_user_venture_updated_at', 'user_id', 'venture_id', 'updated_at'),
+        db.Index('ix_assumption_record_user_updated_at', 'user_id', 'updated_at'),
     )
 
     id = db.Column(db.Integer, primary_key=True)

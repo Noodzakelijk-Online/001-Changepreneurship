@@ -1076,9 +1076,11 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     await page.request.post(`/api/v1/actions/${action.id}/approve`, {
       headers: await authHeaders(page),
     })
-    await page.request.post(`/api/v1/actions/${action.id}/execute`, {
+    const executeRes = await page.request.post(`/api/v1/actions/${action.id}/execute`, {
       headers: await authHeaders(page),
     })
+    expect(executeRes.status(), 'manual execution handoff must complete in the request').toBe(200)
+    expect((await executeRes.json()).action?.approval_status).toBe('MANUAL_SEND_REQUIRED')
     // P0-2: VALIDATION_OUTREACH requires manual confirmation → confirm before recording outcome
     await page.request.post(`/api/v1/actions/${action.id}/confirm-manual-execution`, {
       headers: await authHeaders(page),
@@ -1135,7 +1137,12 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     const action = (await proposeRes.json()).action
 
     await page.request.post(`/api/v1/actions/${action.id}/approve`, { headers: await authHeaders(page) })
-    await page.request.post(`/api/v1/actions/${action.id}/execute`, { headers: await authHeaders(page) })
+    const executeRes = await page.request.post(
+      `/api/v1/actions/${action.id}/execute`,
+      { headers: await authHeaders(page) },
+    )
+    expect(executeRes.status(), 'manual execution handoff must complete in the request').toBe(200)
+    expect((await executeRes.json()).action?.approval_status).toBe('MANUAL_SEND_REQUIRED')
     // P0-2: confirm manual execution before recording outcome
     await page.request.post(`/api/v1/actions/${action.id}/confirm-manual-execution`, {
       headers: await authHeaders(page),
@@ -1975,9 +1982,10 @@ test.describe('Suite 16 -- P5-1: AI Governance Runtime Proof', () => {
     expect(body.governance.cannot_override.length > 0, 'must have at least one cannot_override').toBe(true)
   })
 
-  test('GET /api/ai/insights-report response includes governance label (P5-1)', async ({ page }) => {
-    const res = await page.request.get('/api/ai/insights-report', {
+  test('POST /api/ai/insights-report response includes governance label (P5-1)', async ({ page }) => {
+    const res = await page.request.post('/api/ai/insights-report', {
       headers: headersFor(_demoToken),
+      data: {},
     })
     // Report may fail without GROQ_API_KEY in test env -- just check governance if 200
     if (!res.ok()) { test.skip(); return }

@@ -153,11 +153,13 @@ if (Test-Path ".git") {
     }
 }
 
+$composeArgs = @('compose', '-f', 'docker-compose.yml')
+
 Write-Step "Checking for existing containers..."
-$existingContainers = docker compose ps -q 2>$null
+$existingContainers = docker @composeArgs ps -q 2>$null
 if ($existingContainers) {
     Write-Warning-Custom "Stopping existing containers..."
-    docker compose down 2>&1 | Out-Null
+    docker @composeArgs down 2>&1 | Out-Null
     Start-Sleep -Seconds 2
     Write-Success "Existing containers stopped"
 }
@@ -165,9 +167,9 @@ if ($existingContainers) {
 Write-Step "Starting Docker containers..."
 Write-Host "  This may take a few minutes on first run (downloading images)..." -ForegroundColor Gray
 
-try {
-    # Start containers in detached mode
-    docker compose up -d --build 2>&1 | ForEach-Object {
+    try {
+        # Start containers in detached mode
+        docker @composeArgs up -d --build 2>&1 | ForEach-Object {
         if ($_ -match "error|Error|ERROR") {
             Write-Host "  $_" -ForegroundColor Red
         } elseif ($_ -match "Building|built|Created|Starting|Started") {
@@ -180,10 +182,10 @@ try {
     }
     
     Write-Success "Docker containers started"
-} catch {
-    Write-Error-Custom "Failed to start containers: $_"
-    Write-Host "`nContainer logs:" -ForegroundColor Yellow
-    docker compose logs --tail=50
+    } catch {
+        Write-Error-Custom "Failed to start containers: $_"
+        Write-Host "`nContainer logs:" -ForegroundColor Yellow
+        docker @composeArgs logs --tail=50
     pause
     exit 1
 }
@@ -199,7 +201,7 @@ while ($elapsed -lt $maxWaitSeconds) {
     $elapsed += $waitInterval
     
     # Check container health
-    $containers = docker compose ps --format json | ConvertFrom-Json
+        $containers = docker @composeArgs ps --format json | ConvertFrom-Json
     if (-not $containers) {
         Write-Warning-Custom "No containers found, waiting..."
         continue
@@ -239,8 +241,8 @@ if ($allHealthy) {
     Write-Success "All services are healthy"
 } else {
     Write-Warning-Custom "Some services may not be fully ready yet (timeout reached)"
-    Write-Host "  You can check status with: docker compose ps" -ForegroundColor Gray
-    Write-Host "  View logs with: docker compose logs -f" -ForegroundColor Gray
+    Write-Host "  You can check status with: docker compose -f docker-compose.yml ps" -ForegroundColor Gray
+    Write-Host "  View logs with: docker compose -f docker-compose.yml logs -f" -ForegroundColor Gray
 }
 
 # Additional wait for frontend to be fully ready
@@ -291,13 +293,13 @@ Write-Host "http://localhost:5000/api/health" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Useful commands:" -ForegroundColor White
 Write-Host "  View logs:      " -NoNewline -ForegroundColor Gray
-Write-Host "docker compose logs -f" -ForegroundColor Yellow
+Write-Host "docker compose -f docker-compose.yml logs -f" -ForegroundColor Yellow
 Write-Host "  Stop services:  " -NoNewline -ForegroundColor Gray
-Write-Host "docker compose down" -ForegroundColor Yellow
+Write-Host "docker compose -f docker-compose.yml down" -ForegroundColor Yellow
 Write-Host "  Restart:        " -NoNewline -ForegroundColor Gray
-Write-Host "docker compose restart" -ForegroundColor Yellow
+Write-Host "docker compose -f docker-compose.yml restart" -ForegroundColor Yellow
 Write-Host "  Check status:   " -NoNewline -ForegroundColor Gray
-Write-Host "docker compose ps" -ForegroundColor Yellow
+Write-Host "docker compose -f docker-compose.yml ps" -ForegroundColor Yellow
 
 Write-Host ""
 Write-Host "Installation directory: " -NoNewline -ForegroundColor Gray

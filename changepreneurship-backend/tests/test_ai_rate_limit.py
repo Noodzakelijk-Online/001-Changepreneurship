@@ -20,7 +20,10 @@ def test_insights_report_is_limited_per_authenticated_user(app, client):
     limiter.enabled = True
     limiter.reset()
     try:
-        responses = [client.get('/api/ai/insights-report', headers=headers) for _ in range(11)]
+        responses = [
+            client.post('/api/ai/insights-report', headers=headers, json={})
+            for _ in range(11)
+        ]
     finally:
         limiter.reset()
         limiter.enabled = previous_enabled
@@ -39,3 +42,17 @@ def test_authenticated_user_rate_key_does_not_expose_the_session_token(app, clie
 
     assert key == f'user:{session.user_id}'
     assert token not in key
+
+
+def test_insights_report_get_cannot_start_generation(client, monkeypatch):
+    registration = _register(client)
+    monkeypatch.setattr(
+        'src.routes.ai_routes.InsightsReportService',
+        lambda: (_ for _ in ()).throw(AssertionError('provider path was called')),
+    )
+    response = client.get('/api/ai/insights-report', headers={
+        'Authorization': f"Bearer {registration['session_token']}",
+    })
+
+    assert response.status_code == 405
+    assert response.headers['Allow'] == 'POST'

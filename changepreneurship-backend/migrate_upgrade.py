@@ -1,42 +1,126 @@
 """Automatic migration bootstrap / upgrade script (idempotent).
 
 Scenarios handled:
-  A) Truly fresh DB (no tables at all, including no alembic_version):
+  A) Truly empty application schema (no relations except an optional empty
+     alembic_version table):
       - Use db.create_all() to create all tables from current models
       - Stamp alembic_version to the dynamically resolved Alembic head
-  B) Empty alembic_version table (table exists but no rows) + no core tables:
-      - Same as (A): db.create_all() + stamp to the current Alembic head
-  C) Legacy DB: tables (like user) exist but alembic_version table missing.
-      - The legacy application schema already includes the May baseline, so
-        stamp that revision and apply every subsequent migration.
-  D) Normal subsequent deploy: alembic_version exists with a row => upgrade() to head.
+  B) Non-empty schema with no recorded Alembic revision:
+      - Fail closed for operator review; never infer or stamp a revision
+  C) Version row(s) plus application relations:
+      - Run Alembic upgrade() to head only from the declared in-place upgrade
+        baseline or one of its descendants
+  D) Version row(s) without application relations:
+      - Fail closed instead of silently recreating the application schema
 
 Note: The sprint13 migration (20260513_01_sprint13) is a no-op stub that assumed
 tables were pre-existing. On a fresh DB we bypass it via db.create_all() and stamp
-the dynamically resolved Alembic head.
+the dynamically resolved Alembic head. Unversioned legacy schemas are not
+automatically supported because the repository has no authoritative complete
+fingerprint for their physical schema.
 """
 from __future__ import annotations
+
 import os
+import sys
+
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import text, inspect, create_engine
-from sqlalchemy.exc import ProgrammingError
+from alembic.script.revision import ResolutionError
+from sqlalchemy import create_engine, inspect, text
 
-# Legacy deployments predate Alembic metadata but already include the schema
-# through this revision.  Starting earlier would replay non-idempotent column
-# additions; starting at the dynamic head would skip newly added migrations.
-LEGACY_BASELINE_REVISION = "20260515_01_user_subscription"
+
+ALEMBIC_VERSION_TABLE = "alembic_version"
+MINIMUM_SUPPORTED_UPGRADE_REVISION = "workspace_action_review_queue"
+
+
+def _script_directory() -> ScriptDirectory:
+    project_root = os.path.dirname(os.path.abspath(__file__))
+    config = Config(os.path.join(project_root, "migrations", "alembic.ini"))
+    config.set_main_option(
+        "script_location",
+        os.path.join(project_root, "migrations"),
+    )
+    return ScriptDirectory.from_config(config)
 
 
 def get_head_revision() -> str:
     """Resolve the Alembic head from the migration scripts, never a constant."""
-    project_root = os.path.dirname(os.path.abspath(__file__))
-    config = Config(os.path.join(project_root, "migrations", "alembic.ini"))
-    config.set_main_option("script_location", os.path.join(project_root, "migrations"))
-    heads = ScriptDirectory.from_config(config).get_heads()
+    heads = _script_directory().get_heads()
     if len(heads) != 1:
         raise RuntimeError(f"Expected exactly one Alembic head, found: {heads}")
     return heads[0]
+
+
+def _database_revisions(connection) -> tuple[str, ...]:
+    return tuple(
+        connection.execute(
+            text(f"SELECT version_num FROM {ALEMBIC_VERSION_TABLE}")
+        ).scalars()
+    )
+
+
+def _validate_supported_upgrade_revisions(connection) -> tuple[str, ...]:
+    """Fail before Alembic mutates schemas older than the reviewed baseline."""
+    revisions = _database_revisions(connection)
+    script = _script_directory()
+    unsupported = []
+    for revision in revisions:
+        try:
+            lineage = {
+                candidate.revision
+                for candidate in script.iterate_revisions(revision, "base")
+            }
+        except ResolutionError:
+            unsupported.append(revision)
+            continue
+        if MINIMUM_SUPPORTED_UPGRADE_REVISION not in lineage:
+            unsupported.append(revision)
+
+    if unsupported:
+        unsupported_display = ", ".join(sorted(unsupported))
+        raise RuntimeError(
+            "Database revision(s) predate or fall outside the minimum "
+            "supported in-place upgrade baseline "
+            f"{MINIMUM_SUPPORTED_UPGRADE_REVISION}: "
+            f"{unsupported_display}. Restore a verified backup and use a "
+            "reviewed baseline migration; never stamp a legacy schema blindly."
+        )
+    return revisions
+
+
+def _migration_mode(connection) -> str:
+    """Return ``bootstrap`` or ``upgrade`` without mutating the schema."""
+    inspector = inspect(connection)
+    tables = set(inspector.get_table_names())
+    views = set(inspector.get_view_names())
+    has_version_table = ALEMBIC_VERSION_TABLE in tables
+    application_relations = tables | views
+    if has_version_table:
+        application_relations.remove(ALEMBIC_VERSION_TABLE)
+
+    revisions = ()
+    if has_version_table:
+        revisions = _database_revisions(connection)
+        if any(
+            not isinstance(revision, str) or not revision.strip()
+            for revision in revisions
+        ):
+            raise RuntimeError("Malformed Alembic revision metadata")
+
+    if revisions:
+        if not application_relations:
+            raise RuntimeError(
+                "Alembic revision metadata exists without an application schema"
+            )
+        return "upgrade"
+
+    if application_relations:
+        raise RuntimeError(
+            "A non-empty application schema has no recorded Alembic revision"
+        )
+    return "bootstrap"
+
 
 def main():
     head_revision = get_head_revision()
@@ -52,93 +136,73 @@ def main():
     sa_url = url
     try:
         engine = create_engine(sa_url, pool_pre_ping=True)
-    except Exception as e:
-        print(f"[migrate_upgrade] Failed to create engine: {e}")
-        return
+    except Exception as exc:
+        print(
+            f"[migrate_upgrade] Failed to create engine ({type(exc).__name__}).",
+            file=sys.stderr,
+        )
+        raise
 
-    use_create_all = False
+    bootstrap_attempted = False
+    try:
+        with engine.begin() as conn:  # transaction
+            migration_mode = _migration_mode(conn)
 
-    with engine.begin() as conn:  # transaction
-        inspector = inspect(conn)
-        tables = inspector.get_table_names()
-        has_version = "alembic_version" in tables
-        core_tables_present = "user" in tables
+            if migration_mode == "upgrade":
+                _validate_supported_upgrade_revisions(conn)
+                print("[migrate_upgrade] Normal migration path (versioned schema).")
+            else:
+                print(
+                    "[migrate_upgrade] Empty application schema detected. "
+                    "Will use db.create_all() + stamp."
+                )
+                # Keep model creation and the revision stamp in one transaction
+                # so a failed bootstrap cannot leave an unversioned partial
+                # schema.
+                bootstrap_attempted = True
+                project_root = os.path.dirname(os.path.abspath(__file__))
+                if project_root not in sys.path:
+                    sys.path.insert(0, project_root)
+                from src.main import app as _app  # type: ignore
+                from src.models.assessment import db as _db
 
-        if not core_tables_present:
-            # Fresh or empty DB (alembic_version may or may not exist with no rows).
-            # The sprint13 migration is a stub, so flask db upgrade would fail.
-            # Use db.create_all() to create all tables from current models instead.
-            print("[migrate_upgrade] Fresh DB detected (no core tables). Will use db.create_all() + stamp.")
-            use_create_all = True
-        elif not has_version and core_tables_present:
-            # Legacy schema without Alembic metadata: preserve its known schema
-            # baseline, then run only migrations added since that release.
-            print("[migrate_upgrade] Legacy schema detected (tables exist, no alembic_version).")
-            # Create version table & stamp the supported legacy baseline.
-            # VARCHAR(255): some later revision ids (e.g. 20260720_03_private_knowledge_context)
-            # exceed Alembic's default VARCHAR(32) and would truncate-error on stamp/insert.
-            conn.execute(text("CREATE TABLE IF NOT EXISTS alembic_version (version_num VARCHAR(255) NOT NULL)"))
-            # Clear any existing row just in case
-            try:
-                conn.execute(text("DELETE FROM alembic_version"))
-            except Exception:
-                pass
-            conn.execute(text("INSERT INTO alembic_version (version_num) VALUES (:v)"), {"v": LEGACY_BASELINE_REVISION})
-            print(f"[migrate_upgrade] Stamped legacy baseline {LEGACY_BASELINE_REVISION}.")
-            # Continue through the normal Alembic upgrade below.  Stamping the
-            # latest revision here would silently skip any newer migrations.
-        else:
-            print("[migrate_upgrade] Normal migration path (version table present and core tables exist).")
+                with _app.app_context():
+                    _db.metadata.create_all(bind=conn)
+                    conn.execute(text(f"DROP TABLE IF EXISTS {ALEMBIC_VERSION_TABLE}"))
+                    conn.execute(
+                        text(
+                            f"CREATE TABLE {ALEMBIC_VERSION_TABLE} ("
+                            "version_num VARCHAR(255) NOT NULL, "
+                            "CONSTRAINT alembic_version_pkc "
+                            "PRIMARY KEY (version_num))"
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            f"INSERT INTO {ALEMBIC_VERSION_TABLE} "
+                            "(version_num) VALUES (:v)"
+                        ),
+                        {"v": head_revision},
+                    )
+    except Exception as exc:
+        operation = (
+            "db.create_all() bootstrap"
+            if bootstrap_attempted
+            else "Schema inspection"
+        )
+        print(
+            f"[migrate_upgrade] {operation} failed closed "
+            f"({type(exc).__name__}).",
+            file=sys.stderr,
+        )
+        raise
 
-    # Handle fresh DB: create all tables from models then stamp to head
-    if use_create_all:
-        try:
-            import sys
-            project_root = os.path.dirname(os.path.abspath(__file__))
-            if project_root not in sys.path:
-                sys.path.insert(0, project_root)
-            from src.main import app as _app  # type: ignore
-            from src.models.assessment import db as _db
-            # Import all model modules so db.create_all() knows every table
-            import src.models.venture_record   # noqa: F401
-            import src.models.founder_profile  # noqa: F401
-            import src.models.market_research  # noqa: F401
-            import src.models.business_development  # noqa: F401
-            import src.models.business_pillars  # noqa: F401
-            import src.models.concept_testing  # noqa: F401
-            import src.models.prototype_testing  # noqa: F401
-            import src.models.user_action  # noqa: F401
-            import src.models.venture  # noqa: F401
-            import src.models.data_consent_log  # noqa: F401
-            import src.models.external_connection  # noqa: F401
-            import src.models.benchmark_data  # noqa: F401
-            import src.models.email_send_log  # noqa: F401
-            import src.models.ecosystem    # noqa: F401
-            import src.models.onboarding   # noqa: F401
-            import src.models.subscription  # noqa: F401
-            import src.models.credits  # noqa: F401
-            import src.models.sandbox_execution_log  # noqa: F401
-            import src.models.sandbox_receipt  # noqa: F401
-            with _app.app_context():
-                _db.create_all()
-                print("[migrate_upgrade] db.create_all() complete.")
-                with _db.engine.connect() as conn2:
-                    # VARCHAR(255): see comment above the legacy-schema stamp for why
-                    # this can't be VARCHAR(32) — the head revision id itself is
-                    # longer than that once inserted below.
-                    conn2.execute(text(
-                        "CREATE TABLE IF NOT EXISTS alembic_version "
-                        "(version_num VARCHAR(255) NOT NULL)"
-                    ))
-                    conn2.execute(text("DELETE FROM alembic_version"))
-                    conn2.execute(text(
-                        "INSERT INTO alembic_version (version_num) VALUES (:v)"
-                    ), {"v": head_revision})
-                    conn2.commit()
-            print(f"[migrate_upgrade] Fresh DB bootstrapped and stamped to {head_revision}.")
-        except Exception as e:
-            print(f"[migrate_upgrade] db.create_all() bootstrap failed: {e}")
-            raise  # Re-raise so entrypoint knows it failed
+    if bootstrap_attempted:
+        print("[migrate_upgrade] db.create_all() complete.")
+        print(
+            "[migrate_upgrade] Fresh DB bootstrapped and stamped to "
+            f"{head_revision}."
+        )
         return
 
     # Already-versioned DB -> run upgrade() normally
@@ -148,9 +212,15 @@ def main():
         with app.app_context():
             upgrade()
             print("[migrate_upgrade] Standard upgrade to head complete.")
-    except Exception as e:
-        print(f"[migrate_upgrade] Upgrade failed: {e}")
+    except Exception as exc:
+        print(
+            f"[migrate_upgrade] Upgrade failed ({type(exc).__name__}).",
+            file=sys.stderr,
+        )
         raise
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        raise SystemExit(1) from None

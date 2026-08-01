@@ -44,9 +44,13 @@ def change_password():
         db.session.commit()
         current_app.logger.info('[Account] Password changed for user %s', user.id)
         return jsonify({'success': True, 'message': 'Password changed successfully'})
-    except Exception:
+    except Exception as exc:
         db.session.rollback()
-        current_app.logger.exception('[Account] change_password error user_id=%d', user.id)
+        current_app.logger.error(
+            '[Account] change_password error user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to update password'}), 500
 
 
@@ -80,7 +84,11 @@ def update_me():
         user.username = new_username
         db.session.commit()
         return jsonify({'success': True, 'user': user.to_dict()})
-    except Exception:
+    except Exception as exc:
         db.session.rollback()
-        current_app.logger.exception('[Account] update_me error user_id=%d', user.id)
+        current_app.logger.error(
+            '[Account] update_me error user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to update profile'}), 500

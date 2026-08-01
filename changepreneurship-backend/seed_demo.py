@@ -86,10 +86,16 @@ def seed_demo_user():
         
         print(f"\n✅ Demo user created successfully!")
         print(f"   Username: demo")
-        print(f"   Password: demo123")
         print(f"   Email: demo@test.com")
         print(f"   Assessments: 7/7 completed (100%)")
         print(f"   Total responses: 35\n")
 
 if __name__ == "__main__":
-    seed_demo_user()
+    try:
+        seed_demo_user()
+    except Exception as exc:
+        print(
+            f"Demo fixture creation failed ({type(exc).__name__})",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from None

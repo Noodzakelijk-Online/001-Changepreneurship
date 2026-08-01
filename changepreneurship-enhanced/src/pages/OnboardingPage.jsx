@@ -21,121 +21,121 @@ import {
   Target, Shield, Rocket, ChevronRight,
 } from 'lucide-react';
 import { useAssessment } from '../contexts/AssessmentContext.jsx';
+import { useI18n } from '../contexts/I18nContext.jsx';
 import apiService from '../services/api.js';
+import { evaluateFoundationAnswers } from './onboardingClassification.js';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const ONBOARDING_KEY = 'cp_onboarding_v1_done';
 
 const STARTING_POINTS = [
-  { id: 'vague_idea',            icon: Lightbulb,  label: 'I have a rough idea',             desc: 'Something I want to explore but haven\'t fully defined yet',       targetSlug: 'self-discovery-assessment' },
-  { id: 'clear_idea',            icon: Target,     label: 'I have a clear concept',           desc: 'I know the problem and have a solution in mind',                   targetSlug: 'idea-discovery-assessment' },
-  { id: 'side_hustle',           icon: TrendingUp, label: 'I already have something going',   desc: 'Early traction, a few customers, or revenue',                      targetSlug: 'market-research' },
-  { id: 'no_idea',               icon: Brain,      label: 'No specific idea yet',             desc: 'I want to be entrepreneurial but don\'t know what to build',       targetSlug: 'self-discovery-assessment' },
-  { id: 'impact',                icon: Users,      label: 'Social / civic / mission',         desc: 'Non-profit, cooperative, community project, or social enterprise', targetSlug: 'self-discovery-assessment' },
-  { id: 'returning',             icon: Shield,     label: 'I\'ve tried before',               desc: 'Returning from a previous failed or paused venture',               targetSlug: 'self-discovery-assessment' },
+  { id: 'vague_idea',            icon: Lightbulb,  labelKey: 'onboarding.starting.vagueIdea.label', descKey: 'onboarding.starting.vagueIdea.desc', targetSlug: 'self-discovery-assessment' },
+  { id: 'clear_idea',            icon: Target,     labelKey: 'onboarding.starting.clearIdea.label', descKey: 'onboarding.starting.clearIdea.desc', targetSlug: 'idea-discovery-assessment' },
+  { id: 'side_hustle',           icon: TrendingUp, labelKey: 'onboarding.starting.sideHustle.label', descKey: 'onboarding.starting.sideHustle.desc', targetSlug: 'market-research' },
+  { id: 'no_idea',               icon: Brain,      labelKey: 'onboarding.starting.noIdea.label', descKey: 'onboarding.starting.noIdea.desc', targetSlug: 'self-discovery-assessment' },
+  { id: 'impact',                icon: Users,      labelKey: 'onboarding.starting.impact.label', descKey: 'onboarding.starting.impact.desc', targetSlug: 'self-discovery-assessment' },
+  { id: 'returning',             icon: Shield,     labelKey: 'onboarding.starting.returning.label', descKey: 'onboarding.starting.returning.desc', targetSlug: 'self-discovery-assessment' },
   // P5-3: additional starting points
-  { id: 'team_venture',          icon: Users,      label: 'Team venture',                     desc: 'Two or more co-founders starting together',                        targetSlug: 'self-discovery-assessment' },
-  { id: 'regulated_high_risk',   icon: Shield,     label: 'High-risk or regulated domain',    desc: 'Health, finance, legal, pharma, crypto, or other regulated space',  targetSlug: 'self-discovery-assessment' },
-  { id: 'restart_after_failure', icon: Rocket,     label: 'Restarting after a failure',       desc: 'A previous venture ended — starting fresh with experience',         targetSlug: 'self-discovery-assessment' },
+  { id: 'team_venture',          icon: Users,      labelKey: 'onboarding.starting.team.label', descKey: 'onboarding.starting.team.desc', targetSlug: 'self-discovery-assessment' },
+  { id: 'regulated_high_risk',   icon: Shield,     labelKey: 'onboarding.starting.regulated.label', descKey: 'onboarding.starting.regulated.desc', targetSlug: 'self-discovery-assessment' },
+  { id: 'restart_after_failure', icon: Rocket,     labelKey: 'onboarding.starting.restart.label', descKey: 'onboarding.starting.restart.desc', targetSlug: 'self-discovery-assessment' },
 ];
 
 const FOUNDATION_QUESTIONS = [
   {
     id: 'q_problem',
-    question: 'In one sentence — what problem are you trying to solve?',
-    placeholder: 'e.g. Small business owners waste hours on invoicing that could be automated...',
-    hint: 'If you don\'t know yet, write what frustrates you most.',
+    questionKey: 'onboarding.question.problem.question', placeholderKey: 'onboarding.question.problem.placeholder', hintKey: 'onboarding.question.problem.hint',
   },
   {
     id: 'q_who',
-    question: 'Who specifically has this problem?',
-    placeholder: 'e.g. Freelancers with 5-20 clients who are not accountants...',
-    hint: 'The more specific, the better. Avoid "everyone" or "all businesses".',
+    questionKey: 'onboarding.question.who.question', placeholderKey: 'onboarding.question.who.placeholder', hintKey: 'onboarding.question.who.hint',
   },
   {
     id: 'q_evidence',
-    question: 'What proof do you have that this problem is real and painful?',
-    placeholder: 'e.g. I\'ve heard this complaint from 3 colleagues, or I spent 6 hours last month on this...',
-    hint: 'Personal experience counts. Zero evidence is also an honest answer.',
+    type: 'select',
+    questionKey: 'onboarding.question.evidence.question', hintKey: 'onboarding.question.evidence.hint',
+    options: [
+      { value: 'none', labelKey: 'onboarding.question.evidence.option.none' },
+      { value: 'personalExperience', labelKey: 'onboarding.question.evidence.option.personal' },
+      { value: 'customerConversations', labelKey: 'onboarding.question.evidence.option.conversations' },
+      { value: 'validated', labelKey: 'onboarding.question.evidence.option.validated' },
+    ],
   },
   {
     id: 'q_runway',
-    question: 'How many months could you cover your basic living costs without new income?',
-    placeholder: 'e.g. 3 months, 12 months, currently employed so indefinitely...',
-    hint: 'Be honest — this affects what you should do next.',
+    type: 'select',
+    questionKey: 'onboarding.question.runway.question', hintKey: 'onboarding.question.runway.hint',
+    options: [
+      { value: 'none', labelKey: 'onboarding.question.runway.option.none' },
+      { value: 'underThreeMonths', labelKey: 'onboarding.question.runway.option.underThree' },
+      { value: 'threeToSixMonths', labelKey: 'onboarding.question.runway.option.threeToSix' },
+      { value: 'sixPlusMonths', labelKey: 'onboarding.question.runway.option.sixPlus' },
+    ],
   },
   {
     id: 'q_time',
-    question: 'How many hours per week can you realistically dedicate to this right now?',
-    placeholder: 'e.g. 5 hours on weekends, 20 hours as a side project, full-time...',
-    hint: 'Not what you wish — what is actually available this week.',
+    type: 'select',
+    questionKey: 'onboarding.question.time.question', hintKey: 'onboarding.question.time.hint',
+    options: [
+      { value: 'none', labelKey: 'onboarding.question.time.option.none' },
+      { value: 'underFiveHours', labelKey: 'onboarding.question.time.option.underFive' },
+      { value: 'fiveToFifteenHours', labelKey: 'onboarding.question.time.option.fiveToFifteen' },
+      { value: 'fifteenPlusHours', labelKey: 'onboarding.question.time.option.fifteenPlus' },
+    ],
   },
   // P5-3: additional high-signal questions
   {
     id: 'q_fear',
-    question: 'What is your biggest fear or risk with this venture?',
-    placeholder: 'e.g. Wasting 2 years and not getting any customers, or competitors already exist...',
-    hint: 'Honest answers here help the platform route you to the right support.',
+    questionKey: 'onboarding.question.fear.question', placeholderKey: 'onboarding.question.fear.placeholder', hintKey: 'onboarding.question.fear.hint',
   },
   {
     id: 'q_regulatory',
-    question: 'Is your idea in a regulated or legally sensitive domain?',
-    placeholder: 'e.g. Healthcare, finance, food, children, data privacy, crypto, weapons...',
-    hint: 'If yes, special guidance applies. Leave blank if not applicable.',
+    type: 'select',
+    questionKey: 'onboarding.question.regulatory.question', hintKey: 'onboarding.question.regulatory.hint',
+    options: [
+      { value: 'no', labelKey: 'onboarding.question.regulatory.option.no' },
+      { value: 'unsure', labelKey: 'onboarding.question.regulatory.option.unsure' },
+      { value: 'yes', labelKey: 'onboarding.question.regulatory.option.yes' },
+    ],
   },
 ];
 
 // ─── Simple risk calculator ───────────────────────────────────────────────────
 
-function calcSnapshot(startingPoint, answers) {
-  const runway     = (answers.q_runway     || '').toLowerCase();
-  const time       = (answers.q_time       || '').toLowerCase();
-  const evidence   = (answers.q_evidence   || '').toLowerCase();
-  const problem    = answers.q_problem     || '';
-  const who        = answers.q_who         || '';
-  const regulatory = (answers.q_regulatory || '').toLowerCase();
+function calcSnapshot(startingPoint, answers, t) {
+  const { hasRunway, hasTime, hasEvidence, hasProblem, hasWho, isRegulated } =
+    evaluateFoundationAnswers(startingPoint, answers);
 
-  const hasRunway   = !['0', 'none', 'nothing', 'zero', 'no money', 'broke'].some(w => runway.includes(w));
-  const hasTime     = !['0', 'no time', 'none', 'not available'].some(w => time.includes(w));
-  const hasEvidence = !['none', 'no proof', 'zero', 'nothing'].some(w => evidence.includes(w)) && evidence.length > 10;
-  const hasProblem  = problem.length > 20;
-  const hasWho      = who.length > 15 && !who.toLowerCase().includes('everyone');
-
-  // P5-3: regulated detection
-  const REGULATED_KW = ['health', 'medical', 'pharma', 'finance', 'bank', 'insurance', 'legal', 'crypto', 'child', 'school', 'gdpr', 'fda', 'hipaa', 'weapon', 'gambling', 'cannabis'];
-  const combinedText = [problem, who, regulatory].join(' ').toLowerCase();
-  const isRegulated = startingPoint === 'regulated_high_risk' || REGULATED_KW.some(k => combinedText.includes(k));
-
-  let stage = 'Rough Idea Stage';
-  if (startingPoint === 'side_hustle') stage = 'Early Traction Stage';
-  else if (startingPoint === 'clear_idea' && hasEvidence) stage = 'Concept Validation Stage';
-  else if (startingPoint === 'no_idea') stage = 'Idea Discovery Stage';
-  else if (startingPoint === 'regulated_high_risk') stage = 'High-Risk / Regulated Stage';
-  else if (startingPoint === 'team_venture') stage = 'Team Venture Stage';
-  else if (startingPoint === 'restart_after_failure') stage = 'Restart Stage (prior experience)';
+  let stage = t('onboarding.snapshot.stage.rough');
+  if (startingPoint === 'side_hustle') stage = t('onboarding.snapshot.stage.traction');
+  else if (startingPoint === 'clear_idea' && hasEvidence) stage = t('onboarding.snapshot.stage.validation');
+  else if (startingPoint === 'no_idea') stage = t('onboarding.snapshot.stage.discovery');
+  else if (startingPoint === 'regulated_high_risk') stage = t('onboarding.snapshot.stage.regulated');
+  else if (startingPoint === 'team_venture') stage = t('onboarding.snapshot.stage.team');
+  else if (startingPoint === 'restart_after_failure') stage = t('onboarding.snapshot.stage.restart');
 
   const risks = [];
-  if (isRegulated)  risks.push('Regulated domain — legal/compliance review required before any public action');
-  if (!hasRunway)   risks.push('Financial runway is limited — avoid spending money before first validation');
-  if (!hasTime)     risks.push('Time availability is very limited — set a minimum weekly commitment');
-  if (!hasEvidence) risks.push('No market evidence yet — building before validation is the #1 cause of failure');
-  if (!hasProblem)  risks.push('Problem is not clearly defined — first step is problem articulation');
-  if (!hasWho)      risks.push('Target user is too broad — "everyone" is not a customer segment');
+  if (isRegulated)  risks.push(t('onboarding.snapshot.risk.regulated'));
+  if (!hasRunway)   risks.push(t('onboarding.snapshot.risk.runway'));
+  if (!hasTime)     risks.push(t('onboarding.snapshot.risk.time'));
+  if (!hasEvidence) risks.push(t('onboarding.snapshot.risk.evidence'));
+  if (!hasProblem)  risks.push(t('onboarding.snapshot.risk.problem'));
+  if (!hasWho)      risks.push(t('onboarding.snapshot.risk.who'));
 
-  const mainRisk = risks[0] || 'Move to Phase 1 to identify your specific readiness gaps';
+  const mainRisk = risks[0] || t('onboarding.snapshot.risk.default');
 
-  let nextStep = 'Complete Phase 1: Self Discovery to understand your founder readiness and get a personalised route';
-  if (isRegulated) nextStep = 'Get legal/compliance guidance first, then begin Phase 1: Self Discovery';
-  else if (startingPoint === 'side_hustle') nextStep = 'Complete Phase 3: Market Research to validate what\'s working and why';
-  else if (startingPoint === 'no_idea') nextStep = 'Complete Phase 1: Self Discovery to find which type of venture fits you';
-  else if (!hasEvidence) nextStep = 'Before building: talk to 5 potential customers about the problem (Phase 3 validation)';
+  let nextStep = t('onboarding.snapshot.next.default');
+  if (isRegulated) nextStep = t('onboarding.snapshot.next.regulated');
+  else if (startingPoint === 'side_hustle') nextStep = t('onboarding.snapshot.next.traction');
+  else if (startingPoint === 'no_idea') nextStep = t('onboarding.snapshot.next.discovery');
+  else if (!hasEvidence) nextStep = t('onboarding.snapshot.next.evidence');
 
   const cautions = [];
-  if (isRegulated)  cautions.push('Regulated domain needs legal/compliance review before public action');
-  if (!hasRunway)   cautions.push('Limited runway means validation should happen before meaningful spend');
-  if (!hasEvidence) cautions.push('No market evidence yet — use customer discovery before product work');
-  cautions.push('The canonical do-not-do list will be calculated after your Venture State is created');
+  if (isRegulated)  cautions.push(t('onboarding.snapshot.caution.regulated'));
+  if (!hasRunway)   cautions.push(t('onboarding.snapshot.caution.runway'));
+  if (!hasEvidence) cautions.push(t('onboarding.snapshot.caution.evidence'));
+  cautions.push(t('onboarding.snapshot.caution.canonical'));
 
   return { stage, mainRisk, nextStep, cautions: cautions.slice(0, 3), risks, isRegulated };
 }
@@ -143,6 +143,7 @@ function calcSnapshot(startingPoint, answers) {
 // ─── Step components ─────────────────────────────────────────────────────────
 
 function StepWelcome({ onNext }) {
+  const { t } = useI18n();
   return (
     <div className="max-w-2xl mx-auto text-center">
       {/* Brand mark */}
@@ -152,10 +153,9 @@ function StepWelcome({ onNext }) {
         </div>
       </div>
 
-      <h1 className="text-3xl font-bold text-white mb-4">Welcome to Changepreneurship</h1>
+      <h1 className="text-3xl font-bold text-white mb-4">{t('onboarding.welcome.title')}</h1>
       <p className="text-slate-400 text-lg leading-relaxed mb-10 max-w-xl mx-auto">
-        This is a guided venture-building system. It will help you test your readiness,
-        validate your idea, build the right foundations, and avoid preventable mistakes.
+        {t('onboarding.welcome.description')}
       </p>
 
       {/* Promise */}
@@ -163,10 +163,9 @@ function StepWelcome({ onNext }) {
         <div className="flex items-start gap-3">
           <CheckCircle2 className="h-5 w-5 text-indigo-400 mt-0.5 shrink-0" />
           <div>
-            <p className="text-sm font-semibold text-white mb-1">What this platform will do</p>
+            <p className="text-sm font-semibold text-white mb-1">{t('onboarding.welcome.promiseTitle')}</p>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Give you a first personalised view of where you stand, what risks exist,
-              and one concrete next step — based on honest assessment, not wishful thinking.
+              {t('onboarding.welcome.promise')}
             </p>
           </div>
         </div>
@@ -177,12 +176,9 @@ function StepWelcome({ onNext }) {
         <div className="flex items-start gap-3">
           <AlertTriangle className="h-5 w-5 text-yellow-400 mt-0.5 shrink-0" />
           <div>
-            <p className="text-sm font-semibold text-white mb-1">Important — read before continuing</p>
+            <p className="text-sm font-semibold text-white mb-1">{t('onboarding.welcome.warningTitle')}</p>
             <p className="text-sm text-slate-400 leading-relaxed">
-              This platform will <strong className="text-slate-300">not always tell you to move forward</strong>.
-              If your finances, time, evidence, or idea clarity are not strong enough yet,
-              it will tell you to pause, prepare, validate, or change direction first.
-              That is not failure — it is the point.
+              {t('onboarding.welcome.warning')}
             </p>
           </div>
         </div>
@@ -192,25 +188,26 @@ function StepWelcome({ onNext }) {
         onClick={onNext}
         className="inline-flex items-center gap-2 px-8 py-3.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold text-base hover:opacity-90 transition-opacity shadow-lg shadow-indigo-500/20"
       >
-        I understand — let's begin
+        {t('onboarding.welcome.start')}
         <ArrowRight className="h-5 w-5" />
       </button>
 
-      <p className="text-xs text-slate-600 mt-4">Takes about 5–10 minutes</p>
+      <p className="text-xs text-slate-600 mt-4">{t('onboarding.welcome.duration')}</p>
     </div>
   );
 }
 
 function StepStartingPoint({ onNext }) {
+  const { t } = useI18n();
   const [selected, setSelected] = useState(null);
 
   return (
     <div className="max-w-2xl mx-auto">
       <div className="text-center mb-10">
-        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">Step 1 of 3</p>
-        <h2 className="text-2xl font-bold text-white mb-3">Where are you starting from?</h2>
+        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">{t('onboarding.starting.step')}</p>
+        <h2 className="text-2xl font-bold text-white mb-3">{t('onboarding.starting.title')}</h2>
         <p className="text-slate-400 text-sm max-w-md mx-auto">
-          This helps the platform route you correctly. You can change it later.
+          {t('onboarding.starting.description')}
         </p>
       </div>
 
@@ -234,8 +231,8 @@ function StepStartingPoint({ onNext }) {
                   <Icon className={`h-5 w-5 ${active ? 'text-indigo-400' : 'text-slate-500'}`} />
                 </div>
                 <div>
-                  <p className={`text-sm font-semibold ${active ? 'text-white' : 'text-slate-300'}`}>{sp.label}</p>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">{sp.desc}</p>
+                  <p className={`text-sm font-semibold ${active ? 'text-white' : 'text-slate-300'}`}>{t(sp.labelKey)}</p>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">{t(sp.descKey)}</p>
                 </div>
               </div>
             </button>
@@ -249,7 +246,7 @@ function StepStartingPoint({ onNext }) {
           disabled={!selected}
           className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
         >
-          Continue
+          {t('onboarding.continue')}
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
@@ -258,6 +255,7 @@ function StepStartingPoint({ onNext }) {
 }
 
 function StepFoundationQuestions({ startingPoint: _startingPoint, onNext }) {
+  const { t } = useI18n();
   const [answers, setAnswers] = useState({});
   const [current, setCurrent] = useState(0);
   const q = FOUNDATION_QUESTIONS[current];
@@ -277,7 +275,7 @@ function StepFoundationQuestions({ startingPoint: _startingPoint, onNext }) {
   return (
     <div className="max-w-xl mx-auto">
       <div className="text-center mb-8">
-        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">Step 2 of 3 — Foundation Check</p>
+        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">{t('onboarding.questions.step')}</p>
         <div className="flex justify-center gap-1.5 mb-6">
           {FOUNDATION_QUESTIONS.map((_, i) => (
             <div
@@ -290,7 +288,7 @@ function StepFoundationQuestions({ startingPoint: _startingPoint, onNext }) {
             />
           ))}
         </div>
-        <p className="text-xs text-slate-500 mb-1">Question {current + 1} of {FOUNDATION_QUESTIONS.length}</p>
+        <p className="text-xs text-slate-500 mb-1">{t('onboarding.questions.question')} {current + 1} {t('onboarding.questions.of')} {FOUNDATION_QUESTIONS.length}</p>
       </div>
 
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 mb-4">
@@ -301,21 +299,34 @@ function StepFoundationQuestions({ startingPoint: _startingPoint, onNext }) {
               AI
             </div>
             <p className="text-sm text-slate-400 leading-relaxed">
-              I'm going to ask you five foundation questions. Answer honestly — I will use your answers to give you
-              a real picture of where you stand. I won't tell you what you want to hear. I will tell you what's true.
+              {t('onboarding.questions.intro')}
             </p>
           </div>
         )}
 
-        <h3 className="text-base font-semibold text-white mb-2">{q.question}</h3>
-        <p className="text-xs text-slate-500 mb-4">{q.hint}</p>
-        <textarea
-          value={value}
-          onChange={e => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-          placeholder={q.placeholder}
-          rows={3}
-          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 resize-none"
-        />
+        <h3 className="text-base font-semibold text-white mb-2">{t(q.questionKey)}</h3>
+        <p className="text-xs text-slate-500 mb-4">{t(q.hintKey)}</p>
+        {q.type === 'select' ? (
+          <select
+            value={value}
+            onChange={e => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+            aria-label={t(q.questionKey)}
+            className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-indigo-500/50 focus:outline-none"
+          >
+            <option value="">{t('onboarding.questions.chooseOption')}</option>
+            {q.options.map(option => (
+              <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+            ))}
+          </select>
+        ) : (
+          <textarea
+            value={value}
+            onChange={e => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+            placeholder={t(q.placeholderKey)}
+            rows={3}
+            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 resize-none"
+          />
+        )}
       </div>
 
       <div className="flex justify-end">
@@ -324,7 +335,7 @@ function StepFoundationQuestions({ startingPoint: _startingPoint, onNext }) {
           disabled={!value.trim()}
           className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
         >
-          {isLast ? 'Show my snapshot' : 'Next question'}
+          {isLast ? t('onboarding.questions.snapshot') : t('onboarding.questions.next')}
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
@@ -332,16 +343,17 @@ function StepFoundationQuestions({ startingPoint: _startingPoint, onNext }) {
   );
 }
 
-function StepSnapshot({ startingPoint, answers, onFinish }) {
-  const snap = calcSnapshot(startingPoint, answers);
+function StepSnapshot({ startingPoint, answers, onFinish, saving }) {
+  const { t } = useI18n();
+  const snap = calcSnapshot(startingPoint, answers, t);
   const sp   = STARTING_POINTS.find(s => s.id === startingPoint);
 
   return (
     <div className="max-w-2xl mx-auto">
       <div className="text-center mb-8">
-        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">Step 3 of 3 — Your Initial Snapshot</p>
-        <h2 className="text-2xl font-bold text-white mb-2">Here is where you stand</h2>
-        <p className="text-slate-400 text-sm">Based on your answers. This is not a final assessment — it is your starting point.</p>
+        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">{t('onboarding.snapshot.step')}</p>
+        <h2 className="text-2xl font-bold text-white mb-2">{t('onboarding.snapshot.title')}</h2>
+        <p className="text-slate-400 text-sm">{t('onboarding.snapshot.description')}</p>
       </div>
 
       <div className="space-y-4 mb-8">
@@ -352,10 +364,9 @@ function StepSnapshot({ startingPoint, answers, onFinish }) {
             <div className="flex items-start gap-2">
               <Shield className="h-4 w-4 text-red-400 mt-0.5 shrink-0" />
               <div>
-                <p className="text-xs font-bold text-red-400 uppercase tracking-widest mb-1">Regulated / High-Risk Domain</p>
+                <p className="text-xs font-bold text-red-400 uppercase tracking-widest mb-1">{t('onboarding.snapshot.regulatedTitle')}</p>
                 <p className="text-sm text-red-300">
-                  Your venture appears to be in a regulated or legally sensitive space. Legal and compliance
-                  review is required before any public action, fundraising, or product launch.
+                  {t('onboarding.snapshot.regulated')}
                 </p>
               </div>
             </div>
@@ -364,9 +375,9 @@ function StepSnapshot({ startingPoint, answers, onFinish }) {
 
         {/* Stage */}
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">Current starting point</p>
+          <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">{t('onboarding.snapshot.startingPoint')}</p>
           <p className="text-white font-semibold">{snap.stage}</p>
-          {sp && <p className="text-xs text-slate-500 mt-1">{sp.label}: {sp.desc}</p>}
+          {sp && <p className="text-xs text-slate-500 mt-1">{t(sp.labelKey)}: {t(sp.descKey)}</p>}
         </div>
 
         {/* Main risk */}
@@ -374,7 +385,7 @@ function StepSnapshot({ startingPoint, answers, onFinish }) {
           <div className="flex items-start gap-2">
             <AlertTriangle className="h-4 w-4 text-red-400 mt-0.5 shrink-0" />
             <div>
-              <p className="text-xs font-bold text-red-400 uppercase tracking-widest mb-1">Main risk detected</p>
+              <p className="text-xs font-bold text-red-400 uppercase tracking-widest mb-1">{t('onboarding.snapshot.mainRisk')}</p>
               <p className="text-sm text-slate-300">{snap.mainRisk}</p>
               {snap.risks.length > 1 && (
                 <ul className="mt-2 space-y-1">
@@ -394,7 +405,7 @@ function StepSnapshot({ startingPoint, answers, onFinish }) {
           <div className="flex items-start gap-2">
             <Rocket className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
             <div>
-              <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-1">Recommended next step</p>
+              <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-1">{t('onboarding.snapshot.nextStep')}</p>
               <p className="text-sm text-slate-300">{snap.nextStep}</p>
             </div>
           </div>
@@ -403,7 +414,7 @@ function StepSnapshot({ startingPoint, answers, onFinish }) {
         {/* Initial cautions; canonical do-not-do comes from Venture State after save */}
         {snap.cautions.length > 0 && (
           <div className="bg-yellow-500/5 border border-yellow-500/15 rounded-xl p-4">
-            <p className="text-xs font-bold text-yellow-400 uppercase tracking-widest mb-2">Initial cautions</p>
+            <p className="text-xs font-bold text-yellow-400 uppercase tracking-widest mb-2">{t('onboarding.snapshot.cautions')}</p>
             <ul className="space-y-1">
               {snap.cautions.map((d, i) => (
                 <li key={i} className="text-xs text-slate-400 flex items-start gap-1.5">
@@ -421,17 +432,17 @@ function StepSnapshot({ startingPoint, answers, onFinish }) {
           AI
         </div>
         <p className="text-sm text-slate-400 leading-relaxed">
-          This is your starting point. The platform will guide you through each phase and update this picture
-          as your answers and evidence evolve. Your next step is to begin Phase 1.
+          {t('onboarding.snapshot.signoff')}
         </p>
       </div>
 
       <button
         onClick={onFinish}
+        disabled={saving}
         className="w-full flex items-center justify-center gap-2 px-6 py-4 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold hover:opacity-90 transition-opacity shadow-lg shadow-indigo-500/20"
       >
-        Start Phase 1: Self Discovery
-        <ArrowRight className="h-5 w-5" />
+        {saving ? t('onboarding.saving') : t('onboarding.snapshot.startPhase')}
+        {saving ? <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : <ArrowRight className="h-5 w-5" />}
       </button>
     </div>
   );
@@ -450,6 +461,7 @@ export function isOnboardingDone() {
 export default function OnboardingPage() {
   const navigate = useNavigate();
   const { setStartingPoint } = useAssessment();
+  const { t } = useI18n();
   const [step, setStep]                   = useState(0); // 0 welcome, 1 start, 2 questions, 3 snapshot
   const [startingPoint, setLocalStartingPoint] = useState(null);
   const [answers, setAnswers]             = useState({});
@@ -462,22 +474,23 @@ export default function OnboardingPage() {
 
     // P1-1: Backend save is required — not optional. Do not navigate if it fails.
     try {
-      const headers = apiService.getHeaders();
+      const requestSession = apiService.captureSession();
+      const headers = apiService.getHeaders(requestSession);
       if (!headers.Authorization || !headers.Authorization.startsWith('Bearer ')) {
-        setSaveError('Session expired. Please log in again.');
+        setSaveError(t('onboarding.error.sessionExpired'));
         setSaving(false);
         return;
       }
 
-      const response = await fetch('/api/v1/onboarding/intake', {
+      const response = await fetch(`${apiService.getApiBaseUrl()}/v1/onboarding/intake`, {
         method: 'POST',
         headers,
         credentials: 'include',
         body: JSON.stringify({ starting_point: startingPoint, answers }),
       })
-      const result = await apiService.handleResponse(response);
+      const result = await apiService.handleResponse(response, requestSession);
       if (!result.success) {
-        setSaveError(result.error || 'Failed to save onboarding. Please try again.');
+        setSaveError(result.error || t('onboarding.error.save'));
         setSaving(false);
         return;
       }
@@ -491,7 +504,7 @@ export default function OnboardingPage() {
         return;
       }
     } catch (_err) {
-      setSaveError('Network error — could not save onboarding. Please check your connection and try again.');
+      setSaveError(t('onboarding.error.network'));
       setSaving(false);
       return;
     }

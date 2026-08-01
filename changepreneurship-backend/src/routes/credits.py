@@ -34,5 +34,6 @@ def get_history():
     if error:
         return jsonify(error), code
 
-    limit = min(request.args.get('limit', default=50, type=int) or 50, 200)
+    requested_limit = request.args.get('limit', default=50, type=int)
+    limit = min(max(requested_limit or 50, 1), 200)
     return jsonify({'entries': credit_service.get_history(user.id, limit=limit)}), 200

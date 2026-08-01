@@ -37,6 +37,8 @@ const MarketResearchTools = () => {
     isProfileDetected,
     getSkippedQuestions,
     processQuestionsWithAdaptiveLogic,
+    saveStates,
+    retryFailedSaves,
   } = useAssessment()
 
   const profileType = getUserProfileType()
@@ -144,6 +146,8 @@ const MarketResearchTools = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
+      saveState={saveStates.market_research}
+      onRetrySave={() => retryFailedSaves('market_research')}
       sectionProgress={sectionProgress}
       onNext={() => completePhase('market_research', () => updatePhase('business_pillars'))}
       nextLabel="Next Phase: Business Pillars"

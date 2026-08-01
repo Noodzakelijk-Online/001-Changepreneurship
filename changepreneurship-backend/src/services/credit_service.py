@@ -12,6 +12,7 @@ monthly cap — no hidden meter, no surprise debt.
 from __future__ import annotations
 
 from datetime import datetime
+import math
 from typing import Optional
 
 from src.models.assessment import db, User
@@ -55,10 +56,11 @@ def get_balance(user_id: int) -> dict:
 
 
 def get_history(user_id: int, limit: int = 50) -> list[dict]:
+    limit = min(max(limit, 1), 200)
     rows = (
         CreditLedgerEntry.query
         .filter_by(user_id=user_id)
-        .order_by(CreditLedgerEntry.created_at.desc())
+        .order_by(CreditLedgerEntry.created_at.desc(), CreditLedgerEntry.id.desc())
         .limit(limit)
         .all()
     )
@@ -79,6 +81,7 @@ def charge(
     output_tokens: int = 0,
     provider: Optional[str] = None,
     model: Optional[str] = None,
+    attempt_key: Optional[str] = None,
 ) -> tuple[bool, dict]:
     """
     Attempt to charge a metered action. Returns (allowed, info).
@@ -91,6 +94,31 @@ def charge(
     """
     account = get_or_create_account(user_id, for_update=True)
     credits_needed = billed_credits_for(actual_cost_eur)
+
+    if attempt_key is not None:
+        if not isinstance(attempt_key, str) or not attempt_key or len(attempt_key) > 255:
+            raise ValueError("Attempt key must be a non-empty string of at most 255 characters")
+        pending_attempt = (
+            CreditLedgerEntry.query
+            .filter_by(
+                user_id=user_id,
+                action_type=action_type,
+                status=STATUS_CHARGED,
+                description=attempt_key,
+            )
+            .first()
+        )
+        if pending_attempt is not None:
+            # Release the account lock without changing the balance. A
+            # REFUNDED attempt is intentionally retryable; a CHARGED marker is
+            # cleared only after the result is durably published for reuse.
+            current_balance = account.balance
+            db.session.commit()
+            return False, {
+                'error': 'ACTION_IN_PROGRESS',
+                'balance': current_balance,
+                'required': credits_needed,
+            }
 
     if credits_needed > 0:
         if account.balance < credits_needed:
@@ -119,7 +147,7 @@ def charge(
         account_id=account.id,
         action_type=action_type,
         category=category,
-        description=description,
+        description=attempt_key or description,
         actual_cost_eur=actual_cost_eur,
         input_tokens=max(0, int(input_tokens or 0)),
         output_tokens=max(0, int(output_tokens or 0)),
@@ -132,7 +160,53 @@ def charge(
     db.session.add(entry)
     db.session.commit()
 
-    return True, {'entry': entry.to_dict(), 'balance': account.balance}
+    return True, {
+        'entry': entry.to_dict(),
+        'balance': account.balance,
+        'attempt_key': attempt_key,
+    }
+
+
+def resolve_attempt(
+    entry_id: int,
+    user_id: int,
+    attempt_key: str,
+    description: Optional[str] = None,
+) -> bool:
+    """Clear a pending-attempt fence after settlement and result publication.
+
+    The account lock serializes this transition with ``charge()`` so another
+    request either observes the CHARGED fence or its completed removal.
+    """
+    account = (
+        CreditAccount.query
+        .filter_by(user_id=user_id)
+        .with_for_update()
+        .first()
+    )
+    if account is None:
+        db.session.rollback()
+        return False
+    entry = (
+        CreditLedgerEntry.query
+        .filter_by(
+            id=entry_id,
+            user_id=user_id,
+            account_id=account.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if (
+        entry is None
+        or entry.status != STATUS_CHARGED
+        or entry.description != attempt_key
+    ):
+        db.session.rollback()
+        return False
+    entry.description = description
+    db.session.commit()
+    return True
 
 
 def settle_quote(
@@ -158,6 +232,19 @@ def settle_quote(
     db.session.refresh(entry)
     if entry.status != STATUS_CHARGED:
         return None
+    if isinstance(input_tokens, bool) or not isinstance(input_tokens, int):
+        raise ValueError("Actual input usage must be an integer")
+    if isinstance(output_tokens, bool) or not isinstance(output_tokens, int):
+        raise ValueError("Actual output usage must be an integer")
+    if input_tokens < 0 or output_tokens < 0:
+        raise ValueError("Actual token usage must not be negative")
+    actual_cost_eur = float(actual_cost_eur)
+    if not math.isfinite(actual_cost_eur) or actual_cost_eur < 0:
+        raise ValueError("Actual usage cost must be finite and non-negative")
+    if input_tokens > entry.input_tokens or output_tokens > entry.output_tokens:
+        raise ValueError("Actual token usage exceeds the approved usage quote")
+    if actual_cost_eur > entry.actual_cost_eur:
+        raise ValueError("Actual usage cost exceeds the approved usage quote")
     actual_credits = billed_credits_for(actual_cost_eur)
     if actual_credits > entry.billed_credits:
         raise ValueError("Actual usage exceeds the approved usage quote")
@@ -185,6 +272,8 @@ def grant_paid_credits(
     amount_eur: float,
     provider: str,
     provider_reference: str,
+    *,
+    commit: bool = True,
 ) -> tuple[dict, bool]:
     """Credit a verified payment exactly once.
 
@@ -194,9 +283,24 @@ def grant_paid_credits(
     """
     if credits <= 0 or amount_eur <= 0 or not provider_reference:
         raise ValueError("A positive credit purchase with a provider reference is required")
+
+    def existing_receipt(entry: CreditLedgerEntry) -> dict:
+        if (
+            entry.user_id != user_id
+            or entry.payment_provider != provider
+            or entry.billed_credits != -credits
+            or round(entry.actual_cost_eur * 100)
+            != round(amount_eur * 100)
+            or entry.status != STATUS_CREDITED
+        ):
+            raise ValueError(
+                "Provider reference does not match this credit purchase"
+            )
+        return entry.to_dict()
+
     existing = CreditLedgerEntry.query.filter_by(provider_reference=provider_reference).first()
     if existing:
-        return existing.to_dict(), False
+        return existing_receipt(existing), False
 
     account = get_or_create_account(user_id, for_update=True)
     # A concurrent webhook may have committed the same provider reference
@@ -209,7 +313,7 @@ def grant_paid_credits(
         .first()
     )
     if existing:
-        receipt = existing.to_dict()
+        receipt = existing_receipt(existing)
         db.session.rollback()
         return receipt, False
 
@@ -230,7 +334,10 @@ def grant_paid_credits(
         status=STATUS_CREDITED,
     )
     db.session.add(entry)
-    db.session.commit()
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
     return entry.to_dict(), True
 
 
@@ -254,3 +361,12 @@ def refund(entry_id: int, user_id: int) -> bool:
     entry.refunded_at = datetime.utcnow()
     db.session.commit()
     return True
+
+
+def is_refund_confirmed(entry_id: int, user_id: int) -> bool:
+    """Prove that a reserved charge is already durably refunded."""
+    entry = CreditLedgerEntry.query.filter_by(id=entry_id, user_id=user_id).first()
+    if not entry:
+        return False
+    db.session.refresh(entry)
+    return entry.status == STATUS_REFUNDED

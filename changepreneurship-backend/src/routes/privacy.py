@@ -63,7 +63,8 @@ def delete_account():
     receipt = _privacy_svc.delete_account(user.id)
 
     if not receipt.get('is_complete') and receipt.get('error'):
-        return jsonify(receipt), 409 if receipt.get('code') == 'active_subscription' else 500
+        conflict_codes = {'active_subscription', 'pending_credit_checkout'}
+        return jsonify(receipt), 409 if receipt.get('code') in conflict_codes else 500
 
     # A success receipt is returned only after the complete purge commits.
     return jsonify(receipt), 200
@@ -92,6 +93,10 @@ def get_connected_accounts():
                 for c in connections
             ]
         }), 200
-    except Exception:
-        logger.exception('[Privacy] get_connected_accounts failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Privacy] get_connected_accounts failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Connected accounts could not be loaded'}), 500

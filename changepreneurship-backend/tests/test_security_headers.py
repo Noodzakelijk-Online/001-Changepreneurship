@@ -57,4 +57,7 @@ def test_production_csrf_check_rejects_cookie_auth_without_origin_or_referer(cli
     response = client.post('/api/auth/logout')
 
     assert response.status_code == 403
-    assert response.json == {'error': 'Forbidden'}
+    assert response.json == {
+        'error': 'Forbidden',
+        'success': False,
+    }

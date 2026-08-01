@@ -125,6 +125,13 @@ class EvidenceLedgerEntry(db.Model):
     __tablename__ = 'evidence_ledger_entry'
     __table_args__ = (
         db.Index('ix_evidence_ledger_entry_user_created_at', 'user_id', 'created_at'),
+        db.Index(
+            'ix_evidence_ledger_entry_user_venture_created_id',
+            'user_id',
+            'venture_id',
+            'created_at',
+            'id',
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)

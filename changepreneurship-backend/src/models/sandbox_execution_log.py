@@ -81,7 +81,7 @@ class SandboxExecutionLog(db.Model):
     # Result
     result_summary = db.Column(db.Text, nullable=True)
     status         = db.Column(db.String(20), nullable=False, default='PENDING')
-    # PENDING | DELIVERED | FAILED
+    # PENDING (contact may have occurred) | DELIVERED | FAILED (definitely unsent)
 
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 

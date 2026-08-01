@@ -1,16 +1,19 @@
 """Main Flask application - Changepreneurship Platform API"""
+import json
 import os
 import sys
 import importlib
 import pkgutil
 import click
+from http import HTTPStatus
 from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-from flask import Flask, send_from_directory, jsonify, request
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 from flask_migrate import Migrate
-from sqlalchemy import inspect, text
+from sqlalchemy import and_, func, inspect, or_, text
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from src.models.assessment import db
@@ -29,13 +32,17 @@ from src.models.ecosystem import VentureStateSnapshot, PhaseInvalidationLog, Evi
 from src.models.sandbox_execution_log import SandboxExecutionLog  # noqa: F401 P2-2
 from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
 from src.models.email_send_log import EmailSendLog  # noqa: F401 Sprint 3
+from src.utils.api_auth_contract import anonymous_access_reason
+from src.utils.auth import get_session_token
 from src.utils.limiter import limiter
+from src.utils.operator_safety_stop import operator_safety_stop_status
 from src.utils.production_config import is_production_environment, validate_production_environment
+from src.utils.redis_client import get_redis_client
+from src.services.upload_malware_scanner import UploadMalwareScanner
 from src.routes.user import user_bp
 from src.routes.auth import auth_bp
 from src.routes.assessment import assessment_bp
 from src.routes.analytics import analytics_bp
-from src.routes.principles import principles_bp
 from src.routes.purpose_discovery import purpose_discovery_bp
 from src.routes.mind_mapping import mind_mapping_bp  # LEGACY — /api/mind-mapping/* kept for backward compat only; canonical is /api/v1/mind-map
 from src.routes.value_zone_validator import value_zone_bp  # LEGACY — /api/value-zone/* kept for backward compat only; canonical is /api/v1/value-zone
@@ -86,6 +93,9 @@ from src.routes.workspaces import workspaces_bp
 
 _flask_env = os.getenv("FLASK_ENV", "development").strip().lower()
 _test_helpers_enabled = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
+_sandbox_executor_enabled = os.getenv(
+    "SANDBOX_EXECUTOR_ENABLED", "false"
+).lower() in ("1", "true", "yes")
 if _flask_env == "production" and _test_helpers_enabled:
     raise RuntimeError(
         "ENABLE_TEST_HELPERS must not be enabled when FLASK_ENV=production. "
@@ -97,13 +107,15 @@ if _flask_env == "production":
     if _production_config_errors:
         raise RuntimeError("Invalid production configuration: " + "; ".join(_production_config_errors))
 
-if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
-        _test_helpers_enabled:
+if _sandbox_executor_enabled or _test_helpers_enabled:
+    from src.utils.sandbox_signing import sandbox_signing_secret  # noqa: E402
+
+    sandbox_signing_secret()
     from src.routes.sandbox import sandbox_bp as _sandbox_bp  # noqa: E402
 if _test_helpers_enabled:
     from src.routes.test_helpers import test_helpers_bp as _test_helpers_bp  # noqa: E402
 
-app = Flask(__name__, static_folder=os.path.join(os.path.dirname(__file__), "static"))
+app = Flask(__name__, static_folder=None)
 # Trust exactly 1 proxy (Caddy) so get_remote_address returns the real client IP
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
@@ -163,7 +175,80 @@ def set_security_headers(response):
     return response
 
 
+def _default_error_message(status_code):
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return 'Request failed'
+
+
+def _is_api_path(path):
+    return path == '/api' or path.startswith('/api/')
+
+
+@app.after_request
+def normalize_api_error_envelope(response):
+    """Add the shared contract to JSON API errors without changing legacy fields."""
+    if not _is_api_path(request.path) or response.status_code < 400 or not response.is_json:
+        return response
+
+    payload = response.get_json(silent=True)
+    normalized = dict(payload) if isinstance(payload, dict) else {'data': payload}
+    error = normalized.get('error')
+    if not isinstance(error, str) or not error.strip():
+        error = next(
+            (
+                normalized[field]
+                for field in ('message', 'detail')
+                if isinstance(normalized.get(field), str) and normalized[field].strip()
+            ),
+            _default_error_message(response.status_code),
+        )
+    normalized['success'] = False
+    normalized['error'] = error
+    response.set_data(app.json.dumps(normalized) + '\n')
+    return response
+
+
+@app.errorhandler(HTTPException)
+def handle_api_http_error(error):
+    if not _is_api_path(request.path):
+        return error
+    return jsonify({'error': error.description or error.name}), error.code or 500
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(error):
+    app.logger.error(
+        'Unhandled exception for %s %s error_type=%s',
+        request.method,
+        request.path,
+        type(error).__name__,
+    )
+    return jsonify({'error': 'Internal server error'}), 500
+
+
 _SENSITIVE_PATHS = ('/api/auth/', '/api/users')
+
+
+@app.before_request
+def enforce_anonymous_api_boundary():
+    """Reject anonymous registered API requests before route-specific work."""
+    if app.testing and not app.config.get(
+        'ENFORCE_ANONYMOUS_API_BOUNDARY_IN_TESTS',
+        False,
+    ):
+        return
+    if (
+        not _is_api_path(request.path)
+        or request.endpoint is None
+        or request.method == 'OPTIONS'
+        or anonymous_access_reason(request.endpoint, testing=app.testing)
+    ):
+        return
+    if not get_session_token():
+        return jsonify({'error': 'No session token provided'}), 401
+
 
 @app.before_request
 def audit_log():
@@ -205,7 +290,6 @@ app.register_blueprint(user_bp, url_prefix="/api/v1", name="user_v1")
 app.register_blueprint(auth_bp, url_prefix="/api/auth")
 app.register_blueprint(assessment_bp, url_prefix="/api/assessment")
 app.register_blueprint(analytics_bp, url_prefix="/api/analytics")
-app.register_blueprint(principles_bp, url_prefix="/api")
 app.register_blueprint(purpose_discovery_bp, url_prefix="/api/purpose-discovery")
 app.register_blueprint(mind_mapping_bp, url_prefix="/api/mind-mapping")  # LEGACY — not called by canonical FE pages
 app.register_blueprint(value_zone_bp, url_prefix="/api/value-zone")  # LEGACY — not called by canonical FE pages
@@ -253,8 +337,7 @@ app.register_blueprint(mentor_sources_bp, url_prefix="/api/mvp/mentor-sources")
 app.register_blueprint(notifications_bp, url_prefix="/api/v1")
 app.register_blueprint(review_queue_bp, url_prefix="/api/v1")
 app.register_blueprint(workspaces_bp, url_prefix="/api/v1")
-if os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
-        _test_helpers_enabled:
+if _sandbox_executor_enabled or _test_helpers_enabled:
     try:
         app.register_blueprint(_sandbox_bp, url_prefix='/api/v1')  # P2-2 sandbox executor
     except Exception:
@@ -285,14 +368,39 @@ limiter.init_app(app)
 
 @app.cli.command('doctor')
 def doctor_command():
-    """Check local database reachability and unsafe production test configuration."""
+    """Check runtime dependencies without exposing configuration values."""
     problems = []
     try:
         db.session.execute(text('SELECT 1'))
         click.echo('database: ok')
     except Exception as exc:
+        db.session.rollback()
         problems.append('database is unreachable')
         click.echo(f'database: failed ({type(exc).__name__})')
+
+    if _flask_env == 'production':
+        try:
+            redis_client = get_redis_client()
+            if redis_client is None:
+                raise RuntimeError('Redis is unavailable')
+            redis_client.ping()
+            click.echo('redis: ok')
+        except Exception as exc:
+            problems.append('redis is unreachable')
+            click.echo(f'redis: failed ({type(exc).__name__})')
+
+        try:
+            UploadMalwareScanner.from_config(app.config).ping()
+            click.echo('upload_scanner: ok')
+        except Exception as exc:
+            problems.append('upload scanner is unreachable')
+            click.echo(f'upload_scanner: failed ({type(exc).__name__})')
+
+        if 'redis is unreachable' in problems or 'database is unreachable' in problems:
+            problems.append('action worker dependencies are unavailable')
+            click.echo('action_worker_dependencies: failed')
+        else:
+            click.echo('action_worker_dependencies: ok')
 
     if _flask_env == 'production' and _test_helpers_enabled:
         problems.append('test helpers are enabled in production')
@@ -303,6 +411,115 @@ def doctor_command():
     if problems:
         raise click.ClickException('; '.join(problems))
     click.echo('status: ok')
+
+
+@app.cli.command('operator-safety-stop-status')
+def operator_safety_stop_status_command():
+    """Report scoped stops without exposing deployment configuration values."""
+    status = operator_safety_stop_status()
+    active = status['active_capabilities']
+    click.echo(f"configuration_valid: {str(status['configuration_valid']).lower()}")
+    click.echo(f"active_capabilities: {','.join(active) if active else 'none'}")
+    if not status['configuration_valid']:
+        raise click.ClickException(
+            'configuration is invalid; all outbound capabilities are stopped'
+        )
+
+
+@app.cli.command('support-bundle')
+@click.option(
+    '--output-directory',
+    required=True,
+    help='Existing absolute directory outside the repository.',
+)
+@click.option('--app-version', required=True, help='Deployed release version.')
+def support_bundle_command(output_directory: str, app_version: str):
+    """Create a consented metadata-only dependency support bundle."""
+    from src.services.support_bundle_service import create_support_bundle
+
+    consent_reference = click.prompt('Consent reference', hide_input=True)
+
+    def database_status():
+        try:
+            db.session.execute(text('SELECT 1'))
+        except Exception:
+            db.session.rollback()
+            return {'status': 'unavailable', 'error_code': 'DATABASE_UNAVAILABLE'}
+        db.session.rollback()
+        return {'status': 'ready'}
+
+    def redis_status():
+        try:
+            client = get_redis_client()
+            if client is None or not client.ping():
+                raise RuntimeError
+        except Exception:
+            return {'status': 'unavailable', 'error_code': 'REDIS_UNAVAILABLE'}
+        return {'status': 'ready'}
+
+    try:
+        path = create_support_bundle(
+            consent_reference=consent_reference,
+            output_directory=output_directory,
+            app_version=app_version,
+            dependency_checks={
+                'database': database_status,
+                'redis': redis_status,
+            },
+        )
+    except (TypeError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from None
+    except Exception:
+        raise click.ClickException('Support bundle generation failed.') from None
+    click.echo(f'support_bundle: {path}')
+
+
+@app.cli.command('api-contracts')
+def api_contracts_command():
+    """Emit a deterministic, operator-only inventory of registered API routes."""
+    routes = {}
+    anonymous_routes = []
+    protected_method_count = 0
+    for rule in app.url_map.iter_rules():
+        if not rule.rule.startswith('/api/'):
+            continue
+        methods = rule.methods.difference({'HEAD', 'OPTIONS'})
+        if methods:
+            routes.setdefault(rule.rule, set()).update(methods)
+            reason = anonymous_access_reason(rule.endpoint, testing=app.testing)
+            if reason:
+                anonymous_routes.append({
+                    'endpoint': rule.endpoint,
+                    'path': rule.rule,
+                    'methods': sorted(methods),
+                    'reason': reason,
+                })
+            else:
+                protected_method_count += len(methods)
+
+    inventory = {
+        'schema_version': 1,
+        'error_envelope': {
+            'scope': '/api/** JSON responses with status >= 400',
+            'required': {'success': False, 'error': 'string'},
+        },
+        'anonymous_boundary': {
+            'allowlist': sorted(
+                anonymous_routes,
+                key=lambda route: (
+                    route['path'],
+                    route['endpoint'],
+                    route['methods'],
+                ),
+            ),
+            'protected_method_count': protected_method_count,
+        },
+        'routes': [
+            {'path': path, 'methods': sorted(methods)}
+            for path, methods in sorted(routes.items())
+        ],
+    }
+    click.echo(json.dumps(inventory, sort_keys=True))
 
 
 @app.cli.command('reconcile-credits')
@@ -368,6 +585,122 @@ def reconcile_credits_command(apply: bool, confirm: str):
         raise click.ClickException('credit reconciliation required; rerun with explicit confirmation to apply')
     click.echo('status: ok')
 
+
+@app.cli.command('audit-data-integrity')
+def audit_data_integrity_command():
+    """Report cross-record integrity anomalies without changing founder data."""
+    from src.models.assessment import Assessment
+    from src.models.user_action import REQUIRES_APPROVAL, VALID_TRANSITIONS, UserAction
+    from src.models.workspace import Workspace, WorkspaceMembership
+
+    assessment_issues = Assessment.query.filter(or_(
+        Assessment.progress_percentage < 0,
+        Assessment.progress_percentage > 100,
+        and_(Assessment.is_completed.is_(True), Assessment.completed_at.is_(None)),
+        and_(Assessment.is_completed.is_(False), Assessment.completed_at.is_not(None)),
+    )).count()
+
+    missing_owner_memberships = (
+        db.session.query(Workspace)
+        .outerjoin(WorkspaceMembership, and_(
+            WorkspaceMembership.workspace_id == Workspace.id,
+            WorkspaceMembership.user_id == Workspace.owner_id,
+            WorkspaceMembership.revoked_at.is_(None),
+        ))
+        .filter(WorkspaceMembership.id.is_(None))
+        .count()
+    )
+    owner_role_mismatches = (
+        db.session.query(WorkspaceMembership)
+        .join(Workspace, WorkspaceMembership.workspace_id == Workspace.id)
+        .filter(
+            WorkspaceMembership.revoked_at.is_(None),
+            WorkspaceMembership.role == 'owner',
+            WorkspaceMembership.user_id != Workspace.owner_id,
+        )
+        .count()
+    )
+    multiple_owner_memberships = (
+        db.session.query(Workspace.id)
+        .outerjoin(WorkspaceMembership, and_(
+            WorkspaceMembership.workspace_id == Workspace.id,
+            WorkspaceMembership.role == 'owner',
+            WorkspaceMembership.revoked_at.is_(None),
+        ))
+        .group_by(Workspace.id)
+        .having(func.count(WorkspaceMembership.id) > 1)
+        .count()
+    )
+
+    invalid_action_states = UserAction.query.filter(
+        UserAction.approval_status.notin_(VALID_TRANSITIONS)
+    ).count()
+    action_timestamp_issues = UserAction.query.filter(or_(
+        and_(UserAction.approval_status == 'EXECUTING', UserAction.execution_started_at.is_(None)),
+        and_(UserAction.approval_status == 'EXECUTED', UserAction.executed_at.is_(None)),
+        and_(UserAction.approval_status == 'OUTCOME_RECORDED', UserAction.outcome_recorded_at.is_(None)),
+    )).count()
+    workspace_review_issues = (
+        db.session.query(UserAction)
+        .outerjoin(WorkspaceMembership, and_(
+            WorkspaceMembership.workspace_id == UserAction.workspace_id,
+            WorkspaceMembership.user_id == UserAction.user_id,
+            WorkspaceMembership.revoked_at.is_(None),
+        ))
+        .filter(
+            UserAction.workspace_id.is_not(None),
+            or_(
+                WorkspaceMembership.id.is_(None),
+                UserAction.action_type.notin_(REQUIRES_APPROVAL),
+            ),
+        )
+        .count()
+    )
+
+    report = {
+        'assessment_state_issues': assessment_issues,
+        'workspace_missing_owner_memberships': missing_owner_memberships,
+        'workspace_owner_role_mismatches': owner_role_mismatches,
+        'workspace_multiple_owner_memberships': multiple_owner_memberships,
+        'action_invalid_states': invalid_action_states,
+        'action_timestamp_issues': action_timestamp_issues,
+        'workspace_review_action_issues': workspace_review_issues,
+    }
+    click.echo('integrity_audit: read_only')
+    for name, count in report.items():
+        click.echo(f'{name}: {count}')
+    db.session.rollback()
+    if any(report.values()):
+        click.echo('remediation: operator-reviewed plan required; no non-credit records were changed')
+        raise click.ClickException('data integrity review required')
+    click.echo('status: ok')
+
+
+@app.cli.command('retention-cleanup')
+@click.option('--apply', 'apply_changes', is_flag=True, help='Delete eligible transient records.')
+@click.option('--confirm', default='', help='Required confirmation phrase when --apply is used.')
+def retention_cleanup_command(apply_changes: bool, confirm: str):
+    """Preview or apply the approved transient-data retention schedule."""
+    import json
+
+    from src.services.data_retention_service import (
+        DataRetentionService,
+        RetentionApplyError,
+    )
+
+    if apply_changes and confirm != 'DELETE-EXPIRED-TRANSIENT-DATA':
+        raise click.ClickException(
+            'rerun with --confirm DELETE-EXPIRED-TRANSIENT-DATA to apply'
+        )
+
+    service = DataRetentionService()
+    try:
+        report = service.apply() if apply_changes else service.preview()
+    except RetentionApplyError as error:
+        click.echo(json.dumps(error.report, sort_keys=True), err=True)
+        raise click.ClickException(str(error)) from None
+    click.echo(json.dumps(report, sort_keys=True))
+
 # Auto-create tables for SQLite only. Flask-Migrate imports this module before
 # running the requested revision, so disable the development convenience for
 # every ``flask ... db ...`` command unless the caller explicitly overrides it.
@@ -421,6 +754,23 @@ def readiness():
     try:
         db.session.execute(text('SELECT 1'))
     except Exception as exc:
+        db.session.rollback()
         app.logger.warning('Readiness database check failed: %s', type(exc).__name__)
         return jsonify({'status': 'not_ready'}), 503
+    if _flask_env == 'production':
+        try:
+            redis_client = get_redis_client()
+            if redis_client is None:
+                raise RuntimeError('Redis is unavailable')
+            redis_client.ping()
+            UploadMalwareScanner.from_config(app.config).ping()
+        except Exception as exc:
+            app.logger.warning('Readiness dependency check failed: %s', type(exc).__name__)
+            return jsonify({'status': 'not_ready'}), 503
+    stop_status = operator_safety_stop_status()
+    if stop_status['active_capabilities']:
+        return jsonify({
+            'status': 'degraded',
+            'operator_safety_stop': stop_status,
+        })
     return jsonify({'status': 'ready'})

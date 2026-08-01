@@ -1,9 +1,0 @@
-# LOCAL VALIDATION ONLY — not committed, not part of the requested change.
-# docker-compose.yml hard-codes FLASK_ENV: production, which fail-closes on
-# this checkout's dev-grade .env (short SECRET_KEY, localhost ALLOWED_ORIGINS,
-# no LLM_*_EUR_PER_M_TOKEN pricing). This override runs the backend in
-# development mode instead of weakening any of those production checks.
-services:
-  backend:
-    environment:
-      FLASK_ENV: development

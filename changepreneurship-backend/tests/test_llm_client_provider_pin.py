@@ -10,7 +10,9 @@ It also leaked the last config into every other request on the same worker.
 The fix: an explicit `provider=` constructor argument pins the instance and
 bypasses LLM_PROVIDER_CHAIN entirely, with no env mutation involved.
 """
-from src.services.llm_client import LLMClient
+import pytest
+
+from src.services.llm_client import LLMClient, _ollama_generate_url
 
 
 def test_explicit_provider_bypasses_chain_env(monkeypatch):
@@ -60,3 +62,40 @@ def test_two_pinned_clients_do_not_leak_into_each_other(monkeypatch):
 
     assert client_a.provider_chain == ["groq"]
     assert client_b.provider_chain == ["mistral"]  # unaffected by client_a's construction
+
+
+def test_ollama_url_keeps_local_http_available():
+    assert _ollama_generate_url("http://localhost:11434/") == (
+        "http://localhost:11434/api/generate"
+    )
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    (
+        "file:///etc/passwd",
+        "ftp://localhost:11434",
+        "http:///missing-host",
+        "http://user:password@localhost:11434",
+        "http://localhost:invalid-port",
+        "http://localhost:11434?target=other",
+        "http://localhost:11434/#fragment",
+        " http://localhost:11434",
+        "http://localhost:11434\\@example.test",
+    ),
+)
+def test_ollama_url_rejects_non_http_and_ambiguous_destinations(base_url):
+    with pytest.raises(RuntimeError, match="OLLAMA_URL"):
+        _ollama_generate_url(base_url)
+
+
+def test_ollama_provider_rejects_invalid_url_before_network(monkeypatch):
+    monkeypatch.setenv("OLLAMA_URL", "file:///etc/passwd")
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *_args, **_kwargs: pytest.fail("network must not be contacted"),
+    )
+    client = LLMClient(provider="ollama")
+
+    with pytest.raises(RuntimeError, match="OLLAMA_URL"):
+        client._generate_ollama("prompt", None, None)

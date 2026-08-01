@@ -21,10 +21,11 @@
  */
 
 import React, { useState, useEffect } from 'react'
-import { CheckCircle, ArrowRight, ArrowLeft, PenLine, Info, Sparkles } from 'lucide-react'
+import { AlertCircle, CheckCircle, ArrowRight, ArrowLeft, Info, Loader2, PenLine, Sparkles } from 'lucide-react'
 import { Slider } from '@/components/ui/slider.jsx'
 import { Textarea } from '@/components/ui/textarea.jsx'
 import DragDropRanking from '@/components/ui/drag-drop-ranking.jsx'
+import { useI18n } from '../../contexts/I18nContext.jsx'
 
 // ─── Question type renderers ───────────────────────────────────────────────────
 
@@ -63,14 +64,15 @@ const MultipleChoiceInput = ({ question, response, onResponse }) => (
 )
 
 const ScaleInput = ({ question, response, onResponse }) => {
+  const { t } = useI18n()
   const min = question.scaleRange?.min || 1
   const max = question.scaleRange?.max || 10
   const numValue = typeof response === 'number' ? response : parseInt(response) || min
   return (
     <div className="space-y-6">
       <div className="flex justify-between text-xs text-gray-500 uppercase tracking-wider">
-        <span>{question.scaleLabels?.min || 'Low'}</span>
-        <span>{question.scaleLabels?.max || 'High'}</span>
+        <span>{question.scaleLabels?.min || t('assessment.shell.low')}</span>
+        <span>{question.scaleLabels?.max || t('assessment.shell.high')}</span>
       </div>
       <Slider
         key={`${question.id}-${numValue}`}
@@ -88,16 +90,19 @@ const ScaleInput = ({ question, response, onResponse }) => {
   )
 }
 
-const TextareaInput = ({ question, response, onResponse }) => (
-  <Textarea
-    key={`${question.id}-textarea`}
-    value={response || ''}
-    onChange={(e) => onResponse(e.target.value)}
-    placeholder={question.placeholder || 'Enter your response...'}
-    rows={5}
-    className="w-full bg-black/50 border-gray-800 rounded-xl text-white placeholder-gray-600 focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 resize-none"
-  />
-)
+const TextareaInput = ({ question, response, onResponse }) => {
+  const { t } = useI18n()
+  return (
+    <Textarea
+      key={`${question.id}-textarea`}
+      value={response || ''}
+      onChange={(e) => onResponse(e.target.value)}
+      placeholder={question.placeholder || t('assessment.shell.enterResponse')}
+      rows={5}
+      className="w-full bg-black/50 border-gray-800 rounded-xl text-white placeholder-gray-600 focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 resize-none"
+    />
+  )
+}
 
 const MultipleScaleInput = ({ question, response, onResponse }) => {
   const min = question.scaleRange?.min || 1
@@ -162,20 +167,24 @@ const RankingInput = ({ question, response, onResponse }) => (
 )
 
 // Single-line text input — for type: 'text'
-const TextInput = ({ question, response, onResponse }) => (
-  <input
-    type="text"
-    value={response || ''}
-    onChange={(e) => onResponse(e.target.value)}
-    placeholder={question.placeholder || 'Type your answer...'}
-    className="w-full bg-black/50 border border-gray-800 rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 outline-none text-sm"
-  />
-)
+const TextInput = ({ question, response, onResponse }) => {
+  const { t } = useI18n()
+  return (
+    <input
+      type="text"
+      value={response || ''}
+      onChange={(e) => onResponse(e.target.value)}
+      placeholder={question.placeholder || t('assessment.shell.typeAnswer')}
+      className="w-full bg-black/50 border border-gray-800 rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 outline-none text-sm"
+    />
+  )
+}
 
 // Matrix input — rows × columns, each cell rated 1–5
 // question.rows = [{id, label}], question.columns = [{id, label}]
 // response = { [rowId]: { [colId]: number } }
 const MatrixInput = ({ question, response, onResponse }) => {
+  const { t } = useI18n()
   const value = response || {}
   const setValue = (rowId, colId, num) => {
     onResponse({ ...value, [rowId]: { ...(value[rowId] || {}), [colId]: num } })
@@ -224,7 +233,7 @@ const MatrixInput = ({ question, response, onResponse }) => {
           ))}
         </tbody>
       </table>
-      <p className="text-xs text-gray-600 mt-3">1 = Low / 5 = High</p>
+      <p className="text-xs text-gray-600 mt-3">{t('assessment.shell.scaleHelp')}</p>
     </div>
   )
 }
@@ -232,6 +241,7 @@ const MatrixInput = ({ question, response, onResponse }) => {
 // Categorised textareas — for resource-planning, stakeholder-map etc.
 // question.categories = [{ id, label, description?, placeholder? }]
 const CategorizedTextsInput = ({ question, response, onResponse }) => {
+  const { t } = useI18n()
   const value = response || {}
   return (
     <div className="space-y-5">
@@ -246,7 +256,7 @@ const CategorizedTextsInput = ({ question, response, onResponse }) => {
           <Textarea
             value={value[cat.id] || ''}
             onChange={(e) => onResponse({ ...value, [cat.id]: e.target.value })}
-            placeholder={cat.placeholder || 'Enter details...'}
+            placeholder={cat.placeholder || t('assessment.shell.enterDetails')}
             rows={2}
             className="w-full bg-black/50 border-gray-800 rounded-xl text-white placeholder-gray-600 focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 resize-none text-sm"
           />
@@ -259,9 +269,10 @@ const CategorizedTextsInput = ({ question, response, onResponse }) => {
 // Multi-entry cards — for customer-segments, competitor-analysis etc.
 // question.maxSegments | question.maxCompetitors = N
 const MultiEntryInput = ({ question, response, onResponse }) => {
+  const { t } = useI18n()
   const max = question.maxSegments || question.maxCompetitors || 3
   const isSegments = !!question.maxSegments
-  const label = isSegments ? 'Segment' : 'Competitor'
+  const label = t(isSegments ? 'assessment.shell.segment' : 'assessment.shell.competitor')
   const entries = Array.isArray(response) && response.length === max
     ? response
     : Array.from({ length: max }, (_, i) => (response?.[i] || { title: '', description: '' }))
@@ -285,15 +296,15 @@ const MultiEntryInput = ({ question, response, onResponse }) => {
             type="text"
             value={entry.title || ''}
             onChange={(e) => updateEntry(i, 'title', e.target.value)}
-            placeholder={isSegments ? 'Segment name (e.g. "Freelance designers")...' : 'Competitor name...'}
+            placeholder={t(isSegments ? 'assessment.shell.segmentName' : 'assessment.shell.competitorName')}
             className="w-full bg-black/50 border border-gray-800 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:border-cyan-500/60 outline-none"
           />
           <Textarea
             value={entry.description || ''}
             onChange={(e) => updateEntry(i, 'description', e.target.value)}
             placeholder={isSegments
-              ? 'Who are they, what do they need, how will you reach them...'
-              : 'What they offer, their strengths and weaknesses...'}
+              ? t('assessment.shell.segmentDescription')
+              : t('assessment.shell.competitorDescription')}
             rows={2}
             className="w-full bg-black/50 border-gray-800 rounded-xl text-white placeholder-gray-600 focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 resize-none text-sm"
           />
@@ -305,6 +316,7 @@ const MultiEntryInput = ({ question, response, onResponse }) => {
 
 // Render any question type
 const QuestionInput = ({ question, response, onResponse }) => {
+  const { t } = useI18n()
   switch (question.type) {
     case 'multiple-choice':    return <MultipleChoiceInput question={question} response={response} onResponse={onResponse} />
     case 'scale':              return <ScaleInput question={question} response={response} onResponse={onResponse} />
@@ -319,8 +331,34 @@ const QuestionInput = ({ question, response, onResponse }) => {
     case 'customer-segments':
     case 'competitor-analysis':return <MultiEntryInput question={question} response={response} onResponse={onResponse} />
     default:
-      return <p className="text-gray-500 text-sm">Question type "{question.type}" not supported.</p>
+      return <p className="text-gray-500 text-sm">{t('assessment.shell.unsupportedType', { type: question.type })}</p>
   }
+}
+
+const SaveStatus = ({ saveState, onRetrySave }) => {
+  const { t } = useI18n()
+  const status = saveState?.status || 'idle'
+  if (status === 'error') {
+    return (
+      <div role="status" aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-amber-300">
+        <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
+        <span>{t('assessment.save.error')}</span>
+        <button type="button" onClick={onRetrySave} className="font-medium text-amber-200 underline underline-offset-2 hover:text-white">
+          {t('assessment.save.retry')}
+        </button>
+      </div>
+    )
+  }
+  if (status === 'saving') {
+    return <div role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-cyan-300"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t('assessment.save.saving')}</div>
+  }
+  if (status === 'saved') {
+    return <div role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-emerald-400"><CheckCircle className="h-3.5 w-3.5" />{t('assessment.save.saved')}</div>
+  }
+  if (status === 'local') {
+    return <div role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-gray-400"><AlertCircle className="h-3.5 w-3.5" />{t('assessment.save.local')}</div>
+  }
+  return <div className="text-xs text-gray-600">{t('assessment.save.idle')}</div>
 }
 
 // ─── Main Shell ───────────────────────────────────────────────────────────────
@@ -333,17 +371,23 @@ const AssessmentShell = ({
   onSectionChange,
   responses,
   onResponse,
+  saveState,
+  onRetrySave,
   sectionProgress,
   onNext,
   nextLabel = 'Next Phase',
+  canAdvance = true,
+  advanceBlockedMessage = null,
   children,
   isCompletedPhase = false,
   skippedQuestions = [],    // A-3: array of question IDs to skip
   headerExtra = null,       // A-2: e.g. ProfileDetectionBadge
   processedSections = null, // A-4: pre-processed sections with reordered + pre-populated questions
 }) => {
+  const { t } = useI18n()
   const [questionIndex, setQuestionIndex] = useState(0)
   const [prePopApplied, setPrePopApplied] = useState({})
+  const [isAdvancing, setIsAdvancing] = useState(false)
 
   // Reset question index when section changes
   useEffect(() => {
@@ -404,10 +448,37 @@ const AssessmentShell = ({
     }
   }
 
+  const handleResultsAdvance = async () => {
+    if (!canAdvance || isAdvancing) return
+    setIsAdvancing(true)
+    try {
+      await onNext?.()
+    } finally {
+      setIsAdvancing(false)
+    }
+  }
+
   const isFirstQ = questionIndex === 0 && sectionIdx === 0
   const currentResponse = currentQ ? sectionResponse[currentQ.id] : undefined
   const hasResponse = currentResponse !== undefined && currentResponse !== '' &&
     !(Array.isArray(currentResponse) && currentResponse.length === 0)
+  const localizedPhaseName = {
+    'Idea Discovery': t('assessment.phase.ideaDiscovery.title'),
+    'Market Research': t('assessment.phase.marketResearch.title'),
+    'Business Pillars': t('assessment.phase.businessPillars.title'),
+    'Product Concept Testing': t('assessment.phase.productConcept.title'),
+    'Business Development': t('assessment.phase.businessDevelopment.title'),
+    'Business Prototype Testing': t('assessment.phase.prototypeTesting.title'),
+  }[phaseName] || phaseName
+  const localizedNextLabel = {
+    'Next Phase': t('assessment.shell.nextPhase'),
+    'Next Phase: Market Research': t('assessment.shell.nextMarketResearch'),
+    'Next Phase: Business Pillars': t('assessment.shell.nextBusinessPillars'),
+    'Next Phase: Product Concept Testing': t('assessment.shell.nextProductConcept'),
+    'Next Phase: Business Development': t('assessment.shell.nextBusinessDevelopment'),
+    'Next Phase: Business Prototype Testing': t('assessment.shell.nextPrototypeTesting'),
+    'Complete Assessment': t('assessment.shell.completeAssessment'),
+  }[nextLabel] || nextLabel
 
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
@@ -417,7 +488,7 @@ const AssessmentShell = ({
         <div className="flex items-center gap-3 px-5 py-2.5 bg-emerald-950/60 border-b border-emerald-500/20">
           <PenLine className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
           <p className="text-xs text-emerald-300 flex-1">
-            <strong>Review &amp; Edit mode</strong> — this phase is complete. Changes are saved immediately and may affect downstream phases.
+            <strong>{t('assessment.shell.reviewMode')}</strong> — {t('assessment.shell.reviewDescription')}
           </p>
           <Info className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
         </div>
@@ -528,9 +599,13 @@ const AssessmentShell = ({
                   <CheckCircle className="h-8 w-8 text-emerald-400" />
                 </div>
                 <div className="text-center">
-                  <h2 className="text-xl font-bold text-white mb-2">Phase {phaseNumber} Complete</h2>
+                  <h2 className="text-xl font-bold text-white mb-2">{t('assessment.shell.phaseComplete', { phase: phaseNumber })}</h2>
                   <p className="text-gray-500 text-sm max-w-xs">
-                    All {totalSections} section{totalSections !== 1 ? 's' : ''} of <span className="text-white">{phaseName}</span> have been answered and saved.
+                    {t(totalSections === 1 ? 'assessment.shell.summaryOne' : 'assessment.shell.summaryMany', {
+                      count: totalSections,
+                      phase: localizedPhaseName,
+                      saveSuffix: saveState?.status === 'saved' ? t('assessment.shell.savedSuffix') : '',
+                    })}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-3 justify-center">
@@ -543,14 +618,31 @@ const AssessmentShell = ({
                 </div>
               </div>
             )}
-            <div className="mt-8 flex justify-end pb-4">
+            <div className="mt-8 flex flex-col gap-3 pb-4 sm:flex-row sm:items-center sm:justify-end">
+              <div className="space-y-2 sm:mr-auto">
+                <SaveStatus saveState={saveState} onRetrySave={onRetrySave} />
+                {!canAdvance && (
+                  <p
+                    id={`phase-${phaseNumber}-advance-status`}
+                    role="status"
+                    className="max-w-sm text-xs text-amber-300"
+                  >
+                    {advanceBlockedMessage || t('assessment.shell.resultRequired')}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={onNext}
-                className="flex items-center gap-2 px-8 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white font-semibold shadow-lg shadow-cyan-500/20 transition-all"
+                onClick={handleResultsAdvance}
+                disabled={!canAdvance || isAdvancing}
+                aria-busy={isAdvancing}
+                aria-describedby={!canAdvance ? `phase-${phaseNumber}-advance-status` : undefined}
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-500 px-8 py-3 font-semibold text-white shadow-lg shadow-cyan-500/20 transition-all hover:from-cyan-400 hover:to-purple-400 disabled:cursor-not-allowed disabled:from-gray-800 disabled:to-gray-800 disabled:text-gray-500 disabled:shadow-none"
               >
-                {nextLabel}
-                <ArrowRight className="h-4 w-4" />
+                {localizedNextLabel}
+                {isAdvancing
+                  ? <Loader2 className="h-4 w-4 animate-spin" />
+                  : <ArrowRight className="h-4 w-4" />}
               </button>
             </div>
           </div>
@@ -561,19 +653,19 @@ const AssessmentShell = ({
               {/* Stage badge row */}
               <div className="flex items-center gap-3 mb-5">
                 <div className="px-3 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 text-xs uppercase tracking-wide font-semibold">
-                  Stage {phaseNumber} — {phaseName}
+                  {t('assessment.shell.stage', { phase: phaseNumber, name: localizedPhaseName })}
                 </div>
                 <span className="text-gray-600 text-xs">
                   {questionIndex + 1} / {questions.length}
                 </span>
                 {skippedQuestions.length > 0 && (
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
-                    {skippedQuestions.length} skipped by profile
+                    {t('assessment.shell.skipped', { count: skippedQuestions.length })}
                   </span>
                 )}
                 <div className="flex-1 h-px bg-gray-800/60" />
                 <span className="text-xs text-gray-600">
-                  {Math.round(((questionIndex + (hasResponse ? 1 : 0)) / questions.length) * 100)}% complete
+                  {t('assessment.shell.percentComplete', { percent: Math.round(((questionIndex + (hasResponse ? 1 : 0)) / questions.length) * 100) })}
                 </span>
               </div>
 
@@ -605,7 +697,7 @@ const AssessmentShell = ({
                         key={q.id}
                         type="button"
                         onClick={() => setQuestionIndex(qi)}
-                        title={`Question ${qi + 1}`}
+                        title={t('assessment.shell.questionNumber', { number: qi + 1 })}
                         className="flex flex-col items-center gap-1.5 group"
                       >
                         {/* Node circle */}
@@ -639,7 +731,7 @@ const AssessmentShell = ({
               {currentQ.prePopulated && (
                 <div className="flex items-center gap-1.5 mb-2 text-[11px] text-indigo-400/80">
                   <Sparkles className="h-3 w-3" />
-                  <span>Pre-filled from your profile — review and adjust if needed</span>
+                  <span>{t('assessment.shell.preFilled')}</span>
                 </div>
               )}
               {(currentQ.description || currentQ.helpText) && (
@@ -662,7 +754,7 @@ const AssessmentShell = ({
             </div>
 
             {/* Bottom nav */}
-            <div className="mt-10 pt-6 border-t border-gray-800/50 flex items-center justify-between">
+            <div className="mt-10 flex flex-col gap-3 border-t border-gray-800/50 pt-6 sm:flex-row sm:items-center sm:justify-between">
               <button
                 type="button"
                 onClick={handlePrev}
@@ -670,13 +762,10 @@ const AssessmentShell = ({
                 className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
               >
                 <ArrowLeft className="h-4 w-4" />
-                Previous
+                {t('common.previous')}
               </button>
 
-              <div className="flex items-center gap-2 text-xs text-gray-600">
-                <CheckCircle className="h-3.5 w-3.5 text-emerald-500/60" />
-                Progress saved automatically
-              </div>
+              <SaveStatus saveState={saveState} onRetrySave={onRetrySave} />
 
               <button
                 type="button"
@@ -687,7 +776,7 @@ const AssessmentShell = ({
                     : 'bg-gray-800 text-gray-500 cursor-pointer hover:bg-gray-700'
                 }`}
               >
-                {isLastQuestion && isLastSection ? nextLabel : isLastQuestion ? 'Next Section' : 'Next Question'}
+                {isLastQuestion && isLastSection ? localizedNextLabel : isLastQuestion ? t('assessment.shell.nextSection') : t('assessment.shell.nextQuestion')}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>

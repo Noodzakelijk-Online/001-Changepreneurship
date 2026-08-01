@@ -51,9 +51,14 @@ export default function MentorSearchPanel({ blockers = [], userType: _userType =
     setSearching(true); setError(null)
     try {
       const q = (tags || expertiseTags).join(',')
-      const res = await apiService.get(`/v1/actions/mentors?q=${encodeURIComponent(q)}`)
-      if (!res.success) throw new Error(res.error || 'Could not search for mentors.')
+      const res = await apiService.post('/v1/actions/mentors', { q })
       const data = res.data || {}
+      if (!res.success && data?.integration_available === false) {
+        setIntegrationAvailable(false)
+        setMentors(data?.mentors || [])
+        return
+      }
+      if (!res.success) throw new Error(res.error || 'Could not search for mentors.')
       setIntegrationAvailable(data?.integration_available !== false)
       setMentors(data?.mentors || [])
       onRefresh?.()
@@ -159,7 +164,7 @@ export default function MentorSearchPanel({ blockers = [], userType: _userType =
             <div>
               {!integrationAvailable ? (
                 <div className="text-xs text-gray-500 bg-gray-800/40 rounded-lg px-3 py-2">
-                  MicroMentor integration is not configured. Mentors will be displayed when the integration is active.
+                  Mentor search is currently unavailable. Mentors will be displayed when the integration is active.
                   Your match request has been saved for when it becomes available.
                 </div>
               ) : mentors.length === 0 ? (

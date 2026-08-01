@@ -1,11 +1,13 @@
 """Workspace-scoped human review queue for actions requiring approval."""
 from flask import Blueprint, jsonify, request
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from src.models.assessment import db
+from src.models.assessment import db, lock_user_rows_for_update
 from src.models.user_action import REQUIRES_APPROVAL, UserAction
-from src.models.workspace import Workspace, WorkspaceMembership
+from src.models.workspace import Workspace, WorkspaceAuditEvent, WorkspaceMembership
+from src.services.user_action_service import UserActionService
 from src.utils.auth import verify_session_token
+from src.utils.limiter import authenticated_user_or_ip, limiter
 
 
 review_queue_bp = Blueprint("review_queue", __name__)
@@ -21,30 +23,42 @@ def _current_user():
     return user, None
 
 
-def _membership(workspace_id, user_id):
-    return db.session.scalar(
+def _membership(workspace_id, user_id, *, for_update=False):
+    statement = (
         select(WorkspaceMembership).where(
             WorkspaceMembership.workspace_id == workspace_id,
             WorkspaceMembership.user_id == user_id,
             WorkspaceMembership.revoked_at.is_(None),
         )
     )
+    if for_update:
+        statement = statement.with_for_update()
+    return db.session.scalar(statement)
 
 
-def _workspace_and_membership(workspace_id, user_id):
+def _workspace_and_membership(workspace_id, user_id, *, for_update=False):
     workspace = db.session.get(Workspace, workspace_id)
-    membership = _membership(workspace_id, user_id)
+    membership = _membership(workspace_id, user_id, for_update=for_update)
     # Avoid exposing a workspace's existence to non-members.
     return (workspace, membership) if workspace and membership else (None, None)
 
 
-def _reviewer_membership(workspace_id, user_id):
-    workspace, membership = _workspace_and_membership(workspace_id, user_id)
+def _reviewer_membership(workspace_id, user_id, *, for_update=False):
+    workspace, membership = _workspace_and_membership(
+        workspace_id, user_id, for_update=for_update
+    )
     if not workspace:
         return None, None, (jsonify({"error": "Workspace not found"}), 404)
     if membership.role not in _REVIEWER_ROLES:
         return None, None, (jsonify({"error": "Reviewer permission required"}), 403)
     return workspace, membership, None
+
+
+def _active_action_owner_ids(workspace_id):
+    return select(WorkspaceMembership.user_id).where(
+        WorkspaceMembership.workspace_id == workspace_id,
+        WorkspaceMembership.revoked_at.is_(None),
+    )
 
 
 def _page_size():
@@ -53,6 +67,33 @@ def _page_size():
     except (TypeError, ValueError):
         requested = 50
     return max(1, min(requested, _MAX_PAGE_SIZE))
+
+
+def _page_args():
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+    return page, _page_size()
+
+
+def _page_payload(page, per_page, total):
+    return {
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "total_pages": (total + per_page - 1) // per_page if total else 0,
+    }
+
+
+def _audit_event(workspace_id, event_type, *, actor_user_id, subject_user_id=None, payload=None):
+    db.session.add(WorkspaceAuditEvent(
+        workspace_id=workspace_id,
+        event_type=event_type,
+        actor_user_id=actor_user_id,
+        subject_user_id=subject_user_id,
+        payload=payload or {},
+    ))
 
 
 def _decision_history(action):
@@ -69,12 +110,16 @@ def _action_payload(action):
 
 
 @review_queue_bp.route("/workspaces/<int:workspace_id>/review-actions/<int:action_id>/submit", methods=["POST"])
+@limiter.limit("60 per hour", key_func=authenticated_user_or_ip)
 def submit_for_review(workspace_id, action_id):
     """Let an action owner opt a pending personal action into one workspace queue."""
     user, failure = _current_user()
     if failure:
         return failure
-    workspace, _membership = _workspace_and_membership(workspace_id, user.id)
+    lock_user_rows_for_update({user.id})
+    workspace, _membership = _workspace_and_membership(
+        workspace_id, user.id, for_update=True
+    )
     if not workspace:
         return jsonify({"error": "Workspace not found"}), 404
 
@@ -89,11 +134,16 @@ def submit_for_review(workspace_id, action_id):
         return jsonify({"error": "Action is already assigned to another workspace"}), 409
 
     action.workspace_id = workspace.id
+    _audit_event(
+        workspace.id, "review.submitted", actor_user_id=user.id, subject_user_id=user.id,
+        payload={"action_id": action.id},
+    )
     db.session.commit()
     return jsonify({"action": _action_payload(action)}), 200
 
 
 @review_queue_bp.route("/workspaces/<int:workspace_id>/review-actions", methods=["GET"])
+@limiter.limit("120 per hour", key_func=authenticated_user_or_ip)
 def list_review_actions(workspace_id):
     user, failure = _current_user()
     if failure:
@@ -102,21 +152,28 @@ def list_review_actions(workspace_id):
     if failure:
         return failure
 
-    limit = _page_size()
-    actions = db.session.scalars(
+    page, limit = _page_args()
+    statement = (
         select(UserAction)
         .where(
             UserAction.workspace_id == workspace_id,
             UserAction.action_type.in_(REQUIRES_APPROVAL),
             UserAction.approval_status.in_(_REVIEWABLE_STATUSES),
+            UserAction.user_id.in_(_active_action_owner_ids(workspace_id)),
         )
         .order_by(UserAction.proposed_at.asc(), UserAction.id.asc())
-        .limit(limit)
-    ).all()
-    return jsonify({"actions": [_action_payload(action) for action in actions], "limit": limit})
+    )
+    total = db.session.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    actions = db.session.scalars(statement.offset((page - 1) * limit).limit(limit)).all()
+    return jsonify({
+        "actions": [_action_payload(action) for action in actions],
+        "limit": limit,
+        "pagination": _page_payload(page, limit, total),
+    })
 
 
 @review_queue_bp.route("/workspaces/<int:workspace_id>/review-actions/<int:action_id>/history", methods=["GET"])
+@limiter.limit("120 per hour", key_func=authenticated_user_or_ip)
 def review_history(workspace_id, action_id):
     user, failure = _current_user()
     if failure:
@@ -126,7 +183,11 @@ def review_history(workspace_id, action_id):
         return failure
     action = db.session.scalar(
         select(UserAction)
-        .where(UserAction.id == action_id, UserAction.workspace_id == workspace_id)
+        .where(
+            UserAction.id == action_id,
+            UserAction.workspace_id == workspace_id,
+            UserAction.user_id.in_(_active_action_owner_ids(workspace_id)),
+        )
     )
     if not action:
         return jsonify({"error": "Action not found"}), 404
@@ -134,6 +195,7 @@ def review_history(workspace_id, action_id):
 
 
 @review_queue_bp.route("/workspaces/<int:workspace_id>/review-actions/<int:action_id>/decision", methods=["POST"])
+@limiter.limit("60 per hour", key_func=authenticated_user_or_ip)
 def decide_review_action(workspace_id, action_id):
     user, failure = _current_user()
     if failure:
@@ -141,35 +203,59 @@ def decide_review_action(workspace_id, action_id):
     _workspace, membership, failure = _reviewer_membership(workspace_id, user.id)
     if failure:
         return failure
+    action_owner_id = db.session.scalar(
+        select(UserAction.user_id).where(
+            UserAction.id == action_id,
+            UserAction.workspace_id == workspace_id,
+            UserAction.user_id.in_(_active_action_owner_ids(workspace_id)),
+        )
+    )
+    if action_owner_id is None:
+        return jsonify({"error": "Action not found"}), 404
+    lock_user_rows_for_update({user.id, action_owner_id})
+    _workspace, membership, failure = _reviewer_membership(
+        workspace_id, user.id, for_update=True
+    )
+    if failure:
+        return failure
     action = db.session.scalar(
         select(UserAction)
-        .where(UserAction.id == action_id, UserAction.workspace_id == workspace_id)
+        .where(
+            UserAction.id == action_id,
+            UserAction.workspace_id == workspace_id,
+            UserAction.user_id.in_(_active_action_owner_ids(workspace_id)),
+        )
         .with_for_update()
     )
     if not action:
         return jsonify({"error": "Action not found"}), 404
+    if action.user_id == user.id:
+        return jsonify({"error": "An action owner cannot review their own action"}), 403
     if not action.requires_approval() or action.approval_status not in _REVIEWABLE_STATUSES:
         return jsonify({"error": "Action is no longer reviewable"}), 409
 
     data = request.get_json(silent=True) or {}
     decision = data.get("decision")
     reason = data.get("reason")
-    if decision not in {"approve", "reject"}:
+    if not isinstance(decision, str) or decision not in {"approve", "reject"}:
         return jsonify({"error": "decision must be approve or reject"}), 400
     if not isinstance(reason, str) or not (reason := reason.strip()):
         return jsonify({"error": "reason is required"}), 400
 
-    audit_data = {
-        "review_decision": decision,
-        "reason": reason[:1000],
-        "workspace_id": workspace_id,
-        "reviewer_role": membership.role,
-    }
     actor = f"user:{user.id}"
-    target_status = "APPROVED" if decision == "approve" else "CANCELLED"
-    if not action.transition(target_status, actor=actor, data=audit_data):
+    if not UserActionService.apply_workspace_review_decision(
+        action,
+        decision=decision,
+        reason=reason,
+        workspace_id=workspace_id,
+        reviewer_role=membership.role,
+        actor=actor,
+    ):
         return jsonify({"error": "Action is no longer reviewable"}), 409
-    if decision == "reject":
-        action.rejection_reason = reason[:1000]
+    _audit_event(
+        workspace_id, "review.approved" if decision == "approve" else "review.rejected",
+        actor_user_id=user.id, subject_user_id=action.user_id,
+        payload={"action_id": action.id, "reviewer_role": membership.role},
+    )
     db.session.commit()
     return jsonify({"action": _action_payload(action)}), 200

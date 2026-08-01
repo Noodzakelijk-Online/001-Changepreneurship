@@ -20,6 +20,8 @@ env/
 *.swo
 
 # Testing
+tests/
+requirements-test.txt
 .pytest_cache/
 .coverage
 htmlcov/
@@ -36,7 +38,8 @@ instance/
 
 # Environment
 .env
-.env.local
+.env.*
+.flaskenv
 
 # OS
 .DS_Store

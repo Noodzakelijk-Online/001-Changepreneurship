@@ -1,10 +1,56 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Building2, Loader2, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
+import { Building2, CheckCircle2, Copy, Loader2, Plus, RefreshCw, Send, Trash2, Users, XCircle } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router'
 import apiService from '../services/api.js'
+import { useAuth } from '../contexts/AuthContext.jsx'
+import { useI18n } from '../contexts/I18nContext.jsx'
+import {
+  consumeWorkspaceInvitationAccepted,
+  hasWorkspaceInvitationAccepted,
+} from '../lib/workspaceInvitationState.js'
 
 const ROLE_OPTIONS = {
   owner: ['admin', 'member', 'reviewer'],
   admin: ['member', 'reviewer'],
+}
+const REVIEWER_ROLES = new Set(['owner', 'admin', 'reviewer'])
+const PAGE_SIZE = 20
+
+function isInvitationToken(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{32,256}$/.test(value)
+}
+
+function invitationLink(token) {
+  const url = new URL('/workspaces/invitations/accept', window.location.origin)
+  url.hash = new URLSearchParams({ token }).toString()
+  return url.toString()
+}
+
+function paginationFrom(value, fallbackPage = 1) {
+  return {
+    page: Number(value?.page) || fallbackPage,
+    total: Number(value?.total) || 0,
+    totalPages: Number(value?.total_pages) || 0,
+  }
+}
+
+function isCurrentWorkspaceResult(requestWorkspaceId, activeWorkspaceId) {
+  return requestWorkspaceId != null && requestWorkspaceId === activeWorkspaceId
+}
+
+function isCurrentWorkspaceLoad(requestWorkspaceId, activeWorkspaceId, sequence, latestSequence) {
+  return isCurrentWorkspaceResult(requestWorkspaceId, activeWorkspaceId) && sequence === latestSequence
+}
+
+function pageAfterRemoval(page, visibleItemCount) {
+  return visibleItemCount === 1 && page > 1 ? page - 1 : page
+}
+
+function workspaceSavingSet(current, workspaceId, isSaving) {
+  const next = new Set(current)
+  if (isSaving) next.add(workspaceId)
+  else next.delete(workspaceId)
+  return next
 }
 
 function canManage(role, targetRole) {
@@ -13,11 +59,12 @@ function canManage(role, targetRole) {
     : role === 'admin' && ['member', 'reviewer'].includes(targetRole)
 }
 
-function roleLabel(role) {
-  return role ? `${role[0].toUpperCase()}${role.slice(1)}` : 'Member'
+function roleLabel(role, t) {
+  return t(`workspace.role.${role || 'member'}`)
 }
 
 function WorkspaceCard({ workspace, selected, onSelect }) {
+  const { t } = useI18n()
   return (
     <button
       type="button"
@@ -35,7 +82,7 @@ function WorkspaceCard({ workspace, selected, onSelect }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-white">{workspace.name}</span>
-          <span className="mt-1 block text-xs text-slate-400">{roleLabel(workspace.role)}</span>
+          <span className="mt-1 block text-xs text-slate-400">{roleLabel(workspace.role, t)}</span>
         </span>
       </div>
     </button>
@@ -43,19 +90,20 @@ function WorkspaceCard({ workspace, selected, onSelect }) {
 }
 
 function MemberRow({ member, actorRole, onRoleChange, onRemove, busy }) {
+  const { t } = useI18n()
   const manageable = canManage(actorRole, member.role)
   const roles = ROLE_OPTIONS[actorRole] || []
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-white">{member.username || member.email || 'Team member'}</p>
+        <p className="truncate text-sm font-medium text-white">{member.username || member.email || t('workspace.teamMember')}</p>
         {member.email && <p className="truncate text-xs text-slate-500">{member.email}</p>}
       </div>
       <div className="flex items-center gap-2">
         {manageable ? (
           <>
-            <label className="sr-only" htmlFor={`member-role-${member.id}`}>Role for {member.email || member.username}</label>
+            <label className="sr-only" htmlFor={`member-role-${member.id}`}>{t('workspace.roleFor', { member: member.email || member.username || t('workspace.teamMember') })}</label>
             <select
               id={`member-role-${member.id}`}
               value={member.role}
@@ -63,152 +111,411 @@ function MemberRow({ member, actorRole, onRoleChange, onRemove, busy }) {
               onChange={(event) => onRoleChange(member, event.target.value)}
               className="rounded-md border border-white/10 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-50"
             >
-              {roles.map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}
+              {roles.map(role => <option key={role} value={role}>{roleLabel(role, t)}</option>)}
             </select>
             <button
               type="button"
               onClick={() => onRemove(member)}
               disabled={busy}
               className="rounded-md p-1.5 text-slate-400 hover:bg-red-500/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:opacity-50"
-              aria-label={`Remove ${member.email || member.username || 'member'}`}
+              aria-label={t('workspace.removeMemberLabel', { member: member.email || member.username || t('workspace.member') })}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
             </button>
           </>
         ) : (
-          <span className="rounded-full bg-white/[0.06] px-2 py-1 text-xs font-medium text-slate-300">{roleLabel(member.role)}</span>
+          <span className="rounded-full bg-white/[0.06] px-2 py-1 text-xs font-medium text-slate-300">{roleLabel(member.role, t)}</span>
         )}
       </div>
     </li>
   )
 }
 
+function ReviewActionRow({ action, canDecide, reason, onReasonChange, onDecision, busy }) {
+  const { t } = useI18n()
+  return (
+    <li className="rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
+      <p className="text-sm font-medium text-white">{action.title || action.action_type}</p>
+      {action.rationale && <p className="mt-1 text-xs text-slate-400">{action.rationale}</p>}
+      {canDecide && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <label className="sr-only" htmlFor={`review-reason-${action.id}`}>{t('workspace.reviewReason')}</label>
+          <input
+            id={`review-reason-${action.id}`}
+            value={reason}
+            onChange={event => onReasonChange(action.id, event.target.value)}
+            maxLength={1000}
+            required
+            placeholder={t('workspace.reviewReasonPlaceholder')}
+              className="min-w-0 basis-full flex-1 rounded-md border border-white/10 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-400 sm:basis-auto"
+          />
+          <button type="button" disabled={busy || !reason.trim()} onClick={() => onDecision(action.id, 'approve')} className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.approve')}</button>
+          <button type="button" disabled={busy || !reason.trim()} onClick={() => onDecision(action.id, 'reject')} className="inline-flex items-center gap-1 rounded-md border border-red-400/30 px-2.5 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:opacity-50"><XCircle className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.reject')}</button>
+        </div>
+      )}
+    </li>
+  )
+}
+
 export default function WorkspaceTeamPage() {
+  const { user } = useAuth()
+  const { t, formatDate } = useI18n()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [workspaces, setWorkspaces] = useState([])
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(null)
+  const [workspacePage, setWorkspacePage] = useState(1)
+  const [workspacePagination, setWorkspacePagination] = useState(() => paginationFrom(null))
   const [members, setMembers] = useState([])
+  const [memberPage, setMemberPage] = useState(1)
+  const [memberPagination, setMemberPagination] = useState(() => paginationFrom(null))
+  const [reviewActions, setReviewActions] = useState([])
+  const [reviewPage, setReviewPage] = useState(1)
+  const [reviewPagination, setReviewPagination] = useState(() => paginationFrom(null))
+  const [pendingActions, setPendingActions] = useState([])
+  const [reviewReasons, setReviewReasons] = useState({})
   const [workspaceName, setWorkspaceName] = useState('')
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState('member')
   const [loading, setLoading] = useState(true)
   const [membersLoading, setMembersLoading] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [reviewsLoading, setReviewsLoading] = useState(false)
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false)
+  const [savingWorkspaceIds, setSavingWorkspaceIds] = useState(() => new Set())
   const [error, setError] = useState('')
+  const [workspaceError, setWorkspaceError] = useState('')
+  const [membersError, setMembersError] = useState('')
+  const [reviewsError, setReviewsError] = useState('')
   const [notice, setNotice] = useState('')
+  const [invitation, setInvitation] = useState(null)
+  const [copyStatus, setCopyStatus] = useState('')
+  const workspaceLoadSequence = useRef(0)
   const memberLoadSequence = useRef(0)
+  const reviewLoadSequence = useRef(0)
+  const activeWorkspaceIdRef = useRef(null)
+  const saving = creatingWorkspace
+    || (selectedWorkspaceId != null && savingWorkspaceIds.has(selectedWorkspaceId))
 
-  const loadWorkspaces = useCallback(async () => {
-    setLoading(true)
+  function setWorkspaceSaving(workspaceId, isSaving) {
+    setSavingWorkspaceIds(current => workspaceSavingSet(current, workspaceId, isSaving))
+  }
+
+  const selectWorkspace = useCallback((workspaceId) => {
+    if (workspaceId === activeWorkspaceIdRef.current) return
+    activeWorkspaceIdRef.current = workspaceId
+    memberLoadSequence.current += 1
+    reviewLoadSequence.current += 1
+    setSelectedWorkspaceId(workspaceId)
+    setMembers([])
+    setMemberPage(1)
+    setMemberPagination(paginationFrom(null))
+    setMembersError('')
+    setMembersLoading(false)
+    setReviewActions([])
+    setReviewPage(1)
+    setReviewPagination(paginationFrom(null))
+    setPendingActions([])
+    setReviewReasons({})
+    setReviewsError('')
+    setReviewsLoading(false)
+    setInvitation(null)
+    setCopyStatus('')
+  }, [])
+
+  const handleWorkspaceSelect = useCallback((workspaceId) => {
     setError('')
-    const result = await apiService.get('/v1/workspaces')
+    setNotice('')
+    selectWorkspace(workspaceId)
+  }, [selectWorkspace])
+
+  const loadWorkspaces = useCallback(async (page = 1) => {
+    const sequence = ++workspaceLoadSequence.current
+    setLoading(true)
+    setWorkspaceError('')
+    const result = await apiService.get(`/v1/workspaces?page=${page}&per_page=${PAGE_SIZE}`)
+    if (sequence !== workspaceLoadSequence.current) return
     if (!result.success) {
-      setWorkspaces([])
-      setError(result.error || 'Workspaces could not be loaded.')
+      setWorkspaceError(result.error || t('workspace.error.loadWorkspaces'))
     } else {
       const nextWorkspaces = Array.isArray(result.data?.workspaces) ? result.data.workspaces : []
       setWorkspaces(nextWorkspaces)
-      setSelectedWorkspaceId(current => nextWorkspaces.some(workspace => workspace.id === current) ? current : nextWorkspaces[0]?.id || null)
+      const pagination = paginationFrom(result.data?.pagination, page)
+      setWorkspacePage(pagination.page)
+      setWorkspacePagination(pagination)
+      const activeWorkspaceId = activeWorkspaceIdRef.current
+      selectWorkspace(nextWorkspaces.some(workspace => workspace.id === activeWorkspaceId)
+        ? activeWorkspaceId
+        : nextWorkspaces[0]?.id || null)
     }
-    setLoading(false)
-  }, [])
+    if (sequence === workspaceLoadSequence.current) setLoading(false)
+  }, [selectWorkspace, t])
 
-  const loadMembers = useCallback(async (workspaceId) => {
+  const loadMembers = useCallback(async (workspaceId, page = 1) => {
     const sequence = ++memberLoadSequence.current
+    setMemberPage(page)
+    setMembers([])
+    setMembersError('')
+    setMemberPagination(paginationFrom(null, page))
     if (!workspaceId) {
-      setMembers([])
       setMembersLoading(false)
       return
     }
     setMembersLoading(true)
-    const result = await apiService.get(`/v1/workspaces/${workspaceId}/members`)
-    if (sequence !== memberLoadSequence.current) return
+    const result = await apiService.get(`/v1/workspaces/${workspaceId}/members?page=${page}&per_page=${PAGE_SIZE}`)
+    if (!isCurrentWorkspaceLoad(
+      workspaceId,
+      activeWorkspaceIdRef.current,
+      sequence,
+      memberLoadSequence.current,
+    )) return
     if (!result.success) {
-      setMembers([])
-      setError(result.error || 'Team members could not be loaded.')
+      setMembersError(result.error || t('workspace.error.loadMembers'))
     } else {
       setMembers(Array.isArray(result.data?.members) ? result.data.members : [])
+      const pagination = paginationFrom(result.data?.pagination, page)
+      setMemberPage(pagination.page)
+      setMemberPagination(pagination)
     }
-    if (sequence === memberLoadSequence.current) setMembersLoading(false)
-  }, [])
+    setMembersLoading(false)
+  }, [t])
 
-  useEffect(() => { loadWorkspaces() }, [loadWorkspaces])
-  useEffect(() => { loadMembers(selectedWorkspaceId) }, [loadMembers, selectedWorkspaceId])
+  const loadReviewActions = useCallback(async (workspace, page = 1) => {
+    const sequence = ++reviewLoadSequence.current
+    const workspaceId = workspace?.id
+    setReviewPage(page)
+    setReviewActions([])
+    setReviewPagination(paginationFrom(null, page))
+    setPendingActions([])
+    setReviewsError('')
+    if (!workspace) {
+      setReviewsLoading(false)
+      return
+    }
+    setReviewsLoading(true)
+    const requests = [apiService.get('/v1/actions/pending')]
+    if (REVIEWER_ROLES.has(workspace.role)) {
+      requests.push(apiService.get(`/v1/workspaces/${workspaceId}/review-actions?page=${page}&limit=${PAGE_SIZE}`))
+    }
+    const [pendingResult, queueResult] = await Promise.all(requests)
+    if (!isCurrentWorkspaceLoad(
+      workspaceId,
+      activeWorkspaceIdRef.current,
+      sequence,
+      reviewLoadSequence.current,
+    )) return
+    if (pendingResult.success) {
+      setPendingActions((pendingResult.data?.pending || []).filter(action => action.requires_approval && !action.workspace_id))
+    } else {
+      setReviewsError(pendingResult.error || t('workspace.error.loadReviews'))
+    }
+    if (queueResult?.success) {
+      setReviewActions(Array.isArray(queueResult.data?.actions) ? queueResult.data.actions : [])
+      const pagination = paginationFrom(queueResult.data?.pagination, page)
+      setReviewPage(pagination.page)
+      setReviewPagination(pagination)
+    } else if (queueResult) {
+      setReviewsError(queueResult.error || t('workspace.error.loadReviews'))
+    }
+    setReviewsLoading(false)
+  }, [t])
+
+  useEffect(() => { loadWorkspaces(1) }, [loadWorkspaces])
+  useEffect(() => {
+    if (location.state?.workspaceInvitationAccepted) {
+      setNotice(t('workspace.invitation.accepted'))
+      // Clear router state only when the durable marker is available. React
+      // Router may remount this route during replace; the next render consumes
+      // the marker and restores the one-time notice instead of losing it.
+      if (hasWorkspaceInvitationAccepted()) {
+        navigate(location.pathname, { replace: true, state: null })
+      }
+      return
+    }
+    if (consumeWorkspaceInvitationAccepted()) {
+      setNotice(t('workspace.invitation.accepted'))
+    }
+  }, [location.pathname, location.state, navigate, t])
+  useEffect(() => {
+    setMemberPage(1)
+    setInvitation(null)
+    setCopyStatus('')
+    loadMembers(selectedWorkspaceId, 1)
+  }, [loadMembers, selectedWorkspaceId])
 
   const selectedWorkspace = workspaces.find(workspace => workspace.id === selectedWorkspaceId)
   const actorRole = selectedWorkspace?.role
   const canManageMembers = Boolean(ROLE_OPTIONS[actorRole])
   const ownedWorkspaces = workspaces.filter(workspace => workspace.role === 'owner')
   const memberWorkspaces = workspaces.filter(workspace => workspace.role !== 'owner')
+  const invitationExpiry = invitation?.expiresAt
+    ? formatDate(invitation.expiresAt, { dateStyle: 'medium', timeStyle: 'short' })
+    : ''
+  useEffect(() => { loadReviewActions(selectedWorkspace, 1) }, [loadReviewActions, selectedWorkspace])
 
   async function createWorkspace(event) {
     event.preventDefault()
     const name = workspaceName.trim()
     if (!name) return
-    setSaving(true)
+    setCreatingWorkspace(true)
     setError('')
     setNotice('')
     const result = await apiService.post('/v1/workspaces', { name })
     if (!result.success) {
-      setError(result.error || 'Workspace could not be created.')
+      setError(result.error || t('workspace.error.create'))
     } else {
       const workspace = result.data?.workspace
       setWorkspaceName('')
-      setNotice('Workspace created.')
       if (workspace) {
         setWorkspaces(current => [workspace, ...current])
-        setSelectedWorkspaceId(workspace.id)
+        selectWorkspace(workspace.id)
       } else {
         loadWorkspaces()
       }
+      setNotice(t('workspace.notice.created'))
     }
-    setSaving(false)
+    setCreatingWorkspace(false)
   }
 
   async function inviteMember(event) {
     event.preventDefault()
     const email = inviteEmail.trim()
     if (!email || !selectedWorkspace) return
-    setSaving(true)
+    const workspaceId = selectedWorkspace.id
+    setWorkspaceSaving(workspaceId, true)
     setError('')
     setNotice('')
-    const result = await apiService.post(`/v1/workspaces/${selectedWorkspace.id}/members`, { email, role: inviteRole })
-    if (!result.success) {
-      setError(result.error || 'Member could not be added.')
-    } else {
-      setInviteEmail('')
-      setInviteRole('member')
-      setNotice('Invitation request accepted. If the account is eligible, it can access this workspace.')
+    setInvitation(null)
+    setCopyStatus('')
+    const result = await apiService.post(`/v1/workspaces/${workspaceId}/members`, { email, role: inviteRole })
+    if (!isCurrentWorkspaceResult(workspaceId, activeWorkspaceIdRef.current)) {
+      setWorkspaceSaving(workspaceId, false)
+      return
     }
-    setSaving(false)
+    if (!result.success) {
+      setError(result.error || t('workspace.error.invite'))
+    } else {
+      const token = result.data?.invitation_token
+      if (!isInvitationToken(token)) {
+        setError(t('workspace.error.invitationTokenMissing'))
+      } else {
+        setInvitation({
+          code: token,
+          email,
+          expiresAt: result.data?.expires_at,
+          link: invitationLink(token),
+          workspaceId,
+        })
+        setInviteEmail('')
+        setInviteRole('member')
+        setNotice(t('workspace.notice.invited'))
+      }
+    }
+    setWorkspaceSaving(workspaceId, false)
+  }
+
+  async function copyInvitation(value, label, workspaceId) {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+      await navigator.clipboard.writeText(value)
+      if (!isCurrentWorkspaceResult(workspaceId, activeWorkspaceIdRef.current)) return
+      setCopyStatus(t('workspace.invitation.copied', { item: label }))
+    } catch {
+      if (!isCurrentWorkspaceResult(workspaceId, activeWorkspaceIdRef.current)) return
+      setCopyStatus(t('workspace.invitation.copyFailed'))
+    }
   }
 
   async function updateMemberRole(member, role) {
     if (!selectedWorkspace || role === member.role) return
-    setSaving(true)
+    const workspaceId = selectedWorkspace.id
+    setWorkspaceSaving(workspaceId, true)
     setError('')
-    const result = await apiService.patch(`/v1/workspaces/${selectedWorkspace.id}/members/${member.id}`, { role })
+    const result = await apiService.patch(`/v1/workspaces/${workspaceId}/members/${member.id}`, { role })
+    if (!isCurrentWorkspaceResult(workspaceId, activeWorkspaceIdRef.current)) {
+      setWorkspaceSaving(workspaceId, false)
+      return
+    }
     if (!result.success) {
-      setError(result.error || 'Member role could not be changed.')
+      setError(result.error || t('workspace.error.role'))
     } else {
       setMembers(current => current.map(item => item.id === member.id ? { ...item, role } : item))
-      setNotice('Member role updated.')
+      setNotice(t('workspace.notice.roleUpdated'))
     }
-    setSaving(false)
+    setWorkspaceSaving(workspaceId, false)
   }
 
   async function removeMember(member) {
     if (!selectedWorkspace) return
-    if (!window.confirm(`Remove ${member.username || member.email || 'this member'} from ${selectedWorkspace.name}?`)) return
-    setSaving(true)
+    if (!window.confirm(t('workspace.confirmRemove', {
+      member: member.username || member.email || t('workspace.thisMember'),
+      workspace: selectedWorkspace.name,
+    }))) return
+    const workspaceId = selectedWorkspace.id
+    const nextPage = pageAfterRemoval(memberPage, members.length)
+    setWorkspaceSaving(workspaceId, true)
     setError('')
-    const result = await apiService.delete(`/v1/workspaces/${selectedWorkspace.id}/members/${member.id}`)
-    if (!result.success) {
-      setError(result.error || 'Member could not be removed.')
-    } else {
-      setMembers(current => current.filter(item => item.id !== member.id))
-      setNotice('Member removed.')
+    const result = await apiService.delete(`/v1/workspaces/${workspaceId}/members/${member.id}`)
+    if (!isCurrentWorkspaceResult(workspaceId, activeWorkspaceIdRef.current)) {
+      setWorkspaceSaving(workspaceId, false)
+      return
     }
-    setSaving(false)
+    if (!result.success) {
+      setError(result.error || t('workspace.error.remove'))
+    } else {
+      setNotice(t('workspace.notice.removed'))
+      if (nextPage !== memberPage) {
+        loadMembers(workspaceId, nextPage)
+      } else {
+        setMembers(current => current.filter(item => item.id !== member.id))
+        setMemberPagination(current => {
+          const total = Math.max(0, current.total - 1)
+          return { ...current, total, totalPages: Math.ceil(total / PAGE_SIZE) }
+        })
+      }
+    }
+    setWorkspaceSaving(workspaceId, false)
+  }
+
+  async function submitForReview(actionId) {
+    if (!selectedWorkspace) return
+    const workspaceId = selectedWorkspace.id
+    setWorkspaceSaving(workspaceId, true)
+    setError('')
+    const result = await apiService.post(`/v1/workspaces/${workspaceId}/review-actions/${actionId}/submit`, {})
+    if (!isCurrentWorkspaceResult(workspaceId, activeWorkspaceIdRef.current)) {
+      setWorkspaceSaving(workspaceId, false)
+      return
+    }
+    if (!result.success) {
+      setError(result.error || t('workspace.error.submitReview'))
+    } else {
+      setNotice(t('workspace.notice.submittedReview'))
+      loadReviewActions(selectedWorkspace, reviewPage)
+    }
+    setWorkspaceSaving(workspaceId, false)
+  }
+
+  async function decideReview(actionId, decision) {
+    if (!selectedWorkspace) return
+    const reason = reviewReasons[actionId]?.trim()
+    if (!reason) return
+    const workspaceId = selectedWorkspace.id
+    const nextPage = pageAfterRemoval(reviewPage, reviewActions.length)
+    setWorkspaceSaving(workspaceId, true)
+    setError('')
+    const result = await apiService.post(`/v1/workspaces/${workspaceId}/review-actions/${actionId}/decision`, { decision, reason })
+    if (!isCurrentWorkspaceResult(workspaceId, activeWorkspaceIdRef.current)) {
+      setWorkspaceSaving(workspaceId, false)
+      return
+    }
+    if (!result.success) {
+      setError(result.error || t('workspace.error.reviewDecision'))
+    } else {
+      setReviewReasons(current => ({ ...current, [actionId]: '' }))
+      setNotice(t(decision === 'approve' ? 'workspace.notice.approved' : 'workspace.notice.rejected'))
+      loadReviewActions(selectedWorkspace, nextPage)
+    }
+    setWorkspaceSaving(workspaceId, false)
   }
 
   return (
@@ -220,18 +527,18 @@ export default function WorkspaceTeamPage() {
               <Users className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
-              <h1 className="text-xl font-bold tracking-tight">Workspace &amp; Team</h1>
-              <p className="mt-1 text-sm text-slate-400">Create a workspace and keep the right people involved.</p>
+              <h1 className="text-xl font-bold tracking-tight">{t('workspace.title')}</h1>
+              <p className="mt-1 text-sm text-slate-400">{t('workspace.subtitle')}</p>
             </div>
           </div>
           <button
             type="button"
-            onClick={loadWorkspaces}
+            onClick={() => loadWorkspaces(workspacePage)}
             disabled={loading}
             className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            Refresh
+            {t('common.refresh')}
           </button>
         </header>
 
@@ -243,8 +550,8 @@ export default function WorkspaceTeamPage() {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)]">
           <section aria-labelledby="workspaces-heading" className="space-y-5">
             <form onSubmit={createWorkspace} className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
-              <h2 className="text-sm font-semibold text-white">Create a workspace</h2>
-              <label htmlFor="workspace-name" className="mt-3 block text-xs font-medium text-slate-300">Workspace name</label>
+              <h2 className="text-sm font-semibold text-white">{t('workspace.createTitle')}</h2>
+              <label htmlFor="workspace-name" className="mt-3 block text-xs font-medium text-slate-300">{t('workspace.name')}</label>
               <div className="mt-2 flex gap-2">
                 <input
                   id="workspace-name"
@@ -252,68 +559,134 @@ export default function WorkspaceTeamPage() {
                   onChange={event => setWorkspaceName(event.target.value)}
                   maxLength={120}
                   required
-                  placeholder="e.g. Northstar Ventures"
+                  placeholder={t('workspace.namePlaceholder')}
                   className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-400"
                 />
                 <button type="submit" disabled={saving} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:opacity-50">
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
-                  Create
+                  {t('common.create')}
                 </button>
               </div>
             </form>
 
             <div>
-              <h2 id="workspaces-heading" className="text-sm font-semibold text-slate-200">Your workspaces</h2>
+              <h2 id="workspaces-heading" className="text-sm font-semibold text-slate-200">{t('workspace.yours')}</h2>
               {loading ? (
-                <div className="flex items-center gap-2 py-6 text-sm text-slate-400" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading workspaces</div>
+                <div className="flex items-center gap-2 py-6 text-sm text-slate-400" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> {t('workspace.loadingWorkspaces')}</div>
+              ) : workspaceError && workspaces.length === 0 ? (
+                <LoadError message={workspaceError} onRetry={() => loadWorkspaces(workspacePage)} />
               ) : workspaces.length === 0 ? (
                 <div className="mt-3 rounded-xl border border-dashed border-white/10 p-6 text-center">
                   <Building2 className="mx-auto h-7 w-7 text-slate-600" aria-hidden="true" />
-                  <p className="mt-2 text-sm font-medium text-slate-300">No workspaces yet</p>
-                  <p className="mt-1 text-xs text-slate-500">Create one to start collaborating with your team.</p>
+                  <p className="mt-2 text-sm font-medium text-slate-300">{t('workspace.empty.title')}</p>
+                  <p className="mt-1 text-xs text-slate-500">{t('workspace.empty.description')}</p>
                 </div>
               ) : (
                 <div className="mt-3 space-y-4">
-                  {ownedWorkspaces.length > 0 && <WorkspaceGroup label="Owned by you" workspaces={ownedWorkspaces} selectedWorkspaceId={selectedWorkspaceId} onSelect={setSelectedWorkspaceId} />}
-                  {memberWorkspaces.length > 0 && <WorkspaceGroup label="Shared with you" workspaces={memberWorkspaces} selectedWorkspaceId={selectedWorkspaceId} onSelect={setSelectedWorkspaceId} />}
+                  {workspaceError && <LoadError message={workspaceError} onRetry={() => loadWorkspaces(workspacePage)} compact />}
+                  {ownedWorkspaces.length > 0 && <WorkspaceGroup label={t('workspace.owned')} workspaces={ownedWorkspaces} selectedWorkspaceId={selectedWorkspaceId} onSelect={handleWorkspaceSelect} />}
+                  {memberWorkspaces.length > 0 && <WorkspaceGroup label={t('workspace.shared')} workspaces={memberWorkspaces} selectedWorkspaceId={selectedWorkspaceId} onSelect={handleWorkspaceSelect} />}
+                  <PaginationControls page={workspacePage} totalPages={workspacePagination.totalPages} onPage={loadWorkspaces} />
                 </div>
               )}
             </div>
           </section>
 
           <section aria-labelledby="team-heading" className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
-            <h2 id="team-heading" className="text-base font-semibold text-white">{selectedWorkspace ? `${selectedWorkspace.name} team` : 'Team'}</h2>
+            <h2 id="team-heading" className="text-base font-semibold text-white">{selectedWorkspace ? t('workspace.teamHeading', { workspace: selectedWorkspace.name }) : t('workspace.team')}</h2>
             {!selectedWorkspace ? (
-              <p className="mt-3 text-sm text-slate-500">Choose a workspace to see its members.</p>
+              <p className="mt-3 text-sm text-slate-500">{t('workspace.choose')}</p>
             ) : (
               <>
-                <p className="mt-1 text-sm text-slate-400">Your role: <span className="font-medium text-slate-200">{roleLabel(actorRole)}</span></p>
+                <p className="mt-1 text-sm text-slate-400">{t('workspace.yourRole')}: <span className="font-medium text-slate-200">{roleLabel(actorRole, t)}</span></p>
                 {canManageMembers && (
                   <form onSubmit={inviteMember} className="mt-5 rounded-lg border border-indigo-400/20 bg-indigo-500/[0.06] p-4">
-                    <h3 className="text-sm font-semibold text-indigo-100">Add a team member</h3>
+                    <h3 className="text-sm font-semibold text-indigo-100">{t('workspace.addMemberTitle')}</h3>
+                    <p id="invite-delivery-hint" className="mt-1 text-xs leading-5 text-indigo-100/70">{t('workspace.invitation.deliveryHint')}</p>
                     <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                      <label className="sr-only" htmlFor="invite-email">Email address</label>
-                      <input id="invite-email" type="email" value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} required placeholder="founder@example.com" className="min-w-0 rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                      <label className="sr-only" htmlFor="invite-role">Role</label>
-                      <select id="invite-role" value={inviteRole} onChange={event => setInviteRole(event.target.value)} className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400">
-                        {(ROLE_OPTIONS[actorRole] || []).map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}
+                      <label className="sr-only" htmlFor="invite-email">{t('workspace.email')}</label>
+                      <input id="invite-email" type="email" value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} required maxLength={254} autoComplete="email" aria-describedby="invite-delivery-hint" disabled={saving} placeholder="founder@example.com" className="min-w-0 rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-base text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-50 sm:text-sm" />
+                      <label className="sr-only" htmlFor="invite-role">{t('workspace.role')}</label>
+                      <select id="invite-role" value={inviteRole} onChange={event => setInviteRole(event.target.value)} disabled={saving} className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-base text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-50 sm:text-sm">
+                        {(ROLE_OPTIONS[actorRole] || []).map(role => <option key={role} value={role}>{roleLabel(role, t)}</option>)}
                       </select>
-                      <button type="submit" disabled={saving} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:opacity-50">Add member</button>
+                      <button type="submit" disabled={saving} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:opacity-50">{saving ? t('common.saving') : t('workspace.addMember')}</button>
                     </div>
+                    {invitation?.workspaceId === selectedWorkspace.id && (
+                      <div className="mt-4 space-y-3 rounded-lg border border-emerald-400/25 bg-emerald-500/[0.07] p-3" role="status">
+                        <div>
+                          <p className="text-sm font-semibold text-emerald-100">{t('workspace.invitation.ready')}</p>
+                          <p className="mt-1 break-words text-xs leading-5 text-emerald-100/75">{t('workspace.invitation.noEmail', { email: invitation.email })}</p>
+                        </div>
+                        <div>
+                          <label htmlFor="invitation-link" className="text-xs font-medium text-slate-300">{t('workspace.invitation.linkLabel')}</label>
+                          <div className="mt-1 flex min-w-0 gap-2">
+                            <input id="invitation-link" readOnly value={invitation.link} spellCheck="false" className="min-w-0 flex-1 rounded-md border border-white/10 bg-slate-950 px-2.5 py-2 text-xs text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                            <button type="button" onClick={() => copyInvitation(invitation.link, t('workspace.invitation.link'), invitation.workspaceId)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t('workspace.invitation.copyLink')}
+                            </button>
+                          </div>
+                        </div>
+                        <div>
+                          <label htmlFor="invitation-code" className="text-xs font-medium text-slate-300">{t('workspace.invitation.codeLabel')}</label>
+                          <div className="mt-1 flex min-w-0 gap-2">
+                            <input id="invitation-code" readOnly value={invitation.code} spellCheck="false" className="min-w-0 flex-1 rounded-md border border-white/10 bg-slate-950 px-2.5 py-2 font-mono text-xs text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                            <button type="button" onClick={() => copyInvitation(invitation.code, t('workspace.invitation.code'), invitation.workspaceId)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t('workspace.invitation.copyCode')}
+                            </button>
+                          </div>
+                        </div>
+                        {invitationExpiry && <p className="text-xs text-slate-400">{t('workspace.invitation.expires', { date: invitationExpiry })}</p>}
+                        <p className="text-xs leading-5 text-amber-200/80">{t('workspace.invitation.keepPrivate')}</p>
+                        <p className="min-h-5 text-xs text-emerald-200" aria-live="polite">{copyStatus}</p>
+                      </div>
+                    )}
                   </form>
                 )}
 
                 <div className="mt-5" aria-busy={membersLoading}>
                   {membersLoading ? (
-                    <div className="flex items-center gap-2 py-6 text-sm text-slate-400" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading team</div>
+                    <div className="flex items-center gap-2 py-6 text-sm text-slate-400" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> {t('workspace.loadingTeam')}</div>
+                  ) : membersError ? (
+                    <LoadError message={membersError} onRetry={() => loadMembers(selectedWorkspace.id, memberPage)} />
                   ) : members.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-white/10 p-5 text-center text-sm text-slate-500">No active team members.</p>
+                    <p className="rounded-lg border border-dashed border-white/10 p-5 text-center text-sm text-slate-500">{t('workspace.noMembers')}</p>
                   ) : (
-                    <ul aria-label="Workspace members" className="space-y-2">
-                      {members.map(member => <MemberRow key={member.id} member={member} actorRole={actorRole} onRoleChange={updateMemberRole} onRemove={removeMember} busy={saving} />)}
-                    </ul>
+                    <>
+                      <ul aria-label={t('workspace.membersLabel')} className="space-y-2">
+                        {members.map(member => <MemberRow key={member.id} member={member} actorRole={actorRole} onRoleChange={updateMemberRole} onRemove={removeMember} busy={saving} />)}
+                      </ul>
+                      <PaginationControls page={memberPage} totalPages={memberPagination.totalPages} onPage={page => loadMembers(selectedWorkspace.id, page)} disabled={saving} />
+                    </>
                   )}
                 </div>
+
+                <section aria-labelledby="review-queue-heading" className="mt-6 border-t border-white/[0.08] pt-5">
+                  <h3 id="review-queue-heading" className="text-sm font-semibold text-white">{t('workspace.peerReview')}</h3>
+                  <p className="mt-1 text-xs text-slate-400">{t('workspace.peerReviewDescription')}</p>
+                  {reviewsError && <LoadError message={reviewsError} onRetry={() => loadReviewActions(selectedWorkspace)} compact />}
+                  {pendingActions.length > 0 && (
+                    <div className="mt-4">
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">{t('workspace.actionsReady')}</h4>
+                      <ul className="mt-2 space-y-2">
+                        {pendingActions.map(action => <li key={action.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3"><span className="min-w-0 text-sm text-slate-200">{action.title || action.action_type}</span><button type="button" disabled={saving} onClick={() => submitForReview(action.id)} className="inline-flex items-center gap-1 rounded-md border border-indigo-400/30 px-2.5 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:opacity-50"><Send className="h-3.5 w-3.5" aria-hidden="true" />{t('workspace.submit')}</button></li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {REVIEWER_ROLES.has(actorRole) && (
+                    <div className="mt-4" aria-busy={reviewsLoading}>
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">{t('workspace.awaitingReview')}</h4>
+                      {reviewsLoading ? <div className="mt-2 flex items-center gap-2 text-xs text-slate-400" role="status"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />{t('workspace.loadingReviews')}</div> : reviewsError ? null : reviewActions.length === 0 ? <p className="mt-2 text-xs text-slate-500">{t('workspace.noReviews')}</p> : (
+                        <>
+                          <ul className="mt-2 space-y-2">{reviewActions.map(action => <ReviewActionRow key={action.id} action={action} canDecide={action.user_id !== user?.id} reason={reviewReasons[action.id] || ''} onReasonChange={(id, reason) => setReviewReasons(current => ({ ...current, [id]: reason }))} onDecision={decideReview} busy={saving} />)}</ul>
+                          <PaginationControls page={reviewPage} totalPages={reviewPagination.totalPages} onPage={page => loadReviewActions(selectedWorkspace, page)} disabled={saving} />
+                        </>
+                      )}
+                    </div>
+                  )}
+                </section>
               </>
             )}
           </section>
@@ -330,6 +703,32 @@ function WorkspaceGroup({ label, workspaces, selectedWorkspaceId, onSelect }) {
       <div className="space-y-2">
         {workspaces.map(workspace => <WorkspaceCard key={workspace.id} workspace={workspace} selected={workspace.id === selectedWorkspaceId} onSelect={onSelect} />)}
       </div>
+    </div>
+  )
+}
+
+function PaginationControls({ page, totalPages, onPage, disabled = false }) {
+  const { t } = useI18n()
+  if (totalPages <= 1) return null
+  return (
+    <nav aria-label={t('common.pagination')} className="mt-3 flex items-center justify-between gap-3 text-xs">
+      <button type="button" disabled={disabled || page <= 1} onClick={() => onPage(page - 1)} className="rounded-md border border-white/10 px-2.5 py-1.5 text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">
+        {t('common.previous')}
+      </button>
+      <span className="text-slate-500">{t('common.pageOf', { page, totalPages })}</span>
+      <button type="button" disabled={disabled || page >= totalPages} onClick={() => onPage(page + 1)} className="rounded-md border border-white/10 px-2.5 py-1.5 text-slate-300 hover:bg-white/[0.05] disabled:opacity-40">
+        {t('common.next')}
+      </button>
+    </nav>
+  )
+}
+
+function LoadError({ message, onRetry, compact = false }) {
+  const { t } = useI18n()
+  return (
+    <div role="alert" className={`${compact ? 'mt-3' : 'mt-3 p-4'} flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs text-red-200`}>
+      <span>{message}</span>
+      <button type="button" onClick={onRetry} className="rounded-md border border-red-300/30 px-2 py-1 font-medium hover:bg-red-500/10">{t('common.tryAgain')}</button>
     </div>
   )
 }

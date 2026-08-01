@@ -4,6 +4,7 @@ Tests for the Venture Credits ledger (Sprint 2).
 Covers the CEO §8.1 non-negotiable: a metered action must be blocked — not
 silently allowed and billed later — if it would exceed balance or monthly cap.
 """
+import pytest
 from sqlalchemy.orm import Query
 
 from src.models.assessment import db, User
@@ -276,6 +277,52 @@ def test_settle_quote_returns_unused_credits_and_records_actual_tokens(app):
         assert receipt["output_tokens"] == 80
         assert receipt["model"] == "actual-model"
         assert credit_service.get_or_create_account(user.id).balance == 45
+
+
+@pytest.mark.parametrize(
+    ('actual_cost_eur', 'input_tokens', 'output_tokens'),
+    [
+        (0.400001, 120, 80),
+        (0.20, 4001, 80),
+        (0.20, 120, 8001),
+    ],
+)
+def test_settlement_never_exceeds_the_reserved_cost_or_token_bounds(
+    app, actual_cost_eur, input_tokens, output_tokens,
+):
+    with app.app_context():
+        user = _make_user()
+        db.session.commit()
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="quoted_ai",
+            category="AI_REASONING",
+            actual_cost_eur=0.40,
+            input_tokens=4000,
+            output_tokens=8000,
+            provider="groq",
+            model="quoted-model",
+        )
+        assert allowed is True
+        entry_id = info["entry"]["id"]
+
+        with pytest.raises(ValueError, match="exceeds the approved usage quote"):
+            credit_service.settle_quote(
+                entry_id,
+                user.id,
+                actual_cost_eur=actual_cost_eur,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                provider="groq",
+                model="actual-model",
+            )
+
+        entry = db.session.get(CreditLedgerEntry, entry_id)
+        assert entry.status == "CHARGED"
+        assert entry.actual_cost_eur == 0.40
+        assert entry.input_tokens == 4000
+        assert entry.output_tokens == 8000
+        assert credit_service.get_or_create_account(user.id).balance == 40
 
 
 def test_get_history_returns_most_recent_first(app):

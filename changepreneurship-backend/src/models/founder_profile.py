@@ -3,7 +3,7 @@ Founder Readiness Profile and Phase Gate models.
 Layer 2 (Venture Record) ΓÇö written by Layer 1 (Rule Engine).
 """
 from datetime import datetime
-from sqlalchemy import text
+from sqlalchemy import select, text, update
 
 from src.models.assessment import db
 
@@ -15,6 +15,12 @@ class FounderReadinessProfile(db.Model):
             'uq_founder_readiness_profile_user_latest', 'user_id', unique=True,
             sqlite_where=text('is_latest = 1'),
             postgresql_where=text('is_latest'),
+        ),
+        db.Index(
+            'uq_founder_readiness_profile_user_version',
+            'user_id',
+            'version',
+            unique=True,
         ),
     )
 
@@ -145,6 +151,51 @@ class FounderReadinessProfile(db.Model):
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    @classmethod
+    def create_latest(
+        cls,
+        user_id: int,
+        *,
+        replace: bool = True,
+        session=None,
+        **values,
+    ):
+        """Create the next profile version while serializing on its owner row."""
+        from src.models.assessment import User
+
+        write_session = session if session is not None else db.session
+        write_session.execute(
+            select(User.id)
+            .where(User.id == user_id)
+            .with_for_update()
+        ).scalar_one()
+        latest = write_session.execute(
+            select(cls)
+            .where(cls.user_id == user_id)
+            .order_by(cls.version.desc(), cls.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if latest is not None and not replace:
+            return latest, False
+
+        write_session.execute(
+            update(cls)
+            .where(cls.user_id == user_id, cls.is_latest.is_(True))
+            .values(is_latest=False)
+        )
+        values.pop('user_id', None)
+        values.pop('version', None)
+        values.pop('is_latest', None)
+        profile = cls(
+            user_id=user_id,
+            version=(latest.version + 1) if latest else 1,
+            is_latest=True,
+            **values,
+        )
+        write_session.add(profile)
+        write_session.flush()
+        return profile, True
 
     def get_active_blockers(self):
         return self.active_blockers or []

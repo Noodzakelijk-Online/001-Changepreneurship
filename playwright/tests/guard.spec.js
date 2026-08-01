@@ -22,11 +22,14 @@ import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const FE_SRC = '/workspace/changepreneurship-enhanced/src'
-const FE_ROOT = '/workspace/changepreneurship-enhanced'
-const BE_SRC = '/workspace/changepreneurship-backend/src'
-const BE_ROOT = '/workspace/changepreneurship-backend'
-const PLAYWRIGHT_DIR = '/app'
+const WORKSPACE_ROOT = process.env.CHANGEPRENEURSHIP_WORKSPACE_ROOT || '/workspace'
+const FE_ROOT = path.join(WORKSPACE_ROOT, 'changepreneurship-enhanced')
+const FE_SRC = path.join(FE_ROOT, 'src')
+const BE_ROOT = path.join(WORKSPACE_ROOT, 'changepreneurship-backend')
+const BE_SRC = path.join(BE_ROOT, 'src')
+const PLAYWRIGHT_DIR = process.env.CHANGEPRENEURSHIP_WORKSPACE_ROOT
+  ? path.join(WORKSPACE_ROOT, 'playwright')
+  : '/app'
 
 /** Recursively collect all files under a directory, optionally filtered by extension */
 function collectFiles(dir, exts = null) {
@@ -1035,16 +1038,14 @@ test('@guard ActionCenterPage OutcomeModal uses CANONICAL_OUTCOME_TYPES not lega
   expect(content, 'CANONICAL_OUTCOME_TYPES must include MEETING_BOOKED').toMatch(/'MEETING_BOOKED'/)
 })
 
-// ── 58. actions.py execute endpoint is a thin controller calling the service ─
-test('@guard actions.py execute endpoint guards against non-APPROVED status', () => {
+// ── 58. actions.py execute endpoint delegates and preserves async truth ─
+test('@guard actions.py execute endpoint returns 202 for pending live work', () => {
   const f = path.join(BE_SRC, 'routes/actions.py')
   if (!fs.existsSync(f)) return
   const content = readFile(f)
 
-  // P0-1: The execute route must delegate to the service (prepare_execution).
-  // Guard checks that:
-  //   1. Route calls _action_service.prepare_execution (thin controller pattern)
-  //   2. Route does NOT directly check/mutate approval_status
+  // The route delegates lifecycle policy and must never turn queue acceptance
+  // into a synchronous provider-success response.
   expect(content, 'execute_action route must call prepare_execution service method').toMatch(
     /prepare_execution\s*\(/
   )
@@ -1063,6 +1064,12 @@ test('@guard actions.py execute endpoint guards against non-APPROVED status', ()
   )
   expect(execBlock, 'execute_action route must not directly transition to EXECUTED').not.toMatch(
     /transition\s*\(\s*['"]EXECUTED['"]/
+  )
+  expect(execBlock, 'pending live execution must select HTTP 202').toMatch(
+    /status_code\s*=\s*202\s+if[\s\S]*execution_pending/
+  )
+  expect(execBlock, 'route must return the selected pending status').toMatch(
+    /return\s+jsonify\s*\(\s*result\s*\)\s*,\s*status_code/
   )
 })
 
@@ -1720,8 +1727,23 @@ test('@guard onboarding_v1.py must implement POST /onboarding/intake and GET /on
   expect(content, "must upsert snapshot (filter_by user_id)").toMatch(
     /OnboardingSnapshot\.query\.filter_by\s*\(\s*user_id/
   )
-  // S3-1: must trigger VentureState refresh after intake
-  expect(content, "intake must trigger venture state refresh").toMatch(/trigger_state_refresh/)
+  // S3-1: intake must recompute VentureState, report whether it succeeded,
+  // and fail soft so a persisted onboarding snapshot is not discarded merely
+  // because the derived-state refresh was temporarily unavailable.
+  const intakeStart = content.indexOf('def onboarding_intake():')
+  const nextRoute = content.indexOf('# ─── GET /api/v1/onboarding/snapshot', intakeStart)
+  const intake = content.slice(intakeStart, nextRoute)
+  expect(intakeStart, 'onboarding_intake function must be present').toBeGreaterThan(-1)
+  expect(nextRoute, 'onboarding intake block must be bounded by the snapshot route').toBeGreaterThan(intakeStart)
+  expect(intake, 'intake must compute canonical VentureState and record success').toMatch(
+    /state_refreshed\s*=\s*False[\s\S]*try:[\s\S]*VentureStateService\(\)\.compute\(user\.id\)[\s\S]*state_refreshed\s*=\s*True/
+  )
+  expect(intake, 'venture-state refresh failure must be handled without failing the intake response').toMatch(
+    /except Exception as exc:[\s\S]*db\.session\.rollback\(\)[\s\S]*logger\.error\(/
+  )
+  expect(intake, 'intake response must expose the real refresh result').toMatch(
+    /['"]venture_state_refreshed['"]\s*:\s*state_refreshed/
+  )
 })
 
 // ── 96. S3-1: OnboardingSnapshot model must exist with completed flag ────────────────────
@@ -1848,8 +1870,8 @@ test('@guard ai_context_builder.py must enforce canonical AI input contract (S7-
   )
 })
 
-// ── 103. P0-1: migrate_upgrade.py HEAD_REVISION must match actual migration chain ──────
-test('@guard migrate_upgrade.py HEAD_REVISION must match the actual Alembic head (P0-1)', () => {
+// ── 103. P0-1: migrate_upgrade.py must resolve the single Alembic head dynamically ─────
+test('@guard migrate_upgrade.py dynamically resolves the actual single Alembic head (P0-1)', () => {
   const f = path.join(BE_ROOT, 'migrate_upgrade.py')
   expect(fs.existsSync(f), 'migrate_upgrade.py must exist').toBeTruthy()
   const content = readFile(f)
@@ -1861,29 +1883,46 @@ test('@guard migrate_upgrade.py HEAD_REVISION must match the actual Alembic head
 
   for (const mf of migrationFiles) {
     const m = readFile(mf)
-    const rev = m.match(/revision\s*=\s*['"]([^'"]+)['"]/)
-    const down = m.match(/down_revision\s*=\s*['"]([^'"]+)['"]/)
-    if (rev) revisions.add(rev[1])
-    if (down) downRevisions.add(down[1])
+    const rev = m.match(/^revision(?:\s*:[^=\r\n]+)?\s*=\s*['"]([^'"]+)['"]/m)
+    const down = m.match(/^down_revision(?:\s*:[^=\r\n]+)?\s*=\s*([^#\r\n]+)/m)
+
+    expect(rev, `${path.basename(mf)} must declare one revision`).toBeTruthy()
+    revisions.add(rev[1])
+
+    // Alembic merge revisions use a tuple of parent revisions. Extract every
+    // quoted id from the assignment instead of treating the first parent as
+    // the only down_revision.
+    for (const parent of down?.[1].matchAll(/['"]([^'"]+)['"]/g) ?? []) {
+      downRevisions.add(parent[1])
+    }
   }
 
   const heads = [...revisions].filter(rev => !downRevisions.has(rev))
   expect(heads, 'Alembic migration graph must have exactly one head').toHaveLength(1)
 
-  // P0-1: HEAD_REVISION must be the actual head migration, not an old sprint value
-  expect(content, `HEAD_REVISION must be actual Alembic head ${heads[0]}`).toMatch(
-    new RegExp(`HEAD_REVISION\\s*=\\s*['"]${heads[0]}['"]`)
+  // P0-1: Runtime migration bootstrap must use Alembic's graph, fail closed
+  // on multiple heads, and return the sole resolved revision.
+  expect(content, 'must define a dynamic Alembic head resolver').toMatch(
+    /def\s+get_head_revision\s*\(/
   )
-  // P0-1: Fresh DB path must import onboarding model
-  expect(content, "must import src.models.onboarding before db.create_all()").toMatch(
-    /import src\.models\.onboarding/
+  expect(content, 'must resolve heads through ScriptDirectory').toMatch(
+    /ScriptDirectory\.from_config\([^)]*\)\.get_heads\(\)/
   )
-  // P0-1: Fresh DB path must import vos_records model
-  expect(content, "must import src.models.vos_records before db.create_all()").toMatch(
-    /import src\.models\.vos_records/
+  expect(content, 'must fail closed unless Alembic exposes exactly one head').toMatch(
+    /if\s+len\(heads\)\s*!=\s*1\s*:/
   )
-  expect(content, "must import src.models.subscription before db.create_all()").toMatch(
-    /import src\.models\.subscription/
+  expect(content, `must return the dynamically resolved head ${heads[0]}`).toMatch(
+    /return\s+heads\[0\]/
+  )
+  expect(content, 'must not rely on a stale hard-coded HEAD_REVISION').not.toMatch(
+    /^\s*HEAD_REVISION\s*=/m
+  )
+  // P0-1: Fresh DB bootstrap must resolve the head first, open one transaction,
+  // load the application model registry, create the shared metadata on that
+  // connection, and stamp the same resolved revision. Executable release
+  // guards separately verify the resulting current-head table set.
+  expect(content, 'fresh bootstrap must create and stamp registered metadata atomically').toMatch(
+    /def\s+main\(\):[\s\S]*head_revision\s*=\s*get_head_revision\(\)[\s\S]*with\s+engine\.begin\(\)\s+as\s+conn:[\s\S]*from\s+src\.main\s+import\s+app\s+as\s+_app[\s\S]*from\s+src\.models\.assessment\s+import\s+db\s+as\s+_db[\s\S]*with\s+_app\.app_context\(\):[\s\S]*_db\.metadata\.create_all\s*\(\s*bind\s*=\s*conn\s*\)[\s\S]*\{\s*["']v["']\s*:\s*head_revision\s*\}/
   )
   // P0-1: Upgrade exception must re-raise (not silently swallow)
   expect(content, "Upgrade exception must call raise (not just print)").toMatch(
@@ -2197,6 +2236,27 @@ test('@guard Guard-C: execute_action route must delegate to service, not transit
   const serviceContent = readFile(serviceF)
   expect(serviceContent, "prepare_execution service must transition to MANUAL_SEND_REQUIRED for non-live types").toMatch(
     /MANUAL_SEND_REQUIRED/
+  )
+  const prepareStart = serviceContent.indexOf('    def prepare_execution')
+  const prepareEnd = serviceContent.indexOf('\n    def ', prepareStart + 8)
+  const prepareBlock = serviceContent.slice(
+    prepareStart,
+    prepareEnd === -1 ? serviceContent.length : prepareEnd,
+  )
+  expect(prepareBlock, 'live prepare_execution must notify the durable queue').toMatch(
+    /_enqueue_live_action\s*\(/
+  )
+  expect(prepareBlock, 'live prepare_execution must return truthful pending state').toMatch(
+    /['"]execution_pending['"]\s*:\s*True/
+  )
+  expect(prepareBlock, 'HTTP request must report provider was not contacted').toMatch(
+    /['"]provider_contacted['"]\s*:\s*False/
+  )
+  expect(prepareBlock, 'prepare_execution must never invoke a live provider executor').not.toMatch(
+    /_run_live_executor\s*\(/
+  )
+  expect(routeContent, 'execute route must map execution_pending to HTTP 202').toMatch(
+    /status_code\s*=\s*202\s+if[\s\S]*execution_pending/
   )
   // confirm-manual-execution is the ONLY way to EXECUTED for manual actions
   expect(routeContent, "confirm-manual-execution endpoint must be the gate for MANUAL → EXECUTED").toMatch(
@@ -2800,32 +2860,42 @@ test('@guard Guard-AA: phase1 artifact sync must not pass non-model fields (lock
   expect(fs.existsSync(f), 'assessment_to_canonical_artifact_sync.py must exist').toBeTruthy()
   const content = readFile(f)
 
-  const ctor = content.match(/profile\s*=\s*FounderReadinessProfile\s*\(([\s\S]*?)\n\s*\)/)
-  expect(ctor, 'Guard-AA: sync service must instantiate FounderReadinessProfile').toBeTruthy()
-  const ctorBody = ctor ? ctor[1] : ''
+  const createLatest = content.match(
+    /profile\s*,\s*created\s*=\s*FounderReadinessProfile\.create_latest\s*\(\s*user_id\s*,([\s\S]*?)\n\s*\)/
+  )
+  expect(
+    createLatest,
+    'Guard-AA: sync service must use concurrency-safe FounderReadinessProfile.create_latest'
+  ).toBeTruthy()
+  const createLatestBody = createLatest ? createLatest[1] : ''
 
   expect(
-    ctorBody,
-    'Guard-AA: FounderReadinessProfile constructor must not receive legacy Assessment field assessment_id'
+    createLatestBody,
+    'Guard-AA: legacy sync must not replace an existing current profile'
+  ).toMatch(/\breplace\s*=\s*False/)
+
+  expect(
+    createLatestBody,
+    'Guard-AA: FounderReadinessProfile.create_latest must not receive legacy Assessment field assessment_id'
   ).not.toMatch(/\bassessment_id\s*=/)
 
   expect(
-    ctorBody,
-    'Guard-AA: FounderReadinessProfile constructor must not receive non-model commitment_score'
+    createLatestBody,
+    'Guard-AA: FounderReadinessProfile.create_latest must not receive non-model commitment_score'
   ).not.toMatch(/\bcommitment_score\s*=/)
 
   expect(
-    ctorBody,
-    'Guard-AA: FounderReadinessProfile constructor must not receive non-model overall_readiness_score'
+    createLatestBody,
+    'Guard-AA: FounderReadinessProfile.create_latest must not receive non-model overall_readiness_score'
   ).not.toMatch(/\boverall_readiness_score\s*=/)
 
   expect(
-    ctorBody,
+    createLatestBody,
     'Guard-AA: sync profile must set model-backed overall_readiness_level'
   ).toMatch(/\boverall_readiness_level\s*=/)
 
   expect(
-    ctorBody,
+    createLatestBody,
     'Guard-AA: sync profile must set model-backed recommended_route'
   ).toMatch(/\brecommended_route\s*=/)
 })
@@ -3272,7 +3342,26 @@ test('@guard Guard-AY: P6-1 — PHASE_GATE_MATRIX.md must exist in repo root (P6
     expect(src).toContain('METRIC_OUTCOME_RECORDED')
     expect(src).toContain('METRIC_EVIDENCE_FROM_OUTCOME')
     expect(src).toContain('METRIC_PHASE_VALIDATED')
-    expect(src).toContain('logger.exception')
+
+    const recordEvent = src.match(
+      /    def record_event\([\s\S]*?(?=\n    # -{10,}|\n    def )/
+    )?.[0]
+    expect(recordEvent, 'record_event method must remain present').toBeTruthy()
+    expect(recordEvent, 'record_event must catch persistence failures').toMatch(
+      /except Exception as exc:/
+    )
+    expect(recordEvent, 'failure log must include structured event, user, and error type fields').toMatch(
+      /logger\.error\([\s\S]*event=%s[\s\S]*user_id=%d[\s\S]*error_type=%s[\s\S]*event_type[\s\S]*user_id[\s\S]*type\(exc\)\.__name__/
+    )
+    expect(recordEvent, 'record_event must fail soft instead of re-raising').not.toMatch(
+      /^\s+raise\b/m
+    )
+    expect(recordEvent, 'privacy-safe metrics logging must not emit tracebacks').not.toMatch(
+      /logger\.exception|exc_info\s*=\s*True|traceback\./
+    )
+    expect(recordEvent, 'privacy-safe metrics logging must not serialize raw exception messages').not.toMatch(
+      /str\(exc\)|repr\(exc\)/
+    )
   })
 
   // P7-2: Venture Safety Guidance Service

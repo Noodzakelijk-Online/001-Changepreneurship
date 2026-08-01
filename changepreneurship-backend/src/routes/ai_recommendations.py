@@ -57,8 +57,12 @@ def get_recommendations(user_id):
 
     try:
         return jsonify({'success': True, 'data': _deterministic_recommendations(user.id)}), 200
-    except Exception:
-        logger.exception('[Recommendations] local generation failed for user=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Recommendations] local generation failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'success': False, 'error': 'Unable to generate recommendations'}), 500
 
 
@@ -82,8 +86,12 @@ def get_user_strengths(user_id):
             'ai_confidence': data['ai_confidence'],
             'generation': data['generation'],
         }}), 200
-    except Exception:
-        logger.exception('[Strengths] local generation failed for user=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Strengths] local generation failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'success': False, 'error': 'Unable to generate strengths'}), 500
 
 
@@ -111,7 +119,10 @@ def get_action_plan(user_id):
                 'generation': data['generation'],
             },
         }), 200
-    except Exception:
-        logger.exception('[ActionPlan] local generation failed for user=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[ActionPlan] local generation failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'success': False, 'error': 'Unable to generate action plan'}), 500
-

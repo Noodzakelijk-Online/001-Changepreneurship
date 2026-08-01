@@ -29,6 +29,38 @@ phase6_bp = Blueprint('phase6', __name__)
 _svc = Phase6BusinessDevService()
 
 
+def _paginate_history(query, *order_by):
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    per_page_arg = request.args.get('per_page')
+    if per_page_arg is None:
+        per_page_arg = request.args.get('limit', 100)
+    try:
+        per_page = min(max(int(per_page_arg), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 100
+
+    total = query.count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    rows = (
+        query.order_by(*order_by)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    return rows, {
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+    }
+
+
 def _active_venture(user_id: int) -> VentureRecord | None:
     return (
         VentureRecord.query
@@ -174,7 +206,11 @@ def submit_business_dev():
             db=db,
         )
     except Exception as exc:
-        logger.warning("Phase 6 action loop failed for user %s: %s \u2014 skipping", user.id, exc)
+        logger.warning(
+            "Phase 6 action loop failed user_id=%s error_type=%s \u2014 skipping",
+            user.id,
+            type(exc).__name__,
+        )
 
     payload = env_row.to_dict()
     payload['environment'] = env_row.environment_data or {}
@@ -243,7 +279,11 @@ def get_environment():
         payload['environment'] = env_row.environment_data or {}
         return jsonify(payload), 200
     except Exception as exc:
-        logger.warning("Phase 6 environment auto-gen failed for user %s: %s", user.id, exc)
+        logger.warning(
+            "Phase 6 environment auto-gen failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'environment': None}), 200
 
 
@@ -251,25 +291,32 @@ def get_environment():
 @phase6_bp.route('/phase6/history', methods=['GET'])
 @limiter.limit('60 per hour')
 def get_phase6_history():
-    """Return version history of VentureEnvironment for the authenticated user."""
+    """Return bounded environment history for the authenticated user's active venture."""
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
 
-    rows = (
-        VentureEnvironment.query
-        .filter_by(user_id=user.id)
-        .order_by(VentureEnvironment.generated_at.desc())
-        .all()
+    venture = _active_venture(user.id)
+    query = VentureEnvironment.query.filter(False)
+    if venture:
+        query = VentureEnvironment.query.filter_by(
+            user_id=user.id,
+            venture_id=venture.id,
+        )
+    rows, pagination = _paginate_history(
+        query,
+        VentureEnvironment.generated_at.desc(),
+        VentureEnvironment.id.desc(),
     )
+    first_offset = (pagination['page'] - 1) * pagination['per_page']
     return jsonify({
         'phase': 6,
         'phase_label': 'Business Development',
         'deliverable': 'Venture Environment',
         'versions': [
             {
-                'version':           i + 1,
-                'is_latest':         i == 0,
+                'version':           first_offset + i + 1,
+                'is_latest':         first_offset + i == 0,
                 'decision':          r.decision,
                 'readiness_score':   r.readiness_score,
                 'operational_ready': r.operational_ready,
@@ -277,6 +324,7 @@ def get_phase6_history():
             }
             for i, r in enumerate(rows)
         ],
+        **pagination,
     }), 200
 
 
@@ -573,4 +621,3 @@ def get_venture_workspace():
         'phase_6_complete': phase_6_done,
         'source_version': 'venture_workspace_v1',
     }), 200
-

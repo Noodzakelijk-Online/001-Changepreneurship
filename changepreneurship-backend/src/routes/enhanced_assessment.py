@@ -1,13 +1,40 @@
-from flask import Blueprint, request, jsonify, session
+from flask import Blueprint, current_app, g, jsonify, request, session
 from datetime import datetime
-import json
 import uuid
+from src.utils.auth import verify_session_token
 from .purpose_discovery import PurposeDiscoveryModule
 from .mind_mapping import MindMappingTool
 from .value_zone_validator import ValueZoneValidator
 from .ai_adoption_roadmap import AIAdoptionRoadmap
 
 enhanced_assessment_bp = Blueprint('enhanced_assessment', __name__)
+_SESSION_OWNER_KEY = '_enhanced_assessment_owner_id'
+_SESSION_KEYS = ('enhanced_assessment',)
+
+
+@enhanced_assessment_bp.before_request
+def require_enhanced_assessment_authentication():
+    if request.method == 'OPTIONS':
+        return None
+
+    user, _user_session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    if session.get(_SESSION_OWNER_KEY) != user.id:
+        for key in _SESSION_KEYS:
+            session.pop(key, None)
+        session[_SESSION_OWNER_KEY] = user.id
+    g.authenticated_user = user
+    return None
+
+
+def _internal_error(exc):
+    current_app.logger.error(
+        'Enhanced assessment request failed (error_type=%s)',
+        type(exc).__name__,
+    )
+    return jsonify({'success': False, 'error': 'Internal server error'}), 500
 
 
 class EnhancedAssessmentEngine:
@@ -426,24 +453,32 @@ class EnhancedAssessmentEngine:
 @enhanced_assessment_bp.route('/start', methods=['POST'])
 def start_assessment():
     try:
-        data = request.get_json()
-        user_id = data.get('user_id')
+        data = request.get_json(silent=True) or {}
+        requested_user_id = data.get('user_id')
+        if (
+            requested_user_id is not None
+            and str(requested_user_id) != str(g.authenticated_user.id)
+        ):
+            return jsonify({'success': False, 'error': 'Forbidden'}), 403
         assessment_type = data.get('type', 'comprehensive')
 
         engine = EnhancedAssessmentEngine()
-        assessment = engine.start_enhanced_assessment(user_id, assessment_type)
+        assessment = engine.start_enhanced_assessment(
+            g.authenticated_user.id,
+            assessment_type,
+        )
 
         session['enhanced_assessment'] = assessment
 
         return jsonify({"success": True, "data": assessment})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @enhanced_assessment_bp.route('/complete-phase', methods=['POST'])
 def complete_phase():
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         assessment_id = data.get('assessment_id')
         phase_number = data.get('phase_number')
         phase_data = data.get('phase_data', {})
@@ -459,8 +494,8 @@ def complete_phase():
         session['enhanced_assessment'] = assessment
 
         return jsonify({"success": True, "data": phase_result})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @enhanced_assessment_bp.route('/final-results', methods=['POST'])
@@ -478,8 +513,8 @@ def get_final_results():
         session['enhanced_assessment'] = assessment
 
         return jsonify({"success": True, "data": {"assessment": assessment, "final_results": final_results}})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @enhanced_assessment_bp.route('/status', methods=['GET'])
@@ -487,5 +522,5 @@ def get_assessment_status():
     try:
         assessment = session.get('enhanced_assessment', {})
         return jsonify({"success": True, "data": assessment})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)

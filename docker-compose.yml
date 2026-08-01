@@ -1,7 +1,7 @@
 services:
   # PostgreSQL Database
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
     container_name: changepreneurship-db
     restart: unless-stopped
     environment:
@@ -14,7 +14,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d changepreneurship"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -23,7 +23,7 @@ services:
 
   # Redis Cache
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
     container_name: changepreneurship-redis
     restart: unless-stopped
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
@@ -41,11 +41,17 @@ services:
   # Production upload scanner. Its image health check waits for clamd to load
   # signatures before services that depend on clean scans are started.
   clamav:
-    image: clamav/clamav:1.4-debian13-slim
+    image: clamav/clamav:1.4-debian13-slim@sha256:50296b62b23764b474be18310521f64a720524d69334ea5236aab5fac44ff993
     container_name: changepreneurship-clamav
     restart: unless-stopped
     volumes:
       - clamav_data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 1 >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
     networks:
       - changepreneurship-network
 
@@ -94,12 +100,15 @@ services:
       LLM_FALLBACK_TIMEOUT_SECONDS: ${LLM_FALLBACK_TIMEOUT_SECONDS:-10}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       RATELIMIT_ENABLED: ${RATELIMIT_ENABLED:-true}
+      # Scoped emergency stop: blank, all, or a comma-separated known set.
+      OPERATOR_SAFETY_STOP: ${OPERATOR_SAFETY_STOP:-}
       # Sprint 5: was hardcoded "true" here — meant this file could never be used
       # for a real deployment without ALSO exposing test-seed endpoints and
       # disabling rate limiting entirely (regardless of FLASK_ENV=production
       # above). Now opt-in per environment via .env, defaulting safely to false.
       # Local dev / e2e: set ENABLE_TEST_HELPERS=true in your own .env.
       ENABLE_TEST_HELPERS: ${ENABLE_TEST_HELPERS:-false}
+      SANDBOX_WEBHOOK_SECRET: ${SANDBOX_WEBHOOK_SECRET:-}
       # Sprint 3 — real (non-sandbox) live executors. Off by default; a user must
       # explicitly opt in per-environment. Never hardcode this to "true" here.
       EMAIL_EXECUTOR_ENABLED: ${EMAIL_EXECUTOR_ENABLED:-false}
@@ -141,6 +150,28 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from src.utils.redis_client import get_redis_client; client = get_redis_client(); assert client and client.get('changepreneurship:action_worker_heartbeat')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - changepreneurship-network
+
+  # Scheduled in-app reminders are durable database work, not web-process
+  # timers. Start only after the backend completed migrations and became ready.
+  notification-reminder-worker:
+    build:
+      context: ./changepreneurship-backend
+      dockerfile: Dockerfile
+    container_name: changepreneurship-notification-reminder-worker
+    restart: unless-stopped
+    command: ["python", "-m", "src.services.notification_reminder_worker"]
+    environment: *backend-environment
+    depends_on:
+      backend:
+        condition: service_healthy
     networks:
       - changepreneurship-network
 
@@ -149,12 +180,14 @@ services:
   # fixtures can never be written to the application database by accident.
   e2e-config-guard:
     profiles: ["e2e"]
-    image: alpine:3.20
+    image: alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
     restart: "no"
     environment:
       E2E_POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD}
       E2E_REDIS_PASSWORD: ${E2E_REDIS_PASSWORD}
       E2E_SECRET_KEY: ${E2E_SECRET_KEY}
+      E2E_ENCRYPTION_KEY: ${E2E_ENCRYPTION_KEY}
+      E2E_SANDBOX_WEBHOOK_SECRET: ${E2E_SANDBOX_WEBHOOK_SECRET}
     command:
       - sh
       - -ec
@@ -162,6 +195,8 @@ services:
         test -n "$$E2E_POSTGRES_PASSWORD" || { echo 'E2E_POSTGRES_PASSWORD is required for the isolated e2e profile' >&2; exit 1; };
         test -n "$$E2E_REDIS_PASSWORD" || { echo 'E2E_REDIS_PASSWORD is required for the isolated e2e profile' >&2; exit 1; };
         test -n "$$E2E_SECRET_KEY" || { echo 'E2E_SECRET_KEY is required for the isolated e2e profile' >&2; exit 1; };
+        printf '%s' "$$E2E_ENCRYPTION_KEY" | grep -Eq '^[A-Za-z0-9_+/-]{43}=$$' || { echo 'E2E_ENCRYPTION_KEY must be a 32-byte Fernet key encoded as Base64' >&2; exit 1; };
+        test "$${#E2E_SANDBOX_WEBHOOK_SECRET}" -ge 32 || { echo 'E2E_SANDBOX_WEBHOOK_SECRET must contain at least 32 bytes' >&2; exit 1; };
         case "$$E2E_REDIS_PASSWORD" in *[!A-Za-z0-9._~-]*) echo 'E2E_REDIS_PASSWORD must use RFC3986 unreserved characters because it is embedded in REDIS_URL' >&2; exit 1 ;; esac;
         echo 'isolated e2e configuration accepted'
     networks:
@@ -169,7 +204,7 @@ services:
 
   postgres-e2e:
     profiles: ["e2e"]
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
     restart: "no"
     environment:
       POSTGRES_DB: changepreneurship_e2e
@@ -191,7 +226,7 @@ services:
 
   redis-e2e:
     profiles: ["e2e"]
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
     restart: "no"
     command: redis-server --appendonly yes --requirepass ${E2E_REDIS_PASSWORD:-}
     volumes:
@@ -213,16 +248,18 @@ services:
       context: ./changepreneurship-backend
       dockerfile: Dockerfile
     restart: "no"
-    environment:
+    environment: &e2e-backend-environment
       DATABASE_URL: postgresql://e2e@postgres-e2e:5432/changepreneurship_e2e
       PGPASSWORD: ${E2E_POSTGRES_PASSWORD}
       REDIS_URL: redis://:${E2E_REDIS_PASSWORD}@redis-e2e:6379/0
       FLASK_APP: src.main:app
       FLASK_ENV: development
       SECRET_KEY: ${E2E_SECRET_KEY}
+      ENCRYPTION_KEY: ${E2E_ENCRYPTION_KEY}
       USE_LLM: "false"
       RATELIMIT_ENABLED: "false"
       ENABLE_TEST_HELPERS: "true"
+      SANDBOX_WEBHOOK_SECRET: ${E2E_SANDBOX_WEBHOOK_SECRET}
       ALLOWED_ORIGINS: http://frontend-e2e
     depends_on:
       postgres-e2e:
@@ -239,6 +276,30 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+
+  action-worker-e2e:
+    profiles: ["e2e"]
+    build:
+      context: ./changepreneurship-backend
+      dockerfile: Dockerfile
+    restart: "no"
+    command: ["python", "-m", "src.services.action_queue_worker"]
+    environment:
+      <<: *e2e-backend-environment
+      SANDBOX_RECEIVE_URL: http://backend-e2e:5000/api/v1/sandbox/receive
+    depends_on:
+      backend-e2e:
+        condition: service_healthy
+      redis-e2e:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from src.utils.redis_client import get_redis_client; client = get_redis_client(); assert client and client.get('changepreneurship:action_worker_heartbeat')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - e2e-network
 
   frontend-e2e:
     profiles: ["e2e"]
@@ -267,6 +328,7 @@ services:
     build:
       context: ./changepreneurship-backend
       dockerfile: Dockerfile
+      target: e2e-fixtures
     restart: "no"
     environment:
       DATABASE_URL: postgresql://e2e@postgres-e2e:5432/changepreneurship_e2e
@@ -275,9 +337,11 @@ services:
       FLASK_APP: src.main:app
       FLASK_ENV: development
       SECRET_KEY: ${E2E_SECRET_KEY}
+      ENCRYPTION_KEY: ${E2E_ENCRYPTION_KEY}
       USE_LLM: "false"
       RATELIMIT_ENABLED: "false"
       ENABLE_TEST_HELPERS: "true"
+      SANDBOX_WEBHOOK_SECRET: ${E2E_SANDBOX_WEBHOOK_SECRET}
       ALLOWED_ORIGINS: http://frontend-e2e
     command: ["sh", "-ec", "python /app/seed_demo_full.py && python /app/seed_draft_phase3.py"]
     depends_on:
@@ -309,7 +373,7 @@ services:
 
   # Caddy — reverse proxy + automatic SSL (Let's Encrypt)
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
     container_name: changepreneurship-caddy
     restart: unless-stopped
     ports:
@@ -336,7 +400,7 @@ services:
 
   # RedisInsight — Redis GUI (internal only, exposed through Caddy with basic auth)
   redisinsight:
-    image: redis/redisinsight:latest
+    image: redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84
     container_name: changepreneurship-redisinsight
     restart: unless-stopped
     volumes:
@@ -349,7 +413,7 @@ services:
   # (Sprint 3) without ever sending to a real inbox. Dev/test only — profile-gated.
   mailhog:
     profiles: ["dev-tools"]
-    image: mailhog/mailhog:latest
+    image: mailhog/mailhog:v1.0.1@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea
     container_name: changepreneurship-mailhog
     restart: unless-stopped
     ports:
@@ -383,6 +447,8 @@ services:
     depends_on:
       frontend-e2e:
         condition: service_healthy
+      action-worker-e2e:
+        condition: service_healthy
       fixture-seed:
         condition: service_completed_successfully
     networks:
@@ -411,6 +477,6 @@ volumes:
 # The wrapper uses a dedicated Compose project and removes its E2E volumes in
 # finally; do not run the one-shot Playwright service directly against a reused
 # fixture database.
-# Set E2E_POSTGRES_PASSWORD, E2E_REDIS_PASSWORD, and E2E_SECRET_KEY in the
-# ignored .env before starting the isolated profile. fixture-seed creates
-# demo_full and draft_phase3 in the e2e-only database before Playwright starts.
+# The wrapper supplies disposable process-scoped E2E credentials and disables
+# Compose dotenv loading. fixture-seed creates demo_full and draft_phase3 in the
+# e2e-only database before Playwright starts.

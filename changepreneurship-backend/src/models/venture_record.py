@@ -9,6 +9,7 @@ VentureRecord versioning: one user can have multiple ventures + history.
 """
 from datetime import datetime
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from src.models.assessment import db
 
@@ -99,6 +100,37 @@ class VentureRecord(db.Model):
         cascade='all, delete-orphan',
         foreign_keys='EvidenceItem.venture_id',
     )
+
+    @classmethod
+    def get_or_create_active(cls, user_id, **defaults):
+        """Return the active venture, recovering cleanly from a concurrent insert."""
+        existing = (
+            cls.query
+            .filter_by(user_id=user_id, is_active=True)
+            .with_for_update()
+            .first()
+        )
+        if existing is not None:
+            return existing, False
+
+        defaults.pop('user_id', None)
+        defaults.pop('is_active', None)
+        candidate = cls(user_id=user_id, is_active=True, **defaults)
+        try:
+            with db.session.begin_nested():
+                db.session.add(candidate)
+                db.session.flush()
+            return candidate, True
+        except IntegrityError:
+            winner = (
+                cls.query
+                .filter_by(user_id=user_id, is_active=True)
+                .with_for_update()
+                .first()
+            )
+            if winner is None:
+                raise
+            return winner, False
 
     def is_clarified(self):
         return bool(

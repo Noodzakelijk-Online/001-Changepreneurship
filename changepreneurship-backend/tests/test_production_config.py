@@ -1,11 +1,13 @@
 import base64
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
-from src.utils.production_config import is_production_environment, validate_production_environment
-
+from src.utils.production_config import (
+    is_production_environment,
+    validate_production_environment,
+)
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 TEST_FERNET_KEY = "ito7WgjKPVxTVNuPMCEJqOsgouOKobvDyTOM09M3_Qo="
@@ -73,9 +75,11 @@ def test_production_startup_rejects_an_invalid_encryption_key_without_disclosing
         [sys.executable, "-c", "import src.main"],
         cwd=BACKEND_ROOT,
         env=environment,
+        stdin=subprocess.DEVNULL,
         text=True,
         capture_output=True,
         timeout=30,
+        check=False,
     )
 
     output = result.stderr + result.stdout

@@ -1,13 +1,13 @@
 # Multi-stage build for React/Vite frontend
-FROM node:22.22.0-alpine AS build
+FROM node:22.22.0-alpine@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34 AS build
 
 WORKDIR /app
 
 # Copy package files for better caching
 COPY package.json pnpm-lock.yaml ./
 
-# Install pnpm and dependencies
-RUN npm install -g pnpm && \
+# Install the same pnpm release used by CI, then install locked dependencies
+RUN npm install -g pnpm@10.4.1 && \
     pnpm install --frozen-lockfile
 
 # Copy application code
@@ -16,8 +16,18 @@ COPY . .
 # Build the application
 RUN pnpm build
 
-# Production stage with nginx
-FROM nginx:1.25-alpine
+# Production stage with nginx. Keep the security refresh reproducible: exact
+# versions fail closed if the repository can no longer provide this package set.
+FROM nginx:1.29-alpine-slim@sha256:c9366b8c560169b101ca0e5422ed063b20779e6454c2326b9c9704225c9b0c08
+
+RUN apk add --no-cache --upgrade \
+        alpine-release=3.23.5-r0 \
+        apk-tools=3.0.7-r0 \
+        ca-certificates-bundle=20260611-r0 \
+        libapk=3.0.7-r0 \
+        libcrypto3=3.5.7-r0 \
+        libssl3=3.5.7-r0 \
+        tzdata=2026c-r0
 
 # Copy custom nginx config
 COPY nginx.conf /etc/nginx/conf.d/default.conf

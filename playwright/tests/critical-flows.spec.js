@@ -35,6 +35,21 @@ function canonicalState(body) {
   return body?.venture_state || body || {}
 }
 
+async function waitForWorkerExecution(page, actionId) {
+  await expect.poll(async () => {
+    const response = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+      data: JSON.stringify({}),
+    })
+    if (!response.ok()) return `HTTP_${response.status()}`
+    return (await response.json()).action?.approval_status
+  }, {
+    message: `leased worker must finish action ${actionId}`,
+    timeout: 20_000,
+    intervals: [250, 500, 1_000],
+  }).toBe('EXECUTED')
+}
+
 // =============================================================================
 // Suite CF-A — Onboarding intake
 // =============================================================================
@@ -225,7 +240,8 @@ test.describe('Suite CF-C0 — Runtime endpoint contract', () => {
 // =============================================================================
 // Suite CF-D — Action lifecycle
 // =============================================================================
-test.describe('Suite CF-D — Full action lifecycle', () => {
+test.describe('@queue Suite CF-D — Full action lifecycle', () => {
+  test.describe.configure({ mode: 'serial' })
 
   let proposedActionId = null
 
@@ -233,8 +249,8 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
     const res = await page.request.post('/api/v1/actions/propose', {
       headers: headersFor(),
       data: JSON.stringify({
-        action_type: 'CUSTOMER_INTERVIEW',
-        title: 'CF-D test — customer interview',
+        action_type: 'SANDBOX_OUTREACH',
+        title: 'CF-D test — sandbox customer interview',
         rationale: 'Validate assumptions about target users',
         expected_outcome: 'Confirmation of pain point',
         effort_days: 3,
@@ -244,7 +260,7 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
     expect(res.ok(), `propose must return 2xx, got ${res.status()}`).toBe(true)
 
     const body = await res.json()
-    expect(body, 'must have id').toHaveProperty('id')
+    expect(body.id, 'must have a concrete action id').toBeTruthy()
     expect(body, 'must have approval_status').toHaveProperty('approval_status')
     expect(body.approval_status, 'new action must be PROPOSED').toBe('PROPOSED')
 
@@ -252,7 +268,7 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
   })
 
   test('CF-D2: GET /actions/pending lists the proposed action', async ({ page }) => {
-    test.skip(!proposedActionId, 'CF-D1 must pass first')
+    expect(proposedActionId, 'CF-D1 must provide an action id').toBeTruthy()
 
     const res = await page.request.get('/api/v1/actions/pending', {
       headers: headersFor(),
@@ -266,7 +282,7 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
   })
 
   test('CF-D3: POST /actions/:id/approve transitions to APPROVED', async ({ page }) => {
-    test.skip(!proposedActionId, 'CF-D1 must pass first')
+    expect(proposedActionId, 'CF-D1 must provide an action id').toBeTruthy()
 
     const res = await page.request.post(`/api/v1/actions/${proposedActionId}/approve`, {
       headers: headersFor(),
@@ -278,30 +294,43 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
     expect(body.approval_status, 'must transition to APPROVED').toBe('APPROVED')
   })
 
-  test('CF-D4: POST /actions/:id/execute transitions to IN_PROGRESS or EXECUTED', async ({ page }) => {
-    test.skip(!proposedActionId, 'CF-D1 must pass first')
+  test('CF-D4: POST /actions/:id/execute returns 202 before worker execution', async ({ page }) => {
+    expect(proposedActionId, 'CF-D1 must provide an action id').toBeTruthy()
 
     const res = await page.request.post(`/api/v1/actions/${proposedActionId}/execute`, {
       headers: headersFor(),
       data: JSON.stringify({}),
     })
-    // execute may return 200 or 409 if already executed
-    expect([200, 201, 409], `execute got unexpected status ${res.status()}`).toContain(res.status())
+    expect(res.status(), 'live execute must return HTTP 202 Accepted').toBe(202)
+    const body = await res.json()
+    expect(['APPROVED', 'EXECUTING']).toContain(body.action?.approval_status)
+    expect(body.artifact?.execution_pending).toBe(true)
+    expect(body.artifact?.provider_contacted).toBe(false)
+
+    // The later terminal state belongs to the separately leased worker.
+    await waitForWorkerExecution(page, proposedActionId)
   })
 
   test('CF-D5: POST /actions/:id/outcome records result', async ({ page }) => {
-    test.skip(!proposedActionId, 'CF-D1 must pass first')
+    expect(proposedActionId, 'CF-D1 must provide an action id').toBeTruthy()
 
     const res = await page.request.post(`/api/v1/actions/${proposedActionId}/outcome`, {
       headers: headersFor(),
       data: JSON.stringify({
         outcome: 'VALIDATED',
-        summary: 'Confirmed pain point with 5 customers',
+        outcome_type: 'VALIDATED_ASSUMPTION',
+        outcome_summary: 'Confirmed pain point with 5 customers',
         confidence_delta: 0.2,
       }),
     })
-    // outcome may return 200 or 422 depending on action state
-    expect([200, 201, 422], `outcome got unexpected status ${res.status()}`).toContain(res.status())
+    expect(res.status(), 'recording an executed action outcome must return HTTP 200').toBe(200)
+    const body = await res.json()
+    expect(body.action?.approval_status).toBe('OUTCOME_RECORDED')
+    expect(body.action_id).toBe(proposedActionId)
+    expect(body.outcome_type).toBe('VALIDATED_ASSUMPTION')
+    expect(body.recorded_at).toBeTruthy()
+    expect(body.evidence_created?.source_action_id).toBe(proposedActionId)
+    expect(body.venture_state_refreshed).toBe(true)
   })
 })
 

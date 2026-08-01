@@ -54,10 +54,13 @@ def get_phase_access(user_id: int, phase_id: str) -> Dict[str, Any]:
             'allowed': not locked,
             'gate': gate,
         }
-    except Exception:
-        logger.exception(
-            '[PhaseAccess] get_phase_access failed for user_id=%d phase_id=%s — denying (fail safe)',
-            user_id, phase_id,
+    except Exception as exc:
+        logger.error(
+            '[PhaseAccess] get_phase_access failed '
+            'user_id=%d phase_id=%s error_type=%s — denying (fail safe)',
+            user_id,
+            phase_id,
+            type(exc).__name__,
         )
         # Fail safe: deny if we cannot determine the gate status.
         return {

@@ -8,15 +8,16 @@
  *   GET  /api/v1/actions/pending     → { pending: [...], count: N }
  *   GET  /api/v1/actions/history     → { history: [...] }
  *   POST /api/v1/actions/<id>/approve
+ *   POST /api/v1/actions/<id>/execute
  *   POST /api/v1/actions/<id>/reject
  *   POST /api/v1/actions/<id>/outcome
- *   GET  /api/v1/actions/mentors?q=  → mentor search + auto-creates SEARCH_MENTORS action
+ *   POST /api/v1/actions/mentors  → mentor search + auto-creates SEARCH_MENTORS action
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Link } from 'react-router'
 import apiService from '../services/api'
 import { useVentureState } from '../contexts/VentureStateContext' // Sprint E6
-import { useI18n } from '../contexts/I18nContext'
+import { useI18n } from '../contexts/I18nContext.jsx'
 import VentureGuidancePanel from '../components/VentureGuidancePanel'
 import MentorSearchPanel from '../components/MentorSearchPanel.jsx' // TASK-11
 import {
@@ -33,39 +34,40 @@ const POST_APPROVAL_META = {
     bg: 'bg-amber-500/8',
     text: 'text-amber-300',
     icon: Send,
-    heading: 'Manual action required',
+    headingKey: 'action.postApproval.manual',
   },
   DRAFT_ARTIFACT_READY: {
     border: 'border-sky-500/30',
     bg: 'bg-sky-500/8',
     text: 'text-sky-300',
     icon: FileText,
-    heading: 'Draft artifact ready',
+    headingKey: 'action.postApproval.draft',
   },
   PLAN_ACTIVATION_REQUIRED: {
     border: 'border-indigo-500/30',
     bg: 'bg-indigo-500/8',
     text: 'text-indigo-300',
     icon: PlayCircle,
-    heading: 'Operating plan activated',
+    headingKey: 'action.postApproval.plan',
   },
   OUTCOME_RECORDING_REQUIRED: {
     border: 'border-emerald-500/30',
     bg: 'bg-emerald-500/8',
     text: 'text-emerald-300',
     icon: CheckCheck,
-    heading: 'Record what happened',
+    headingKey: 'action.postApproval.outcome',
   },
   APPROVED_READY_TO_EXECUTE: {
     border: 'border-violet-500/30',
     bg: 'bg-violet-500/8',
     text: 'text-violet-300',
     icon: Zap,
-    heading: 'Ready to execute',
+    headingKey: 'action.postApproval.ready',
   },
 }
 
 function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
+  const { t } = useI18n()
   if (!state?.status) return null
   const m = POST_APPROVAL_META[state.status] || POST_APPROVAL_META.APPROVED_READY_TO_EXECUTE
   const IconComp = m.icon
@@ -75,14 +77,14 @@ function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
         <div className="flex items-start gap-2">
           <IconComp className={`h-4 w-4 mt-0.5 shrink-0 ${m.text}`} />
           <div>
-            <p className={`text-xs font-semibold ${m.text}`}>{m.heading}</p>
+            <p className={`text-xs font-semibold ${m.text}`}>{t(m.headingKey)}</p>
             {state.label && <p className="text-xs text-slate-300 mt-0.5">{state.label}</p>}
             {state.description && (
               <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">{state.description}</p>
             )}
             {state.next_step && (
               <p className="text-[11px] text-slate-300 mt-1">
-                <span className="text-slate-500">Next: </span>{state.next_step}
+                <span className="text-slate-500">{t('action.next')}: </span>{state.next_step}
               </p>
             )}
             <div className="flex items-center gap-2 mt-2">
@@ -92,7 +94,7 @@ function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
                   className={`flex items-center gap-1 text-[11px] font-medium ${m.text} hover:underline`}
                 >
                   <ArrowRight className="h-3 w-3" />
-                  {state.outcome_url === '/post-journey' ? 'Open Operating Plan' : 'View deliverable'}
+                  {t(state.outcome_url === '/post-journey' ? 'action.openPlan' : 'action.viewDeliverable')}
                 </Link>
               )}
               {state.status === 'OUTCOME_RECORDING_REQUIRED' && onRecordOutcome && (
@@ -101,7 +103,7 @@ function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
                   className={`flex items-center gap-1 text-[11px] font-medium ${m.text} hover:underline`}
                 >
                   <CheckCheck className="h-3 w-3" />
-                  Record outcome
+                  {t('action.recordOutcome')}
                 </button>
               )}
             </div>
@@ -117,42 +119,42 @@ function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
 
 // ─── Action type labels + icons ──────────────────────────────────────────────
 const ACTION_META = {
-  SEND_MESSAGE:                { label: 'Send Message',            icon: Send,          color: 'blue' },
-  SUBMIT_APPLICATION:          { label: 'Submit Application',      icon: FileText,      color: 'purple' },
-  CHANGE_PROFILE:              { label: 'Update Profile',          icon: Users,         color: 'slate' },
-  SEND_OUTREACH:               { label: 'Send Outreach',           icon: Send,          color: 'indigo' },
-  POST_CONTENT:                { label: 'Post Content',            icon: FileText,      color: 'pink' },
-  HIGH_IMPACT_ACTION:          { label: 'High-Impact Action',      icon: Zap,           color: 'orange' },
-  DRAFT_DOCUMENT:              { label: 'Draft Document',          icon: FileText,      color: 'slate' },
-  SEARCH_MENTORS:              { label: 'Find Mentors',            icon: Search,        color: 'cyan' },
-  DRAFT_OUTREACH:              { label: 'Draft Outreach Email',    icon: MessageSquare, color: 'blue' },
-  DRAFT_FOLLOWUP:              { label: 'Draft Follow-up',         icon: MessageSquare, color: 'slate' },
-  IMPROVE_PROFILE_SUGGESTION:  { label: 'Profile Improvement',     icon: Star,          color: 'yellow' },
-  CREATE_90_DAY_OPERATING_PLAN:{ label: '90-Day Operating Plan',   icon: ClipboardList, color: 'indigo' },
-  APPROVE_OPERATING_MODE:      { label: 'Approve Operating Mode',  icon: CheckCheck,    color: 'emerald' },
-  DOCUMENT_OPERATING_PROCEDURES:{ label: 'Operating Procedures',   icon: FileText,      color: 'slate' },
-  REVIEW_FUNDING_READINESS:    { label: 'Funding Readiness',       icon: Star,          color: 'purple' },
-  DEFINE_PIVOT_HYPOTHESIS:     { label: 'Pivot Hypothesis',        icon: Zap,           color: 'orange' },
-  REVIEW_CLOSURE_OR_PIVOT:     { label: 'Closure / Pivot Review',  icon: AlertTriangle, color: 'orange' },
-  SCHEDULE_ACCOUNTABILITY_CHECKIN: { label: 'Accountability Check-in', icon: Clock,     color: 'cyan' },
-  REGENERATE_PHASE7_REPORT:    { label: 'Regenerate Phase 7',      icon: RefreshCw,     color: 'slate' },
+  SEND_MESSAGE:                { labelKey: 'action.type.sendMessage',            icon: Send,          color: 'blue' },
+  SUBMIT_APPLICATION:          { labelKey: 'action.type.submitApplication',      icon: FileText,      color: 'purple' },
+  CHANGE_PROFILE:              { labelKey: 'action.type.updateProfile',          icon: Users,         color: 'slate' },
+  SEND_OUTREACH:               { labelKey: 'action.type.sendOutreach',           icon: Send,          color: 'indigo' },
+  POST_CONTENT:                { labelKey: 'action.type.postContent',             icon: FileText,      color: 'pink' },
+  HIGH_IMPACT_ACTION:          { labelKey: 'action.type.highImpact',              icon: Zap,           color: 'orange' },
+  DRAFT_DOCUMENT:              { labelKey: 'action.type.draftDocument',           icon: FileText,      color: 'slate' },
+  SEARCH_MENTORS:              { labelKey: 'action.type.findMentors',             icon: Search,        color: 'cyan' },
+  DRAFT_OUTREACH:              { labelKey: 'action.type.draftOutreach',           icon: MessageSquare, color: 'blue' },
+  DRAFT_FOLLOWUP:              { labelKey: 'action.type.draftFollowup',           icon: MessageSquare, color: 'slate' },
+  IMPROVE_PROFILE_SUGGESTION:  { labelKey: 'action.type.profileImprovement',      icon: Star,          color: 'yellow' },
+  CREATE_90_DAY_OPERATING_PLAN:{ labelKey: 'action.type.operatingPlan',           icon: ClipboardList, color: 'indigo' },
+  APPROVE_OPERATING_MODE:      { labelKey: 'action.type.approveMode',             icon: CheckCheck,    color: 'emerald' },
+  DOCUMENT_OPERATING_PROCEDURES:{ labelKey: 'action.type.procedures',             icon: FileText,      color: 'slate' },
+  REVIEW_FUNDING_READINESS:    { labelKey: 'action.type.fundingReadiness',        icon: Star,          color: 'purple' },
+  DEFINE_PIVOT_HYPOTHESIS:     { labelKey: 'action.type.pivotHypothesis',          icon: Zap,           color: 'orange' },
+  REVIEW_CLOSURE_OR_PIVOT:     { labelKey: 'action.type.closurePivot',            icon: AlertTriangle, color: 'orange' },
+  SCHEDULE_ACCOUNTABILITY_CHECKIN: { labelKey: 'action.type.accountability',      icon: Clock,         color: 'cyan' },
+  REGENERATE_PHASE7_REPORT:    { labelKey: 'action.type.regeneratePhase7',        icon: RefreshCw,     color: 'slate' },
   // P2-5: Sandbox executor type — internal test delivery only
-  SANDBOX_OUTREACH:            { label: 'Sandbox Outreach [TEST]',  icon: Zap,           color: 'cyan'  },
+  SANDBOX_OUTREACH:            { labelKey: 'action.type.sandboxOutreach',          icon: Zap,           color: 'cyan'  },
 }
 
 const STATUS_META = {
-  PROPOSED:              { label: 'Awaiting Approval',    cls: 'bg-amber-500/10   border-amber-500/20   text-amber-400'   },
-  APPROVED:              { label: 'Ready to Execute',     cls: 'bg-indigo-500/10  border-indigo-500/20  text-indigo-400'  },
-  EXECUTING:             { label: 'Executing…',          cls: 'bg-violet-500/10  border-violet-500/20  text-violet-300'  },
-  MANUAL_SEND_REQUIRED:  { label: 'Manual Send Required', cls: 'bg-amber-500/10   border-amber-500/30   text-amber-300'   },
-  CONNECTION_REQUIRED:   { label: 'Connection Required',  cls: 'bg-orange-500/10  border-orange-500/20  text-orange-400'  },
-  DRAFT_ONLY:            { label: 'Draft Ready',          cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'     },
-  EXECUTED:              { label: 'Awaiting Outcome',     cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
-  STALE:                 { label: 'Stale — Refresh VS',   cls: 'bg-orange-500/10  border-orange-500/20  text-orange-400'  },
-  OUTCOME_RECORDED:      { label: 'Done ✓',               cls: 'bg-green-500/10   border-green-500/20   text-green-400'   },
-  REJECTED:              { label: 'Rejected',             cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
-  FAILED:                { label: 'Failed',               cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
-  CANCELLED:             { label: 'Cancelled',            cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'   },
+  PROPOSED:              { labelKey: 'action.status.proposed',           cls: 'bg-amber-500/10   border-amber-500/20   text-amber-400'   },
+  APPROVED:              { labelKey: 'action.status.approved',           cls: 'bg-indigo-500/10  border-indigo-500/20  text-indigo-400'  },
+  EXECUTING:             { labelKey: 'action.status.executing',          cls: 'bg-violet-500/10  border-violet-500/20  text-violet-300'  },
+  MANUAL_SEND_REQUIRED:  { labelKey: 'action.status.manualSend',         cls: 'bg-amber-500/10   border-amber-500/30   text-amber-300'   },
+  CONNECTION_REQUIRED:   { labelKey: 'action.status.connectionRequired', cls: 'bg-orange-500/10  border-orange-500/20  text-orange-400'  },
+  DRAFT_ONLY:            { labelKey: 'action.status.draftReady',         cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'     },
+  EXECUTED:              { labelKey: 'action.status.awaitingOutcome',    cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
+  STALE:                 { labelKey: 'action.status.stale', fallbackLabel: 'Stale', cls: 'bg-orange-500/10 border-orange-500/20 text-orange-400' },
+  OUTCOME_RECORDED:      { labelKey: 'action.status.done',               cls: 'bg-green-500/10   border-green-500/20   text-green-400'   },
+  REJECTED:              { labelKey: 'action.status.rejected',           cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
+  FAILED:                { labelKey: 'action.status.failed',             cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
+  CANCELLED:             { labelKey: 'action.status.cancelled',          cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'   },
 }
 
 // History requests exclude pending proposals, so do not offer a filter that
@@ -163,9 +165,9 @@ const HISTORY_STATUS_META = Object.fromEntries(
 
 // P0-4: Legacy statuses — not created in new code paths, only rendered for existing DB rows
 const LEGACY_STATUS_META = {
-  REVIEWED: { label: 'Reviewed (legacy)', cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'   },
-  QUEUED:   { label: 'Queued (legacy)',   cls: 'bg-purple-500/10  border-purple-500/20  text-purple-400' },
-  EXPIRED:  { label: 'Expired (legacy)',  cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'  },
+  REVIEWED: { labelKey: 'action.status.reviewedLegacy', cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'   },
+  QUEUED:   { labelKey: 'action.status.queuedLegacy',   cls: 'bg-purple-500/10  border-purple-500/20  text-purple-400' },
+  EXPIRED:  { labelKey: 'action.status.expiredLegacy',  cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'  },
 }
 
 const ICON_COLORS = {
@@ -179,35 +181,61 @@ const ICON_COLORS = {
   slate:  'text-slate-400  bg-slate-500/10',
 }
 
-function timeAgo(iso) {
+function timeAgo(iso, t) {
   if (!iso) return ''
-  const diff = Date.now() - new Date(iso).getTime()
+  const timestamp = new Date(iso).getTime()
+  if (Number.isNaN(timestamp)) return ''
+  const diff = Math.max(0, Date.now() - timestamp)
   const mins = Math.floor(diff / 60000)
-  if (mins < 2)  return 'just now'
-  if (mins < 60) return `${mins}m ago`
+  if (mins < 2)  return t('action.time.justNow')
+  if (mins < 60) return t('action.time.minutesAgo', { count: mins })
   const hrs = Math.floor(mins / 60)
-  if (hrs < 24)  return `${hrs}h ago`
-  return `${Math.floor(hrs / 24)}d ago`
+  if (hrs < 24)  return t('action.time.hoursAgo', { count: hrs })
+  return t('action.time.daysAgo', { count: Math.floor(hrs / 24) })
+}
+
+function isQueueOnlyExecution(result) {
+  const status = result?.data?.action?.approval_status
+    || result?.data?.approval_status
+    || result?.data?.execution_status
+  return status === 'APPROVED' || status === 'EXECUTING'
+}
+
+function postApprovalStateAfterExecution(result) {
+  if (!result?.success) return undefined
+  if (isQueueOnlyExecution(result)) return null
+  const nextState = result.data?.post_approval_state
+  return nextState?.status ? nextState : null
 }
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
+function statusLabel(meta, status, t) {
+  if (!meta.labelKey) return meta.fallbackLabel || status
+  const translated = t(meta.labelKey)
+  return translated === meta.labelKey
+    ? (meta.fallbackLabel || status)
+    : translated
+}
+
 function StatusBadge({ status }) {
-  const m = STATUS_META[status] || LEGACY_STATUS_META[status] || { label: status, cls: 'bg-white/5 border-white/10 text-slate-400' }
+  const { t } = useI18n()
+  const m = STATUS_META[status] || LEGACY_STATUS_META[status] || { labelKey: null, cls: 'bg-white/5 border-white/10 text-slate-400' }
   return (
     <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${m.cls}`}>
-      {m.label}
+      {statusLabel(m, status, t)}
     </span>
   )
 }
 
 // ─── Reject modal ─────────────────────────────────────────────────────────────
 function RejectModal({ actionId, onDone, onCancel }) {
+  const { t } = useI18n()
   const [reason, setReason] = useState('')
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
 
   async function submit() {
-    if (!reason.trim()) { setErr('Please provide a reason.'); return }
+    if (!reason.trim()) { setErr(t('action.reject.reasonRequired')); return }
     setLoading(true)
     const res = await apiService.request(`/v1/actions/${actionId}/reject`, {
       method: 'POST',
@@ -215,27 +243,27 @@ function RejectModal({ actionId, onDone, onCancel }) {
     })
     setLoading(false)
     if (res.success) onDone()
-    else setErr(res.data?.error || 'Reject failed.')
+    else setErr(res.error || res.data?.error || t('action.reject.failed'))
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
       <div className="bg-[#13131a] border border-white/10 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-        <h3 className="text-sm font-semibold text-white mb-3">Reason for rejecting</h3>
+        <h3 className="text-sm font-semibold text-white mb-3">{t('action.reject.title')}</h3>
         <textarea
           className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/50"
           rows={3}
-          placeholder="Not relevant right now..."
+          placeholder={t('action.reject.placeholder')}
           value={reason}
           onChange={e => { setReason(e.target.value); setErr('') }}
         />
         {err && <p className="text-xs text-red-400 mt-1">{err}</p>}
         <div className="flex gap-2 mt-4">
           <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-white/10 text-sm text-slate-400 hover:bg-white/5">
-            Cancel
+            {t('common.cancel')}
           </button>
           <button onClick={submit} disabled={loading} className="flex-1 py-2 rounded-xl bg-red-500/20 border border-red-500/30 text-sm text-red-300 hover:bg-red-500/30 disabled:opacity-40">
-            {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : 'Reject'}
+            {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : t('action.reject.button')}
           </button>
         </div>
       </div>
@@ -245,20 +273,21 @@ function RejectModal({ actionId, onDone, onCancel }) {
 
 // ─── Outcome modal (Sprint 1: canonical types + evidence capture) ──────────────────
 const CANONICAL_OUTCOME_TYPES = [
-  { value: 'SENT',                   label: 'Sent — awaiting reply',         positive: false },
-  { value: 'REPLIED_POSITIVE',       label: 'Got a positive reply',          positive: true  },
-  { value: 'REPLIED_NEGATIVE',       label: 'Got a negative reply',          positive: false },
-  { value: 'NO_RESPONSE',            label: 'No response',                   positive: false },
-  { value: 'MEETING_BOOKED',         label: 'Meeting booked ✓',              positive: true  },
-  { value: 'INSIGHT_COLLECTED',      label: 'Key insight collected',         positive: true  },
-  { value: 'VALIDATED_ASSUMPTION',   label: 'Assumption validated',          positive: true  },
-  { value: 'VALIDATION_SIGNAL_POSITIVE', label: 'Validation signal positive', positive: true },
-  { value: 'CUSTOMER_INTEREST',      label: 'Customer interest confirmed',   positive: true  },
-  { value: 'INVALIDATED_ASSUMPTION', label: 'Assumption invalidated',        positive: false },
-  { value: 'BLOCKED',                label: 'Blocked — needs follow-up',     positive: false },
+  { value: 'SENT',                   labelKey: 'action.outcome.sent',               positive: false },
+  { value: 'REPLIED_POSITIVE',       labelKey: 'action.outcome.positiveReply',      positive: true  },
+  { value: 'REPLIED_NEGATIVE',       labelKey: 'action.outcome.negativeReply',      positive: false },
+  { value: 'NO_RESPONSE',            labelKey: 'action.outcome.noResponse',         positive: false },
+  { value: 'MEETING_BOOKED',         labelKey: 'action.outcome.meetingBooked',      positive: true  },
+  { value: 'INSIGHT_COLLECTED',      labelKey: 'action.outcome.insightCollected',   positive: true  },
+  { value: 'VALIDATED_ASSUMPTION',   labelKey: 'action.outcome.validated',          positive: true  },
+  { value: 'VALIDATION_SIGNAL_POSITIVE', labelKey: 'action.outcome.positiveSignal', positive: true },
+  { value: 'CUSTOMER_INTEREST',      labelKey: 'action.outcome.customerInterest',   positive: true  },
+  { value: 'INVALIDATED_ASSUMPTION', labelKey: 'action.outcome.invalidated',        positive: false },
+  { value: 'BLOCKED',                labelKey: 'action.outcome.blocked',            positive: false },
 ]
 
 function OutcomeModal({ actionId, onDone, onCancel }) {
+  const { t } = useI18n()
   const [notes, setNotes] = useState('')
   const [outcomeType, setOutcomeType] = useState('SENT')
   const [evidenceType, setEvidenceType] = useState('')
@@ -268,15 +297,15 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
   const [evidenceCreated, setEvidenceCreated] = useState(null)
 
   const EVIDENCE_TYPES = [
-    { value: '', label: 'No evidence to capture' },
-    { value: 'customer_interview', label: 'Customer interview' },
-    { value: 'market_signal', label: 'Market signal' },
-    { value: 'survey', label: 'Survey result' },
-    { value: 'revenue_signal', label: 'Revenue / payment signal' },
-    { value: 'pilot_result', label: 'Pilot result' },
-    { value: 'letter_of_intent', label: 'Letter of Intent (LOI)' },
-    { value: 'mentor_feedback', label: 'Mentor feedback' },
-    { value: 'prototype_test', label: 'Prototype test result' },
+    { value: '', labelKey: 'action.evidence.none' },
+    { value: 'customer_interview', labelKey: 'action.evidence.interview' },
+    { value: 'market_signal', labelKey: 'action.evidence.marketSignal' },
+    { value: 'survey', labelKey: 'action.evidence.survey' },
+    { value: 'revenue_signal', labelKey: 'action.evidence.revenue' },
+    { value: 'pilot_result', labelKey: 'action.evidence.pilot' },
+    { value: 'letter_of_intent', labelKey: 'action.evidence.loi' },
+    { value: 'mentor_feedback', labelKey: 'action.evidence.mentor' },
+    { value: 'prototype_test', labelKey: 'action.evidence.prototype' },
   ]
 
   const selectedType = CANONICAL_OUTCOME_TYPES.find(o => o.value === outcomeType)
@@ -300,7 +329,7 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
       if (res.data?.evidence_created) setEvidenceCreated(res.data.evidence_created)
       else onDone()
     } else {
-      setErr(res.data?.error || 'Could not record outcome.')
+      setErr(res.error || res.data?.error || t('action.outcome.error'))
     }
   }
 
@@ -309,11 +338,11 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
         <div className="bg-[#13131a] border border-emerald-500/30 rounded-2xl p-6 w-full max-w-sm shadow-2xl text-center">
           <CheckCheck className="h-8 w-8 text-emerald-400 mx-auto mb-3" />
-          <h3 className="text-sm font-semibold text-white mb-1">Outcome & Evidence Saved</h3>
-          <p className="text-xs text-emerald-400/80 mb-1">Evidence added to your ledger as <strong>DIRECT</strong>.</p>
-          <p className="text-xs text-slate-500 mb-4">Venture state has been refreshed — check if a new phase is unlocked.</p>
+          <h3 className="text-sm font-semibold text-white mb-1">{t('action.outcome.savedTitle')}</h3>
+          <p className="text-xs text-emerald-400/80 mb-1">{t('action.outcome.evidenceAdded')} <strong>DIRECT</strong>.</p>
+          <p className="text-xs text-slate-500 mb-4">{t('action.outcome.refreshed')}</p>
           <button onClick={onDone} className="w-full py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-sm text-emerald-300">
-            Done
+            {t('action.outcome.done')}
           </button>
         </div>
       </div>
@@ -323,8 +352,8 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
       <div className="bg-[#13131a] border border-white/10 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-        <h3 className="text-sm font-semibold text-white mb-1">Record Outcome</h3>
-        <p className="text-xs text-slate-500 mb-4">How did this action go? The platform uses this to learn.</p>
+        <h3 className="text-sm font-semibold text-white mb-1">{t('action.recordOutcome')}</h3>
+        <p className="text-xs text-slate-500 mb-4">{t('action.outcome.description')}</p>
         {/* Canonical outcome type selector (Sprint 1) */}
         <div className="mb-3 grid grid-cols-2 gap-1.5">
           {CANONICAL_OUTCOME_TYPES.map(o => (
@@ -336,25 +365,25 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
                     : 'bg-slate-500/20 border-slate-500/40 text-slate-300'
                   : 'bg-white/5 border-white/10 text-slate-500 hover:bg-white/8'
               }`}
-            >{o.label}</button>
+            >{t(o.labelKey)}</button>
           ))}
         </div>
         {/* Evidence capture (Sprint E6 / Sprint 1) */}
         {isPositive && (
           <div className="mb-3">
-            <label className="text-[11px] text-slate-400 mb-1 block">Capture as evidence (optional)</label>
+            <label className="text-[11px] text-slate-400 mb-1 block">{t('action.evidence.capture')}</label>
             <select
               value={evidenceType}
               onChange={e => setEvidenceType(e.target.value)}
               className="w-full bg-white/5 border border-white/10 rounded-xl text-xs text-slate-300 px-3 py-2 focus:outline-none focus:border-indigo-500/40"
             >
-              {EVIDENCE_TYPES.map(et => <option key={et.value} value={et.value}>{et.label}</option>)}
+              {EVIDENCE_TYPES.map(et => <option key={et.value} value={et.value}>{t(et.labelKey)}</option>)}
             </select>
             {evidenceType && (
               <textarea
                 className="w-full mt-2 bg-white/5 border border-white/10 rounded-xl text-xs text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/40"
                 rows={2}
-                placeholder="Brief description of what you learned..."
+                placeholder={t('action.outcome.summaryPlaceholder')}
                 value={outcomeSummary}
                 onChange={e => setOutcomeSummary(e.target.value)}
               />
@@ -364,15 +393,15 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
         <textarea
           className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/50"
           rows={2}
-          placeholder="Optional notes..."
+          placeholder={t('action.outcome.notesPlaceholder')}
           value={notes}
           onChange={e => setNotes(e.target.value)}
         />
         {err && <p className="text-xs text-red-400 mt-1">{err}</p>}
         <div className="flex gap-2 mt-4">
-          <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-white/10 text-sm text-slate-400 hover:bg-white/5">Cancel</button>
+          <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-white/10 text-sm text-slate-400 hover:bg-white/5">{t('common.cancel')}</button>
           <button onClick={submit} disabled={loading} className="flex-1 py-2 rounded-xl bg-indigo-600/30 border border-indigo-500/40 text-sm text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-40">
-            {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : 'Save Outcome'}
+            {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : t('action.outcome.save')}
           </button>
         </div>
       </div>
@@ -408,6 +437,7 @@ function ArtifactList({ title, items }) {
 }
 
 function OperatingPlanBlock({ label, items }) {
+  const { t } = useI18n()
   const safeItems = (items || []).filter(item => textFrom(item?.title || item))
   if (!safeItems.length) return null
   return (
@@ -428,8 +458,8 @@ function OperatingPlanBlock({ label, items }) {
             <div key={`${label}-${idx}`} className="text-[11px] leading-relaxed">
               <div className="text-white">{title}</div>
               {why && <div className="text-slate-500">{why}</div>}
-              {objective && <div className="mt-1 text-cyan-300/80">Objective: {objective}</div>}
-              {output && <div className="text-indigo-300/80">Output: {output}</div>}
+              {objective && <div className="mt-1 text-cyan-300/80">{t('action.artifact.objective')}: {objective}</div>}
+              {output && <div className="text-indigo-300/80">{t('action.artifact.output')}: {output}</div>}
               {steps.length > 0 && (
                 <ol className="mt-1 space-y-0.5 text-slate-400 list-decimal list-inside">
                   {steps.slice(0, 3).map((step, stepIdx) => (
@@ -437,13 +467,13 @@ function OperatingPlanBlock({ label, items }) {
                   ))}
                 </ol>
               )}
-              {metric && <div className="text-emerald-400/80">Success: {metric}</div>}
-              {decisionGate && <div className="text-amber-300/80">Decision gate: {decisionGate}</div>}
+              {metric && <div className="text-emerald-400/80">{t('action.artifact.success')}: {metric}</div>}
+              {decisionGate && <div className="text-amber-300/80">{t('action.artifact.decisionGate')}: {decisionGate}</div>}
               {evidence.length > 0 && (
-                <div className="text-emerald-300/70">Evidence to collect: {evidence.slice(0, 2).map(textFrom).join('; ')}</div>
+                <div className="text-emerald-300/70">{t('action.artifact.evidenceCollect')}: {evidence.slice(0, 2).map(textFrom).join('; ')}</div>
               )}
               {dont.length > 0 && (
-                <div className="text-rose-300/70">Do not do yet: {dont.slice(0, 2).map(textFrom).join('; ')}</div>
+                <div className="text-rose-300/70">{t('action.artifact.doNotDo')}: {dont.slice(0, 2).map(textFrom).join('; ')}</div>
               )}
             </div>
           )
@@ -454,15 +484,16 @@ function OperatingPlanBlock({ label, items }) {
 }
 
 function ExecutionArtifactPanel({ artifact }) {
+  const { t } = useI18n()
   if (!artifact) return null
 
   const artifactLabel = artifact.artifact_type === 'OPERATING_ACTION_HANDOFF'
-    ? 'Operating handoff'
+    ? t('action.artifact.operatingHandoff')
     : artifact.artifact_type === 'MANUAL_CONFIRMATION'
-    ? 'Manual confirmation'
+    ? t('action.artifact.manualConfirmation')
     : artifact.artifact_type === 'MANUAL_EXECUTION_REQUIRED'
-    ? 'Manual execution required'
-    : textFrom(artifact.artifact_type || 'Execution artifact')
+    ? t('action.artifact.manualRequired')
+    : textFrom(artifact.artifact_type || t('action.artifact.execution'))
 
   const plan = artifact.operating_plan || {}
   const hasPlan = ['days_0_30', 'days_31_60', 'days_61_90'].some(k => (plan[k] || []).length > 0)
@@ -501,13 +532,13 @@ function ExecutionArtifactPanel({ artifact }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {whyNow && (
             <div className="rounded-lg border border-amber-500/15 bg-amber-500/5 p-2">
-              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300 mb-1">Why now</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300 mb-1">{t('action.whyNow')}</div>
               <p className="text-[11px] leading-relaxed text-amber-100/80">{whyNow}</p>
             </div>
           )}
           {expectedEffect && (
             <div className="rounded-lg border border-emerald-500/15 bg-emerald-500/5 p-2">
-              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-300 mb-1">Expected effect</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-300 mb-1">{t('action.expectedEffect')}</div>
               <p className="text-[11px] leading-relaxed text-emerald-100/80">{expectedEffect}</p>
             </div>
           )}
@@ -516,24 +547,24 @@ function ExecutionArtifactPanel({ artifact }) {
 
       {hasPlan && (
         <div>
-          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1.5">90-day operating plan</div>
+          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1.5">{t('action.artifact.operatingPlan')}</div>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
-            <OperatingPlanBlock label="0-30 days" items={plan.days_0_30} />
-            <OperatingPlanBlock label="31-60 days" items={plan.days_31_60} />
-            <OperatingPlanBlock label="61-90 days" items={plan.days_61_90} />
+            <OperatingPlanBlock label={t('action.artifact.days0to30')} items={plan.days_0_30} />
+            <OperatingPlanBlock label={t('action.artifact.days31to60')} items={plan.days_31_60} />
+            <OperatingPlanBlock label={t('action.artifact.days61to90')} items={plan.days_61_90} />
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <ArtifactList title="Evidence basis" items={artifact.evidence_basis} />
-        <ArtifactList title="Risk basis" items={artifact.risk_basis} />
+        <ArtifactList title={t('action.artifact.evidenceBasis')} items={artifact.evidence_basis} />
+        <ArtifactList title={t('action.artifact.riskBasis')} items={artifact.risk_basis} />
       </div>
-      <ArtifactList title="Instructions" items={artifact.instructions} />
+      <ArtifactList title={t('action.artifact.instructions')} items={artifact.instructions} />
 
       {draft && (
         <div className="rounded-lg border border-white/10 bg-black/30 p-2">
-          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1">Generated draft</div>
+          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1">{t('action.artifact.generatedDraft')}</div>
           <pre className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-300 font-sans">
             {typeof draft === 'string' ? draft : JSON.stringify(draft, null, 2)}
           </pre>
@@ -542,7 +573,7 @@ function ExecutionArtifactPanel({ artifact }) {
 
       {!title && !message && !hasPlan && (
         <p className="text-xs text-slate-400">
-          {artifact.content_preview || artifact.summary || artifact.outcome || 'No execution result recorded yet'}
+          {artifact.content_preview || artifact.summary || artifact.outcome || t('action.artifact.noResult')}
         </p>
       )}
     </div>
@@ -550,9 +581,9 @@ function ExecutionArtifactPanel({ artifact }) {
 }
 
 // ─── Single action card ───────────────────────────────────────────────────────
-function ActionCard({ action, onRefresh }) {
+function ActionCard({ action, onRefresh, onMutationFailure }) {
   const { formatDate, t } = useI18n()
-  const meta = ACTION_META[action.action_type] || { label: action.action_type, icon: Activity, color: 'slate' }
+  const meta = ACTION_META[action.action_type] || { labelKey: null, icon: Activity, color: 'slate' }
   const IconComp = meta.icon
   const iconCls  = ICON_COLORS[meta.color] || ICON_COLORS.slate
 
@@ -572,19 +603,52 @@ function ActionCard({ action, onRefresh }) {
   const isExecuted = action.approval_status === 'EXECUTED'
   const isStale    = action.is_stale || action.approval_status === 'STALE'
   const isTerminal = ['OUTCOME_RECORDED', 'REJECTED', 'FAILED', 'CANCELLED', 'STALE', 'EXPIRED'].includes(action.approval_status)
+  const isSandboxDelivery = action.result_data?.executor_type === 'SANDBOX_WEBHOOK'
+    || action.result_data?.artifact_type === 'SANDBOX_WEBHOOK_DELIVERY'
+  const isAmbiguousEmailDelivery = action.result_data?.executor_type === 'EMAIL_SMTP'
+    && action.result_data?.delivery_status === 'AMBIGUOUS'
+  const requiresManualResolution = action.result_data?.delivery_status === 'AMBIGUOUS'
+    && action.result_data?.requires_manual_resolution === true
+  const failureReason = action.failure_reason || action.result_data?.reason || ''
 
   const [executing, setExecuting] = useState(false)
+  const [resolutionVerified, setResolutionVerified] = useState(false)
+  const [resolutionNote, setResolutionNote] = useState('')
+  const [resolvingDelivery, setResolvingDelivery] = useState(false)
+  const [resolutionError, setResolutionError] = useState('')
+  const [mutationError, setMutationError] = useState('')
+
+  useEffect(() => {
+    if (action.approval_status !== 'APPROVED') {
+      setPostApprovalState(null)
+    }
+  }, [action.approval_status])
+
+  const mutationFailure = result => (
+    result?.error || result?.data?.error || t('action.error.mutation')
+  )
+
+  const clearMutationFailure = () => {
+    setMutationError('')
+    onMutationFailure?.('')
+  }
+
+  const reportMutationFailure = result => {
+    const message = mutationFailure(result)
+    setMutationError(message)
+    onMutationFailure?.(message)
+  }
 
   async function handleApprove() {
     setApproving(true)
+    clearMutationFailure()
     const approveRes = await apiService.request(`/v1/actions/${action.id}/approve`, { method: 'POST' })
     if (approveRes.success) {
       // S3-1: capture and display post-approval state
       const pas = approveRes.data?.post_approval_state
       if (pas?.status) setPostApprovalState(pas)
-      if (action.action_data?.journey_stage === 'POST_JOURNEY') {
-        await apiService.request(`/v1/actions/${action.id}/execute`, { method: 'POST' })
-      }
+    } else {
+      reportMutationFailure(approveRes)
     }
     setApproving(false)
     onRefresh()
@@ -592,31 +656,38 @@ function ActionCard({ action, onRefresh }) {
 
   async function handleExecute() {
     setExecuting(true)
-    await apiService.request(`/v1/actions/${action.id}/execute`, { method: 'POST' })
+    clearMutationFailure()
+    const result = await apiService.request(`/v1/actions/${action.id}/execute`, { method: 'POST' })
+    if (!result.success) reportMutationFailure(result)
+    else setPostApprovalState(postApprovalStateAfterExecution(result))
     setExecuting(false)
     onRefresh()
   }
 
   async function handleConfirmManual() {
     setExecuting(true)
-    await apiService.request(`/v1/actions/${action.id}/confirm-manual-execution`, {
+    clearMutationFailure()
+    const result = await apiService.request(`/v1/actions/${action.id}/confirm-manual-execution`, {
       method: 'POST',
       body: JSON.stringify({
         confirmation: true,
-        result_summary: action.title ? `Completed: ${action.title}` : 'Manually completed by user.',
-        notes: 'Confirmed from Action Center.',
+        result_summary: action.title
+          ? t('action.manual.completedTitle', { title: action.title })
+          : t('action.manual.completed'),
+        notes: t('action.manual.confirmedFromCenter'),
       }),
     })
+    if (!result.success) reportMutationFailure(result)
     setExecuting(false)
     onRefresh()
   }
 
   const confirmManualLabel = /OUTREACH|SEND|MESSAGE/i.test(action.action_type || '')
-    ? 'Confirm Sent'
-    : 'Confirm Completed'
+    ? t('action.manual.confirmSent')
+    : t('action.manual.confirmCompleted')
   const outreachDraft = action.action_type === 'DRAFT_OUTREACH' ? action.action_data : null
   const outreachDraftText = outreachDraft?.subject && outreachDraft?.body
-    ? `Subject: ${outreachDraft.subject}\n\n${outreachDraft.body}`
+    ? `${t('action.draft.subject')}: ${outreachDraft.subject}\n\n${outreachDraft.body}`
     : ''
 
   async function copyOutreachDraft() {
@@ -626,6 +697,30 @@ function ActionCard({ action, onRefresh }) {
       setDraftCopied(true)
     } catch {
       setDraftCopied(false)
+    }
+  }
+
+  async function resolveAmbiguousDelivery(resolution) {
+    if (!resolutionVerified || resolvingDelivery) return
+    setResolvingDelivery(true)
+    setResolutionError('')
+    try {
+      const res = await apiService.request(`/v1/actions/${action.id}/resolve-ambiguous-delivery`, {
+        method: 'POST',
+        body: JSON.stringify({
+          resolution,
+          note: resolutionNote.trim(),
+        }),
+      })
+      if (!res.success) {
+        setResolutionError(res.error || res.data?.error || t('action.resolution.error'))
+        return
+      }
+      onRefresh()
+    } catch {
+      setResolutionError(t('action.resolution.error'))
+    } finally {
+      setResolvingDelivery(false)
     }
   }
 
@@ -648,12 +743,12 @@ function ActionCard({ action, onRefresh }) {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <span className="text-sm font-semibold text-white">
-                {action.title || meta.label}
+                {action.title || (meta.labelKey ? t(meta.labelKey) : action.action_type)}
               </span>
               <StatusBadge status={action.approval_status} />
               {isStale && action.approval_status !== 'STALE' && (
                 <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
-                  Stale
+                  {t('action.status.stale')}
                 </span>
               )}
               {action.phase_id && (
@@ -663,7 +758,7 @@ function ActionCard({ action, onRefresh }) {
               )}
               {action.requires_approval && isPending && (
                 <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
-                  Requires Approval
+                  {t('action.requiresApproval')}
                 </span>
               )}
               {action.external_platform && (
@@ -680,17 +775,17 @@ function ActionCard({ action, onRefresh }) {
             {outreachDraftText && (
               <div className="mb-2 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-sky-300">Saved outreach draft</span>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-sky-300">{t('action.draft.saved')}</span>
                   <button
                     onClick={copyOutreachDraft}
                     className="text-[11px] text-sky-300 hover:underline"
                   >
-                    {draftCopied ? 'Copied' : 'Copy draft'}
+                    {draftCopied ? t('action.draft.copied') : t('action.draft.copy')}
                   </button>
                 </div>
-                <p className="text-xs text-slate-300"><span className="text-slate-500">Subject: </span>{outreachDraft.subject}</p>
+                <p className="text-xs text-slate-300"><span className="text-slate-500">{t('action.draft.subject')}: </span>{outreachDraft.subject}</p>
                 <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-400">{outreachDraft.body}</pre>
-                <p className="mt-2 text-[11px] text-slate-500">Draft only — review and send it yourself when ready.</p>
+                <p className="mt-2 text-[11px] text-slate-500">{t('action.draft.disclaimer')}</p>
               </div>
             )}
 
@@ -698,7 +793,7 @@ function ActionCard({ action, onRefresh }) {
             {action.action_data && Object.keys(action.action_data).length > 0 && (
               <button onClick={() => setExpanded(v => !v)} className="flex items-center gap-1 text-[11px] text-slate-600 hover:text-slate-400 mb-2">
                 {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                {expanded ? 'Hide details' : 'Show details'}
+                {expanded ? t('action.details.hide') : t('action.details.show')}
               </button>
             )}
             {expanded && action.action_data && (
@@ -712,24 +807,42 @@ function ActionCard({ action, onRefresh }) {
               <div className={`border rounded-lg p-2 mb-2 text-xs ${
                 action.result_data.execution_mode === 'MANUAL_SEND_REQUIRED' || action.result_data.execution_mode === 'MANUAL'
                   ? 'bg-amber-500/5 border-amber-500/15 text-amber-400'
+                  : action.result_data.delivery_status === 'AMBIGUOUS'
+                  ? 'bg-amber-500/5 border-amber-500/15 text-amber-300'
                   : action.result_data.execution_mode === 'LIVE_EXTERNAL_SEND'
                   ? 'bg-cyan-500/5 border-cyan-500/15 text-cyan-300'
                   : 'bg-emerald-500/5 border-emerald-500/15 text-emerald-400'
               }`}>
                 {(action.result_data.execution_mode === 'MANUAL_SEND_REQUIRED' || action.result_data.execution_mode === 'MANUAL') && (
-                  <span className="font-semibold mr-1">[Manual]</span>
+                  <span className="font-semibold mr-1">[{t('action.delivery.manual')}]</span>
                 )}
-                {/* P2-5: Sandbox live execution receipt — clearly labeled as test, not real send */}
+                {/* Keep sandbox and real SMTP delivery claims distinct. */}
                 {action.result_data.execution_mode === 'LIVE_EXTERNAL_SEND' && (
                   <div>
-                    <span className="font-semibold text-cyan-400 mr-1">[Sandbox Test Delivery]</span>
-                    <span className="text-cyan-500/70">Not a real external send.</span>
+                    {isSandboxDelivery ? (
+                      <>
+                        <span className="font-semibold text-cyan-400 mr-1">[{t('action.delivery.sandbox')}]</span>
+                        <span className="text-cyan-500/70">{t('action.delivery.sandboxDisclaimer')}</span>
+                      </>
+                    ) : isAmbiguousEmailDelivery ? (
+                      <>
+                        <span className="font-semibold text-amber-300 mr-1">[{t('action.delivery.verify')}]</span>
+                        <span className="text-amber-300/80">{t('action.delivery.noAutomaticResend')}</span>
+                      </>
+                    ) : action.result_data.executor_type === 'EMAIL_SMTP' ? (
+                      <span className="font-semibold text-cyan-300">[{t('action.delivery.emailSent')}]</span>
+                    ) : (
+                      <span className="font-semibold text-cyan-300">[{t('action.delivery.externalRecorded')}]</span>
+                    )}
                     {action.result_data.result_summary && (
                       <div className="mt-1">{action.result_data.result_summary}</div>
                     )}
+                    {isAmbiguousEmailDelivery && action.result_data.reason && (
+                      <div className="mt-1 text-amber-200/90">{action.result_data.reason}</div>
+                    )}
                     {action.result_data.external_receipt_id && (
                       <div className="mt-1 font-mono text-[10px] text-cyan-600">
-                        Receipt: {action.result_data.external_receipt_id}
+                        {t('action.delivery.receipt')}: {action.result_data.external_receipt_id}
                       </div>
                     )}
                     {action.result_data.execution_finished_at && (
@@ -745,8 +858,90 @@ function ActionCard({ action, onRefresh }) {
               </div>
             )}
 
+            {(requiresManualResolution || (isTerminal && failureReason)) && (
+              <div
+                className={`mb-3 rounded-xl border p-4 ${
+                  requiresManualResolution
+                    ? 'border-amber-400/35 bg-amber-500/10'
+                    : 'border-red-500/25 bg-red-500/5'
+                }`}
+                role="alert"
+                data-testid={requiresManualResolution ? 'ambiguous-delivery-resolution' : 'failed-action-resolution'}
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${requiresManualResolution ? 'text-amber-300' : 'text-red-400'}`} />
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-xs font-semibold ${requiresManualResolution ? 'text-amber-200' : 'text-red-300'}`}>
+                      {t(requiresManualResolution ? 'action.resolution.ambiguousTitle' : 'action.resolution.failedTitle')}
+                    </p>
+                    <p className="mt-1 break-words text-xs text-slate-300">
+                      {failureReason || t('action.resolution.unknownReason')}
+                    </p>
+                    <p className="mt-2 text-xs leading-relaxed text-amber-100/80">
+                      {requiresManualResolution
+                        ? t('action.resolution.verifyBeforeRetry')
+                        : t('action.resolution.failedGuidance')}
+                    </p>
+
+                    {requiresManualResolution && (
+                      <div className="mt-3 space-y-3">
+                        <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-200">
+                          <input
+                            type="checkbox"
+                            checked={resolutionVerified}
+                            onChange={event => {
+                              setResolutionVerified(event.target.checked)
+                              setResolutionError('')
+                            }}
+                            className="mt-0.5 h-4 w-4 rounded border-white/20 bg-black/30 accent-amber-400"
+                          />
+                          <span>{t('action.resolution.verifiedCheckbox')}</span>
+                        </label>
+                        <label className="block text-xs text-slate-300">
+                          <span className="mb-1 block">{t('action.resolution.note')}</span>
+                          <input
+                            value={resolutionNote}
+                            onChange={event => setResolutionNote(event.target.value)}
+                            placeholder={t('action.resolution.notePlaceholder')}
+                            className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-amber-400/50 focus:outline-none"
+                          />
+                        </label>
+                        {resolutionError && (
+                          <p className="text-xs text-red-300" role="status" aria-live="polite">{resolutionError}</p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={!resolutionVerified || resolvingDelivery}
+                            onClick={() => resolveAmbiguousDelivery('DELIVERED')}
+                            className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {resolvingDelivery ? t('action.resolution.saving') : t('action.resolution.delivered')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!resolutionVerified || resolvingDelivery}
+                            onClick={() => resolveAmbiguousDelivery('NOT_DELIVERED')}
+                            className="rounded-lg border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {resolvingDelivery ? t('action.resolution.saving') : t('action.resolution.notDelivered')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {mutationError && (
+              <p className="mb-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs text-red-200" role="alert">
+                {mutationError}
+              </p>
+            )}
+
             <div className="flex items-center justify-between mt-2">
-              <span className="text-[11px] text-slate-600">{timeAgo(action.proposed_at)}</span>
+              <span className="text-[11px] text-slate-600">{timeAgo(action.proposed_at, t)}</span>
 
               {/* Action buttons */}
               <div className="flex items-center gap-2">
@@ -757,7 +952,7 @@ function ActionCard({ action, onRefresh }) {
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-red-400 border border-red-500/20 hover:bg-red-500/10 transition-colors"
                     >
                       <XCircle className="h-3 w-3" />
-                      Reject
+                      {t('action.reject.button')}
                     </button>
                     <button
                       onClick={handleApprove}
@@ -767,7 +962,7 @@ function ActionCard({ action, onRefresh }) {
                       {approving
                         ? <Loader2 className="h-3 w-3 animate-spin" />
                         : <CheckCircle2 className="h-3 w-3" />}
-                      {action.action_data?.journey_stage === 'POST_JOURNEY' ? 'Approve & Generate Plan' : 'Approve'}
+                      {t('action.approve')}
                     </button>
                   </>
                 )}
@@ -781,20 +976,20 @@ function ActionCard({ action, onRefresh }) {
                       {executing
                         ? <Loader2 className="h-3 w-3 animate-spin" />
                         : <Zap className="h-3 w-3" />}
-                      Execute
+                      {t('action.execute')}
                     </button>
                   </>
                 )}
                 {isManualSendRequired && (
                   <>
                     <span className="text-[11px] text-amber-400/70 bg-amber-500/5 border border-amber-500/15 px-2 py-0.5 rounded-lg">
-                      Awaiting your action
+                      {t('action.manual.awaiting')}
                     </span>
                     <button
                       onClick={handleConfirmManual}
                       disabled={executing}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
-                      title="Confirm you have completed this action manually"
+                      title={t('action.manual.confirmTitle')}
                     >
                       {executing
                         ? <Loader2 className="h-3 w-3 animate-spin" />
@@ -806,7 +1001,7 @@ function ActionCard({ action, onRefresh }) {
                 {isExecuting && (
                   <span className="flex items-center gap-1 px-2.5 py-1 text-xs text-violet-300 bg-violet-500/10 border border-violet-500/20 rounded-lg">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    Executing…
+                    {t('action.executing')}
                   </span>
                 )}
                 {isExecuted && (
@@ -815,7 +1010,7 @@ function ActionCard({ action, onRefresh }) {
                     className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 hover:bg-indigo-500/25 transition-colors"
                   >
                     <CheckCheck className="h-3 w-3" />
-                    Record Outcome
+                    {t('action.recordOutcome')}
                   </button>
                 )}
               </div>
@@ -855,34 +1050,35 @@ function ActionCard({ action, onRefresh }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 function RecommendedActionHero({ recommendation }) {
+  const { t } = useI18n()
   if (!recommendation) return null
   const action = recommendation.action || {}
   return (
     <div className="mb-6 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-5">
       <div className="flex items-center gap-2 mb-2">
         <Zap className="h-4 w-4 text-emerald-400" />
-        <span className="text-xs font-bold text-emerald-400 uppercase tracking-wide">Recommended Next Action</span>
+        <span className="text-xs font-bold text-emerald-400 uppercase tracking-wide">{t('action.recommended.title')}</span>
       </div>
       <p className="text-sm font-semibold text-white mb-1">{action.message || recommendation.type}</p>
       <p className="text-xs text-slate-400 mb-3 leading-relaxed">
-        <strong className="text-slate-300">Why now: </strong>{recommendation.why_now}
+        <strong className="text-slate-300">{t('action.whyNow')}: </strong>{recommendation.why_now}
       </p>
       {recommendation.evidence_it_addresses && (
         <p className="text-xs text-slate-500 mb-3">
-          <strong className="text-slate-400">Addresses: </strong>{recommendation.evidence_it_addresses}
+          <strong className="text-slate-400">{t('action.recommended.addresses')}: </strong>{recommendation.evidence_it_addresses}
         </p>
       )}
       <div className="flex items-center gap-4 text-[11px] text-slate-500 mb-3">
-        <span>Effort: <strong className="text-slate-400">{recommendation.estimated_effort}</strong></span>
-        <span>Risk: <strong className="text-slate-400">{recommendation.risk_level}</strong></span>
-        <span>Expected: <strong className="text-slate-400">{recommendation.expected_outcome}</strong></span>
+        <span>{t('action.recommended.effort')}: <strong className="text-slate-400">{recommendation.estimated_effort}</strong></span>
+        <span>{t('action.recommended.risk')}: <strong className="text-slate-400">{recommendation.risk_level}</strong></span>
+        <span>{t('action.recommended.expected')}: <strong className="text-slate-400">{recommendation.expected_outcome}</strong></span>
       </div>
       {action.url && (
         <Link
           to={action.url}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-sm text-emerald-300 hover:bg-emerald-500/30 transition-colors"
         >
-          Start <ArrowRight className="h-3.5 w-3.5" />
+          {t('action.recommended.start')} <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       )}
     </div>
@@ -890,6 +1086,7 @@ function RecommendedActionHero({ recommendation }) {
 }
 
 export default function ActionCenterPage() {
+  const { t } = useI18n()
   const [pending, setPending]             = useState([])
   const [history, setHistory]             = useState([])
   const [historyMeta, setHistoryMeta]     = useState({ pages: 0, has_next: false, has_previous: false, total: 0 })
@@ -901,7 +1098,8 @@ export default function ActionCenterPage() {
   const [recommendations, setRecs]        = useState([]) // Sprint E6
   const [loading, setLoading]             = useState(true)
   const [showHistory, setShowHistory]     = useState(false)
-  const [err, setErr]                     = useState('')
+  const [loadFailures, setLoadFailures]   = useState([])
+  const [mutationFailureAlert, setMutationFailureAlert] = useState('')
   const [updatedRoute, setUpdatedRoute]   = useState(null)  // routing update after outcome
   const [stateActions, setStateActions]   = useState([])    // T6: canonical state-derived actions
   const [syncing, setSyncing]             = useState(false) // Sprint 1: sync from venture state
@@ -939,6 +1137,15 @@ export default function ActionCenterPage() {
     // overwrite the newer history response (or its canonical page metadata).
     if (requestSequence !== historyLoadSequence.current) return
     setLoading(false)
+    const sourceResults = [
+      { id: 'pending', labelKey: 'action.pending.heading', result: pendRes },
+      { id: 'history', labelKey: 'action.history.heading', result: histRes },
+      { id: 'recommended', labelKey: 'action.recommended.title', result: recRes },
+      { id: 'state', labelKey: 'action.state.heading', result: stateRes },
+    ]
+    setLoadFailures(sourceResults
+      .filter(source => source.result.status !== 'fulfilled' || !source.result.value?.success)
+      .map(({ id, labelKey }) => ({ id, labelKey })))
 
     if (pendRes.status === 'fulfilled' && pendRes.value.success) {
       setPending(pendRes.value.data?.pending || [])
@@ -965,12 +1172,6 @@ export default function ActionCenterPage() {
     if (stateRes.status === 'fulfilled' && stateRes.value.success) {
       setStateActions(stateRes.value.data?.actions || [])
     }
-    if (
-      (pendRes.status === 'rejected' || !pendRes.value?.success) &&
-      (histRes.status === 'rejected' || !histRes.value?.success)
-    ) {
-      setErr('Could not load actions. Make sure you are logged in.')
-    }
   }, [historyPage, debouncedHistorySearch, historySort, historyStatus])
 
   useEffect(() => { load() }, [load])
@@ -995,9 +1196,9 @@ export default function ActionCenterPage() {
       setSyncResult({ ok: true, created: res.data.created, stale_replaced: res.data.stale_replaced })
       load() // refresh pending list
     } else {
-      setSyncResult({ ok: false, error: res.data?.error || 'Could not sync from venture state' })
+      setSyncResult({ ok: false, error: res.error || res.data?.error || t('action.error.sync') })
     }
-  }, [load])
+  }, [load, t])
 
   // Keep the legacy guard even though the API excludes these states when
   // include_pending=false; old deployments may still return them.
@@ -1005,6 +1206,8 @@ export default function ActionCenterPage() {
     a.approval_status !== 'PROPOSED' && a.approval_status !== 'REVIEWED'
   )
   const pendingCount  = pending.length
+  const pendingLoadFailed = loadFailures.some(source => source.id === 'pending')
+  const historyLoadFailed = loadFailures.some(source => source.id === 'history')
   const postJourneyProposal = stateActions.find(a =>
     a.journey_stage === 'POST_JOURNEY'
     || a.source === 'POST_JOURNEY_DECISION_ENGINE'
@@ -1030,14 +1233,15 @@ export default function ActionCenterPage() {
               <ClipboardList className="h-5 w-5 text-indigo-400" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-white">Action Center</h1>
-              <p className="text-sm text-slate-500">Tasks the platform recommends based on your progress</p>
+              <h1 className="text-xl font-bold text-white">{t('action.title')}</h1>
+              <p className="text-sm text-slate-500">{t('action.subtitle')}</p>
             </div>
             <button
               onClick={load}
               disabled={loading}
               className="ml-auto p-2 rounded-lg hover:bg-white/5 text-slate-500 hover:text-white transition-colors"
-              title="Refresh"
+              title={t('common.refresh')}
+              aria-label={t('common.refresh')}
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -1046,10 +1250,10 @@ export default function ActionCenterPage() {
               onClick={handleSyncFromState}
               disabled={syncing}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
-              title="Create a new action from your current Venture State"
+              title={t('action.sync.title')}
             >
               {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
-              Sync from State
+              {t('action.sync.button')}
             </button>
           </div>
 
@@ -1057,15 +1261,39 @@ export default function ActionCenterPage() {
           <div className="flex items-start gap-2 mt-3 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/8">
             <Info className="h-4 w-4 text-slate-500 mt-0.5 shrink-0" />
             <p className="text-xs text-slate-500 leading-relaxed">
-              The platform proposes actions based on your venture journey — outreach, applications, documents.
-              <strong className="text-slate-400"> Nothing is sent or submitted without your explicit approval.</strong>
+              {t('action.safety.description')}
+              <strong className="text-slate-400"> {t('action.safety.approval')}</strong>
             </p>
           </div>
         </div>
 
-        {err && (
-          <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-400">
-            {err}
+        {loadFailures.length > 0 && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert">
+            <span>
+              {loadFailures.length === 4
+                ? t('action.error.load')
+                : t('action.error.partialLoad', {
+                    sources: loadFailures.map(source => t(source.labelKey)).join(', '),
+                  })}
+            </span>
+            <button type="button" onClick={load} disabled={loading} className="rounded-lg border border-amber-200/30 px-3 py-1.5 text-xs font-semibold hover:bg-amber-500/10 disabled:opacity-50">
+              {t('common.tryAgain')}
+            </button>
+          </div>
+        )}
+
+        {mutationFailureAlert && (
+          <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-100" role="alert">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-300" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">{mutationFailureAlert}</span>
+            <button
+              type="button"
+              onClick={() => setMutationFailureAlert('')}
+              className="rounded p-1 text-red-200/70 hover:bg-red-500/10 hover:text-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+              aria-label={t('common.dismiss')}
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
         )}
 
@@ -1080,9 +1308,9 @@ export default function ActionCenterPage() {
             {syncResult.ok
               ? syncResult.created
                 ? syncResult.stale_replaced
-                  ? 'Venture state changed — stale action replaced with a fresh one.'
-                  : 'New action created from your venture state. Review it below.'
-                : 'Action already up-to-date with your current venture state.'
+                  ? t('action.sync.staleReplaced')
+                  : t('action.sync.created')
+                : t('action.sync.upToDate')
               : syncResult.error}
             <button onClick={() => setSyncResult(null)} className="ml-auto text-current opacity-60 hover:opacity-100">
               <X className="h-3.5 w-3.5" />
@@ -1100,6 +1328,7 @@ export default function ActionCenterPage() {
           <MentorSearchPanel
             blockers={(ventureState?.blockers || []).slice(0, 3)}
             userType={ventureState?.user_type || 'STANDARD'}
+            onRefresh={load}
           />
         </div>
 
@@ -1111,10 +1340,10 @@ export default function ActionCenterPage() {
           <div className="mb-6 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4 flex items-start gap-3">
             <RefreshCw className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
             <div className="flex-1">
-              <p className="text-xs font-bold text-indigo-400 mb-0.5">Platform updated your routing</p>
+              <p className="text-xs font-bold text-indigo-400 mb-0.5">{t('action.routing.updated')}</p>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Based on your outcome,
-                your recommended next step is: <span className="text-white font-medium">{updatedRoute.action}</span>
+                {t('action.routing.basedOnOutcome')}{' '}
+                {t('action.routing.nextStep')}: <span className="text-white font-medium">{updatedRoute.action}</span>
                 {updatedRoute.reason && ` — ${updatedRoute.reason}`}
               </p>
             </div>
@@ -1129,8 +1358,8 @@ export default function ActionCenterPage() {
           <section className="mb-8">
             <div className="flex items-center gap-2 mb-3">
               <Zap className="h-4 w-4 text-emerald-400" />
-              <h2 className="text-sm font-semibold text-white">From Your Venture State</h2>
-              <span className="text-[11px] text-slate-500 ml-auto">Auto-derived · no approval needed</span>
+              <h2 className="text-sm font-semibold text-white">{t('action.state.heading')}</h2>
+              <span className="text-[11px] text-slate-500 ml-auto">{t('action.state.autoDerived')}</span>
             </div>
             <div className="space-y-2">
               {stateActions.map(action => {
@@ -1151,11 +1380,11 @@ export default function ActionCenterPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <span className={`text-[10px] font-bold uppercase tracking-wide ${priorityTextStyle}`}>
-                          {action.priority}
+                          {t(`action.priority.${String(action.priority || 'LOW').toLowerCase()}`)}
                         </span>
                         <span className="text-[10px] text-slate-600">{action.type?.replace(/_/g, ' ')}</span>
                         {action.phase_order && (
-                          <span className="text-[10px] text-slate-600 ml-auto">Phase {action.phase_order}</span>
+                          <span className="text-[10px] text-slate-600 ml-auto">{t('action.phase', { phase: action.phase_order })}</span>
                         )}
                       </div>
                       <p className="text-sm font-semibold text-white mb-0.5">{action.title}</p>
@@ -1168,7 +1397,7 @@ export default function ActionCenterPage() {
                         to={action.url}
                         className="shrink-0 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 transition-colors flex items-center gap-1"
                       >
-                        Go <ArrowRight className="h-3 w-3" />
+                        {t('action.go')} <ArrowRight className="h-3 w-3" />
                       </Link>
                     )}
                   </div>
@@ -1182,7 +1411,7 @@ export default function ActionCenterPage() {
         <section className="mb-8">
           <div className="flex items-center gap-2 mb-3">
             <Clock className="h-4 w-4 text-amber-400" />
-            <h2 className="text-sm font-semibold text-white">Awaiting Your Decision</h2>
+            <h2 className="text-sm font-semibold text-white">{t('action.pending.heading')}</h2>
             {pendingCount > 0 && (
               <span className="ml-1 text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full">
                 {pendingCount}
@@ -1190,21 +1419,25 @@ export default function ActionCenterPage() {
             )}
           </div>
 
-          {loading ? (
+        {loading && pendingCount === 0 ? (
             <div className="flex items-center gap-2 py-8 justify-center text-slate-600">
               <Loader2 className="h-5 w-5 animate-spin" />
-              <span className="text-sm">Loading actions...</span>
+              <span className="text-sm">{t('action.loading')}</span>
             </div>
+          ) : pendingLoadFailed && pendingCount === 0 ? (
+            <p className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-4 text-sm text-amber-200" role="status">
+              {t('action.error.sourceUnavailable')}
+            </p>
           ) : pendingCount === 0 && postJourneyProposal ? (
             <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-5">
               <div className="flex items-start gap-3">
                 <Zap className="h-5 w-5 text-indigo-300 mt-0.5 shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-semibold text-indigo-300 uppercase tracking-wider mb-1">
-                    Proposed next operating action
+                    {t('action.proposal.heading')}
                   </p>
                   <p className="text-sm font-semibold text-white">
-                    {postJourneyProposal.title || postJourneyProposal.message || 'Create your next operating action'}
+                    {postJourneyProposal.title || postJourneyProposal.message || t('action.proposal.defaultTitle')}
                   </p>
                   {(postJourneyProposal.why_now || postJourneyProposal.description) && (
                     <p className="text-xs text-slate-400 mt-1 leading-relaxed">
@@ -1218,11 +1451,11 @@ export default function ActionCenterPage() {
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-xs text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-40"
                     >
                       {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />}
-                      Create approval item
+                      {t('action.proposal.createApproval')}
                     </button>
                     {postJourneyProposal.url && (
                       <Link to={postJourneyProposal.url} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10">
-                        Open context <ArrowRight className="h-3 w-3" />
+                        {t('action.proposal.openContext')} <ArrowRight className="h-3 w-3" />
                       </Link>
                     )}
                   </div>
@@ -1232,27 +1465,26 @@ export default function ActionCenterPage() {
           ) : pendingCount === 0 ? (
             <div className="rounded-xl border border-white/8 bg-white/[0.02] p-8 text-center">
               <CheckCircle2 className="h-10 w-10 text-slate-700 mx-auto mb-3" />
-              <p className="text-sm font-medium text-slate-500 mb-1">All caught up</p>
+              <p className="text-sm font-medium text-slate-500 mb-1">{t('action.empty.title')}</p>
               <p className="text-xs text-slate-600 max-w-xs mx-auto">
-                Actions are generated automatically as you complete phases and the platform analyses your journey.
-                Complete more phases to unlock recommendations.
+                {t('action.empty.description')}
               </p>
               <Link to="/dashboard" className="inline-flex items-center gap-1 mt-4 text-xs text-indigo-400 hover:text-indigo-300">
-                Go to Journey Map <ArrowRight className="h-3 w-3" />
+                {t('action.empty.openJourney')} <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
           ) : (
             <div className="space-y-3">
               {pending.map(action => (
-                <ActionCard key={action.id} action={action} onRefresh={handleOutcomeRecorded} />
+                <ActionCard
+                  key={action.id}
+                  action={action}
+                  onRefresh={handleOutcomeRecorded}
+                  onMutationFailure={setMutationFailureAlert}
+                />
               ))}
             </div>
           )}
-        </section>
-
-        {/* Mentor search */}
-        <section className="mb-8">
-          <MentorSearchPanel onRefresh={load} />
         </section>
 
         {/* History section */}
@@ -1263,10 +1495,10 @@ export default function ActionCenterPage() {
           >
             <Activity className="h-4 w-4 text-slate-500" />
             <h2 className="text-sm font-semibold text-slate-400 group-hover:text-white transition-colors">
-              Action History
+              {t('action.history.heading')}
             </h2>
             {historyMeta.total > 0 && (
-              <span className="text-[11px] text-slate-600 ml-1">{historyMeta.total} actions</span>
+              <span className="text-[11px] text-slate-600 ml-1">{t('action.history.count', { count: historyMeta.total })}</span>
             )}
             <div className="ml-auto text-slate-600 group-hover:text-slate-400">
               {showHistory ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -1277,36 +1509,46 @@ export default function ActionCenterPage() {
             <div className="space-y-2">
               <div className="flex flex-wrap gap-2">
                 <input
+                  aria-label={t('action.history.searchLabel')}
                   value={historySearch}
                   onChange={e => { setHistorySearch(e.target.value); setHistoryPage(1) }}
-                  placeholder="Search history"
+                  placeholder={t('action.history.searchPlaceholder')}
                   className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none"
                 />
                 <select
+                  aria-label={t('action.history.filterStatus')}
                   value={historyStatus}
                   onChange={e => { setHistoryStatus(e.target.value); setHistoryPage(1) }}
                   className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-300 focus:outline-none"
                 >
-                  <option value="">All statuses</option>
+                  <option value="">{t('action.history.allStatuses')}</option>
                   {Object.entries(HISTORY_STATUS_META).map(([status, meta]) => (
-                    <option key={status} value={status}>{meta.label}</option>
+                    <option key={status} value={status}>{statusLabel(meta, status, t)}</option>
                   ))}
                 </select>
                 <select
+                  aria-label={t('action.history.sort')}
                   value={historySort}
                   onChange={e => { setHistorySort(e.target.value); setHistoryPage(1) }}
                   className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-300 focus:outline-none"
                 >
-                  <option value="newest">Newest first</option>
-                  <option value="oldest">Oldest first</option>
-                  <option value="type">Action type</option>
+                  <option value="newest">{t('action.history.newest')}</option>
+                  <option value="oldest">{t('action.history.oldest')}</option>
+                  <option value="type">{t('action.history.type')}</option>
                 </select>
               </div>
-              {activeHistory.length === 0 ? (
-                <p className="text-xs text-slate-600 py-4 text-center">No action history yet.</p>
+              {historyLoadFailed && activeHistory.length === 0 ? (
+                <p className="rounded-lg border border-amber-500/20 bg-amber-500/[0.06] px-3 py-3 text-xs text-amber-200" role="status">{t('action.error.sourceUnavailable')}</p>
+              ) : activeHistory.length === 0 ? (
+                <p className="text-xs text-slate-600 py-4 text-center">{t('action.history.empty')}</p>
               ) : (
                 activeHistory.map(action => (
-                  <ActionCard key={action.id} action={action} onRefresh={handleOutcomeRecorded} />
+                  <ActionCard
+                    key={action.id}
+                    action={action}
+                    onRefresh={handleOutcomeRecorded}
+                    onMutationFailure={setMutationFailureAlert}
+                  />
                 ))
               )}
               {historyMeta.pages > 1 && (
@@ -1316,15 +1558,15 @@ export default function ActionCenterPage() {
                     disabled={!historyMeta.has_previous}
                     className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    Previous
+                    {t('common.previous')}
                   </button>
-                  <span>Page {historyPage} of {historyMeta.pages}</span>
+                  <span>{t('common.pageOf', { page: historyPage, totalPages: historyMeta.pages })}</span>
                   <button
                     onClick={() => setHistoryPage(current => current + 1)}
                     disabled={!historyMeta.has_next}
                     className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    Next
+                    {t('common.next')}
                   </button>
                 </div>
               )}

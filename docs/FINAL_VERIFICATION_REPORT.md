@@ -2,6 +2,15 @@
 
 Date: 2026-07-10
 
+> **Historical evidence only.** This file accumulates point-in-time worklog
+> results and is not the verdict for the current Phase-116 candidate. Older
+> branch names, environment limitations, and numeric test totals below must not
+> be quoted as current. Use
+> [`.planning/phases/116-reliability-closeout/116-VERIFICATION.md`](../.planning/phases/116-reliability-closeout/116-VERIFICATION.md)
+> and [`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md); their final
+> result remains pending until the frozen revision, PR checks, and required
+> Oracle audit are recorded.
+
 ## Changes Verified
 
 - Production startup guard for test helpers.
@@ -85,7 +94,10 @@ The frontend suite passes (`3 passed`), full ESLint reports 0 errors and 13 Fast
 
 ## Phase 042 — Worker/job test suite
 
-Direct fake-Redis coverage proves the action-queue helper’s enqueue/dequeue, retry scheduling, retry cap, due-retry flush, and no-Redis fail-closed behavior (`2 passed`). The deployment has no separately launched worker loop, so end-to-end background execution remains unverified.
+At this historical checkpoint, direct fake-Redis coverage exercised only the
+action-queue helper and no separate worker loop existed. The current source
+supersedes that architecture with executable action/reminder workers and
+canonical Compose services; use the Phase-116 ledger for their final result.
 
 ## Phase 043 — End-to-end workflow tests
 
@@ -182,7 +194,10 @@ Real Stripe account configuration, payment support operations, and live webhook 
 
 ## Phase 057 — Internationalization and Dutch/English readiness
 
-The founder application is currently English-only, and `docs/LANGUAGE_SUPPORT.md` records that boundary. Version History now explicitly formats dates and times with `en-GB`, preventing a browser-preferred locale from producing a mixed English/Dutch interface.
+At this historical checkpoint the founder application was English-only. The
+current source supersedes that boundary with EN/NL catalogue-backed surfaces,
+a stored preference, dynamic document language, and locale-aware dates; see
+`docs/LANGUAGE_SUPPORT.md` for the remaining localization limit.
 
 | Command | Result |
 | --- | --- |
@@ -583,7 +598,7 @@ Phase 092 is Partial. A release-grade fresh-clone rehearsal must run the committ
 | Production boundary, owner controls, privacy behavior, and truthful provider fallback | Local source and focused automated evidence exists. |
 | Clean committed candidate structure | A clean local clone of current `HEAD` exists; it excludes uncommitted work and runtime proof. |
 | Browser/Docker critical path, provider/account verification, remote CI, deployed migration/readiness/canary/rollback | Missing or unverified; no claim is made. |
-| Legacy alternative entry point | `src/main_v2.py` has unsafe bearer-token-fragment logging and older security behavior; the live WSGI path uses `src.main`, but the unused alternative needs retirement or hardening before future use. |
+| Legacy alternative entry point | Resolved after this historical report: `src/main_v2.py` is removed and the live Flask/WSGI/Docker/test entry point is `src.main`. |
 
 The release gates in `STABILIZATION_GATES.md`, completion statuses in `GOAL_COMPLETION_MATRIX.md`, and concrete exit conditions in `TECHNICAL_DEBT_REGISTER.md` are authoritative for next steps.
 

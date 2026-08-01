@@ -1,59 +1,101 @@
 # Requirements Traceability
 
-Date: 2026-07-23
-PDF phase: 085 — Requirements traceability
-Status: Partial — source and automated evidence are mapped below; the required live, authenticated deployment evidence has not been produced.
+**Date:** 2026-07-29
 
-## Snapshot
+**PDF phase:** 085 — Requirements traceability
+
+**Status:** Partial pending exact-candidate closeout evidence
+
+This document maps the current product contract to implementation and focused
+evidence. It does not turn an existing file or an earlier passing test count
+into proof about the final candidate.
+
+## Candidate Snapshot
 
 | Item | Observed state |
 | --- | --- |
-| Branch / commit | `main` at `6b08e394f36876843b3ccb2ec33ce96a3f3b7321` |
+| Working branch | `codex/phase-116-reliability-closeout` |
+| Current base commit | `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`; the final reviewed commit is pending |
 | Default branch | `origin/HEAD` reports `main` |
-| Working tree | Deliberately dirty: product, migration, test, documentation, generated `changepreneurship-enhanced/dist/`, and untracked agent/test files are present and preserved. |
-| Build and test systems | Flask/Pytest backend; React/Vite/ESLint/node:test frontend; Playwright smoke tests; Docker Compose; GitHub Actions in `.github/workflows/ci.yml`. |
-| Hidden/runtime artifacts | `.env*`, local databases, logs, uploads, Playwright results, and `graphify-out/` are excluded by `.gitignore`. No `.env` file was read for this review. |
-| Current evidence docs | `CRITICAL_PATH.md`, `ACCEPTANCE_TESTS.md`, `FINAL_VERIFICATION_REPORT.md`, `GOAL_COMPLETION_MATRIX.md`, `TECHNICAL_AUDIT.md`, and the security/operations reviews cited below. |
+| Working tree | Deliberately dirty while Phase 116 is being integrated; source, tests, documentation, workflows, migrations, and generated frontend assets are not yet one frozen candidate |
+| Build and test systems | Flask/Pytest; React 19/Vite 6/ESLint/node:test; Playwright; Docker Compose; GitHub Actions |
+| Runtime artifacts | `.env*`, databases, logs, uploads, Playwright output, and `graphify-out/` are ignored; no `.env` file was read for this audit |
+| Current closeout sources | `GOAL_COMPLETION_MATRIX.md`, `.planning/phases/116-reliability-closeout/116-VERIFICATION.md`, this trace, and `TASK_GRAPH.md` |
 
-The dirty tree means this document records the inspected state, not a release commit. Generated `dist/` changes are user-owned and were not used as source-of-truth evidence.
+Generated `dist/` files are release artifacts, not implementation evidence.
+Numeric results from older worklogs/reports remain historical until the final
+commands are rerun against the frozen revision.
 
 ## Critical-Path Trace
 
-| Product requirement | Implementation evidence | Test / verification evidence | Documentation evidence | Status and remaining proof |
-| --- | --- | --- | --- | --- |
-| Register and authenticate a founder | `changepreneurship-backend/src/routes/auth.py`; `changepreneurship-enhanced/src/contexts/AuthContext.jsx` | `changepreneurship-backend/tests/test_auth.py`; `tests/test_e2e.py` | `CRITICAL_PATH.md`, `USER_GUIDE.md` | Source and automated coverage exist. Live browser/session verification remains pending. |
-| Start an assessment; save answers under the owner; resume progress | `changepreneurship-backend/src/routes/assessment.py`; `changepreneurship-enhanced/src/contexts/AssessmentContext.jsx` | `tests/test_assessment.py`; `tests/test_e2e.py` | `CRITICAL_PATH.md`, `ACCEPTANCE_TESTS.md` | Source and automated coverage exist. A non-production browser journey remains pending. |
-| Keep tenant data private and reject cross-user access | Owner-scoped queries in `src/routes/assessment.py`, `src/routes/actions.py`, and `src/routes/privacy.py` | `tests/test_action_authorization.py`; `tests/test_privacy.py`; `tests/test_e2e.py` | `SECURITY.md`, `PRIVACY_IMPACT_ASSESSMENT.md`, `THREAT_MODEL.md` | Focused isolation coverage exists; a complete endpoint-by-endpoint authorization matrix remains partial. |
-| Generate recommendations without falsely claiming AI success | `src/routes/ai_routes.py`; `src/services/llm_client.py`; `changepreneurship-enhanced/src/pages/AIInsightsPage.jsx` | `tests/test_unmetered_llm_guards.py`; `tests/test_insights_provider_failure.py`; `tests/test_ai_rate_limit.py` | `PROVIDER_CREDENTIAL_CHECKLIST.md`, `VALUE_AND_REALISM_REVIEW.md` | The local/fallback boundary is covered. A real credential, quota, consent, and provider request remain operational proof. |
-| Show founder-owned dashboard analytics and next actions | `src/routes/dashboard.py`; `src/routes/metrics.py`; `changepreneurship-enhanced/src/components/dashboard/UnifiedDashboard.jsx` | `tests/test_e2e.py`; `tests/test_analytics_local_first.py` | `CRITICAL_PATH.md`, `ANALYTICS_PRIVACY.md` | Source and backend evidence exist. Live dashboard rendering remains pending. |
-| Export and delete personal data safely | `src/routes/privacy.py`; `src/services/data_privacy_service.py`; `changepreneurship-enhanced/src/pages/ConsentSettingsPage.jsx` | `tests/test_privacy.py`; `tests/test_release_guards.py` | `PRIVACY_IMPACT_ASSESSMENT.md`, `USER_GUIDE.md`, `TROUBLESHOOTING.md` | Focused authentication, redaction, confirmation, rollback, billing-blocker, purge, and session-invalidation coverage exists. A production rights-request rehearsal remains pending. |
-| Let an operator distinguish liveness from readiness | `src/main.py` (`/api/health`, `/api/readiness`, `flask doctor`) | `tests/test_health_endpoints.py`; `tests/test_doctor.py` | `OPERATOR_RUNBOOK.md`, `LIVE_LAUNCH_RUNBOOK.md` | Static and focused checks exist. Deployed dependency health remains unverified. |
-| Deploy safely without test/demo behavior | `docker-compose.yml`; `changepreneurship-backend/Dockerfile`; `src/utils/production_config.py`; `.github/workflows/ci.yml` | `tests/test_production_config.py`; `tests/test_deployment_config.py`; local YAML parse and frontend CI checks recorded in the worklog | `FEATURE_FLAG_ROLLOUT.md`, `RELEASE_CANARY_ROLLBACK.md`, `CREDENTIAL_ROTATION_RUNBOOK.md` | Safety configuration is checked locally. Docker startup, remote CI execution, canary, and rollback remain unverified. |
+| Product requirement | Implementation evidence | Focused verification evidence | Current status / remaining proof |
+| --- | --- | --- | --- |
+| Register, authenticate, and restore the correct founder session | `src/routes/auth.py`; `src/services/auth_service.py`; `changepreneurship-enhanced/src/contexts/AuthContext.jsx` | `tests/test_auth.py`; `src/contexts/auth-context.test.js`; API session/error contract tests | Implemented locally. Final aggregate backend/frontend and browser results are pending. |
+| Complete onboarding without inferring a safe state from an outage or stale user | `src/routes/onboarding_v1.py`; `src/pages/OnboardingPage.jsx`; `src/lib/onboardingState.js` | onboarding first-run, classification, localization, and state-integrity tests | Implemented locally. Final running-stack route/layout result is pending. |
+| Start, save, and resume owner-scoped assessment work without cross-user or stale-save races | `src/routes/assessment.py`; `src/contexts/AssessmentContext.jsx`; `src/contexts/assessmentSaveCoordinator.js`; phase routes and canonical-artifact sync | `tests/test_assessment.py`; collection/integrity tests; assessment save/coordinator tests | Implemented locally. Final regression and browser resume proof are pending. |
+| Require authentication on every non-public API method and return non-leaking errors | `src/utils/api_auth_contract.py`; explicit public endpoint allowlist; `src/utils/public_error.py`; global type-only error logging | `tests/test_phase009_route_error_contract.py`; route-family security/error-privacy tests | Implemented locally: the live URL-map inventory probes both missing and invalid tokens. Resource-specific owner semantics still require direct tests when changed. |
+| Keep dashboard empty, partial, failed, retry, race, and export states truthful | `src/hooks/dashboardDataLoader.js`; `src/hooks/useDashboardData.js`; `src/components/dashboard/UnifiedDashboard.jsx` | dashboard loader, stale-request, and full/partial failure/export-integrity tests | Implemented locally. Final browser fault-injection and visual evidence are pending. |
+| Generate recommendations without fake AI success or unmetered provider calls | `src/routes/ai_routes.py`; `src/services/llm_client.py`; credit/rate-limit/consent boundary; `src/pages/AIInsightsPage.jsx` | provider-failure, pricing/credit, rate-limit, consent, metering, and confidence tests | Local fail-closed behavior is implemented. A real provider connection/call is explicitly excluded from this goal. |
+| Keep external actions owner-scoped, reviewed where required, queue-only, idempotent, recoverable, and stoppable | `src/routes/actions.py`; `src/routes/review_queue.py`; `src/services/user_action_service.py`; `src/services/action_queue_worker.py`; execution policy, receipt executors, callback signing, operator stop | action authorization/state/queue/recovery/review/sandbox/operator-stop tests | Implemented locally. A real external delivery and deployed worker result are not claimed; deployed external proof is excluded. |
+| Keep workspaces, invitations, roles, and review decisions private and race-safe | workspace models/routes; `src/pages/WorkspaceTeamPage.jsx`; `src/pages/WorkspaceInvitationPage.jsx` | workspace RBAC, migration-head, invitation-flow/state, workspace-race, and accessibility tests | Implemented locally. Independent multi-user/non-technical-user validation is explicitly excluded. |
+| Deliver durable, owner-scoped notifications and reminders without unbounded lists | notification models/routes/service/reminder worker; `src/pages/NotificationInboxPage.jsx` | notification/reminder pagination, ownership, worker, and accessibility tests | Implemented locally. No email-delivery claim is made for the in-app notification contract. |
+| Export/delete founder data, honour consent, minimize support evidence, and apply only approved retention | privacy routes/service; consent routes; `data_retention_service.py`; `support_bundle_service.py` | privacy, logging-redaction, retention/legal-hold, and support-bundle tests | Implemented locally for the documented classes. Retention uses bounded page commits, explicit partial/rerun evidence, and an OID-verified UUID PostgreSQL test database; the expanded 28-case selection passed against isolated PostgreSQL 16. Production rights, backup-erasure, and legal/process approval remain operational release evidence. |
+| Let an operator distinguish liveness/readiness, stop outbound capabilities, inspect safe metadata, and recover data | health/readiness and CLI commands in `src/main.py`; `operator_safety_stop.py`; operator/backup/retention/support runbooks | health, doctor, operator-stop, backup-runbook, retention, support-bundle, and production-config tests | Implemented locally. An isolated PostgreSQL restore recovered 87 application tables/86 sequences at `data_consent_append_only`, and isolated retention passed without changing the admin database. Compose/browser drills remain pending. |
+| Migrate a fresh or representative PostgreSQL schema safely and enforce current-record concurrency invariants | Alembic migrations; `migrate_upgrade.py`; founder/current-record constraints | migration-head/bootstrap/prior-schema/rollback and founder-profile concurrency tests | Implemented. PostgreSQL 16 upgrade/downgrade/re-upgrade and founder concurrency passed (`8 passed`); `flask db check` reported no drift; the focused owned unit/migration selection passed (`40 passed, 3 skipped`). |
+| Build and test the documented stack without implicit development overrides | canonical `docker-compose.yml`; Dockerfiles; `run-e2e.ps1`; CI/compliance workflows | deployment/config/release-guard tests; Compose and Playwright configurations | Implementation exists. Final all/compat E2E, clean-clone, pushed PR checks, and exact-revision artifact-diff proof are pending. |
 
-## Explicit Completion Gaps
+Paths without a repository prefix in this table are relative to
+`changepreneurship-backend/` or `changepreneurship-enhanced/` as appropriate.
 
-These are release gates, not missing labels in this matrix:
+## Scope Exceptions
 
-1. Run an authorized non-production Docker/Playwright smoke journey without reading an unapproved local `.env` file.
-2. Verify a real, consented, pre-funded provider request using an approved non-production credential; record provider/account/quota results without exposing secrets.
-3. Obtain remote GitHub Actions evidence and an authorized deployment, migration, readiness, canary, and rollback record.
-4. Resolve the license/service approval gates recorded in `LICENSE_AND_SERVICE_REVIEW.md` before a production launch.
+The user explicitly removed four proofs from this goal. They remain unclaimed
+and do not turn into repository gaps:
+
+1. A real LLM/provider connection or call.
+2. Proof against a real deployed external environment.
+3. An independent non-technical-user result.
+4. A real Stripe event where Stripe verification applies.
+
+Local fail-closed behavior, deterministic provider/Stripe simulations, and
+deployment configuration still require tests. The exceptions remove only the
+real external event/result.
+
+## Exact-Candidate Closeout Gates
+
+These are still required before Phase 116 can be marked complete:
+
+1. Freeze and normally review one commit without losing unrelated user work.
+2. Run the final backend, frontend, lint, build, dependency, compliance, and
+   source-contract gates against that revision.
+3. Preserve the passing PostgreSQL migration/concurrency/backup/retention/
+   pagination and isolated 200,000-row query-plan evidence.
+4. Run the canonical Compose Playwright `all` and `compat` suites and the
+   required 390×844, 768×1024, 1366×768, and 1920×1080 visual review.
+5. Refresh the code graph and rehearse the exact revision from a clean clone.
+6. Push PR #12 and wait for all required GitHub checks.
+7. Run the required Oracle consultation in the supplied ChatGPT conversation,
+   link the PR, resolve every non-excluded finding, and record the final verdict.
+
+Until these gates have authoritative results, use `pending`; do not paste an
+older numeric test total into a current completion claim.
 
 ## Feature-Level Definition Of Done
 
 | Feature class | Done when |
 | --- | --- |
-| Authenticated founder workflow | Registration/login, owner authorization, assessment persistence, and session-resume behavior have focused coverage; a live browser flow is recorded before release. |
-| Founder-data feature | The owner boundary, authorization denial, export scope/redaction, deletion/rollback behavior, and migration implications are covered. |
-| UI feature | The visible state matches the API contract; loading, error/retry, manual/external boundaries, keyboard/accessibility basics, and narrow-screen behavior are checked where changed. |
-| AI/provider feature | Consent, pricing, credit reservation/settlement, rate limit, provider failure, and truthful non-AI fallback are covered. Real provider success needs approved account evidence. |
-| External action or billing feature | Approval, idempotency, destination/connection authorization, manual fallback, audit trail, provider/Stripe boundary, and rollback or safe stop are covered. |
-| Deployment/operations feature | Production configuration fails closed; tests/CI configuration pass; runbook, readiness, migration, backup, canary, and rollback evidence is complete for the target environment. |
-
-No feature is complete merely because a route or screen exists. Any row with a live-provider, browser, Docker, CI, legal, or deployment condition stays Partial until that exact evidence exists.
+| Authenticated founder workflow | Session restoration, owner authorization, persistence, stale-request behavior, and denial paths have focused coverage; changed browser behavior is exercised. |
+| Founder-data feature | Owner/non-owner behavior, redaction/export, deletion/rollback, logging, retention, and migration effects are covered. |
+| UI feature | Loading, empty, partial, error/retry, success, stale-response, keyboard/focus, locale, and required viewport states match the API contract. |
+| AI/provider feature | Consent, configured pricing, credit reservation/settlement, rate limit, provider failure, and truthful no-result behavior are covered. Real-provider proof stays excluded. |
+| External action or billing feature | Ownership, approval, no self-review, queue/receipt idempotency, ambiguous delivery, callback signature, revocation, audit, retry, safe stop, and rollback/fail-closed behavior are covered. |
+| Deployment/operations feature | Production configuration fails closed; migration, readiness, backup/restore, retention, support evidence, CI, and rollback procedures are verified for the exact candidate. Deployed external proof stays excluded. |
 
 ## Phase-085 Verification
 
-Expected: every row above names a current implementation path, a test or bounded verification method, and a user/operator-facing evidence document; unproven runtime facts stay explicit.
+Expected: each critical requirement names implementation, focused evidence, and
+the exact remaining closeout proof.
 
-Actual: all listed source and test paths were checked in the current workspace. `git diff --check` passed for this document and its phase-report, completion-matrix, audit, critical-path, acceptance-test, final-verification, worklog, and checkpoint updates. No product code change was needed for this documentation-and-evidence phase.
+Current result: the trace is refreshed against the working Phase-116 source and
+uses no stale numeric totals. It remains **Partial** until the frozen revision,
+final command results, PR checks, and Oracle outcome are recorded.

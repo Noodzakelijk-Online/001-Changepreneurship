@@ -44,6 +44,29 @@ _REGULATED_KEYWORDS = (
     'data broker', 'credit score', 'lending', 'fda', 'hipaa', 'sec',
 )
 
+_EVIDENCE_CHOICES = {
+    'none': False,
+    'personalexperience': False,
+    'customerconversations': True,
+    'validated': True,
+}
+_RUNWAY_CHOICES = {
+    'none': False,
+    'underthreemonths': False,
+    'threetosixmonths': True,
+    'sixplusmonths': True,
+}
+_TIME_CHOICES = {
+    'none': False,
+    'underfivehours': False,
+    'fivetofifteenhours': True,
+    'fifteenplushours': True,
+}
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ''
+
 
 class FirstSnapshotService:
     """
@@ -59,7 +82,10 @@ class FirstSnapshotService:
         try:
             return self._compute(starting_point, answers)
         except Exception as exc:
-            logger.exception('[FirstSnapshotService] compute failed: %s', exc)
+            logger.error(
+                '[FirstSnapshotService] compute failed error_type=%s',
+                type(exc).__name__,
+            )
             return {
                 'stage': 'Unknown Stage',
                 'founder_readiness': 'LOW',
@@ -78,24 +104,36 @@ class FirstSnapshotService:
 
     # ------------------------------------------------------------------
     def _compute(self, starting_point: str, answers: Dict[str, Any]) -> Dict[str, Any]:
-        runway     = (answers.get('q_runway', '')     or '').lower()
-        time_pw    = (answers.get('q_time', '')       or '').lower()
-        evidence   = (answers.get('q_evidence', '')   or '').lower()
-        problem    = (answers.get('q_problem', '')    or '')
-        who        = (answers.get('q_who', '')        or '')
-        fear       = (answers.get('q_fear', '')       or '').lower()
-        regulatory = (answers.get('q_regulatory', '') or '').lower()
+        runway = _text(answers.get('q_runway')).lower()
+        time_pw = _text(answers.get('q_time')).lower()
+        evidence = _text(answers.get('q_evidence')).lower()
+        problem = _text(answers.get('q_problem'))
+        who = _text(answers.get('q_who'))
+        fear = _text(answers.get('q_fear')).lower()
+        regulatory = _text(answers.get('q_regulatory')).lower()
 
         # ── Signals ──────────────────────────────────────────────────────
-        low_runway = any(w in runway for w in ['0', 'none', 'nothing', 'zero', 'no money', 'broke'])
-        low_time   = any(w in time_pw for w in ['0', 'no time', 'none', 'not available'])
-        no_evidence = any(w in evidence for w in ['none', 'no proof', 'zero', 'nothing']) or len(evidence) < 10
+        has_runway = _RUNWAY_CHOICES.get(runway)
+        if has_runway is None:
+            has_runway = bool(runway) and not any(
+                word in runway
+                for word in ['0', 'none', 'nothing', 'zero', 'no money', 'broke']
+            )
+        has_time = _TIME_CHOICES.get(time_pw)
+        if has_time is None:
+            has_time = bool(time_pw) and not any(
+                word in time_pw
+                for word in ['0', 'no time', 'none', 'not available']
+            )
+        has_evidence = _EVIDENCE_CHOICES.get(evidence)
+        if has_evidence is None:
+            has_evidence = not (
+                any(word in evidence for word in ['none', 'no proof', 'zero', 'nothing'])
+                or len(evidence) < 10
+            )
         no_problem  = len(problem.strip()) < 20
         broad_who   = len(who.strip()) < 15 or 'everyone' in who.lower()
 
-        has_runway   = not low_runway
-        has_time     = not low_time
-        has_evidence = not no_evidence
         has_problem  = not no_problem
         has_who      = not broad_who
 
@@ -103,6 +141,7 @@ class FirstSnapshotService:
         combined_text = ' '.join([problem, who, regulatory, fear]).lower()
         is_regulated = (
             starting_point == 'regulated_high_risk'
+            or regulatory in {'yes', 'unsure'}
             or any(kw in combined_text for kw in _REGULATED_KEYWORDS)
         )
 
@@ -133,7 +172,11 @@ class FirstSnapshotService:
             idea_clarity = 'ROUGH'
 
         # ── Evidence signal ───────────────────────────────────────────────
-        if has_evidence and len(evidence) > 50:
+        if evidence == 'validated' or (
+            evidence not in _EVIDENCE_CHOICES
+            and has_evidence
+            and len(evidence) > 50
+        ):
             evidence_signal = 'EXISTS'
         elif has_evidence:
             evidence_signal = 'WEAK'
@@ -184,7 +227,7 @@ class FirstSnapshotService:
         data_quality = sum([
             len(problem) > 30,
             len(who) > 20,
-            len(evidence) > 20,
+            evidence in _EVIDENCE_CHOICES or len(evidence) > 20,
             bool(runway),
             bool(time_pw),
         ])

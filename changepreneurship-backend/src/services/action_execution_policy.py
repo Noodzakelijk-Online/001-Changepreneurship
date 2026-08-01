@@ -14,7 +14,7 @@ Policy result shape:
 {
     "execution_mode":    "MANUAL_SEND_REQUIRED | CONNECTION_REQUIRED | DRAFT_ONLY | LIVE_EXTERNAL_SEND",
     "can_execute_live":  False,
-    "blocked_reason":    "missing_connection | insufficient_permission | token_expired | no_live_executor | stale_action",
+    "blocked_reason":    "missing_connection | missing_outreach_consent | insufficient_permission | token_expired | no_live_executor | stale_action",
     "required_platform": "EMAIL",          # or None if no platform required
     "required_permission": "SEND",         # or None
     "connection_id":     None,             # set when a matching connection exists
@@ -29,11 +29,18 @@ Rules (checked in order):
   5. Token expired             → execution_mode = CONNECTION_REQUIRED,   blocked_reason = token_expired
   6. No live executor wired    → execution_mode = MANUAL_SEND_REQUIRED,  blocked_reason = no_live_executor
      (connection exists but LIVE_EXECUTABLE_TYPES does not include this action type)
+  7. No outreach consent       → execution_mode = DRAFT_ONLY, blocked_reason = missing_outreach_consent
 
 Note: Rule 6 is the correct state for P2-1. Connection exists and is healthy, but we have
 not yet wired a real executor. The system must still be honest — can_execute_live = False.
 """
 import logging
+
+from src.utils.operator_safety_stop import (
+    EXTERNAL_ACTIONS,
+    guidance_for,
+    is_capability_stopped,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +119,20 @@ class ActionExecutionPolicyService:
         base['required_platform'] = required_platform
         base['required_permission'] = required_perm
 
+        # An operator stop overrides every currently live executor, including
+        # the deterministic sandbox boundary, without disabling manual work.
+        if (
+            action.action_type in LIVE_EXECUTABLE_TYPES
+            and is_capability_stopped(EXTERNAL_ACTIONS)
+        ):
+            return {
+                **base,
+                'execution_mode': 'MANUAL_SEND_REQUIRED',
+                'blocked_reason': 'operator_safety_stop',
+                'operator_guidance': guidance_for(EXTERNAL_ACTIONS),
+                'retryable': True,
+            }
+
         # P2-3: SANDBOX_OUTREACH is an internal executor — no ExternalConnection needed.
         # When SANDBOX_EXECUTOR_ENABLED is true, it is in LIVE_EXECUTABLE_TYPES and can
         # execute immediately without a platform connection.
@@ -163,6 +184,35 @@ class ActionExecutionPolicyService:
             return {**base,
                     'execution_mode': 'MANUAL_SEND_REQUIRED',
                     'blocked_reason': 'no_live_executor'}
+
+        # Approval and a healthy connection do not replace explicit consent to
+        # contact an external party. Sandbox execution stays internal.
+        if action.action_type != 'SANDBOX_OUTREACH':
+            from src.models.data_consent_log import (
+                CATEGORY_ACCOUNT_CONN,
+                CATEGORY_OUTREACH,
+                get_user_consent_status,
+            )
+
+            consent = get_user_consent_status(user_id)
+            missing = [
+                category
+                for category in (CATEGORY_ACCOUNT_CONN, CATEGORY_OUTREACH)
+                if not consent.get(category, False)
+            ]
+            if missing:
+                blocked_reason = (
+                    'missing_outreach_consent'
+                    if CATEGORY_OUTREACH in missing
+                    else 'missing_account_connection_consent'
+                )
+                return {
+                    **base,
+                    'execution_mode': 'DRAFT_ONLY',
+                    'blocked_reason': blocked_reason,
+                    'consent_required': missing,
+                    'retryable': False,
+                }
 
         # Live execution is possible
         return {**base,

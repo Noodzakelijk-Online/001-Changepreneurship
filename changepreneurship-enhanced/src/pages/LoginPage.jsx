@@ -7,7 +7,8 @@ import { useNavigate, useLocation, Link } from "react-router";
 import { Loader2, Eye, EyeOff, Brain } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
 import { markOnboardingDone } from "@/pages/OnboardingPage.jsx";
-import apiService from "@/services/api";
+import { loadOnboardingStatus, ONBOARDING_STATUS } from "@/lib/onboardingState.js";
+import apiService from "@/services/api.js";
 import "./LoginPage.css";
 
 const LoginPage = () => {
@@ -24,10 +25,13 @@ const LoginPage = () => {
 
   // If already authenticated, redirect immediately
   useEffect(() => {
-    if (!authLoading && isAuthenticated) {
+    // During an explicit submit, handleSubmit owns the canonical onboarding
+    // check and final navigation. A second same-route redirect can interrupt
+    // the invitation acceptance effect after its request already succeeded.
+    if (!loading && !authLoading && isAuthenticated) {
       navigate(from, { replace: true });
     }
-  }, [isAuthenticated, authLoading, from, navigate]);
+  }, [isAuthenticated, authLoading, from, loading, navigate]);
 
   const handleChange = (e) => {
     setError(null);
@@ -48,15 +52,24 @@ const LoginPage = () => {
         // P1-1: Check backend canonical onboarding state first (not localStorage bypass).
         // GET /api/v1/onboarding/state is the source of truth for whether onboarding is done.
         let onboardingDone = false;
+        let onboardingStatus = ONBOARDING_STATUS.UNKNOWN;
         try {
-          const onbRes = await apiService.request('/v1/onboarding/state');
-          onboardingDone = onbRes.data?.completed === true;
-          if (onboardingDone) markOnboardingDone(); // sync localStorage cache
+          onboardingStatus = await loadOnboardingStatus();
+          onboardingDone = onboardingStatus === ONBOARDING_STATUS.COMPLETE;
         } catch (_) {
-          // P0-3: Backend check failed — safe default is to go to onboarding.
-          // Do NOT fall back to localStorage: stale cache must not skip onboarding.
+          // Defensive fail-closed path if the status helper itself ever throws.
+          // Never use the local cache as proof that onboarding is complete.
           onboardingDone = false;
+          navigate(from, { replace: true });
+          return;
         }
+        if (onboardingStatus === ONBOARDING_STATUS.UNKNOWN) {
+          // The authenticated route gate shows a retryable outage state. Never
+          // misclassify an unavailable authority as destructive first-run setup.
+          navigate(from, { replace: true });
+          return;
+        }
+        if (onboardingDone) markOnboardingDone(); // sync localStorage cache
 
         if (onboardingDone) {
           // TASK-05: check re-entry level before routing to dashboard
@@ -70,20 +83,10 @@ const LoginPage = () => {
           navigate(from, { replace: true });
           return;
         }
-        // Check backend: returning user who has any phase progress skips onboarding
-        // Single source of truth: /v1/venture/state (VSA — Area 1)
-        let hasExistingProgress = false;
-        try {
-          const stateRes = await apiService.request('/v1/venture/state');
-          const gates = stateRes.data?.phase_gates || {};
-          hasExistingProgress = Object.values(gates).some(
-            g => g.status && g.status !== 'NOT_STARTED'
-          );
-          if (hasExistingProgress) markOnboardingDone(); // cache decision
-        } catch (_) {
-          // ignore — fall through to onboarding for safety
-        }
-        const dest = hasExistingProgress || (from !== '/dashboard' && from !== '/')
+        // loadOnboardingStatus also checks canonical venture progress for
+        // legacy/imported accounts. Reaching this branch proves both sources
+        // succeeded and reported a genuine first-run state.
+        const dest = (from !== '/dashboard' && from !== '/')
           ? from
           : '/onboarding';
         navigate(dest, { replace: true });

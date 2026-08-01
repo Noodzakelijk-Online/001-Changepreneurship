@@ -30,6 +30,9 @@ playwright/node_modules/
 .env.*
 !.env.example
 
+# Local Compose overrides must never alter tracked production/CI semantics
+docker-compose.override.yml
+
 # OS / Editor
 .DS_Store
 .vscode/

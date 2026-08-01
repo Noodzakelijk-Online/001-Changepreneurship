@@ -1,14 +1,17 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useCallback, useEffect, useState, useRef } from "react";
 import {
   BrowserRouter as Router,
   Routes,
   Route,
   Navigate,
   Outlet,
+  useLocation,
   useParams,
 } from "react-router";
 import { slugToPhaseId } from './lib/assessmentPhases.js';
 import { isPhaseAccessible, PHASE_NUMBER_TO_ID } from './lib/phaseAccess.js';
+import { loadOnboardingStatus, ONBOARDING_STATUS } from './lib/onboardingState.js';
+import { WORKSPACE_INVITATION_STORAGE_KEY } from './lib/workspaceInvitationState.js';
 import PhaseGate from './components/assessment/PhaseGate.jsx';
 
 import {
@@ -19,6 +22,9 @@ import {
   ArrowRight,
   ArrowLeft,
   CheckCircle,
+  AlertTriangle,
+  Loader2,
+  RefreshCw,
   TestTube,
   Settings,
   Rocket,
@@ -30,7 +36,7 @@ import { NavigationProvider } from "./contexts/NavigationContext.jsx";
 
 // Contexts
 import { AuthProvider } from "./contexts/AuthContext";
-import { I18nProvider } from './contexts/I18nContext';
+import { I18nProvider, useI18n } from './contexts/I18nContext.jsx';
 import { VentureStateProvider } from "./contexts/VentureStateContext.jsx"; // Sprint E5
 import {
   AssessmentProvider,
@@ -82,12 +88,19 @@ const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage.jsx'));
 const NotificationInboxPage = React.lazy(() => import('./pages/NotificationInboxPage.jsx'));
 const HelpCenterPage = React.lazy(() => import('./pages/HelpCenterPage.jsx'));
 const WorkspaceTeamPage = React.lazy(() => import('./pages/WorkspaceTeamPage.jsx'));
+const WorkspaceInvitationPage = React.lazy(() => import('./pages/WorkspaceInvitationPage.jsx'));
 import { useAuth } from "./contexts/AuthContext";
 
 // slugToPhaseId now imported from central mapping
 
 const AssessmentPage = () => {
-  const { updatePhase, currentPhase } = useAssessment();
+  const {
+    assessmentHydration,
+    currentPhase,
+    retryAssessmentHydration,
+    updatePhase,
+  } = useAssessment();
+  const { t } = useI18n();
   const { phaseGates, phaseSummary } = useVentureState(); // Sprint E5 / VSA: single source of truth
   const [selectedPhase, setSelectedPhase] = useState(null);
   const [blockedPhaseId, setBlockedPhaseId] = useState(null);
@@ -143,74 +156,72 @@ const AssessmentPage = () => {
   const phases = [
     {
       id: "self_discovery",
-      title: "Self Discovery",
-      description:
-        "Understand your entrepreneurial personality and motivations",
+      title: t('assessment.phase.selfDiscovery.title'),
+      description: t('assessment.phase.selfDiscovery.description'),
       icon: User,
       color: "from-orange-500 to-red-500",
-      duration: "60-90 minutes",
-      category: "Foundation & Strategy",
+      duration: t('assessment.duration.60to90Minutes'),
+      category: t('assessment.category.foundation'),
       component: Phase1Form,
     },
     {
       id: "idea_discovery",
-      title: "Idea Discovery",
-      description: "Transform insights into concrete business opportunities",
+      title: t('assessment.phase.ideaDiscovery.title'),
+      description: t('assessment.phase.ideaDiscovery.description'),
       icon: Lightbulb,
       color: "from-blue-500 to-purple-500",
-      duration: "90-120 minutes",
-      category: "Foundation & Strategy",
+      duration: t('assessment.duration.90to120Minutes'),
+      category: t('assessment.category.foundation'),
       component: IdeaDiscoveryAssessment,
     },
     {
       id: "market_research",
-      title: "Market Research",
-      description: "Validate assumptions and understand competitive dynamics",
+      title: t('assessment.phase.marketResearch.title'),
+      description: t('assessment.phase.marketResearch.description'),
       icon: Search,
       color: "from-green-500 to-teal-500",
-      duration: "2-3 weeks",
-      category: "Foundation & Strategy",
+      duration: t('assessment.duration.2to3Weeks'),
+      category: t('assessment.category.foundation'),
       component: MarketResearchTools,
     },
     {
       id: "business_pillars",
-      title: "Business Pillars",
-      description: "Define foundational elements for strategic planning",
+      title: t('assessment.phase.businessPillars.title'),
+      description: t('assessment.phase.businessPillars.description'),
       icon: Building,
       color: "from-purple-500 to-pink-500",
-      duration: "1-2 weeks",
-      category: "Foundation & Strategy",
+      duration: t('assessment.duration.1to2Weeks'),
+      category: t('assessment.category.foundation'),
       component: BusinessPillarsPlanning,
     },
     {
       id: "product_concept_testing",
-      title: "Product Concept Testing",
-      description: "Validate product concepts with real customer feedback",
+      title: t('assessment.phase.productConcept.title'),
+      description: t('assessment.phase.productConcept.description'),
       icon: TestTube,
       color: "from-yellow-500 to-orange-500",
-      duration: "2-4 weeks",
-      category: "Implementation & Testing",
+      duration: t('assessment.duration.2to4Weeks'),
+      category: t('assessment.category.implementation'),
       component: ProductConceptTesting,
     },
     {
       id: "business_development",
-      title: "Business Development",
-      description: "Strategic decision-making and resource optimization",
+      title: t('assessment.phase.businessDevelopment.title'),
+      description: t('assessment.phase.businessDevelopment.description'),
       icon: Settings,
       color: "from-indigo-500 to-blue-500",
-      duration: "1-2 weeks",
-      category: "Implementation & Testing",
+      duration: t('assessment.duration.1to2Weeks'),
+      category: t('assessment.category.implementation'),
       component: BusinessDevelopmentDecisionMaking,
     },
     {
       id: "business_prototype_testing",
-      title: "Business Prototype Testing",
-      description:
-        "Complete business model validation in real market conditions",
+      title: t('assessment.phase.prototypeTesting.title'),
+      description: t('assessment.phase.prototypeTesting.description'),
       icon: Rocket,
       color: "from-red-500 to-pink-500",
-      duration: "3-6 weeks",
-      category: "Implementation & Testing",
+      duration: t('assessment.duration.3to6Weeks'),
+      category: t('assessment.category.implementation'),
       component: BusinessPrototypeTesting,
     },
   ];
@@ -304,7 +315,7 @@ const AssessmentPage = () => {
               className="flex-shrink-0 flex items-center gap-1.5 text-xs text-gray-500 hover:text-cyan-400 transition-colors mr-4"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline font-medium">All</span>
+              <span className="hidden sm:inline font-medium">{t('assessment.all')}</span>
             </button>
 
             {/* Phase segments — all 7 */}
@@ -326,8 +337,8 @@ const AssessmentPage = () => {
                     )}
                     <button
                       type="button"
-                      title={isSegmentLocked ? `${p.title} — Locked` : p.title}
-                      aria-label={isSegmentLocked ? `${p.title} locked` : p.title}
+                      title={isSegmentLocked ? t('assessment.lockedTitle', { phase: p.title }) : p.title}
+                      aria-label={isSegmentLocked ? t('assessment.lockedLabel', { phase: p.title }) : p.title}
                       aria-disabled={isSegmentLocked}
                       onClick={() => handlePhaseSelect(p.id)}
                       className={`group flex-shrink-0 flex flex-col items-start px-2.5 py-1.5 rounded-xl transition-all duration-200 ${
@@ -394,19 +405,53 @@ const AssessmentPage = () => {
 
         {unknownSlug && (
           <div className="px-6 py-2 text-sm text-red-400 bg-red-500/10 border-b border-red-500/20">
-            Unknown segment "{params.slug}".{' '}
-            <button className="underline" onClick={handleBackToPhases}>Return to all phases</button>
+            {t('assessment.unknownSegment', { segment: params.slug })}{' '}
+            <button className="underline" onClick={handleBackToPhases}>{t('assessment.returnAll')}</button>
           </div>
         )}
 
         <div className="flex-1">
-          <React.Suspense fallback={
+          {assessmentHydration.status === 'ready' ? (
+            <React.Suspense fallback={
             <div className="min-h-[60vh] bg-gray-950 flex items-center justify-center">
-              <div className="animate-pulse text-sm text-gray-600">Loading assessment...</div>
+              <div className="animate-pulse text-sm text-gray-600">{t('assessment.loading')}</div>
             </div>
           }>
             <CurrentComponent onContinueToNextPhase={() => handlePhaseSelect('idea_discovery')} />
-          </React.Suspense>
+            </React.Suspense>
+          ) : assessmentHydration.status === 'error' ? (
+            <section
+              role="alert"
+              className="flex min-h-[60vh] flex-col items-center justify-center gap-4 bg-gray-950 px-6 text-center"
+            >
+              <AlertTriangle className="h-8 w-8 text-amber-400" />
+              <div className="max-w-lg">
+                <h2 className="text-lg font-semibold text-white">
+                  {t('assessment.hydration.errorTitle')}
+                </h2>
+                <p className="mt-2 text-sm text-gray-400">
+                  {t('assessment.hydration.errorDescription')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={retryAssessmentHydration}
+                className="inline-flex items-center gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-sm font-medium text-amber-200 transition-colors hover:bg-amber-400/15"
+              >
+                <RefreshCw className="h-4 w-4" />
+                {t('assessment.hydration.retry')}
+              </button>
+            </section>
+          ) : (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex min-h-[60vh] items-center justify-center gap-3 bg-gray-950 px-6 text-sm text-gray-400"
+            >
+              <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
+              {t('assessment.hydration.loading')}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -418,9 +463,9 @@ const AssessmentPage = () => {
       <div className="container mx-auto px-6 py-12">
         {unknownSlug && (
           <div className="mb-6 p-4 border border-red-500/30 bg-red-500/10 rounded-xl text-sm text-red-400">
-            Unknown assessment segment "{params.slug}".{' '}
+            {t('assessment.unknownAssessmentSegment', { segment: params.slug })}{' '}
             <button className="underline" onClick={() => { setSelectedPhase(null); }}>
-              Return to all phases
+              {t('assessment.returnAll')}
             </button>
           </div>
         )}
@@ -428,17 +473,17 @@ const AssessmentPage = () => {
         {/* Header */}
         <div className="text-center mb-12">
           <div className="inline-block px-4 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 mb-4">
-            <span className="text-cyan-400 text-sm uppercase tracking-widest">7-Stage Framework</span>
+            <span className="text-cyan-400 text-sm uppercase tracking-widest">{t('assessment.framework')}</span>
           </div>
-          <h1 className="text-4xl font-bold text-white mb-3">Choose Your Stage</h1>
+          <h1 className="text-4xl font-bold text-white mb-3">{t('assessment.chooseStage')}</h1>
           <p className="text-gray-500 text-lg max-w-xl mx-auto">
-            Each stage builds on the previous. Work through them in order for the best results.
+            {t('assessment.chooseDescription')}
           </p>
         </div>
 
         {/* Overall progress bar */}
         <div className="max-w-xl mx-auto mb-10 flex items-center gap-4">
-          <span className="text-sm text-gray-500 whitespace-nowrap">Overall Progress</span>
+          <span className="text-sm text-gray-500 whitespace-nowrap">{t('assessment.overallProgress')}</span>
           <div className="flex-1 h-1.5 bg-gray-800 rounded-full overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-cyan-500 to-purple-500 rounded-full transition-all duration-500"
@@ -482,8 +527,8 @@ const AssessmentPage = () => {
                     <div className="flex items-center gap-2">
                       {isValidatedComplete && <CheckCircle className="h-4 w-4 text-emerald-400" />}
                       {isDraftComplete && <CheckCircle className="h-4 w-4 text-amber-400" />}
-                      {isLocked && <span className="text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">Locked</span>}
-                      <span className="text-xs text-gray-600 font-medium">Stage {index + 1}</span>
+                      {isLocked && <span className="text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">{t('assessment.locked')}</span>}
+                      <span className="text-xs text-gray-600 font-medium">{t('assessment.stageNumber', { number: index + 1 })}</span>
                     </div>
                   </div>
                   <h3 className="font-semibold text-white mb-1.5 text-sm">{phase.title}</h3>
@@ -502,7 +547,7 @@ const AssessmentPage = () => {
                       : isLocked ? 'text-red-400'
                       : 'text-cyan-400 group-hover:text-cyan-300'
                     }`}>
-                      {isValidatedComplete ? 'Completed ✓' : isDraftComplete ? 'Draft — add evidence' : isLocked ? 'Locked 🔒' : 'Start →'}
+                      {isValidatedComplete ? t('assessment.completed') : isDraftComplete ? t('assessment.draftEvidence') : isLocked ? t('assessment.lockedIcon') : t('assessment.start')}
                     </span>
                   </div>
                 </div>
@@ -516,16 +561,108 @@ const AssessmentPage = () => {
 };
 
 // Redirect authenticated users away from public routes
+function hasPendingWorkspaceInvitation() {
+  try {
+    return /^[A-Za-z0-9_-]{32,256}$/.test(
+      window.sessionStorage.getItem(WORKSPACE_INVITATION_STORAGE_KEY) || '',
+    );
+  } catch {
+    return false;
+  }
+}
+
 function PublicRoute({ children }) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const {
+    isAuthenticated,
+    isLoading,
+    retrySessionVerification,
+    sessionVerificationError,
+  } = useAuth();
   if (isLoading) return null;
+  if (sessionVerificationError) {
+    return <SessionVerificationUnavailable onRetry={retrySessionVerification} />;
+  }
+  if (isAuthenticated && hasPendingWorkspaceInvitation()) {
+    return <Navigate to="/workspaces/invitations/accept" replace />;
+  }
   if (isAuthenticated) return <Navigate to="/dashboard" replace />;
+  return children;
+}
+
+function SessionVerificationUnavailable({ onRetry }) {
+  const { t } = useI18n();
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-[#0a0a0f] px-4 text-white">
+      <section className="w-full max-w-md rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-6" aria-labelledby="session-check-error" role="alert">
+        <h1 id="session-check-error" className="text-lg font-semibold">{t('auth.sessionCheck.title')}</h1>
+        <p className="mt-2 text-sm leading-6 text-slate-300">{t('auth.sessionCheck.description')}</p>
+        <button type="button" onClick={onRetry} className="mt-5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300">
+          {t('common.tryAgain')}
+        </button>
+      </section>
+    </main>
+  );
+}
+
+function OnboardingGate({ children }) {
+  const location = useLocation();
+  const { t } = useI18n();
+  const [status, setStatus] = useState('checking');
+  const previousPath = useRef(null);
+  const checkSequence = useRef(0);
+  const leavingOnboarding = previousPath.current === '/onboarding' && location.pathname !== '/onboarding';
+
+  const checkOnboarding = useCallback(async () => {
+    const sequence = checkSequence.current + 1;
+    checkSequence.current = sequence;
+    setStatus('checking');
+    const nextStatus = await loadOnboardingStatus();
+    if (sequence === checkSequence.current) setStatus(nextStatus);
+  }, []);
+
+  useEffect(() => {
+    checkOnboarding();
+  }, [checkOnboarding]);
+
+  useEffect(() => {
+    const needsCheck = previousPath.current === '/onboarding' && location.pathname !== '/onboarding';
+    previousPath.current = location.pathname;
+    if (needsCheck) checkOnboarding();
+  }, [checkOnboarding, location.pathname]);
+
+  if (status === 'checking' || leavingOnboarding) {
+    return <div className="min-h-screen bg-[#0a0a0f]" role="status" aria-live="polite" aria-busy="true"><span className="sr-only">{t('onboarding.checking')}</span></div>;
+  }
+  if (status === ONBOARDING_STATUS.UNKNOWN) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#0a0a0f] px-4 text-white">
+        <section className="w-full max-w-md rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-6" aria-labelledby="onboarding-check-error">
+          <h1 id="onboarding-check-error" className="text-lg font-semibold">{t('onboarding.checkFailed.title')}</h1>
+          <p className="mt-2 text-sm leading-6 text-slate-300">{t('onboarding.checkFailed.description')}</p>
+          <button type="button" onClick={checkOnboarding} className="mt-5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300">
+            {t('common.tryAgain')}
+          </button>
+        </section>
+      </main>
+    );
+  }
+  if (status === ONBOARDING_STATUS.INCOMPLETE && location.pathname !== '/onboarding') {
+    return <Navigate to="/onboarding" replace state={{ from: location.pathname }} />;
+  }
+  if (status === ONBOARDING_STATUS.COMPLETE && location.pathname === '/onboarding') {
+    return <Navigate to="/dashboard" replace />;
+  }
   return children;
 }
 
 // Layout wrapper for all authenticated routes — sidebar + outlet
 function AuthenticatedLayout() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const {
+    isAuthenticated,
+    isLoading,
+    retrySessionVerification,
+    sessionVerificationError,
+  } = useAuth();
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
@@ -533,18 +670,23 @@ function AuthenticatedLayout() {
       </div>
     );
   }
+  if (sessionVerificationError) {
+    return <SessionVerificationUnavailable onRetry={retrySessionVerification} />;
+  }
   if (!isAuthenticated) return <Navigate to="/" replace />;
   return (
-    <VentureStateProvider>
-      <div className="flex min-h-screen bg-[#0a0a0f]">
-        <SideNav />
-        <main className="flex-1 min-w-0 overflow-auto">
-          <GlobalPlatformAlerts />
-          <PhaseCompletionPanel />
-          <Outlet />
-        </main>
-      </div>
-    </VentureStateProvider>
+    <OnboardingGate>
+      <VentureStateProvider>
+        <div className="flex min-h-screen bg-[#0a0a0f]">
+          <SideNav />
+          <main className="flex-1 min-w-0 overflow-auto">
+            <GlobalPlatformAlerts />
+            <PhaseCompletionPanel />
+            <Outlet />
+          </main>
+        </div>
+      </VentureStateProvider>
+    </OnboardingGate>
   );
 }
 
@@ -564,6 +706,7 @@ function App() {
               {/* Public routes */}
               <Route path="/" element={<PublicRoute><LandingPage /></PublicRoute>} />
               <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
+              <Route path="/workspaces/invitations/accept" element={<WorkspaceInvitationPage storageKey={WORKSPACE_INVITATION_STORAGE_KEY} />} />
 
               {/* Authenticated routes — sidebar layout */}
               <Route element={<AuthenticatedLayout />}>

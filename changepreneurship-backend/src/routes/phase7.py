@@ -187,7 +187,11 @@ def submit_prototype_test():
             db=db,
         )
     except Exception as exc:
-        logger.warning("Phase 7 action loop failed for user %s: %s — skipping", user.id, exc)
+        logger.warning(
+            "Phase 7 action loop failed user_id=%s error_type=%s — skipping",
+            user.id,
+            type(exc).__name__,
+        )
 
     logger.info('Phase7 submit user=%s decision=%s score=%s', user.id, decision, assessment['score'])
     return jsonify({'success': True, 'report': result.to_dict()}), 201
@@ -254,5 +258,9 @@ def get_report():
         db.session.commit()
         return jsonify({'report': new_result.to_dict()}), 200
     except Exception as exc:
-        logger.warning("Phase 7 report auto-gen failed for user %s: %s", user.id, exc)
+        logger.warning(
+            "Phase 7 report auto-gen failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'report': None}), 200

@@ -13,6 +13,12 @@ import os
 from typing import Mapping
 from urllib.parse import urlparse
 
+from src.utils.operator_safety_stop import (
+    ENVIRONMENT_VARIABLE as OPERATOR_SAFETY_STOP_ENV,
+    OperatorSafetyStopConfigurationError,
+    parse_operator_safety_stop,
+)
+
 
 PLACEHOLDER_MARKERS = ("change_me", "placeholder", "dev-only", "insecure")
 LIVE_PROVIDER_KEYS = (
@@ -96,6 +102,14 @@ def validate_production_environment(env: Mapping[str, str] | None = None) -> lis
 
     if not _is_enabled(env.get("RATELIMIT_ENABLED", "true")):
         errors.append("RATELIMIT_ENABLED must be enabled in production")
+
+    try:
+        parse_operator_safety_stop(env.get(OPERATOR_SAFETY_STOP_ENV))
+    except OperatorSafetyStopConfigurationError:
+        errors.append(
+            f"{OPERATOR_SAFETY_STOP_ENV} must be blank, all, or a comma-separated "
+            "set of ai_provider, external_actions, and stripe_checkout"
+        )
 
     if env.get("UPLOAD_MALWARE_SCANNER", "").strip().lower() != "clamav":
         errors.append("UPLOAD_MALWARE_SCANNER must be clamav in production")

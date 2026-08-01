@@ -79,9 +79,12 @@ class AuthService:
             db.session.commit()
             
             return user, None
-        except Exception as e:
+        except Exception as exc:
             db.session.rollback()
-            logger.error(f"[AuthService] create_user failed for '{username}': {e}")
+            logger.error(
+                "[AuthService] create_user failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return None, "An error occurred while creating your account. Please try again."
 
     @staticmethod

@@ -4,10 +4,14 @@ Creates a fully populated test user with 100% realistic assessment responses
 representing a Tech Startup Founder with strong business acumen
 """
 import json
+import logging
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 from ..models.assessment import db, User, Assessment, AssessmentResponse
 from ..utils.test_fixtures import require_non_production_test_helpers
+
+logger = logging.getLogger(__name__)
+
 
 class CompleteUserGenerator:
     """
@@ -34,7 +38,7 @@ class CompleteUserGenerator:
             # Check if user exists
             existing_user = self.session.query(User).filter_by(username=username).first()
             if existing_user:
-                print(f"User {username} already exists (ID: {existing_user.id})")
+                logger.info("Complete-user fixture already exists")
                 user_id = existing_user.id
             else:
                 # Create new user with properly hashed password
@@ -46,15 +50,18 @@ class CompleteUserGenerator:
                 self.session.add(test_user)
                 self.session.commit()
                 user_id = test_user.id
-                print(f"[OK] Created user: {username} (ID: {user_id})")
+                logger.info("Complete-user fixture created")
             
             # Create all assessments with 100% completion
             self._create_all_assessments(user_id)
             
             return user_id
             
-        except Exception as e:
-            print(f"[ERROR] Error creating complete user: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Complete-user fixture creation failed (error_type=%s)",
+                type(exc).__name__,
+            )
             self.session.rollback()
             return None
     
@@ -182,7 +189,7 @@ class CompleteUserGenerator:
         ]
         
         self._create_responses(assessment.id, responses)
-        print(f"[OK] Self Discovery Assessment: 100% ({len(responses)} responses)")
+        logger.info("Self Discovery fixture created (responses=%d)", len(responses))
     
     def _create_idea_discovery(self, user_id):
         """
@@ -268,7 +275,7 @@ class CompleteUserGenerator:
         ]
         
         self._create_responses(assessment.id, responses)
-        print(f"[OK] Idea Discovery Assessment: 100% ({len(responses)} responses)")
+        logger.info("Idea Discovery fixture created (responses=%d)", len(responses))
     
     def _create_market_research(self, user_id):
         """
@@ -326,7 +333,7 @@ class CompleteUserGenerator:
         ]
         
         self._create_responses(assessment.id, responses)
-        print(f"[OK] Market Research: 100% ({len(responses)} responses)")
+        logger.info("Market Research fixture created (responses=%d)", len(responses))
     
     def _create_business_pillars(self, user_id):
         """
@@ -405,7 +412,7 @@ class CompleteUserGenerator:
         ]
         
         self._create_responses(assessment.id, responses)
-        print(f"[OK] Business Pillars Planning: 100% ({len(responses)} responses)")
+        logger.info("Business Pillars fixture created (responses=%d)", len(responses))
     
     def _create_product_concept(self, user_id):
         """
@@ -456,7 +463,7 @@ class CompleteUserGenerator:
         ]
         
         self._create_responses(assessment.id, responses)
-        print(f"[OK] Product Concept Testing: 100% ({len(responses)} responses)")
+        logger.info("Product Concept fixture created (responses=%d)", len(responses))
     
     def _create_business_development(self, user_id):
         """
@@ -514,7 +521,7 @@ class CompleteUserGenerator:
         ]
         
         self._create_responses(assessment.id, responses)
-        print(f"[OK] Business Development: 100% ({len(responses)} responses)")
+        logger.info("Business Development fixture created (responses=%d)", len(responses))
     
     def _create_prototype_testing(self, user_id):
         """
@@ -572,7 +579,7 @@ class CompleteUserGenerator:
         ]
         
         self._create_responses(assessment.id, responses)
-        print(f"[OK] Business Prototype Testing: 100% ({len(responses)} responses)")
+        logger.info("Business Prototype fixture created (responses=%d)", len(responses))
     
     def _get_or_create_assessment(self, user_id, phase_name, progress):
         """
@@ -651,7 +658,7 @@ class CompleteUserGenerator:
         try:
             user = self.session.query(User).filter_by(id=user_id).first()
             if not user:
-                print(f"[ERROR] User {user_id} not found")
+                logger.info("Complete-user fixture export skipped: user not found")
                 return None
             
             export_data = {
@@ -689,9 +696,12 @@ class CompleteUserGenerator:
             with open(filename, 'w', encoding='utf-8') as f:
                 json.dump(export_data, f, indent=2, ensure_ascii=False)
             
-            print(f"[OK] Exported to {filename}")
+            logger.info("Complete-user fixture export completed")
             return export_data
             
-        except Exception as e:
-            print(f"[ERROR] Export error: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Complete-user fixture export failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return None

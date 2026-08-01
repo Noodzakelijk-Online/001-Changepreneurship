@@ -1,5 +1,10 @@
 # Codex Worklog
 
+> Historical, append-only work evidence. Earlier architecture statements,
+> environment limitations, and numeric test totals are point-in-time facts, not
+> the current completion verdict. Current status lives in
+> `GOAL_COMPLETION_MATRIX.md` and the Phase-116 verification ledger.
+
 ## 2026-07-10
 
 - Read the 124-page goal prompt PDF.
@@ -64,7 +69,10 @@
 - Phase 039: Added a shared fixture safety guard. Dashboard sample-data generators and direct `seed_demo.py`/`seed_database.py` entry points now require explicit non-production test helpers, so sample users cannot be created by ordinary development or production processes. Focused fixture/release/mock coverage passes: `8 passed, 6 warnings`; the direct fixture tests pass cleanly: `2 passed`.
 - Phase 040: Ran the complete backend suite with third-party pytest auto-loading disabled because the installed `black` plugin is incompatible with the local Python 3.14 pytest hook specification. Result: `209 passed, 1240 warnings` in 3m00s. The test run and output were kept under ignored `graphify-out/`.
 - Phase 041: Frontend verification passes without modifying generated `dist/`: `node --test` reports `3 passed`; full ESLint reports 0 errors and 13 existing Fast Refresh warnings; Vite production build passes into ignored `graphify-out/phase-041-frontend-build`. Component/interaction coverage remains limited.
-- Phase 042: Added direct fake-Redis coverage for the existing action queue helper: enqueue/dequeue, bounded backoff retry scheduling, due-retry flushing, retry caps, and no-Redis fail-closed behavior (`2 passed`). The codebase still has no independently deployed worker process, so worker runtime proof remains partial.
+- Phase 042 (historical): Added direct fake-Redis coverage for the then-current
+  action queue helper. The statement that no separate worker process existed
+  was later superseded by the executable action/reminder workers and canonical
+  Compose services; the old focused count remains point-in-time evidence.
 - Phase 043: Backend end-to-end journey coverage passes: `6 passed, 160 warnings`, covering registration/login, complete and partial assessment journeys, data isolation, error recovery, and the local AI pipeline. Browser Playwright requires a running non-production Docker stack and was not run because Docker is unavailable and the stack would read local environment files.
 - Phase 044: Replaced stale acceptance evidence with a requirement-to-proof matrix. The focused acceptance suite passes: `25 passed, 92 warnings`, covering test-helper/mock-provider production boundaries, headers, authorization, privacy, resume safety, and provider failure behavior; a tracked-artifact filename check also passes. Browser-stack proof remains pending.
 - Phase 045: Adversarial regression coverage passes: `22 passed, 98 warnings`. It exercises cross-user action mutation, CSRF origin-prefix attempts, malformed uploads, transactional privacy rollback, unsafe production configuration, queue outages, and duplicate sandbox delivery. Deployed-Docker and external-provider fault injection remain unavailable.
@@ -79,7 +87,11 @@
 - Phase 054: Added `flask reconcile-credits`, a read-only operator check that derives account balance and monthly spend from the immutable credit ledger. It reports aggregate counts only; mutation requires `--apply --confirm RECONCILE_CREDITS`. Reconciliation and existing credit-service coverage pass (`15 passed, 72 warnings`). Broader cross-domain reconciliation remains pending.
 - Phase 055: Documented and tested the local-first analytics boundary: no browser analytics vendor SDK/endpoints, authenticated dashboard metrics derived from existing owner-owned records, and no platform-wide aggregates without an administrator authorization model. Analytics coverage passes (`31 passed, 224 warnings`). A consented production telemetry program remains out of scope.
 - Phase 056: Documented the commercial boundary: core authenticated workflows are not subscription-gated; only attributable provider work can use optional prepaid credits, with receipts and one-time Stripe Checkout replenishment. Usage-billing, credit, and Stripe checks pass (`18 passed, 86 warnings`). Real Stripe account and support operations remain unverified.
-- Phase 057: Declared the current product honestly as English-only and made Version History date/time formatting use fixed `en-GB` rather than the browser locale, preventing a Dutch browser from producing mixed-language UI. A direct locale regression and targeted lint pass. Dutch requires a full translation catalog, preference storage, transactional localization, and UI/a11y review before support can be claimed.
+- Phase 057 (historical): At this checkpoint the product was English-only and
+  fixed Version History formatting to `en-GB`. This statement is superseded by
+  the later EN/NL catalogue, stored preference, dynamic document language, and
+  locale-date implementation; complete Dutch localization is still not
+  claimed.
 - Phase 058: Added a concise feature-flag rollout contract. Production startup now rejects sandbox execution and disabled rate limiting alongside test helpers; flags are deploy-time, restart-only controls with explicit rollback steps. Real email execution remains off by default pending an authorized delivery rollout.
 - Phase 059: Formalized the canonical `UserAction` lifecycle in code and documentation. Failure is now valid from each open execution state, and phase-generated auto-approved actions take the canonical transition/audit path. State-machine, policy, and live-dispatch coverage passes (`20 passed, 87 warnings`).
 - Phase 060: Added `docs/DOMAIN_MODEL.md`, an evidence-based inventory of persisted ownership roots, canonical founder records, operating/billing/execution records, and the explicit MVP compatibility boundary. Database-invariant proof remains Phase 061 work.
@@ -115,3 +127,33 @@
 - Phase 091: Added feature-level definition-of-done criteria to `REQUIREMENTS_TRACEABILITY.md`. Each workflow, data, UI, AI, external-action, and deployment change now has explicit evidence conditions; route/screen existence alone is not completion.
 
 - Phase 092: Cloned the current `main` HEAD into ignored `graphify-out/phase092-clean-clone`; it is clean at `6b08e394` and contains the tracked CI/manifests/Compose/acceptance structure. No dependencies, Docker, or `.env`-loading runtime command was run, and the clone cannot prove uncommitted work.
+
+## 2026-07-28 — Phase 095/116 closeout-evidence correction
+
+- Re-read the supplied PDF phase headings and the current `codex/phase-116-reliability-closeout` candidate at `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`; no `.env` file was read.
+- Replaced the grouped `GOAL_COMPLETION_MATRIX.md` closeout table with one explicit row for every phase 000–115. Rows now distinguish local evidence, concrete repository-side gaps, and only the four user-excluded external proofs.
+- Marked `PDF_PHASE_EXECUTION_REPORT.md` as a historical evidence index. Its old branch names, test totals, and status labels are no longer a current-branch verdict.
+- Recorded the required post-PR Oracle consultation as an open, goal-level gate. It cannot be represented as completed before the consultation returns in the required ChatGPT conversation.
+- This documentation correction does not certify the unresolved local gaps listed in the matrix. It is intentionally evidence hygiene, not product-code completion.
+
+## 2026-07-29 — Phase 116 current-source documentation audit
+
+- Reconciled README, the 116-row matrix, Phase-116 verification, requirements
+  trace, task graph, language, security/threat/privacy, retention, support,
+  license/service, technical-debt, user/value, roadmap, migration, acceptance,
+  API-audit, bug-hunt, and historical-report notices against current source.
+- Replaced the custom matrix classifications with the PDF status vocabulary and
+  kept exact-candidate regression, PostgreSQL, browser/visual, clean-clone, PR,
+  and Oracle results explicitly pending.
+- Corrected old blockers that current source has resolved: route-wide
+  missing/invalid-token enforcement, safe error publishing/logging, truthful
+  dashboard failure/retry/export state, executable workers/review queue,
+  EN/NL catalogue support, automated license/SBOM policy, scoped retention,
+  metadata-only support bundles, operator safety stops, removed `main_v2.py`,
+  and API-only Flask static configuration.
+- Rewrote README setup around the canonical Compose file and independent
+  frontend nginx container; removed the obsolete dist-to-Flask-static flow,
+  authentication-bypass, SQLite-only, API-doc, and old-version claims.
+- Local Markdown links, the complete 000–115 sequence, allowed status
+  vocabulary, code-fence balance, and documentation diff whitespace were
+  checked. No `.env` file was read.

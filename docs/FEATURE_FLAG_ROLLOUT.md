@@ -14,6 +14,10 @@ Production startup rejects these unsafe settings:
 | `SANDBOX_EXECUTOR_ENABLED` | `false` | Keeps the internal sandbox endpoint and action executor out of production. |
 | `RATELIMIT_ENABLED` | `true` | Retains request-abuse protection. |
 
+Outside production, enabling the sandbox executor or test helpers also requires
+a dedicated `SANDBOX_WEBHOOK_SECRET` of at least 32 bytes. The executor signs
+the exact callback body and the receiver rejects unsigned or altered requests.
+
 ## Controlled optional behavior
 
 | Flag | Default | Rollout boundary |

@@ -20,7 +20,7 @@ def _user(username, token):
 def test_action_mutation_gates_are_owner_scoped(app, client):
     with app.app_context():
         owner = _user('action-owner', 'action-owner-token')
-        other = _user('action-other', 'action-other-token')
+        _user('action-other', 'action-other-token')
         proposed = UserAction(user_id=owner.id, action_type='SEND_OUTREACH', approval_status='PROPOSED')
         approved = UserAction(user_id=owner.id, action_type='SEND_OUTREACH', approval_status='APPROVED')
         executed = UserAction(user_id=owner.id, action_type='SEND_OUTREACH', approval_status='EXECUTED')
@@ -43,16 +43,41 @@ def test_action_mutation_gates_are_owner_scoped(app, client):
         assert db.session.get(UserAction, action_ids[2]).approval_status == 'EXECUTED'
 
 
-def test_approval_enqueues_only_live_actions_after_lazy_redis_acquisition(app, client, monkeypatch):
+def test_approval_is_inert_and_execute_enqueues_live_action_once(
+    app,
+    client,
+    monkeypatch,
+):
     from src.models import user_action as user_action_module
-    from src.routes import actions as actions_route
 
     class RecordingRedis:
         def __init__(self):
             self.payloads = []
 
-        def rpush(self, key, payload):
+        def lpush(self, key, payload):
             self.payloads.append((key, payload))
+
+        def lrange(self, key, start, end):
+            assert start == 0 and end == -1
+            return [
+                payload
+                for payload_key, payload in self.payloads
+                if payload_key == key
+            ]
+
+        def zscore(self, _key, _payload):
+            return None
+
+        def eval(self, _script, keys, *args):
+            assert keys == 3
+            queue_key, processing_key, _scheduled_key, payload = args
+            if (
+                payload in self.lrange(queue_key, 0, -1)
+                or payload in self.lrange(processing_key, 0, -1)
+            ):
+                return 1
+            self.lpush(queue_key, payload)
+            return 2
 
     with app.app_context():
         owner = _user('action-queue-owner', 'action-queue-owner-token')
@@ -65,11 +90,34 @@ def test_approval_enqueues_only_live_actions_after_lazy_redis_acquisition(app, c
     redis = RecordingRedis()
     calls = []
     monkeypatch.setattr(user_action_module, 'LIVE_EXECUTABLE_TYPES', {'SANDBOX_OUTREACH'})
-    monkeypatch.setattr(actions_route, 'get_redis_client', lambda: calls.append('redis') or redis)
+    monkeypatch.setattr(
+        'src.utils.redis_client.get_redis_client',
+        lambda: calls.append('redis') or redis,
+    )
     headers = {'Authorization': 'Bearer action-queue-owner-token'}
 
     assert client.post(f'/api/v1/actions/{manual_id}/approve', headers=headers).status_code == 200
     assert calls == []
-    assert client.post(f'/api/v1/actions/{live_id}/approve', headers=headers).status_code == 200
-    assert calls == ['redis']
+    approved = client.post(
+        f'/api/v1/actions/{live_id}/approve',
+        headers=headers,
+    )
+    assert approved.status_code == 200
+    assert approved.json['post_approval_state']['status'] == (
+        'APPROVED_READY_TO_EXECUTE'
+    )
+    assert calls == []
+    assert redis.payloads == []
+
+    first = client.post(f'/api/v1/actions/{live_id}/execute', headers=headers)
+    second = client.post(f'/api/v1/actions/{live_id}/execute', headers=headers)
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert calls == ['redis', 'redis']
+    assert len(redis.payloads) == 1
     assert json.loads(redis.payloads[0][1]) == {'action_id': live_id, 'attempt': 1}
+    with app.app_context():
+        action = db.session.get(UserAction, live_id)
+        assert action.approval_status == 'APPROVED'
+        assert action.queued_at is not None

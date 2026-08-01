@@ -53,8 +53,13 @@ class VentureSafetyGuidanceService:
                 'computed_at': datetime.now(timezone.utc).isoformat(),
             }
 
-        except Exception:
-            logger.exception('[VentureSafety] get_warnings failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VentureSafety] get_warnings failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'warnings': [],
                 'count': 0,

@@ -74,6 +74,8 @@ const BusinessPillarsPlanning = () => {
     isProfileDetected,
     getSkippedQuestions,
     processQuestionsWithAdaptiveLogic,
+    saveStates,
+    retryFailedSaves,
   } = useAssessment()
 
   const profileType = getUserProfileType()
@@ -212,6 +214,8 @@ const BusinessPillarsPlanning = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
+      saveState={saveStates.business_pillars}
+      onRetrySave={() => retryFailedSaves('business_pillars')}
       sectionProgress={sectionProgress}
       onNext={() => completePhase('business_pillars', () => updatePhase('product_concept_testing'))}
       nextLabel="Next Phase: Product Concept Testing"

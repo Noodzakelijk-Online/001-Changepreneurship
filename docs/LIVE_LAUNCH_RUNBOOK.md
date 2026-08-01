@@ -22,15 +22,18 @@ Copy `.env.example` to the server's protected `.env` file and set:
 Validate interpolation before starting containers:
 
 ```bash
-docker compose config --quiet
+docker compose -f docker-compose.yml config --quiet
 ```
+
+The explicit file selection prevents Compose from auto-merging a local
+`docker-compose.override.yml` into production commands.
 
 ## 2. Deploy and verify the stack
 
 ```bash
-docker compose build
-docker compose up -d
-docker compose ps
+docker compose -f docker-compose.yml build
+docker compose -f docker-compose.yml up -d
+docker compose -f docker-compose.yml ps
 curl --fail https://YOUR_DOMAIN/api/readiness
 ```
 
@@ -44,15 +47,33 @@ The product has one-time prepaid credit replenishment, not subscriptions.
 1. Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PUBLIC_BASE_URL`.
 2. In Stripe Workbench/Dashboard, create an HTTPS webhook endpoint:
    `https://YOUR_DOMAIN/api/v1/billing/stripe/webhook`.
-3. Subscribe it to `checkout.session.completed`.
-4. Put the endpoint's signing secret in `STRIPE_WEBHOOK_SECRET`.
-5. Use Stripe test mode to complete a checkout. Confirm exactly one
+3. Subscribe it to `checkout.session.completed`,
+   `checkout.session.async_payment_succeeded`, and
+   `checkout.session.async_payment_failed`. The asynchronous events are
+   required for delayed payment methods that complete Checkout before payment
+   settles. A signed failure closes a nonterminal local obligation; a later
+   signed success is still stronger evidence and reconciles monotonically.
+4. Also subscribe to `checkout.session.expired`. The service closes the local
+   payable obligation on expiration so account deletion can proceed. Expiry
+   does not prove that a delayed payment can never settle: a later signed paid
+   event credits an active account exactly once, while an erased account keeps
+   only a reconciliation liability and is never credited or recreated.
+5. Put the endpoint's signing secret in `STRIPE_WEBHOOK_SECRET`.
+6. Use Stripe test mode to complete an immediate-payment checkout and a delayed
+   payment checkout. Confirm exactly one
    `CREDITED` ledger receipt is created even if Stripe retries the event.
-6. Move keys and endpoint to live mode only after the test receipt, customer
+7. Move keys and endpoint to live mode only after the test receipt, customer
    communication, and refund/support procedure have been approved.
 
 Never grant credits from the browser redirect. The signed webhook is the only
 fulfilment path.
+
+The billing on-call owns alerts for `CREATING` intents older than the hosted
+Session lifetime and every `RECONCILIATION_REQUIRED` intent. Investigate using
+the Stripe Session, its signed events, and the immutable checkout metadata
+(owner ID, credit quantity, currency, and amount). Never recreate an erased
+account or directly credit it during reconciliation; resolve that retained
+liability through the approved refund/support procedure.
 
 ## 4. Operational acceptance checks
 

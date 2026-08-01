@@ -49,8 +49,12 @@ def get_venture_cockpit():
     try:
         cockpit = _cockpit_svc.build(user.id)
         return jsonify({'cockpit': cockpit}), 200
-    except Exception:
-        logger.exception('[Cockpit] failed to build cockpit for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Cockpit] failed to build cockpit user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'cockpit_build_failed', 'message': 'Failed to build cockpit'}), 500
 
 
@@ -168,8 +172,12 @@ def get_progress_summary():
             'benchmark_status': benchmark_status,
         }), 200
 
-    except Exception:
-        logger.exception('[ProgressSummary] failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[ProgressSummary] failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'progress_summary_failed'}), 500
 
 
@@ -230,8 +238,12 @@ def get_score_freshness():
         from src.services.score_freshness_service import ScoreFreshnessService
         summary = ScoreFreshnessService().freshness_summary(user.id)
         return jsonify({'score_freshness': summary}), 200
-    except Exception:
-        logger.exception('[ScoreFreshness] failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[ScoreFreshness] failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'score_freshness_failed'}), 500
 
 
@@ -266,8 +278,12 @@ def get_low_score_messages():
         from src.services.low_score_communication_service import LowScoreCommunicationService
         messages = LowScoreCommunicationService().format_all_low_scores(user.id)
         return jsonify({'messages': messages, 'count': len(messages)}), 200
-    except Exception:
-        logger.exception('[LowScore] failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[LowScore] failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'low_score_messages_failed'}), 500
 
 
@@ -305,8 +321,12 @@ def get_founder_matrix():
             'source_state_version': (state.get('source_version') or {}).get('inputs_hash'),
             'source': 'venture_state',
         }), 200
-    except Exception:
-        logger.exception('[FounderMatrix] failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[FounderMatrix] failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'founder_matrix_failed'}), 500
 
 
@@ -544,8 +564,12 @@ def get_venture_strategy():
             'source_version':     'strategy_v1',
         }), 200
 
-    except Exception:
-        logger.exception('[Strategy] failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Strategy] failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'strategy_build_failed'}), 500
 
 

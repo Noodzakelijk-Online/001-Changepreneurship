@@ -1,6 +1,13 @@
 node_modules
 dist
-.*
+.git
+.github
+.gitignore
+.dockerignore
+.env
+.env.*
+.DS_Store
+.pytest_cache
 Dockerfile
 Dockerfile.dev
 README.md

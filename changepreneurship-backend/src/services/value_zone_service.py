@@ -82,8 +82,12 @@ class ValueZoneService:
     def compute(self, user_id: int) -> Dict[str, Any]:
         try:
             return self._build(user_id)
-        except Exception:
-            logger.exception('[ValueZone] compute failed user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[ValueZone] compute failed user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return self._empty(user_id)
 
     # ------------------------------------------------------------------

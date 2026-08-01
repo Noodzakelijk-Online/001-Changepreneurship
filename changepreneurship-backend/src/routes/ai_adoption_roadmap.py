@@ -1,9 +1,35 @@
-from flask import Blueprint, request, jsonify, session
-from datetime import datetime, timedelta
-import json
+from flask import Blueprint, current_app, jsonify, request, session
+from datetime import datetime
 import uuid
+from src.utils.auth import verify_session_token
 
 ai_adoption_bp = Blueprint('ai_adoption', __name__)
+_SESSION_OWNER_KEY = '_ai_adoption_owner_id'
+_SESSION_KEYS = ('ai_readiness', 'ai_opportunities', 'ai_roadmap')
+
+
+@ai_adoption_bp.before_request
+def require_ai_adoption_authentication():
+    if request.method == 'OPTIONS':
+        return None
+
+    user, _user_session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    if session.get(_SESSION_OWNER_KEY) != user.id:
+        for key in _SESSION_KEYS:
+            session.pop(key, None)
+        session[_SESSION_OWNER_KEY] = user.id
+    return None
+
+
+def _internal_error(exc):
+    current_app.logger.error(
+        'AI adoption request failed (error_type=%s)',
+        type(exc).__name__,
+    )
+    return jsonify({'success': False, 'error': 'Internal server error'}), 500
 
 
 class AIAdoptionRoadmap:
@@ -766,7 +792,7 @@ class AIAdoptionRoadmap:
 @ai_adoption_bp.route('/assess-readiness', methods=['POST'])
 def assess_readiness():
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         business_profile = data.get('business_profile', {})
 
         roadmap = AIAdoptionRoadmap()
@@ -775,14 +801,14 @@ def assess_readiness():
         session['ai_readiness'] = assessment
 
         return jsonify({"success": True, "data": assessment})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @ai_adoption_bp.route('/identify-opportunities', methods=['POST'])
 def identify_opportunities():
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         business_profile = data.get('business_profile', {})
         industry = data.get('industry', 'General')
 
@@ -792,14 +818,14 @@ def identify_opportunities():
         session['ai_opportunities'] = opportunities
 
         return jsonify({"success": True, "data": opportunities})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @ai_adoption_bp.route('/create-roadmap', methods=['POST'])
 def create_roadmap():
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         selected_opportunities = data.get('selected_opportunities', [])
         business_constraints = data.get('business_constraints', {})
 
@@ -809,8 +835,8 @@ def create_roadmap():
         session['ai_roadmap'] = roadmap
 
         return jsonify({"success": True, "data": roadmap})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @ai_adoption_bp.route('/complete-analysis', methods=['GET'])
@@ -824,5 +850,5 @@ def get_complete_analysis():
         }
 
         return jsonify({"success": True, "data": complete_analysis})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)

@@ -33,8 +33,12 @@ def trigger_state_refresh(user_id: int) -> None:
     """
     try:
         _state_svc.compute(user_id)
-    except Exception:
-        logger.exception('[VentureState] background refresh failed user_id=%d', user_id)
+    except Exception as exc:
+        logger.error(
+            '[VentureState] background refresh failed user_id=%d error_type=%s',
+            user_id,
+            type(exc).__name__,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -126,8 +130,12 @@ def get_venture_state():
             'completed_phases': state.get('completed_phases', []),
             'source_version': state.get('source_version', {}),
         }), 200
-    except Exception:
-        logger.exception('[VentureState] GET failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[VentureState] GET failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to load venture state'}), 500
 
 
@@ -152,8 +160,12 @@ def refresh_venture_state():
     try:
         state = _state_svc.compute(user.id)  # always recomputes
         return jsonify({'venture_state': state, 'refreshed': True}), 200
-    except Exception:
-        logger.exception('[VentureState] refresh failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[VentureState] refresh failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to refresh venture state'}), 500
 
 
@@ -191,8 +203,12 @@ def sync_canonical_artifacts():
         from src.services.assessment_to_canonical_artifact_sync import AssessmentToCanonicalArtifactSyncService
         sync_svc = AssessmentToCanonicalArtifactSyncService()
         sync_results = sync_svc.sync_all(user.id)
-    except Exception:
-        logger.exception('[VentureState] sync_canonical_artifacts failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[VentureState] sync_canonical_artifacts failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         sync_exception = True
 
     if sync_exception:
@@ -212,8 +228,12 @@ def sync_canonical_artifacts():
     # Always refresh state after sync
     try:
         state = _state_svc.compute(user.id)
-    except Exception:
-        logger.exception('[VentureState] state refresh after sync failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[VentureState] state refresh after sync failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
             'error': 'state_refresh_failed',
@@ -268,8 +288,12 @@ def get_state_derived_actions():
             'count': len(actions),
             'derived_from_state_version': state.get('source_version', {}).get('inputs_hash'),
         }), 200
-    except Exception:
-        logger.exception('[VentureState] state/actions failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[VentureState] state/actions failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to derive actions from state'}), 500
 
 

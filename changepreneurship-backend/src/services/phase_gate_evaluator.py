@@ -120,8 +120,13 @@ class PhaseGateEvaluator:
                 6: self._gate_phase6_adoption(user_id),
                 7: self._gate_phase7_environment(user_id),
             }
-        except Exception:
-            logger.exception('[PhaseGateEvaluator] evaluate_all failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[PhaseGateEvaluator] evaluate_all failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             # P1-4: fail SAFE — an exception must NOT unlock phases
             _e = _error('Gate evaluation system error — phases locked until resolved')
             return {1: _e, 2: _e, 3: _e, 4: _e, 5: _e, 6: _e, 7: _e}

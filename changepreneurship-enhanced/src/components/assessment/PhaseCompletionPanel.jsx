@@ -120,9 +120,9 @@ export default function PhaseCompletionPanel() {
 
   if (!phaseSummary) return null;
 
-  const { phaseId, data, routing } = phaseSummary;
+  const { phaseId, data, error, routing, completionFailed } = phaseSummary;
   const phaseName = PHASE_NAMES[phaseId] || phaseId.replace(/_/g, ' ');
-  const isLoading = !data;
+  const isLoading = !data && !error;
 
   return (
     // Fixed full-screen overlay
@@ -138,21 +138,28 @@ export default function PhaseCompletionPanel() {
         <div className="p-8">
           {/* Header */}
           <div className="flex items-center gap-3 mb-6">
-            <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30
-                            flex items-center justify-center">
-              <CheckCircle className="h-5 w-5 text-emerald-400" />
+            <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border ${
+              completionFailed
+                ? 'border-amber-500/30 bg-amber-500/15'
+                : 'border-emerald-500/30 bg-emerald-500/15'
+            }`}>
+              {completionFailed
+                ? <AlertTriangle className="h-5 w-5 text-amber-300" aria-hidden="true" />
+                : <CheckCircle className="h-5 w-5 text-emerald-400" />}
             </div>
             <div>
-              <p className="text-xs text-gray-500 uppercase tracking-widest font-medium">Phase Complete</p>
+              <p className="text-xs text-gray-500 uppercase tracking-widest font-medium">
+                {completionFailed ? 'Completion not confirmed' : 'Phase Complete'}
+              </p>
               <h2 className="text-lg font-bold text-white leading-tight">{phaseName}</h2>
             </div>
 
             {/* AI badge */}
-            <div className="ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded-lg
+            {!completionFailed && <div className="ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded-lg
                             bg-purple-500/10 border border-purple-500/20">
               <Sparkles className="h-3 w-3 text-purple-400" />
               <span className="text-[10px] text-purple-400 font-medium uppercase tracking-wider">AI Analysis</span>
-            </div>
+            </div>}
           </div>
 
           {/* Loading state */}
@@ -160,6 +167,18 @@ export default function PhaseCompletionPanel() {
             <div className="flex flex-col items-center justify-center py-10 gap-3">
               <Loader2 className="h-8 w-8 text-cyan-500 animate-spin" />
               <p className="text-sm text-gray-500">Generating your phase insights…</p>
+            </div>
+          ) : error ? (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-4" role="alert">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-semibold text-amber-100">
+                    {completionFailed ? 'Phase completion was not saved' : 'Phase insights are temporarily unavailable'}
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-amber-100/75">{error}</p>
+                </div>
+              </div>
             </div>
           ) : (
             <>
@@ -236,7 +255,7 @@ export default function PhaseCompletionPanel() {
               </>
             ) : (
               <>
-                Continue
+                {completionFailed ? 'Close' : 'Continue'}
                 <ArrowRight className="h-4 w-4" />
               </>
             )}

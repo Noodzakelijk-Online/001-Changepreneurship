@@ -114,9 +114,12 @@ class BenchmarkIntelligenceService:
             )
             return True
 
-        except Exception:
+        except Exception as exc:
             db.session.rollback()
-            logger.exception('[Benchmark] Failed to record outcome')
+            logger.error(
+                '[Benchmark] Failed to record outcome error_type=%s',
+                type(exc).__name__,
+            )
             return False
 
     # ------------------------------------------------------------------

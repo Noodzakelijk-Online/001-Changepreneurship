@@ -76,10 +76,12 @@ class CanonicalPhaseStatusAdapter:
             try:
                 from src.services.venture_state_service import VentureStateService
                 self._state = VentureStateService().get_or_compute(self._user_id)
-            except Exception:
-                logger.exception(
-                    '[CanonicalPhaseStatusAdapter] Failed to load VentureState for user_id=%d',
+            except Exception as exc:
+                logger.error(
+                    '[CanonicalPhaseStatusAdapter] Failed to load VentureState '
+                    'user_id=%d error_type=%s',
                     self._user_id,
+                    type(exc).__name__,
                 )
                 self._state = {}
         return self._state

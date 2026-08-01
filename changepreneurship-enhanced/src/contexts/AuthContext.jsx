@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
-import apiService from "../services/api";
+import React, { createContext, useCallback, useContext, useState, useEffect } from "react";
+import apiService, { SESSION_INVALIDATED_EVENT } from "../services/api";
+import { resolveSessionVerification } from "./authSessionState.js";
 
 const AuthContext = createContext();
 
@@ -15,47 +16,79 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionVerificationError, setSessionVerificationError] = useState(false);
 
-  // Initialize authentication state
-  useEffect(() => {
-    const initAuth = async () => {
-      // --- Restore from localStorage immediately so page renders before verify round-trip ---
-      if (apiService.isAuthenticated()) {
-        const cached = apiService.getUserData();
-        if (cached?.id) {
-          setUser(cached);
-          setIsAuthenticated(true);
-        }
-      } else {
-        setIsLoading(false);
-        return;
-      }
+  const verifyStoredSession = useCallback(async () => {
+    setIsLoading(true);
+    setSessionVerificationError(false);
+    if (!apiService.isAuthenticated()) {
+      setUser(null);
+      setIsAuthenticated(false);
+      setIsLoading(false);
+      return;
+    }
 
-      // --- Background verify: only log out on explicit 401 / expired, not network errors ---
-      try {
-        const result = await apiService.verifySession();
-        if (result.success && result.data?.user) {
-          setUser(result.data.user);
-          setIsAuthenticated(true);
-        } else if (/401|unauthorized|expired|invalid/i.test(result.error || "")) {
-          apiService.clearSession();
-          setUser(null);
-          setIsAuthenticated(false);
-        }
-        // On any other error (network, 500, etc.) we keep the cached session.
-      } catch (error) {
-        console.warn("[AUTH] Session verify error (keeping cached session):", error.message);
-      } finally {
-        setIsLoading(false);
-      }
-    };
+    const cached = apiService.getUserData();
+    const verificationSession = apiService.captureSession();
+    if (cached?.id) {
+      setUser(cached);
+      setIsAuthenticated(true);
+    }
 
-    initAuth();
+    let result;
+    try {
+      result = await apiService.verifySession();
+    } catch {
+      result = { success: false };
+    }
+    if (
+      result?.stale
+      || !apiService.isSessionCurrent(verificationSession)
+    ) {
+      setIsLoading(false);
+      return;
+    }
+    const resolved = resolveSessionVerification(result);
+    if (resolved.status === 'authenticated') {
+      setUser(resolved.user);
+      setIsAuthenticated(true);
+    } else if (resolved.status === 'invalid') {
+      apiService.clearSession();
+      setUser(null);
+      setIsAuthenticated(false);
+    } else {
+      // Cached profile data is display-only. Keep it available for a later
+      // successful retry, but never treat it as proof that the session is
+      // valid while the verification authority is unavailable.
+      setUser(cached?.id ? cached : null);
+      setIsAuthenticated(false);
+      setSessionVerificationError(true);
+    }
+    setIsLoading(false);
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleSessionInvalidated = () => {
+      setSessionVerificationError(false);
+      setUser(null);
+      setIsAuthenticated(false);
+      setIsLoading(false);
+    };
+    window.addEventListener(SESSION_INVALIDATED_EVENT, handleSessionInvalidated);
+    return () => {
+      window.removeEventListener(SESSION_INVALIDATED_EVENT, handleSessionInvalidated);
+    };
+  }, []);
+
+  // Initialize authentication state.
+  useEffect(() => { verifyStoredSession() }, [verifyStoredSession]);
+
   const register = async (userData) => {
     try {
       const result = await apiService.register(userData);
       if (result.success && result.data?.user) {
+        setSessionVerificationError(false);
         setUser(result.data.user);
         setIsAuthenticated(true);
       }
@@ -71,6 +104,7 @@ export const AuthProvider = ({ children }) => {
       const result = await apiService.login(credentials);
 
       if (result.success && result.data?.user) {
+        setSessionVerificationError(false);
         setUser(result.data.user);
         setIsAuthenticated(true);
       }
@@ -87,6 +121,7 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       console.error("Logout error:", error.message);
     } finally {
+      setSessionVerificationError(false);
       setUser(null);
       setIsAuthenticated(false);
     }
@@ -114,8 +149,9 @@ export const AuthProvider = ({ children }) => {
       throw new Error("Not authenticated");
     }
 
+    const requestSession = apiService.captureSession();
     const config = {
-      headers: apiService.getHeaders(),
+      headers: apiService.getHeaders(requestSession),
       ...options,
     };
 
@@ -124,19 +160,17 @@ export const AuthProvider = ({ children }) => {
       config
     );
 
-    if (response.status === 401) {
-      // Token expired or invalid
-      await logout();
-      throw new Error("Session expired");
-    }
-
-    return apiService.handleResponse(response);
+    const result = await apiService.handleResponse(response, requestSession);
+    if (result.status === 401) throw new Error("Session expired");
+    return result;
   };
 
   const value = {
     user,
     isAuthenticated,
     isLoading,
+    sessionVerificationError,
+    retrySessionVerification: verifyStoredSession,
     sessionToken: apiService.getSessionToken(),
     register,
     login,

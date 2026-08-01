@@ -218,8 +218,11 @@ class StabilizationTrackService:
         """
         try:
             return self._build(blockers, result_dimensions or {})
-        except Exception:
-            logger.exception('[StabilizationTrack] build_plan failed')
+        except Exception as exc:
+            logger.error(
+                '[StabilizationTrack] build_plan failed error_type=%s',
+                type(exc).__name__,
+            )
             return self._empty_plan()
 
     # -------------------------------------------------------------------------

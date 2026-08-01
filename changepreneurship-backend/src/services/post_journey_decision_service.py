@@ -265,8 +265,13 @@ class PostJourneyDecisionService:
         """
         try:
             return self._compute(user_id, state, phase7_report_override)
-        except Exception:
-            logger.exception('[PostJourneyDecision] compute failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[PostJourneyDecision] compute failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return self._fallback(user_id)
 
     # -------------------------------------------------------------------------

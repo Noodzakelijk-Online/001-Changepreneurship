@@ -1,0 +1,10 @@
+node_modules
+playwright-report
+test-results
+screenshots
+.git
+.gitignore
+.dockerignore
+.env
+.env.*
+*.log

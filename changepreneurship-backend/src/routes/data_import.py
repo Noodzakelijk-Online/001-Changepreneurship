@@ -30,11 +30,7 @@ MAX_RESUME_TEXT_CHARS = 1_000_000
 
 
 def _get_or_create_profile(user_id):
-    profile = EntrepreneurProfile.query.filter_by(user_id=user_id).first()
-    if not profile:
-        profile = EntrepreneurProfile(user_id=user_id)
-        db.session.add(profile)
-    return profile
+    return EntrepreneurProfile.get_or_create_for_user(user_id)
 
 
 @data_import_bp.route('/resume', methods=['POST'])
@@ -91,19 +87,26 @@ def upload_resume():
             'suggested_profile': result['suggested_profile'],
             'profile': profile.to_dict(),
         }), 200
-    except ResumeFileTooLarge as exc:
-        return jsonify({'error': str(exc)}), 413
-    except ResumeExtractionError as exc:
-        return jsonify({'error': str(exc)}), 400
+    except ResumeFileTooLarge:
+        return jsonify({'error': 'Resume exceeds a processing limit'}), 413
+    except ResumeExtractionError:
+        return jsonify({'error': 'Could not process the uploaded resume'}), 400
     except UploadThreatDetectedError as exc:
-        current_app.logger.warning('Resume upload blocked by malware scanner: %s', exc)
-        return jsonify({'error': str(exc)}), 422
+        current_app.logger.warning(
+            'Resume upload blocked by malware scanner (error_type=%s)',
+            type(exc).__name__,
+        )
+        return jsonify({'error': 'Uploaded file failed the safety scan'}), 422
     except UploadScanError as exc:
-        message = str(exc)
-        current_app.logger.warning('Resume upload rejected by safety scanner: %s', message)
-        status_code = 400 if message == 'Uploaded file failed the safety scan' else 503
-        return jsonify({'error': message}), status_code
+        current_app.logger.warning(
+            'Resume upload rejected by safety scanner (error_type=%s)',
+            type(exc).__name__,
+        )
+        return jsonify({'error': 'Upload safety scanner is unavailable'}), 503
     except Exception as exc:
         db.session.rollback()
-        current_app.logger.error(f'Resume import error: {exc}')
+        current_app.logger.error(
+            'Resume import failed (error_type=%s)',
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to analyze resume'}), 500

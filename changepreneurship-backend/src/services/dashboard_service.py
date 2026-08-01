@@ -114,7 +114,7 @@ class DashboardDataGenerator:
 
             # Optional LLM-generated narrative summary (feature-flagged)
             use_llm_flag = os.getenv("USE_LLM", "false").lower()
-            logger.info(f"[DEBUG] USE_LLM env value: '{use_llm_flag}' (equals 'true': {use_llm_flag == 'true'})")
+            logger.debug("Dashboard LLM narrative enabled=%s", use_llm_flag == "true")
             if use_llm_flag == "true":
                 logger.info("[LLM] Starting LLM narrative generation...")
                 try:
@@ -125,20 +125,33 @@ class DashboardDataGenerator:
                         "Summarize strengths, risks, and a short outlook in 6-8 bullets."
                     )
                     client = LLMClient()
-                    logger.info(f"[LLM] Client initialized, generating narrative...")
+                    logger.info("[LLM] Client initialized, generating narrative...")
                     narrative = client.generate(prompt=prompt, system="Executive summary generator")
-                    payload['ai_insights']['narrative'] = narrative
-                    logger.info(f"[LLM] Generated narrative: {len(narrative)} chars")
-                except Exception as e:
+                    if isinstance(narrative, str) and narrative.strip():
+                        narrative = narrative.strip()
+                        payload['ai_insights']['narrative'] = narrative
+                        payload['ai_insights']['governance'] = {
+                            'label': 'AI_INTERPRETATION',
+                            'models': [{
+                                'provider': client.provider,
+                                'model': client.model,
+                            }],
+                        }
+                        logger.info(
+                            "[LLM] Generated narrative: %d chars",
+                            len(narrative),
+                        )
+                except Exception as exc:
                     # Fail silently to preserve rule-based output
-                    logger.error(f"[LLM] Error generating narrative: {e}")
-                    import traceback
-                    traceback.print_exc()
+                    logger.warning(
+                        "[LLM] Narrative generation failed (error_type=%s)",
+                        type(exc).__name__,
+                    )
                     payload['ai_insights']['narrative'] = ""
 
                 # Optional consensus step
                 consensus_flag = os.getenv("LLM_CONSENSUS", "false").lower()
-                logger.info(f"LLM_CONSENSUS={consensus_flag}")
+                logger.debug("Dashboard LLM consensus enabled=%s", consensus_flag == "true")
                 if consensus_flag == "true":
                     logger.info("Starting LLM consensus generation...")
                     try:
@@ -166,6 +179,19 @@ class DashboardDataGenerator:
                             prompt=consensus_prompt, 
                             system="Business insights consensus generator"
                         )
+                        responders = [
+                            response
+                            for response in consensus.get("raw", [])
+                            if (
+                                isinstance(response, dict)
+                                and isinstance(response.get("text"), str)
+                                and response["text"].strip()
+                            )
+                        ]
+                        if not responders:
+                            raise RuntimeError(
+                                "LLM consensus produced no usable provider response"
+                            )
                         bullets = consensus.get("majority", [])
                         minority = consensus.get("minority_reviews", [])
                         logger.debug(f"Consensus: {len(bullets)} majority, {len(minority)} minority reviews")
@@ -211,34 +237,65 @@ class DashboardDataGenerator:
                                     'source': 'llm_minority'
                                 })
                         
-                        # Merge LLM insights with rule-based insights
-                        # LLM insights take priority, add up to 6 total
-                        combined_insights = llm_insights[:4] + payload['ai_insights']['key_insights'][:2]
-                        payload['ai_insights']['key_insights'] = combined_insights[:6]
-                        
-                        # Update narrative with formatted text
+                        if llm_insights:
+                            # Keep rule-based findings as the deterministic
+                            # fallback while adding verified provider findings.
+                            combined_insights = (
+                                llm_insights[:4]
+                                + payload['ai_insights']['key_insights'][:2]
+                            )
+                            payload['ai_insights']['key_insights'] = (
+                                combined_insights[:6]
+                            )
+
                         narrative_lines = [f"- {bullet}" for bullet in bullets]
-                        if minority:
-                            narrative_lines.append("")
-                            narrative_lines.append("Minority perspectives:")
-                            for m in minority:
-                                tag = "Niche Insight" if m.get("label") == "niche_insight" else "Alternative View"
-                                narrative_lines.append(f"- {tag}: {m.get('claim')}")
-                        
-                        payload['ai_insights']['narrative'] = "\n".join(narrative_lines)
+                        niche = [
+                            item for item in minority
+                            if item.get("label") == "niche_insight"
+                        ]
+                        if niche:
+                            narrative_lines.extend(
+                                ["", "Minority perspectives:"]
+                            )
+                            narrative_lines.extend(
+                                f"- Niche Insight: {item.get('claim')}"
+                                for item in niche
+                            )
+                        if narrative_lines:
+                            payload['ai_insights']['narrative'] = "\n".join(
+                                narrative_lines
+                            )
+
+                        models = [
+                            {
+                                "provider": response.get("provider"),
+                                "model": response.get("model"),
+                            }
+                            for response in responders
+                        ]
                         payload['ai_insights']['consensus'] = {
-                            "models": [{"provider": c.get("provider"), "model": c.get("model")} for c in configs],
+                            "models": models,
                             "confidence": len(bullets) / max(1, len(bullets) + len(minority)),
                             "total_insights": len(llm_insights)
                         }
+                        payload['ai_insights']['governance'] = {
+                            'label': 'AI_INTERPRETATION',
+                            'models': models,
+                        }
                         logger.info(f"Consensus confidence: {payload['ai_insights']['consensus']['confidence']:.2%}, insights: {len(llm_insights)}")
-                    except Exception as e:
-                        logger.error(f"LLM consensus error: {e}", exc_info=True)
+                    except Exception as exc:
+                        logger.warning(
+                            "LLM consensus generation failed (error_type=%s)",
+                            type(exc).__name__,
+                        )
 
             return payload
             
-        except Exception as e:
-            logger.error(f"Error generating dashboard data: {e}", exc_info=True)
+        except Exception as exc:
+            logger.error(
+                "Dashboard data generation failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return self._generate_fallback_data(user_id)
 
     def _get_user_assessment_data(self, user_id: str) -> Optional[Dict]:
@@ -246,21 +303,27 @@ class DashboardDataGenerator:
         Retrieve and analyze user's assessment responses
         """
         try:
-            logger.info(f"[_get_user_assessment_data] Fetching data for user_id: {user_id} (type: {type(user_id)})")
+            logger.debug(
+                "[_get_user_assessment_data] Fetching assessment data (id_type=%s)",
+                type(user_id).__name__,
+            )
             
             # Convert user_id to int if it's numeric
             if isinstance(user_id, str) and user_id.isdigit():
                 user_id = int(user_id)
-                logger.info(f"[_get_user_assessment_data] Converted to int: {user_id}")
+                logger.debug("[_get_user_assessment_data] Normalized numeric user ID")
             
             user = self.session.query(User).filter_by(id=user_id).first()
             if not user:
-                logger.warning(f"[_get_user_assessment_data] User not found: {user_id}")
+                logger.info("[_get_user_assessment_data] User not found")
                 return None
             
-            logger.info(f"[_get_user_assessment_data] Found user: {user.username}")
+            logger.debug("[_get_user_assessment_data] User found")
             assessments = self.session.query(Assessment).filter_by(user_id=user_id).all()
-            logger.info(f"[_get_user_assessment_data] Found {len(assessments)} assessments")
+            logger.debug(
+                "[_get_user_assessment_data] Found %d assessments",
+                len(assessments),
+            )
             
             user_data = {
                 'user_id': user_id,
@@ -273,7 +336,10 @@ class DashboardDataGenerator:
                 responses = self.session.query(AssessmentResponse).filter_by(
                     assessment_id=assessment.id
                 ).all()
-                logger.info(f"[_get_user_assessment_data] Assessment {assessment.phase_name}: {len(responses)} responses")
+                logger.debug(
+                    "[_get_user_assessment_data] Loaded assessment responses (count=%d)",
+                    len(responses),
+                )
                 
                 assessment_data = {
                     'id': assessment.id,
@@ -293,8 +359,11 @@ class DashboardDataGenerator:
             
             return user_data
             
-        except Exception as e:
-            logger.error(f"Error retrieving user data: {e}", exc_info=True)
+        except Exception as exc:
+            logger.error(
+                "Dashboard user-data retrieval failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return None
 
     def _calculate_overall_score(self, user_data: Dict) -> int:
@@ -1137,7 +1206,11 @@ class DashboardDataGenerator:
                 "Complete any remaining assessment phases",
                 "Focus on areas with lowest scores",
                 "Develop detailed implementation plans"
-            ]
+            ],
+            'governance': {
+                'label': 'RULE_BASED',
+                'models': [],
+            },
         }
 
     def _generate_fallback_data(self, user_id: str) -> Dict[str, Any]:
@@ -1204,42 +1277,13 @@ class DashboardDataGenerator:
                     "Begin with Self Discovery Assessment",
                     "Complete all seven assessment phases",
                     "Review AI-generated insights regularly",
-                ]
+                ],
+                'governance': {
+                    'label': 'RULE_BASED',
+                    'models': [],
+                },
             }
         }
-        
-        # TEST: Run LLM even with no data to verify infrastructure works
-        use_llm_flag = os.getenv("USE_LLM", "false").lower()
-        logger.info(f"[FALLBACK] USE_LLM={use_llm_flag}")
-        if use_llm_flag == "true":
-            logger.info("[LLM FALLBACK] Testing LLM with empty data profile...")
-            try:
-                from .llm_client import LLMClient
-                prompt = "You are reviewing a startup founder who hasn't completed assessments yet. In 4 bullets, suggest what they should do first."
-                client = LLMClient()
-                logger.info("[LLM FALLBACK] Client created, generating...")
-                narrative = client.generate(prompt=prompt, system="Executive summary generator")
-                payload['ai_insights']['narrative'] = narrative
-                logger.info(f"[LLM FALLBACK] Generated: {len(narrative)} chars")
-                
-                # Test consensus too
-                if os.getenv("LLM_CONSENSUS", "false").lower() == "true":
-                    logger.info("[LLM FALLBACK] Testing consensus...")
-                    from .llm_consensus import LLMConsensus
-                    configs = [
-                        {"provider": os.getenv("LLM_PROVIDER", "openai"), "model": os.getenv("LLM_MODEL", "gpt-4.1-mini")},
-                        {"provider": os.getenv("LLM_PROVIDER_ALT", os.getenv("LLM_PROVIDER", "openai")), "model": os.getenv("LLM_MODEL_ALT", os.getenv("LLM_MODEL", "gpt-4.1-mini"))},
-                    ]
-                    consensus = LLMConsensus(configs=configs).run(prompt=prompt, system="Executive summary peer generation")
-                    payload['ai_insights']['consensus'] = {
-                        "models": [{"provider": c.get("provider"), "model": c.get("model")} for c in configs],
-                        "confidence": len(consensus.get("majority", [])) / max(1, len(consensus.get("majority", [])) + len(consensus.get("minority_reviews", [])))
-                    }
-                    logger.info(f"[LLM FALLBACK] Consensus complete")
-            except Exception as e:
-                logger.error(f"[LLM FALLBACK] Error: {e}")
-                import traceback
-                traceback.print_exc()
         
         return payload
 

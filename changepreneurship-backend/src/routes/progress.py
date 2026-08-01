@@ -45,8 +45,12 @@ def get_dashboard():
     try:
         data = _dashboard_svc.get_user_dashboard(user.id)
         return jsonify({'dashboard': data}), 200
-    except Exception:
-        logger.exception('[Progress] get_dashboard user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Progress] get_dashboard user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to load dashboard'}), 500
 
 
@@ -79,8 +83,12 @@ def get_phases():
         completed = sum(1 for p in phases if p['status'] == 'VALIDATED_COMPLETE')
         draft = sum(1 for p in phases if p['status'] == 'DRAFT_COMPLETE')
         return jsonify({'phases': phases, 'stats': {'completed': completed, 'draft': draft, 'total': len(phases)}}), 200
-    except Exception:
-        logger.exception('[Progress] get_phases user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Progress] get_phases user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to load phases'}), 500
 
 
@@ -114,8 +122,12 @@ def get_current_phase():
         else:
             summary = {'id': None, 'status': 'UNKNOWN', 'canonical_status': 'UNKNOWN'}
         return jsonify({'current_phase': summary}), 200
-    except Exception:
-        logger.exception('[Progress] get_current_phase user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Progress] get_current_phase user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to load current phase'}), 500
 
 
@@ -144,8 +156,12 @@ def get_next_action():
             'type': vs_action.get('type'),
         }
         return jsonify({'next_action': action}), 200
-    except Exception:
-        logger.exception('[Progress] get_next_action user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Progress] get_next_action user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to compute next action'}), 500
 
 
@@ -165,8 +181,12 @@ def get_blockers():
         state = _venture_state.get_or_compute(user.id)
         blockers = state.get('blockers', [])
         return jsonify({'blockers': blockers, 'count': len(blockers)}), 200
-    except Exception:
-        logger.exception('[Progress] get_blockers user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Progress] get_blockers user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to load blockers'}), 500
 
 

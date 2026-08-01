@@ -17,7 +17,61 @@ def test_readiness_fails_closed_when_the_database_is_unavailable(app, client, mo
         response = client.get('/api/readiness')
 
     assert response.status_code == 503
-    assert response.json == {'status': 'not_ready'}
+    assert response.json == {
+        'status': 'not_ready',
+        'success': False,
+        'error': 'Service Unavailable',
+    }
+
+
+def test_production_readiness_checks_redis_and_upload_scanner(app, client, monkeypatch):
+    class Redis:
+        def ping(self):
+            return True
+
+    class Scanner:
+        def ping(self):
+            return None
+
+    monkeypatch.setattr(main, '_flask_env', 'production')
+    monkeypatch.setattr(main, '_test_helpers_enabled', False)
+    monkeypatch.setattr(main, 'get_redis_client', lambda: Redis())
+    monkeypatch.setattr(main.UploadMalwareScanner, 'from_config', lambda _config: Scanner())
+
+    assert client.get('/api/readiness').json == {'status': 'ready'}
+
+    monkeypatch.setattr(main, 'get_redis_client', lambda: None)
+    response = client.get('/api/readiness')
+
+    assert response.status_code == 503
+    assert response.json == {
+        'status': 'not_ready',
+        'success': False,
+        'error': 'Service Unavailable',
+    }
+
+
+def test_production_doctor_reports_runtime_dependencies_without_values(app, monkeypatch):
+    class Redis:
+        def ping(self):
+            return True
+
+    class Scanner:
+        def ping(self):
+            return None
+
+    monkeypatch.setattr(main, '_flask_env', 'production')
+    monkeypatch.setattr(main, '_test_helpers_enabled', False)
+    monkeypatch.setattr(main, 'get_redis_client', lambda: Redis())
+    monkeypatch.setattr(main.UploadMalwareScanner, 'from_config', lambda _config: Scanner())
+
+    result = app.test_cli_runner().invoke(args=['doctor'])
+
+    assert result.exit_code == 0
+    assert 'redis: ok' in result.output
+    assert 'upload_scanner: ok' in result.output
+    assert 'action_worker_dependencies: ok' in result.output
+    assert 'redis://' not in result.output
 
 
 def test_readiness_has_a_bounded_public_rate_limit(app, client):

@@ -13,6 +13,15 @@ from src.models.assessment import db
 
 class CompetitorEntry(db.Model):
     __tablename__ = 'competitor_entry'
+    __table_args__ = (
+        db.Index(
+            'ix_competitor_entry_user_venture_created_id',
+            'user_id',
+            'venture_id',
+            'created_at',
+            'id',
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)

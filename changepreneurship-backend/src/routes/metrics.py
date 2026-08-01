@@ -232,5 +232,8 @@ def get_user_progress():
             'computed_at':               datetime.utcnow().isoformat(),
         }), 200
     except Exception as exc:
-        logger.warning("User progress metrics failed: %s", exc)
+        logger.warning(
+            "User progress metrics failed error_type=%s",
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Could not compute progress metrics'}), 500

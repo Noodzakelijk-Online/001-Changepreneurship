@@ -87,14 +87,21 @@ def evaluate_routing():
             session_data=session_data,
         )
     except Exception as exc:
-        logger.exception("PathDecisionEngine failed for user %s: %s", user.id, exc)
+        logger.error(
+            "PathDecisionEngine failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Routing evaluation failed'}), 500
 
     # Persist new BlockerEvents for any new hard blockers
     try:
         _persist_blocker_events(user.id, decision, profile.id if profile else None)
     except Exception as exc:
-        logger.warning("BlockerEvent persistence failed: %s", exc)
+        logger.warning(
+            "BlockerEvent persistence failed error_type=%s",
+            type(exc).__name__,
+        )
 
     return jsonify(_serialise_decision(decision)), 200
 

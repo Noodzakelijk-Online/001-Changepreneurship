@@ -7,10 +7,42 @@ Canonical frontend pages (ValueZonePage.jsx, DashboardPage.jsx, etc.)
 must NOT call /api/value-zone/*.
 """
 import flask
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, current_app, jsonify, request
 from datetime import datetime
+from src.utils.auth import verify_session_token
 
 value_zone_bp = Blueprint('value_zone', __name__)
+_SESSION_OWNER_KEY = '_value_zone_owner_id'
+_SESSION_KEYS = (
+    'passion_analysis',
+    'skill_analysis',
+    'market_analysis',
+    'value_zones',
+)
+
+
+@value_zone_bp.before_request
+def require_value_zone_authentication():
+    if request.method == 'OPTIONS':
+        return None
+
+    user, _user_session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    if flask.session.get(_SESSION_OWNER_KEY) != user.id:
+        for key in _SESSION_KEYS:
+            flask.session.pop(key, None)
+        flask.session[_SESSION_OWNER_KEY] = user.id
+    return None
+
+
+def _internal_error(exc):
+    current_app.logger.error(
+        'Legacy value-zone request failed (error_type=%s)',
+        type(exc).__name__,
+    )
+    return jsonify({'success': False, 'error': 'Internal server error'}), 500
 
 
 class ValueZoneValidator:
@@ -553,7 +585,7 @@ class ValueZoneValidator:
 def analyze_passions():
     """Analyze user passions"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         passion_responses = data.get('passion_responses', {})
 
         validator = ValueZoneValidator()
@@ -567,15 +599,15 @@ def analyze_passions():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @value_zone_bp.route('/analyze-skills', methods=['POST'])
 def analyze_skills():
     """Analyze user skills"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         skill_responses = data.get('skill_responses', {})
         experience_data = data.get('experience_data', {})
 
@@ -590,15 +622,15 @@ def analyze_skills():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @value_zone_bp.route('/analyze-market', methods=['POST'])
 def analyze_market():
     """Analyze market demand"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         business_ideas = data.get('business_ideas', [])
         target_markets = data.get('target_markets', [])
 
@@ -613,8 +645,8 @@ def analyze_market():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @value_zone_bp.route('/find-zones', methods=['POST'])
@@ -649,8 +681,8 @@ def find_value_zones():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @value_zone_bp.route('/complete-analysis', methods=['GET'])
@@ -671,5 +703,5 @@ def get_complete_analysis():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/value-zone instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)

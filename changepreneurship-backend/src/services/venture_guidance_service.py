@@ -64,10 +64,15 @@ class VentureGuidanceService:
         try:
             return self._build(user_id)
         except Exception as exc:
-            logger.exception('[VentureGuidanceService] build failed for user_id=%d', user_id)
+            logger.error(
+                '[VentureGuidanceService] build failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'error': 'guidance_build_failed',
-                'message': str(exc),
+                'message': 'Guidance is temporarily unavailable',
                 'computed_at': datetime.now(timezone.utc).isoformat(),
             }
 

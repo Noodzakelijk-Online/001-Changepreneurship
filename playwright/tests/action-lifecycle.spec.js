@@ -7,7 +7,8 @@
  *   VentureState.next_required_action
  *     → POST /actions/sync-from-state  → ProposedAction (PROPOSED)
  *     → POST /actions/<id>/approve     → APPROVED
- *     → POST /actions/<id>/execute     → EXECUTED + artifact
+ *     → POST /actions/<id>/execute     → 202 pending for live work
+ *     → leased action worker           → EXECUTED + provider artifact
  *     → POST /actions/<id>/outcome     → OUTCOME_RECORDED + evidence
  *     → Venture state refreshed
  *
@@ -70,6 +71,20 @@ async function apiPost(page, path, data = {}) {
     data,
   })
   return { ok: res.ok(), status: res.status(), body: await res.json().catch(() => ({})) }
+}
+
+async function waitForWorkerExecution(page, actionId) {
+  let latest = null
+  await expect.poll(async () => {
+    latest = await apiPost(page, `/v1/actions/${actionId}/execute`)
+    if (!latest.ok) return `HTTP_${latest.status}`
+    return latest.body.action?.approval_status
+  }, {
+    message: `leased worker must finish action ${actionId}`,
+    timeout: 20_000,
+    intervals: [250, 500, 1_000],
+  }).toBe('EXECUTED')
+  return latest.body
 }
 
 /**
@@ -333,26 +348,20 @@ test.describe('Suite 4 — Full action lifecycle loop', () => {
     expect(artifact, 'execute response must include artifact').toBeTruthy()
     expect(artifact.artifact_type, 'artifact_type must be set').toBeTruthy()
 
-    // P1-2: Determine if we need manual confirmation
-    // VALIDATION_OUTREACH is a non-executor type → MANUAL_SEND_REQUIRED
-    // Real executor types → EXECUTED immediately
-    let finalExecutedId = _seedProposedId
-    if (execAction?.approval_status === 'MANUAL_SEND_REQUIRED') {
-      // Step 2b: Confirm manual execution (user manually performed the action)
-      // P0-2: confirmation: true is required — service rejects missing/false confirmation
-      const { ok: confirmOk, body: confirmBody } = await apiPost(
-        page,
-        `/v1/actions/${_seedProposedId}/confirm-manual-execution`,
-        {
-          confirmation: true,
-          result_summary: 'E2E test: confirmed manual execution of validation outreach.',
-        }
-      )
-      expect(confirmOk, 'Confirm manual execution must succeed').toBe(true)
-      expect(confirmBody.action?.approval_status, 'action must be EXECUTED after manual confirm').toBe('EXECUTED')
-    } else {
-      expect(execAction?.approval_status, 'real executor actions must be EXECUTED').toBe('EXECUTED')
-    }
+    // This fixture is intentionally manual. Live actions use a separate
+    // queue-only contract below and never become EXECUTED in this request.
+    expect(execAction?.approval_status).toBe('MANUAL_SEND_REQUIRED')
+    const finalExecutedId = _seedProposedId
+    const { ok: confirmOk, body: confirmBody } = await apiPost(
+      page,
+      `/v1/actions/${_seedProposedId}/confirm-manual-execution`,
+      {
+        confirmation: true,
+        result_summary: 'E2E test: confirmed manual execution of validation outreach.',
+      }
+    )
+    expect(confirmOk, 'Confirm manual execution must succeed').toBe(true)
+    expect(confirmBody.action?.approval_status, 'action must be EXECUTED after manual confirm').toBe('EXECUTED')
 
     // Step 3: Record outcome with evidence
     const { ok: outOk, body: outBody } = await apiPost(page, `/v1/actions/${finalExecutedId}/outcome`, {
@@ -553,11 +562,10 @@ test.describe('Suite 6 — P0-4: confirm-manual-execution must reject APPROVED (
     const { body: execBody } = await apiPost(page, `/v1/actions/${proposedId}/execute`)
     const actionAfterExec = execBody.action
 
-    // Only test confirm if execute transitioned to MANUAL_SEND_REQUIRED
-    if (actionAfterExec?.approval_status !== 'MANUAL_SEND_REQUIRED') {
-      // Real executor went straight to EXECUTED — skip confirm step
-      return
-    }
+    expect(
+      actionAfterExec?.approval_status,
+      'manual fixture must enter MANUAL_SEND_REQUIRED before confirmation'
+    ).toBe('MANUAL_SEND_REQUIRED')
 
     const { ok, body } = await apiPost(
       page,
@@ -655,11 +663,11 @@ test.describe('P2-1: execution_policy in execute response', () => {
 })
 
 // ---------------------------------------------------------------------------
-// P2-2: Sandbox executor — APPROVED → EXECUTING → EXECUTED (live path)
+// P2-2: Sandbox executor — 202 pending → leased worker → EXECUTED
 // ---------------------------------------------------------------------------
-test.describe('P2-2: Sandbox executor live path', () => {
+test.describe('@queue P2-2: Sandbox executor live path', () => {
 
-  test('SANDBOX_OUTREACH goes APPROVED → EXECUTED via sandbox executor (P2-2)', async ({ page }) => {
+  test('SANDBOX_OUTREACH is queued once and the worker delivers it (P2-2)', async ({ page }) => {
     const seedRes = await page.request.post('/api/v1/test/seed-sandbox-lifecycle', {
       headers: headersFor(),
     })
@@ -674,58 +682,80 @@ test.describe('P2-2: Sandbox executor live path', () => {
     })
     expect(approveRes.ok(), `approve must succeed, got ${approveRes.status()}`).toBe(true)
     const approveBody = await approveRes.json()
-    expect(approveBody.action?.approval_status, 'must be APPROVED after approve').toBe('APPROVED')
+    expect(
+      approveBody.action?.approval_status,
+      'approval must not contact the provider before explicit Execute authority'
+    ).toBe('APPROVED')
 
-    // Execute — must go directly to EXECUTED (no manual confirmation needed)
+    // Explicit Execute authority queues the live action without contacting the
+    // provider in this HTTP request. Only the leased worker may complete it.
     const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
       headers: headersFor(),
     })
-    expect(execRes.ok(), `execute must succeed, got ${execRes.status()}`).toBe(true)
+    expect(execRes.status(), 'first live execute must return HTTP 202 Accepted').toBe(202)
 
     const body = await execRes.json()
-    const resultAction = body.action
+    const observedArtifact = body.artifact
+    expect(observedArtifact, 'execute response must include an execution artifact').toBeTruthy()
+    expect(observedArtifact.execution_pending).toBe(true)
+    expect(observedArtifact.provider_contacted).toBe(false)
+    expect(observedArtifact.external_receipt_id).toBeUndefined()
 
-    expect(
-      resultAction?.approval_status,
-      `P2-2: sandbox executor must produce EXECUTED. Got: ${resultAction?.approval_status}`
-    ).toBe('EXECUTED')
-
-    const artifact = body.artifact
-    expect(artifact, 'execute response must include artifact').toBeTruthy()
-    expect(artifact.execution_mode, 'execution_mode must be LIVE_EXTERNAL_SEND').toBe('LIVE_EXTERNAL_SEND')
-    expect(artifact.executor_type, 'executor_type must be SANDBOX_WEBHOOK').toBe('SANDBOX_WEBHOOK')
-    expect(artifact.external_request_id, 'must have external_request_id').toBeTruthy()
-    expect(artifact.external_receipt_id, 'must have external_receipt_id').toBeTruthy()
-    expect(artifact.content_hash, 'must have content_hash').toBeTruthy()
-    expect(artifact.execution_started_at, 'must have execution_started_at').toBeTruthy()
-    expect(artifact.execution_finished_at, 'must have execution_finished_at').toBeTruthy()
-    expect(artifact.approval_id, 'must have approval_id').toBeTruthy()
-    expect(artifact.result_summary, 'must have result_summary').toBeTruthy()
-    expect(artifact.manual_confirmation_required, 'manual_confirmation_required must be false').toBe(false)
+    const completed = await waitForWorkerExecution(page, actionId)
+    const artifact = completed.artifact
+    expect(artifact.execution_mode).toBe('LIVE_EXTERNAL_SEND')
+    expect(artifact.executor_type).toBe('SANDBOX_WEBHOOK')
+    expect(artifact.external_request_id).toBeTruthy()
+    expect(artifact.external_receipt_id).toBeTruthy()
+    expect(artifact.content_hash).toBeTruthy()
+    expect(artifact.execution_started_at).toBeTruthy()
+    expect(artifact.execution_finished_at).toBeTruthy()
+    expect(artifact.approval_id).toBeTruthy()
+    expect(artifact.result_summary).toBeTruthy()
+    expect(artifact.manual_confirmation_required).toBe(false)
   })
 
   test('Sandbox executor: same action cannot execute twice (idempotency) (P2-2)', async ({ page }) => {
     const seedRes = await page.request.post('/api/v1/test/seed-sandbox-lifecycle', {
       headers: headersFor(),
     })
-    if (!seedRes.ok()) { test.skip(); return }
+    expect(seedRes.ok(), `seed-sandbox-lifecycle must succeed, got ${seedRes.status()}`).toBe(true)
     const seedBody = await seedRes.json()
     const actionId = seedBody.sandbox_action_id
+    expect(actionId, 'seed must return sandbox_action_id').toBeTruthy()
 
-    await page.request.post(`/api/v1/actions/${actionId}/approve`, { headers: headersFor() })
+    const approveRes = await page.request.post(`/api/v1/actions/${actionId}/approve`, {
+      headers: headersFor(),
+    })
+    expect(approveRes.ok(), `approve must succeed, got ${approveRes.status()}`).toBe(true)
+    expect((await approveRes.json()).action?.approval_status).toBe('APPROVED')
 
     const exec1 = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
       headers: headersFor(),
     })
-    expect(exec1.ok(), 'first execute must succeed').toBe(true)
+    expect(exec1.status(), 'first live execute must return HTTP 202 Accepted').toBe(202)
     const body1 = await exec1.json()
-    expect(body1.action?.approval_status, 'must be EXECUTED after first execute').toBe('EXECUTED')
+    expect(body1.artifact?.execution_pending).toBe(true)
+    expect(body1.artifact?.provider_contacted).toBe(false)
+    expect(body1.artifact?.external_receipt_id).toBeUndefined()
 
     const exec2 = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
       headers: headersFor(),
     })
-    expect(exec2.ok(), 'second execute must fail — action already EXECUTED').toBe(false)
-    expect([400, 409, 422]).toContain(exec2.status())
+    expect(exec2.ok(), 'repeated execute must reuse pending or terminal state').toBe(true)
+    expect([200, 202]).toContain(exec2.status())
+
+    const completed = await waitForWorkerExecution(page, actionId)
+    const receiptId = completed.artifact?.external_receipt_id
+    expect(receiptId, 'worker completion must expose one durable receipt').toBeTruthy()
+
+    const terminalRetry = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+    })
+    expect(terminalRetry.status(), 'terminal idempotent replay must return the saved result').toBe(200)
+    const terminalBody = await terminalRetry.json()
+    expect(terminalBody.action?.approval_status).toBe('EXECUTED')
+    expect(terminalBody.artifact?.external_receipt_id).toBe(receiptId)
   })
 
   test('VALIDATION_OUTREACH still → MANUAL_SEND_REQUIRED (sandbox does not affect other types) (P2-2)', async ({ page }) => {

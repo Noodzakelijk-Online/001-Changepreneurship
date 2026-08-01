@@ -2,10 +2,13 @@
 LLM Audit Logger - tracks LLM metadata for debugging and cost monitoring.
 Never stores founder prompts, responses, option values, or provider error text.
 """
-import os
 import json
+import logging
+import os
 from datetime import datetime
 from typing import Optional, Dict, Any
+
+logger = logging.getLogger(__name__)
 
 
 class LLMAuditLogger:
@@ -79,9 +82,12 @@ class LLMAuditLogger:
             
             with open(log_file, 'a', encoding='utf-8') as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + '\n')
-        except Exception as e:
+        except Exception as exc:
             # Don't fail requests due to logging issues
-            print(f"[LLM Audit] Failed to write log: {e}")
+            logger.warning(
+                "[LLM Audit] Failed to write log (error_type=%s)",
+                type(exc).__name__,
+            )
     
     def get_daily_stats(self, date_str: Optional[str] = None) -> Dict[str, Any]:
         """Get aggregated stats for a specific day."""
@@ -125,7 +131,10 @@ class LLMAuditLogger:
             if latencies:
                 stats["avg_latency_ms"] = sum(latencies) / len(latencies)
         
-        except Exception as e:
-            print(f"[LLM Audit] Failed to read stats: {e}")
+        except Exception as exc:
+            logger.warning(
+                "[LLM Audit] Failed to read stats (error_type=%s)",
+                type(exc).__name__,
+            )
         
         return stats

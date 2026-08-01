@@ -375,8 +375,13 @@ class PostJourneyRoadmapService:
         """
         try:
             return self._build(user_id, mode_id, state, phase7_report)
-        except Exception:
-            logger.exception('[PostJourneyRoadmap] build failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[PostJourneyRoadmap] build failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return self._empty_roadmap(mode_id)
 
     # -------------------------------------------------------------------------

@@ -314,8 +314,21 @@ def approve_deliverable(phase_key: str):
 
     try:
         model_class, label = _load_model(phase_key)
-    except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+    except ValueError:
+        return jsonify({
+            'error': 'Unknown phase key',
+            'error_code': 'UNKNOWN_DELIVERABLE_PHASE',
+        }), 400
+    except Exception as exc:
+        logger.error(
+            '[Deliverables] model lookup failed phase=%s error_type=%s',
+            phase_key,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Could not load deliverable',
+            'error_code': 'DELIVERABLE_LOOKUP_FAILED',
+        }), 500
 
     rec, venture = _find_deliverable(model_class, user.id)
     if not rec:
@@ -421,8 +434,21 @@ def regenerate_deliverable(phase_key: str):
 
     try:
         model_class, label = _load_model(phase_key)
-    except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+    except ValueError:
+        return jsonify({
+            'error': 'Unknown phase key',
+            'error_code': 'UNKNOWN_DELIVERABLE_PHASE',
+        }), 400
+    except Exception as exc:
+        logger.error(
+            '[Deliverables] model lookup failed phase=%s error_type=%s',
+            phase_key,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Could not load deliverable',
+            'error_code': 'DELIVERABLE_LOOKUP_FAILED',
+        }), 500
 
     rec, _ = _find_deliverable(model_class, user.id)
     if not rec:
@@ -472,8 +498,21 @@ def export_deliverable(phase_key: str):
 
     try:
         model_class, label = _load_model(phase_key)
-    except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+    except ValueError:
+        return jsonify({
+            'error': 'Unknown phase key',
+            'error_code': 'UNKNOWN_DELIVERABLE_PHASE',
+        }), 400
+    except Exception as exc:
+        logger.error(
+            '[Deliverables] model lookup failed phase=%s error_type=%s',
+            phase_key,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Could not load deliverable',
+            'error_code': 'DELIVERABLE_LOOKUP_FAILED',
+        }), 500
 
     rec, venture = _find_deliverable(model_class, user.id)
     if not rec:
@@ -796,4 +835,3 @@ def venture_snapshot_export():
     }
 
     return jsonify({'snapshot': snapshot}), 200
-

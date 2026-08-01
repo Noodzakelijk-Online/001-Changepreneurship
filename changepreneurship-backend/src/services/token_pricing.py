@@ -21,9 +21,9 @@ def _rate(name: str) -> float | None:
     try:
         value = float(raw)
     except ValueError as exc:
-        raise ValueError(f"{name} must be a positive number") from exc
-    if value < 0:
-        raise ValueError(f"{name} must not be negative")
+        raise ValueError(f"{name} must be a finite non-negative number") from exc
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{name} must be a finite non-negative number")
     return value
 
 
@@ -31,11 +31,13 @@ def configured() -> bool:
     return _rate(INPUT_RATE_ENV) is not None and _rate(OUTPUT_RATE_ENV) is not None
 
 
-def estimate_tokens(text: str) -> int:
-    """Conservative, provider-neutral quote estimate before a request exists."""
-    # Two characters per token deliberately over-reserves across common token
-    # encodings; settlement then returns the unused portion to the founder.
-    return max(1, math.ceil(len(text or "") / 2))
+def estimate_tokens(text: str, *, framing_tokens: int = 0) -> int:
+    """Hard upper bound for byte-fallback tokenizers plus fixed chat framing."""
+    if framing_tokens < 0:
+        raise ValueError("framing_tokens must not be negative")
+    # A byte-level fallback cannot emit more content tokens than UTF-8 bytes.
+    # Callers add a separate bound for their fixed role/header/priming shape.
+    return max(1, len((text or "").encode("utf-8")) + framing_tokens)
 
 
 def cost_eur(input_tokens: int, output_tokens: int) -> float:
@@ -46,8 +48,13 @@ def cost_eur(input_tokens: int, output_tokens: int) -> float:
     return ((max(0, input_tokens) * input_rate) + (max(0, output_tokens) * output_rate)) / 1_000_000
 
 
-def quote(text: str, max_output_tokens: int) -> Dict[str, int | float]:
-    input_tokens = estimate_tokens(text)
+def quote(
+    text: str,
+    max_output_tokens: int,
+    *,
+    framing_tokens: int = 0,
+) -> Dict[str, int | float]:
+    input_tokens = estimate_tokens(text, framing_tokens=framing_tokens)
     return {
         "input_tokens": input_tokens,
         "output_tokens": max(0, max_output_tokens),

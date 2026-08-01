@@ -84,7 +84,10 @@ def test_verify_session_rejects_a_cached_deleted_user(app, client, monkeypatch):
     )
 
     assert response.status_code == 401
-    assert response.json == {'error': 'Account has been deleted'}
+    assert response.json == {
+        'error': 'Account has been deleted',
+        'success': False,
+    }
 
 
 def test_legacy_user_routes_cannot_expose_or_create_another_users_account(client):
@@ -95,7 +98,10 @@ def test_legacy_user_routes_cannot_expose_or_create_another_users_account(client
     response = client.get(f"/api/users/{other['user']['id']}", headers=owner_headers)
 
     assert response.status_code == 403
-    assert response.json == {'error': 'Forbidden'}
+    assert response.json == {
+        'error': 'Forbidden',
+        'success': False,
+    }
 
     create_response = client.post('/api/users', headers=owner_headers, json={
         'username': 'bypassed_registration',

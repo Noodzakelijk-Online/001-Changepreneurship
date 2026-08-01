@@ -38,9 +38,34 @@ STATUS_REFUNDED = 'REFUNDED'
 STATUS_FAILED = 'FAILED'
 STATUS_CREDITED = 'CREDITED'
 
+AI_INSIGHTS_ATTEMPT_PREFIX = 'ai-insights-attempt:v1:'
+AI_INSIGHTS_CREDIT_DESCRIPTION = 'AI Insights Report token usage'
+
+CHECKOUT_STATUS_CREATING = 'CREATING'
+CHECKOUT_STATUS_OPEN = 'OPEN'
+CHECKOUT_STATUS_CREDITED = 'CREDITED'
+CHECKOUT_STATUS_EXPIRED = 'EXPIRED'
+CHECKOUT_STATUS_FAILED = 'FAILED'
+CHECKOUT_STATUS_RECONCILIATION_REQUIRED = 'RECONCILIATION_REQUIRED'
+CHECKOUT_BLOCKING_STATUSES = (
+    CHECKOUT_STATUS_CREATING,
+    CHECKOUT_STATUS_OPEN,
+    CHECKOUT_STATUS_RECONCILIATION_REQUIRED,
+)
+
 # A one-time introduction lets a founder experience a transparent receipt. It
 # is not a recurring subscription allowance and never unlocks feature tiers.
 INTRODUCTORY_CREDITS = 50
+
+
+def public_credit_description(description: str | None) -> str | None:
+    """Hide internal attempt-fence keys from founder-facing receipts."""
+    if (
+        isinstance(description, str)
+        and description.startswith(AI_INSIGHTS_ATTEMPT_PREFIX)
+    ):
+        return AI_INSIGHTS_CREDIT_DESCRIPTION
+    return description
 
 
 def billed_credits_for(actual_cost_eur: float) -> int:
@@ -71,12 +96,79 @@ class CreditAccount(db.Model):
         }
 
 
+class CreditCheckoutIntent(db.Model):
+    """Durable local counterpart of one Stripe-hosted credit Checkout Session."""
+    __tablename__ = 'credit_checkout_intent'
+    __table_args__ = (
+        db.UniqueConstraint(
+            'checkout_key',
+            name='uq_credit_checkout_intent_checkout_key',
+        ),
+        db.UniqueConstraint(
+            'provider_session_id',
+            name='uq_credit_checkout_intent_provider_session_id',
+        ),
+        db.CheckConstraint(
+            'credits > 0',
+            name='ck_credit_checkout_intent_positive_credits',
+        ),
+        db.CheckConstraint(
+            'amount_cents > 0',
+            name='ck_credit_checkout_intent_positive_amount',
+        ),
+        db.CheckConstraint(
+            "status IN ('CREATING', 'OPEN', 'CREDITED', 'EXPIRED', "
+            "'FAILED', 'RECONCILIATION_REQUIRED')",
+            name='ck_credit_checkout_intent_status',
+        ),
+        db.Index(
+            'ix_credit_checkout_intent_user_status',
+            'user_id',
+            'status',
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    checkout_key = db.Column(db.String(64), nullable=False)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey('user.id', ondelete='RESTRICT'),
+        nullable=False,
+    )
+    credits = db.Column(db.Integer, nullable=False)
+    amount_cents = db.Column(db.Integer, nullable=False)
+    currency = db.Column(db.String(3), nullable=False, default='eur')
+    status = db.Column(
+        db.String(32),
+        nullable=False,
+        default=CHECKOUT_STATUS_CREATING,
+    )
+    provider_session_id = db.Column(db.String(255), nullable=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    resolved_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+    )
+
+
 class CreditLedgerEntry(db.Model):
     """
     Immutable usage record — CEO §8.1 "usage ledger / receipt schema" (19736-19754).
     One row per metered action, whether it succeeded, failed, or was refunded.
     """
     __tablename__ = 'credit_ledger_entry'
+    __table_args__ = (
+        db.Index(
+            'ix_credit_ledger_entry_user_created_id',
+            'user_id',
+            'created_at',
+            'id',
+        ),
+    )
 
     id               = db.Column(db.Integer, primary_key=True)
     user_id          = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
@@ -102,7 +194,7 @@ class CreditLedgerEntry(db.Model):
             'id': self.id,
             'action_type': self.action_type,
             'category': self.category,
-            'description': self.description,
+            'description': public_credit_description(self.description),
             'actual_cost_eur': self.actual_cost_eur,
             'input_tokens': self.input_tokens,
             'output_tokens': self.output_tokens,

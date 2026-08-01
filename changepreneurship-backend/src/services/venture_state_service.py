@@ -98,8 +98,12 @@ class VentureStateService:
             self._persist_snapshot(user_id, state)
             state['_cache_hit'] = False
             return state
-        except Exception:
-            logger.exception('[VentureState] compute failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VentureState] compute failed user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return self._empty_state(user_id)
 
     # ------------------------------------------------------------------
@@ -852,7 +856,12 @@ class VentureStateService:
             from src.services.founder_operating_matrix_service import FounderOperatingMatrixService
             return FounderOperatingMatrixService().compute(user_id)
         except Exception as exc:
-            logger.exception('[VentureState] founder matrix failed user_id=%d', user_id)
+            logger.error(
+                '[VentureState] founder matrix failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'version': 'v1',
                 'primary_overlay': 'unknown_hybrid',
@@ -1112,7 +1121,10 @@ class VentureStateService:
             """Build canonical next-responsible-action object."""
             import hashlib, json as _json
             stable_key = f"{type_}:{extra.get('phase_id') or extra.get('phase', '')}"
-            nra_id = hashlib.md5(stable_key.encode()).hexdigest()[:12]
+            nra_id = hashlib.md5(
+                stable_key.encode(),
+                usedforsecurity=False,
+            ).hexdigest()[:12]
             return {
                 'id': nra_id,
                 'type': type_,
@@ -1263,10 +1275,12 @@ class VentureStateService:
                     readiness=pj.get('readiness', {}),
                     source='POST_JOURNEY_DECISION_ENGINE',
                 )
-            except Exception:
-                logger.exception(
+            except Exception as exc:
+                logger.error(
                     '[VentureState] PostJourneyDecisionService failed for user_id=%d, '
-                    'falling back to POST_JOURNEY_REVIEW_REQUIRED', user_id
+                    'error_type=%s; falling back to POST_JOURNEY_REVIEW_REQUIRED',
+                    user_id,
+                    type(exc).__name__,
                 )
                 return _nra(
                     'POST_JOURNEY_REVIEW_REQUIRED',
@@ -1413,8 +1427,13 @@ class VentureStateService:
             snapshot.computed_at = datetime.utcnow()
 
             db.session.commit()
-        except Exception:
-            logger.exception('[VentureState] Failed to persist snapshot user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VentureState] Failed to persist snapshot '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             db.session.rollback()
 
     def _is_fresh(self, snapshot: VentureStateSnapshot) -> bool:

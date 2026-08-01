@@ -1,7 +1,9 @@
+import logging
 from datetime import datetime
 
 import pytest
 
+from src.routes import privacy as privacy_routes
 from src.models.assessment import Assessment, AssessmentResponse, User, db
 from src.models.ecosystem import EvidenceLedgerEntry
 from src.models.external_connection import ExternalConnection as CanonicalExternalConnection
@@ -14,12 +16,21 @@ from src.models.mvp_infrastructure import (
     FounderReadinessProfile as MvpFounderReadinessProfile,
 )
 from src.models.onboarding import OnboardingSnapshot
+from src.models.notification import NotificationReminder
 from src.models.subscription import UserSubscription
 from src.models.ecosystem import VentureStateSnapshot
 from src.models.user_action import BlockerEvent, UserAction
 from src.models.venture import Venture
-from src.models.workspace import Workspace, WorkspaceMembership
+from src.models.workspace import (
+    Workspace,
+    WorkspaceAuditEvent,
+    WorkspaceInvitation,
+    WorkspaceMembership,
+    invitation_email_digest,
+)
 from src.services.data_privacy_service import DataPrivacyService
+from src.services.insights_report_service import InsightsReportService
+from src.services import credit_service
 
 
 def _register(client, username: str):
@@ -40,8 +51,124 @@ def _headers(registration: dict):
 def test_privacy_export_redacts_credentials_without_removing_usage_token_counts():
     assert DataPrivacyService._is_sensitive_export_column('session_token') is True
     assert DataPrivacyService._is_sensitive_export_column('encrypted_access_token') is True
+    assert DataPrivacyService._is_sensitive_export_column('claim_token') is True
     assert DataPrivacyService._is_sensitive_export_column('input_tokens') is False
     assert DataPrivacyService._is_sensitive_export_column('output_tokens') is False
+
+
+def test_privacy_export_redacts_notification_reminder_claim_token(app, client):
+    registration = _register(client, 'privacy_reminder_claim')
+    claimed_at = datetime(2026, 7, 31, 8, 15)
+    attempt_key = 'ai-insights-attempt:v1:' + ('b' * 64)
+    with app.app_context():
+        db.session.add(NotificationReminder(
+            user_id=registration['user']['id'],
+            title='Private reminder',
+            body='Follow up with a customer.',
+            due_at=datetime(2026, 8, 1, 9, 0),
+            status='PROCESSING',
+            claim_token='internal-worker-claim-token',
+            claimed_at=claimed_at,
+        ))
+        db.session.commit()
+        allowed, _info = credit_service.charge(
+            user_id=registration['user']['id'],
+            action_type='ai_insights_report',
+            category='AI_REASONING',
+            actual_cost_eur=0.10,
+            description='AI Insights Report token usage',
+            input_tokens=10,
+            output_tokens=10,
+            provider='groq',
+            model='test-model',
+            attempt_key=attempt_key,
+        )
+        assert allowed is True
+
+    response = client.get(
+        '/api/v1/privacy/export',
+        headers=_headers(registration),
+    )
+
+    assert response.status_code == 200
+    reminder = response.json['resources']['notification_reminder'][0]
+    assert reminder['title'] == 'Private reminder'
+    assert reminder['status'] == 'PROCESSING'
+    assert reminder['claimed_at'] == claimed_at.isoformat()
+    assert 'claim_token' not in reminder
+    assert 'claim_token' in reminder['_redacted_fields']
+    ledger = response.json['resources']['credit_ledger_entry'][0]
+    assert ledger['description'] == 'AI Insights Report token usage'
+    assert attempt_key not in response.get_data(as_text=True)
+
+
+def test_privacy_export_failure_hides_private_exception_details(
+    client,
+    monkeypatch,
+    caplog,
+):
+    registration = _register(client, 'privacy_export_failure')
+    private_detail = 'private-export-founder-data'
+
+    def fail_export(_user_id):
+        raise RuntimeError(private_detail)
+
+    monkeypatch.setattr(privacy_routes._privacy_svc, '_collect_export', fail_export)
+    with caplog.at_level(
+        logging.ERROR,
+        logger='src.services.data_privacy_service',
+    ):
+        response = client.get(
+            '/api/v1/privacy/export',
+            headers=_headers(registration),
+        )
+
+    assert response.status_code == 500
+    assert response.json == {
+        'error': 'Export failed — please try again',
+        'success': False,
+    }
+    assert 'RuntimeError' in caplog.text
+    assert private_detail not in caplog.text
+    assert private_detail not in response.get_data(as_text=True)
+
+
+def test_privacy_deletion_failure_hides_private_exception_details(
+    client,
+    monkeypatch,
+    caplog,
+):
+    registration = _register(client, 'privacy_deletion_failure')
+    private_detail = 'private-deletion-founder-data'
+
+    def fail_deletion(_user_id):
+        raise RuntimeError(private_detail)
+
+    monkeypatch.setattr(
+        privacy_routes._privacy_svc,
+        '_execute_deletion',
+        fail_deletion,
+    )
+    with caplog.at_level(
+        logging.ERROR,
+        logger='src.services.data_privacy_service',
+    ):
+        response = client.post(
+            '/api/v1/privacy/delete-account',
+            headers=_headers(registration),
+            json={'confirm': 'DELETE MY ACCOUNT'},
+        )
+
+    assert response.status_code == 500
+    assert response.json == {
+        'receipt_id': None,
+        'is_complete': False,
+        'error': 'Deletion failed — please contact support',
+        'success': False,
+    }
+    assert 'RuntimeError' in caplog.text
+    assert private_detail not in caplog.text
+    assert private_detail not in response.get_data(as_text=True)
 
 
 @pytest.mark.parametrize('path', (
@@ -57,6 +184,11 @@ def test_privacy_reads_require_authenticated_session(client, path):
 def test_privacy_export_contains_the_authenticated_users_profile_and_evidence(app, client):
     registration = _register(client, 'privacy_export_owner')
     with app.app_context():
+        user = db.session.get(User, registration['user']['id'])
+        user.last_login = datetime(2026, 7, 27, 12, 30)
+        user.user_type = 'career_switcher'
+        user.user_type_detected_at = datetime(2026, 7, 26, 8, 15)
+        user.user_type_confirmed = True
         db.session.add(EvidenceLedgerEntry(
             user_id=registration['user']['id'],
             evidence_type='customer_interview',
@@ -83,6 +215,12 @@ def test_privacy_export_contains_the_authenticated_users_profile_and_evidence(ap
     assert profile['email'] == 'privacy_export_owner@example.test'
     assert profile['username'] == 'privacy_export_owner'
     assert profile['created_at'] is not None
+    assert profile['last_login'] == '2026-07-27T12:30:00'
+    assert profile['user_type'] == 'career_switcher'
+    assert profile['user_type_detected_at'] == '2026-07-26T08:15:00'
+    assert profile['user_type_confirmed'] is True
+    assert 'password_hash' not in profile
+    assert 'password_hash' in profile['_redacted_fields']
     assert response.json['evidence'][0]['description'] == 'Interviewed a prospective customer.'
     onboarding = response.json['resources'][OnboardingSnapshot.__tablename__][0]
     assert onboarding['problem_statement'] == 'A private onboarding concern.'
@@ -151,13 +289,21 @@ def test_privacy_connected_accounts_reports_query_failures(app, client, monkeypa
     )
 
     assert response.status_code == 500
-    assert response.json == {'error': 'Connected accounts could not be loaded'}
+    assert response.json == {
+        'error': 'Connected accounts could not be loaded',
+        'success': False,
+    }
 
 
 def test_privacy_delete_requires_confirmation_and_invalidates_the_session(app, client):
     registration = _register(client, 'privacy_delete_owner')
     headers = _headers(registration)
     with app.app_context():
+        user = db.session.get(User, registration['user']['id'])
+        user.last_login = datetime(2026, 7, 27, 12, 30)
+        user.user_type = 'impact_founder'
+        user.user_type_detected_at = datetime(2026, 7, 26, 8, 15)
+        user.user_type_confirmed = True
         db.session.add(FounderReadinessProfile(user_id=registration['user']['id']))
         db.session.add(VentureStateSnapshot(
             user_id=registration['user']['id'],
@@ -202,6 +348,12 @@ def test_privacy_delete_requires_confirmation_and_invalidates_the_session(app, c
         assert user is not None
         assert user.email.endswith('@anonymized.invalid')
         assert user.username.startswith('deleted_')
+        assert user.password_hash == 'DELETED'
+        assert user.created_at is None
+        assert user.last_login is None
+        assert user.user_type is None
+        assert user.user_type_detected_at is None
+        assert user.user_type_confirmed is False
         assert FounderReadinessProfile.query.filter_by(user_id=user.id).count() == 0
         assert VentureStateSnapshot.query.filter_by(user_id=user.id).count() == 0
         assert MvpExternalConnection.query.filter_by(user_id=user.id).count() == 0
@@ -209,6 +361,102 @@ def test_privacy_delete_requires_confirmation_and_invalidates_the_session(app, c
         assert MvpFounderReadinessProfile.query.filter_by(user_id=user.id).count() == 0
         assert BlockerEvent.query.filter_by(user_id=user.id).count() == 0
         assert Venture.query.filter_by(user_id=user.id).count() == 0
+
+
+def test_privacy_delete_fences_and_removes_only_the_owners_insights_cache(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client, 'privacy_cache_owner')
+    owner_id = registration['user']['id']
+    other_id = owner_id + 1_000_000
+
+    class RecordingRedis:
+        def __init__(self):
+            self.values = {
+                f'insights:report:{owner_id}:first': 'private-report-one',
+                f'insights:report:{owner_id}:second': 'private-report-two',
+                f'insights:report:{other_id}:first': 'other-report',
+            }
+
+        def set(self, key, value):
+            self.values[key] = value
+            return True
+
+        def scan_iter(self, pattern):
+            prefix = pattern.removesuffix('*')
+            return [key for key in self.values if key.startswith(prefix)]
+
+        def delete(self, key):
+            return int(self.values.pop(key, None) is not None)
+
+    redis = RecordingRedis()
+    monkeypatch.setattr(
+        InsightsReportService,
+        '_get_redis',
+        lambda _service: redis,
+    )
+
+    deleted = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(registration),
+        json={'confirm': 'DELETE MY ACCOUNT'},
+    )
+
+    assert deleted.status_code == 200
+    assert deleted.json['is_complete'] is True
+    assert deleted.json['counts']['insights_report_cache_invalidated'] == 1
+    assert redis.values[f'insights:erasure:{owner_id}'] == '1'
+    assert not any(
+        key.startswith(f'insights:report:{owner_id}:')
+        for key in redis.values
+    )
+    assert redis.values[f'insights:report:{other_id}:first'] == 'other-report'
+
+
+def test_privacy_delete_fails_closed_when_insights_cache_cannot_be_fenced(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client, 'privacy_cache_failure')
+    owner_id = registration['user']['id']
+
+    class UnavailableRedis:
+        def set(self, _key, _value):
+            raise RuntimeError('cache unavailable')
+
+    monkeypatch.setattr(
+        InsightsReportService,
+        '_get_redis',
+        lambda _service: UnavailableRedis(),
+    )
+
+    response = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(registration),
+        json={'confirm': 'DELETE MY ACCOUNT'},
+    )
+
+    assert response.status_code == 500
+    assert response.json == {
+        'receipt_id': None,
+        'is_complete': False,
+        'error': (
+            'Deletion could not safely clear cached AI insights; '
+            'no account data was changed.'
+        ),
+        'errors': [{
+            'resource': 'insights_report_cache',
+            'code': 'delete_failed',
+        }],
+        'success': False,
+    }
+    with app.app_context():
+        user = db.session.get(User, owner_id)
+        assert user.email == 'privacy_cache_failure@example.test'
+        assert user.password_hash != 'DELETED'
 
 
 def test_privacy_delete_refuses_to_claim_success_while_a_recurring_subscription_is_active(app, client):
@@ -255,6 +503,31 @@ def test_deleted_account_cannot_receive_new_owner_rows(app):
         db.session.rollback()
 
         db.session.add(Workspace(name='must not survive account deletion', owner_id=user.id))
+        with pytest.raises(ValueError, match='deleted accounts cannot receive new data'):
+            db.session.commit()
+        db.session.rollback()
+
+        user.last_login = datetime.utcnow()
+        with pytest.raises(ValueError, match='deleted accounts cannot receive new data'):
+            db.session.commit()
+        db.session.rollback()
+
+        active_owner = User(
+            username='privacy_active_audit_owner',
+            email='privacy_active_audit_owner@example.test',
+            password_hash='hashed',
+        )
+        db.session.add(active_owner)
+        db.session.flush()
+        workspace = Workspace(name='Active audit workspace', owner_id=active_owner.id)
+        db.session.add(workspace)
+        db.session.flush()
+        db.session.add(WorkspaceAuditEvent(
+            workspace_id=workspace.id,
+            event_type='must_not_reference_deleted_actor',
+            actor_user_id=user.id,
+            subject_user_id=active_owner.id,
+        ))
         with pytest.raises(ValueError, match='deleted accounts cannot receive new data'):
             db.session.commit()
         db.session.rollback()
@@ -372,8 +645,55 @@ def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_me
             WorkspaceMembership(workspace_id=owned_workspace.id, user_id=member_id, role='member'),
             WorkspaceMembership(workspace_id=shared_workspace.id, user_id=shared_owner['user']['id'], role='owner'),
             WorkspaceMembership(workspace_id=shared_workspace.id, user_id=owner_id, role='reviewer'),
+            WorkspaceInvitation(
+                workspace_id=shared_workspace.id,
+                email_digest=invitation_email_digest(
+                    owner['user']['email'], app.config['SECRET_KEY']
+                ),
+                token_hash='1' * 64,
+                role='reviewer',
+                expires_at=datetime.max,
+            ),
+            WorkspaceInvitation(
+                workspace_id=shared_workspace.id,
+                email_digest=invitation_email_digest(
+                    member['user']['email'], app.config['SECRET_KEY']
+                ),
+                token_hash='2' * 64,
+                role='member',
+                status='ACCEPTED',
+                invited_by_user_id=owner_id,
+                accepted_by_user_id=member_id,
+                expires_at=datetime.max,
+            ),
+            WorkspaceAuditEvent(
+                workspace_id=shared_workspace.id,
+                event_type='review.approved',
+                actor_user_id=owner_id,
+                subject_user_id=member_id,
+            ),
+            WorkspaceAuditEvent(
+                workspace_id=shared_workspace.id,
+                event_type='review.submitted',
+                actor_user_id=member_id,
+                subject_user_id=owner_id,
+            ),
             UserAction(user_id=owner_id, workspace_id=owned_workspace.id, action_type='SEND_MESSAGE'),
-            UserAction(user_id=member_id, workspace_id=owned_workspace.id, action_type='SEND_MESSAGE'),
+            UserAction(
+                user_id=member_id,
+                workspace_id=owned_workspace.id,
+                action_type='SEND_MESSAGE',
+                audit_trail=[{
+                    'event': 'APPROVED',
+                    'at': '2026-07-28T00:00:00',
+                    'by': f'user:{owner_id}',
+                    'data': {
+                        'review_decision': 'approve',
+                        'reviewer_user_id': owner_id,
+                        'subject_user_id': member_id,
+                    },
+                }],
+            ),
         ))
         db.session.commit()
         owned_workspace_id = owned_workspace.id
@@ -384,6 +704,8 @@ def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_me
     assert exported.status_code == 200
     assert 'workspace' not in exported.json['resources']
     assert 'workspace_membership' not in exported.json['resources']
+    assert 'workspace_invitation' not in exported.json['resources']
+    assert 'workspace_audit_event' not in exported.json['resources']
     assert exported.json['owned_workspaces'] == [{
         'id': owned_workspace_id,
         'name': 'Private owner workspace',
@@ -428,11 +750,30 @@ def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_me
     assert deleted.json['is_complete'] is True
     assert deleted.json['counts']['workspace'] == 1
     assert deleted.json['counts']['workspace_membership'] == 3
+    assert deleted.json['counts']['workspace_invitation'] == 1
+    assert deleted.json['counts']['workspace_invitations_redacted'] == 1
+    assert deleted.json['counts']['workspace_audit_events_redacted'] == 2
+    assert deleted.json['counts']['user_action_audit_trails_redacted'] == 1
     assert deleted.json['counts']['workspace_action_links_cleared'] == 2
     with app.app_context():
         assert db.session.get(Workspace, owned_workspace_id) is None
         assert WorkspaceMembership.query.filter_by(workspace_id=owned_workspace_id).count() == 0
         assert db.session.get(Workspace, shared_workspace_id) is not None
         assert WorkspaceMembership.query.filter_by(workspace_id=shared_workspace_id, user_id=owner_id).count() == 0
+        surviving_invitation = WorkspaceInvitation.query.filter_by(
+            workspace_id=shared_workspace_id
+        ).one()
+        assert surviving_invitation.invited_by_user_id is None
+        assert surviving_invitation.accepted_by_user_id == member_id
+        audit_events = WorkspaceAuditEvent.query.filter_by(
+            workspace_id=shared_workspace_id
+        ).order_by(WorkspaceAuditEvent.id).all()
+        assert audit_events[0].actor_user_id is None
+        assert audit_events[0].subject_user_id == member_id
+        assert audit_events[1].actor_user_id == member_id
+        assert audit_events[1].subject_user_id is None
         member_action = UserAction.query.filter_by(user_id=member_id).one()
         assert member_action.workspace_id is None
+        assert member_action.audit_trail[0]['by'] == 'deleted_user'
+        assert member_action.audit_trail[0]['data']['reviewer_user_id'] is None
+        assert member_action.audit_trail[0]['data']['subject_user_id'] == member_id

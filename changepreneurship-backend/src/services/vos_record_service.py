@@ -59,8 +59,12 @@ class VentureOperatingRecordService:
             risks       = self._summarise_risks(user_id, venture_id)
             decisions   = self._summarise_decisions(user_id, venture_id)
             recent      = self._recent_changes(user_id, venture_id)
-        except Exception:
-            logger.exception('[VOS] error building summary for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] error building summary user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             assumptions = contacts = outreach = risks = decisions = {}
             recent = []
 
@@ -72,8 +76,13 @@ class VentureOperatingRecordService:
             integrations   = self._summarise_integrations(user_id, venture_id)
             approvals      = self._summarise_approvals(user_id, venture_id)
             versions       = self._summarise_versions(user_id, venture_id)
-        except Exception:
-            logger.exception('[VOS] error building extended summary for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] error building extended summary '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             relationships = tasks = documents = metrics = integrations = approvals = versions = {}
 
         return {
@@ -167,8 +176,13 @@ class VentureOperatingRecordService:
                 '[VOS] assumption %s for user=%d action=%d',
                 new_status, user_id, action.id,
             )
-        except Exception:
-            logger.exception('[VOS] could not record assumption for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record assumption '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_outreach_from_outcome(
         self,
@@ -250,8 +264,12 @@ class VentureOperatingRecordService:
                 self.record_relationship_from_reply(
                     user_id, venture_id, action, contact_id, outcome_type, phase=phase
                 )
-        except Exception:
-            logger.exception('[VOS] could not record outreach for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record outreach user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_decision_from_outcome(
         self,
@@ -303,8 +321,12 @@ class VentureOperatingRecordService:
                 '[VOS] decision %s for user=%d action=%d',
                 decision_type, user_id, action.id,
             )
-        except Exception:
-            logger.exception('[VOS] could not record decision for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record decision user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     # ------------------------------------------------------------------
     # Private summarisers
@@ -603,8 +625,13 @@ class VentureOperatingRecordService:
             db.session.add(rec)
             db.session.commit()
             logger.info('[VOS] TaskRecord PROPOSED for user=%d action=%d', user_id, action.id)
-        except Exception:
-            logger.exception('[VOS] could not create TaskRecord PROPOSED user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not create TaskRecord PROPOSED '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_action_approved(
         self,
@@ -643,8 +670,13 @@ class VentureOperatingRecordService:
             db.session.add(approval)
             db.session.commit()
             logger.info('[VOS] ApprovalRecord ACTION for user=%d action=%d', user_id, action.id)
-        except Exception:
-            logger.exception('[VOS] could not record action approval user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record action approval '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_manual_execution_started(
         self,
@@ -665,8 +697,13 @@ class VentureOperatingRecordService:
                 task.updated_at = datetime.utcnow()
                 db.session.commit()
                 logger.info('[VOS] TaskRecord IN_PROGRESS for user=%d action=%d', user_id, action.id)
-        except Exception:
-            logger.exception('[VOS] could not update TaskRecord IN_PROGRESS user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not update TaskRecord IN_PROGRESS '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_manual_execution_confirmed(
         self,
@@ -702,8 +739,13 @@ class VentureOperatingRecordService:
             db.session.add(metric)
             db.session.commit()
             logger.info('[VOS] TaskRecord COMPLETED + MetricRecord for user=%d action=%d', user_id, action.id)
-        except Exception:
-            logger.exception('[VOS] could not record manual execution confirmed user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record manual execution confirmed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_deliverable_approved(
         self,
@@ -781,8 +823,13 @@ class VentureOperatingRecordService:
 
             db.session.commit()
             logger.info('[VOS] ApprovalRecord DELIVERABLE for user=%d phase=%s', user_id, phase_key)
-        except Exception:
-            logger.exception('[VOS] could not record deliverable approval user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record deliverable approval '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_deliverable_exported(
         self,
@@ -824,8 +871,13 @@ class VentureOperatingRecordService:
 
             db.session.commit()
             logger.info('[VOS] DocumentRecord GENERATED for user=%d phase=%s', user_id, phase_key)
-        except Exception:
-            logger.exception('[VOS] could not record deliverable export user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record deliverable export '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_operating_plan_approved(
         self,
@@ -942,8 +994,13 @@ class VentureOperatingRecordService:
                 '[VOS] operating plan activated user_id=%d doc=%d tasks=%d decision=%d',
                 user_id, doc.id, len(created['task_ids']), decision.id
             )
-        except Exception:
-            logger.exception('[VOS] could not record operating plan approval user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record operating plan approval '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
         return created
 
     def record_metric_event(
@@ -984,8 +1041,14 @@ class VentureOperatingRecordService:
             db.session.add(metric)
             db.session.commit()
             logger.info('[VOS] MetricRecord %s for user=%d', metric_type, user_id)
-        except Exception:
-            logger.exception('[VOS] could not record metric %s user_id=%d', metric_type, user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record metric %s '
+                'user_id=%d error_type=%s',
+                metric_type,
+                user_id,
+                type(exc).__name__,
+            )
 
     # ------------------------------------------------------------------
     # P1-2: IntegrationRecord write paths (from connected accounts)
@@ -1035,8 +1098,13 @@ class VentureOperatingRecordService:
                 db.session.add(rec)
             db.session.commit()
             logger.info('[VOS] IntegrationRecord CONNECTED user=%d platform=%s', user_id, platform)
-        except Exception:
-            logger.exception('[VOS] could not record integration connected user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record integration connected '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     def record_integration_revoked(
         self,
@@ -1065,8 +1133,13 @@ class VentureOperatingRecordService:
                 existing.updated_at = datetime.utcnow()
                 db.session.commit()
             logger.info('[VOS] IntegrationRecord %s user=%d platform=%s', reason, user_id, platform)
-        except Exception:
-            logger.exception('[VOS] could not record integration revoked user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record integration revoked '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     # ------------------------------------------------------------------
     # P1-3: VersionRecord write paths (from deliverable approve/export)
@@ -1109,8 +1182,13 @@ class VentureOperatingRecordService:
                 '[VOS] VersionRecord %s for user=%d target=%s id=%s',
                 change_reason, user_id, target_type, target_id,
             )
-        except Exception:
-            logger.exception('[VOS] could not record version created user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record version created '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     # ------------------------------------------------------------------
     # P1-5: ContactRecord + RelationshipRecord write paths from outreach
@@ -1170,8 +1248,13 @@ class VentureOperatingRecordService:
             db.session.commit()
             logger.info('[VOS] ContactRecord for user=%d action=%d', user_id, action.id)
             return contact_id
-        except Exception:
-            logger.exception('[VOS] could not create ContactRecord user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not create ContactRecord '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return None
 
     def record_relationship_from_reply(
@@ -1224,8 +1307,13 @@ class VentureOperatingRecordService:
                 db.session.add(rec)
             db.session.commit()
             logger.info('[VOS] RelationshipRecord %s for user=%d action=%d', outcome_type, user_id, action.id)
-        except Exception:
-            logger.exception('[VOS] could not record relationship user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VOS] could not record relationship '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
 
     # ------------------------------------------------------------------
     # P1-1: Operational status audit

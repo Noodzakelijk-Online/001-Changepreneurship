@@ -42,26 +42,22 @@ export default async function globalSetup() {
   // Also save storageState (cookies, etc.)
   await page.context().storageState({ path: STATE })
 
-  // ── Fetch draft_phase3 token via API ──────────────────────────────────────
-  try {
-    const apiResp = await page.request.post(`${BASE}/api/auth/login`, {
-      data: { email: DRAFT_CREDS.username + '@changepreneurship.test', password: DRAFT_CREDS.password },
-    })
-    if (apiResp.ok()) {
-      const body = await apiResp.json()
-      const draftToken = body.session_token
-      if (draftToken) {
-        writeFileSync(DRAFT_TOKEN_FILE, draftToken)
-        console.log('[globalSetup] draft_phase3 token saved:', DRAFT_TOKEN_FILE)
-      } else {
-        console.warn('[globalSetup] draft_phase3 login returned no session_token')
-      }
-    } else {
-      console.warn('[globalSetup] draft_phase3 login failed:', apiResp.status())
-    }
-  } catch (err) {
-    console.warn('[globalSetup] draft_phase3 login error:', err.message)
+  // ── Fetch required draft_phase3 fixture token via API ─────────────────────
+  const apiResp = await page.request.post(`${BASE}/api/auth/login`, {
+    data: { email: DRAFT_CREDS.username + '@changepreneurship.test', password: DRAFT_CREDS.password },
+  })
+  if (!apiResp.ok()) {
+    throw new Error(
+      `[globalSetup] required draft_phase3 fixture login failed with HTTP ${apiResp.status()}`
+    )
   }
+  const body = await apiResp.json()
+  const draftToken = body.session_token
+  if (!draftToken) {
+    throw new Error('[globalSetup] required draft_phase3 fixture returned no session_token')
+  }
+  writeFileSync(DRAFT_TOKEN_FILE, draftToken)
+  console.log('[globalSetup] draft_phase3 token saved:', DRAFT_TOKEN_FILE)
 
   await browser.close()
   console.log('[globalSetup] Done | token file:', TOKEN_FILE)

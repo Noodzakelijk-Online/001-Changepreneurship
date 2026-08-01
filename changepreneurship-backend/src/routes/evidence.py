@@ -440,8 +440,12 @@ def get_evidence_gaps():
     try:
         gaps = _analysis_svc.get_gaps(user.id)
         return jsonify(gaps), 200
-    except Exception:
-        logger.exception('[Evidence] gaps failed user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Evidence] gaps failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to compute evidence gaps'}), 500
 
 

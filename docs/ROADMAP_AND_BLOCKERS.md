@@ -1,15 +1,22 @@
 # Roadmap And Blocked Items
 
-PDF phase: 099 — Roadmap and blocked items
+**PDF phase:** 099 — Roadmap and blocked items
 
-| Order | Work | Status / unblocker |
+**Status:** Implemented; Phase-116 closeout is in progress
+
+| Order | Work | Current state |
 | --- | --- | --- |
-| 1 | Retire or harden unused `src/main_v2.py` | Open: it contains token-fragment logging and older security behavior. |
-| 2 | Authorize a non-production environment file and Docker daemon | Blocked: required for Compose/readiness/Playwright evidence. |
-| 3 | Run the authenticated browser critical path and manual recovery checks | Blocked by item 2. |
-| 4 | Verify an approved, consented, metered provider request and provider-account limits | Blocked by real account credentials/approval. |
-| 5 | Verify Stripe/webhook and PostgreSQL migration/backup/restore behavior in an approved environment | Blocked by account/infrastructure access. |
-| 6 | Collect remote CI, deployed readiness, canary, rollback, and incident evidence | Blocked by deployment authority. |
-| 7 | Resolve legal/license, retention, authorization-matrix, performance, and worker exit conditions | Open: see `TECHNICAL_DEBT_REGISTER.md`. |
+| 1 | Freeze one reviewed candidate | Pending: concurrent Phase-116 implementation/review changes must settle without losing user work. |
+| 2 | Run exact-candidate automated and database gates | In progress: PostgreSQL migration/concurrency, schema-drift, backup/restore, retention, pagination, and local production-shaped query-plan evidence pass; production/full-development frontend, Playwright, and backend dependency audits are clean. Full backend/frontend/lint/build/security/compliance reruns remain. |
+| 3 | Run local browser and visual gates | Pending: canonical Playwright `all`/`compat` and required 390×844, 768×1024, 1366×768, and 1920×1080 review. |
+| 4 | Reconcile all completion evidence | Pending: matrix, trace, verification, no-excuses search, test totals, clean-clone proof, and code graph must name the frozen revision. |
+| 5 | Push PR #12 and obtain green required checks | Pending until the reviewed candidate is committed and pushed. |
+| 6 | Run the mandatory Oracle audit and remediate | Pending until after the PR push; the supplied conversation must receive the PR link and final goal question. |
 
-No item is complete from a source review alone when its unblocker requires real-world evidence.
+The obsolete `src/main_v2.py` entry point, the unknown frontend license, the
+missing retention/support implementations, and the queue-helper-only worker
+description are resolved and are no longer blockers.
+
+The real LLM/provider connection, real deployed external-environment proof,
+independent non-technical-user result, and real Stripe event are user-excluded
+scope exceptions. They remain unclaimed, not blocked roadmap items.

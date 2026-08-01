@@ -157,18 +157,18 @@ function LandingPage() {
         <HeroBackdrop nodes={animatedNodes} />
 
         <nav className="relative z-20 border-b border-white/10 bg-[#04070f]/45 backdrop-blur-xl">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-            <Link to="/" className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-cyan-300/40 bg-cyan-300/10">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-3 py-3 sm:px-6 sm:py-4 lg:px-8">
+            <Link to="/" className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan-300/40 bg-cyan-300/10 sm:h-10 sm:w-10">
                 <Sparkles className="h-5 w-5 text-cyan-200" />
               </div>
-              <div>
-                <div className="text-lg font-semibold tracking-normal">Changepreneurship</div>
-                <div className="text-xs text-slate-300">Venture operating system</div>
+              <div className="min-w-0">
+                <div className="truncate text-base font-semibold tracking-normal sm:text-lg">Changepreneurship</div>
+                <div className="hidden text-xs text-slate-300 sm:block">Venture operating system</div>
               </div>
             </Link>
 
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-3">
               {isAuthenticated ? (
                 <>
                   <Link to="/dashboard" className="hidden sm:block">
@@ -184,13 +184,17 @@ function LandingPage() {
                   <Button
                     variant="ghost"
                     onClick={() => openAuth('login')}
-                    className="text-slate-200 hover:bg-white/10 hover:text-white"
+                    className="px-2 text-slate-200 hover:bg-white/10 hover:text-white sm:px-4"
                   >
                     Log in
                   </Button>
-                  <Button onClick={() => openAuth('register')} className="gap-2 bg-cyan-500 text-slate-950 hover:bg-cyan-300">
+                  <Button
+                    aria-label="Start your readiness check"
+                    onClick={() => openAuth('register')}
+                    className="gap-2 bg-cyan-500 px-2 text-slate-950 hover:bg-cyan-300 sm:px-4"
+                  >
                     <Rocket className="h-4 w-4" />
-                    Start
+                    <span className="sr-only sm:not-sr-only">Start</span>
                   </Button>
                 </>
               )}

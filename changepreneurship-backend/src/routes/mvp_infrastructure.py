@@ -10,13 +10,21 @@ integrations yet:
 5. Expose one canonical journey state for the MVP user experience.
 """
 
+import logging
 import os
 from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 from src.models.assessment import db
-from src.models.mvp_infrastructure import (
+from src.models.data_consent_log import (
+    ALL_CATEGORIES,
+    LEGAL_BASIS_CONSENT,
+    LEGAL_BASIS_CONTRACT,
+    REQUIRED_FOR_SERVICE,
     DataConsentLog,
+    record_consent as record_canonical_consent,
+)
+from src.models.mvp_infrastructure import (
     ExternalConnection,
     FounderReadinessProfile,
     PhaseGate,
@@ -31,6 +39,9 @@ from src.utils.auth import verify_session_token
 from src.utils.production_config import is_production_environment
 
 mvp_bp = Blueprint("mvp_infrastructure", __name__)
+logger = logging.getLogger(__name__)
+_MAX_DATABASE_INTEGER_ID = 2_147_483_647
+_MAX_PAGE_SIZE = 100
 
 
 def _mock_features_enabled() -> bool:
@@ -54,6 +65,104 @@ def _get_user_action_or_404(action_id: int, user_id: int):
     return action, None
 
 
+def _owned_reference_or_404(model, user_id: int, value, label: str):
+    if value is None:
+        return None, None
+    if isinstance(value, int) and not isinstance(value, bool):
+        record_id = value
+    elif (
+        isinstance(value, str)
+        and value.isascii()
+        and value.isdigit()
+        and len(value) <= len(str(_MAX_DATABASE_INTEGER_ID))
+    ):
+        record_id = int(value)
+    else:
+        record_id = 0
+    record = None
+    if 0 < record_id <= _MAX_DATABASE_INTEGER_ID:
+        record = model.query.filter_by(id=record_id, user_id=user_id).first()
+    if record is None:
+        return None, (jsonify({"error": f"{label} not found"}), 404)
+    return record, None
+
+
+def _paginate_collection(query, collection_key, *order_by):
+    """Return the established bounded collection contract."""
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        per_page = min(
+            max(int(request.args.get("per_page", 20)), 1),
+            _MAX_PAGE_SIZE,
+        )
+    except (TypeError, ValueError):
+        per_page = 20
+
+    total = query.count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    records = (
+        query.order_by(*order_by)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    return {
+        collection_key: [record.to_dict() for record in records],
+        "count": total,
+        "page": page,
+        "per_page": per_page,
+        "pages": pages,
+        "has_next": page < pages,
+        "has_previous": page > 1,
+    }
+
+
+def _action_state_conflict(
+    user_id: int,
+    action_id: int,
+    operation: str,
+    error: ActionStateError,
+):
+    db.session.rollback()
+    logger.warning(
+        "MVP action transition rejected user_id=%s action_id=%s "
+        "operation=%s error_type=%s",
+        user_id,
+        action_id,
+        operation,
+        type(error).__name__,
+    )
+    return jsonify({
+        "error": "Action transition is not allowed in its current state",
+        "error_code": "ACTION_STATE_CONFLICT",
+    }), 409
+
+
+def _action_operation_failure(
+    user_id: int,
+    action_id: int,
+    operation: str,
+    error: Exception,
+):
+    db.session.rollback()
+    logger.error(
+        "MVP action operation failed user_id=%s action_id=%s "
+        "operation=%s error_type=%s",
+        user_id,
+        action_id,
+        operation,
+        type(error).__name__,
+    )
+    return jsonify({
+        "error": "Action operation failed",
+        "error_code": "ACTION_OPERATION_FAILED",
+    }), 500
+
+
 @mvp_bp.route("/journey-state", methods=["GET", "POST"])
 def get_journey_state():
     """Return the canonical MVP user journey state.
@@ -70,7 +179,15 @@ def get_journey_state():
         return error_response
 
     data = request.get_json(silent=True) or {}
-    venture_id = data.get("venture_id") or request.args.get("venture_id", type=int)
+    venture_value = data.get("venture_id")
+    if venture_value is None:
+        venture_value = request.args.get("venture_id")
+    venture, error_response = _owned_reference_or_404(
+        Venture, user.id, venture_value, "Venture"
+    )
+    if error_response:
+        return error_response
+    venture_id = venture.id if venture else None
     create_action = bool(data.get("create_action", False) or request.args.get("create_action") == "true")
 
     try:
@@ -85,7 +202,12 @@ def get_journey_state():
         return jsonify({"success": True, "journey_state": state})
     except Exception as exc:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
+        logger.error(
+            "MVP journey state failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({"success": False, "error": "Internal server error"}), 500
 
 
 @mvp_bp.route("/bootstrap-from-assessment", methods=["POST"])
@@ -96,7 +218,12 @@ def bootstrap_from_assessment():
         return error_response
 
     data = request.get_json() or {}
-    venture_id = data.get("venture_id")
+    venture, error_response = _owned_reference_or_404(
+        Venture, user.id, data.get("venture_id"), "Venture"
+    )
+    if error_response:
+        return error_response
+    venture_id = venture.id if venture else None
     create_action = bool(data.get("create_action", False))
 
     try:
@@ -126,7 +253,12 @@ def bootstrap_from_assessment():
         return jsonify(response)
     except Exception as exc:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
+        logger.error(
+            "MVP assessment bootstrap failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({"success": False, "error": "Internal server error"}), 500
 
 
 @mvp_bp.route("/ventures", methods=["POST"])
@@ -154,8 +286,15 @@ def list_ventures():
     if error_response:
         return error_response
 
-    ventures = Venture.query.filter_by(user_id=user.id).order_by(Venture.created_at.desc()).all()
-    return jsonify({"success": True, "ventures": [venture.to_dict() for venture in ventures]})
+    return jsonify({
+        "success": True,
+        **_paginate_collection(
+            Venture.query.filter_by(user_id=user.id),
+            "ventures",
+            Venture.created_at.desc(),
+            Venture.id.desc(),
+        ),
+    })
 
 
 @mvp_bp.route("/readiness-profile", methods=["POST"])
@@ -165,7 +304,12 @@ def upsert_readiness_profile():
         return error_response
 
     data = request.get_json() or {}
-    venture_id = data.get("venture_id")
+    venture, error_response = _owned_reference_or_404(
+        Venture, user.id, data.get("venture_id"), "Venture"
+    )
+    if error_response:
+        return error_response
+    venture_id = venture.id if venture else None
 
     profile = FounderReadinessProfile.query.filter_by(user_id=user.id, venture_id=venture_id).first()
     if not profile:
@@ -216,7 +360,12 @@ def decide_next_step():
         return error_response
 
     data = request.get_json() or {}
-    venture_id = data.get("venture_id")
+    venture, error_response = _owned_reference_or_404(
+        Venture, user.id, data.get("venture_id"), "Venture"
+    )
+    if error_response:
+        return error_response
+    venture_id = venture.id if venture else None
     create_action = bool(data.get("create_action", False))
 
     profile = FounderReadinessProfile.query.filter_by(user_id=user.id, venture_id=venture_id).first()
@@ -247,9 +396,14 @@ def create_phase_gate():
         return error_response
 
     data = request.get_json() or {}
+    venture, error_response = _owned_reference_or_404(
+        Venture, user.id, data.get("venture_id"), "Venture"
+    )
+    if error_response:
+        return error_response
     gate = PhaseGate(
         user_id=user.id,
-        venture_id=data.get("venture_id"),
+        venture_id=venture.id if venture else None,
         phase_id=data.get("phase_id") or "self_discovery",
         gate_status=data.get("gate_status") or "open",
         blocking_dimension=data.get("blocking_dimension"),
@@ -271,8 +425,15 @@ def list_phase_gates():
     query = PhaseGate.query.filter_by(user_id=user.id)
     if venture_id:
         query = query.filter_by(venture_id=venture_id)
-    gates = query.order_by(PhaseGate.created_at.desc()).all()
-    return jsonify({"success": True, "phase_gates": [gate.to_dict() for gate in gates]})
+    return jsonify({
+        "success": True,
+        **_paginate_collection(
+            query,
+            "phase_gates",
+            PhaseGate.created_at.desc(),
+            PhaseGate.id.desc(),
+        ),
+    })
 
 
 @mvp_bp.route("/actions", methods=["POST"])
@@ -284,16 +445,31 @@ def propose_action():
     data = request.get_json() or {}
     if not data.get("action_type") or not data.get("title"):
         return jsonify({"error": "action_type and title are required"}), 400
+    venture, error_response = _owned_reference_or_404(
+        Venture, user.id, data.get("venture_id"), "Venture"
+    )
+    if error_response:
+        return error_response
+    external_connection, error_response = _owned_reference_or_404(
+        ExternalConnection,
+        user.id,
+        data.get("external_account_id"),
+        "External connection",
+    )
+    if error_response:
+        return error_response
 
     action = ActionEngine().propose_action(
         user_id=user.id,
-        venture_id=data.get("venture_id"),
+        venture_id=venture.id if venture else None,
         action_type=data["action_type"],
         title=data["title"],
         description=data.get("description"),
         proposed_content=data.get("proposed_content") or {},
         external_platform=data.get("external_platform"),
-        external_account_id=data.get("external_account_id"),
+        external_account_id=(
+            external_connection.id if external_connection else None
+        ),
         estimated_cost=data.get("estimated_cost"),
     )
     return jsonify({"success": True, "action": action.to_dict()}), 201
@@ -309,8 +485,15 @@ def list_actions():
     query = UserAction.query.filter_by(user_id=user.id)
     if venture_id:
         query = query.filter_by(venture_id=venture_id)
-    actions = query.order_by(UserAction.created_at.desc()).all()
-    return jsonify({"success": True, "actions": [action.to_dict() for action in actions]})
+    return jsonify({
+        "success": True,
+        **_paginate_collection(
+            query,
+            "actions",
+            UserAction.created_at.desc(),
+            UserAction.id.desc(),
+        ),
+    })
 
 
 @mvp_bp.route("/actions/<int:action_id>", methods=["GET"])
@@ -344,7 +527,9 @@ def edit_action(action_id):
         )
         return jsonify({"success": True, "action": action.to_dict()})
     except ActionStateError as exc:
-        return jsonify({"error": str(exc)}), 409
+        return _action_state_conflict(user.id, action_id, "edit", exc)
+    except Exception as exc:
+        return _action_operation_failure(user.id, action_id, "edit", exc)
 
 
 @mvp_bp.route("/actions/<int:action_id>/approve", methods=["POST"])
@@ -366,7 +551,9 @@ def approve_action(action_id):
         )
         return jsonify({"success": True, "action": action.to_dict()})
     except ActionStateError as exc:
-        return jsonify({"error": str(exc)}), 409
+        return _action_state_conflict(user.id, action_id, "approve", exc)
+    except Exception as exc:
+        return _action_operation_failure(user.id, action_id, "approve", exc)
 
 
 @mvp_bp.route("/actions/<int:action_id>/reject", methods=["POST"])
@@ -384,7 +571,9 @@ def reject_action(action_id):
         action = ActionEngine().reject_action(action=action, user_id=user.id, reason=data.get("reason"))
         return jsonify({"success": True, "action": action.to_dict()})
     except ActionStateError as exc:
-        return jsonify({"error": str(exc)}), 409
+        return _action_state_conflict(user.id, action_id, "reject", exc)
+    except Exception as exc:
+        return _action_operation_failure(user.id, action_id, "reject", exc)
 
 
 @mvp_bp.route("/actions/<int:action_id>/cancel", methods=["POST"])
@@ -402,7 +591,9 @@ def cancel_action(action_id):
         action = ActionEngine().cancel_action(action=action, user_id=user.id, reason=data.get("reason"))
         return jsonify({"success": True, "action": action.to_dict()})
     except ActionStateError as exc:
-        return jsonify({"error": str(exc)}), 409
+        return _action_state_conflict(user.id, action_id, "cancel", exc)
+    except Exception as exc:
+        return _action_operation_failure(user.id, action_id, "cancel", exc)
 
 
 @mvp_bp.route("/actions/<int:action_id>/execute-mock", methods=["POST"])
@@ -427,7 +618,14 @@ def execute_mock_action(action_id):
         )
         return jsonify({"success": True, "action": action.to_dict()})
     except ActionStateError as exc:
-        return jsonify({"error": str(exc)}), 409
+        return _action_state_conflict(user.id, action_id, "execute_mock", exc)
+    except Exception as exc:
+        return _action_operation_failure(
+            user.id,
+            action_id,
+            "execute_mock",
+            exc,
+        )
 
 
 @mvp_bp.route("/external-connections/stub", methods=["POST"])
@@ -462,8 +660,15 @@ def list_external_connections():
     if error_response:
         return error_response
 
-    connections = ExternalConnection.query.filter_by(user_id=user.id).order_by(ExternalConnection.created_at.desc()).all()
-    return jsonify({"success": True, "external_connections": [connection.to_dict() for connection in connections]})
+    return jsonify({
+        "success": True,
+        **_paginate_collection(
+            ExternalConnection.query.filter_by(user_id=user.id),
+            "external_connections",
+            ExternalConnection.created_at.desc(),
+            ExternalConnection.id.desc(),
+        ),
+    })
 
 
 @mvp_bp.route("/consent", methods=["POST"])
@@ -472,21 +677,53 @@ def record_consent():
     if error_response:
         return error_response
 
-    data = request.get_json() or {}
-    if not data.get("data_category"):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request body must be a JSON object"}), 400
+    category = data.get("data_category")
+    if category is None or category == "":
         return jsonify({"error": "data_category is required"}), 400
+    if not isinstance(category, str):
+        return jsonify({"error": "data_category must be a string"}), 400
+    category = category.strip()
+    if not category:
+        return jsonify({"error": "data_category is required"}), 400
+    if category not in ALL_CATEGORIES:
+        return jsonify({"error": "Unknown consent category"}), 400
+    consent_given = data.get("consent_given")
+    if not isinstance(consent_given, bool):
+        return jsonify({"error": "consent_given must be a boolean"}), 400
+    if not consent_given and category in REQUIRED_FOR_SERVICE:
+        return jsonify({
+            "error": (
+                f"{category} is required for the service and cannot be revoked"
+            )
+        }), 400
 
-    consent_given = bool(data.get("consent_given"))
-    consent = DataConsentLog(
-        user_id=user.id,
-        data_category=data["data_category"],
-        consent_given=consent_given,
-        consent_text_version=data.get("consent_text_version") or "mvp-v1",
-        legal_basis=data.get("legal_basis") or "explicit_consent",
-        consented_at=datetime.utcnow() if consent_given else None,
-        revoked_at=datetime.utcnow() if not consent_given else None,
+    text_version = data.get("consent_text_version")
+    if text_version is None:
+        text_version = "mvp-v1"
+    if (
+        not isinstance(text_version, str)
+        or not text_version.strip()
+        or len(text_version.strip()) > 20
+    ):
+        return jsonify({
+            "error": "consent_text_version must be a non-empty string of at most 20 characters"
+        }), 400
+
+    consent = record_canonical_consent(
+        user.id,
+        category,
+        consent_given,
+        legal_basis=(
+            LEGAL_BASIS_CONTRACT
+            if consent_given and category in REQUIRED_FOR_SERVICE
+            else LEGAL_BASIS_CONSENT
+        ),
+        text_version=text_version.strip(),
+        context={"source": "legacy_mvp_consent_endpoint"},
     )
-    db.session.add(consent)
     db.session.commit()
     return jsonify({"success": True, "consent": consent.to_dict()}), 201
 
@@ -497,5 +734,12 @@ def list_consent():
     if error_response:
         return error_response
 
-    logs = DataConsentLog.query.filter_by(user_id=user.id).order_by(DataConsentLog.created_at.desc()).all()
-    return jsonify({"success": True, "consent_logs": [log.to_dict() for log in logs]})
+    return jsonify({
+        "success": True,
+        **_paginate_collection(
+            DataConsentLog.query.filter_by(user_id=user.id),
+            "consent_logs",
+            DataConsentLog.consented_at.desc(),
+            DataConsentLog.id.desc(),
+        ),
+    })

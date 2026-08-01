@@ -1,6 +1,6 @@
 # Threat Model And Security Design Review
 
-**Review date:** 2026-07-23
+**Review date:** 2026-07-29
 **Scope:** the current React browser client, Caddy reverse proxy, Flask API,
 PostgreSQL/Redis dependencies, and optional Stripe and LLM integrations.
 
@@ -27,17 +27,18 @@ or provider output.
 
 | Threat | Current design and evidence | Residual risk / release requirement |
 | --- | --- | --- |
-| Cross-account reads or mutations | Authenticated routes derive the actor from [`verify_session_token`](../changepreneurship-backend/src/utils/auth.py). Canonical action access filters by both action and owner in [`UserActionService`](../changepreneurship-backend/src/services/user_action_service.py). Direct isolation and action-authorization tests cover this boundary. | The legacy route surface is broad; add route-by-route authorization coverage when changing an owner-scoped endpoint. |
+| Cross-account reads or mutations | A central API boundary permits anonymous access only to named auth/health/preflight and signed-callback endpoints. A live URL-map regression sends both missing and invalid tokens to every other registered API method. Retained owner-scoped services and workspace/review routes have direct isolation tests. | The route inventory proves authentication, not every authenticated resource predicate. Require owner/non-owner coverage whenever an owner-scoped route or query changes. |
 | Session theft or cross-site state changes | Production requires a secret key and explicit HTTPS origins. State-changing requests reject a mismatched exact `Origin` or parsed `Referer`; API/Caddy responses deny framing and set restrictive browser headers. | Browser-cookie issuance and a live proxy deployment have not been tested. Before cookie-auth becomes the primary flow, add CSRF-token or same-site-cookie verification and browser coverage for requests with missing `Origin`/`Referer`. |
 | Test helpers or simulated execution exposed in production | Startup validation rejects production test helpers, sandbox execution, mock LLMs, and disabled rate limits. Conditional blueprint registration keeps helpers out of ordinary production processes. | Deployment configuration must be verified in the actual secret store and container image. |
 | Secret leakage | Production configuration rejects placeholder secrets; the repository ignores secret/runtime artifacts. Provider status is redacted configuration presence only. | Protected-store access policy, rotation, and revocation are operational controls; follow [`CREDENTIAL_ROTATION_RUNBOOK.md`](CREDENTIAL_ROTATION_RUNBOOK.md). |
-| Unsafe upload / parser abuse | Resume upload requires authentication, permits only PDF/TXT, bounds request and file size, sanitizes the filename, and delegates signature/page/text checks before analysis. | No antivirus or asynchronous malware-scanning pipeline exists. Keep uploads out of public serving paths and add scanning before storing arbitrary new file types. |
+| Unsafe upload / parser abuse | Resume upload requires authentication, permits only PDF/TXT, bounds request and file size, sanitizes the filename, validates signature/page/text structure, and scans the bounded in-memory stream through a dependency-free ClamAV protocol client. Production fails closed when scanning is disabled, unavailable, or malformed. | A real scanner/deployment result is one of the excluded external-environment proofs. Keep uploads out of public serving paths and repeat the same fail-closed review before accepting or storing another file class. |
 | AI data disclosure, unmetered use, or fabricated output | Provider-backed insights require authenticated AI-processing consent, a rate limit, configured token prices, credit reservation/settlement, and truthful fallback/refund behaviour. Generic unmetered live calls are blocked. | Perform one authorized non-production request using a protected credential and inspect only redacted operational evidence. Provider output remains untrusted advisory content. |
 | Billing/webhook forgery | Checkout uses Stripe-hosted Checkout. Webhooks require signature verification, paid payment mode, expected metadata/currency/amount, and idempotent credit grant. | A signed Stripe test event and account-level webhook configuration remain unverified. |
-| Unauthorized outbound action | `UserActionService` requires an owner-scoped, approved, non-stale action. The policy service requires a healthy permitted connection; the safe default is a manual handoff. | Do not add a live executor without a threat review of its token storage, destination allowlist, idempotency, audit trail, and rollback behaviour. |
-| Denial of service or dependency outage | Flask-Limiter protects sensitive routes and production rejects disabled rate limiting. Upload and AI endpoints have bounded limits; readiness separates process liveness from dependency health. | Redis behaviour, proxy limits, and rate-limit effectiveness need Docker/deployed-environment validation. |
+| Unauthorized or duplicate outbound action | `UserActionService` requires an owner-scoped, approved, non-stale action. Workspace review forbids self-review and records reviewer identity/reason. Live execution is queue-only; the worker rechecks policy, uses leases/claim fencing, bounded retries, stable idempotency keys, durable receipts, ambiguous-delivery reconciliation, and an operator safety stop. Signed sandbox callbacks bind the action/owner and fail closed. | Do not add another executor without the same destination, credential, idempotency, receipt, revocation, audit, retry, and stop controls. A real delivery result remains excluded external proof. |
+| Denial of service or dependency outage | Flask-Limiter protects sensitive routes and production rejects disabled rate limiting. Upload, AI, collection, notification, and review endpoints have bounded limits/pagination. Redis clients use bounded connection/socket timeouts; liveness is separate from dependency readiness; both action and reminder workers have bounded polling/recovery behavior. | Proxy and production-volume effectiveness remain deployed-runtime evidence and are not inferred from local tests. |
 | Transport/UI injection | Caddy exposes the API through the proxy; Compose binds the backend to loopback. API and proxy headers constrain framing, MIME sniffing, CSP, referrer data, and browser hardware permissions. | Confirm deployed TLS, HSTS, Caddy hostname, and frontend CSP against the actual public origin. |
-| Database migration/data integrity failure | Migrations and current-record constraints are regression-tested; privacy deletion is designed to fail closed on a purge error. | Historical fresh-install migration coverage and PostgreSQL migration rehearsal remain incomplete. |
+| Database migration/data integrity failure | The migration graph is single-headed at `data_consent_append_only`; current-record and founder-profile uniqueness constraints reconcile older rows before enforcing uniqueness. PostgreSQL 16.14 upgrade/downgrade/re-upgrade and founder concurrency passed, `flask db check` reported no drift, an isolated restore recovered 87 application tables/86 sequences, OID-verified retention passed, and 200,000-row-per-collection query plans had no temp spill. | Repeat affected database gates if migrations/database code changes after candidate freeze. Local query-plan evidence is not deployed-production capacity proof. |
+| Support or retention tooling leaks founder data | The support-bundle command accepts only a consent reference, hashes it, allowlists metadata/status/error-code fields, rejects repository/symlink output paths, writes atomically with owner-only permissions, and suppresses raw failures. Retention cleanup is dry-run first, legal-hold aware, limited to approved transient classes, and commits bounded pages with explicit partial/rerun evidence. Its PostgreSQL test creates a UUID database through an explicit admin URL/confirmation and verifies the database OID before forced drop. | Keep founder content and identifiers outside support bundles, and do not add a retention class without an approved schedule, legal-hold rule, backup-erasure path, and focused regression. |
 
 ## Design Decisions
 
@@ -47,6 +48,8 @@ or provider output.
   key is not evidence of reachability or authorization.
 - External delivery is manual by default. A successful manual confirmation is
   a founder assertion, not proof of third-party delivery.
+- Live external delivery is accepted only through the durable queue/receipt
+  boundary; an HTTP `202` means pending work, never completed delivery.
 - Operational credentials belong in a protected deployment store, never in
   source, test output, logs, or user-facing status endpoints.
 - Security-sensitive production configuration fails startup instead of falling
@@ -62,8 +65,9 @@ for the following gates:
 2. Confirm public TLS/proxy headers and exact allowed origins from a browser.
 3. Run the non-production Stripe and provider checks described in their
    respective runbooks, recording no secrets or founder content.
-4. Run PostgreSQL migration and backup/restore rehearsals on an isolated
-   environment.
+4. Preserve the passing isolated PostgreSQL migration, concurrency,
+   backup/restore, retention, and pagination evidence; rerun affected gates if
+   the release candidate changes.
 5. Run dependency, license, and external penetration-test review appropriate
    to the deployed surface.
 
@@ -81,7 +85,19 @@ for the following gates:
   and [`billing.py`](../changepreneurship-backend/src/routes/billing.py) —
   consent, metering, provider, and payment paths.
 - [`user_action_service.py`](../changepreneurship-backend/src/services/user_action_service.py)
-  and [`action_execution_policy.py`](../changepreneurship-backend/src/services/action_execution_policy.py)
-  — action authorization and execution boundary.
+  [`action_execution_policy.py`](../changepreneurship-backend/src/services/action_execution_policy.py),
+  [`action_queue_worker.py`](../changepreneurship-backend/src/services/action_queue_worker.py),
+  and [`review_queue.py`](../changepreneurship-backend/src/routes/review_queue.py)
+  — action authorization, human review, queueing, receipt reconciliation, and
+  execution boundary.
+- [`api_auth_contract.py`](../changepreneurship-backend/src/utils/api_auth_contract.py)
+  and [`test_phase009_route_error_contract.py`](../changepreneurship-backend/tests/test_phase009_route_error_contract.py)
+  — explicit anonymous-route allowlist and registered-route authentication/error
+  inventory.
+- [`data_retention_service.py`](../changepreneurship-backend/src/services/data_retention_service.py),
+  [`support_bundle_service.py`](../changepreneurship-backend/src/services/support_bundle_service.py),
+  and [`operator_safety_stop.py`](../changepreneurship-backend/src/utils/operator_safety_stop.py)
+  — bounded cleanup, metadata-only support evidence, and fail-closed emergency
+  controls.
 - Existing focused security, privacy, authorization, upload, provider, and
   production-configuration tests listed in [`ACCEPTANCE_TESTS.md`](ACCEPTANCE_TESTS.md).

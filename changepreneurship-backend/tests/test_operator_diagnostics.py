@@ -18,4 +18,7 @@ def test_platform_diagnostics_require_a_real_admin_authorization_model(client):
     )
 
     assert response.status_code == 403
-    assert response.json == {'error': 'Platform diagnostics require an administrator role.'}
+    assert response.json == {
+        'error': 'Platform diagnostics require an administrator role.',
+        'success': False,
+    }

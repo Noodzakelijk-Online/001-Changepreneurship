@@ -3,21 +3,21 @@ VOS (Venture Operating System) API — Sprint S4-2 + P1-1
 =========================================================
 Endpoints:
   GET  /api/v1/vos/summary             — compact operating record summary
-  GET  /api/v1/vos/assumptions         — all assumption records
-  GET  /api/v1/vos/contacts            — all contact records
-  GET  /api/v1/vos/outreach            — all outreach records
-  GET  /api/v1/vos/risks               — all risk records
-  GET  /api/v1/vos/decisions           — all decision records
+  GET  /api/v1/vos/assumptions         — paged assumption records
+  GET  /api/v1/vos/contacts            — paged contact records
+  GET  /api/v1/vos/outreach            — paged outreach records
+  GET  /api/v1/vos/risks               — paged risk records
+  GET  /api/v1/vos/decisions           — paged decision records
   POST /api/v1/vos/assumptions         — create assumption record manually
   POST /api/v1/vos/risks               — create risk record manually
   POST /api/v1/vos/decisions           — create decision record manually
-  GET  /api/v1/vos/relationships       — all relationship records
-  GET  /api/v1/vos/tasks               — all task records
-  GET  /api/v1/vos/documents           — all document records
-  GET  /api/v1/vos/metrics             — all metric records
-  GET  /api/v1/vos/integrations        — all integration records
-  GET  /api/v1/vos/approvals           — all approval records
-  GET  /api/v1/vos/versions            — all version records
+  GET  /api/v1/vos/relationships       — paged relationship records
+  GET  /api/v1/vos/tasks               — paged task records
+  GET  /api/v1/vos/documents           — paged document records
+  GET  /api/v1/vos/metrics             — paged metric records
+  GET  /api/v1/vos/integrations        — paged integration records
+  GET  /api/v1/vos/approvals           — paged approval records
+  GET  /api/v1/vos/versions            — paged version records
 """
 import logging
 from datetime import datetime
@@ -46,6 +46,40 @@ def _get_venture_id(user_id: int) -> int | None:
         return v.id if v else None
     except Exception:
         return None
+
+
+def _paginate_collection(query, collection_key, *order_by, extra=None):
+    """Return a deterministic bounded page while preserving VOS response keys."""
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        per_page = min(max(int(request.args.get('per_page', 20)), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 20
+
+    total = query.count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    records = (
+        query.order_by(*order_by)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    payload = {
+        collection_key: [record.to_dict() for record in records],
+        'count': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+    }
+    if extra:
+        payload.update(extra)
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -81,8 +115,12 @@ def vos_summary():
     # P1-1: per-family operational status audit
     try:
         record_operational_status = _vos_service.compute_operational_status(user.id, venture_id)
-    except Exception:
-        logger.exception('[VOS] operational status computation failed user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[VOS] operational status computation failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         record_operational_status = []
     summary['record_operational_status'] = record_operational_status
 
@@ -153,33 +191,18 @@ def list_assumptions():
     }
     if sort not in orderings:
         sort = 'newest'
-    try:
-        page = max(int(request.args.get('page', 1)), 1)
-    except (TypeError, ValueError):
-        page = 1
-    try:
-        per_page = min(max(int(request.args.get('per_page', 20)), 1), 100)
-    except (TypeError, ValueError):
-        per_page = 20
-
-    total = q.count()
     tested_count = q.filter(AssumptionRecord.status != 'UNTESTED').count()
     ai_count = q.filter(AssumptionRecord.assumption_type == 'AI_RESEARCH').count()
-    pages = (total + per_page - 1) // per_page
-    page = min(page, pages) if pages else 1
-    recs = q.order_by(*orderings[sort]).offset((page - 1) * per_page).limit(per_page).all()
-    return jsonify({
-        'assumptions': [r.to_dict() for r in recs],
-        'count': total,
-        'tested_count': tested_count,
-        'ai_count': ai_count,
-        'page': page,
-        'per_page': per_page,
-        'pages': pages,
-        'has_next': page < pages,
-        'has_previous': page > 1,
-        'sort': sort,
-    }), 200
+    return jsonify(_paginate_collection(
+        q,
+        'assumptions',
+        *orderings[sort],
+        extra={
+            'tested_count': tested_count,
+            'ai_count': ai_count,
+            'sort': sort,
+        },
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -292,8 +315,12 @@ def list_contacts():
     q = ContactRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(ContactRecord.updated_at.desc()).all()
-    return jsonify({'contacts': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'contacts',
+        ContactRecord.updated_at.desc(),
+        ContactRecord.id.desc(),
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -311,8 +338,12 @@ def list_outreach():
     q = OutreachRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(OutreachRecord.updated_at.desc()).all()
-    return jsonify({'outreach': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'outreach',
+        OutreachRecord.updated_at.desc(),
+        OutreachRecord.id.desc(),
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -330,8 +361,13 @@ def list_risks():
     q = RiskRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(RiskRecord.severity.desc(), RiskRecord.updated_at.desc()).all()
-    return jsonify({'risks': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'risks',
+        RiskRecord.severity.desc(),
+        RiskRecord.updated_at.desc(),
+        RiskRecord.id.desc(),
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -350,8 +386,8 @@ def create_risk():
     if not text:
         return jsonify({'error': 'risk_text is required'}), 400
 
-    severity = int(data.get('severity', 3))
-    if not 1 <= severity <= 5:
+    severity = data.get('severity', 3)
+    if type(severity) is not int or not 1 <= severity <= 5:
         return jsonify({'error': 'severity must be 1–5'}), 400
 
     from src.models.vos_records import RiskRecord
@@ -387,8 +423,12 @@ def list_decisions():
     q = DecisionRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(DecisionRecord.updated_at.desc()).all()
-    return jsonify({'decisions': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'decisions',
+        DecisionRecord.updated_at.desc(),
+        DecisionRecord.id.desc(),
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -441,8 +481,12 @@ def list_relationships():
     q = RelationshipRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(RelationshipRecord.updated_at.desc()).all()
-    return jsonify({'relationships': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'relationships',
+        RelationshipRecord.updated_at.desc(),
+        RelationshipRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/tasks', methods=['GET'])
@@ -457,8 +501,13 @@ def list_tasks():
     q = TaskRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(TaskRecord.priority.desc(), TaskRecord.updated_at.desc()).all()
-    return jsonify({'tasks': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'tasks',
+        TaskRecord.priority.desc(),
+        TaskRecord.updated_at.desc(),
+        TaskRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/documents', methods=['GET'])
@@ -473,8 +522,12 @@ def list_documents():
     q = DocumentRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(DocumentRecord.updated_at.desc()).all()
-    return jsonify({'documents': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'documents',
+        DocumentRecord.updated_at.desc(),
+        DocumentRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/metrics', methods=['GET'])
@@ -489,8 +542,12 @@ def list_metrics():
     q = MetricRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(MetricRecord.recorded_at.desc()).all()
-    return jsonify({'metrics': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'metrics',
+        MetricRecord.recorded_at.desc(),
+        MetricRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/integrations', methods=['GET'])
@@ -505,8 +562,12 @@ def list_integrations():
     q = IntegrationRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(IntegrationRecord.updated_at.desc()).all()
-    return jsonify({'integrations': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'integrations',
+        IntegrationRecord.updated_at.desc(),
+        IntegrationRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/approvals', methods=['GET'])
@@ -521,8 +582,12 @@ def list_approvals():
     q = ApprovalRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(ApprovalRecord.updated_at.desc()).all()
-    return jsonify({'approvals': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'approvals',
+        ApprovalRecord.updated_at.desc(),
+        ApprovalRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/versions', methods=['GET'])
@@ -537,5 +602,9 @@ def list_versions():
     q = VersionRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(VersionRecord.created_at.desc()).all()
-    return jsonify({'versions': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'versions',
+        VersionRecord.created_at.desc(),
+        VersionRecord.id.desc(),
+    )), 200

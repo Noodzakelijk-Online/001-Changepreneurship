@@ -13,7 +13,7 @@ from flask import Blueprint, request, jsonify
 from src.models.assessment import db
 from src.models.assessment import Assessment
 from src.models.founder_profile import FounderReadinessProfile, PhaseGate, initialize_phase_gates
-from src.models.user_action import UserAction, AUTO_APPROVE
+from src.models.user_action import UserAction
 from src.services.phase1_rule_engine import Phase1RuleEngine, LEVEL_HARD_STOP, LEVEL_HARD_BLOCK
 from src.services.phase1_narrative_service import Phase1NarrativeService
 from src.utils.auth import verify_session_token
@@ -24,6 +24,38 @@ logger = logging.getLogger(__name__)
 phase1_bp = Blueprint('phase1', __name__)
 _rule_engine = Phase1RuleEngine()
 _narrative_service = Phase1NarrativeService()
+
+
+def _paginate_history(query, *order_by):
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    per_page_arg = request.args.get('per_page')
+    if per_page_arg is None:
+        per_page_arg = request.args.get('limit', 100)
+    try:
+        per_page = min(max(int(per_page_arg), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 100
+
+    total = query.count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    rows = (
+        query.order_by(*order_by)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    return rows, {
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+    }
 
 
 @phase1_bp.route('/phase1/report', methods=['GET'])
@@ -109,8 +141,13 @@ def get_phase1_report():
         state = VentureStateService().get_or_compute(user.id)
         flat['source_version'] = state.get('source_version')
         flat['founder_matrix'] = state.get('founder_matrix')
-    except Exception:
-        logger.exception("Could not attach Venture State metadata to phase1 report")
+    except Exception as exc:
+        logger.warning(
+            "Could not attach Venture State metadata to phase1 report "
+            "user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
 
     return jsonify(flat), 200
 
@@ -140,8 +177,12 @@ def submit_phase1():
     try:
         result = _rule_engine.evaluate_all(data)
     except Exception as exc:
-        logger.exception("Phase1RuleEngine failed for user %s: %s", user_id, exc)
-        return jsonify({'error': 'Rule engine evaluation failed', 'detail': str(exc)}), 500
+        logger.error(
+            "Phase1RuleEngine failed user_id=%s error_type=%s",
+            user_id,
+            type(exc).__name__,
+        )
+        return jsonify({'error': 'Rule engine evaluation failed'}), 500
 
     # --- Layer 2: Persist to DB ---
     # TASK-04: capture previous profile score BEFORE creating new version
@@ -162,7 +203,12 @@ def submit_phase1():
     try:
         profile = _upsert_profile(user_id, result, data)
     except Exception as exc:
-        logger.exception("Failed to persist FounderReadinessProfile for user %s: %s", user_id, exc)
+        logger.error(
+            "Failed to persist FounderReadinessProfile "
+            "user_id=%s error_type=%s",
+            user_id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to save assessment profile'}), 500
 
     # TASK-04: fire change impact trigger when financial score changes materially (CEO §3.5)
@@ -203,14 +249,23 @@ def submit_phase1():
         assessment.completed_at = assessment.completed_at or profile.created_at
         db.session.commit()
     except Exception as exc:
-        logger.warning("Could not upsert Assessment record for phase1 submit: %s", exc)
+        logger.warning(
+            "Could not upsert Phase 1 Assessment record "
+            "user_id=%s error_type=%s",
+            user_id,
+            type(exc).__name__,
+        )
         db.session.rollback()
 
     # --- Layer 4 (gate management) runs before AI to avoid spending tokens on hard-stops ---
     try:
         gates = _update_phase_gates(user_id, result)
     except Exception as exc:
-        logger.exception("Phase gate update failed for user %s: %s", user_id, exc)
+        logger.warning(
+            "Phase gate update failed user_id=%s error_type=%s",
+            user_id,
+            type(exc).__name__,
+        )
         gates = {}  # Non-fatal — return what we have
 
     # --- Action Loop: auto-create first UserAction based on routing ---
@@ -219,13 +274,21 @@ def submit_phase1():
         if result.overall_level < LEVEL_HARD_STOP:
             first_action = _create_first_action(user_id, result, profile)
     except Exception as exc:
-        logger.warning("Action loop failed for user %s: %s ΓÇö skipping", user_id, exc)
+        logger.warning(
+            "Action loop failed user_id=%s error_type=%s — skipping",
+            user_id,
+            type(exc).__name__,
+        )
 
     # --- Layer 3: AI Narrative (after rule engine, may fail gracefully) ---
     try:
         narrative = _narrative_service.generate_narrative(result, data)
     except Exception as exc:
-        logger.warning("Narrative service failed for user %s: %s ΓÇö using fallback", user_id, exc)
+        logger.warning(
+            "Narrative service failed user_id=%s error_type=%s — using fallback",
+            user_id,
+            type(exc).__name__,
+        )
         narrative = {
             'founder_readiness_narrative': '',
             'primary_strength': '',
@@ -283,28 +346,8 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
     Create a new versioned FounderReadinessProfile, marking any existing
     profiles for this user as is_latest=False.
     """
-    # Determine next version number
-    latest = (
-        FounderReadinessProfile.query
-        .filter_by(user_id=user_id)
-        .order_by(FounderReadinessProfile.version.desc())
-        .first()
-    )
-    next_version = (latest.version + 1) if latest else 1
-
-    # Mark all previous profiles as not latest
-    if latest:
-        (
-            FounderReadinessProfile.query
-            .filter_by(user_id=user_id, is_latest=True)
-            .update({'is_latest': False})
-        )
-
-    profile = FounderReadinessProfile(
-        user_id=user_id,
-        version=next_version,
-        is_latest=True,
-
+    profile, _created = FounderReadinessProfile.create_latest(
+        user_id,
         # Dimension scores
         financial_readiness_score=result.financial.score,
         financial_readiness_level=result.financial.level,
@@ -345,7 +388,6 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
         overload_signal_detected=result.overload_signal,
         detected_scenario=result.detected_scenario,
     )
-    db.session.add(profile)
     db.session.commit()
     return profile
 
@@ -430,7 +472,6 @@ def _create_first_action(user_id: int, result, profile: FounderReadinessProfile)
         }
 
     # Dedup: skip if same action_type already PROPOSED or APPROVED for this user today
-    from datetime import date
     existing = (
         UserAction.query
         .filter(
@@ -741,16 +782,16 @@ def update_runway():
 @phase1_bp.route('/phase1/history', methods=['GET'])
 @limiter.limit('60 per hour')
 def get_phase1_history():
-    """Return all FounderReadinessProfile versions for the authenticated user, newest first."""
+    """Return a bounded page of the authenticated user's profile history."""
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
 
-    profiles = (
+    profiles, pagination = _paginate_history(
         FounderReadinessProfile.query
-        .filter_by(user_id=user.id)
-        .order_by(FounderReadinessProfile.version.desc())
-        .all()
+        .filter_by(user_id=user.id),
+        FounderReadinessProfile.version.desc(),
+        FounderReadinessProfile.id.desc(),
     )
     return jsonify({
         'phase': 1,
@@ -767,4 +808,5 @@ def get_phase1_history():
             }
             for p in profiles
         ],
+        **pagination,
     }), 200

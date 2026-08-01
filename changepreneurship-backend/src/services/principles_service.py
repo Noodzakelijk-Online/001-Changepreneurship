@@ -27,8 +27,11 @@ class PrinciplesService:
                     self._principles = json.load(f)
             else:
                 self._principles = []
-        except Exception as e:
-            logger.error(f"Error loading principles: {e}")
+        except Exception as exc:
+            logger.error(
+                "Principles loading failed (error_type=%s)",
+                type(exc).__name__,
+            )
             self._principles = []
 
     def get_all_principles(self) -> List[Dict]:

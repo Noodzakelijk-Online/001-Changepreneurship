@@ -2,9 +2,13 @@
 AI Recommendations Engine
 Generates personalized business recommendations based on user assessment responses
 """
+import logging
 from typing import Dict, List, Any, Optional
 from datetime import datetime
 from ..models.assessment import db, User, Assessment, AssessmentResponse
+
+logger = logging.getLogger(__name__)
+
 
 class AIRecommendationsEngine:
     """
@@ -60,8 +64,11 @@ class AIRecommendationsEngine:
                 'ai_confidence': self._calculate_confidence(user_data)
             }
             
-        except Exception as e:
-            print(f"Error generating recommendations: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Recommendation generation failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return self._generate_onboarding_recommendations()
     
     def _get_user_assessment_data(self, user_id: int) -> Optional[Dict]:
@@ -102,8 +109,11 @@ class AIRecommendationsEngine:
             
             return user_data
             
-        except Exception as e:
-            print(f"Error retrieving user data: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Recommendation data retrieval failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return None
     
     def _analyze_founder_profile(self, user_data: Dict) -> Dict[str, Any]:

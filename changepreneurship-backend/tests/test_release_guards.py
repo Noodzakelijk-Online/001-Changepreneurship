@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from src.models.assessment import User, db
 from migrate_upgrade import get_head_revision
+from src.models.assessment import User, db
 
 
 def _register(client, username: str):
@@ -36,7 +36,7 @@ def test_legacy_user_delete_is_retired_without_deleting_account(app, client):
 
 
 def test_migration_bootstrap_targets_the_current_migration_head():
-    assert get_head_revision() == 'workspace_action_review_queue'
+    assert get_head_revision() == 'data_consent_append_only'
 
 
 def test_legacy_dashboard_test_data_routes_are_hidden_without_explicit_test_helpers(client, monkeypatch):
@@ -50,7 +50,10 @@ def test_legacy_dashboard_test_data_routes_are_hidden_without_explicit_test_help
     ):
         response = getattr(client, method)(path)
         assert response.status_code == 404
-        assert response.json == {'error': 'Endpoint not found'}
+        assert response.json == {
+            'error': 'Endpoint not found',
+            'success': False,
+        }
 
 
 def test_legacy_main_v2_entrypoint_is_retired():

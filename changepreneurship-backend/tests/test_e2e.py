@@ -170,11 +170,14 @@ class TestFullUserJourney:
             headers=headers, json=prototype_testing_data)
         assert phase7.status_code in [200, 201]
         
-        # Step 10: Verify final state (100% progress)
+        # Step 10: Verify final form progress without conflating it with
+        # evidence-backed, canonically validated phase completion.
         final_dashboard = client.get('/api/analytics/dashboard/overview', headers=headers)
         assert final_dashboard.status_code == 200
         final_data = final_dashboard.json['data']
-        assert final_data['completed_phases'] == 7
+        assert final_data['completed_phases'] == 0
+        assert final_data['validated_completed_phases'] == 0
+        assert final_data['form_completed_phases'] == 7
         assert final_data['overall_progress'] == 100.0
         
         # Step 11: Get entrepreneur profile
@@ -202,7 +205,8 @@ class TestFullUserJourney:
         print("\n✅ FULL USER JOURNEY COMPLETED SUCCESSFULLY")
         print(f"   User: journey_user")
         print(f"   Progress: {final_data['overall_progress']}%")
-        print(f"   Phases: {final_data['completed_phases']}/7")
+        print(f"   Validated phases: {final_data['completed_phases']}/7")
+        print(f"   Completed forms: {final_data['form_completed_phases']}/7")
         print(f"   Time spent: {final_data.get('time_spent', 0)} minutes")
 
 

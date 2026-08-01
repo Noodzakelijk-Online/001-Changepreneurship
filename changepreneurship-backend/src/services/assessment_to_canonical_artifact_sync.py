@@ -59,10 +59,9 @@ class AssessmentToCanonicalArtifactSyncService:
             ).filter(Assessment.progress_percentage >= 100).first()
             if not assessment:
                 return {'synced': False, 'reason': 'assessment_not_complete'}
-            profile = FounderReadinessProfile(
-                user_id=user_id,
-                version=1,
-                is_latest=True,
+            profile, created = FounderReadinessProfile.create_latest(
+                user_id,
+                replace=False,
                 # Minimal but valid profile for legacy users who completed the
                 # old generic SelfDiscoveryAssessment flow before /phase1/submit
                 # existed. Do not pass non-model fields here; that was breaking
@@ -100,12 +99,22 @@ class AssessmentToCanonicalArtifactSyncService:
                 burnout_signal=False,
                 overload_signal=False,
             )
-            db.session.add(profile)
+            if not created:
+                return {
+                    'synced': False,
+                    'reason': 'profile_already_exists',
+                    'profile_id': profile.id,
+                }
             db.session.commit()
             logger.info('[ArtifactSync] Created minimal FounderReadinessProfile for user_id=%d', user_id)
             return {'synced': True, 'profile_id': profile.id, 'note': 'minimal_profile_created'}
-        except Exception:
-            logger.exception('[ArtifactSync] Phase 1 sync failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[ArtifactSync] Phase 1 sync failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {'synced': False, 'error': 'exception'}
 
     def sync_phase2_venture_record(self, user_id: int) -> Dict[str, Any]:
@@ -154,36 +163,47 @@ class AssessmentToCanonicalArtifactSyncService:
                 venture_type = 'FOR_PROFIT'
 
             from src.models.venture_record import VentureRecord, VENTURE_STATUS_DRAFT
-            existing = VentureRecord.query.filter_by(
-                user_id=user_id, is_active=True
-            ).order_by(VentureRecord.version.desc()).first()
-
-            if not existing:
-                if not idea_raw and not problem_statement:
+            if not idea_raw and not problem_statement:
+                existing = VentureRecord.query.filter_by(
+                    user_id=user_id, is_active=True
+                ).first()
+                if not existing:
                     return {'synced': False, 'reason': 'insufficient_data_from_assessment'}
-                venture = VentureRecord(
-                    user_id=user_id, version=1, is_active=True, status=VENTURE_STATUS_DRAFT,
-                    idea_raw=idea_raw or problem_statement, idea_clarified=idea_raw,
-                    problem_statement=problem_statement, target_user_hypothesis=target_user,
-                    value_proposition=value_prop, venture_type=venture_type,
+                created = False
+            else:
+                existing, created = VentureRecord.get_or_create_active(
+                    user_id,
+                    version=1,
+                    status=VENTURE_STATUS_DRAFT,
+                    idea_raw=idea_raw or problem_statement,
+                    idea_clarified=idea_raw,
+                    problem_statement=problem_statement,
+                    target_user_hypothesis=target_user,
+                    value_proposition=value_prop,
+                    venture_type=venture_type,
                     founder_motivation_summary=motivation,
                 )
-                db.session.add(venture)
-                db.session.commit()
-                logger.info('[ArtifactSync] Created VentureRecord for user_id=%d', user_id)
-                return {'synced': True, 'created': True, 'venture_id': venture.id}
+                if created:
+                    db.session.commit()
+                    logger.info('[ArtifactSync] Created VentureRecord for user_id=%d', user_id)
+                    return {'synced': True, 'created': True, 'venture_id': existing.id}
 
             updated_fields = []
             if not (existing.idea_raw or '').strip() and idea_raw:
-                existing.idea_raw = idea_raw; updated_fields.append('idea_raw')
+                existing.idea_raw = idea_raw
+                updated_fields.append('idea_raw')
             if not (existing.problem_statement or '').strip() and problem_statement:
-                existing.problem_statement = problem_statement; updated_fields.append('problem_statement')
+                existing.problem_statement = problem_statement
+                updated_fields.append('problem_statement')
             if not (existing.target_user_hypothesis or '').strip() and target_user:
-                existing.target_user_hypothesis = target_user; updated_fields.append('target_user_hypothesis')
+                existing.target_user_hypothesis = target_user
+                updated_fields.append('target_user_hypothesis')
             if not (existing.value_proposition or '').strip() and value_prop:
-                existing.value_proposition = value_prop; updated_fields.append('value_proposition')
+                existing.value_proposition = value_prop
+                updated_fields.append('value_proposition')
             if not (existing.venture_type or '').strip() and venture_type:
-                existing.venture_type = venture_type; updated_fields.append('venture_type')
+                existing.venture_type = venture_type
+                updated_fields.append('venture_type')
 
             if updated_fields:
                 db.session.commit()
@@ -193,8 +213,13 @@ class AssessmentToCanonicalArtifactSyncService:
 
             return {'synced': False, 'reason': 'venture_record_already_complete', 'venture_id': existing.id}
 
-        except Exception:
-            logger.exception('[ArtifactSync] Phase 2 sync failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[ArtifactSync] Phase 2 sync failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {'synced': False, 'error': 'exception'}
 
     def sync_phase3_market_context(self, user_id: int) -> Dict[str, Any]:
@@ -231,6 +256,11 @@ class AssessmentToCanonicalArtifactSyncService:
             db.session.commit()
             return {'synced': True, 'segment': segment}
 
-        except Exception:
-            logger.exception('[ArtifactSync] Phase 3 sync failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[ArtifactSync] Phase 3 sync failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {'synced': False, 'error': 'exception'}

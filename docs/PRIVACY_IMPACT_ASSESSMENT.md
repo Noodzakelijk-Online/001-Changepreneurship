@@ -1,6 +1,6 @@
 # Privacy Impact Assessment
 
-**Assessment date:** 2026-07-23
+**Assessment date:** 2026-07-29
 **System:** Changepreneurship founder-assessment platform
 **Decision:** Conditional — the reviewed code has important privacy controls,
 but launch needs the operational gates below. This document is an engineering
@@ -26,6 +26,8 @@ logs, and optional external processors.
 | Connected-account tokens and account metadata | Optional external connection and approved action execution | API/database | Tokens use Fernet encryption; production now rejects the missing-crypto plaintext fallback. Normal API serialization and export redact token/secret fields. |
 | LLM prompt-derived inputs and usage metadata | Optional founder-requested insights | Approved AI provider only after consent; local operational log | Generic unmetered calls are blocked. The sole live path is consented, rate-limited, metered, and logs only metadata/lengths, not prompts or responses. |
 | Billing email, checkout metadata, and credit receipts | One-time prepaid credit replenishment | Stripe/API/database | Stripe-hosted Checkout; signed webhook plus amount/currency/metadata validation before idempotent credit grant. |
+| In-app notifications, reminders, and private workspace invitations | Founder-requested workflow coordination | API/database | Owner-scoped pagination; reminders are durable; expired invitation secrets are redacted; approved transient records are cleaned only through dry-run-first, legal-hold-aware retention. |
+| Support diagnostics | Consented troubleshooting | Operator-selected directory outside the repository | The bundle hashes its consent reference and contains only allowlisted app/dependency status metadata and normalized error codes; it rejects repository/symlink destinations and raw failures. |
 
 ## Data Flows And Disclosure Conditions
 
@@ -40,6 +42,10 @@ logs, and optional external processors.
    event data rather than collecting card data itself.
 5. An external account is usable only after account-connection consent and an
    action approval/connection-policy check. Manual execution is the default.
+6. Live external actions are queued and return a pending state. A separately
+   executable worker rechecks policy and reconciles durable provider receipts;
+   neither queue acceptance nor a manual confirmation is represented as
+   third-party delivery proof.
 
 No browser analytics vendor SDK or platform-wide founder analytics endpoint was
 identified in this review. Existing dashboard analytics are local, owner-scoped
@@ -53,6 +59,7 @@ derivations of stored records.
 | Erasure | Confirmed authenticated deletion purges discovered owner/child rows, rolls back on a purge error, anonymizes the account, and returns a receipt. | Aggregate benchmark statistics may remain only without identifiers. Active legacy recurring billing blocks deletion until cancellation. |
 | Consent and withdrawal | `/api/v1/consent/status`, grant, revoke, and log expose the current state and history; optional AI, outreach, benchmark, and account-connection categories can be revoked. | Assessment storage is necessary for the service; the founder must delete the account to stop it. Legacy `/api/mvp/consent` is compatibility-only and must not be treated as the canonical AI-consent path. |
 | Confidentiality | Exact-origin production checks, security headers, owner-scoped service patterns, secret redaction, encrypted connection tokens, and rate limits are implemented. | Live TLS/proxy behavior and cookie attributes need deployed-browser proof. |
+| Retention and minimization | The retention command is dry-run by default, cleans only approved transient notification/reminder classes, redacts expired invitation secrets, honours explicit/invalid legal holds fail-closed, and uses bounded locked batches. | Founder records, immutable audit/payment/delivery receipts, backups, and support-bundle schedules require separately approved policies; no broad time-based founder purge is implied. |
 
 ## Highest Privacy Risks And Required Mitigations
 
@@ -61,8 +68,8 @@ derivations of stored records.
 | Sensitive assessment data is sent to an external processor without meaningful consent. | The live insights route checks canonical `AI_PROCESSING` consent before provider use; other generic live-client calls fail closed. | Verify the consent wording, provider contract, geography, model policy, and an authorized non-production request before enabling a provider. |
 | Connected-account credentials leak or are persisted plaintext. | Token fields are redacted from responses/exports and encrypted using Fernet; production refuses a missing crypto dependency. | Validate the actual deployment key source, rotation procedure, and recovery path. |
 | A deletion request leaves orphaned personal data. | Model-discovery deletion traverses owner/foreign-key descendants, is transactional, and has focused regression coverage. | Rehearse against PostgreSQL and routinely re-run coverage when models/migrations change. |
-| Logs, backups, or operational support retain personal content too long. | LLM audit logs retain metadata rather than prompt/response content and runtime artifacts are ignored. | Define retention schedules, backup retention/deletion, access controls, and support-export procedure in Phase 102. |
-| Founder data is exposed across tenants. | Authorization/owner-isolation tests cover key privacy/action flows. | Expand route-by-route authorization coverage and validate with a deployed browser stack. |
+| Logs, backups, or operational support retain personal content too long. | LLM audit logs retain metadata rather than prompt/response content; runtime artifacts are ignored; support bundles are metadata-only and written outside the repository; approved transient records have bounded dry-run/apply cleanup. | Approve backup/support retention and erasure, immutable-receipt minimums, access owners, and restoration-versus-erasure behavior. |
+| Founder data is exposed across tenants. | A registered-route inventory rejects both missing and invalid credentials on every non-allowlisted API method. High-risk privacy/action/workspace routes also have direct owner/non-owner coverage. | Continue adding semantic owner/non-owner tests whenever an owner-scoped query changes; authentication inventory alone cannot prove the resource predicate. |
 
 ## Launch Gates And Owners
 
@@ -72,7 +79,7 @@ derivations of stored records.
 | Approve each live LLM/Stripe/external-account processor | Privacy/security owner | Contract, location/retention terms, protected credential verification, and test result without founder data. |
 | Configure production secret and encryption-key management | Deployment owner | Redacted startup/rotation evidence and access-control review. |
 | Prove proxy/TLS and privacy UI journeys | Release owner | Browser test against non-production deployment, including consent revocation, export, and deletion. |
-| Define retention and backup deletion | Privacy/operations owner | Approved schedule and a restore/deletion drill. |
+| Approve retention and backup deletion | Privacy/operations owner | Approved class-by-class schedule, legal-hold rule, backup-erasure process, and restore/deletion drill. |
 
 ## Evidence Reviewed
 
@@ -92,3 +99,11 @@ derivations of stored records.
 - [`tests/test_privacy.py`](../changepreneurship-backend/tests/test_privacy.py)
   and [`tests/test_external_connection_security.py`](../changepreneurship-backend/tests/test_external_connection_security.py)
   — direct regression evidence.
+- [`api_auth_contract.py`](../changepreneurship-backend/src/utils/api_auth_contract.py)
+  and [`test_phase009_route_error_contract.py`](../changepreneurship-backend/tests/test_phase009_route_error_contract.py)
+  — registered-route missing/invalid-token enforcement.
+- [`data_retention_service.py`](../changepreneurship-backend/src/services/data_retention_service.py),
+  [`support_bundle_service.py`](../changepreneurship-backend/src/services/support_bundle_service.py),
+  [`tests/test_data_retention.py`](../changepreneurship-backend/tests/test_data_retention.py),
+  and [`tests/test_support_bundle.py`](../changepreneurship-backend/tests/test_support_bundle.py)
+  — scoped retention/legal-hold behavior and metadata-only support evidence.

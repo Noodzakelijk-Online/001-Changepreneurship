@@ -142,7 +142,12 @@ class FounderOperatingMatrixService:
         try:
             return self._compute(user_id)
         except Exception as exc:
-            logger.exception('[FounderOperatingMatrixService] compute failed: %s', exc)
+            logger.error(
+                '[FounderOperatingMatrixService] compute failed '
+                'user_id=%s error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return self._fallback(user_id)
 
     def guidance_modifiers(self, user_id: int) -> Dict[str, Any]:
@@ -375,7 +380,12 @@ class FounderOperatingMatrixService:
                     'raw_intake': {**flat, **{k: v for k, v in raw.items() if k not in flat}},
                 }
         except Exception as exc:
-            logger.warning('[FounderOperatingMatrix] intake lookup failed user_id=%s: %s', user_id, exc)
+            logger.warning(
+                '[FounderOperatingMatrix] intake lookup failed '
+                'user_id=%s error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'starting_point': '',
                 'runway_months': '',
@@ -404,7 +414,12 @@ class FounderOperatingMatrixService:
             total = EvidenceLedgerEntry.query.filter_by(user_id=user_id).count()
             return {'total_count': total, 'runway_flag': False}
         except Exception as exc:
-            logger.warning('[FounderOperatingMatrix] evidence lookup failed user_id=%s: %s', user_id, exc)
+            logger.warning(
+                '[FounderOperatingMatrix] evidence lookup failed '
+                'user_id=%s error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'total_count': None,
                 'runway_flag': False,
@@ -444,7 +459,12 @@ class FounderOperatingMatrixService:
                 return {}
             return {'average_score': sum(scores) / len(scores)}
         except Exception as exc:
-            logger.warning('[FounderOperatingMatrix] phase1 score lookup failed user_id=%s: %s', user_id, exc)
+            logger.warning(
+                '[FounderOperatingMatrix] phase1 score lookup failed '
+                'user_id=%s error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'computation_warnings': [{
                     'source': 'phase1_score_lookup',
@@ -485,7 +505,12 @@ class FounderOperatingMatrixService:
                 'recommended_route': route,
             }
         except Exception as exc:
-            logger.warning('[FounderOperatingMatrix] phase1 matrix lookup failed user_id=%s: %s', user_id, exc)
+            logger.warning(
+                '[FounderOperatingMatrix] phase1 matrix lookup failed '
+                'user_id=%s error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'computation_warnings': [{
                     'source': 'phase1_matrix_lookup',

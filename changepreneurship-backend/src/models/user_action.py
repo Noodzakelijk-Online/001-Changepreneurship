@@ -22,6 +22,7 @@ BlockerEvent: Immutable audit record of every blocker activation.
 """
 import hashlib
 import json
+import os as _os
 from datetime import datetime
 
 from src.models.assessment import db
@@ -122,7 +123,6 @@ AUTO_APPROVE = {
 # can_execute_live=True (i.e. the specific user has a healthy connection).
 # P2-2: SANDBOX_OUTREACH added when SANDBOX_EXECUTOR_ENABLED=true.
 # Sprint 3: real EMAIL_SMTP outreach types added when EMAIL_EXECUTOR_ENABLED=true.
-import os as _os
 LIVE_EXECUTABLE_TYPES: set[str] = set()
 if _os.getenv('SANDBOX_EXECUTOR_ENABLED', 'false').lower() in ('1', 'true', 'yes') or \
         _os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes'):
@@ -145,6 +145,30 @@ MANUAL_EXECUTION_TYPES = {
 # Legacy alias — kept so any remaining callers don't crash.
 # Nothing should be in EXECUTABLE_TYPES in the MVP; use LIVE_EXECUTABLE_TYPES.
 EXECUTABLE_TYPES: set[str] = LIVE_EXECUTABLE_TYPES
+
+
+def _public_failure_reason(reason):
+    """Redact the legacy worker's ``ExceptionType: detail`` persistence format."""
+    if not isinstance(reason, str):
+        return reason
+    error_class, separator, _detail = reason.partition(': ')
+    if separator and error_class.isidentifier():
+        return f'ACTION_EXECUTION_FAILED ({error_class})'
+    return reason
+
+
+def _public_audit_trail(audit_trail):
+    public_trail = []
+    for entry in audit_trail or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get('data'), dict):
+            public_trail.append(entry)
+            continue
+        data = dict(entry['data'])
+        data.pop('claim_token', None)
+        if 'reason' in data:
+            data['reason'] = _public_failure_reason(data['reason'])
+        public_trail.append({**entry, 'data': data})
+    return public_trail
 
 
 class UserAction(db.Model):
@@ -269,6 +293,11 @@ class UserAction(db.Model):
     def to_dict(self) -> dict:
         # P0-2: compute honest execution_mode — reflects current approval_status, not just executed_at
         execution_mode = None
+        recorded_mode = (
+            self.result_data.get('execution_mode')
+            if isinstance(self.result_data, dict)
+            else None
+        )
         if self.approval_status == 'MANUAL_SEND_REQUIRED':
             execution_mode = 'MANUAL_SEND_REQUIRED'
         elif self.approval_status == 'CONNECTION_REQUIRED':
@@ -276,7 +305,12 @@ class UserAction(db.Model):
         elif self.approval_status == 'DRAFT_ONLY':
             execution_mode = 'DRAFT_ONLY'
         elif self.executed_at or self.approval_status in ('EXECUTED', 'OUTCOME_RECORDED'):
-            if self.execution_is_mock:
+            if recorded_mode in {
+                'LIVE_EXTERNAL_SEND', 'MOCK_EXECUTION', 'DRAFT_ONLY',
+                'MANUAL_SEND_REQUIRED', 'MANUAL',
+            }:
+                execution_mode = recorded_mode
+            elif self.execution_is_mock:
                 execution_mode = 'MOCK_EXECUTION'
             elif self.executor_type == 'MANUAL':
                 execution_mode = 'MANUAL_SEND_REQUIRED'
@@ -296,6 +330,7 @@ class UserAction(db.Model):
         return {
             'id': self.id,
             'user_id': self.user_id,
+            'workspace_id': self.workspace_id,
             'action_type': self.action_type,
             'approval_status': self.approval_status,
             'title': self.title,
@@ -308,6 +343,7 @@ class UserAction(db.Model):
             'external_platform': self.external_platform,
             'proposed_at': self.proposed_at.isoformat() if self.proposed_at else None,
             'approved_at': self.approved_at.isoformat() if self.approved_at else None,
+            'queued_at': self.queued_at.isoformat() if self.queued_at else None,
             'executed_at': self.executed_at.isoformat() if self.executed_at else None,
             'outcome_recorded_at': self.outcome_recorded_at.isoformat() if self.outcome_recorded_at else None,
             'execution_started_at': self.execution_started_at.isoformat() if self.execution_started_at else None,
@@ -316,12 +352,14 @@ class UserAction(db.Model):
             'execution_is_mock': self.execution_is_mock,
             'execution_mode': execution_mode,  # S2-3: MOCK_EXECUTION|DRAFT_ONLY|LIVE_EXTERNAL_SEND|MANUAL_SEND_REQUIRED
             'result_data': self.result_data,
+            'failure_reason': _public_failure_reason(self.failure_reason),
+            'rejection_reason': self.rejection_reason,
             'outcome_data': self.outcome_data,
             'outcome_type': self.outcome_type,
             'outcome_summary': self.outcome_summary,
             'venture_state_impact': self.venture_state_impact,
             'requires_approval': self.requires_approval(),
-            'audit_trail': self.audit_trail,
+            'audit_trail': _public_audit_trail(self.audit_trail),
         }
 
 

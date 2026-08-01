@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "allowed_license_ids": [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "PSF-2.0",
+    "Python-2.0",
+    "Unlicense",
+    "ZPL-2.1",
+    "Zlib"
+  ],
+  "forbidden_license_ids": [
+    "BUSL-1.1",
+    "Commons-Clause",
+    "Elastic-2.0",
+    "SSPL-1.0"
+  ],
+  "forbidden_license_prefixes": [
+    "AGPL-",
+    "BUSL-",
+    "Commons-Clause",
+    "Elastic-",
+    "GPL-",
+    "SSPL-"
+  ],
+  "excluded_python_tools": [
+    "pip",
+    "setuptools",
+    "wheel"
+  ],
+  "license_aliases": {
+    "Apache License, Version 2.0": "Apache-2.0",
+    "GNU Lesser General Public License v3 (LGPLv3)": "LGPL-3.0-only",
+    "ZPL 2.1": "ZPL-2.1"
+  },
+  "classifier_aliases": {
+    "License :: OSI Approved :: Apache Software License": "Apache-2.0",
+    "License :: OSI Approved :: BSD License": "BSD-2-Clause OR BSD-3-Clause",
+    "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)": "LGPL-3.0-only",
+    "License :: OSI Approved :: MIT License": "MIT",
+    "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
+    "License :: OSI Approved :: Python Software Foundation License": "PSF-2.0",
+    "License :: OSI Approved :: Zope Public License": "ZPL-2.1"
+  },
+  "package_notice_overrides": {
+    "npm:@esbuild/*@0.25.12": {
+      "notice_file": "notices/esbuild-0.25.12.LICENSE.md",
+      "source": "https://github.com/evanw/esbuild/blob/v0.25.12/LICENSE.md"
+    },
+    "npm:@rollup/rollup-*@4.59.0": {
+      "notice_file": "notices/rollup-4.59.0.LICENSE.md",
+      "source": "https://github.com/rollup/rollup/blob/v4.59.0/LICENSE.md"
+    },
+    "npm:embla-carousel*@8.6.0": {
+      "notice_file": "notices/embla-carousel-8.6.0.LICENSE",
+      "source": "https://github.com/davidjerleke/embla-carousel/blob/v8.6.0/LICENSE"
+    },
+    "npm:input-otp@1.4.2": {
+      "notice_file": "notices/input-otp-1.4.2.LICENSE",
+      "source": "https://github.com/guilhermerodz/input-otp/blob/81ccdb48c010d800b24942aa231909f0c971b1ca/LICENSE"
+    },
+    "npm:react-remove-scroll-bar@2.3.8": {
+      "notice_file": "notices/react-remove-scroll-bar-2.3.8.LICENSE",
+      "source": "https://github.com/theKashey/react-remove-scroll-bar/blob/7301c160fda44cb8cf2b9fdfde61efad35736196/LICENSE"
+    },
+    "npm:react-resizable-panels@3.0.6": {
+      "notice_file": "notices/react-resizable-panels-3.0.6.LICENSE",
+      "source": "https://github.com/bvaughn/react-resizable-panels/blob/3.0.6/LICENSE"
+    },
+    "python:ordered-set@4.1.0": {
+      "notice_file": "notices/ordered-set-4.1.0.LICENSE",
+      "source": "https://github.com/rspeer/ordered-set/blob/release/4.1.0/MIT-LICENSE"
+    }
+  },
+  "package_license_overrides": {
+    "python:flask-cors@6.0.0": {
+      "license": "MIT",
+      "source": "https://github.com/corydolphin/flask-cors/blob/6.0.0/LICENSE",
+      "reason": "The wheel omits license metadata; the exact upstream release tag includes the MIT license.",
+      "notice_file": "notices/flask-cors-6.0.0.LICENSE"
+    },
+    "python:psycopg2-binary@2.9.11": {
+      "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
+      "source": "installed psycopg2-binary 2.9.11 LICENSE",
+      "reason": "The project declares LGPL with its bundled-library exceptions rather than a single SPDX expression."
+    }
+  },
+  "reviewed_exceptions": {
+    "python:psycopg@3.2.10": {
+      "license": "LGPL-3.0-only",
+      "decision": "Technical exception for the unmodified dynamically imported driver; retain its license text and upstream source location with every distribution."
+    },
+    "python:psycopg-binary@3.2.10": {
+      "license": "LGPL-3.0-only",
+      "decision": "Technical exception for the exact unmodified binary distribution; retain notices and do not represent this as legal approval."
+    },
+    "python:psycopg2-binary@2.9.11": {
+      "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
+      "decision": "Technical exception for the exact unmodified binary distribution under its bundled-library exceptions; retain the installed LICENSE text."
+    }
+  }
+}

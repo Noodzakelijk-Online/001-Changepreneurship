@@ -8,9 +8,9 @@
 | Fixed | Privacy deletion/export model coverage could drift. | Mapped owner/foreign-key traversal, redaction, transactional deletion, and privacy tests. |
 | Fixed | External-connection crypto import failure could fall back to plaintext in production. | Production now raises; `test_external_connection_security.py` covers it. |
 | Fixed | Production dependency set had 41 known advisories and an unavailable Psycopg artifact. | Direct requirement pins updated; production audit resolves with no known advisories. |
-| Mitigated | Direct Alembic upgrade from an empty database does not create every canonical table. | The supported production bootstrap path in `changepreneurship-backend/migrate_upgrade.py` imports the complete model package, runs `db.create_all()` for a fresh database, and stamps the single current head. A fresh PostgreSQL rehearsal remains an environment-verification task, not an unhandled bootstrap path. |
-| Open | Deployed Docker/browser/provider/Stripe checks are unrun. | Requires authorized environment and credentials; tracked in technical-debt register. |
-| Open | Unused `src/main_v2.py` logs a bearer-token fragment and retains older security behavior. | Live WSGI/Docker/test paths import `src.main`; retire or bring `main_v2.py` to the same security standard before any future use. |
+| Mitigated | Direct Alembic upgrade from an empty database does not create every canonical table. | The supported production bootstrap path in `changepreneurship-backend/migrate_upgrade.py` imports the complete model package, creates a fresh schema, and stamps the single current head. Final PostgreSQL rehearsal evidence is tracked separately. |
+| Scope exception | Real deployed/provider/Stripe/user checks are not produced by local source review. | The four user-excluded external proofs remain explicitly unclaimed; local fail-closed simulations and configuration still require the final candidate gates. |
+| Fixed | The unused `src/main_v2.py` alternative entry point retained older security behavior. | The file is removed. The Flask/WSGI/Docker/test entry point is `src.main`, and repository searches find no remaining source caller or tracked alternative module. |
 
 This log distinguishes observed defects from unverified deployment risks. New
 findings require a reproduction/evidence link and a verification result before

@@ -33,6 +33,38 @@ _phase2_service = Phase2IdeaService()
 _assumption_tracker = AssumptionTracker()
 
 
+def _paginate_history(query, *order_by):
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    per_page_arg = request.args.get('per_page')
+    if per_page_arg is None:
+        per_page_arg = request.args.get('limit', 100)
+    try:
+        per_page = min(max(int(per_page_arg), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 100
+
+    total = query.count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    rows = (
+        query.order_by(*order_by)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    return rows, {
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+    }
+
+
 def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
     """TASK-22: Non-blocking gate evaluation. Returns warn-only summary for phase response."""
     try:
@@ -87,7 +119,11 @@ def submit_phase2():
         venture_id = venture.id
         venture_dict = venture.to_dict()
     except Exception as exc:
-        logger.exception("Failed to persist VentureRecord for user %s: %s", user.id, exc)
+        logger.error(
+            "Failed to persist VentureRecord user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to save venture record'}), 500
 
     # --- Action Loop: auto-create follow-on action for Phase 2 ---
@@ -101,7 +137,11 @@ def submit_phase2():
             db=db,
         )
     except Exception as exc:
-        logger.warning("Phase 2 action loop failed for user %s: %s — skipping", user.id, exc)
+        logger.warning(
+            "Phase 2 action loop failed user_id=%s error_type=%s — skipping",
+            user.id,
+            type(exc).__name__,
+        )
 
     # --- TASK-03: Auto-persist AI-generated assumptions to AssumptionRecord table ---
     if result.cvc_generated and result.assumptions:
@@ -126,7 +166,11 @@ def submit_phase2():
                     db.session.add(a_rec)
             db.session.commit()
         except Exception as exc:
-            logger.warning("Phase 2 assumption auto-create failed for user %s: %s", user.id, exc)
+            logger.warning(
+                "Phase 2 assumption auto-create failed user_id=%s error_type=%s",
+                user.id,
+                type(exc).__name__,
+            )
 
     # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
     gates_summary = _evaluate_phase_gates(user.id, venture_id, phase_num=2)
@@ -330,36 +374,9 @@ def submit_evidence():
 # ---------------------------------------------------------------------------
 def _upsert_venture(user_id: int, responses: dict, result) -> VentureRecord:
     """Create or update the active VentureRecord."""
-    existing = VentureRecord.query.filter_by(user_id=user_id, is_active=True).first()
-
-    if existing:
-        # Update in place (keep version ΓÇö major changes would bump version)
-        if result.problem_statement:
-            existing.problem_statement = result.problem_statement
-        if result.target_user_hypothesis:
-            existing.target_user_hypothesis = result.target_user_hypothesis
-        if result.value_proposition:
-            existing.value_proposition = result.value_proposition
-        if result.assumptions:
-            existing.assumptions = result.assumptions
-        if result.open_questions:
-            existing.open_questions = result.open_questions
-        if responses.get('idea_description'):
-            existing.idea_raw = responses['idea_description']
-        if result.venture_type_hint and not existing.venture_type:
-            existing.venture_type = result.venture_type_hint
-
-        if result.cvc_generated and existing.status == VENTURE_STATUS_DRAFT:
-            existing.status = VENTURE_STATUS_CLARIFIED
-        existing.updated_at = datetime.utcnow()
-        db.session.commit()
-        return existing
-
-    # Create new
-    venture = VentureRecord(
-        user_id=user_id,
+    venture, _created = VentureRecord.get_or_create_active(
+        user_id,
         version=1,
-        is_active=True,
         idea_raw=responses.get('idea_description', ''),
         idea_clarified=responses.get('idea_clarified', ''),
         problem_statement=result.problem_statement,
@@ -371,7 +388,26 @@ def _upsert_venture(user_id: int, responses: dict, result) -> VentureRecord:
         open_questions=result.open_questions,
         status=VENTURE_STATUS_CLARIFIED if result.cvc_generated else VENTURE_STATUS_DRAFT,
     )
-    db.session.add(venture)
+
+    # Update in place (keep version — major changes would bump version).
+    if result.problem_statement:
+        venture.problem_statement = result.problem_statement
+    if result.target_user_hypothesis:
+        venture.target_user_hypothesis = result.target_user_hypothesis
+    if result.value_proposition:
+        venture.value_proposition = result.value_proposition
+    if result.assumptions:
+        venture.assumptions = result.assumptions
+    if result.open_questions:
+        venture.open_questions = result.open_questions
+    if responses.get('idea_description'):
+        venture.idea_raw = responses['idea_description']
+    if result.venture_type_hint and not venture.venture_type:
+        venture.venture_type = result.venture_type_hint
+
+    if result.cvc_generated and venture.status == VENTURE_STATUS_DRAFT:
+        venture.status = VENTURE_STATUS_CLARIFIED
+    venture.updated_at = datetime.utcnow()
     db.session.commit()
     return venture
 
@@ -380,16 +416,16 @@ def _upsert_venture(user_id: int, responses: dict, result) -> VentureRecord:
 @phase2_bp.route('/phase2/history', methods=['GET'])
 @limiter.limit('60 per hour')
 def get_phase2_history():
-    """Return version history of VentureRecord for the authenticated user."""
+    """Return a bounded page of the authenticated user's venture history."""
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
 
-    records = (
+    records, pagination = _paginate_history(
         VentureRecord.query
-        .filter_by(user_id=user.id)
-        .order_by(VentureRecord.version.desc())
-        .all()
+        .filter_by(user_id=user.id),
+        VentureRecord.version.desc(),
+        VentureRecord.id.desc(),
     )
     return jsonify({
         'phase': 2,
@@ -405,4 +441,5 @@ def get_phase2_history():
             }
             for r in records
         ],
+        **pagination,
     }), 200

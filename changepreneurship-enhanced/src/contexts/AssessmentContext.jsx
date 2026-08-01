@@ -1,6 +1,36 @@
-import React, { createContext, useContext, useReducer, useEffect, useState, useRef, useMemo } from "react";
+import React, {
+  createContext,
+  useContext,
+  useCallback,
+  useReducer,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+  useMemo,
+} from "react";
 import { useAuth } from "./AuthContext.jsx";
 import apiService from "../services/api";
+import { createAssessmentSaveCoordinator } from "./assessmentSaveCoordinator";
+import {
+  advancePhaseEditRevision,
+  canEditAssessment,
+  canApplyHydratedPhase,
+  capturePhaseEditRevisions,
+  createAssessmentHydrationState,
+  isAssessmentHydratedForOwner,
+  resolveAssessmentHydrationBatch,
+} from "./assessmentHydrationState.js";
+import {
+  captureAssessmentOwnerGeneration,
+  runOwnerBoundCallback,
+} from "./assessmentOwnerGeneration.js";
+import { flattenAssessmentResponses } from "./assessmentResponseState.js";
+import {
+  PHASE_COMPLETION_UNCONFIRMED_MESSAGE,
+  resolveCanonicalPhaseCompletion,
+  resolvePhaseSummaryResult,
+} from "./phaseSummaryState.js";
 import AdaptiveAssessmentEngine, {
   USER_PROFILE_TYPES,
   ASSESSMENT_PATHS,
@@ -386,13 +416,68 @@ const AssessmentContext = createContext();
 export function AssessmentProvider({ children }) {
   const [state, dispatch] = useReducer(assessmentReducer, initialState);
   const { user, isAuthenticated } = useAuth();
+  const activeOwnerId = isAuthenticated ? user?.id ?? null : null;
+  const capturedActiveSession = apiService.captureSession();
+  const activeSessionGeneration = capturedActiveSession.generation;
+  const activeSessionToken = capturedActiveSession.token;
+  const activeSession = useMemo(() => ({
+    token: activeSessionToken,
+    generation: activeSessionGeneration,
+  }), [activeSessionGeneration, activeSessionToken]);
+  const activeOwnerGenerationKey = activeOwnerId === null
+    ? null
+    : `${activeOwnerId}:${activeSessionGeneration}`;
 
   // Adaptive engine (memoised, no re-instantiation on render)
   const adaptiveEngine = useMemo(() => new AdaptiveAssessmentEngine(), []);
 
   // Phase completion summary panel
   const [phaseSummary, setPhaseSummary] = useState(null); // { phaseId, data } | null
-  const phaseSummaryAfterRef = useRef(null); // callback to run when panel is dismissed
+  const phaseSummaryAfterRef = useRef(null); // owner-bound callback to run when dismissed
+  const [assessmentHydration, setAssessmentHydration] = useState(
+    () => createAssessmentHydrationState(
+      activeOwnerId,
+      undefined,
+      activeOwnerGenerationKey,
+    ),
+  );
+  const [hydrationAttempt, setHydrationAttempt] = useState(0);
+  const [saveStates, setSaveStates] = useState({});
+  const assessmentIdsRef = useRef({});
+  const phaseEditRevisionsRef = useRef({});
+  const saveCoordinatorRef = useRef(null);
+  if (!saveCoordinatorRef.current) {
+    saveCoordinatorRef.current = createAssessmentSaveCoordinator((phase, nextState) => {
+      setSaveStates(current => ({ ...current, [phase]: nextState }));
+    });
+  }
+
+  const clearSaveTracking = useCallback((ownerId = null) => {
+    assessmentIdsRef.current = {};
+    phaseEditRevisionsRef.current = {};
+    saveCoordinatorRef.current.reset(ownerId);
+    setSaveStates({});
+  }, []);
+
+  const markPhaseEdited = (phase) => {
+    advancePhaseEditRevision(phaseEditRevisionsRef.current, phase);
+  };
+
+  useLayoutEffect(() => {
+    if (
+      saveCoordinatorRef.current.getOwnerId()
+      === activeOwnerGenerationKey
+    ) return;
+    clearSaveTracking(activeOwnerGenerationKey);
+    phaseSummaryAfterRef.current = null;
+    setPhaseSummary(null);
+    setAssessmentHydration(createAssessmentHydrationState(
+      activeOwnerId,
+      undefined,
+      activeOwnerGenerationKey,
+    ));
+    dispatch({ type: ACTIONS.RESET_ASSESSMENT });
+  }, [activeOwnerGenerationKey, activeOwnerId, clearSaveTracking]);
 
   // Auto-detect adaptive profile once we have 5+ responses
   useEffect(() => {
@@ -425,9 +510,33 @@ export function AssessmentProvider({ children }) {
 
   // Sync authenticated users with backend data - BACKEND IS SINGLE SOURCE OF TRUTH
   useEffect(() => {
-    if (!isAuthenticated || !user?.id) return;
+    if (
+      !isAuthenticated
+      || !activeOwnerId
+      || !activeOwnerGenerationKey
+    ) return;
     
     let isCancelled = false;
+    const hydrationStamp = saveCoordinatorRef.current.stamp();
+    const hydrationOwnerId = activeOwnerId;
+    const hydrationOwnerGenerationKey = activeOwnerGenerationKey;
+    const hydrationEditRevisions = capturePhaseEditRevisions(
+      phaseEditRevisionsRef.current
+    );
+    const hydrationIsCurrent = () => (
+      !isCancelled
+      && saveCoordinatorRef.current.isCurrent(hydrationStamp)
+      && apiService.isSessionCurrent(activeSession)
+    );
+    const setCurrentHydrationStatus = (status) => {
+      if (!hydrationIsCurrent()) return;
+      setAssessmentHydration(createAssessmentHydrationState(
+        hydrationOwnerId,
+        status,
+        hydrationOwnerGenerationKey,
+      ));
+    };
+    setCurrentHydrationStatus('loading');
 
     const groupResponsesBySection = (responses = []) => {
       return responses.reduce((sections, response) => {
@@ -440,6 +549,11 @@ export function AssessmentProvider({ children }) {
 
     const assignPhaseData = (phasePayloads) => {
       Object.entries(phasePayloads).forEach(([phase, data]) => {
+        if (!canApplyHydratedPhase({
+          currentRevisions: phaseEditRevisionsRef.current,
+          phase,
+          snapshotRevisions: hydrationEditRevisions,
+        })) return;
         dispatch({
           type: ACTIONS.BULK_UPDATE_PHASE_DATA,
           payload: { phase, data },
@@ -463,13 +577,14 @@ export function AssessmentProvider({ children }) {
     };
 
     const hydrateFromCompleteExport = async () => {
+      if (!hydrationIsCurrent()) return false;
       try {
-        const response = await fetch(
-          `${apiService.getApiBaseUrl()}/dashboard/complete-user/export/${user.id}`,
-          { headers: apiService.getHeaders(), credentials: 'include' }
+        const exportResult = await apiService.get(
+          `/dashboard/complete-user/export/${encodeURIComponent(hydrationOwnerId)}`,
         );
-        if (!response.ok) return false;
-        const exportData = await response.json();
+        if (!hydrationIsCurrent()) return false;
+        if (!exportResult.success) return false;
+        const exportData = exportResult.data;
         if (!exportData?.assessments) return false;
 
         const payloads = {};
@@ -484,28 +599,38 @@ export function AssessmentProvider({ children }) {
           });
         });
 
+        if (!hydrationIsCurrent()) return false;
         assignPhaseData(payloads);
         return true;
       } catch (error) {
-        console.error("Failed to hydrate from complete user export:", error);
+        console.error(
+          "Failed to hydrate from complete user export:",
+          error?.name || "unknown error",
+        );
         return false;
       }
     };
 
     const syncFromServer = async () => {
+      if (!hydrationIsCurrent()) return;
       try {
         const phasesResult = await apiService.getAssessmentPhases();
         
-        if (!phasesResult.success || !phasesResult.data?.phases) {
-          if (user.username === "sarah_chen_founder") {
-            await hydrateFromCompleteExport();
+        if (
+          !phasesResult.success
+          || !Array.isArray(phasesResult.data?.phases)
+        ) {
+          if (
+            user?.username === "sarah_chen_founder"
+            && await hydrateFromCompleteExport()
+          ) {
+            setCurrentHydrationStatus('ready');
+            return;
           }
-          return;
+          throw new Error("assessment phase list unavailable");
         }
 
-        const phasePayloads = {};
-
-        await Promise.all(
+        const loadedPhases = await Promise.all(
           phasesResult.data.phases.map(async (phase) => {
             if (!validatePhase(phase.id)) return;
 
@@ -522,31 +647,60 @@ export function AssessmentProvider({ children }) {
               const responsesResult = await apiService.getAssessmentResponses(
                 phase.assessment_id
               );
-              
+
               if (
-                responsesResult.success &&
-                Array.isArray(responsesResult.data?.responses)
+                !responsesResult.success
+                || !Array.isArray(responsesResult.data?.responses)
               ) {
-                baseData.responses = groupResponsesBySection(
-                  responsesResult.data.responses
-                );
+                return { phaseId: phase.id, success: false };
               }
+              baseData.responses = groupResponsesBySection(
+                responsesResult.data.responses
+              );
             }
 
-            phasePayloads[phase.id] = {
-              ...buildPhasePayload(phase.id, baseData),
+            return {
+              assessmentId: phase.assessment_id || null,
+              payload: buildPhasePayload(phase.id, baseData),
+              phaseId: phase.id,
+              success: true,
             };
           })
         );
 
-        if (isCancelled) return;
-
-        assignPhaseData(phasePayloads);
-      } catch (error) {
-        console.error("Failed to sync assessment data from backend:", error);
-        if (user?.username === "sarah_chen_founder") {
-          await hydrateFromCompleteExport();
+        if (!hydrationIsCurrent()) return;
+        const hydrationBatch = resolveAssessmentHydrationBatch(loadedPhases);
+        if (!hydrationBatch.success) {
+          throw new Error("assessment responses unavailable");
         }
+
+        Object.entries(hydrationBatch.assessmentIds).forEach(
+          ([phaseId, assessmentId]) => {
+          if (canApplyHydratedPhase({
+            currentRevisions: phaseEditRevisionsRef.current,
+            phase: phaseId,
+            snapshotRevisions: hydrationEditRevisions,
+          })) {
+            assessmentIdsRef.current[phaseId] = assessmentId;
+          }
+          },
+        );
+        assignPhaseData(hydrationBatch.phasePayloads);
+        setCurrentHydrationStatus('ready');
+      } catch (error) {
+        if (!hydrationIsCurrent()) return;
+        console.error(
+          "Failed to sync assessment data from backend:",
+          error?.name || "unknown error",
+        );
+        if (
+          user?.username === "sarah_chen_founder"
+          && await hydrateFromCompleteExport()
+        ) {
+          setCurrentHydrationStatus('ready');
+          return;
+        }
+        setCurrentHydrationStatus('error');
       }
     };
 
@@ -555,7 +709,35 @@ export function AssessmentProvider({ children }) {
     return () => {
       isCancelled = true;
     };
-  }, [isAuthenticated, user?.id, user?.username]);
+  }, [
+    activeSession,
+    activeOwnerGenerationKey,
+    activeOwnerId,
+    hydrationAttempt,
+    isAuthenticated,
+    user?.username,
+  ]);
+
+  const assessmentHydratedForActiveOwner = isAssessmentHydratedForOwner(
+    assessmentHydration,
+    activeOwnerId,
+    activeOwnerGenerationKey,
+  );
+  const assessmentEditingAllowed = canEditAssessment({
+    hydrationState: assessmentHydration,
+    isAuthenticated,
+    ownerGenerationKey: activeOwnerGenerationKey,
+    ownerId: activeOwnerId,
+  });
+  const retryAssessmentHydration = () => {
+    if (!activeOwnerId || !activeOwnerGenerationKey) return;
+    setAssessmentHydration(createAssessmentHydrationState(
+      activeOwnerId,
+      'loading',
+      activeOwnerGenerationKey,
+    ));
+    setHydrationAttempt(current => current + 1);
+  };
 
   // Action creators
   const setStartingPoint = (sp) => {
@@ -569,93 +751,123 @@ export function AssessmentProvider({ children }) {
       dispatch({ type: ACTIONS.UPDATE_PHASE, payload: phase });
     }
   };
-  const updateResponse = async (phase, questionId, answer, section = "general") => {
-    if (!validatePhase(phase)) return;
-    
-    // Update local state immediately for responsive UI
-    dispatch({
-      type: ACTIONS.UPDATE_RESPONSE,
-      payload: { phase, questionId, answer, section },
-    });
-
-    // Save to backend if authenticated
-    if (isAuthenticated && user?.id) {
-      try {
-        let phaseData = state.assessmentData[phase];
-        let assessmentId = phaseData?.assessmentId;
-        
-        // If no assessment exists for this phase, start it
-        if (!assessmentId) {
-          const startResult = await apiService.startAssessmentPhase(phase);
-          
-          if (startResult.success && startResult.data?.assessment) {
-            assessmentId = startResult.data.assessment.id;
-            
-            // Update local state with assessment ID
-            dispatch({
-              type: ACTIONS.BULK_UPDATE_PHASE_DATA,
-              payload: { 
-                phase, 
-                data: { 
-                  ...phaseData,
-                  assessmentId,
-                  startedAt: new Date().toISOString()
-                } 
-              },
-            });
-          } else {
-            return;
-          }
-        }
-        
-        if (assessmentId) {
-          const responseData = {
-            question_id: questionId,
-            response_value: typeof answer === 'object' ? JSON.stringify(answer) : String(answer),
-            section_id: section,
-            response_type: typeof answer === 'object' ? 'multiple-scale' : (typeof answer === 'number' ? 'scale' : 'text'),
-            question_text: `Question ${questionId}`, // TODO: Get actual question text
-          };
-          
-          const result = await apiService.saveAssessmentResponse(assessmentId, responseData);
-          
-          if (result.success && result.data?.assessment) {
-            const serverAssessment = result.data.assessment;
-            const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
-            // Never let editing a response downgrade a completed phase
-            const mergedCompleted = wasCompleted || Boolean(serverAssessment.is_completed);
-            const mergedProgress = mergedCompleted
-              ? Math.max(100, Math.round(serverAssessment.progress_percentage || 0))
-              : Math.round(serverAssessment.progress_percentage || 0);
-            // NOTE: do NOT spread state.assessmentData[phase] here — that is stale
-            // (captured in closure before UPDATE_RESPONSE was dispatched). The reducer
-            // already merges with current state via ...currentPhaseData, so only send
-            // the fields that actually changed.
-            dispatch({
-              type: ACTIONS.BULK_UPDATE_PHASE_DATA,
-              payload: {
-                phase,
-                data: {
-                  assessmentId: serverAssessment.id,
-                  progress: mergedProgress,
-                  completed: mergedCompleted,
-                  startedAt: serverAssessment.started_at,
-                  completedAt: serverAssessment.completed_at,
-                },
-              },
-            });
-          } else if (!result.success) {
-            console.error(`[AssessmentContext] Failed to save response:`, result.error);
-          }
-        }
-      } catch (error) {
-        console.error(`[AssessmentContext] Error saving response:`, error);
+  const persistResponse = async (request) => {
+    const { phase, questionId, answer, section } = request;
+    const requestIsCurrent = () => (
+      saveCoordinatorRef.current.isCurrent(request)
+      && apiService.isSessionCurrent(request.session)
+    );
+    try {
+      if (!requestIsCurrent()) {
+        return { success: false, stale: true };
       }
+      let assessmentId = assessmentIdsRef.current[phase] || state.assessmentData[phase]?.assessmentId;
+      if (!assessmentId) {
+        const startResult = await apiService.startAssessmentPhase(phase);
+        if (!requestIsCurrent()) {
+          return { success: false, stale: true };
+        }
+        if (!startResult.success || !startResult.data?.assessment) {
+          throw new Error(startResult.error || "Unable to start assessment");
+        }
+        assessmentId = startResult.data.assessment.id;
+        assessmentIdsRef.current[phase] = assessmentId;
+        dispatch({
+          type: ACTIONS.BULK_UPDATE_PHASE_DATA,
+          payload: { phase, data: { assessmentId, startedAt: new Date().toISOString() } },
+        });
+      }
+
+      const result = await apiService.saveAssessmentResponse(assessmentId, {
+        question_id: questionId,
+        response_value: typeof answer === 'object' ? JSON.stringify(answer) : String(answer),
+        section_id: section,
+        response_type: typeof answer === 'object' ? 'multiple-scale' : (typeof answer === 'number' ? 'scale' : 'text'),
+        question_text: `Question ${questionId}`,
+      });
+      if (!requestIsCurrent()) {
+        return { success: false, stale: true };
+      }
+      if (!result.success || !result.data?.assessment) {
+        throw new Error(result.error || "Unable to save assessment response");
+      }
+
+      const serverAssessment = result.data.assessment;
+      assessmentIdsRef.current[phase] = serverAssessment.id;
+      const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
+      const mergedCompleted = wasCompleted || Boolean(serverAssessment.is_completed);
+      dispatch({
+        type: ACTIONS.BULK_UPDATE_PHASE_DATA,
+        payload: {
+          phase,
+          data: {
+            assessmentId: serverAssessment.id,
+            progress: mergedCompleted
+              ? Math.max(100, Math.round(serverAssessment.progress_percentage || 0))
+              : Math.round(serverAssessment.progress_percentage || 0),
+            completed: mergedCompleted,
+            startedAt: serverAssessment.started_at,
+            completedAt: serverAssessment.completed_at,
+          },
+        },
+      });
+      return { success: true };
+    } catch (error) {
+      console.error(`[AssessmentContext] Error saving response:`, error);
+      return { success: false, error };
     }
+  };
+
+  const queueResponseSave = (request) => {
+    return saveCoordinatorRef.current.enqueue(request, persistResponse);
+  };
+
+  const updateResponse = (phase, questionId, answer, section = "general") => {
+    if (!validatePhase(phase)) return Promise.resolve({ success: false });
+    if (
+      isAuthenticated
+      && !apiService.isSessionCurrent(activeSession)
+    ) {
+      return Promise.resolve({ success: false, stale: true });
+    }
+    if (!assessmentEditingAllowed) {
+      return Promise.resolve({
+        success: false,
+        hydrationBlocked: true,
+      });
+    }
+    markPhaseEdited(phase);
+    dispatch({ type: ACTIONS.UPDATE_RESPONSE, payload: { phase, questionId, answer, section } });
+
+    if (!isAuthenticated || !user?.id) {
+      setSaveStates((current) => ({ ...current, [phase]: { status: "local" } }));
+      return Promise.resolve({ success: true, durable: false });
+    }
+
+    if (
+      saveCoordinatorRef.current.getOwnerId()
+      !== activeOwnerGenerationKey
+    ) {
+      return Promise.resolve({ success: false, stale: true });
+    }
+    return queueResponseSave({
+      phase,
+      questionId,
+      answer,
+      section,
+      key: `${section}:${questionId}`,
+      session: activeSession,
+    });
+  };
+
+  const retryFailedSaves = (phase) => {
+    return saveCoordinatorRef.current.retry(phase, persistResponse);
   };
 
   const updateProgress = async (phase, progress) => {
     if (!validatePhase(phase)) return;
+    if (!assessmentEditingAllowed) return;
+    markPhaseEdited(phase);
     // Always update local state — but preserve completed flag if already done
     const wasCompleted = Boolean(state.assessmentData[phase]?.completed);
     dispatch({
@@ -670,6 +882,29 @@ export function AssessmentProvider({ children }) {
 
   const completePhase = async (phase, afterClose = null) => {
     if (!validatePhase(phase)) return;
+    if (!assessmentEditingAllowed) {
+      return { success: false, hydrationBlocked: true };
+    }
+    if (
+      isAuthenticated
+      && saveCoordinatorRef.current.getOwnerId()
+        !== activeOwnerGenerationKey
+    ) {
+      return { success: false, stale: true };
+    }
+    const completionOwner = captureAssessmentOwnerGeneration(
+      saveCoordinatorRef.current,
+      activeSession,
+      session => apiService.isSessionCurrent(session),
+    );
+    if (!completionOwner.isCurrent()) {
+      return { success: false, stale: true };
+    }
+    markPhaseEdited(phase);
+
+    if (saveCoordinatorRef.current.hasOutstanding(phase)) {
+      return;
+    }
 
     if (!isAuthenticated || !user?.id) {
       dispatch({ type: ACTIONS.COMPLETE_PHASE, payload: phase });
@@ -695,31 +930,51 @@ export function AssessmentProvider({ children }) {
 
     try {
       const result = await apiService.updateAssessmentProgress(assessmentId, 100, true);
-      if (result.success && result.data?.assessment) {
-        dispatch({
-          type: ACTIONS.BULK_UPDATE_PHASE_DATA,
-          payload: {
-            phase,
-            data: {
-              ...state.assessmentData[phase],
-              progress: Math.round(result.data.assessment.progress_percentage || 100),
-              completed: Boolean(result.data.assessment.is_completed),
-              completedAt: result.data.assessment.completed_at,
-            },
-          },
-        });
-        // Notify VentureStateContext to refresh (bridge across provider boundary)
-        window.dispatchEvent(new CustomEvent('cp:phase-complete', { detail: { phase } }));
+      if (!completionOwner.isCurrent()) {
+        return { success: false, stale: true };
       }
+      const completionState = resolveCanonicalPhaseCompletion(result);
+      if (!completionState.success) {
+        phaseSummaryAfterRef.current = null;
+        setPhaseSummary({
+          phaseId: phase,
+          data: null,
+          error: completionState.error,
+          completionFailed: true,
+        });
+        return { success: false, error: completionState.error };
+      }
+
+      const serverAssessment = completionState.assessment;
+      dispatch({
+        type: ACTIONS.BULK_UPDATE_PHASE_DATA,
+        payload: {
+          phase,
+          data: {
+            ...state.assessmentData[phase],
+            progress: Math.round(serverAssessment.progress_percentage || 100),
+            completed: true,
+            completedAt: serverAssessment.completed_at,
+          },
+        },
+      });
+      // Notify VentureStateContext to refresh (bridge across provider boundary)
+      window.dispatchEvent(new CustomEvent('cp:phase-complete', { detail: { phase } }));
 
       if (alreadyCompleted) {
         // Phase was already done — just navigate, no panel
-        afterClose?.();
-        return;
+        if (completionOwner.isCurrent()) afterClose?.();
+        return { success: true };
       }
 
       // Show the AI phase summary panel (first completion)
-      if (afterClose) phaseSummaryAfterRef.current = afterClose;
+      phaseSummaryAfterRef.current = afterClose
+        ? {
+          callback: afterClose,
+          session: completionOwner.session,
+          stamp: completionOwner.stamp,
+        }
+        : null;
       setPhaseSummary({ phaseId: phase, data: null }); // null = loading
 
       // Phase number map for routing evaluate
@@ -731,38 +986,48 @@ export function AssessmentProvider({ children }) {
       const phaseNum = PHASE_NUMS[phase] || 1;
 
       // Collect all current responses from state for routing evaluate
-      const allResponses = {};
-      Object.entries(state.assessmentData || {}).forEach(([, phData]) => {
-        const responses = phData?.responses || {};
-        Object.entries(responses).forEach(([qId, ans]) => {
-          allResponses[qId] = ans;
-        });
-      });
+      const allResponses = flattenAssessmentResponses(state.assessmentData);
 
       // Run AI summary and routing evaluate in parallel
       const [summaryRes, routingRes] = await Promise.allSettled([
         apiService.getPhaseAISummary(phase),
         apiService.evaluateRouting(allResponses, phaseNum),
       ]);
+      if (!completionOwner.isCurrent()) {
+        return { success: false, stale: true };
+      }
 
-      const summaryData = (summaryRes.status === 'fulfilled' && summaryRes.value?.success)
-        ? summaryRes.value.summary
-        : {
-            score: 65,
-            headline: `${phase.replace(/_/g, ' ')} completed`,
-            summary: 'Your responses have been saved. Continue to the next phase.',
-            key_findings: [],
-            next_focus: '',
-          };
+      const summaryResult = summaryRes.status === 'fulfilled'
+        ? summaryRes.value
+        : { success: false };
+      const summaryState = resolvePhaseSummaryResult(summaryResult);
 
       const routingData = (routingRes.status === 'fulfilled' && routingRes.value?.success)
         ? routingRes.value.data
         : null;
 
-      setPhaseSummary({ phaseId: phase, data: summaryData, routing: routingData });
+      setPhaseSummary({
+        phaseId: phase,
+        ...summaryState,
+        routing: routingData,
+      });
+      return { success: true };
     } catch (error) {
+      if (!completionOwner.isCurrent()) {
+        return { success: false, stale: true };
+      }
       console.error(`[AssessmentContext] Error completing phase:`, error);
-      afterClose?.();
+      phaseSummaryAfterRef.current = null;
+      setPhaseSummary({
+        phaseId: phase,
+        data: null,
+        error: PHASE_COMPLETION_UNCONFIRMED_MESSAGE,
+        completionFailed: true,
+      });
+      return {
+        success: false,
+        error: PHASE_COMPLETION_UNCONFIRMED_MESSAGE,
+      };
     }
   };
 
@@ -770,7 +1035,11 @@ export function AssessmentProvider({ children }) {
     const after = phaseSummaryAfterRef.current;
     phaseSummaryAfterRef.current = null;
     setPhaseSummary(null);
-    after?.();
+    runOwnerBoundCallback(
+      after,
+      saveCoordinatorRef.current,
+      session => apiService.isSessionCurrent(session),
+    );
   };
   const updateProfile = (profileData) => {
     dispatch({ type: ACTIONS.UPDATE_PROFILE, payload: profileData });
@@ -783,11 +1052,13 @@ export function AssessmentProvider({ children }) {
       dispatch({ type: ACTIONS.UPDATE_INSIGHTS, payload: { phase, insights } });
   };
   const updatePhaseData = (phase, data) => {
-    if (validatePhase(phase))
+    if (validatePhase(phase) && assessmentEditingAllowed) {
+      markPhaseEdited(phase);
       dispatch({
         type: ACTIONS.BULK_UPDATE_PHASE_DATA,
         payload: { phase, data },
       });
+    }
   };
 
   // ✅ Alias for backward compatibility — prevents "updateAssessmentData is not a function" error
@@ -876,8 +1147,24 @@ export function AssessmentProvider({ children }) {
     return { archetype: topArchetype, insights };
   };
 
+  const ownerStateIsCurrent = (
+    saveCoordinatorRef.current.getOwnerId()
+    === activeOwnerGenerationKey
+  );
+  const visibleState = ownerStateIsCurrent ? state : initialState;
+  const visibleHydration = (
+    assessmentHydration.ownerId === activeOwnerId
+    && assessmentHydration.ownerGenerationKey === activeOwnerGenerationKey
+  )
+    ? assessmentHydration
+    : createAssessmentHydrationState(
+      activeOwnerId,
+      undefined,
+      activeOwnerGenerationKey,
+    );
+
   const getPhaseData = (phase) =>
-    validatePhase(phase) ? state.assessmentData[phase] || null : null;
+    validatePhase(phase) ? visibleState.assessmentData[phase] || null : null;
   const getAllPhasesCompleted = () =>
     [
       "self_discovery",
@@ -887,7 +1174,7 @@ export function AssessmentProvider({ children }) {
       "product_concept_testing",
       "business_development",
       "business_prototype_testing",
-    ].every((phase) => state.assessmentData[phase]?.completed === true);
+    ].every((phase) => visibleState.assessmentData[phase]?.completed === true);
   const getOverallProgress = () => {
     const phases = [
       "self_discovery",
@@ -899,7 +1186,7 @@ export function AssessmentProvider({ children }) {
       "business_prototype_testing",
     ];
     const total = phases.reduce(
-      (sum, phase) => sum + (state.assessmentData[phase]?.progress || 0),
+      (sum, phase) => sum + (visibleState.assessmentData[phase]?.progress || 0),
       0
     );
     return Math.round(total / phases.length);
@@ -907,11 +1194,14 @@ export function AssessmentProvider({ children }) {
 
   const resetAssessment = () => {
     // Backend will handle data persistence - no localStorage cleanup needed
+    clearSaveTracking(activeOwnerGenerationKey);
+    phaseSummaryAfterRef.current = null;
+    setPhaseSummary(null);
     return dispatch({ type: ACTIONS.RESET_ASSESSMENT });
   };
 
   const value = {
-    ...state,
+    ...visibleState,
     updatePhase,
     updateResponse,
     updateProgress,
@@ -927,25 +1217,34 @@ export function AssessmentProvider({ children }) {
     getAllPhasesCompleted,
     getOverallProgress,
     validatePhase,
-    phaseSummary,
+    saveStates: ownerStateIsCurrent ? saveStates : {},
+    retryFailedSaves,
+    phaseSummary: ownerStateIsCurrent ? phaseSummary : null,
     dismissPhaseSummary,
+    assessmentHydration: visibleHydration,
+    assessmentHydratedForActiveOwner,
+    retryAssessmentHydration,
     // Adaptive features
     setStartingPoint,
     adaptiveEngine,
     processQuestionsWithAdaptiveLogic: (questions, _phase) => {
       const allResponses = {};
-      Object.values(state.assessmentData).forEach(phData => {
+      Object.values(visibleState.assessmentData).forEach(phData => {
         Object.values(phData.responses || {}).forEach(sectionMap => {
           if (typeof sectionMap === 'object' && sectionMap !== null) Object.assign(allResponses, sectionMap);
         });
       });
       try {
-        return adaptiveEngine.processQuestions(questions, allResponses, state.adaptiveProfile);
+        return adaptiveEngine.processQuestions(
+          questions,
+          allResponses,
+          visibleState.adaptiveProfile,
+        );
       } catch (_) { return questions; }
     },
     getSkippedQuestions: (questions) => {
       const allResponses = {};
-      Object.values(state.assessmentData).forEach(phData => {
+      Object.values(visibleState.assessmentData).forEach(phData => {
         Object.values(phData.responses || {}).forEach(sectionMap => {
           if (typeof sectionMap === 'object' && sectionMap !== null) Object.assign(allResponses, sectionMap);
         });
@@ -954,11 +1253,11 @@ export function AssessmentProvider({ children }) {
         return questions.filter(q => adaptiveEngine.skipLogicEngine.shouldSkipQuestion(q.id, allResponses));
       } catch (_) { return []; }
     },
-    getUserProfileType: () => state.adaptiveProfile.profileType,
-    getProfileConfidence: () => state.adaptiveProfile.profileConfidence,
-    isProfileDetected: () => !!state.adaptiveProfile.profileType,
+    getUserProfileType: () => visibleState.adaptiveProfile.profileType,
+    getProfileConfidence: () => visibleState.adaptiveProfile.profileConfidence,
+    isProfileDetected: () => !!visibleState.adaptiveProfile.profileType,
     getAdaptivePath: () => {
-      const pt = state.adaptiveProfile.profileType;
+      const pt = visibleState.adaptiveProfile.profileType;
       return pt ? ASSESSMENT_PATHS[pt] : null;
     },
   };

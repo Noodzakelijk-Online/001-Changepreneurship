@@ -2,10 +2,13 @@
 LLM Response Cache - reduces API costs by caching responses keyed by prompt hash.
 Uses Redis if available, falls back to in-memory dict.
 """
-import os
 import hashlib
 import json
+import logging
+import os
 from typing import Optional, Dict, Any
+
+logger = logging.getLogger(__name__)
 
 
 class LLMCache:
@@ -22,9 +25,13 @@ class LLMCache:
             try:
                 from src.utils.redis_client import get_redis_client
                 self.redis_client = get_redis_client()
-                print("[LLM Cache] Using Redis backend")
-            except Exception as e:
-                print(f"[LLM Cache] Redis unavailable, using in-memory cache: {e}")
+                logger.info("[LLM Cache] Using Redis backend")
+            except Exception as exc:
+                logger.warning(
+                    "[LLM Cache] Redis unavailable; using in-memory cache "
+                    "(error_type=%s)",
+                    type(exc).__name__,
+                )
     
     def _generate_key(self, provider: str, model: str, prompt: str, system: Optional[str]) -> str:
         """Generate cache key from request parameters."""
@@ -44,17 +51,20 @@ class LLMCache:
                 cached = self.redis_client.get(key)
                 if cached:
                     data = json.loads(cached)
-                    print(f"[LLM Cache] HIT for key {key[:24]}...")
+                    logger.debug("[LLM Cache] HIT (Redis)")
                     return data.get("response")
             else:
                 cached = self.memory_cache.get(key)
                 if cached:
-                    print(f"[LLM Cache] HIT (memory) for key {key[:24]}...")
+                    logger.debug("[LLM Cache] HIT (memory)")
                     return cached.get("response")
-        except Exception as e:
-            print(f"[LLM Cache] Error retrieving: {e}")
+        except Exception as exc:
+            logger.warning(
+                "[LLM Cache] Retrieval failed (error_type=%s)",
+                type(exc).__name__,
+            )
         
-        print(f"[LLM Cache] MISS for key {key[:24]}...")
+        logger.debug("[LLM Cache] MISS")
         return None
     
     def set(
@@ -86,12 +96,15 @@ class LLMCache:
                     self.ttl_seconds,
                     json.dumps(data, ensure_ascii=False)
                 )
-                print(f"[LLM Cache] SET (Redis) key {key[:24]}... TTL={self.ttl_seconds}s")
+                logger.debug("[LLM Cache] SET (Redis)")
             else:
                 self.memory_cache[key] = data
-                print(f"[LLM Cache] SET (memory) key {key[:24]}...")
-        except Exception as e:
-            print(f"[LLM Cache] Error storing: {e}")
+                logger.debug("[LLM Cache] SET (memory)")
+        except Exception as exc:
+            logger.warning(
+                "[LLM Cache] Storage failed (error_type=%s)",
+                type(exc).__name__,
+            )
     
     def invalidate(self, provider: str, model: str, prompt: str, system: Optional[str] = None):
         """Remove a specific cached response."""
@@ -105,9 +118,12 @@ class LLMCache:
                 self.redis_client.delete(key)
             else:
                 self.memory_cache.pop(key, None)
-            print(f"[LLM Cache] Invalidated key {key[:24]}...")
-        except Exception as e:
-            print(f"[LLM Cache] Error invalidating: {e}")
+            logger.debug("[LLM Cache] Invalidated key")
+        except Exception as exc:
+            logger.warning(
+                "[LLM Cache] Invalidation failed (error_type=%s)",
+                type(exc).__name__,
+            )
     
     def clear_all(self):
         """Clear all cached LLM responses."""
@@ -125,9 +141,12 @@ class LLMCache:
                         self.redis_client.delete(*keys)
                     if cursor == 0:
                         break
-                print("[LLM Cache] Cleared all Redis cache entries")
+                logger.info("[LLM Cache] Cleared all Redis cache entries")
             else:
                 self.memory_cache.clear()
-                print("[LLM Cache] Cleared all memory cache entries")
-        except Exception as e:
-            print(f"[LLM Cache] Error clearing cache: {e}")
+                logger.info("[LLM Cache] Cleared all memory cache entries")
+        except Exception as exc:
+            logger.warning(
+                "[LLM Cache] Clear failed (error_type=%s)",
+                type(exc).__name__,
+            )

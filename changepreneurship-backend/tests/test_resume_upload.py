@@ -77,7 +77,7 @@ def test_resume_upload_rejects_malformed_pdf_as_a_client_error(client):
     )
 
     assert response.status_code == 400
-    assert response.json['error'] == 'Could not read the uploaded PDF'
+    assert response.json['error'] == 'Could not process the uploaded resume'
 
 
 def test_resume_upload_accepts_a_pdf_header_with_a_bounded_binary_preamble(client):
@@ -125,7 +125,7 @@ def test_resume_upload_enforces_a_bounded_read(client, monkeypatch):
     )
 
     assert response.status_code == 413
-    assert response.json['error'] == 'Resume file exceeds the upload size limit'
+    assert response.json['error'] == 'Resume exceeds a processing limit'
 
 
 def test_resume_upload_caps_chunked_multipart_before_parsing(client, monkeypatch):
@@ -169,7 +169,7 @@ def test_resume_upload_enforces_the_extracted_text_limit_for_txt(client, monkeyp
     )
 
     assert response.status_code == 413
-    assert response.json['error'] == 'Extracted resume text exceeds the processing limit'
+    assert response.json['error'] == 'Resume exceeds a processing limit'
 
 
 def test_resume_upload_preflights_compressed_pdf_content_streams(client, monkeypatch):
@@ -193,7 +193,7 @@ def test_resume_upload_preflights_compressed_pdf_content_streams(client, monkeyp
     )
 
     assert response.status_code == 413
-    assert response.json['error'] == 'PDF content stream exceeds the processing limit'
+    assert response.json['error'] == 'Resume exceeds a processing limit'
 
 
 def test_resume_upload_rejects_oversized_pdf_text_before_page_materialization(client, monkeypatch):
@@ -224,7 +224,7 @@ def test_resume_upload_rejects_oversized_pdf_text_before_page_materialization(cl
     )
 
     assert response.status_code == 413
-    assert response.json['error'] == 'Extracted resume text exceeds the processing limit'
+    assert response.json['error'] == 'Resume exceeds a processing limit'
 
 
 def test_pdf_font_mapping_expansion_is_bounded_before_large_string_allocation():
@@ -355,6 +355,6 @@ def test_resume_upload_rejects_binary_txt_and_double_extensions(client):
     executable_response = _resume_request(client, headers, b'ignored', 'resume.pdf.exe')
 
     assert binary_response.status_code == 400
-    assert binary_response.json['error'] == 'Uploaded TXT file contains unsupported binary data'
+    assert binary_response.json['error'] == 'Could not process the uploaded resume'
     assert executable_response.status_code == 400
     assert executable_response.json['error'] == 'Unsupported file type. Upload a PDF or TXT file.'
