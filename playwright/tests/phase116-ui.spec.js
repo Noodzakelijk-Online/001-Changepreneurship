@@ -53,7 +53,10 @@ async function installAuthenticatedApi(page, {
     const url = new URL(request.url())
     const path = url.pathname
 
-    if (handle && await handle({ route, request, url, path })) return
+    if (handle) {
+      const handled = await handle({ route, request, url, path })
+      if (handled !== false) return
+    }
 
     if (path === '/api/auth/verify') {
       return json(route, { data: { user: USER } })

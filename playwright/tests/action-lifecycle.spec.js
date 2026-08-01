@@ -761,11 +761,17 @@ test.describe('@queue P2-2: Sandbox executor live path', () => {
   test('VALIDATION_OUTREACH still → MANUAL_SEND_REQUIRED (sandbox does not affect other types) (P2-2)', async ({ page }) => {
     const seed = await seedLifecycleFixture(page)
     const actionId = seed.proposed_action_id
+    const acknowledgedContentHash = seed.proposed_action?.content_hash
+    expect(acknowledgedContentHash, 'seed must return the current action payload hash').toBeTruthy()
 
-    await page.request.post(`/api/v1/actions/${actionId}/approve`, { headers: headersFor() })
+    await page.request.post(`/api/v1/actions/${actionId}/approve`, {
+      headers: headersFor(),
+      data: { acknowledged_content_hash: acknowledgedContentHash },
+    })
 
     const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
       headers: headersFor(),
+      data: { acknowledged_content_hash: acknowledgedContentHash },
     })
     expect(execRes.ok(), 'execute must succeed').toBe(true)
     const body = await execRes.json()
