@@ -7,8 +7,13 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from tree_sitter import Language, Node, Parser
+import tree_sitter_javascript
+import tree_sitter_typescript
 
 
 TEXT_SUFFIXES = {
@@ -29,6 +34,7 @@ EXCLUDED_PARTS = {
     "graphify-out",
     "node_modules",
 }
+TEST_PATH_PARTS = {"test", "tests"}
 HTTP_METHODS = {"DELETE", "GET", "PATCH", "POST", "PUT"}
 RETENTION_MANIFEST = Path("docs/API_RETENTION_MANIFEST.json")
 RETIRED_ENDPOINTS = {
@@ -44,13 +50,15 @@ RETIRED_ENDPOINTS = {
 
 _DYNAMIC = "<dynamic>"
 _PYTHON_HTTP_MODULES = {"httpx", "requests"}
-_STRING_TOKEN = r"(?:`(?:\\.|[^`])*`|'(?:\\.|[^'])*'|\"(?:\\.|[^\"])*\")"
-_JS_CALL = re.compile(
-    rf"(?P<callee>\bfetch|\b(?P<object>[A-Za-z_$][\w$]*)\."
-    rf"(?P<operation>request|get|post|put|patch|delete))"
-    rf"\s*\(\s*(?P<target>{_STRING_TOKEN})",
-    re.IGNORECASE,
-)
+_PS_STRING_TOKEN = r"(?:'(?:''|[^'])*'|\"(?:`.|[^\"])*\")"
+_LOCAL_API_HOSTS = {
+    "127.0.0.1",
+    "::1",
+    "backend",
+    "backend-e2e",
+    "changepreneurship-backend",
+    "localhost",
+}
 _CONVERTER_PATTERNS = {
     "float": rf"(?:{re.escape(_DYNAMIC)}|\d+\.\d+)",
     "int": rf"(?:{re.escape(_DYNAMIC)}|\d+)",
@@ -90,57 +98,19 @@ def _iter_caller_files(category: str, root: Path):
             continue
         if EXCLUDED_PARTS.intersection(path.parts):
             continue
+        if TEST_PATH_PARTS.intersection(part.lower() for part in path.parts):
+            continue
         if re.search(r"\.(?:spec|test)\.[^.]+$", path.name, re.IGNORECASE):
+            continue
+        if path.suffix.lower() == ".py" and re.match(
+            r"(?:test_.+|.+_test)\.py$", path.name, re.IGNORECASE
+        ):
             continue
         if category == "backend_service_or_worker" and "routes" in path.parts:
             continue
         if path == root / "main.py":
             continue
         yield path
-
-
-def _blank_js_comments(source: str) -> str:
-    """Blank JavaScript comments without changing offsets or line numbers."""
-    chars = list(source)
-    state = "code"
-    index = 0
-    while index < len(chars):
-        current = chars[index]
-        following = chars[index + 1] if index + 1 < len(chars) else ""
-        if state == "line_comment":
-            if current == "\n":
-                state = "code"
-            else:
-                chars[index] = " "
-        elif state == "block_comment":
-            if current == "*" and following == "/":
-                chars[index] = chars[index + 1] = " "
-                state = "code"
-                index += 1
-            elif current != "\n":
-                chars[index] = " "
-        elif state in {"single", "double", "template"}:
-            delimiter = {"single": "'", "double": '"', "template": "`"}[state]
-            if current == "\\":
-                index += 1
-            elif current == delimiter:
-                state = "code"
-        elif current == "/" and following == "/":
-            chars[index] = chars[index + 1] = " "
-            state = "line_comment"
-            index += 1
-        elif current == "/" and following == "*":
-            chars[index] = chars[index + 1] = " "
-            state = "block_comment"
-            index += 1
-        elif current == "'":
-            state = "single"
-        elif current == '"':
-            state = "double"
-        elif current == "`":
-            state = "template"
-        index += 1
-    return "".join(chars)
 
 
 def _normalize_target(raw_target: str) -> str | None:
@@ -154,7 +124,10 @@ def _normalize_target(raw_target: str) -> str | None:
         target,
     )
     if target.startswith(("http://", "https://")):
-        target = urlsplit(target).path
+        absolute = urlsplit(target)
+        if absolute.hostname not in _LOCAL_API_HOSTS:
+            return None
+        target = absolute.path
     if not target.startswith("/"):
         return None
     target = target.split("?", 1)[0].split("#", 1)[0]
@@ -163,349 +136,1091 @@ def _normalize_target(raw_target: str) -> str | None:
     return target or None
 
 
-def _extract_javascript_calls(
-    source: str,
-    *,
-    category: str,
-    relative_path: str,
-) -> list[CallSite]:
-    cleaned = _blank_js_comments(source)
-    code_positions = _javascript_code_positions(cleaned)
-    http_receivers = _javascript_http_receivers(
-        cleaned,
-        relative_path,
-        code_positions,
+def _base_origin_is_local(raw_base: str) -> bool:
+    base = raw_base.strip()
+    if len(base) >= 2 and base[0] == base[-1] and base[0] in "'\"`":
+        base = base[1:-1]
+    base = base.replace("\\/", "/")
+    if base.startswith(("http://", "https://")):
+        return urlsplit(base).hostname in _LOCAL_API_HOSTS
+    base = re.sub(
+        r"\$\{(?:API_BASE_URL|apiService\.getApiBaseUrl\(\))\}",
+        "",
+        base,
     )
-    fetch_is_global = not _javascript_code_match_exists(
-        re.compile(
-            r"\b(?:class|const|function|let|var)\s+fetch\b|"
-            r"\bimport\s+(?:\*\s+as\s+)?fetch\b|"
-            r"\bimport\s*\{[^}]*?(?:\bfetch\b(?!\s+as\b)|\bas\s+fetch\b)"
-            r"[^}]*\}\s*from|"
-            r"\b(?:const|let|var)\s*\{[^}]*\bfetch\b[^}]*\}",
-        ),
-        cleaned,
-        code_positions,
-    )
-    calls = []
-    for match in _JS_CALL.finditer(cleaned):
-        if not code_positions[match.start()]:
-            continue
-        object_name = match.group("object")
-        if object_name and object_name not in http_receivers:
-            continue
-        if not object_name and not fetch_is_global:
-            continue
-        target = _normalize_target(match.group("target"))
-        if target is None:
-            continue
-        suffix = (match.group("operation") or "fetch").lower()
-        if suffix in {method.lower() for method in HTTP_METHODS}:
-            methods = {suffix.upper()}
-        else:
-            tail = _javascript_call_tail(cleaned, match.end())
-            has_options, method = _javascript_top_level_method(tail)
-            if has_options and method is None:
-                continue
-            methods = {method or "GET"}
-        line = cleaned.count("\n", 0, match.start()) + 1
-        for method in sorted(methods):
-            calls.append(CallSite(method, target, category, relative_path, line))
-    return calls
+    return base == "" or base.startswith("/")
 
 
-def _javascript_code_match_exists(
-    pattern: re.Pattern[str],
-    source: str,
-    code_positions: list[bool],
-) -> bool:
-    return any(code_positions[match.start()] for match in pattern.finditer(source))
+@dataclass
+class _JavascriptScope:
+    start: int
+    end: int
+    kind: str
+    parent: _JavascriptScope | None = None
+    name: str | None = None
+    declared: set[str] | None = None
+    events: dict[str, list[tuple[int, str]]] | None = None
+
+    def __post_init__(self):
+        self.declared = set() if self.declared is None else self.declared
+        self.events = {} if self.events is None else self.events
 
 
-def _javascript_http_receivers(
-    source: str,
-    relative_path: str,
-    code_positions: list[bool],
-) -> set[str]:
-    """Return JavaScript clients proven by an API-service or axios import."""
-    receivers = set()
-    axios_receivers = set()
-    imports = re.compile(
-        r"\bimport\s+(?P<binding>[A-Za-z_$][\w$]*)"
-        r"(?:\s*,\s*\{[^}]*\})?\s+from\s+"
-        r"['\"](?P<module>[^'\"]+)['\"]",
-    )
-    namespace_imports = re.compile(
-        r"\bimport\s+\*\s+as\s+(?P<binding>[A-Za-z_$][\w$]*)\s+"
-        r"from\s+['\"](?P<module>[^'\"]+)['\"]",
-    )
-    for match in (*imports.finditer(source), *namespace_imports.finditer(source)):
-        if not code_positions[match.start()]:
-            continue
-        module = match.group("module")
-        if module == "axios" or re.search(
-            r"(?:^|/)services/api(?:\.js)?$",
-            module,
-        ):
-            binding = match.group("binding")
-            receivers.add(binding)
-            if module == "axios":
-                axios_receivers.add(binding)
-    requires = re.compile(
-        r"\b(?:const|let|var)\s+(?P<binding>[A-Za-z_$][\w$]*)\s*=\s*"
-        r"require\(\s*['\"]axios['\"]\s*\)",
-    )
-    for match in requires.finditer(source):
-        if code_positions[match.start()]:
-            binding = match.group("binding")
-            receivers.add(binding)
-            axios_receivers.add(binding)
+_JS_FUNCTION_TYPES = {
+    "arrow_function",
+    "function_declaration",
+    "function_expression",
+    "generator_function",
+    "generator_function_declaration",
+    "method_definition",
+}
 
-    aliases = re.compile(
-        r"\b(?:const|let|var)\s+(?P<binding>[A-Za-z_$][\w$]*)\s*=\s*"
-        r"(?P<source>[A-Za-z_$][\w$]*)\s*(?:;|$)",
-        re.MULTILINE,
-    )
-    factories = re.compile(
-        r"\b(?:const|let|var)\s+(?P<binding>[A-Za-z_$][\w$]*)\s*=\s*"
-        r"(?P<source>[A-Za-z_$][\w$]*)\.create\s*\(",
-    )
-    changed = True
-    while changed:
-        changed = False
-        for match in aliases.finditer(source):
-            if not code_positions[match.start()] or match.group("source") not in receivers:
-                continue
-            binding = match.group("binding")
-            if binding not in receivers:
-                receivers.add(binding)
-                changed = True
-            if match.group("source") in axios_receivers:
-                axios_receivers.add(binding)
-        for match in factories.finditer(source):
-            if (
-                not code_positions[match.start()]
-                or match.group("source") not in axios_receivers
+
+@lru_cache(maxsize=3)
+def _javascript_parser(suffix: str) -> Parser:
+    if suffix == ".ts":
+        language = Language(tree_sitter_typescript.language_typescript())
+    elif suffix == ".tsx":
+        language = Language(tree_sitter_typescript.language_tsx())
+    else:
+        language = Language(tree_sitter_javascript.language())
+    return Parser(language)
+
+
+def _javascript_text(source: bytes, node: Node | None) -> str:
+    if node is None:
+        return ""
+    return source[node.start_byte : node.end_byte].decode("utf-8", errors="ignore")
+
+
+def _javascript_nodes(node: Node):
+    if node.is_error or node.is_missing:
+        return
+    yield node
+    for child in node.named_children:
+        yield from _javascript_nodes(child)
+
+
+def _javascript_scope_at(scopes: list[_JavascriptScope], position: int):
+    candidates = [scope for scope in scopes if scope.start <= position < scope.end]
+    return min(candidates, key=lambda scope: (scope.end - scope.start, -scope.start))
+
+
+def _javascript_scope_name(source: bytes, node: Node) -> str | None:
+    return _javascript_text(source, node.child_by_field_name("name")) or None
+
+
+def _javascript_scopes(root: Node, source: bytes) -> list[_JavascriptScope]:
+    root_scope = _JavascriptScope(root.start_byte, root.end_byte + 1, "program")
+    scopes = [root_scope]
+
+    def visit(node: Node, scope: _JavascriptScope):
+        for child in node.named_children:
+            child_scope = scope
+            if child.type in _JS_FUNCTION_TYPES:
+                child_scope = _JavascriptScope(
+                    child.start_byte,
+                    child.end_byte,
+                    "function",
+                    scope,
+                    _javascript_scope_name(source, child),
+                )
+                scopes.append(child_scope)
+            elif child.type in {"class_declaration", "class"}:
+                child_scope = _JavascriptScope(
+                    child.start_byte,
+                    child.end_byte,
+                    "class",
+                    scope,
+                    _javascript_scope_name(source, child),
+                )
+                scopes.append(child_scope)
+            elif child.type == "catch_clause":
+                child_scope = _JavascriptScope(
+                    child.start_byte, child.end_byte, "block", scope
+                )
+                scopes.append(child_scope)
+            elif child.type in {"for_statement", "for_in_statement", "switch_body"}:
+                child_scope = _JavascriptScope(
+                    child.start_byte, child.end_byte, "block", scope
+                )
+                scopes.append(child_scope)
+            elif child.type == "statement_block" and node.type not in (
+                _JS_FUNCTION_TYPES | {"catch_clause", "class_declaration", "class"}
             ):
-                continue
-            binding = match.group("binding")
-            if binding not in receivers:
-                receivers.add(binding)
-                changed = True
-    if relative_path.replace("\\", "/").endswith(
-        "changepreneurship-enhanced/src/services/api.js"
-    ) and _javascript_code_match_exists(
-        re.compile(r"\bclass\s+ApiService\b"),
-        source,
-        code_positions,
-    ):
-        receivers.add("this")
-    return receivers
+                child_scope = _JavascriptScope(
+                    child.start_byte, child.end_byte, "block", scope
+                )
+                scopes.append(child_scope)
+            visit(child, child_scope)
+
+    visit(root, root_scope)
+    return scopes
 
 
-def _javascript_code_positions(source: str) -> list[bool]:
-    """Mark positions that are JavaScript code rather than string contents."""
-    positions = [True] * len(source)
-    state = "code"
-    index = 0
-    while index < len(source):
-        current = source[index]
-        if state in {"single", "double", "template"}:
-            positions[index] = False
-            delimiter = {"single": "'", "double": '"', "template": "`"}[state]
-            if current == "\\" and index + 1 < len(source):
-                positions[index + 1] = False
-                index += 1
-            elif current == delimiter:
-                state = "code"
-        elif current == "'":
-            positions[index] = False
-            state = "single"
-        elif current == '"':
-            positions[index] = False
-            state = "double"
-        elif current == "`":
-            positions[index] = False
-            state = "template"
-        index += 1
-    return positions
+def _javascript_pattern_names(node: Node | None, source: bytes) -> set[str]:
+    if node is None:
+        return set()
+    if node.type in {
+        "identifier",
+        "shorthand_property_identifier_pattern",
+    }:
+        return {_javascript_text(source, node)}
+    names = set()
+    for child in node.named_children:
+        if child.type in {"property_identifier", "string"}:
+            continue
+        names.update(_javascript_pattern_names(child, source))
+    return names
 
 
-def _javascript_call_tail(source: str, start: int) -> str:
-    """Return only the remainder of the current JavaScript call expression."""
-    depth = 1
-    state = "code"
-    index = start
-    while index < len(source):
-        current = source[index]
-        if state in {"single", "double", "template"}:
-            delimiter = {"single": "'", "double": '"', "template": "`"}[state]
-            if current == "\\":
-                index += 1
-            elif current == delimiter:
-                state = "code"
-        elif current == "'":
-            state = "single"
-        elif current == '"':
-            state = "double"
-        elif current == "`":
-            state = "template"
-        elif current == "(":
-            depth += 1
-        elif current == ")":
-            depth -= 1
-            if depth == 0:
-                return source[start:index]
-        index += 1
-    return source[start:]
-
-
-def _javascript_top_level_method(tail: str) -> tuple[bool, str | None]:
-    """Resolve only a top-level method option from a literal options object."""
-    index = 0
-    while index < len(tail) and tail[index].isspace():
-        index += 1
-    if index >= len(tail) or tail[index] != ",":
-        return False, None
-    index += 1
-    while index < len(tail) and tail[index].isspace():
-        index += 1
-    if index >= len(tail) or tail[index] != "{":
-        return True, None
-
-    brace_depth = 0
-    bracket_depth = 0
-    paren_depth = 0
-    state = "code"
-    entry_start = False
-    method = "GET"
-    while index < len(tail):
-        current = tail[index]
-        if state in {"single", "double", "template"}:
-            delimiter = {"single": "'", "double": '"', "template": "`"}[state]
-            if current == "\\":
-                index += 1
-            elif current == delimiter:
-                state = "code"
-        else:
-            at_top_level = (
-                brace_depth == 1 and bracket_depth == 0 and paren_depth == 0
+def _javascript_import_bindings(node: Node, source: bytes) -> list[tuple[str, bool]]:
+    clause = next(
+        (child for child in node.named_children if child.type == "import_clause"),
+        None,
+    )
+    if clause is None:
+        return []
+    bindings = []
+    for child in clause.named_children:
+        if child.type == "identifier":
+            bindings.append((_javascript_text(source, child), True))
+        elif child.type == "namespace_import":
+            identifier = next(
+                (item for item in child.named_children if item.type == "identifier"),
+                None,
             )
-            if at_top_level and entry_start:
-                if current.isspace():
-                    index += 1
-                    continue
-                if tail.startswith("...", index):
-                    method = None
-                    entry_start = False
-                    index += 2
-                elif current == "[":
-                    method = None
-                    entry_start = False
-                else:
-                    method_match = re.match(
-                        r"(?:method\b|['\"]method['\"])\s*(?P<colon>:)?",
-                        tail[index:],
-                    )
-                    accessor_match = re.match(
-                        r"(?:async|get|set)\s+method\b",
-                        tail[index:],
-                    )
-                    if method_match:
-                        if method_match.group("colon"):
-                            value_start = index + method_match.end()
-                            value_match = re.match(
-                                r"\s*['\"](DELETE|GET|PATCH|POST|PUT)['\"]",
-                                tail[value_start:],
-                                re.IGNORECASE,
-                            )
-                            method = (
-                                value_match.group(1).upper() if value_match else None
-                            )
-                        else:
-                            method = None
-                        entry_start = False
-                    elif accessor_match:
-                        method = None
-                        entry_start = False
-                    else:
-                        entry_start = False
-
-            if current == "'":
-                state = "single"
-            elif current == '"':
-                state = "double"
-            elif current == "`":
-                state = "template"
-            elif current == "{":
-                brace_depth += 1
-                if brace_depth == 1:
-                    entry_start = True
-            elif current == "}":
-                if brace_depth == 1 and bracket_depth == 0 and paren_depth == 0:
-                    return True, method
-                brace_depth -= 1
-            elif current == "[":
-                bracket_depth += 1
-            elif current == "]":
-                bracket_depth -= 1
-            elif current == "(":
-                paren_depth += 1
-            elif current == ")":
-                paren_depth -= 1
-            elif (
-                current == ","
-                and brace_depth == 1
-                and bracket_depth == 0
-                and paren_depth == 0
-            ):
-                entry_start = True
-        index += 1
-    return True, None
-
-
-def _python_bindings(tree: ast.AST) -> dict[str, str]:
-    bindings = {}
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
-            continue
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        value = _resolve_python_target(node.value, bindings)
-        if value is None:
-            continue
-        for target in targets:
-            if isinstance(target, ast.Name):
-                bindings[target.id] = value
+            if identifier is not None:
+                bindings.append((_javascript_text(source, identifier), True))
+        elif child.type == "named_imports":
+            for specifier in child.named_children:
+                local = specifier.child_by_field_name("alias") or specifier.child_by_field_name(
+                    "name"
+                )
+                if local is not None:
+                    bindings.append((_javascript_text(source, local), False))
     return bindings
 
 
-def _resolve_python_target(node: ast.AST | None, bindings: dict[str, str]) -> str | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.Name):
-        return bindings.get(node.id)
-    if isinstance(node, ast.JoinedStr):
-        parts = []
-        for value in node.values:
-            if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                parts.append(value.value)
-            else:
-                parts.append(_DYNAMIC)
-        return "".join(parts)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left = _resolve_python_target(node.left, bindings)
-        right = _resolve_python_target(node.right, bindings)
-        if left is not None and right is not None:
-            return left + right
-    if (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "format"
-    ):
-        template = _resolve_python_target(node.func.value, bindings)
-        if template is not None:
-            return re.sub(r"\{[^}]*\}", _DYNAMIC, template)
+def _javascript_variable_scope(
+    node: Node,
+    scopes: list[_JavascriptScope],
+    source: bytes,
+) -> _JavascriptScope:
+    scope = _javascript_scope_at(scopes, node.start_byte)
+    declaration = node.parent
+    if declaration is not None and declaration.type == "variable_declaration":
+        prefix = _javascript_text(source, declaration).lstrip()
+        if prefix.startswith("var "):
+            while scope.parent is not None and scope.kind not in {"function", "program"}:
+                scope = scope.parent
+    return scope
+
+
+def _javascript_for_bindings(
+    node: Node,
+    scopes: list[_JavascriptScope],
+    source: bytes,
+) -> list[tuple[_JavascriptScope, str, bool]]:
+    if node.type != "for_in_statement":
+        return []
+    target = node.child_by_field_name("left")
+    names = _javascript_pattern_names(target, source)
+    if not names or target is None:
+        return []
+    prefix = source[node.start_byte : target.start_byte].decode(
+        "utf-8", errors="ignore"
+    )
+    declaration = re.search(r"\b(?P<kind>const|let|var)\s*$", prefix)
+    scope = _javascript_scope_at(scopes, node.start_byte)
+    if declaration:
+        if declaration.group("kind") == "var":
+            while scope.parent is not None and scope.kind not in {"function", "program"}:
+                scope = scope.parent
+        return [(scope, name, True) for name in names]
+
+    bindings = []
+    for name in names:
+        declaring_scope = _javascript_declaring_scope(scope, name)
+        bindings.append((declaring_scope or scope, name, declaring_scope is None))
+    return bindings
+
+
+def _javascript_add_event(
+    scope: _JavascriptScope,
+    name: str,
+    position: int,
+    kind: str,
+):
+    scope.events.setdefault(name, []).append((position, kind))
+
+
+def _javascript_resolve_binding(
+    scope: _JavascriptScope,
+    name: str,
+    position: int,
+) -> str | None:
+    current = scope
+    while current is not None:
+        if name in current.declared:
+            events = [event for event in current.events.get(name, []) if event[0] <= position]
+            return max(events, default=(0, "unknown"), key=lambda event: event[0])[1]
+        current = current.parent
     return None
+
+
+def _javascript_declaring_scope(
+    scope: _JavascriptScope,
+    name: str,
+) -> _JavascriptScope | None:
+    current = scope
+    while current is not None:
+        if name in current.declared:
+            return current
+        current = current.parent
+    return None
+
+
+def _javascript_call_arguments(node: Node) -> list[Node]:
+    arguments = node.child_by_field_name("arguments")
+    return list(arguments.named_children) if arguments is not None else []
+
+
+def _javascript_string_value(source: bytes, node: Node | None) -> str | None:
+    if node is None or node.type not in {"string", "template_string"}:
+        return None
+    return _javascript_text(source, node)
+
+
+def _javascript_client_base_is_local(source: bytes, node: Node) -> bool:
+    arguments = _javascript_call_arguments(node)
+    if not arguments:
+        return True
+    config = arguments[0]
+    if config.type != "object":
+        return False
+    local: bool | None = True
+    for child in config.named_children:
+        if child.type == "spread_element":
+            local = None
+            continue
+        if child.type in {
+            "shorthand_property_identifier",
+            "shorthand_property_identifier_pattern",
+        }:
+            if _javascript_text(source, child) == "baseURL":
+                local = False
+            continue
+        if child.type == "method_definition":
+            if _javascript_text(source, child.child_by_field_name("name")) == "baseURL":
+                local = False
+            continue
+        if child.type != "pair":
+            continue
+        key = child.child_by_field_name("key")
+        if key is None:
+            continue
+        if key.type == "computed_property_name":
+            local = None
+            continue
+        if _javascript_text(source, key).strip("'\"") != "baseURL":
+            continue
+        raw_base = _javascript_string_value(source, child.child_by_field_name("value"))
+        if raw_base is None:
+            local = False
+            continue
+        local = _base_origin_is_local(raw_base)
+    return local is True
+
+
+def _javascript_value_kind(
+    node: Node | None,
+    source: bytes,
+    scope: _JavascriptScope,
+) -> str:
+    if node is None:
+        return "unknown"
+    if node.type == "identifier":
+        return _javascript_resolve_binding(
+            scope, _javascript_text(source, node), node.start_byte
+        ) or "unknown"
+    if node.type != "call_expression":
+        return "unknown"
+    function = node.child_by_field_name("function")
+    if function is not None and function.type == "identifier":
+        if _javascript_text(source, function) == "require":
+            arguments = _javascript_call_arguments(node)
+            if arguments and _javascript_text(source, arguments[0]).strip("'\"") == "axios":
+                return "axios"
+    if function is None or function.type != "member_expression":
+        return "unknown"
+    object_node = function.child_by_field_name("object")
+    property_node = function.child_by_field_name("property")
+    if object_node is None or object_node.type != "identifier":
+        return "unknown"
+    if _javascript_text(source, property_node) != "create":
+        return "unknown"
+    object_kind = _javascript_resolve_binding(
+        scope, _javascript_text(source, object_node), object_node.start_byte
+    )
+    return (
+        "http"
+        if object_kind == "axios" and _javascript_client_base_is_local(source, node)
+        else "unknown"
+    )
+
+
+def _javascript_prepare_bindings(
+    root: Node,
+    source: bytes,
+    scopes: list[_JavascriptScope],
+):
+    nodes = sorted(_javascript_nodes(root), key=lambda node: (node.start_byte, -node.end_byte))
+
+    for node in nodes:
+        scope = _javascript_scope_at(scopes, node.start_byte)
+        if node.type == "import_statement":
+            for name, _ in _javascript_import_bindings(node, source):
+                scope.declared.add(name)
+        elif node.type == "variable_declarator":
+            target = node.child_by_field_name("name")
+            variable_scope = _javascript_variable_scope(node, scopes, source)
+            variable_scope.declared.update(_javascript_pattern_names(target, source))
+        elif node.type == "for_in_statement":
+            for binding_scope, name, should_declare in _javascript_for_bindings(
+                node, scopes, source
+            ):
+                if should_declare:
+                    binding_scope.declared.add(name)
+        elif node.type in {"function_declaration", "generator_function_declaration"}:
+            name = _javascript_scope_name(source, node)
+            function_scope = _javascript_scope_at(scopes, node.start_byte)
+            if name and function_scope.parent is not None:
+                function_scope.parent.declared.add(name)
+        elif node.type in {"function_expression", "generator_function"}:
+            name = _javascript_scope_name(source, node)
+            if name:
+                _javascript_scope_at(scopes, node.start_byte).declared.add(name)
+        elif node.type == "class_declaration":
+            name = _javascript_scope_name(source, node)
+            class_scope = _javascript_scope_at(scopes, node.start_byte)
+            if name and class_scope.parent is not None:
+                class_scope.parent.declared.add(name)
+
+        if node.type in _JS_FUNCTION_TYPES:
+            function_scope = _javascript_scope_at(scopes, node.start_byte)
+            parameters = node.child_by_field_name("parameters") or node.child_by_field_name(
+                "parameter"
+            )
+            function_scope.declared.update(_javascript_pattern_names(parameters, source))
+        elif node.type == "catch_clause":
+            parameter = node.child_by_field_name("parameter")
+            scope.declared.update(_javascript_pattern_names(parameter, source))
+
+    for node in nodes:
+        scope = _javascript_scope_at(scopes, node.start_byte)
+        if node.type == "import_statement":
+            module = _javascript_text(source, node.child_by_field_name("source")).strip(
+                "'\""
+            )
+            approved = module == "axios" or bool(
+                re.search(r"(?:^|/)services/api(?:\.js)?$", module)
+            )
+            kind = "axios" if module == "axios" else "http"
+            for name, supports_http in _javascript_import_bindings(node, source):
+                _javascript_add_event(
+                    scope,
+                    name,
+                    scope.start,
+                    kind if approved and supports_http else "unknown",
+                )
+        elif node.type == "variable_declarator":
+            target = node.child_by_field_name("name")
+            value = node.child_by_field_name("value")
+            variable_scope = _javascript_variable_scope(node, scopes, source)
+            kind = _javascript_value_kind(value, source, scope)
+            for name in _javascript_pattern_names(target, source):
+                _javascript_add_event(variable_scope, name, node.end_byte, kind)
+        elif node.type == "for_in_statement":
+            for binding_scope, name, _ in _javascript_for_bindings(node, scopes, source):
+                _javascript_add_event(binding_scope, name, node.start_byte, "unknown")
+        elif node.type == "assignment_expression":
+            left = node.child_by_field_name("left")
+            if left is not None and left.type == "identifier":
+                name = _javascript_text(source, left)
+                binding_scope = _javascript_declaring_scope(scope, name)
+                if binding_scope is None:
+                    continue
+                kind = _javascript_value_kind(
+                    node.child_by_field_name("right"), source, scope
+                )
+                _javascript_add_event(binding_scope, name, node.end_byte, kind)
+        elif node.type in {
+            "function_declaration",
+            "generator_function_declaration",
+            "class_declaration",
+        }:
+            name = _javascript_scope_name(source, node)
+            own_scope = _javascript_scope_at(scopes, node.start_byte)
+            if name and own_scope.parent is not None:
+                _javascript_add_event(own_scope.parent, name, own_scope.parent.start, "unknown")
+
+        if node.type in _JS_FUNCTION_TYPES:
+            function_scope = _javascript_scope_at(scopes, node.start_byte)
+            parameters = node.child_by_field_name("parameters") or node.child_by_field_name(
+                "parameter"
+            )
+            for name in _javascript_pattern_names(parameters, source):
+                _javascript_add_event(function_scope, name, function_scope.start, "unknown")
+        elif node.type == "catch_clause":
+            for name in _javascript_pattern_names(
+                node.child_by_field_name("parameter"), source
+            ):
+                _javascript_add_event(scope, name, scope.start, "unknown")
+
+
+def _javascript_this_is_api_service(
+    scope: _JavascriptScope,
+    relative_path: str,
+) -> bool:
+    if not relative_path.replace("\\", "/").endswith(
+        "changepreneurship-enhanced/src/services/api.js"
+    ):
+        return False
+    current = scope
+    while current is not None:
+        if current.kind == "class" and current.name == "ApiService":
+            return True
+        current = current.parent
+    return False
+
+
+def _javascript_object_method(
+    source: bytes,
+    node: Node,
+) -> tuple[Node | None, str | None]:
+    if node.type != "member_expression":
+        return None, None
+    object_node = node.child_by_field_name("object")
+    property_node = node.child_by_field_name("property")
+    if property_node is None or property_node.type not in {
+        "identifier",
+        "property_identifier",
+    }:
+        return None, None
+    return object_node, _javascript_text(source, property_node)
+
+
+def _javascript_method_from_options(source: bytes, node: Node | None) -> str | None:
+    if node is None:
+        return "GET"
+    if node.type != "object":
+        return None
+    method: str | None = "GET"
+    for child in node.named_children:
+        if child.type == "spread_element":
+            method = None
+            continue
+        if child.type in {
+            "shorthand_property_identifier",
+            "shorthand_property_identifier_pattern",
+        }:
+            if _javascript_text(source, child) == "method":
+                method = None
+            continue
+        if child.type == "method_definition":
+            if _javascript_text(source, child.child_by_field_name("name")) == "method":
+                method = None
+            continue
+        if child.type != "pair":
+            continue
+        key = child.child_by_field_name("key")
+        if key is None:
+            continue
+        if key.type == "computed_property_name":
+            method = None
+            continue
+        key_text = _javascript_text(source, key).strip("'\"")
+        if key_text != "method":
+            continue
+        value = _javascript_string_value(source, child.child_by_field_name("value"))
+        resolved = value.strip("'\"`").upper() if value is not None else ""
+        method = resolved if resolved in HTTP_METHODS else None
+    return method
+
+
+def _extract_javascript_calls(
+    source: str,
+    *,
+    suffix: str,
+    category: str,
+    relative_path: str,
+) -> list[CallSite]:
+    source_bytes = source.encode("utf-8")
+    tree = _javascript_parser(suffix).parse(source_bytes)
+    scopes = _javascript_scopes(tree.root_node, source_bytes)
+    _javascript_prepare_bindings(tree.root_node, source_bytes, scopes)
+    calls = []
+    for node in _javascript_nodes(tree.root_node):
+        if node.type != "call_expression":
+            continue
+        function = node.child_by_field_name("function")
+        if function is None:
+            continue
+        scope = _javascript_scope_at(scopes, node.start_byte)
+        operation = None
+        if function.type == "identifier" and _javascript_text(
+            source_bytes, function
+        ) == "fetch":
+            if _javascript_resolve_binding(scope, "fetch", node.start_byte) is not None:
+                continue
+            operation = "fetch"
+        else:
+            object_node, operation = _javascript_object_method(source_bytes, function)
+            if object_node is None or operation not in {
+                "delete",
+                "get",
+                "patch",
+                "post",
+                "put",
+                "request",
+            }:
+                continue
+            if object_node.type == "this":
+                if not _javascript_this_is_api_service(scope, relative_path):
+                    continue
+            elif object_node.type == "identifier":
+                kind = _javascript_resolve_binding(
+                    scope,
+                    _javascript_text(source_bytes, object_node),
+                    node.start_byte,
+                )
+                if kind not in {"axios", "http"}:
+                    continue
+            else:
+                continue
+        arguments = _javascript_call_arguments(node)
+        target_value = _javascript_string_value(
+            source_bytes, arguments[0] if arguments else None
+        )
+        if target_value is None:
+            continue
+        target = _normalize_target(target_value)
+        if target is None:
+            continue
+        if operation in {method.lower() for method in HTTP_METHODS}:
+            method = operation.upper()
+        else:
+            method = _javascript_method_from_options(
+                source_bytes, arguments[1] if len(arguments) > 1 else None
+            )
+            if method is None:
+                continue
+        calls.append(
+            CallSite(method, target, category, relative_path, node.start_point[0] + 1)
+        )
+    return calls
+
+
+@dataclass(frozen=True)
+class _PythonBinding:
+    kind: str
+    value: str | None = None
+
+
+@dataclass
+class _PythonScope:
+    parent: _PythonScope | None = None
+    local_names: set[str] | None = None
+    values: dict[str, _PythonBinding] | None = None
+    kind: str = "module"
+    global_names: set[str] | None = None
+    nonlocal_names: set[str] | None = None
+
+    def __post_init__(self):
+        self.local_names = set() if self.local_names is None else self.local_names
+        self.values = {} if self.values is None else self.values
+        self.global_names = set() if self.global_names is None else self.global_names
+        self.nonlocal_names = set() if self.nonlocal_names is None else self.nonlocal_names
+
+    def _root(self) -> _PythonScope:
+        current = self
+        while current.parent is not None:
+            current = current.parent
+        return current
+
+    def _nonlocal_scope(self, name: str) -> _PythonScope | None:
+        current = self.parent
+        while current is not None:
+            if current.kind == "function" and name in current.local_names:
+                return current
+            current = current.parent
+        return None
+
+    def binding_scope(self, name: str) -> _PythonScope:
+        return self
+
+    def resolve(self, name: str) -> _PythonBinding | None:
+        if name in self.global_names:
+            if name in self.values:
+                return self.values[name]
+            root = self._root()
+            return root.values.get(name)
+        if name in self.nonlocal_names:
+            if name in self.values:
+                return self.values[name]
+            target = self._nonlocal_scope(name)
+            return target.resolve(name) if target is not None else None
+        if name in self.values:
+            return self.values[name]
+        if name in self.local_names:
+            return None
+        return self.parent.resolve(name) if self.parent is not None else None
+
+
+class _PythonLocalCollector(ast.NodeVisitor):
+    def __init__(self, root: ast.AST):
+        self.root = root
+        self.names = set()
+        self.global_names = set()
+        self.nonlocal_names = set()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef):
+        if node is self.root:
+            for statement in node.body:
+                self.visit(statement)
+        else:
+            self.names.add(node.name)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):
+        self.visit_FunctionDef(node)
+
+    def visit_Lambda(self, node: ast.Lambda):
+        if node is self.root:
+            self.visit(node.body)
+
+    def visit_ClassDef(self, node: ast.ClassDef):
+        self.names.add(node.name)
+
+    def visit_Name(self, node: ast.Name):
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.names.add(node.id)
+
+    def visit_Import(self, node: ast.Import):
+        for alias in node.names:
+            self.names.add(alias.asname or alias.name.split(".", 1)[0])
+
+    def visit_ImportFrom(self, node: ast.ImportFrom):
+        for alias in node.names:
+            self.names.add(alias.asname or alias.name)
+
+    def visit_Global(self, node: ast.Global):
+        self.global_names.update(node.names)
+
+    def visit_Nonlocal(self, node: ast.Nonlocal):
+        self.nonlocal_names.update(node.names)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler):
+        if isinstance(node.name, str):
+            self.names.add(node.name)
+        if node.type is not None:
+            self.visit(node.type)
+        for statement in node.body:
+            self.visit(statement)
+
+    def _visit_comprehension(self, node: ast.AST, values: list[ast.AST]):
+        for generator in node.generators:
+            self.visit(generator.iter)
+            for condition in generator.ifs:
+                self.visit(condition)
+        for value in values:
+            self.visit(value)
+
+    def visit_ListComp(self, node: ast.ListComp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_SetComp(self, node: ast.SetComp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_DictComp(self, node: ast.DictComp):
+        self._visit_comprehension(node, [node.key, node.value])
+
+
+def _python_argument_names(arguments: ast.arguments) -> set[str]:
+    values = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
+    names = {argument.arg for argument in values}
+    if arguments.vararg is not None:
+        names.add(arguments.vararg.arg)
+    if arguments.kwarg is not None:
+        names.add(arguments.kwarg.arg)
+    return names
+
+
+def _python_function_scope(
+    node: ast.AST,
+) -> tuple[set[str], set[str], set[str]]:
+    collector = _PythonLocalCollector(node)
+    collector.visit(node)
+    arguments = node.args if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) else None
+    names = collector.names | (_python_argument_names(arguments) if arguments else set())
+    return (
+        names - collector.global_names - collector.nonlocal_names,
+        collector.global_names,
+        collector.nonlocal_names,
+    )
+
+
+def _python_target_name(node: ast.AST | None) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return f"{node.value.id}.{node.attr}"
+    return None
+
+
+def _python_target_names(node: ast.AST | None) -> set[str]:
+    if isinstance(node, ast.Name):
+        return {node.id}
+    if isinstance(node, ast.Starred):
+        return _python_target_names(node.value)
+    if isinstance(node, (ast.Tuple, ast.List)):
+        names = set()
+        for item in node.elts:
+            names.update(_python_target_names(item))
+        return names
+    return set()
+
+
+class _PythonCallExtractor(ast.NodeVisitor):
+    def __init__(self, category: str, relative_path: str):
+        self.category = category
+        self.relative_path = relative_path
+        self.scope = _PythonScope()
+        self.calls: list[CallSite] = []
+
+    def _bind_name(self, name: str, binding: _PythonBinding):
+        target_scope = self.scope.binding_scope(name)
+        target_scope.local_names.add(name)
+        target_scope.values[name] = binding
+
+    def _delete_name(self, name: str):
+        target_scope = self.scope.binding_scope(name)
+        target_scope.local_names.add(name)
+        target_scope.values.pop(name, None)
+
+    def _resolve_string(self, node: ast.AST | None) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            binding = self.scope.resolve(node.id)
+            return binding.value if binding and binding.kind == "string" else None
+        if isinstance(node, ast.JoinedStr):
+            parts = []
+            for value in node.values:
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    parts.append(value.value)
+                else:
+                    parts.append(_DYNAMIC)
+            return "".join(parts)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left = self._resolve_string(node.left)
+            right = self._resolve_string(node.right)
+            if left is not None and right is not None:
+                return left + right
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "format"
+        ):
+            template = self._resolve_string(node.func.value)
+            if template is not None:
+                return re.sub(r"\{[^}]*\}", _DYNAMIC, template)
+        return None
+
+    def _value_binding(self, node: ast.AST | None) -> _PythonBinding:
+        string_value = self._resolve_string(node)
+        if string_value is not None:
+            return _PythonBinding("string", string_value)
+        if isinstance(node, ast.Name):
+            return self.scope.resolve(node.id) or _PythonBinding("unknown")
+        if not isinstance(node, ast.Call):
+            return _PythonBinding("unknown")
+        if isinstance(node.func, ast.Name):
+            binding = self.scope.resolve(node.func.id)
+            if binding and binding.kind == "http_constructor":
+                return (
+                    _PythonBinding("http_client")
+                    if self._python_client_base_is_local(node)
+                    else _PythonBinding("unknown")
+                )
+            return _PythonBinding("unknown")
+        if not isinstance(node.func, ast.Attribute):
+            return _PythonBinding("unknown")
+        if node.func.attr not in {"AsyncClient", "Client", "Session"}:
+            return _PythonBinding("unknown")
+        receiver = self._receiver_binding(node.func.value)
+        return (
+            _PythonBinding("http_client")
+            if receiver
+            and receiver.kind == "http_module"
+            and self._python_client_base_is_local(node)
+            else _PythonBinding("unknown")
+        )
+
+    def _python_client_base_is_local(self, node: ast.Call) -> bool:
+        base_node = self._keyword(node, "base_url")
+        if base_node is None:
+            return True
+        raw_base = self._resolve_string(base_node)
+        if raw_base is None:
+            return False
+        return _base_origin_is_local(raw_base)
+
+    def _receiver_binding(self, node: ast.AST) -> _PythonBinding | None:
+        if isinstance(node, ast.Name):
+            return self.scope.resolve(node.id)
+        if isinstance(node, ast.Attribute):
+            name = _python_target_name(node)
+            return self.scope.resolve(name) if name else None
+        if isinstance(node, ast.Call):
+            binding = self._value_binding(node)
+            return binding if binding.kind == "http_client" else None
+        return None
+
+    def _bind_target(self, target: ast.AST | None, binding: _PythonBinding):
+        name = _python_target_name(target)
+        if name:
+            if "." in name:
+                self.scope.local_names.add(name)
+                self.scope.values[name] = binding
+            else:
+                self._bind_name(name, binding)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for item in target.elts:
+                self._bind_target(item, _PythonBinding("unknown"))
+
+    @staticmethod
+    def _keyword(node: ast.Call, name: str) -> ast.AST | None:
+        return next(
+            (keyword.value for keyword in node.keywords if keyword.arg == name),
+            None,
+        )
+
+    def _record_http_call(self, node: ast.Call):
+        if not isinstance(node.func, ast.Attribute):
+            return
+        receiver = self._receiver_binding(node.func.value)
+        if receiver is None or receiver.kind not in {"http_client", "http_module"}:
+            return
+        operation = node.func.attr.lower()
+        if operation == "request":
+            method_node = node.args[0] if node.args else self._keyword(node, "method")
+            target_node = (
+                node.args[1]
+                if len(node.args) > 1
+                else self._keyword(node, "url")
+            )
+            method = (self._resolve_string(method_node) or "").upper()
+        elif operation in {method.lower() for method in HTTP_METHODS}:
+            method = operation.upper()
+            target_node = node.args[0] if node.args else self._keyword(node, "url")
+        else:
+            return
+        if method not in HTTP_METHODS:
+            return
+        target = _normalize_target(self._resolve_string(target_node) or "")
+        if target is not None:
+            self.calls.append(
+                CallSite(method, target, self.category, self.relative_path, node.lineno)
+            )
+
+    def visit_Import(self, node: ast.Import):
+        for alias in node.names:
+            name = alias.asname or alias.name.split(".", 1)[0]
+            root = alias.name.split(".", 1)[0]
+            self._bind_name(
+                name,
+                _PythonBinding(
+                "http_module" if root in _PYTHON_HTTP_MODULES else "unknown"
+                ),
+            )
+
+    def visit_ImportFrom(self, node: ast.ImportFrom):
+        root = (node.module or "").split(".", 1)[0]
+        for alias in node.names:
+            name = alias.asname or alias.name
+            kind = (
+                "http_constructor"
+                if root in _PYTHON_HTTP_MODULES
+                and alias.name in {"AsyncClient", "Client", "Session"}
+                else "unknown"
+            )
+            self._bind_name(name, _PythonBinding(kind))
+
+    def visit_Assign(self, node: ast.Assign):
+        self.visit(node.value)
+        binding = self._value_binding(node.value)
+        for target in node.targets:
+            self._bind_target(target, binding)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign):
+        if node.value is not None:
+            self.visit(node.value)
+        self._bind_target(node.target, self._value_binding(node.value))
+
+    def visit_NamedExpr(self, node: ast.NamedExpr):
+        self.visit(node.value)
+        self._bind_target(node.target, self._value_binding(node.value))
+
+    def visit_AugAssign(self, node: ast.AugAssign):
+        self.visit(node.value)
+        self._bind_target(node.target, _PythonBinding("unknown"))
+
+    def visit_Delete(self, node: ast.Delete):
+        for target in node.targets:
+            name = _python_target_name(target)
+            if not name:
+                continue
+            if "." in name:
+                self.scope.values.pop(name, None)
+            else:
+                self._delete_name(name)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler):
+        if node.type is not None:
+            self.visit(node.type)
+        if isinstance(node.name, str):
+            self._bind_name(node.name, _PythonBinding("unknown"))
+        for statement in node.body:
+            self.visit(statement)
+        if isinstance(node.name, str):
+            self._delete_name(node.name)
+
+    def _visit_comprehension(self, node: ast.AST, values: list[ast.AST]):
+        if not node.generators:
+            for value in values:
+                self.visit(value)
+            return
+        first, *remaining = node.generators
+        self.visit(first.iter)
+        previous = self.scope
+        local_names = set()
+        for generator in node.generators:
+            local_names.update(_python_target_names(generator.target))
+        self.scope = _PythonScope(
+            parent=previous,
+            local_names=local_names,
+            kind="function",
+        )
+        try:
+            self._bind_target(first.target, _PythonBinding("unknown"))
+            for condition in first.ifs:
+                self.visit(condition)
+            for generator in remaining:
+                self.visit(generator.iter)
+                self._bind_target(generator.target, _PythonBinding("unknown"))
+                for condition in generator.ifs:
+                    self.visit(condition)
+            for value in values:
+                self.visit(value)
+        finally:
+            self.scope = previous
+
+    def visit_ListComp(self, node: ast.ListComp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_SetComp(self, node: ast.SetComp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_DictComp(self, node: ast.DictComp):
+        self._visit_comprehension(node, [node.key, node.value])
+
+    def visit_With(self, node: ast.With):
+        for item in node.items:
+            self.visit(item.context_expr)
+            if item.optional_vars is not None:
+                self._bind_target(
+                    item.optional_vars, self._value_binding(item.context_expr)
+                )
+        for statement in node.body:
+            self.visit(statement)
+
+    visit_AsyncWith = visit_With
+
+    def visit_For(self, node: ast.For):
+        self.visit(node.iter)
+        self._bind_target(node.target, _PythonBinding("unknown"))
+        for statement in [*node.body, *node.orelse]:
+            self.visit(statement)
+
+    visit_AsyncFor = visit_For
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef):
+        for decorator in node.decorator_list:
+            self.visit(decorator)
+        for default in [*node.args.defaults, *node.args.kw_defaults]:
+            if default is not None:
+                self.visit(default)
+        self._bind_name(node.name, _PythonBinding("unknown"))
+        previous = self.scope
+        parent = previous.parent if previous.kind == "class" else previous
+        local_names, global_names, nonlocal_names = _python_function_scope(node)
+        self.scope = _PythonScope(
+            parent=parent,
+            local_names=local_names,
+            kind="function",
+            global_names=global_names,
+            nonlocal_names=nonlocal_names,
+        )
+        try:
+            for statement in node.body:
+                self.visit(statement)
+        finally:
+            self.scope = previous
+
+    def visit_FunctionDef(self, node: ast.FunctionDef):
+        self._visit_function(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):
+        self._visit_function(node)
+
+    def visit_Lambda(self, node: ast.Lambda):
+        previous = self.scope
+        parent = previous.parent if previous.kind == "class" else previous
+        local_names, global_names, nonlocal_names = _python_function_scope(node)
+        self.scope = _PythonScope(
+            parent=parent,
+            local_names=local_names,
+            kind="function",
+            global_names=global_names,
+            nonlocal_names=nonlocal_names,
+        )
+        try:
+            self.visit(node.body)
+        finally:
+            self.scope = previous
+
+    def visit_ClassDef(self, node: ast.ClassDef):
+        self._bind_name(node.name, _PythonBinding("unknown"))
+        for item in [*node.decorator_list, *node.bases, *node.keywords]:
+            self.visit(item.value if isinstance(item, ast.keyword) else item)
+        previous = self.scope
+        self.scope = _PythonScope(parent=previous, kind="class")
+        try:
+            for statement in node.body:
+                self.visit(statement)
+        finally:
+            self.scope = previous
+
+    def visit_Call(self, node: ast.Call):
+        self._record_http_call(node)
+        self.generic_visit(node)
 
 
 def _extract_python_calls(
@@ -518,100 +1233,9 @@ def _extract_python_calls(
         tree = ast.parse(source)
     except SyntaxError:
         return []
-    bindings = _python_bindings(tree)
-    http_receivers = _python_http_receivers(tree)
-    calls = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-            continue
-        receiver = _python_receiver_name(node.func.value)
-        if not receiver or not (
-            receiver in http_receivers
-            or receiver.split(".", 1)[0] in http_receivers
-        ):
-            continue
-        method = node.func.attr.upper()
-        target_node = node.args[0] if node.args else None
-        if method == "OPEN":
-            method_node = next(
-                (keyword.value for keyword in node.keywords if keyword.arg == "method"),
-                None,
-            )
-            resolved_method = _resolve_python_target(method_node, bindings)
-            method = (resolved_method or "").upper()
-        if method not in HTTP_METHODS:
-            continue
-        target = _normalize_target(_resolve_python_target(target_node, bindings) or "")
-        if target is None:
-            continue
-        calls.append(CallSite(method, target, category, relative_path, node.lineno))
-    return calls
-
-
-def _python_http_receivers(tree: ast.AST) -> set[str]:
-    """Return imported HTTP modules and clients created from those modules."""
-    receivers = set()
-    constructors = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".", 1)[0]
-                if root in _PYTHON_HTTP_MODULES:
-                    receivers.add(alias.asname or root)
-        elif isinstance(node, ast.ImportFrom):
-            root = (node.module or "").split(".", 1)[0]
-            if root in _PYTHON_HTTP_MODULES:
-                for alias in node.names:
-                    if alias.name in {"Client", "AsyncClient", "Session"}:
-                        constructors.add(alias.asname or alias.name)
-
-    for node in ast.walk(tree):
-        value = None
-        targets = []
-        if isinstance(node, ast.Assign):
-            value = node.value
-            targets = node.targets
-        elif isinstance(node, ast.AnnAssign):
-            value = node.value
-            targets = [node.target]
-        elif isinstance(node, ast.withitem):
-            value = node.context_expr
-            targets = [node.optional_vars] if node.optional_vars is not None else []
-        if not isinstance(value, ast.Call):
-            continue
-        if isinstance(value.func, ast.Attribute):
-            constructor_receiver = _python_receiver_name(value.func.value)
-            is_http_constructor = (
-                value.func.attr in {"Client", "AsyncClient", "Session"}
-                and constructor_receiver is not None
-                and constructor_receiver.split(".", 1)[0] in receivers
-            )
-        elif isinstance(value.func, ast.Name):
-            is_http_constructor = value.func.id in constructors
-        else:
-            is_http_constructor = False
-        if not is_http_constructor:
-            continue
-        for target in targets:
-            target_name = _python_receiver_name(target)
-            if target_name:
-                receivers.add(target_name)
-    return receivers | constructors
-
-
-def _python_receiver_name(node: ast.AST) -> str | None:
-    parts = []
-    while isinstance(node, ast.Attribute):
-        parts.append(node.attr)
-        node = node.value
-    if isinstance(node, ast.Name):
-        parts.append(node.id)
-        return ".".join(reversed(parts))
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-        return _python_receiver_name(node.func.value)
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-        return node.func.id
-    return None
+    extractor = _PythonCallExtractor(category, relative_path)
+    extractor.visit(tree)
+    return extractor.calls
 
 
 def _extract_powershell_calls(
@@ -620,46 +1244,108 @@ def _extract_powershell_calls(
     category: str,
     relative_path: str,
 ) -> list[CallSite]:
-    cleaned = _blank_powershell_comments(source)
-    code_positions = _powershell_code_positions(cleaned)
+    code_positions = _powershell_code_positions(source)
     calls = []
-    command = re.compile(r"Invoke-(?:RestMethod|WebRequest)\b[^\r\n]{0,1200}", re.IGNORECASE)
     target_option = re.compile(
-        rf"(?:-Uri|-Url)\s+(?P<target>{_STRING_TOKEN})",
+        rf"(?:-Uri|-Url)\s+(?P<target>{_PS_STRING_TOKEN})",
         re.IGNORECASE,
     )
-    for match in command.finditer(cleaned):
-        if not code_positions[match.start()]:
+    method_option = re.compile(
+        rf"-Method\s+(?P<method>{_PS_STRING_TOKEN}|[^\s;|)]+)",
+        re.IGNORECASE,
+    )
+    for start, end in _powershell_command_spans(source, code_positions):
+        command = source[start:end]
+        target_matches = [
+            match
+            for match in target_option.finditer(command)
+            if code_positions[start + match.start()]
+        ]
+        if len(target_matches) != 1:
             continue
-        target_match = target_option.search(match.group(0))
-        if target_match is None:
+        target_match = target_matches[0]
+        method_matches = [
+            match
+            for match in method_option.finditer(command)
+            if code_positions[start + match.start()]
+        ]
+        if len(method_matches) > 1:
             continue
-        method_match = re.search(
-            r"-Method\s+(DELETE|GET|PATCH|POST|PUT)",
-            match.group(0),
-            re.IGNORECASE,
-        )
+        if method_matches:
+            method_value = method_matches[0].group("method")
+            if method_value[:1] in {"'", '"'} and method_value[-1:] == method_value[:1]:
+                method_value = method_value[1:-1]
+            method = method_value.upper()
+            if method not in HTTP_METHODS:
+                continue
+        else:
+            method = "GET"
         target = _normalize_target(target_match.group("target"))
         if target is None:
             continue
-        method = method_match.group(1).upper() if method_match else "GET"
-        line = cleaned.count("\n", 0, match.start()) + 1
+        line = source.count("\n", 0, start) + 1
         calls.append(CallSite(method, target, category, relative_path, line))
     return calls
 
 
+def _powershell_command_spans(source: str, code_positions: list[bool]):
+    command = re.compile(r"Invoke-(?:RestMethod|WebRequest)\b", re.IGNORECASE)
+    for match in command.finditer(source):
+        if not code_positions[match.start()]:
+            continue
+        index = match.end()
+        while index < len(source):
+            if code_positions[index] and source[index] in ";|":
+                break
+            if source[index] not in "\r\n":
+                index += 1
+                continue
+            newline_end = index + 1
+            if (
+                source[index] == "\r"
+                and newline_end < len(source)
+                and source[newline_end] == "\n"
+            ):
+                newline_end += 1
+            previous = index - 1
+            while previous >= match.start() and source[previous] in " \t":
+                previous -= 1
+            if (
+                previous >= match.start()
+                and source[previous] == "`"
+                and code_positions[previous]
+            ):
+                index = newline_end
+                continue
+            break
+        yield match.start(), index
+
+
 def _powershell_code_positions(source: str) -> list[bool]:
-    """Mark executable PowerShell positions, excluding strings and here-strings."""
+    """Mark executable PowerShell positions with one comment/string lexer."""
     positions = [True] * len(source)
     state = "code"
     index = 0
     while index < len(source):
         current = source[index]
         following = source[index + 1] if index + 1 < len(source) else ""
-        if state in {"single", "double"}:
+        if state == "line_comment":
+            positions[index] = False
+            if current == "\n":
+                state = "code"
+        elif state == "block_comment":
+            positions[index] = False
+            if current == "#" and following == ">":
+                positions[index + 1] = False
+                state = "code"
+                index += 1
+        elif state in {"single", "double"}:
             positions[index] = False
             delimiter = {"single": "'", "double": '"'}[state]
-            if current == "`" and index + 1 < len(source):
+            if state == "double" and current == "`" and index + 1 < len(source):
+                positions[index + 1] = False
+                index += 1
+            elif state == "single" and current == "'" and following == "'":
                 positions[index + 1] = False
                 index += 1
             elif current == delimiter:
@@ -678,6 +1364,13 @@ def _powershell_code_positions(source: str) -> list[bool]:
                 positions[index + 1] = False
                 state = "code"
                 index += 1
+        elif current == "<" and following == "#":
+            positions[index] = positions[index + 1] = False
+            state = "block_comment"
+            index += 1
+        elif current == "#":
+            positions[index] = False
+            state = "line_comment"
         elif current == "@" and following in {"'", '"'}:
             positions[index] = positions[index + 1] = False
             state = "here_single" if following == "'" else "here_double"
@@ -690,47 +1383,6 @@ def _powershell_code_positions(source: str) -> list[bool]:
             state = "double"
         index += 1
     return positions
-
-
-def _blank_powershell_comments(source: str) -> str:
-    """Blank PowerShell line and block comments while preserving offsets."""
-    chars = list(source)
-    state = "code"
-    index = 0
-    while index < len(chars):
-        current = chars[index]
-        following = chars[index + 1] if index + 1 < len(chars) else ""
-        if state == "line_comment":
-            if current == "\n":
-                state = "code"
-            else:
-                chars[index] = " "
-        elif state == "block_comment":
-            if current == "#" and following == ">":
-                chars[index] = chars[index + 1] = " "
-                state = "code"
-                index += 1
-            elif current != "\n":
-                chars[index] = " "
-        elif state in {"single", "double"}:
-            delimiter = {"single": "'", "double": '"'}[state]
-            if current == "`":
-                index += 1
-            elif current == delimiter:
-                state = "code"
-        elif current == "<" and following == "#":
-            chars[index] = chars[index + 1] = " "
-            state = "block_comment"
-            index += 1
-        elif current == "#":
-            chars[index] = " "
-            state = "line_comment"
-        elif current == "'":
-            state = "single"
-        elif current == '"':
-            state = "double"
-        index += 1
-    return "".join(chars)
 
 
 def _extract_call_sites(
@@ -754,6 +1406,7 @@ def _extract_call_sites(
         )
     return _extract_javascript_calls(
         source,
+        suffix=suffix,
         category=category,
         relative_path=relative_path,
     )
@@ -886,6 +1539,11 @@ def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
         ):
             errors.append(f"{method} {path} has invalid acceptance evidence.")
             continue
+        if entry["usage_class"] == "test_only" and {404, 405}.intersection(expected):
+            errors.append(
+                f"{method} {path} test_only acceptance may not use 404 or 405."
+            )
+            continue
         test_file = (repository_root / test_path).resolve()
         if not test_file.is_relative_to(repository_root) or not test_file.is_file():
             errors.append(f"{method} {path} acceptance test does not exist: {test_path}")
@@ -912,6 +1570,53 @@ def _runtime_usage_class(categories: set[str]) -> tuple[str, str]:
     return "operator", "Called by parsed repository operator automation."
 
 
+def _api_route_map(app) -> dict[tuple[str, str], str]:
+    return {
+        (method, rule.rule): rule.endpoint
+        for rule in app.url_map.iter_rules()
+        if rule.rule.startswith("/api")
+        for method in sorted(set(rule.methods) - {"HEAD", "OPTIONS"})
+    }
+
+
+def _test_only_route_map_errors(
+    manifest: dict[tuple[str, str], dict],
+    production_routes: dict[tuple[str, str], str],
+    helper_routes: dict[tuple[str, str], str],
+) -> list[str]:
+    errors = []
+    test_entries = {
+        key: entry
+        for key, entry in manifest.items()
+        if entry["usage_class"] == "test_only"
+    }
+    for (method, path), entry in sorted(test_entries.items()):
+        key = (method, path)
+        if key in production_routes:
+            errors.append(
+                f"{method} {path} test_only route is present in the "
+                "production-like route map."
+            )
+        helper_endpoint = helper_routes.get(key)
+        if helper_endpoint is None:
+            errors.append(
+                f"{method} {path} test_only route is absent from the "
+                "helper-enabled route map."
+            )
+        elif helper_endpoint != entry["endpoint"]:
+            errors.append(
+                f"{method} {path} helper-enabled endpoint mismatch: "
+                f"{helper_endpoint} != {entry['endpoint']}"
+            )
+
+    helper_only_keys = set(helper_routes) - set(production_routes)
+    for method, path in sorted(helper_only_keys - set(test_entries)):
+        errors.append(
+            f"{method} {path} helper-only route is missing a test_only manifest entry."
+        )
+    return errors
+
+
 def build_api_usage_inventory(app, repository_root: Path) -> dict:
     """Return a deterministic method-aware inventory of every registered API route."""
     repository_root = repository_root.resolve()
@@ -930,16 +1635,18 @@ def build_api_usage_inventory(app, repository_root: Path) -> dict:
             )
 
     manifest, manifest_errors = _load_retention_manifest(repository_root)
+    api_rules = []
+    for rule in sorted(app.url_map.iter_rules(), key=lambda item: (item.rule, item.endpoint)):
+        methods = sorted(set(rule.methods) - {"HEAD", "OPTIONS"})
+        if rule.rule.startswith("/api") and methods:
+            api_rules.append((rule, methods))
     routes = []
     unresolved_orphans = []
     registered_paths = set()
     registered_keys = set()
     used_manifest_keys = set()
     route_group_count = 0
-    for rule in sorted(app.url_map.iter_rules(), key=lambda item: (item.rule, item.endpoint)):
-        methods = sorted(set(rule.methods) - {"HEAD", "OPTIONS"})
-        if not rule.rule.startswith("/api") or not methods:
-            continue
+    for rule, methods in api_rules:
         route_group_count += 1
         registered_paths.add(rule.rule)
         matcher = _route_pattern(rule.rule)
@@ -1025,7 +1732,6 @@ def build_api_usage_inventory(app, repository_root: Path) -> dict:
     unregistered_manifest_entries = [
         {"method": method, "path": path}
         for method, path in sorted(set(manifest) - registered_keys)
-        if manifest[(method, path)]["usage_class"] != "test_only"
     ]
     redundant_manifest_entries = [
         {"method": method, "path": path}
