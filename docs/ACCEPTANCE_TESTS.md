@@ -2,9 +2,9 @@
 
 **Final-closeout PR:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
 
-**Last pushed revision:** `339cfb6c975dd0459d1144b607b204646dfe00da`; its
-[CI run](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30716193732)
-failed. The final candidate and later remediation results remain `pending`.
+**Verified implementation baseline:** `9637aeaa1cb068bec9b170ef9667855d48b1c5db`
+
+**Green implementation-baseline workflow evidence:** [CI run 30972875687](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875687), [License/SBOM run 30972875716](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875716), and [MVP infrastructure run 30972875685](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875685) all passed. The PR body records the exact current-head checks after later evidence-only pushes.
 
 ## Automated
 
@@ -83,43 +83,35 @@ failed. The final candidate and later remediation results remain `pending`.
 | Browser security headers reject origin-prefix bypasses | `tests/test_security_headers.py` | Passed |
 | Production session-cookie and missing-origin CSRF contract | `tests/test_auth.py::test_production_auth_session_cookie_is_strict`; `tests/test_security_headers.py::test_production_csrf_check_rejects_cookie_auth_without_origin_or_referer` | 3 focused register/login/denial cases passed; live proxy/browser proof is not claimed |
 | Owner-only action changes | `tests/test_action_authorization.py` | Passed |
-| Phase 2–4 required-answer completion is backend-authoritative | `tests/test_assessment.py::test_progress_completion_rejects_incomplete_contract_and_keeps_partial_save`; `tests/test_assessment.py::test_submit_rejects_incomplete_structured_response`; `tests/test_assessment.py::test_submit_accepts_complete_current_questionnaire_contract`; `changepreneurship-enhanced/src/components/assessment/assessment-response-completion.test.js` | Latest focused assessment/bridge selection: 19 backend cases passed; frontend completion contract: 5 passed; final exact-candidate rerun pending |
-| Regulatory classification is fail-closed and consistent across consumers | `tests/test_first_snapshot_contract.py`; backend/frontend `onboarding-regulatory-cases.json` fixtures; `scripts/check_onboarding_taxonomy_parity.py`; `changepreneurship-enhanced/src/pages/onboarding-classification.test.js` | The frontend exercises its Docker-context-local cases and CI rejects drift from the backend contract; final exact-candidate rerun pending |
+| Phase 2–4 required-answer completion is backend-authoritative | `tests/test_assessment.py::test_progress_completion_rejects_incomplete_contract_and_keeps_partial_save`; `tests/test_assessment.py::test_submit_rejects_incomplete_structured_response`; `tests/test_assessment.py::test_submit_accepts_complete_current_questionnaire_contract`; `changepreneurship-enhanced/src/components/assessment/assessment-response-completion.test.js` | 19 focused backend cases and 5 frontend contract cases passed; the final backend/frontend jobs passed |
+| Regulatory classification is fail-closed and consistent across consumers | `tests/test_first_snapshot_contract.py`; backend/frontend `onboarding-regulatory-cases.json` fixtures; `scripts/check_onboarding_taxonomy_parity.py`; `changepreneurship-enhanced/src/pages/onboarding-classification.test.js` | The frontend exercises its local mirror, CI rejects drift, and the final backend/frontend/E2E jobs passed |
 | Privacy export/delete require session and fail safely | `tests/test_privacy.py` | Passed |
 | Resume intake rejects unsafe inputs | `tests/test_resume_upload.py` | Passed |
 | Unmetered/fake provider calls do not claim live success | `tests/test_unmetered_llm_guards.py` | Passed |
-| Hosted one-time Checkout persists before provider contact | `tests/test_stripe_checkout.py::test_checkout_persists_before_hosted_one_time_session` | Focused coverage exists; final exact-candidate rerun pending |
-| Signed webhook reconciliation is idempotent and credits once | `tests/test_operator_safety_stop.py::test_stripe_stop_blocks_new_checkout_but_not_signed_webhook_reconciliation`; `tests/test_stripe_checkout.py::test_verified_payment_credits_once_even_when_a_webhook_retries`; delayed, reordered, and retry cases in the checkout file | Deterministic signed-webhook simulations exist; real Stripe event excluded; final exact-candidate rerun pending |
-| Credit settlement and refund preserve the ledger | `tests/test_credit_service.py::test_settle_quote_returns_unused_credits_and_records_actual_tokens`; `tests/test_credit_service.py::test_refund_is_not_double_spendable` | Focused coverage exists; final exact-candidate rerun pending |
-| Billing migration and PostgreSQL owner/deletion boundary | `tests/test_credit_checkout_migration.py`; `tests/test_postgres_billing_action_boundaries.py::test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure` | Focused migration/PostgreSQL evidence exists; final exact-candidate rerun pending |
-| Manual confirmation and legacy ambiguous-delivery resolution are bounded and replay-safe | `tests/test_delivery_recovery.py` literal-true, malformed/oversized-body, projection-failure, duplicate-retry, generic-bypass, legacy-ambiguous, and owner/idempotency cases | Focused recovery regressions passed; no real delivery result is claimed; final exact-candidate rerun pending |
-| Action outcomes validate before mutation and commit action/evidence/VOS atomically | `tests/test_action_authorization.py` invalid-evidence, malformed-follow-up, evidence-failure, projection-failure, and atomic-success cases | Verified in the reconciled Linux/Python suite (`1,771 passed, 66 skipped`); immutable frozen-revision proof remains pending |
-| Failed assessment recomputation invalidates the old snapshot | `tests/test_assessment.py::test_submit_invalidates_old_snapshot_when_refresh_fails` | Verified in the reconciled Linux/Python suite; immutable frozen-revision proof remains pending |
-| Founder input cannot self-validate evidence or confidence | `tests/test_evidence_pagination.py` self-validation rejection/table/endpoint cases; `tests/test_assumption_provenance_contract.py` reserved-type, confidence, status-only, and unresolved-ID cases | Verified in the reconciled Linux/Python suite; immutable frozen-revision proof remains pending |
-| Only fresh owned `DIRECT`/`BEHAVIORAL` evidence qualifies or unlocks phase state | `tests/test_evidence_pagination.py` stale/first-fresh projection cases; `tests/test_assumption_provenance_contract.py` fresh behavioral and nonqualifying-signal cases; `playwright/tests/platform-source-of-truth.spec.js` | Verified in the reconciled backend suite and final exact E2E run (`49 + 4`); immutable frozen-revision proof remains pending |
-| Future and overflowing evidence dates fail before persistence | `tests/test_evidence_pagination.py::test_evidence_create_rejects_future_or_overflowing_collected_at` | Verified in the reconciled Linux/Python suite; immutable frozen-revision proof remains pending |
-| Assumption projection is venture-scoped and race-safe | `tests/test_phase_assumption_provenance.py`; `tests/test_postgres_phase_assumption_concurrency.py` | Verified by the reconciled backend suite and exact PostgreSQL selection (`62 passed`); immutable frozen-revision proof remains pending |
-| Deletion refuses to start without durable recovery state | `changepreneurship-enhanced/src/lib/account-deletion-state.test.js`; `changepreneurship-enhanced/src/pages/privacy-deletion-recovery.test.js`; `playwright/tests/account-deletion-session-race.spec.js`; `playwright/tests/phase116-ui.spec.js` | Verified by frontend tests and final exact E2E (`49 + 4`); immutable frozen-revision proof remains pending |
-| Delayed owner-A deletion completion cannot invalidate owner B | `changepreneurship-enhanced/src/lib/account-deletion-state.test.js`; `changepreneurship-enhanced/src/pages/privacy-deletion-recovery.test.js`; `playwright/tests/account-deletion-session-race.spec.js`; `playwright/tests/phase116-ui.spec.js` | Verified by frontend tests and final exact E2E (`49 + 4`); immutable frozen-revision proof remains pending |
-| Downgrade locking preserves owner-audit/provenance evidence | `tests/test_postgres_owner_audit_append_only.py`; `tests/test_assumption_provenance_migration.py`; `tests/test_postgres_assumption_provenance_migration.py` | Verified by the reconciled exact PostgreSQL selection (`62 passed`); immutable frozen-revision proof remains pending |
+| Hosted one-time Checkout persists before provider contact | `tests/test_stripe_checkout.py::test_checkout_persists_before_hosted_one_time_session` | Passed in the final backend suite; real Stripe-event proof is excluded |
+| Signed webhook reconciliation is idempotent and credits once | `tests/test_operator_safety_stop.py::test_stripe_stop_blocks_new_checkout_but_not_signed_webhook_reconciliation`; `tests/test_stripe_checkout.py::test_verified_payment_credits_once_even_when_a_webhook_retries`; delayed, reordered, and retry cases in the checkout file | Deterministic signed-webhook simulations passed; real Stripe event excluded |
+| Credit settlement and refund preserve the ledger | `tests/test_credit_service.py::test_settle_quote_returns_unused_credits_and_records_actual_tokens`; `tests/test_credit_service.py::test_refund_is_not_double_spendable` | Passed in the final backend suite |
+| Billing migration and PostgreSQL owner/deletion boundary | `tests/test_credit_checkout_migration.py`; `tests/test_postgres_billing_action_boundaries.py::test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure` | Passed in the final migration/PostgreSQL/backend gates |
+| Manual confirmation and legacy ambiguous-delivery resolution are bounded and replay-safe | `tests/test_delivery_recovery.py` literal-true, malformed/oversized-body, projection-failure, duplicate-retry, generic-bypass, legacy-ambiguous, and owner/idempotency cases | Passed; no real delivery result is claimed |
+| Action outcomes validate before mutation and commit action/evidence/VOS atomically | `tests/test_action_authorization.py` invalid-evidence, malformed-follow-up, evidence-failure, projection-failure, and atomic-success cases | Passed in the final Linux/Python suite (`1,771 passed, 66 skipped`) |
+| Failed assessment recomputation invalidates the old snapshot | `tests/test_assessment.py::test_submit_invalidates_old_snapshot_when_refresh_fails` | Passed in the final backend suite |
+| Founder input cannot self-validate evidence or confidence | `tests/test_evidence_pagination.py` self-validation rejection/table/endpoint cases; `tests/test_assumption_provenance_contract.py` reserved-type, confidence, status-only, and unresolved-ID cases | Passed in the final backend suite |
+| Only fresh owned `DIRECT`/`BEHAVIORAL` evidence qualifies or unlocks phase state | `tests/test_evidence_pagination.py` stale/first-fresh projection cases; `tests/test_assumption_provenance_contract.py` fresh behavioral and nonqualifying-signal cases; `playwright/tests/platform-source-of-truth.spec.js` | Passed in final backend and E2E gates |
+| Future and overflowing evidence dates fail before persistence | `tests/test_evidence_pagination.py::test_evidence_create_rejects_future_or_overflowing_collected_at` | Passed in the final backend suite |
+| Assumption projection is venture-scoped and race-safe | `tests/test_phase_assumption_provenance.py`; `tests/test_postgres_phase_assumption_concurrency.py` | Passed in the final backend suite and exact PostgreSQL selection (`62 passed`) |
+| Deletion refuses to start without durable recovery state | `changepreneurship-enhanced/src/lib/account-deletion-state.test.js`; `changepreneurship-enhanced/src/pages/privacy-deletion-recovery.test.js`; `playwright/tests/account-deletion-session-race.spec.js`; `playwright/tests/phase116-ui.spec.js` | Passed in final frontend and E2E gates |
+| Delayed owner-A deletion completion cannot invalidate owner B | `changepreneurship-enhanced/src/lib/account-deletion-state.test.js`; `changepreneurship-enhanced/src/pages/privacy-deletion-recovery.test.js`; `playwright/tests/account-deletion-session-race.spec.js`; `playwright/tests/phase116-ui.spec.js` | Passed in final frontend and E2E gates |
+| Downgrade locking preserves owner-audit/provenance evidence | `tests/test_postgres_owner_audit_append_only.py`; `tests/test_assumption_provenance_migration.py`; `tests/test_postgres_assumption_provenance_migration.py` | Passed in the final exact PostgreSQL selection (`62 passed`) |
 | Runtime/secret artifact filenames are not tracked | `git ls-files` filename check (examples/templates excluded) | Passed |
-| Browser workflow | Canonical `run-e2e.ps1` `all` and `compat` suites against an isolated non-production stack | Pending final exact-candidate result |
+| Browser workflow | Canonical `run-e2e.ps1` CI and compatibility suites against an isolated non-production stack | Final E2E job passed; focused evidence is `49 + 4`, with source-equivalent full baseline `667 passed, 2 skipped` |
 
 ## Current Candidate Evidence Policy
 
-Earlier numeric totals in the worklog and historical final report remain
-point-in-time evidence. A candidate reconciled from the current PR tip and the
-reviewed local changes now passes backend `1,771/66`, exact PostgreSQL `62`,
-migration path `1`, frontend `184` plus lint/audits/deterministic build, and
-exact E2E `49 + 4`. These are strong uncommitted-candidate results, not immutable
-revision evidence. Clean-clone, pushed PR checks, and Oracle remain `pending`.
-
-The last pushed baseline is `339cfb6` on PR #77. Its CI passed dependency,
-migration-path, frontend test/lint/build, compose-config, secret, License/SBOM,
-backend-import, and frontend-build steps, but failed the broader PostgreSQL
-boundary selection (`39 passed, 1 failed`), tracked `dist`
-consistency, and five E2E cases (`39 passed, 5 failed, 1 flaky`). Those outcomes are remediation evidence,
-not final-candidate acceptance.
+The pushed implementation baseline passes backend `1,771/66`, exact
+PostgreSQL `62`, migration path `1`, frontend `184` plus lint/audit/build and
+unchanged tracked `dist`, and the final E2E job. The final workflow links are
+recorded above. Only the mandatory post-PR Oracle verdict remains a goal-level
+closeout gate.
 
 Focused current regressions exist for the following contracts:
 

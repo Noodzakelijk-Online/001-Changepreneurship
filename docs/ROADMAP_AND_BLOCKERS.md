@@ -1,29 +1,32 @@
 # Roadmap And Blocked Items
 
 **PDF phase:** 099 — Roadmap and blocked items
-
-**Status:** Implemented; Phase-116 closeout is in progress
+**Status:** Implemented; Phase-116 closeout is waiting only on the mandatory
+final Oracle verdict
 
 **Final-closeout PR:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
+**Verified implementation baseline:** `9637aeaa1cb068bec9b170ef9667855d48b1c5db`
 
-**Last pushed revision:** `339cfb6c975dd0459d1144b607b204646dfe00da`;
-[CI run 30716193732](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30716193732)
-failed. The reviewed local remediation is green but remains uncommitted and
-unpushed under the owner's review-before-commit rule.
+The implementation-baseline workflow runs are green; exact current-head check
+URLs are maintained in the PR body after each later evidence-only push:
+
+- [CI 30972875687](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875687): backend, frontend, E2E, secret scan, and Compose passed;
+- [License/SBOM 30972875716](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875716): passed;
+- [MVP infrastructure 30972875685](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875685): backend import and frontend build passed.
 
 | Order | Work | Current state |
 | --- | --- | --- |
-| 1 | Freeze one reviewed candidate | Blocked on owner review: the working tree has completed normal/security review and no unresolved merge-blocking finding, but commits are prohibited until owner approval. |
-| 2 | Run exact-candidate automated and database gates | Reconciled remote-tip candidate complete: Linux/Python 3.12 backend `1,771 passed, 66 skipped`; exact PostgreSQL CI selection `62 passed`; migration path `1 passed`; frontend `184 passed`, lint/audits/build green; deterministic tracked bundle; backup/restore passed. Exact-commit evidence still awaits freeze. |
-| 3 | Run local browser and visual gates | Reconciled final candidate: exact CI browser command `49 + 4 passed` after the last review fixes. Prior full suite evidence remains `667 passed, 2 skipped`; all visual snapshots passed and changed desktop surfaces were inspected. Exact-commit evidence still awaits freeze. |
-| 4 | Reconcile all completion evidence | Local and reconciled remote-tip results are recorded, including two normal-review fixes: restored action-cancel routing and bounded deep-JSON handling. Clean-clone proof, final SHA, PR check URLs, and Oracle verdict require the frozen commit. |
-| 5 | Push the final reviewed revision to existing PR #77 and obtain green required checks | Blocked until the owner permits a commit. The three historical failures are fixed locally, but GitHub can only rerun them on a pushed commit. |
-| 6 | Run the mandatory Oracle audit and remediate | Pending until after the final candidate is pushed to PR #77; the supplied conversation must receive the PR link and final goal question. |
+| 1 | Freeze and normally review the candidate | Complete. Focused implementation and frontend reproducibility commits were pushed without disturbing the owner's dirty primary worktree. |
+| 2 | Run exact-candidate automated/database/security/compliance gates | Complete. Backend `1,771/66`, PostgreSQL `62`, migration path `1`, frontend `184`, dependency/security/compliance, backup/restore, and zero-orphan route audit pass. |
+| 3 | Run browser, compatibility, responsive, accessibility, and visual gates | Complete. Final E2E passed; focused evidence is `49 + 4`, and source-equivalent full browser/visual evidence is `667 passed, 2 skipped`. |
+| 4 | Reconcile all 116 phase records and final check links | Complete except for phase rows whose final state depends on the Oracle verdict. Current documents contain the green workflow links and preserve all four exclusions. |
+| 5 | Run mandatory GPT-5.6 Sol Pro Oracle audit in the supplied existing conversation | In progress. It must inspect the latest PR head, receive the PR link, and return a verdict after all substantiated non-excluded findings are resolved. |
+| 6 | Final PR handoff | Pending the Oracle verdict. Keep PR #77 draft and owner review requested; do not merge. |
 
-The obsolete `src/main_v2.py` entry point, the unknown frontend license, the
-missing retention/support implementations, and the queue-helper-only worker
-description are resolved and are no longer blockers.
+There is no open repository, CI, migration, browser, secret, compliance,
+artifact, or route-usage blocker. The sole remaining goal-level gate is the
+mandatory final Oracle assessment.
 
 The real LLM/provider connection, real deployed external-environment proof,
-independent non-technical-user result, and real Stripe event are user-excluded
-scope exceptions. They remain unclaimed, not blocked roadmap items.
+independent non-technical-user result, and real Stripe event remain the four
+explicit scope exceptions. They are unclaimed, not blocked roadmap items.

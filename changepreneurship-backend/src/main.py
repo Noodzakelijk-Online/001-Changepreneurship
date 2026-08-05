@@ -533,6 +533,18 @@ def api_contracts_command():
     click.echo(json.dumps(inventory, sort_keys=True))
 
 
+@app.cli.command('api-usage-audit')
+def api_usage_audit_command():
+    """Emit a deterministic route-to-caller and orphan-retention inventory."""
+    from pathlib import Path
+
+    from src.services.api_usage_audit_service import build_api_usage_inventory
+
+    repository_root = Path(__file__).resolve().parents[2]
+    inventory = build_api_usage_inventory(app, repository_root)
+    click.echo(json.dumps(inventory, sort_keys=True))
+
+
 @app.cli.command('reconcile-credits')
 @click.option('--apply', is_flag=True, help='Apply ledger-derived balance repairs.')
 @click.option('--confirm', default='', help='Required with --apply: RECONCILE_CREDITS')

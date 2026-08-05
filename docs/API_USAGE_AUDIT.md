@@ -1,13 +1,21 @@
 # API Route and Authentication Inventory
 
-## Scope and Limitations
+## Scope and Result
 
-This document inventories registered route groups, authentication boundaries,
-and the shared API error contract. It does **not** map every backend endpoint to
-frontend, service, worker, or external callers. It also does not prove runtime
-usage or establish that every duplicate or dead path has been retired. Those
-claims require a separate endpoint-to-caller trace on the frozen release
-candidate.
+This audit inventories every registered `/api` route, its methods, concrete
+repository callers or executable acceptance probes, authentication boundary,
+retention reason, and retired-route guard. The final inventory contains `293`
+registered route groups:
+
+- `172` called by the first-party frontend;
+- `7` called by backend services or workers;
+- `6` intentionally exposed as external health/readiness/callback boundaries;
+- `108` retained as acceptance-tested API or compatibility contracts without a
+  first-party runtime caller.
+
+There are `0` unresolved orphans and `0` retired endpoints still registered.
+An acceptance-only route is not silently assumed useful: the generated record
+names its executable test/browser references and states why it is retained.
 
 ## Core API Surfaces
 
@@ -28,6 +36,20 @@ starting a public documentation endpoint:
 cd changepreneurship-backend
 flask --app src.main api-contracts | Select-Object -Last 1
 ```
+
+The complete route-to-caller/orphan inventory is emitted separately:
+
+```powershell
+cd changepreneurship-backend
+$env:FLASK_SKIP_DOTENV = '1'
+flask --app src.main api-usage-audit | Select-Object -Last 1
+```
+
+`api-usage-audit` scans frontend source, backend services/workers, backend
+tests, Playwright tests, and operator scripts. Each live route includes its
+usage class, caller categories, bounded file/line references, and retention
+reason. The command fails its regression test when a new route has no concrete
+reference or when a retired route reappears.
 
 The inventory contains each `/api/**` route and its application methods, plus
 the required error-envelope fields and anonymous-boundary inventory. The only
@@ -78,5 +100,9 @@ details remain server-side in logs.
 - `tests/test_phase009_route_error_contract.py` covers the public endpoint
   allowlist, missing/invalid-token route inventory, raw exception/source
   scans, finite public domain errors, and type-only global error logging.
+- `tests/test_api_usage_audit.py` walks the live URL map, requires every route
+  to have concrete caller or acceptance-probe references, rejects unresolved
+  orphans and re-registered retired routes, and proves the CLI output is the
+  deterministic live inventory.
 - `tests/test_health_endpoints.py` keeps the operational probe contract
   explicit, including the normalized not-ready response.
