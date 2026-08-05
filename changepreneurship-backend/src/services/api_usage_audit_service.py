@@ -127,7 +127,10 @@ def build_api_usage_inventory(app, repository_root: Path) -> dict:
         matcher = _route_pattern(rule.rule)
         references = []
         seen = set()
+        reference_counts = Counter()
         for category, relative_path, source in sources:
+            if reference_counts[category] >= 3:
+                continue
             for match in matcher.finditer(source):
                 reference = (
                     category,
@@ -144,7 +147,8 @@ def build_api_usage_inventory(app, repository_root: Path) -> dict:
                         "line": reference[2],
                     }
                 )
-                if sum(item["category"] == category for item in references) >= 3:
+                reference_counts[category] += 1
+                if reference_counts[category] >= 3:
                     break
 
         categories = {reference["category"] for reference in references}
