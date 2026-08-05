@@ -73,24 +73,28 @@ def test_reminder_pages_expose_records_beyond_the_legacy_50_row_cap(app, client)
     first = client.get("/api/v1/notifications/reminders", headers=headers)
     assert first.status_code == 200
     assert [row["id"] for row in first.json["reminders"]] == expected_ids[:50]
-    assert first.json["pagination"] == {
-        "page": 1,
-        "per_page": 50,
-        "total": 51,
-        "total_pages": 2,
-        "has_next": True,
-        "has_previous": False,
-    }
+    assert first.json["pagination"]["limit"] == 50
+    next_cursor = first.json["pagination"]["next_cursor"]
+    assert isinstance(next_cursor, str)
 
-    second = client.get("/api/v1/notifications/reminders?page=2", headers=headers)
+    second = client.get(
+        "/api/v1/notifications/reminders",
+        headers=headers,
+        query_string={"cursor": next_cursor},
+    )
     assert [row["id"] for row in second.json["reminders"]] == expected_ids[50:]
-    assert second.json["pagination"]["has_previous"] is True
+    assert second.json["pagination"] == {"limit": 50, "next_cursor": None}
 
     with_inactive = client.get(
-        "/api/v1/notifications/reminders?include_inactive=true&per_page=100",
+        "/api/v1/notifications/reminders",
         headers=headers,
+        query_string={"include_inactive": "true", "limit": 100},
     )
-    assert with_inactive.json["pagination"]["total"] == 52
+    assert len(with_inactive.json["reminders"]) == 52
+    assert with_inactive.json["pagination"] == {
+        "limit": 100,
+        "next_cursor": None,
+    }
 
 
 def test_consent_log_pages_expose_records_beyond_the_legacy_50_row_cap(app, client):

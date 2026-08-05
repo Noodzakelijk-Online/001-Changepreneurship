@@ -8,6 +8,8 @@ import logging
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 from ..models.assessment import db, User, Assessment, AssessmentResponse
+from ..models.founder_profile import FounderReadinessProfile
+from ..services.assessment_response_contract import PHASE_RESPONSE_CONTRACTS
 from ..utils.test_fixtures import require_non_production_test_helpers
 
 logger = logging.getLogger(__name__)
@@ -54,6 +56,8 @@ class CompleteUserGenerator:
             
             # Create all assessments with 100% completion
             self._create_all_assessments(user_id)
+            self._replace_with_current_questionnaire_responses(user_id)
+            self._create_current_founder_profile(user_id)
             
             return user_id
             
@@ -636,7 +640,7 @@ class CompleteUserGenerator:
             ).first()
             
             if existing:
-                existing.response_value = resp_data['response_value']
+                existing.set_response_value(resp_data['response_value'])
                 existing.updated_at = datetime.utcnow()
             else:
                 response = AssessmentResponse(
@@ -645,10 +649,134 @@ class CompleteUserGenerator:
                     question_id=resp_data['question_id'],
                     question_text=resp_data['question_text'],
                     response_type=resp_data['response_type'],
-                    response_value=resp_data['response_value']
                 )
+                response.set_response_value(resp_data['response_value'])
                 self.session.add(response)
         
+        self.session.commit()
+
+    @staticmethod
+    def _current_fixture_value(question_id, contract):
+        """Return one deterministic value accepted by the active questionnaire."""
+        overrides = {
+            'problem-experiences': 'Remote product teams repeatedly lose time to hidden blockers.',
+            'problem-observation': 'Product leaders confirm coordination failures delay delivery.',
+            'value-proposition': 'Detect delivery risks early and reduce coordination overhead.',
+            'target-customer': 'Product and engineering leaders at distributed SaaS companies.',
+            'opportunity-criteria': 8,
+            'primary-persona': 'Product leaders at distributed SaaS companies.',
+            'problem-urgency': 8,
+            'pct-s3-2': 'STRONG',
+            'pct-s4-3': 'STRONG',
+            'pt-s1-1': 'paying_customers',
+            'pt-s3-1': 'fully_delivered',
+            'pt-s4-1': 'above_plan',
+            'pt-s4-2': 'under_budget',
+            'pt-s5-1': 'very_satisfied',
+            'pt-s5-2': 'yes_repeat_customers',
+            'pt-s6-1': 'completed_all',
+            'pt-s6-2': 'adapted_quickly',
+        }
+        if question_id in overrides:
+            return overrides[question_id]
+
+        kind = contract['kind']
+        if kind == 'text':
+            return f'Deterministic complete-user fixture response for {question_id}.'
+        if kind == 'integer':
+            return contract['maximum']
+        if kind == 'integer_input':
+            return max(contract['minimum'], 3)
+        if kind == 'choice':
+            return sorted(contract['values'])[0]
+        if kind == 'matrix':
+            return {
+                row: {column: 4 for column in contract['columns']}
+                for row in contract['rows']
+            }
+        if kind == 'ranking':
+            return [
+                {'value': value, 'label': label, 'rank': index}
+                for index, (value, label) in enumerate(
+                    list(contract['options'].items())[:3],
+                    start=1,
+                )
+            ]
+        if kind == 'categories':
+            return {
+                field: f'Deterministic fixture detail for {field}.'
+                for field in contract['fields']
+            }
+        if kind == 'entries':
+            return [{
+                'title': f'Fixture {question_id}',
+                'description': 'Deterministic complete-user fixture entry.',
+            }]
+        raise ValueError(f'Unsupported active questionnaire contract: {kind}')
+
+    def _replace_with_current_questionnaire_responses(self, user_id):
+        """Keep the complete-user fixture aligned with the active form contracts."""
+        for phase_id, contracts in PHASE_RESPONSE_CONTRACTS.items():
+            assessment = self.session.query(Assessment).filter_by(
+                user_id=user_id,
+                phase_id=phase_id,
+            ).one()
+            self.session.query(AssessmentResponse).filter_by(
+                assessment_id=assessment.id,
+            ).delete(synchronize_session=False)
+            self._create_responses(
+                assessment.id,
+                [
+                    {
+                        'section_id': 'current-questionnaire',
+                        'question_id': question_id,
+                        'question_text': question_id,
+                        'response_type': contract['kind'],
+                        'response_value': self._current_fixture_value(
+                            question_id,
+                            contract,
+                        ),
+                    }
+                    for question_id, contract in contracts.items()
+                ],
+            )
+
+    def _create_current_founder_profile(self, user_id):
+        """Create the canonical Phase 1 artifact expected from a complete fixture."""
+        profile = self.session.query(FounderReadinessProfile).filter_by(
+            user_id=user_id,
+            is_latest=True,
+        ).first()
+        if profile is None:
+            profile = FounderReadinessProfile(user_id=user_id)
+            self.session.add(profile)
+
+        for field in (
+            'financial_readiness',
+            'time_capacity',
+            'personal_stability',
+            'motivation_quality',
+            'skills_experience',
+            'founder_idea_fit',
+            'founder_market_fit',
+            'idea_clarity',
+            'market_validity',
+            'business_model',
+            'legal_employment',
+            'health_energy',
+            'network_mentorship',
+        ):
+            setattr(profile, f'{field}_score', 85)
+            setattr(profile, f'{field}_level', 0)
+
+        profile.overall_readiness_level = 0
+        profile.recommended_route = 'CONTINUE'
+        profile.founder_type = 'A1'
+        profile.active_blockers = []
+        profile.compensation_rules_applied = []
+        profile.deliverable_status = 'APPROVED'
+        profile.confidence_score = 85
+        profile.evidence_count_at_generation = 2
         self.session.commit()
     
     def export_to_json(self, user_id, filename='complete_user_data.json'):

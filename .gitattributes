@@ -11,3 +11,8 @@ entrypoint.sh text eol=lf
 
 # Default behavior - let Git decide
 * text=auto
+
+# Vite copies source HTML line endings into the generated entry document.
+# Keep both files LF so Windows and Linux builds produce the same tracked HTML.
+changepreneurship-enhanced/index.html text eol=lf
+changepreneurship-enhanced/dist/index.html text eol=lf

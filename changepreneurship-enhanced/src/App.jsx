@@ -11,8 +11,15 @@ import {
 import { slugToPhaseId } from './lib/assessmentPhases.js';
 import { isPhaseAccessible, PHASE_NUMBER_TO_ID } from './lib/phaseAccess.js';
 import { loadOnboardingStatus, ONBOARDING_STATUS } from './lib/onboardingState.js';
-import { readDeletionReceipt } from './lib/accountDeletionState.js';
-import { WORKSPACE_INVITATION_STORAGE_KEY } from './lib/workspaceInvitationState.js';
+import {
+  createDeletionSessionBinding,
+  readDeletionOperationId,
+  readDeletionReceipt,
+} from './lib/accountDeletionState.js';
+import {
+  hasPendingWorkspaceInvitation,
+  WORKSPACE_INVITATION_STORAGE_KEY,
+} from './lib/workspaceInvitationState.js';
 import PhaseGate from './components/assessment/PhaseGate.jsx';
 
 import {
@@ -569,18 +576,8 @@ const AssessmentPage = () => {
   );
 };
 
-// Redirect authenticated users away from public routes
-function hasPendingWorkspaceInvitation() {
-  try {
-    return /^[A-Za-z0-9_-]{32,256}$/.test(
-      window.sessionStorage.getItem(WORKSPACE_INVITATION_STORAGE_KEY) || '',
-    );
-  } catch {
-    return false;
-  }
-}
-
 function PublicRoute({ children }) {
+  const location = useLocation();
   const {
     isAuthenticated,
     isLoading,
@@ -591,6 +588,10 @@ function PublicRoute({ children }) {
   if (sessionVerificationError) {
     return <SessionVerificationUnavailable onRetry={retrySessionVerification} />;
   }
+  // LoginPage owns post-submit onboarding and return-path navigation. Letting
+  // this wrapper redirect as soon as AuthContext updates races that in-flight
+  // work and can remount an invitation acceptance before its response settles.
+  if (location.pathname === '/login') return children;
   if (isAuthenticated && hasPendingWorkspaceInvitation()) {
     return <Navigate to="/workspaces/invitations/accept" replace />;
   }
@@ -611,6 +612,11 @@ function SessionVerificationUnavailable({ onRetry }) {
       </section>
     </main>
   );
+}
+
+function hasPendingDeletionRecovery() {
+  const endedSession = createDeletionSessionBinding(null, { token: null });
+  return Boolean(readDeletionOperationId(endedSession));
 }
 
 function PublicNonProductionLayout() {
@@ -692,7 +698,10 @@ function AuthenticatedLayout() {
     return <SessionVerificationUnavailable onRetry={retrySessionVerification} />;
   }
   if (!isAuthenticated) {
-    return <Navigate to={readDeletionReceipt() ? "/account-deleted" : "/"} replace />;
+    return <Navigate
+      to={readDeletionReceipt() || hasPendingDeletionRecovery() ? "/account-deleted" : "/"}
+      replace
+    />;
   }
   return (
     <OnboardingGate>

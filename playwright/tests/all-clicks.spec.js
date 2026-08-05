@@ -129,6 +129,7 @@ test.describe('Suite AQ-1 — Navigate all primary pages', () => {
 
   for (const pg of PAGES) {
     test(`AQ-1 [${pg.name}] loads without blank or error`, async ({ page }) => {
+      await login(page)
       const errors = collectConsoleErrors(page)
       const consentResponseChecks = []
       const consentRejections = []
@@ -137,7 +138,7 @@ test.describe('Suite AQ-1 — Navigate all primary pages', () => {
         if (
           pg.name === 'ai-insights' &&
           url.pathname === '/api/ai/insights-report' &&
-          res.request().method() === 'GET' &&
+          res.request().method() === 'POST' &&
           res.status() === 403
         ) {
           consentResponseChecks.push(
@@ -149,7 +150,6 @@ test.describe('Suite AQ-1 — Navigate all primary pages', () => {
           )
         }
       })
-      await login(page)
       await page.goto(pg.path)
       await page.waitForLoadState('networkidle')
       await page.waitForTimeout(400)
@@ -166,11 +166,13 @@ test.describe('Suite AQ-1 — Navigate all primary pages', () => {
       }
 
       // No critical JS errors (allow warnings)
-      const criticalErrors = errors.filter((e, index) => {
-        const location = errors.details[index]?.url
+      let expectedConsentConsoleErrorConsumed = false
+      const criticalErrors = errors.filter((e) => {
         const isVerifiedConsentResourceError = pg.name === 'ai-insights' &&
+          !expectedConsentConsoleErrorConsumed &&
+          consentRejections.length > 0 &&
           e.includes('Failed to load resource') && e.includes('403') &&
-          consentRejections.includes(location)
+          (expectedConsentConsoleErrorConsumed = true)
         return !e.includes('Warning') &&
           !e.includes('deprecated') &&
           !e.includes('Non-critical') &&

@@ -252,7 +252,6 @@ def get_entrepreneur_profile():
         )
         return jsonify({'error': 'Internal server error'}), 500
 
-@analytics_bp.route('/dashboard/recommendations', methods=['GET'])
 def get_personalized_recommendations():
     """Get AI-powered personalized recommendations"""
     user, session, error, status_code = verify_session_token()

@@ -32,6 +32,7 @@ def _save_and_generate_dedicated_phase(
     save_endpoint,
     submit_endpoint,
     phase_id,
+    generated_status=201,
 ):
     responses = complete_phase_responses(phase_id)
     saved = client.patch(
@@ -41,7 +42,7 @@ def _save_and_generate_dedicated_phase(
     )
     assert saved.status_code == 200, saved.json
     generated = client.post(submit_endpoint, headers=headers)
-    assert generated.status_code == 201, generated.json
+    assert generated.status_code == generated_status, generated.json
     return generated
 
 
@@ -101,35 +102,73 @@ class TestFullUserJourney:
         phase3 = _submit_current_phase(client, headers, 'market_research')
         assert phase3.json['bridge']['bridged'] is True
 
+        market_data = client.patch(
+            '/api/v1/phase3/market-data',
+            headers=headers,
+            json={
+                'target_segment': 'Founder-led service teams',
+                'pain_intensity': 'HIGH',
+                'willingness_to_pay': True,
+                'estimated_price_range': '$49-$89/month',
+                'market_timing': 'Teams are replacing manual workflows',
+                'market_size_note': 'A reachable founder-led segment',
+            },
+        )
+        assert market_data.status_code == 200, market_data.json
+        competitor = client.post(
+            '/api/v1/phase3/competitors',
+            headers=headers,
+            json={
+                'name': 'Manual spreadsheets',
+                'description': 'The incumbent workaround',
+                'strengths': 'Flexible and familiar',
+                'weaknesses': 'Error-prone and difficult to scale',
+                'positioning': 'Low-cost substitute',
+                'is_direct': False,
+            },
+        )
+        assert competitor.status_code == 201, competitor.json
+
         for evidence in (
             {
-                'evidence_type': 'customer_interview',
+                'evidence_type': 'INTERVIEW',
                 'strength': 'DIRECT',
                 'description': (
                     'A founder interview confirmed the recurring workflow pain.'
                 ),
-                'phase': 3,
             },
             {
-                'evidence_type': 'survey',
+                'evidence_type': 'SIGNUP',
                 'strength': 'BEHAVIORAL',
                 'description': (
-                    'A follow-up survey recorded intent to test the workflow.'
+                    'A qualified founder joined the workflow pilot.'
                 ),
-                'phase': 3,
             },
         ):
             added = client.post(
-                '/api/v1/evidence',
+                '/api/v1/phase3/evidence',
                 headers=headers,
                 json=evidence,
             )
             assert added.status_code == 201, added.json
 
+        authoritative_report = client.post(
+            '/api/v1/phase3/submit',
+            headers=headers,
+        )
+        assert authoritative_report.status_code == 200, authoritative_report.json
+        assert authoritative_report.json['report'] is not None
+
+        blueprint = _save_and_generate_dedicated_phase(
+            client,
+            headers,
+            save_endpoint='/api/v1/phase4/pillars',
+            submit_endpoint='/api/v1/phase4/submit',
+            phase_id='business_pillars',
+            generated_status=200,
+        )
+        assert blueprint.json['blueprint']['ready_for_concept_testing'] is True
         _submit_current_phase(client, headers, 'business_pillars')
-        blueprint = client.get('/api/v1/phase4/blueprint', headers=headers)
-        assert blueprint.status_code == 200
-        assert blueprint.json['blueprint'] is not None
         approved_blueprint = client.post(
             '/api/v1/deliverables/phase_4/approve',
             headers=headers,
@@ -176,7 +215,16 @@ class TestFullUserJourney:
         final_dashboard = client.get('/api/analytics/dashboard/overview', headers=headers)
         assert final_dashboard.status_code == 200
         final_data = final_dashboard.json['data']
-        assert final_data['completed_phases'] == 7
+        canonical_response = client.post(
+            '/api/v1/venture/state/refresh',
+            headers=headers,
+        )
+        assert canonical_response.status_code == 200, canonical_response.json
+        canonical_state = canonical_response.json['venture_state']
+        assert canonical_state['validated_complete_phases'] == list(range(1, 8)), (
+            canonical_state['phase_gates']
+        )
+        assert final_data['completed_phases'] == 7, canonical_state['phase_gates']
         assert final_data['validated_completed_phases'] == 7
         assert final_data['form_completed_phases'] == 7
         assert final_data['overall_progress'] == 100.0

@@ -1,5 +1,11 @@
 # Acceptance Tests
 
+**Final-closeout PR:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
+
+**Last pushed revision:** `339cfb6c975dd0459d1144b607b204646dfe00da`; its
+[CI run](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30716193732)
+failed. The final candidate and later remediation results remain `pending`.
+
 ## Automated
 
 - Backend unit/API suite: `cd changepreneurship-backend && python -m pytest tests -q`
@@ -39,6 +45,30 @@
   and duplicate retries. Legacy ambiguous delivery requires a separate,
   explicit owner resolution and cannot bypass that check through the generic
   confirmation path.
+- Action-outcome requests validate all nested fields and evidence types before
+  mutating the action. A successful validated outcome persists the action,
+  evidence entry, and Venture Operating System (VOS) projection atomically; any
+  evidence or projection failure rolls them all back.
+- A failed assessment-state recomputation invalidates the previous snapshot so
+  later reads cannot treat stale phase gates as fresh.
+- Founder-supplied evidence or assumptions cannot self-assert external
+  validation or evidence-derived confidence.
+- Only fresh, owner-scoped `DIRECT` or `BEHAVIORAL` evidence can qualify an
+  assumption or unlock a phase; stale, indirect, status-only, or unresolved
+  evidence cannot.
+- Evidence collection dates in the future or outside the supported datetime
+  range are rejected before persistence or phase projection.
+- Phase-generated assumptions are venture-scoped and projected under locking
+  so retries and concurrent submissions cannot deduplicate across ventures or
+  create competing canonical rows.
+- Account deletion is not sent unless its recoverable operation ID and owner/
+  session binding were successfully stored first.
+- A delayed deletion response for owner A cannot clear owner B's state,
+  invalidate owner B's session, or store owner A's receipt after a session
+  replacement.
+- Destructive migration downgrades acquire the required database locks and
+  refuse before DDL when owner-audit or assumption-provenance evidence would be
+  lost; timeout/refusal paths preserve that evidence and schema.
 - Production register/login cookies are `HttpOnly`, `Secure`,
   `SameSite=Strict`, and scoped to `/`; cookie-authenticated state changes are
   rejected when both `Origin` and `Referer` are absent.
@@ -63,16 +93,33 @@
 | Credit settlement and refund preserve the ledger | `tests/test_credit_service.py::test_settle_quote_returns_unused_credits_and_records_actual_tokens`; `tests/test_credit_service.py::test_refund_is_not_double_spendable` | Focused coverage exists; final exact-candidate rerun pending |
 | Billing migration and PostgreSQL owner/deletion boundary | `tests/test_credit_checkout_migration.py`; `tests/test_postgres_billing_action_boundaries.py::test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure` | Focused migration/PostgreSQL evidence exists; final exact-candidate rerun pending |
 | Manual confirmation and legacy ambiguous-delivery resolution are bounded and replay-safe | `tests/test_delivery_recovery.py` literal-true, malformed/oversized-body, projection-failure, duplicate-retry, generic-bypass, legacy-ambiguous, and owner/idempotency cases | Focused recovery regressions passed; no real delivery result is claimed; final exact-candidate rerun pending |
+| Action outcomes validate before mutation and commit action/evidence/VOS atomically | `tests/test_action_authorization.py` invalid-evidence, malformed-follow-up, evidence-failure, projection-failure, and atomic-success cases | Verified in the reconciled Linux/Python suite (`1,771 passed, 66 skipped`); immutable frozen-revision proof remains pending |
+| Failed assessment recomputation invalidates the old snapshot | `tests/test_assessment.py::test_submit_invalidates_old_snapshot_when_refresh_fails` | Verified in the reconciled Linux/Python suite; immutable frozen-revision proof remains pending |
+| Founder input cannot self-validate evidence or confidence | `tests/test_evidence_pagination.py` self-validation rejection/table/endpoint cases; `tests/test_assumption_provenance_contract.py` reserved-type, confidence, status-only, and unresolved-ID cases | Verified in the reconciled Linux/Python suite; immutable frozen-revision proof remains pending |
+| Only fresh owned `DIRECT`/`BEHAVIORAL` evidence qualifies or unlocks phase state | `tests/test_evidence_pagination.py` stale/first-fresh projection cases; `tests/test_assumption_provenance_contract.py` fresh behavioral and nonqualifying-signal cases; `playwright/tests/platform-source-of-truth.spec.js` | Verified in the reconciled backend suite and final exact E2E run (`49 + 4`); immutable frozen-revision proof remains pending |
+| Future and overflowing evidence dates fail before persistence | `tests/test_evidence_pagination.py::test_evidence_create_rejects_future_or_overflowing_collected_at` | Verified in the reconciled Linux/Python suite; immutable frozen-revision proof remains pending |
+| Assumption projection is venture-scoped and race-safe | `tests/test_phase_assumption_provenance.py`; `tests/test_postgres_phase_assumption_concurrency.py` | Verified by the reconciled backend suite and exact PostgreSQL selection (`62 passed`); immutable frozen-revision proof remains pending |
+| Deletion refuses to start without durable recovery state | `changepreneurship-enhanced/src/lib/account-deletion-state.test.js`; `changepreneurship-enhanced/src/pages/privacy-deletion-recovery.test.js`; `playwright/tests/account-deletion-session-race.spec.js`; `playwright/tests/phase116-ui.spec.js` | Verified by frontend tests and final exact E2E (`49 + 4`); immutable frozen-revision proof remains pending |
+| Delayed owner-A deletion completion cannot invalidate owner B | `changepreneurship-enhanced/src/lib/account-deletion-state.test.js`; `changepreneurship-enhanced/src/pages/privacy-deletion-recovery.test.js`; `playwright/tests/account-deletion-session-race.spec.js`; `playwright/tests/phase116-ui.spec.js` | Verified by frontend tests and final exact E2E (`49 + 4`); immutable frozen-revision proof remains pending |
+| Downgrade locking preserves owner-audit/provenance evidence | `tests/test_postgres_owner_audit_append_only.py`; `tests/test_assumption_provenance_migration.py`; `tests/test_postgres_assumption_provenance_migration.py` | Verified by the reconciled exact PostgreSQL selection (`62 passed`); immutable frozen-revision proof remains pending |
 | Runtime/secret artifact filenames are not tracked | `git ls-files` filename check (examples/templates excluded) | Passed |
 | Browser workflow | Canonical `run-e2e.ps1` `all` and `compat` suites against an isolated non-production stack | Pending final exact-candidate result |
 
 ## Current Candidate Evidence Policy
 
-Earlier numeric totals in the worklog and historical final report are
-point-in-time evidence only. The current candidate totals are intentionally
-`pending` until the worktree is frozen and the complete backend, frontend,
-lint, build, dependency, compliance, Compose, Playwright, PostgreSQL, and
-clean-clone gates are rerun against the same revision.
+Earlier numeric totals in the worklog and historical final report remain
+point-in-time evidence. A candidate reconciled from the current PR tip and the
+reviewed local changes now passes backend `1,771/66`, exact PostgreSQL `62`,
+migration path `1`, frontend `184` plus lint/audits/deterministic build, and
+exact E2E `49 + 4`. These are strong uncommitted-candidate results, not immutable
+revision evidence. Clean-clone, pushed PR checks, and Oracle remain `pending`.
+
+The last pushed baseline is `339cfb6` on PR #77. Its CI passed dependency,
+migration-path, frontend test/lint/build, compose-config, secret, License/SBOM,
+backend-import, and frontend-build steps, but failed the broader PostgreSQL
+boundary selection (`39 passed, 1 failed`), tracked `dist`
+consistency, and five E2E cases (`39 passed, 5 failed, 1 flaky`). Those outcomes are remediation evidence,
+not final-candidate acceptance.
 
 Focused current regressions exist for the following contracts:
 
@@ -89,7 +136,18 @@ Focused current regressions exist for the following contracts:
 - action execution is queue-only, lease/fence/retry/receipt protected, review
   scoped, callback signed, and operator-stoppable; manual confirmation is
   literal-true, bounded, and replay-safe, while ambiguous delivery requires
-  explicit owner resolution;
+  explicit owner resolution; outcome payloads are validated before mutation,
+  and action/evidence/VOS writes share one rollback boundary;
+- failed assessment recomputation invalidates stale snapshots rather than
+  leaving an old phase gate fresh;
+- founder input cannot self-validate evidence/confidence; only fresh owned
+  `DIRECT`/`BEHAVIORAL` evidence qualifies, and future/overflow dates fail
+  before persistence;
+- phase assumption projection is venture-scoped and row-lock protected;
+- account deletion requires stored recovery state before dispatch and fences
+  delayed owner-A completion from replacement owner B;
+- destructive downgrades lock and refuse before losing owner-audit or
+  assumption-provenance evidence;
 - register/login cookie attributes and missing-`Origin`/`Referer` rejection are
   directly asserted for the production cookie-auth flow;
 - PostgreSQL migration/bootstrap and founder-profile concurrency paths;

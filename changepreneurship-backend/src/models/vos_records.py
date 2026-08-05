@@ -51,6 +51,17 @@ class AssumptionRecord(db.Model):
             "assumption_type <> 'AI_RESEARCH' OR provenance = 'AI_PROVIDER'",
             name='ck_assumption_record_ai_provenance',
         ),
+        db.CheckConstraint(
+            "(json_array_length(evidence_ids) = 0 "
+            "AND provenance <> 'EVIDENCE' "
+            "AND assumption_type NOT IN ('DESK_RESEARCH', "
+            "'PROFESSIONAL_OPINION', 'WEAK_SIGNAL', 'PARTIAL_VALIDATION', "
+            "'STRONG_VALIDATION', 'BEHAVIORAL_EVIDENCE', 'VERIFIED_FACT') "
+            "AND status <> 'VALIDATED') OR "
+            "(json_array_length(evidence_ids) > 0 "
+            "AND provenance = 'EVIDENCE')",
+            name='ck_assumption_record_evidence_truth',
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)

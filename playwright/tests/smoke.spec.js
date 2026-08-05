@@ -601,15 +601,12 @@ test('@evidence evidence ledger API and page work correctly', async ({ page, req
   const found = listBody2.entries.some(e => e.id === entryId)
   expect(found, 'Newly added entry should appear in list').toBe(true)
 
-  // 5. POST /api/v1/evidence/<id>/validate
+  // 5. Founder-entered validator names are not an authoritative review path.
   const validateResp = await request.post(`${BASE}/api/v1/evidence/${entryId}/validate`, {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     data: { validated_by: 'Playwright test mentor' },
   })
-  expect(validateResp.ok()).toBeTruthy()
-  const validateBody = await validateResp.json()
-  expect(validateBody.entry.externally_validated).toBe(true)
-  expect(validateBody.entry.validated_by).toBe('Playwright test mentor')
+  expect([404, 405]).toContain(validateResp.status())
 
   // 6. UI: /evidence-ledger page renders
   await page.goto('/evidence-ledger')

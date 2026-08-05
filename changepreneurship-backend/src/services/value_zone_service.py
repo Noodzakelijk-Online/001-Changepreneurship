@@ -223,16 +223,19 @@ class ValueZoneService:
                 'strength': e.strength,
                 'type': e.evidence_type,
                 'description': (e.description[:200] if e.description else None),
-                'externally_validated': bool(getattr(e, 'externally_validated', False)),
-                'stale': e.id in stale_ids,
+                'stale': e.id in stale_ids or e.is_stale,
                 'phase': e.phase,
-                'can_validate': e.strength in CAN_VALIDATE_STRENGTHS,
+                'can_validate': (
+                    e.strength in CAN_VALIDATE_STRENGTHS
+                    and e.id not in stale_ids
+                    and not e.is_stale
+                ),
             }
             for e in evidence_items
         ]
         # T2: separate views — validating (DIRECT/BEHAVIORAL) vs informing (AI/DESK/INDIRECT)
         validating_evidence = [
-            e for e in evidence_basis_details if e['strength'] in CAN_VALIDATE_STRENGTHS
+            e for e in evidence_basis_details if e['can_validate']
         ]
         informing_evidence = [
             e for e in evidence_basis_details if e['strength'] in INFORMING_ONLY_STRENGTHS
@@ -425,7 +428,8 @@ class ValueZoneService:
 
     def _dim_market_demand(self, evidence_items, evidence_summary: dict, market_ctx, phase_gates: dict) -> dict:
         p3_done = phase_gates.get('market_research', {}).get('status') in _DONE
-        if not p3_done and not evidence_items:
+        fresh_evidence_items = [e for e in evidence_items if not e.is_stale]
+        if not p3_done and not fresh_evidence_items:
             return {
                 'id': 'market_demand',
                 'label': 'Market Demand',
@@ -440,15 +444,27 @@ class ValueZoneService:
                 ],
             }
 
-        evidence_ids = [e.id for e in evidence_items]
-        direct_count = sum(1 for e in evidence_items if e.strength in ('DIRECT', 'BEHAVIORAL'))
+        evidence_ids = [e.id for e in fresh_evidence_items]
+        direct_count = sum(
+            1 for e in fresh_evidence_items if e.counts_for_direct_gate
+        )
         ai_only = (
-            len(evidence_items) > 0
-            and all(e.strength in ('AI_RESEARCH', 'BELIEF', 'OPINION') for e in evidence_items)
+            len(fresh_evidence_items) > 0
+            and all(
+                e.strength in ('AI_RESEARCH', 'BELIEF', 'OPINION')
+                for e in fresh_evidence_items
+            )
         )
 
-        total_score = sum(EVIDENCE_STRENGTH_SCORES.get(e.strength, 0) for e in evidence_items)
-        avg_score = min(90, round(total_score / len(evidence_items))) if evidence_items else 0
+        total_score = sum(
+            EVIDENCE_STRENGTH_SCORES.get(e.strength, 0)
+            for e in fresh_evidence_items
+        )
+        avg_score = (
+            min(90, round(total_score / len(fresh_evidence_items)))
+            if fresh_evidence_items
+            else 0
+        )
 
         if market_ctx and market_ctx.target_segment:
             avg_score = min(100, avg_score + 10)
@@ -473,7 +489,10 @@ class ValueZoneService:
             ),
             'source': ['phase3', 'evidence_ledger'],
             'evidence_basis': evidence_ids,
-            'why': f'{len(evidence_items)} evidence item(s); {direct_count} direct/behavioral.',
+            'why': (
+                f'{len(fresh_evidence_items)} fresh evidence item(s); '
+                f'{direct_count} direct/behavioral.'
+            ),
             'gaps': gaps,
         }
 
@@ -637,7 +656,8 @@ class ValueZoneService:
           - what_improves_score: deterministic human-readable improvement action
           - what_not_to_claim_yet: guard against premature claims for this dimension
         """
-        has_direct = any(e.strength in ('DIRECT', 'BEHAVIORAL') for e in evidence_items)
+        fresh_evidence_items = [e for e in evidence_items if not e.is_stale]
+        has_direct = any(e.counts_for_direct_gate for e in fresh_evidence_items)
 
         # Static dimension-to-phase mapping for evidence + assumptions
         _dim_phase = {
@@ -687,7 +707,7 @@ class ValueZoneService:
             # Evidence IDs relevant to this dimension
             ev_basis = [
                 {'id': e.id, 'strength': e.strength}
-                for e in evidence_items
+                for e in fresh_evidence_items
                 if (phase_num is None or e.phase == phase_num
                     or (dim_id == 'market_demand' and e.phase in (2, 3)))
             ][:5]  # cap for payload size

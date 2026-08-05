@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useState, useEffect } from "react";
 import apiService, { SESSION_INVALIDATED_EVENT } from "../services/api";
+import { rotateDeletionSessionGeneration } from "../lib/accountDeletionState.js";
 import { resolveSessionVerification } from "./authSessionState.js";
 
 const AuthContext = createContext();
@@ -88,6 +89,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const result = await apiService.register(userData);
       if (result.success && result.data?.user) {
+        rotateDeletionSessionGeneration();
         setSessionVerificationError(false);
         setUser(result.data.user);
         setIsAuthenticated(true);
@@ -104,6 +106,7 @@ export const AuthProvider = ({ children }) => {
       const result = await apiService.login(credentials);
 
       if (result.success && result.data?.user) {
+        rotateDeletionSessionGeneration();
         setSessionVerificationError(false);
         setUser(result.data.user);
         setIsAuthenticated(true);

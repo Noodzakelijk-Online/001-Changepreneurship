@@ -1064,6 +1064,51 @@ def test_response_write_recomputes_gate_after_prerequisite_revocation(
         ]["locked"] is False
 
 
+def test_submit_invalidates_old_snapshot_when_refresh_fails(
+    app,
+    client,
+    monkeypatch,
+):
+    phase1_id, user_id = create_phase_assessment_with_session(
+        app,
+        "failed-state-refresh",
+        phase_id="self_discovery",
+    )
+    headers = {"Authorization": "Bearer failed-state-refresh"}
+
+    with app.app_context():
+        phase1 = db.session.get(Assessment, phase1_id)
+        phase1.is_completed = True
+        phase1.progress_percentage = 100.0
+        phase1.completed_at = datetime.utcnow()
+        db.session.add(FounderReadinessProfile(user_id=user_id))
+        db.session.commit()
+        VentureStateService().compute(user_id)
+        snapshot = VentureStateSnapshot.query.filter_by(user_id=user_id).one()
+        assert VentureStateService()._is_fresh(snapshot) is True
+
+    def fail_state_build(*_args, **_kwargs):
+        raise RuntimeError("forced state refresh failure")
+
+    monkeypatch.setattr(VentureStateService, "_build_state", fail_state_build)
+    submitted = client.post(
+        "/api/assessment/idea_discovery/submit",
+        headers=headers,
+        json={"responses": complete_phase_responses("idea_discovery")},
+    )
+
+    assert submitted.status_code == 201, submitted.json
+    with app.app_context():
+        phase2 = Assessment.query.filter_by(
+            user_id=user_id,
+            phase_id="idea_discovery",
+        ).one()
+        snapshot = VentureStateSnapshot.query.filter_by(user_id=user_id).one()
+        assert phase2.is_completed is True
+        assert snapshot.computed_at == datetime(1970, 1, 1)
+        assert VentureStateService()._is_fresh(snapshot) is False
+
+
 def test_generic_phase1_submit_is_retired_without_mutation(app, client):
     token = 'retired-generic-phase1-submit'
     assessment_id, user_id = create_phase_assessment_with_session(

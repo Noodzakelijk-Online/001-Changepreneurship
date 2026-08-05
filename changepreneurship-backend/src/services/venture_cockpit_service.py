@@ -27,7 +27,6 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 # Evidence strengths that count for the "proven" category
-_PROVEN_STRENGTHS = {'DIRECT', 'BEHAVIORAL'}
 _DRAFT_STRENGTHS = {'BELIEF', 'OPINION', 'DESK_RESEARCH', 'AI_RESEARCH', 'INDIRECT'}
 
 # Max items per cockpit list section
@@ -77,7 +76,7 @@ class VentureCockpitService:
         # ── Evidence quality ──────────────────────────────────────────
         evidence_entries = EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
         validated_count = sum(
-            1 for e in evidence_entries if e.strength in _PROVEN_STRENGTHS
+            1 for e in evidence_entries if e.counts_for_direct_gate
         )
         draft_count = sum(
             1 for e in evidence_entries if e.strength in _DRAFT_STRENGTHS
@@ -165,7 +164,6 @@ class VentureCockpitService:
             'validated_count': validated_count,
             'draft_count': draft_count,
             'stale_count': len(stale_evidence),
-            'externally_validated_count': sum(1 for e in evidence_entries if e.externally_validated),
             'strength_breakdown': _strength_breakdown(evidence_entries),
         }
 

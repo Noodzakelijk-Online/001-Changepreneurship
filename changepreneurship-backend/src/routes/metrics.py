@@ -3,7 +3,7 @@ Meaningful Activity Metrics API — P7-1
 Venture Safety Guidance API — P7-2
 =======================================
 GET /api/v1/metrics/activity     — user's meaningful event metrics
-GET /api/v1/metrics/benchmark    — retired pending an administrator role
+GET /api/v1/metrics/benchmark    — privacy-safe platform benchmark summary
 GET /api/v1/venture/safety       — "what not to do yet" deterministic warnings
 """
 import logging
@@ -81,13 +81,16 @@ def get_activity_metrics():
 @metrics_bp.route('/metrics/benchmark', methods=['GET'])
 @limiter.limit('30 per hour')
 def get_benchmark_metrics():
-    """Retire founder-visible cross-tenant aggregates until an admin role exists."""
+    """Return minimum-sample aggregates without exposing individual users."""
     _user, _session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    from src.services.meaningful_activity_service import meaningful_activity_service
+
     return jsonify({
-        'error': 'Platform benchmarks require an administrator role.',
-    }), 403
+        'benchmark': meaningful_activity_service.get_benchmark_summary(),
+    }), 200
 
 
 @metrics_bp.route('/venture/safety', methods=['GET'])

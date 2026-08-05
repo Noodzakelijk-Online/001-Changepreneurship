@@ -380,7 +380,7 @@ def update_assumption(assumption_id):
     supports_validation = evidence_supports_validation(evidence_entries)
     if requested_status == 'VALIDATED' and not supports_validation:
         return jsonify({
-            'error': 'VALIDATED requires fresh direct, behavioral, or externally validated evidence',
+            'error': 'VALIDATED requires fresh direct or behavioral evidence',
         }), 400
 
     if 'evidence_ids' in data:

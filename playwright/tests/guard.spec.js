@@ -1228,16 +1228,17 @@ test('@guard EvidenceLedgerEntry.to_dict must include evidence_status canonical 
   )
 })
 
-// ── 69. EvidenceLedgerEntry.evidence_status must handle STALE, externally_validated ─
-test('@guard EvidenceLedgerEntry.evidence_status must respect STALE override and externally_validated', () => {
+// ── 69. EvidenceLedgerEntry must reject founder self-validation ─
+test('@guard EvidenceLedgerEntry must respect STALE and reject founder self-validation', () => {
   const f = path.join(BE_SRC, 'models/ecosystem.py')
   expect(fs.existsSync(f), 'ecosystem.py must exist').toBeTruthy()
   const content = readFile(f)
 
   expect(content, 'evidence_status must return STALE when is_stale').toMatch(/is_stale.*STALE|STALE.*is_stale/)
-  expect(content, 'evidence_status must return VALIDATED when externally_validated').toMatch(
-    /externally_validated.*VALIDATED|VALIDATED.*externally_validated/
+  expect(content, 'evidence table must forbid self-asserted validation state').toMatch(
+    /ck_evidence_ledger_no_self_validation/
   )
+  expect(content, 'evidence_status must not trust the legacy boolean').not.toMatch(/if self\.externally_validated/)
 })
 
 // ── 70. mind_map_service._critical_gap must distinguish DRAFT_COMPLETE from VALIDATED ─
@@ -1325,14 +1326,22 @@ test('@guard PhaseGateEvaluator _gate_phase2 must check VentureRecord with canon
 // ── 75. _bridge_phase2 must handle new frontend QIDs problem-experiences ──────
 test('@guard assessment.py _bridge_phase2 must handle new QID problem-experiences', () => {
   const f = path.join(BE_SRC, 'routes/assessment.py')
+  const mapper = path.join(BE_SRC, 'services/phase2_artifact_service.py')
   expect(fs.existsSync(f), 'assessment.py must exist').toBeTruthy()
   const content = readFile(f)
+  const mapperContent = readFile(mapper)
 
-  // Bridge must handle new QIDs from IdeaDiscoveryAssessment.jsx
-  expect(content, "_bridge_phase2 must handle 'problem-experiences' QID").toMatch(/problem-experiences/)
-  expect(content, "_bridge_phase2 must handle 'problem-observation' QID").toMatch(/problem-observation/)
-  expect(content, "_bridge_phase2 must handle 'target-customer' QID").toMatch(/target-customer/)
-  expect(content, "_bridge_phase2 must handle 'value-proposition' QID").toMatch(/value-proposition/)
+  expect(content, '_bridge_phase2 must use the shared canonical Phase 2 mapper')
+    .toMatch(/phase2_service_responses/)
+  for (const questionId of [
+    'problem-experiences',
+    'problem-observation',
+    'target-customer',
+    'value-proposition',
+  ]) {
+    expect(mapperContent, `canonical Phase 2 mapper must handle ${questionId}`)
+      .toContain(questionId)
+  }
 })
 
 // ── 76. _bridge_phase2 must UPSERT existing VentureRecords ───────────────────
@@ -1361,8 +1370,10 @@ test('@guard AssessmentToCanonicalArtifactSyncService must exist with sync_phase
   expect(content, 'ArtifactSync must have sync_phase2_venture_record method').toMatch(
     /def sync_phase2_venture_record/
   )
-  expect(content, 'ArtifactSync must handle problem-experiences QID').toMatch(/problem-experiences/)
-  expect(content, 'ArtifactSync must handle target-customer QID').toMatch(/target-customer/)
+  expect(content, 'ArtifactSync must reuse the shared Phase 2 response mapper')
+    .toMatch(/phase2_service_responses/)
+  expect(content, 'ArtifactSync must persist through Phase2ArtifactService')
+    .toMatch(/Phase2ArtifactService\(\)\.persist/)
 })
 
 // ── 78. venture_state.py must have /state/sync endpoint ──────────────────────
@@ -1488,19 +1499,13 @@ test('@guard GlobalPlatformAlerts must use canonical BLOCKED status, not legacy 
 })
 
 // ── 84. S1-3: PhaseGateEvaluator Phase 3 evidence strength comparison must be uppercase ─
-test('@guard PhaseGateEvaluator _gate_phase3_market DIRECT_STRENGTHS must use uppercase set', () => {
+test('@guard PhaseGateEvaluator _gate_phase3_market must use the canonical direct-evidence predicate', () => {
   const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
   expect(fs.existsSync(f), 'phase_gate_evaluator.py must exist').toBeTruthy()
   const content = readFile(f)
 
-  // Find the Phase 3 gate method and verify it uses uppercase strength constants
-  expect(content, '_gate_phase3_market must define DIRECT_STRENGTHS with DIRECT uppercase').toMatch(
-    /DIRECT_STRENGTHS\s*=\s*\{.*'DIRECT'.*'BEHAVIORAL'|DIRECT_STRENGTHS\s*=\s*\{.*'BEHAVIORAL'.*'DIRECT'/
-  )
-  // Must compare e.strength (stored uppercase by evidence route) against the set
-  expect(content, '_gate_phase3_market must use `e.strength in DIRECT_STRENGTHS` for counting').toMatch(
-    /e\.strength\s+in\s+DIRECT_STRENGTHS/
-  )
+  expect(content, '_gate_phase3_market must use EvidenceLedgerEntry.counts_for_direct_gate')
+    .toMatch(/e\.counts_for_direct_gate/)
 })
 
 // ── 85. S1-3: EvidenceAnalysisService.strength_distribution must use EVIDENCE_STRENGTH_ORDER ─
@@ -2736,11 +2741,11 @@ test('@guard Guard-U: App.jsx must render PhaseGate when blockedPhaseId is set (
     'Guard-U: App.jsx must import PhaseGate component'
   ).toMatch(/import\s+PhaseGate\s+from/)
 
-  // PhaseGate must be rendered when blockedPhaseId is set
+  // PhaseGate must be rendered for either an explicit block or a live gate revocation.
   expect(
     content,
-    'Guard-U: App.jsx must render <PhaseGate ... when blockedPhaseId is truthy'
-  ).toMatch(/if\s*\(\s*blockedPhaseId\s*\)[\s\S]{0,200}<PhaseGate/)
+    'Guard-U: App.jsx must render <PhaseGate ... when activeBlockedPhaseId is truthy'
+  ).toMatch(/if\s*\(\s*activeBlockedPhaseId\s*\)[\s\S]{0,240}<PhaseGate/)
 })
 
 // ── 134. Guard-V: Backend phase submit routes must call require_phase_unlocked ──
@@ -2864,49 +2869,17 @@ test('@guard Guard-Z: App.jsx must render Phase1Form for active Phase 1 (lock.md
 })
 
 // ── 139. Guard-AA: Legacy Phase 1 sync must create valid FounderReadinessProfile ──
-test('@guard Guard-AA: phase1 artifact sync must not pass non-model fields (lock.md regression)', () => {
+test('@guard Guard-AA: artifact sync must not synthesize a legacy Phase 1 profile', () => {
   const f = path.join(BE_SRC, 'services/assessment_to_canonical_artifact_sync.py')
   expect(fs.existsSync(f), 'assessment_to_canonical_artifact_sync.py must exist').toBeTruthy()
   const content = readFile(f)
 
-  const createLatest = content.match(
-    /profile\s*,\s*created\s*=\s*FounderReadinessProfile\.create_latest\s*\(\s*user_id\s*,([\s\S]*?)\n\s*\)/
-  )
-  expect(
-    createLatest,
-    'Guard-AA: sync service must use concurrency-safe FounderReadinessProfile.create_latest'
-  ).toBeTruthy()
-  const createLatestBody = createLatest ? createLatest[1] : ''
-
-  expect(
-    createLatestBody,
-    'Guard-AA: legacy sync must not replace an existing current profile'
-  ).toMatch(/\breplace\s*=\s*False/)
-
-  expect(
-    createLatestBody,
-    'Guard-AA: FounderReadinessProfile.create_latest must not receive legacy Assessment field assessment_id'
-  ).not.toMatch(/\bassessment_id\s*=/)
-
-  expect(
-    createLatestBody,
-    'Guard-AA: FounderReadinessProfile.create_latest must not receive non-model commitment_score'
-  ).not.toMatch(/\bcommitment_score\s*=/)
-
-  expect(
-    createLatestBody,
-    'Guard-AA: FounderReadinessProfile.create_latest must not receive non-model overall_readiness_score'
-  ).not.toMatch(/\boverall_readiness_score\s*=/)
-
-  expect(
-    createLatestBody,
-    'Guard-AA: sync profile must set model-backed overall_readiness_level'
-  ).toMatch(/\boverall_readiness_level\s*=/)
-
-  expect(
-    createLatestBody,
-    'Guard-AA: sync profile must set model-backed recommended_route'
-  ).toMatch(/\brecommended_route\s*=/)
+  expect(content, 'legacy assessment responses must not create a Phase 1 profile')
+    .not.toMatch(/FounderReadinessProfile\.create_latest/)
+  expect(content, 'sync must report that canonical Phase 1 submission is required')
+    .toContain('canonical_phase1_submit_required')
+  expect(content, 'sync may only expose an already-current canonical profile')
+    .toMatch(/FounderReadinessProfile\.query\.filter_by\([\s\S]*?is_latest=True/)
 })
 
 // ── 140. Guard-AB: ecosystem-source-of-truth.spec.js must NOT read sessionStorage for auth ──
@@ -4178,11 +4151,13 @@ test('@guard Guard-EC (245): privacy route has export + delete + registered (S11
 
 test('@guard Guard-ED (246): PrivacyPage has export, delete, and receipt sections (S11-1)', () => {
   const f = path.join(FE_SRC, 'pages/PrivacyPage.jsx')
+  const receiptPage = path.join(FE_SRC, 'pages/AccountDeletionConfirmationPage.jsx')
   const content = fs.readFileSync(f, 'utf8')
+  const receiptContent = fs.readFileSync(receiptPage, 'utf8')
   expect(content, 'must have export-data testid').toContain('export-data')
   expect(content, 'must have connected-accounts testid').toContain('connected-accounts')
   expect(content, 'must have delete-account testid').toContain('delete-account')
-  expect(content, 'must have deletion-receipt testid').toContain('deletion-receipt')
+  expect(receiptContent, 'confirmation page must have deletion-receipt testid').toContain('deletion-receipt')
   expect(content, 'must call export endpoint').toContain('/v1/privacy/export')
   expect(content, 'must call delete endpoint').toContain('/v1/privacy/delete-account')
   expect(content, 'must require confirmation text').toContain('DELETE MY ACCOUNT')

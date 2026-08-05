@@ -66,7 +66,6 @@ def get_recommendations(user_id):
         return jsonify({'success': False, 'error': 'Unable to generate recommendations'}), 500
 
 
-@ai_recommendations_bp.route('/api/ai/recommendations/strengths/<int:user_id>', methods=['GET'])
 def get_user_strengths(user_id):
     """
     Get local, assessment-derived strengths for a user.

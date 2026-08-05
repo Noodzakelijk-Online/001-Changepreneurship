@@ -1068,6 +1068,11 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
         action_type: 'VALIDATION_OUTREACH',
         rationale:   'S4-3 E2E test: will people pay for this?',
         phase_id:    3,
+        action_data: {
+          recipient_email: 's4-3-validation@example.test',
+          subject: 'S4-3 validation interview',
+          message_body: 'Would you be available for a validation interview?',
+        },
       },
     })
     if (!proposeRes.ok()) return
@@ -1076,9 +1081,11 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     // Approve + execute → MANUAL_SEND_REQUIRED (P0-2: no live executor)
     await page.request.post(`/api/v1/actions/${action.id}/approve`, {
       headers: await authHeaders(page),
+      data: { acknowledged_content_hash: action.content_hash },
     })
     const executeRes = await page.request.post(`/api/v1/actions/${action.id}/execute`, {
       headers: await authHeaders(page),
+      data: { acknowledged_content_hash: action.content_hash },
     })
     expect(executeRes.status(), 'manual execution handoff must complete in the request').toBe(200)
     expect((await executeRes.json()).action?.approval_status).toBe('MANUAL_SEND_REQUIRED')
@@ -1132,15 +1139,30 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     // Propose + approve + execute + SENT outcome
     const proposeRes = await page.request.post('/api/v1/actions/propose', {
       headers: await authHeaders(page),
-      data: { action_type: 'VALIDATION_OUTREACH', rationale: 'S4-3 E2E outreach', phase_id: 3 },
+      data: {
+        action_type: 'VALIDATION_OUTREACH',
+        rationale: 'S4-3 E2E outreach',
+        phase_id: 3,
+        action_data: {
+          recipient_email: 's4-3-outreach@example.test',
+          subject: 'S4-3 outreach',
+          message_body: 'Would you be available for a validation interview?',
+        },
+      },
     })
     if (!proposeRes.ok()) return
     const action = (await proposeRes.json()).action
 
-    await page.request.post(`/api/v1/actions/${action.id}/approve`, { headers: await authHeaders(page) })
+    await page.request.post(`/api/v1/actions/${action.id}/approve`, {
+      headers: await authHeaders(page),
+      data: { acknowledged_content_hash: action.content_hash },
+    })
     const executeRes = await page.request.post(
       `/api/v1/actions/${action.id}/execute`,
-      { headers: await authHeaders(page) },
+      {
+        headers: await authHeaders(page),
+        data: { acknowledged_content_hash: action.content_hash },
+      },
     )
     expect(executeRes.status(), 'manual execution handoff must complete in the request').toBe(200)
     expect((await executeRes.json()).action?.approval_status).toBe('MANUAL_SEND_REQUIRED')
@@ -1401,6 +1423,51 @@ test.describe('Suite 10 — N1-2: Fresh-user Phase 1 → Phase 2 unlock', () => 
  */
 test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
 
+  const completeIdeaDiscoveryResponses = {
+    'passion-work-matrix': Object.fromEntries(
+      ['creative-work', 'analytical-work', 'technical-work', 'people-work', 'operational-work']
+        .map(row => [row, { passion: 4, skill: 4, potential: 4 }]),
+    ),
+    'cause-alignment': [
+      { value: 'technology-innovation', label: 'Technology Innovation', rank: 1 },
+    ],
+    'current-skills': Object.fromEntries(
+      [
+        'leadership', 'sales-marketing', 'financial-management', 'product-development',
+        'operations', 'strategic-thinking', 'communication', 'problem-solving',
+      ].map(row => [row, { current: 4, importance: 4, willingness: 4 }]),
+    ),
+    'problem-experiences': 'N6-2 test: Founders waste time on manual administration.',
+    'problem-observation': 'Founder interviews repeatedly confirm the same coordination burden.',
+    'value-proposition': 'Save ten hours per week by automating founder administration.',
+    'target-customer': 'Early-stage B2B SaaS founders with one to ten employees.',
+    'opportunity-criteria': 8,
+  }
+
+  const completeMarketResearchResponses = {
+    'competitor-identification': [
+      { title: 'Manual spreadsheets', description: 'Founders coordinate work in disconnected spreadsheets.' },
+    ],
+    'competitive-advantage': 'A focused workflow joins evidence, decisions, and execution.',
+    'market-positioning': 'niche',
+    'primary-persona': 'A founder leading a small distributed B2B SaaS team.',
+    'customer-journey': 'Discover, validate the workflow, trial it, and adopt it weekly.',
+    'customer-validation': 'interviews',
+    'stakeholder-ecosystem': {
+      customers: 'Early-stage B2B SaaS founders.',
+      suppliers: 'Cloud software and data providers.',
+      regulators: 'Privacy and commercial regulators.',
+      community: 'Founder and operator communities.',
+      investors: 'Seed-stage software investors.',
+    },
+    'problem-type': 'adaptive',
+    'problem-urgency': 8,
+    'problem-frequency': 'weekly',
+    'validation-methods': 'Structured interviews and observed workflow trials.',
+    'success-metrics': 'Saved time, repeated weekly use, and willingness to pay.',
+    'validation-timeline': '3-months',
+  }
+
   /** Shared helper: complete Phases 1 and 2 for a fresh user. */
   async function _completePhasesOneAndTwo(page, headers) {
     // Phase 1: submit the founder readiness assessment
@@ -1417,11 +1484,7 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
     const p2r = await page.request.post('/api/assessment/idea_discovery/submit', {
       headers,
       data: {
-        responses: {
-          'problem-experiences': 'N6-2 test: Founders waste time on manual admin tasks',
-          'target-customer': 'Early-stage B2B SaaS founders with 1-10 employees',
-          'value-proposition': 'Save 10 hours per week by automating founder admin workflows',
-        },
+        responses: completeIdeaDiscoveryResponses,
       },
     })
     expect(
@@ -1453,7 +1516,7 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
     // Mark Phase 3 assessment as form-complete (no evidence, no competitor, no market segment)
     const p3Form = await page.request.post('/api/assessment/market_research/submit', {
       headers: h,
-      data: { responses: {} },
+      data: { responses: completeMarketResearchResponses },
     })
     expect(
       [200, 201],
@@ -1511,6 +1574,7 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
     expect(regRes.status(), `register failed: ${regRes.status()}`).toBe(201)
     const { session_token: tok } = await regRes.json()
     const h = { Authorization: `Bearer ${tok}` }
+    const collectedAt = new Date().toISOString().slice(0, 10)
 
     // Complete Phases 1 and 2
     await _completePhasesOneAndTwo(page, h)
@@ -1545,7 +1609,7 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
         strength: 'DIRECT',
         description: 'N6-2b: Interviewed 5 founders who confirmed willing to pay for automation',
         phase: 3,
-        collected_at: '2026-01-15',
+        collected_at: collectedAt,
       },
     })
     await page.request.post('/api/v1/evidence', {
@@ -1555,14 +1619,14 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
         strength: 'DIRECT',
         description: 'N6-2b: Interviewed 3 more founders confirming pain point and WTP',
         phase: 3,
-        collected_at: '2026-01-20',
+        collected_at: collectedAt,
       },
     })
 
     // Mark Phase 3 assessment form as complete
     const p3Form = await page.request.post('/api/assessment/market_research/submit', {
       headers: h,
-      data: { responses: {} },
+      data: { responses: completeMarketResearchResponses },
     })
     expect(
       [200, 201],
@@ -2830,7 +2894,7 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
     await page.waitForLoadState('networkidle')
 
     // Dashboard renders "{count}/7" next to the validated-complete label.
-    const phasesCard = page.locator('div').filter({ hasText: /validated complete/i }).last()
+    const phasesCard = page.getByTestId('validated-phase-count')
     await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
     await expect(phasesCard).toContainText(`${validatedCount}/7`)
 
@@ -3021,7 +3085,7 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
     await page.waitForLoadState('networkidle')
 
     // Dashboard renders "{count}/7" — must match the canonical validated_complete_count.
-    const phasesCard = page.locator('div').filter({ hasText: /validated complete/i }).last()
+    const phasesCard = page.getByTestId('validated-phase-count')
     await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
     await expect(phasesCard).toContainText(`${validatedCount}/7`)
   })

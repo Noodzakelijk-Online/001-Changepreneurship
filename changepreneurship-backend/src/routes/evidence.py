@@ -3,7 +3,6 @@ Evidence Ledger API — Sprint E3
 ================================
 POST   /api/v1/evidence                  — add evidence item to ledger
 GET    /api/v1/evidence                  — list evidence (filterable by phase, strength, type, fresh)
-POST   /api/v1/evidence/<id>/validate    — mark externally validated
 GET    /api/v1/evidence/gaps             — gap analysis: what's missing per phase
 
 Uses EvidenceLedgerEntry (Sprint E1 table) as the authoritative evidence store.
@@ -114,7 +113,10 @@ def add_evidence():
         return jsonify({'error': 'description must be ≤ 2000 characters'}), 400
     if 'externally_validated' in data or 'validated_by' in data:
         return jsonify({
-            'error': 'New evidence cannot be pre-validated. Use the evidence validation endpoint.'
+            'error': (
+                'Evidence cannot be self-validated. Record its observed '
+                'strength as Direct or Behavioral when the source supports it.'
+            )
         }), 400
 
     # --- Optional fields ---
@@ -138,12 +140,17 @@ def add_evidence():
             collected_at = date.fromisoformat(str(raw_date))
         except (ValueError, TypeError):
             return jsonify({'error': 'collected_at must be ISO date (YYYY-MM-DD)'}), 400
+        if collected_at > datetime.utcnow().date():
+            return jsonify({'error': 'collected_at cannot be in the future'}), 400
 
     # --- Resolve active venture ---
     venture_id = _active_venture_id(user.id)
 
     # --- Compute stale_at ---
-    stale_at = _analysis_svc.compute_stale_at(evidence_type, collected_at)
+    try:
+        stale_at = _analysis_svc.compute_stale_at(evidence_type, collected_at)
+    except (OverflowError, ValueError):
+        return jsonify({'error': 'collected_at is outside the supported date range'}), 400
 
     # --- Create entry ---
     entry = EvidenceLedgerEntry(
@@ -334,7 +341,8 @@ def list_evidence():
 
     total = len(filtered_entries)
     matching_direct_count = sum(
-        entry.strength in DIRECT_STRENGTHS for entry in filtered_entries
+        entry.strength in DIRECT_STRENGTHS and not entry.is_stale
+        for entry in filtered_entries
     )
     pages = (total + per_page - 1) // per_page
     # A record can disappear between page requests (for example after
@@ -351,8 +359,9 @@ def list_evidence():
             entry.stale_at is not None and entry.stale_at <= now
             for entry in owner_entries
         ),
-        'validated_count': sum(
-            entry.externally_validated is True for entry in owner_entries
+        'fresh_count': sum(
+            entry.stale_at is None or entry.stale_at > now
+            for entry in owner_entries
         ),
         'strength_distribution': dist,
     }
@@ -372,59 +381,6 @@ def list_evidence():
         'summary': summary,
         'gaps': gaps,
         'has_direct': dist['has_direct'],
-    }), 200
-
-
-# ---------------------------------------------------------------------------
-# POST /api/v1/evidence/<id>/validate
-# ---------------------------------------------------------------------------
-@evidence_bp.route('/evidence/<int:entry_id>/validate', methods=['POST'])
-@limiter.limit('60 per hour')
-def validate_evidence(entry_id: int):
-    """
-    Mark an evidence item as externally validated.
-
-    Request body:
-    {
-      "validated_by": "Mentor: John Doe",   // required
-      "note": "Confirmed our market sizing"  // optional
-    }
-    """
-    user, session, error, code = verify_session_token()
-    if error:
-        return jsonify(error), code
-
-    entry = EvidenceLedgerEntry.query.filter_by(
-        id=entry_id, user_id=user.id
-    ).first()
-    if not entry:
-        return jsonify({'error': 'Evidence entry not found'}), 404
-
-    data = request.get_json(silent=True) or {}
-    validated_by = (data.get('validated_by') or '').strip()
-    if not validated_by:
-        return jsonify({'error': 'validated_by is required'}), 400
-    if len(validated_by) > 200:
-        return jsonify({'error': 'validated_by must be ≤ 200 characters'}), 400
-
-    note = (data.get('note') or '').strip() or None
-
-    entry.externally_validated = True
-    entry.validated_by = validated_by
-    if note:
-        entry.decision_impact_note = note
-    db.session.commit()
-
-    # Refresh state (non-blocking)
-    try:
-        from src.routes.venture_state import trigger_state_refresh
-        trigger_state_refresh(user.id)
-    except Exception:
-        pass
-
-    return jsonify({
-        'entry': entry.to_dict(),
-        'message': f'Evidence validated by {validated_by}',
     }), 200
 
 

@@ -106,9 +106,13 @@ jobs:
           -p no:black -p no:flake8 -p no:mypy
           tests/test_current_record_invariants.py::test_latest_profile_creation_serializes_on_postgres
           tests/test_postgres_ai_boundaries.py
+          tests/test_postgres_assumption_provenance_forward_migration.py
+          tests/test_postgres_assumption_provenance_migration.py
           tests/test_postgres_billing_action_boundaries.py
           tests/test_postgres_consent_append_only.py
           tests/test_postgres_core_state_boundaries.py
+          tests/test_postgres_owner_audit_append_only.py
+          tests/test_postgres_phase_assumption_concurrency.py
           tests/test_postgres_smtp_boundaries.py
           -q
         env:

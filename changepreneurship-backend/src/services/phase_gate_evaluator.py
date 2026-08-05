@@ -269,8 +269,6 @@ class PhaseGateEvaluator:
         try:
             from src.models.market_research import MarketContext, CompetitorEntry
             from src.models.ecosystem import EvidenceLedgerEntry
-            DIRECT_STRENGTHS = {'DIRECT', 'BEHAVIORAL'}
-
             # 1. Market segment
             ctx = MarketContext.query.filter_by(user_id=user_id).first()
             segment = (ctx.target_segment or '').strip() if ctx else ''
@@ -284,12 +282,15 @@ class PhaseGateEvaluator:
 
             # 3. Evidence count + strength
             evidence_items = EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
-            evidence_count = len(evidence_items)
+            fresh_evidence_items = [e for e in evidence_items if not e.is_stale]
+            evidence_count = len(fresh_evidence_items)
             if evidence_count < 2:
                 missing.append(
                     f'Add at least 2 evidence items (you have {evidence_count})'
                 )
-            direct_count = sum(1 for e in evidence_items if e.strength in DIRECT_STRENGTHS)
+            direct_count = sum(
+                1 for e in fresh_evidence_items if e.counts_for_direct_gate
+            )
             if direct_count < 1:
                 missing.append(
                     'Add at least 1 DIRECT or BEHAVIORAL evidence '

@@ -20,10 +20,12 @@ import {
   Unlink,
 } from 'lucide-react'
 import apiService from '@/services/api.js'
+import { useAuth } from '@/contexts/AuthContext.jsx'
 import { useNavigation } from '@/contexts/NavigationContext.jsx'
 import {
   ACCOUNT_DELETION_RECEIPT_TTL_MS,
   clearDeletionOperationId,
+  createDeletionSessionBinding,
   createDeletionOperationId,
   readDeletionOperationId,
   sanitizeCompletedDeletionReceipt,
@@ -38,10 +40,21 @@ import {
   buildDeletionRecovery,
   deletionConfirmationText,
   isDeletionOutcomeAmbiguous,
+  requestDeletionReceiptRecovery,
 } from './privacyDeletionRecovery.js'
+
+const SECURE_DELETION_RECOVERY_UNAVAILABLE = Object.freeze({
+  kind: 'secure_recovery_unavailable',
+  title: 'Secure account deletion is unavailable',
+  message: 'This browser did not save the recovery key required to verify an irreversible deletion. No deletion request was sent.',
+  nextAction: 'Allow session storage for this site, then reload this page and try again.',
+  safeToRetry: false,
+  requiresManualAction: true,
+})
 
 export default function PrivacyPage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { clearOwnerState } = useNavigation()
   const [connections, setConnections] = useState(null)
   const [loadingConns, setLoadingConns] = useState(true)
@@ -62,7 +75,20 @@ export default function PrivacyPage() {
   const [deleteRecovery, setDeleteRecovery] = useState(null)
   const deletionOperationId = useRef(null)
 
-  const completeDeletion = useCallback((receipt) => {
+  const getDeletionOperation = useCallback((expectedOperationId = null) => {
+    const session = apiService.captureSession()
+    const ownerSession = createDeletionSessionBinding(
+      apiService.getCurrentUser()?.id ?? user?.id,
+      session,
+    )
+    const operationId = readDeletionOperationId(ownerSession)
+    return expectedOperationId && operationId !== expectedOperationId
+      ? null
+      : operationId
+  }, [user?.id])
+
+  const completeDeletion = useCallback((receipt, operationId) => {
+    if (getDeletionOperation(operationId) !== operationId) return false
     const receiptStoredAt = Date.now()
     clearDeletionOperationId()
     deletionOperationId.current = null
@@ -76,20 +102,25 @@ export default function PrivacyPage() {
       },
     })
     apiService.invalidateSession('Account deletion completed')
-  }, [clearOwnerState, navigate])
+    return true
+  }, [clearOwnerState, getDeletionOperation, navigate])
 
   const lookupDeletionReceipt = useCallback(async (operationId) => {
-    const result = await apiService.request('/v1/privacy/delete-account/recover', {
-      method: 'POST',
-      body: JSON.stringify({ deletion_operation_id: operationId }),
+    if (getDeletionOperation(operationId) !== operationId) {
+      return { quarantined: true, receipt: null, result: { stale: true } }
+    }
+    const { receipt, result } = await requestDeletionReceiptRecovery(operationId, {
+      apiBaseUrl: apiService.getApiBaseUrl(),
     })
+    if (getDeletionOperation(operationId) !== operationId) {
+      return { quarantined: true, receipt: null, result: { stale: true } }
+    }
     return {
-      receipt: result.success
-        ? sanitizeCompletedDeletionReceipt(result.data)
-        : null,
+      quarantined: false,
+      receipt,
       result,
     }
-  }, [])
+  }, [getDeletionOperation])
 
   const loadConnections = useCallback(async (requestedPage = 1) => {
     const requestSequence = connectionsLoadSequence.current + 1
@@ -131,15 +162,18 @@ export default function PrivacyPage() {
   }, [loadConnections])
 
   useEffect(() => {
-    const operationId = readDeletionOperationId()
-    if (!operationId) return undefined
+    const operationId = getDeletionOperation()
+    if (!operationId) {
+      deletionOperationId.current = null
+      return undefined
+    }
     deletionOperationId.current = operationId
     let cancelled = false
     setDeleting(true)
-    lookupDeletionReceipt(operationId).then(({ receipt, result }) => {
-      if (cancelled) return
+    lookupDeletionReceipt(operationId).then(({ quarantined, receipt, result }) => {
+      if (cancelled || quarantined) return
       if (receipt) {
-        completeDeletion(receipt)
+        completeDeletion(receipt, operationId)
       } else {
         setDeleteRecovery(buildDeletionRecovery(
           result.status === 429 ? result : null,
@@ -149,7 +183,7 @@ export default function PrivacyPage() {
       if (!cancelled) setDeleting(false)
     })
     return () => { cancelled = true }
-  }, [completeDeletion, lookupDeletionReceipt])
+  }, [completeDeletion, getDeletionOperation, lookupDeletionReceipt])
 
   const handleExport = async () => {
     setExporting(true)
@@ -183,15 +217,25 @@ export default function PrivacyPage() {
     ) return
     setDeleting(true)
     setDeleteRecovery(null)
-    let operationId = deletionOperationId.current || readDeletionOperationId()
+    let operationId = getDeletionOperation(deletionOperationId.current)
+    let deletionRequestStarted = false
     try {
       if (!operationId) {
         operationId = createDeletionOperationId()
-        if (!storeDeletionOperationId(operationId)) {
-          throw new Error('Secure deletion recovery could not be stored')
+        const session = apiService.captureSession()
+        const ownerSession = createDeletionSessionBinding(
+          apiService.getCurrentUser()?.id ?? user?.id,
+          session,
+        )
+        if (!storeDeletionOperationId(operationId, ownerSession)) {
+          clearDeletionOperationId()
+          deletionOperationId.current = null
+          setDeleteRecovery(SECURE_DELETION_RECOVERY_UNAVAILABLE)
+          return
         }
         deletionOperationId.current = operationId
       }
+      deletionRequestStarted = true
       const res = await apiService.request('/v1/privacy/delete-account', {
         method: 'POST',
         body: JSON.stringify({
@@ -203,26 +247,35 @@ export default function PrivacyPage() {
         ? sanitizeCompletedDeletionReceipt(res.data)
         : null
       if (receipt) {
-        completeDeletion(receipt)
+        completeDeletion(receipt, operationId)
       } else if (isDeletionOutcomeAmbiguous(res)) {
         const recovered = await lookupDeletionReceipt(operationId)
+        if (recovered.quarantined) return
         if (recovered.receipt) {
-          completeDeletion(recovered.receipt)
+          completeDeletion(recovered.receipt, operationId)
         } else {
           setDeleteRecovery(buildDeletionRecovery(
             recovered.result.status === 429 ? recovered.result : res,
           ))
         }
       } else {
+        if (getDeletionOperation(operationId) !== operationId) return
         clearDeletionOperationId()
         deletionOperationId.current = null
         setDeleteRecovery(buildDeletionRecovery(res))
       }
     } catch {
+      if (!deletionRequestStarted) {
+        clearDeletionOperationId()
+        deletionOperationId.current = null
+        setDeleteRecovery(SECURE_DELETION_RECOVERY_UNAVAILABLE)
+        return
+      }
       if (operationId) {
         const recovered = await lookupDeletionReceipt(operationId)
+        if (recovered.quarantined) return
         if (recovered.receipt) {
-          completeDeletion(recovered.receipt)
+          completeDeletion(recovered.receipt, operationId)
         } else {
           setDeleteRecovery(buildDeletionRecovery(
             recovered.result.status === 429 ? recovered.result : null,
@@ -237,12 +290,16 @@ export default function PrivacyPage() {
   }
 
   const checkDeletionStatus = async () => {
-    const operationId = deletionOperationId.current || readDeletionOperationId()
+    const operationId = getDeletionOperation(deletionOperationId.current)
     if (!operationId) return
     setDeleting(true)
     const recovered = await lookupDeletionReceipt(operationId)
+    if (recovered.quarantined) {
+      setDeleting(false)
+      return
+    }
     if (recovered.receipt) {
-      completeDeletion(recovered.receipt)
+      completeDeletion(recovered.receipt, operationId)
     } else {
       setDeleteRecovery(buildDeletionRecovery(
         recovered.result.status === 429 ? recovered.result : null,

@@ -8,6 +8,10 @@ import { Loader2, Eye, EyeOff, Brain } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
 import { markOnboardingDone } from "@/pages/OnboardingPage.jsx";
 import { loadOnboardingStatus, ONBOARDING_STATUS } from "@/lib/onboardingState.js";
+import {
+  hasPendingWorkspaceInvitation,
+  WORKSPACE_INVITATION_STORAGE_KEY,
+} from "@/lib/workspaceInvitationState.js";
 import apiService from "@/services/api.js";
 import "./LoginPage.css";
 
@@ -16,7 +20,10 @@ const LoginPage = () => {
   const location   = useLocation();
   const { login, isAuthenticated, isLoading: authLoading } = useAuth();
 
-  const from = location.state?.from || "/dashboard";
+  const from = location.state?.from
+    || (hasPendingWorkspaceInvitation(WORKSPACE_INVITATION_STORAGE_KEY)
+      ? "/workspaces/invitations/accept"
+      : "/dashboard");
   const notice = location.state?.notice;
 
   const [credentials, setCredentials] = useState({ username: "", password: "" });

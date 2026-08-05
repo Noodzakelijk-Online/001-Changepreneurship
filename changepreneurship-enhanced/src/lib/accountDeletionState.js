@@ -3,11 +3,14 @@ const RECEIPT_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/
 const OPERATION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const OWNER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 
 export const ACCOUNT_DELETION_RECEIPT_STORAGE_KEY =
   'changepreneurship_account_deletion_receipt_v1'
 export const ACCOUNT_DELETION_OPERATION_STORAGE_KEY =
   'changepreneurship_account_deletion_operation_v1'
+export const ACCOUNT_DELETION_SESSION_GENERATION_STORAGE_KEY =
+  'changepreneurship_account_deletion_session_generation_v1'
 export const ACCOUNT_DELETION_RECEIPT_TTL_MS = 24 * 60 * 60 * 1_000
 
 const OWNER_LOCAL_STORAGE_KEYS = Object.freeze([
@@ -36,33 +39,120 @@ export function sanitizeDeletionOperationId(value) {
     : null
 }
 
+function randomUuidFromValues(cryptoProvider) {
+  if (typeof cryptoProvider?.getRandomValues !== 'function') return null
+
+  const bytes = new Uint8Array(16)
+  cryptoProvider.getRandomValues(bytes)
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 export function createDeletionOperationId(cryptoProvider = globalThis.crypto) {
   const operationId = cryptoProvider?.randomUUID?.()
+    || randomUuidFromValues(cryptoProvider)
   const sanitized = sanitizeDeletionOperationId(operationId)
   if (!sanitized) throw new Error('Secure deletion recovery is unavailable')
   return sanitized
 }
 
+export function readDeletionSessionGeneration(
+  storage = browserStorage('sessionStorage'),
+) {
+  if (!storage) return null
+  try {
+    return sanitizeDeletionOperationId(
+      storage.getItem(ACCOUNT_DELETION_SESSION_GENERATION_STORAGE_KEY),
+    )
+  } catch {
+    return null
+  }
+}
+
+export function rotateDeletionSessionGeneration(
+  storage = browserStorage('sessionStorage'),
+  cryptoProvider = globalThis.crypto,
+) {
+  if (!storage) return null
+  try {
+    const sessionGeneration = createDeletionOperationId(cryptoProvider)
+    storage.setItem(
+      ACCOUNT_DELETION_SESSION_GENERATION_STORAGE_KEY,
+      sessionGeneration,
+    )
+    return readDeletionSessionGeneration(storage) === sessionGeneration
+      ? sessionGeneration
+      : null
+  } catch {
+    return null
+  }
+}
+
+export function createDeletionSessionBinding(
+  ownerId,
+  session,
+  storage = browserStorage('sessionStorage'),
+  cryptoProvider = globalThis.crypto,
+) {
+  const normalizedOwnerId = typeof ownerId === 'number'
+    ? String(ownerId)
+    : typeof ownerId === 'string'
+      ? ownerId.trim()
+      : null
+  const hasActiveSession = Boolean(session?.token)
+  const sessionGeneration = readDeletionSessionGeneration(storage)
+    || (hasActiveSession
+      ? rotateDeletionSessionGeneration(storage, cryptoProvider)
+      : null)
+  if (
+    !sessionGeneration
+    || (hasActiveSession && !OWNER_ID_PATTERN.test(normalizedOwnerId || ''))
+  ) return null
+
+  return Object.freeze({
+    hasActiveSession,
+    ownerId: OWNER_ID_PATTERN.test(normalizedOwnerId || '')
+      ? normalizedOwnerId
+      : null,
+    sessionGeneration,
+  })
+}
+
 export function storeDeletionOperationId(
   value,
+  ownerSession,
   storage = browserStorage('sessionStorage'),
   now = Date.now(),
 ) {
   const operationId = sanitizeDeletionOperationId(value)
-  if (!operationId || !storage || !Number.isFinite(now)) return null
+  if (
+    !operationId
+    || !ownerSession?.hasActiveSession
+    || !OWNER_ID_PATTERN.test(ownerSession.ownerId || '')
+    || !sanitizeDeletionOperationId(ownerSession.sessionGeneration)
+    || !storage
+    || !Number.isFinite(now)
+  ) return null
   try {
     storage.setItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY, JSON.stringify({
       expires_at: now + ACCOUNT_DELETION_RECEIPT_TTL_MS,
       operation_id: operationId,
-      version: 1,
+      owner_id: ownerSession.ownerId,
+      session_generation: ownerSession.sessionGeneration,
+      version: 2,
     }))
+    return readDeletionOperationId(ownerSession, storage, now) === operationId
+      ? operationId
+      : null
   } catch {
     return null
   }
-  return operationId
 }
 
 export function readDeletionOperationId(
+  ownerSession,
   storage = browserStorage('sessionStorage'),
   now = Date.now(),
 ) {
@@ -72,12 +162,31 @@ export function readDeletionOperationId(
       storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY) || 'null',
     )
     const operationId = sanitizeDeletionOperationId(envelope?.operation_id)
+    const storedOwnerId = typeof envelope?.owner_id === 'string'
+      && OWNER_ID_PATTERN.test(envelope.owner_id)
+      ? envelope.owner_id
+      : null
     if (
-      envelope?.version !== 1
+      envelope?.version !== 2
       || !Number.isFinite(envelope?.expires_at)
       || envelope.expires_at <= now
       || envelope.expires_at > now + ACCOUNT_DELETION_RECEIPT_TTL_MS
       || !operationId
+      || !storedOwnerId
+      || !sanitizeDeletionOperationId(envelope?.session_generation)
+      || !ownerSession
+      || typeof ownerSession.hasActiveSession !== 'boolean'
+      || !sanitizeDeletionOperationId(ownerSession.sessionGeneration)
+    ) {
+      storage.removeItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY)
+      return null
+    }
+    if (
+      ownerSession.sessionGeneration !== envelope.session_generation
+      || (
+        ownerSession.hasActiveSession
+        && ownerSession.ownerId !== storedOwnerId
+      )
     ) {
       storage.removeItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY)
       return null

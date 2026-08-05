@@ -109,8 +109,6 @@ def upsert_prototype_test():
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase7/readiness ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase7_bp.route('/phase7/readiness', methods=['GET'])
-@limiter.limit('60 per hour')
 def get_readiness():
     user, _s, error, code = verify_session_token()
     if error:

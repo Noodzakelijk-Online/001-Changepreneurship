@@ -64,6 +64,8 @@ _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES = 16_384
 _MAX_MANUAL_RESULT_SUMMARY_LENGTH = 2_000
 _MAX_MANUAL_SENT_AT_LENGTH = 64
 _MAX_MANUAL_NOTES_LENGTH = 5_000
+_MAX_OUTCOME_SUMMARY_LENGTH = 5_000
+_MAX_OUTCOME_FOLLOW_UP_LENGTH = 64
 _USER_TYPE_MENTOR_TAGS = {
     'SIDE_HUSTLER': ('small-business', 'customer-acquisition', 'growth'),
     'CAREER_SWITCHER': (
@@ -638,10 +640,32 @@ def record_outcome(action_id):
     if error:
         return jsonify(error), status_code
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+
     outcome = data.get('outcome')
-    if not outcome:
+    if isinstance(outcome, str):
+        outcome = outcome.strip()
+    if not isinstance(outcome, (dict, str)) or not outcome:
         return jsonify({'error': 'outcome is required'}), 400
+
+    outcome_data = data.get('outcome_data')
+    if outcome_data is None:
+        outcome_data = {}
+    elif not isinstance(outcome_data, dict):
+        return jsonify({'error': 'outcome_data must be an object'}), 400
+    outcome_data = dict(outcome_data)
+
+    notes, validation_error = _normalize_bounded_text(
+        data.get('notes'),
+        field_name='notes',
+        max_length=_MAX_MANUAL_NOTES_LENGTH,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+    if notes and 'notes' not in outcome_data:
+        outcome_data = {**outcome_data, 'notes': notes}
 
     # S2-4 + P3-1: canonical outcome_type vocabulary (all types from CEO doc + legacy compat)
     CANONICAL_OUTCOME_TYPES = {
@@ -661,7 +685,10 @@ def record_outcome(action_id):
         'USER_ABANDONED',             # user stopped the action
         'UNSAFE_ACTION_AVOIDED',      # safety: AI suggested unsafe action, user stopped it
     }
-    outcome_type = data.get('outcome_type', '').upper().strip() or None
+    raw_outcome_type = data.get('outcome_type')
+    if raw_outcome_type is not None and not isinstance(raw_outcome_type, str):
+        return jsonify({'error': 'outcome_type must be a string'}), 400
+    outcome_type = (raw_outcome_type or '').upper().strip() or None
     if outcome_type and outcome_type not in CANONICAL_OUTCOME_TYPES:
         return jsonify({'error': f'Invalid outcome_type: {outcome_type}'}), 400
 
@@ -687,71 +714,122 @@ def record_outcome(action_id):
     outcome_evidence_cfg = _OUTCOME_EVIDENCE_MAP.get(outcome_type, (None, None, False))
     auto_strength, auto_evidence_type, should_create_evidence = outcome_evidence_cfg
 
-    # Verify ownership
+    caller_evidence_type, validation_error = _normalize_bounded_text(
+        data.get('evidence_type'),
+        field_name='evidence_type',
+        max_length=50,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+
+    raw_strength = data.get('evidence_strength')
+    if raw_strength is not None and not isinstance(raw_strength, str):
+        return jsonify({'error': 'evidence_strength must be a string'}), 400
+    caller_strength = (raw_strength or '').upper().strip()
+    valid_strengths = {
+        'BELIEF', 'OPINION', 'DESK_RESEARCH', 'AI_RESEARCH',
+        'INDIRECT', 'DIRECT', 'BEHAVIORAL',
+    }
+    if caller_strength and caller_strength not in valid_strengths:
+        return jsonify({'error': 'Invalid evidence_strength'}), 400
+
+    outcome_summary, validation_error = _normalize_bounded_text(
+        data.get('outcome_summary'),
+        field_name='outcome_summary',
+        max_length=_MAX_OUTCOME_SUMMARY_LENGTH,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+
+    nested_next_follow_up_at = outcome_data.pop('next_follow_up_at', None)
+    raw_next_follow_up_at = (
+        data['next_follow_up_at']
+        if 'next_follow_up_at' in data
+        else nested_next_follow_up_at
+    )
+    next_follow_up_at, validation_error = _normalize_bounded_text(
+        raw_next_follow_up_at,
+        field_name='next_follow_up_at',
+        max_length=_MAX_OUTCOME_FOLLOW_UP_LENGTH,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+    next_follow_up_at = next_follow_up_at or None
+    if next_follow_up_at:
+        outcome_data['next_follow_up_at'] = next_follow_up_at
+
+    # Lock the stable owner row before any dependent action row. Account
+    # erasure takes the same owner-first order; keeping the order here avoids
+    # a PostgreSQL deadlock between outcome recording and privacy deletion.
+    from src.models.assessment import db, lock_user_rows_for_update
+    lock_user_rows_for_update({user.id})
+
+    # Verify ownership and serialize competing outcome requests.
     from src.models.user_action import UserAction
-    action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+    action = (
+        UserAction.query
+        .filter_by(id=action_id, user_id=user.id)
+        .with_for_update()
+        .first()
+    )
     if not action:
         return jsonify({'error': 'Action not found'}), 404
 
-    try:
-        action = _action_service.record_outcome(
-            action_id=action_id,
-            outcome=outcome,
-            outcome_data=data.get('outcome_data'),
-        )
-    except ValueError as exc:
+    if action.approval_status != 'EXECUTED':
+        current_status = action.approval_status
+        db.session.rollback()
         logger.warning(
-            'Action outcome rejected user_id=%s action_id=%s error_type=%s',
+            'Action outcome rejected user_id=%s action_id=%s status=%s',
             user.id,
             action_id,
-            type(exc).__name__,
+            current_status,
         )
         return jsonify({
             'error': 'Action outcome cannot be recorded in its current state',
             'error_code': 'ACTION_OUTCOME_REJECTED',
         }), 400
 
-    from src.models.assessment import db
-    # Persist canonical outcome_type on the action
-    if outcome_type:
-        action.outcome_type = outcome_type
-        db.session.commit()
-
-    # S2-4: Create EvidenceLedgerEntry automatically for semantic outcome types.
-    # Caller may override evidence_type and strength; auto values are the default.
     evidence_created = None
-    caller_evidence_type = data.get('evidence_type', '').strip()
-    caller_strength = data.get('evidence_strength', '').upper().strip()
-    outcome_summary = data.get('outcome_summary', '').strip()
-    # P3-1: optional next follow-up hint from caller (stored in outcome_data, not a hard DB column)
-    next_follow_up_at = data.get('next_follow_up_at') or None
-    if next_follow_up_at and isinstance(action.outcome_data, dict):
-        action.outcome_data = {**action.outcome_data, 'next_follow_up_at': next_follow_up_at}
-    elif next_follow_up_at:
-        action.outcome_data = {'next_follow_up_at': next_follow_up_at}
-    # outcome_notes / outcome_summary — persist if provided
-    if outcome_summary and not action.outcome_summary:
-        action.outcome_summary = outcome_summary
-        db.session.commit()
-
     final_evidence_type = caller_evidence_type or auto_evidence_type
     final_strength = caller_strength or auto_strength
 
-    if should_create_evidence and final_evidence_type:
-        try:
-            from src.models.ecosystem import EvidenceLedgerEntry
-            from datetime import date
+    try:
+        from datetime import date
 
-            # Build description from outcome_summary or fall back to action context
+        from src.models.ecosystem import EvidenceLedgerEntry
+        from src.models.venture_record import VentureRecord
+        from src.services.evidence_analysis_service import EvidenceAnalysisService
+        from src.services.vos_record_service import VentureOperatingRecordService
+
+        action = _action_service.record_outcome(
+            action_id=action_id,
+            outcome=outcome,
+            outcome_data=outcome_data,
+            commit=False,
+        )
+        action.outcome_type = outcome_type
+        if outcome_summary:
+            action.outcome_summary = outcome_summary
+
+        _vos = VentureOperatingRecordService()
+        _venture = VentureRecord.query.filter_by(user_id=user.id).order_by(
+            VentureRecord.id.desc()
+        ).first()
+        _venture_id = _venture.id if _venture else None
+        _ev_id = None
+        _src_ver = None  # source_version not critical here
+
+        if should_create_evidence and final_evidence_type:
             description = (
                 outcome_summary
                 or f'{outcome_type}: {action.action_type} — {action.rationale or "outcome recorded"}'
             )[:500]
-
-            # For INVALIDATED_ASSUMPTION, note that this is negative evidence
             decision_impact_note = None
             changes_decision = None
-            if outcome_type == 'INVALIDATED_ASSUMPTION':
+            if outcome_type in (
+                'INVALIDATED_ASSUMPTION',
+                'VALIDATION_SIGNAL_NEGATIVE',
+            ):
                 decision_impact_note = (
                     'Assumption was invalidated by real-world testing — '
                     'consider revising venture hypothesis.'
@@ -760,54 +838,56 @@ def record_outcome(action_id):
 
             entry = EvidenceLedgerEntry(
                 user_id=user.id,
+                venture_id=_venture_id,
                 evidence_type=final_evidence_type,
                 strength=final_strength,
                 description=description,
                 collected_at=date.today(),
-                # S2-4: link back to the action that created this evidence
+                stale_at=EvidenceAnalysisService.compute_stale_at(
+                    final_evidence_type,
+                    date.today(),
+                ),
                 source_action_id=action.id,
                 decision_impact_note=decision_impact_note,
                 changes_decision=changes_decision,
             )
             db.session.add(entry)
-            db.session.commit()
+            db.session.flush()
+            _ev_id = entry.id
             evidence_created = entry.to_dict()
-        except Exception:
-            logger.warning('[Actions] could not create evidence from outcome for user_id=%d', user.id)
-
-    # Trigger venture state refresh (non-blocking) after outcome recording
-    try:
-        from src.routes.venture_state import trigger_state_refresh
-        trigger_state_refresh(user.id)
-    except Exception:
-        pass
-
-    # S4-3: Update VOS records from action outcome (non-blocking)
-    try:
-        from src.services.vos_record_service import VentureOperatingRecordService
-        from src.models.venture_record import VentureRecord
-        _vos = VentureOperatingRecordService()
-        _venture = VentureRecord.query.filter_by(user_id=user.id).order_by(
-            VentureRecord.id.desc()
-        ).first()
-        _venture_id = _venture.id if _venture else None
-        _ev_id = evidence_created['id'] if evidence_created else None
-        _src_ver = None  # source_version not critical here
 
         if outcome_type in ('VALIDATED_ASSUMPTION', 'INVALIDATED_ASSUMPTION',
                             'VALIDATION_SIGNAL_POSITIVE', 'VALIDATION_SIGNAL_NEGATIVE'):
-            _vos.record_assumption_from_outcome(
-                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+            finalized_assumption = _vos.record_assumption_from_outcome(
+                user.id,
+                _venture_id,
+                action,
+                outcome_type,
+                _ev_id,
+                _src_ver,
+                commit=False,
             )
             _vos.record_decision_from_outcome(
-                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+                user.id,
+                _venture_id,
+                action,
+                outcome_type,
+                _ev_id,
+                _src_ver,
+                finalized_assumption=finalized_assumption,
+                commit=False,
             )
         if outcome_type in ('SENT', 'REPLIED_POSITIVE', 'REPLIED', 'REPLIED_NEGATIVE',
                             'NO_RESPONSE', 'MEETING_BOOKED', 'BOOKED_MEETING'):
             _vos.record_outreach_from_outcome(
-                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+                user.id,
+                _venture_id,
+                action,
+                outcome_type,
+                _ev_id,
+                _src_ver,
+                commit=False,
             )
-        # P3-1: MetricRecord for any evidence-creating outcome
         if should_create_evidence:
             _vos.record_metric_event(
                 user.id, _venture_id,
@@ -817,8 +897,8 @@ def record_outcome(action_id):
                 source_action_id=action.id,
                 source_evidence_id=_ev_id,
                 phase=getattr(action, 'phase_id', None),
+                commit=False,
             )
-        # P3-1: MetricRecord for non-evidence outcomes that still matter
         if outcome_type == 'UNSAFE_ACTION_AVOIDED':
             _vos.record_metric_event(
                 user.id, _venture_id,
@@ -827,6 +907,7 @@ def record_outcome(action_id):
                 event_source=outcome_type,
                 source_action_id=action.id,
                 phase=getattr(action, 'phase_id', None),
+                commit=False,
             )
         if outcome_type in ('BLOCKED', 'USER_ABANDONED'):
             _vos.record_metric_event(
@@ -836,9 +917,39 @@ def record_outcome(action_id):
                 event_source=outcome_type,
                 source_action_id=action.id,
                 phase=getattr(action, 'phase_id', None),
+                commit=False,
             )
-    except Exception:
-        logger.warning('[Actions] VOS record update failed for user_id=%d', user.id)
+
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(
+            'Action outcome transaction failed user_id=%s action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Action outcome could not be saved',
+            'error_code': 'ACTION_OUTCOME_PERSISTENCE_FAILED',
+        }), 500
+
+    _action_service._emit_lifecycle_notification(
+        action,
+        'OUTCOME_RECORDED',
+        'Action outcome recorded',
+        'The outcome for {action} has been recorded.',
+    )
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception as exc:
+        logger.warning(
+            'Action outcome state refresh could not start user_id=%s error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
 
     return jsonify({
         'action': action.to_dict(),

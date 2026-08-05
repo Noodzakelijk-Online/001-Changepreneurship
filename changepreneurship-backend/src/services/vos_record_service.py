@@ -124,7 +124,9 @@ class VentureOperatingRecordService:
         outcome_type: str,
         evidence_id: int | None = None,
         source_version: str | None = None,
-    ) -> None:
+        *,
+        commit: bool = True,
+    ):
         """
         Create or update an AssumptionRecord from an action outcome.
         Called when outcome_type is VALIDATED_ASSUMPTION or INVALIDATED_ASSUMPTION.
@@ -144,6 +146,8 @@ class VentureOperatingRecordService:
             status_map = {
                 'VALIDATED_ASSUMPTION': 'VALIDATED',
                 'INVALIDATED_ASSUMPTION': 'INVALIDATED',
+                'VALIDATION_SIGNAL_POSITIVE': 'VALIDATED',
+                'VALIDATION_SIGNAL_NEGATIVE': 'INVALIDATED',
             }
             new_status = status_map.get(outcome_type, 'TESTED')
 
@@ -205,14 +209,11 @@ class VentureOperatingRecordService:
                 existing.status = new_status
                 existing.assumption_type = assumption_type
                 existing.provenance = provenance
-                if (
-                    linked_evidence_id
-                    and linked_evidence_id not in (existing.evidence_ids or [])
-                ):
-                    existing.evidence_ids = (
-                        (existing.evidence_ids or []) + [linked_evidence_id]
-                    )
+                existing.evidence_ids = (
+                    [linked_evidence_id] if linked_evidence_id else []
+                )
                 existing.updated_at = datetime.utcnow()
+                record = existing
             else:
                 phase = self._safe_phase_int(action)
                 rec = AssumptionRecord(
@@ -230,24 +231,34 @@ class VentureOperatingRecordService:
                     source_version=source_version,
                 )
                 db.session.add(rec)
+                record = rec
 
-            db.session.commit()
+            if commit:
+                db.session.commit()
+            else:
+                db.session.flush()
             logger.info(
                 '[VOS] assumption %s for user=%d action=%d',
                 new_status, user_id, action.id,
             )
+            return record
         except Exception as exc:
-            try:
-                from src.models.assessment import db
-                db.session.rollback()
-            except Exception:
-                logger.exception('[VOS] assumption rollback failed')
             logger.error(
                 '[VOS] could not record assumption '
                 'user_id=%d error_type=%s',
                 user_id,
                 type(exc).__name__,
             )
+            if not commit:
+                raise
+            try:
+                from src.models.assessment import db
+                db.session.rollback()
+            except Exception as rollback_exc:
+                logger.error(
+                    '[VOS] assumption rollback failed error_type=%s',
+                    type(rollback_exc).__name__,
+                )
 
     def record_outreach_from_outcome(
         self,
@@ -257,6 +268,8 @@ class VentureOperatingRecordService:
         outcome_type: str,
         evidence_id: int | None = None,
         source_version: str | None = None,
+        *,
+        commit: bool = True,
     ) -> None:
         """
         Create/update OutreachRecord + ContactRecord from a VALIDATION_OUTREACH action outcome.
@@ -269,9 +282,11 @@ class VentureOperatingRecordService:
             _OUTREACH_STATUS_MAP = {
                 'SENT':              'SENT',
                 'REPLIED_POSITIVE':  'REPLIED_POSITIVE',
+                'REPLIED':           'REPLIED_POSITIVE',
                 'REPLIED_NEGATIVE':  'REPLIED_NEGATIVE',
                 'NO_RESPONSE':       'NO_RESPONSE',
                 'MEETING_BOOKED':    'MEETING_BOOKED',
+                'BOOKED_MEETING':    'MEETING_BOOKED',
             }
             outreach_status = _OUTREACH_STATUS_MAP.get(outcome_type, 'SENT')
 
@@ -289,8 +304,8 @@ class VentureOperatingRecordService:
                 if outcome_type in ('SENT',):
                     existing_outreach.sent_at = datetime.utcnow()
                 elif outcome_type in (
-                    'REPLIED_POSITIVE', 'REPLIED_NEGATIVE',
-                    'NO_RESPONSE', 'MEETING_BOOKED',
+                    'REPLIED_POSITIVE', 'REPLIED', 'REPLIED_NEGATIVE',
+                    'NO_RESPONSE', 'MEETING_BOOKED', 'BOOKED_MEETING',
                 ):
                     existing_outreach.replied_at = datetime.utcnow()
                 if evidence_id:
@@ -314,7 +329,10 @@ class VentureOperatingRecordService:
                 )
                 db.session.add(rec)
 
-            db.session.commit()
+            if commit:
+                db.session.commit()
+            else:
+                db.session.flush()
             logger.info(
                 '[VOS] outreach %s for user=%d action=%d',
                 outreach_status, user_id, action.id,
@@ -323,11 +341,25 @@ class VentureOperatingRecordService:
             # P1-5: Also wire ContactRecord + RelationshipRecord best-effort
             phase = self._safe_phase_int(action)
             contact_id = self.record_contact_from_outreach(
-                user_id, venture_id, action, contact_type='CUSTOMER', phase=phase
+                user_id,
+                venture_id,
+                action,
+                contact_type='CUSTOMER',
+                phase=phase,
+                commit=commit,
             )
-            if outcome_type in ('REPLIED_POSITIVE', 'MEETING_BOOKED', 'REPLIED_NEGATIVE'):
+            if outcome_type in (
+                'REPLIED_POSITIVE', 'REPLIED', 'MEETING_BOOKED',
+                'BOOKED_MEETING', 'REPLIED_NEGATIVE',
+            ):
                 self.record_relationship_from_reply(
-                    user_id, venture_id, action, contact_id, outcome_type, phase=phase
+                    user_id,
+                    venture_id,
+                    action,
+                    contact_id,
+                    outcome_type,
+                    phase=phase,
+                    commit=commit,
                 )
         except Exception as exc:
             logger.error(
@@ -335,6 +367,16 @@ class VentureOperatingRecordService:
                 user_id,
                 type(exc).__name__,
             )
+            if not commit:
+                raise
+            try:
+                from src.models.assessment import db
+                db.session.rollback()
+            except Exception as rollback_exc:
+                logger.error(
+                    '[VOS] outreach rollback failed error_type=%s',
+                    type(rollback_exc).__name__,
+                )
 
     def record_decision_from_outcome(
         self,
@@ -344,6 +386,9 @@ class VentureOperatingRecordService:
         outcome_type: str,
         evidence_id: int | None = None,
         source_version: str | None = None,
+        *,
+        finalized_assumption=None,
+        commit: bool = True,
     ) -> None:
         """
         Create a DecisionRecord when an assumption is VALIDATED or INVALIDATED.
@@ -357,9 +402,30 @@ class VentureOperatingRecordService:
             _DECISION_TYPE_MAP = {
                 'VALIDATED_ASSUMPTION':   ('VALIDATE',   'MADE'),
                 'INVALIDATED_ASSUMPTION': ('INVALIDATE', 'MADE'),
+                'VALIDATION_SIGNAL_POSITIVE': ('VALIDATE', 'MADE'),
+                'VALIDATION_SIGNAL_NEGATIVE': ('INVALIDATE', 'MADE'),
             }
             entry = _DECISION_TYPE_MAP.get(outcome_type)
             if not entry:
+                return
+
+            expected_assumption_status = (
+                'VALIDATED'
+                if entry[0] == 'VALIDATE'
+                else 'INVALIDATED'
+            )
+            if (
+                finalized_assumption is None
+                or finalized_assumption.status != expected_assumption_status
+            ):
+                logger.info(
+                    '[VOS] skipped decision for non-final assumption '
+                    'user_id=%d action=%d outcome=%s status=%s',
+                    user_id,
+                    action.id,
+                    outcome_type,
+                    getattr(finalized_assumption, 'status', None),
+                )
                 return
 
             decision_type, status = entry
@@ -375,13 +441,16 @@ class VentureOperatingRecordService:
                 decision_type=decision_type,
                 status=status,
                 rationale=f'Recorded from action outcome: {outcome_type}',
-                evidence_ids=[evidence_id] if evidence_id else [],
+                evidence_ids=list(finalized_assumption.evidence_ids or []),
                 source_action_id=action.id,
                 source_version=source_version,
                 decided_at=datetime.utcnow(),
             )
             db.session.add(rec)
-            db.session.commit()
+            if commit:
+                db.session.commit()
+            else:
+                db.session.flush()
             logger.info(
                 '[VOS] decision %s for user=%d action=%d',
                 decision_type, user_id, action.id,
@@ -392,6 +461,16 @@ class VentureOperatingRecordService:
                 user_id,
                 type(exc).__name__,
             )
+            if not commit:
+                raise
+            try:
+                from src.models.assessment import db
+                db.session.rollback()
+            except Exception as rollback_exc:
+                logger.error(
+                    '[VOS] decision rollback failed error_type=%s',
+                    type(rollback_exc).__name__,
+                )
 
     # ------------------------------------------------------------------
     # Private summarisers
@@ -1091,6 +1170,8 @@ class VentureOperatingRecordService:
         source_action_id: int | None = None,
         source_evidence_id: int | None = None,
         phase: int | None = None,
+        *,
+        commit: bool = True,
     ) -> None:
         """Record a MetricRecord for any meaningful product event."""
         try:
@@ -1117,7 +1198,10 @@ class VentureOperatingRecordService:
                 source_evidence_id=source_evidence_id,
             )
             db.session.add(metric)
-            db.session.commit()
+            if commit:
+                db.session.commit()
+            else:
+                db.session.flush()
             logger.info('[VOS] MetricRecord %s for user=%d', metric_type, user_id)
         except Exception as exc:
             logger.error(
@@ -1127,6 +1211,16 @@ class VentureOperatingRecordService:
                 user_id,
                 type(exc).__name__,
             )
+            if not commit:
+                raise
+            try:
+                from src.models.assessment import db
+                db.session.rollback()
+            except Exception as rollback_exc:
+                logger.error(
+                    '[VOS] metric rollback failed error_type=%s',
+                    type(rollback_exc).__name__,
+                )
 
     # ------------------------------------------------------------------
     # P1-2: IntegrationRecord write paths (from connected accounts)
@@ -1279,6 +1373,8 @@ class VentureOperatingRecordService:
         action,
         contact_type: str = 'CUSTOMER',
         phase: int | None = None,
+        *,
+        commit: bool = True,
     ) -> 'int | None':
         """
         Create a ContactRecord from an outreach action if one does not already exist.
@@ -1289,14 +1385,32 @@ class VentureOperatingRecordService:
             from src.models.vos_records import ContactRecord
             from src.models.assessment import db
 
-            ad = getattr(action, 'action_data', None) or {}
-            name = (
-                ad.get('recipient_name') or ad.get('target_name')
-                or ad.get('contact_name') or ad.get('name') or ''
+            raw_action_data = getattr(action, 'action_data', None)
+            ad = raw_action_data if isinstance(raw_action_data, dict) else {}
+            name = next(
+                (
+                    value.strip()
+                    for value in (
+                        ad.get('recipient_name'),
+                        ad.get('target_name'),
+                        ad.get('contact_name'),
+                        ad.get('name'),
+                    )
+                    if isinstance(value, str) and value.strip()
+                ),
+                '',
             )
-            email = (
-                ad.get('recipient_email') or ad.get('target_email')
-                or ad.get('email') or ''
+            email = next(
+                (
+                    value.strip()
+                    for value in (
+                        ad.get('recipient_email'),
+                        ad.get('target_email'),
+                        ad.get('email'),
+                    )
+                    if isinstance(value, str) and value.strip()
+                ),
+                '',
             )
 
             # Skip if no identifying info at all
@@ -1323,7 +1437,8 @@ class VentureOperatingRecordService:
             db.session.add(rec)
             db.session.flush()   # get id without full commit
             contact_id = rec.id
-            db.session.commit()
+            if commit:
+                db.session.commit()
             logger.info('[VOS] ContactRecord for user=%d action=%d', user_id, action.id)
             return contact_id
         except Exception as exc:
@@ -1333,6 +1448,8 @@ class VentureOperatingRecordService:
                 user_id,
                 type(exc).__name__,
             )
+            if not commit:
+                raise
             return None
 
     def record_relationship_from_reply(
@@ -1343,6 +1460,8 @@ class VentureOperatingRecordService:
         contact_record_id: int | None,
         outcome_type: str,
         phase: int | None = None,
+        *,
+        commit: bool = True,
     ) -> None:
         """
         Create or update a RelationshipRecord when an outreach reply is received.
@@ -1354,7 +1473,9 @@ class VentureOperatingRecordService:
 
             strength_map = {
                 'REPLIED_POSITIVE': 3,
+                'REPLIED':          3,
                 'MEETING_BOOKED':   4,
+                'BOOKED_MEETING':   4,
                 'REPLIED_NEGATIVE': 2,
             }
             strength = strength_map.get(outcome_type, 2)
@@ -1383,7 +1504,10 @@ class VentureOperatingRecordService:
                     source_action_id=action.id,
                 )
                 db.session.add(rec)
-            db.session.commit()
+            if commit:
+                db.session.commit()
+            else:
+                db.session.flush()
             logger.info('[VOS] RelationshipRecord %s for user=%d action=%d', outcome_type, user_id, action.id)
         except Exception as exc:
             logger.error(
@@ -1392,6 +1516,8 @@ class VentureOperatingRecordService:
                 user_id,
                 type(exc).__name__,
             )
+            if not commit:
+                raise
 
     # ------------------------------------------------------------------
     # P1-1: Operational status audit

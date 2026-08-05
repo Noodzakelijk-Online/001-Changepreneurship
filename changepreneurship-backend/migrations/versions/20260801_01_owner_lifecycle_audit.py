@@ -6,9 +6,8 @@ Revises: data_consent_append_only
 import hashlib
 import hmac
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "owner_lifecycle_audit"
 down_revision = "data_consent_append_only"
@@ -22,6 +21,12 @@ _TRUNCATE_TRIGGER_NAME = "owner_audit_event_truncate_guard"
 _RECEIPT_FUNCTION_NAME = "enforce_account_erasure_receipt_immutable"
 _RECEIPT_TRIGGER_NAME = "account_erasure_receipt_immutable_guard"
 _RECEIPT_TRUNCATE_TRIGGER_NAME = "account_erasure_receipt_truncate_guard"
+_POSTGRES_DOWNGRADE_LOCK_TIMEOUT = "5s"
+# Match account erasure: delete audit events before inserting the receipt.
+_EVIDENCE_TABLE_NAMES = (
+    "owner_audit_event",
+    "account_erasure_receipt",
+)
 
 
 def _legacy_invitation_digest(email, secret_key):
@@ -132,8 +137,40 @@ def _migrate_invitation_digests():
 def _refuse_evidence_destroying_downgrade():
     bind = op.get_bind()
     inspector = sa.inspect(bind)
-    for table_name in ("owner_audit_event", "account_erasure_receipt"):
-        if inspector.has_table(table_name) and bind.execute(
+    table_names = tuple(
+        table_name
+        for table_name in _EVIDENCE_TABLE_NAMES
+        if inspector.has_table(table_name)
+    )
+    if bind.dialect.name == "postgresql" and table_names:
+        bind.execute(
+            sa.text(
+                "SELECT set_config('lock_timeout', :timeout, true)"
+            ),
+            {"timeout": _POSTGRES_DOWNGRADE_LOCK_TIMEOUT},
+        )
+        quoted_names = ", ".join(
+            bind.dialect.identifier_preparer.quote(table_name)
+            for table_name in table_names
+        )
+        try:
+            bind.execute(sa.text(
+                f"LOCK TABLE {quoted_names} IN ACCESS EXCLUSIVE MODE"
+            ))
+        except sa.exc.DBAPIError as exc:
+            sqlstate = getattr(exc.orig, "sqlstate", None) or getattr(
+                exc.orig,
+                "pgcode",
+                None,
+            )
+            if sqlstate == "55P03":
+                raise RuntimeError(
+                    "Refusing to downgrade while owner evidence tables are "
+                    "busy; retry after active transactions finish"
+                ) from exc
+            raise
+    for table_name in table_names:
+        if bind.execute(
             sa.text(f'SELECT 1 FROM "{table_name}" LIMIT 1')
         ).first() is not None:
             raise RuntimeError(

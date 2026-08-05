@@ -700,7 +700,7 @@ test('@valuezone legacy /api/value-zone routes include _deprecated flag', async 
 // Evidence nodes must use canonical vocabulary, not always 'VALIDATED'
 // =============================================================================
 
-test('@mindmap-sot evidence nodes must have canonical evidence_status vocabulary (not always VALIDATED)', async ({ page }) => {
+test('@mindmap-sot evidence nodes must have canonical evidence_status vocabulary', async ({ page }) => {
   await login(page)
   await page.goto('/dashboard')
 
@@ -708,7 +708,7 @@ test('@mindmap-sot evidence nodes must have canonical evidence_status vocabulary
   // mind-map may return {success: true, data: {...}} or flat {...}
   const mapData = json.data ?? json
   const evidenceNodes = (mapData?.nodes ?? []).filter(n => n.type === 'EVIDENCE')
-  const validStatuses = ['VALIDATED', 'VALIDATING', 'SUPPORTING', 'INFORMING', 'WEAK', 'STALE']
+  const validStatuses = ['VALIDATING', 'SUPPORTING', 'INFORMING', 'WEAK', 'STALE']
 
   for (const node of evidenceNodes) {
     expect(
@@ -731,7 +731,7 @@ test('@mindmap-sot BELIEF evidence nodes must not have VALIDATED status in mind 
 
   const beliefIds = new Set(
     (evidData?.entries ?? [])
-      .filter(e => e.strength === 'BELIEF' && !e.externally_validated && !e.is_stale)
+      .filter(e => e.strength === 'BELIEF' && !e.is_stale)
       .map(e => e.id)
   )
   const evidenceNodes = (mapData?.nodes ?? []).filter(n => n.type === 'EVIDENCE')

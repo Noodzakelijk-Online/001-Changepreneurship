@@ -24,6 +24,31 @@ professional_review_bp = Blueprint('professional_review', __name__)
 _review_svc = ProfessionalReviewService()
 MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES = 64 * 1024
 MAX_PROFESSIONAL_REVIEW_TEXT_CHARS = 20_000
+MAX_PROFESSIONAL_REVIEW_JSON_DEPTH = 100
+
+
+def _json_body_is_too_deep(body: bytes) -> bool:
+    depth = 0
+    in_string = False
+    escaped = False
+    for byte in body:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif byte == ord('\\'):
+                escaped = True
+            elif byte == ord('"'):
+                in_string = False
+            continue
+        if byte == ord('"'):
+            in_string = True
+        elif byte in (ord('{'), ord('[')):
+            depth += 1
+            if depth > MAX_PROFESSIONAL_REVIEW_JSON_DEPTH:
+                return True
+        elif byte in (ord('}'), ord(']')) and depth:
+            depth -= 1
+    return False
 
 
 def _founder_blocker_text(blocker) -> str:
@@ -51,13 +76,18 @@ def _professional_review_json_object():
             request.max_content_length = (
                 MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES + 1
             )
-            body = request.get_data(cache=True)
-            if len(body) > MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES:
-                return None, (
-                    jsonify({'error': 'Request body is too large'}),
-                    413,
-                )
-            request.max_content_length = MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES
+        body = request.get_data(cache=True)
+        if len(body) > MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES:
+            return None, (
+                jsonify({'error': 'Request body is too large'}),
+                413,
+            )
+        request.max_content_length = MAX_PROFESSIONAL_REVIEW_REQUEST_BYTES
+        if _json_body_is_too_deep(body):
+            return None, (
+                jsonify({'error': 'Request body is too deeply nested'}),
+                400,
+            )
         data = request.get_json(silent=True)
     except RequestEntityTooLarge:
         return None, (jsonify({'error': 'Request body is too large'}), 413)

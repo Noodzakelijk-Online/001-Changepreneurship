@@ -66,9 +66,15 @@ async function apiGet(page, path) {
 }
 
 async function apiPost(page, path, data = {}) {
+  const lifecycleMatch = path.match(/^\/v1\/actions\/(\d+)\/(approve|execute)$/)
+  const contentHash = lifecycleMatch
+    ? _seedContentHashes.get(Number(lifecycleMatch[1]))
+    : null
   const res = await page.request.post(`/api${path}`, {
     headers: headersFor(),
-    data,
+    data: contentHash
+      ? { ...data, acknowledged_content_hash: contentHash }
+      : data,
   })
   return { ok: res.ok(), status: res.status(), body: await res.json().catch(() => ({})) }
 }
@@ -199,6 +205,7 @@ test.describe('Suite 2 — sync-from-state', () => {
 // Populated once per suite group via the test_helpers endpoint (P0-4).
 let _seedProposedId = null
 let _seedExecutedId = null
+const _seedContentHashes = new Map()
 
 async function seedLifecycleFixture(page) {
   const res = await page.request.post('/api/v1/test/seed-action-lifecycle', {
@@ -210,6 +217,7 @@ async function seedLifecycleFixture(page) {
   const body = await res.json()
   _seedProposedId = body.proposed_action_id
   _seedExecutedId = body.executed_action_id
+  _seedContentHashes.set(body.proposed_action_id, body.proposed_action?.content_hash)
   return body
 }
 
@@ -286,7 +294,7 @@ test.describe('Suite 3 — Approve → Execute → Outcome', () => {
 
     const { ok, status } = await apiPost(page, `/v1/actions/${proposed_action_id}/execute`)
     expect(ok, 'Executing a PROPOSED action must fail').toBe(false)
-    expect([400, 422], `Must return 400/422 for non-APPROVED execute, got ${status}`).toContain(status)
+    expect([400, 409, 422], `Must return a validation/conflict status for non-APPROVED execute, got ${status}`).toContain(status)
   })
 
   test('EXECUTED action accepts canonical outcome_type SENT', async ({ page }) => {
@@ -594,12 +602,14 @@ test.describe('P2-1: execution_policy in execute response', () => {
     // Approve
     const approveRes = await page.request.post(`/api/v1/actions/${actionId}/approve`, {
       headers: headersFor(),
+      data: { acknowledged_content_hash: seed.proposed_action?.content_hash },
     })
     expect(approveRes.ok(), 'approve must succeed').toBe(true)
 
     // Execute
     const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
       headers: headersFor(),
+      data: { acknowledged_content_hash: seed.proposed_action?.content_hash },
     })
     expect(execRes.ok(), `execute must succeed, got ${execRes.status()}`).toBe(true)
 
@@ -636,10 +646,14 @@ test.describe('P2-1: execution_policy in execute response', () => {
     const actionId = seed.proposed_action_id
     if (!actionId) { test.skip(); return }
 
-    await page.request.post(`/api/v1/actions/${actionId}/approve`, { headers: headersFor() })
+    await page.request.post(`/api/v1/actions/${actionId}/approve`, {
+      headers: headersFor(),
+      data: { acknowledged_content_hash: seed.proposed_action?.content_hash },
+    })
 
     const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
       headers: headersFor(),
+      data: { acknowledged_content_hash: seed.proposed_action?.content_hash },
     })
     if (!execRes.ok()) { test.skip(); return }
 
@@ -762,12 +776,13 @@ test.describe('@queue P2-2: Sandbox executor live path', () => {
     const seed = await seedLifecycleFixture(page)
     const actionId = seed.proposed_action_id
     const acknowledgedContentHash = seed.proposed_action?.content_hash
-    expect(acknowledgedContentHash, 'seed must return the current action payload hash').toBeTruthy()
+    expect(acknowledgedContentHash, 'seed must expose the reviewed payload hash').toBeTruthy()
 
-    await page.request.post(`/api/v1/actions/${actionId}/approve`, {
+    const approveRes = await page.request.post(`/api/v1/actions/${actionId}/approve`, {
       headers: headersFor(),
       data: { acknowledged_content_hash: acknowledgedContentHash },
     })
+    expect(approveRes.ok(), `approve must succeed, got ${approveRes.status()}`).toBe(true)
 
     const execRes = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
       headers: headersFor(),

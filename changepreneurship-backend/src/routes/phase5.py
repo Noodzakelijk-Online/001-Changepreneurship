@@ -169,8 +169,6 @@ def upsert_concept_tests():
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase5/adoption-signal ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase5_bp.route('/phase5/adoption-signal', methods=['GET'])
-@limiter.limit('60 per hour')
 def adoption_signal():
     user, _s, error, code = verify_session_token()
     if error:

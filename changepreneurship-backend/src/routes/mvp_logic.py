@@ -191,7 +191,6 @@ def _owned_action_id_or_error(user_id: int, value):
     return action.id, None
 
 
-@mvp_logic_bp.route("/blocker-message", methods=["POST"])
 def create_blocker_message():
     user, error_response = _current_user_or_error()
     if error_response:
@@ -332,7 +331,6 @@ def list_assumptions():
     })
 
 
-@mvp_logic_bp.route("/assumptions/<int:assumption_id>/validation-action", methods=["POST"])
 def assumption_validation_action(assumption_id):
     user, error_response = _current_user_or_error()
     if error_response:

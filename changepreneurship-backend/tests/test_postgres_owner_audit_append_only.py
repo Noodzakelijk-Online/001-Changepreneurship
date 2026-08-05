@@ -1,11 +1,16 @@
-from uuid import uuid4
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from threading import Event
+from time import monotonic, sleep
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from flask import Flask
 from sqlalchemy import delete, text, update
 
@@ -21,7 +26,6 @@ from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsReportService
 from src.services.owner_audit_service import record_owner_event
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
-
 
 ERASURE_MARKER = 'app.owner_audit_erasure_user_id'
 TRIGGER_NAMES = {
@@ -324,6 +328,264 @@ def test_postgres_downgrade_refuses_erasure_receipt_before_ddl(
             'account_erasure_receipt',
         ) == RECEIPT_TRIGGER_NAMES
         db.session.rollback()
+
+
+def test_postgres_downgrade_lock_timeout_preserves_evidence_ddl(
+    postgres_owner_audit_app,
+    monkeypatch,
+):
+    app, _tracked_user_ids = postgres_owner_audit_app
+    migration = _owner_lifecycle_migration()
+    monkeypatch.setattr(
+        migration,
+        '_POSTGRES_DOWNGRADE_LOCK_TIMEOUT',
+        '100ms',
+    )
+
+    with app.app_context():
+        with (
+            db.engine.connect() as blocker,
+            db.engine.connect() as downgrade_connection,
+        ):
+            migration.op = Operations(
+                MigrationContext.configure(downgrade_connection)
+            )
+            with blocker.begin():
+                blocker.exec_driver_sql(
+                    'LOCK TABLE owner_audit_event IN ROW EXCLUSIVE MODE'
+                )
+                with pytest.raises(RuntimeError, match='tables are busy'):
+                    with downgrade_connection.begin():
+                        migration.downgrade()
+
+        with db.engine.connect() as connection:
+            inspector = sa.inspect(connection)
+            assert inspector.has_table('owner_audit_event')
+            assert inspector.has_table('account_erasure_receipt')
+            assert _trigger_names(
+                connection,
+                'owner_audit_event',
+            ) == TRIGGER_NAMES
+            assert _trigger_names(
+                connection,
+                'account_erasure_receipt',
+            ) == RECEIPT_TRIGGER_NAMES
+
+
+def test_postgres_downgrade_waits_for_erasure_then_refuses_receipt():
+    database_url = require_disposable_postgres_runtime_url()
+    engine = sa.create_engine(database_url)
+    schema_name = f'owner_audit_lock_{uuid4().hex}'
+    quoted_schema = engine.dialect.identifier_preparer.quote(schema_name)
+    downgrade_pid_ready = Event()
+    downgrade_pid = {}
+
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(f'CREATE SCHEMA {quoted_schema}')
+            connection.exec_driver_sql(
+                f'SET LOCAL search_path TO {quoted_schema}'
+            )
+            connection.exec_driver_sql('''
+                CREATE TABLE "user" (
+                    id INTEGER PRIMARY KEY,
+                    username VARCHAR(80) NOT NULL,
+                    email VARCHAR(120) NOT NULL,
+                    password_hash VARCHAR(255) NOT NULL,
+                    created_at TIMESTAMP WITHOUT TIME ZONE,
+                    last_login TIMESTAMP WITHOUT TIME ZONE,
+                    user_type VARCHAR(50),
+                    user_type_detected_at TIMESTAMP WITHOUT TIME ZONE,
+                    user_type_confirmed BOOLEAN NOT NULL DEFAULT FALSE
+                )
+            ''')
+            connection.exec_driver_sql('''
+                INSERT INTO "user" (
+                    id,
+                    username,
+                    email,
+                    password_hash,
+                    user_type_confirmed
+                ) VALUES (
+                    1,
+                    'deleted_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                    'deleted_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@anonymized.invalid',
+                    'DELETED',
+                    FALSE
+                )
+            ''')
+
+        migration = _owner_lifecycle_migration()
+        with engine.connect() as connection:
+            connection.exec_driver_sql(
+                f'SET search_path TO {quoted_schema}'
+            )
+            connection.commit()
+            migration.op = Operations(MigrationContext.configure(connection))
+            with connection.begin():
+                migration.upgrade()
+                connection.exec_driver_sql('''
+                    INSERT INTO owner_audit_event (
+                        user_id,
+                        actor_kind,
+                        event_type,
+                        resource_type,
+                        correlation_key,
+                        event_metadata
+                    ) VALUES (
+                        1,
+                        'SYSTEM',
+                        'test.erasure',
+                        'user',
+                        'erasure-owner-event',
+                        '{}'::json
+                    )
+                ''')
+
+        def downgrade():
+            with engine.connect() as connection:
+                connection.exec_driver_sql(
+                    f'SET search_path TO {quoted_schema}'
+                )
+                connection.commit()
+                with connection.begin():
+                    connection.exec_driver_sql(
+                        "SET LOCAL statement_timeout = '15s'"
+                    )
+                    downgrade_pid['value'] = connection.scalar(
+                        sa.text('SELECT pg_backend_pid()')
+                    )
+                    downgrade_pid_ready.set()
+                    migration.op = Operations(
+                        MigrationContext.configure(connection)
+                    )
+                    migration.downgrade()
+
+        with engine.connect() as erasure:
+            erasure.exec_driver_sql(f'SET search_path TO {quoted_schema}')
+            erasure.commit()
+            erasure_transaction = erasure.begin()
+            _set_erasure_marker(erasure, 1)
+            deleted = erasure.exec_driver_sql(
+                'DELETE FROM owner_audit_event WHERE user_id = 1'
+            )
+            assert deleted.rowcount == 1
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(downgrade)
+                try:
+                    assert downgrade_pid_ready.wait(timeout=10)
+                    with engine.connect() as observer:
+                        deadline = monotonic() + 10
+                        lock_state = set()
+                        while monotonic() < deadline:
+                            lock_state = {
+                                tuple(row)
+                                for row in observer.execute(sa.text('''
+                                SELECT
+                                    relation.relname,
+                                    lock.mode,
+                                    lock.granted
+                                FROM pg_catalog.pg_locks AS lock
+                                JOIN pg_catalog.pg_class AS relation
+                                  ON relation.oid = lock.relation
+                                JOIN pg_catalog.pg_namespace AS namespace
+                                  ON namespace.oid = relation.relnamespace
+                                WHERE lock.pid = :pid
+                                  AND namespace.nspname = :schema_name
+                                  AND relation.relname IN (
+                                      'account_erasure_receipt',
+                                      'owner_audit_event'
+                                  )
+                            '''), {
+                                'pid': downgrade_pid['value'],
+                                'schema_name': schema_name,
+                            })
+                            }
+                            if (
+                                'owner_audit_event',
+                                'AccessExclusiveLock',
+                                False,
+                            ) in lock_state:
+                                break
+                            if future.done():
+                                future.result()
+                                raise AssertionError(
+                                    'Downgrade completed before waiting for '
+                                    'the erasure transaction'
+                                )
+                            sleep(0.01)
+                        else:
+                            raise AssertionError(
+                                'Downgrade did not wait on owner_audit_event; '
+                                f'observed locks: {sorted(lock_state)}'
+                            )
+
+                    assert (
+                        'account_erasure_receipt',
+                        'AccessExclusiveLock',
+                        True,
+                    ) not in lock_state
+                    erasure.exec_driver_sql('''
+                        INSERT INTO account_erasure_receipt (
+                            receipt_id,
+                            anonymized_user_id,
+                            deleted_at,
+                            operation_token_hash,
+                            counts
+                        ) VALUES (
+                            'del_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                            1,
+                            CURRENT_TIMESTAMP,
+                            'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+                            '{"user_anonymized": 1}'::json
+                        )
+                    ''')
+                    erasure_transaction.commit()
+
+                    with pytest.raises(
+                        RuntimeError,
+                        match='account_erasure_receipt',
+                    ):
+                        future.result(timeout=10)
+                finally:
+                    if erasure_transaction.is_active:
+                        erasure_transaction.rollback()
+                    if (
+                        not future.done()
+                        and downgrade_pid_ready.is_set()
+                    ):
+                        with engine.begin() as canceller:
+                            canceller.execute(
+                                sa.text(
+                                    'SELECT pg_cancel_backend(:pid)'
+                                ),
+                                {'pid': downgrade_pid['value']},
+                            )
+
+        with engine.connect() as connection:
+            inspector = sa.inspect(connection)
+            assert inspector.has_table(
+                'owner_audit_event',
+                schema=schema_name,
+            )
+            assert inspector.has_table(
+                'account_erasure_receipt',
+                schema=schema_name,
+            )
+            assert connection.scalar(sa.text(
+                f'SELECT count(*) FROM {quoted_schema}.owner_audit_event'
+            )) == 0
+            assert connection.scalar(sa.text(
+                f'SELECT count(*) FROM '
+                f'{quoted_schema}.account_erasure_receipt'
+            )) == 1
+    finally:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                f'DROP SCHEMA IF EXISTS {quoted_schema} CASCADE'
+            )
+        engine.dispose()
 
 
 def test_postgres_invitation_digest_migration_survives_secret_key_rotation(

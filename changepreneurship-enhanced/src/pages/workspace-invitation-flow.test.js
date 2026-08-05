@@ -12,6 +12,7 @@ test('invitation route preserves a fragment token only in session storage across
   assert.match(appSource, /WORKSPACE_INVITATION_STORAGE_KEY/)
   assert.match(stateSource, /'changepreneurship_workspace_invitation_token'/)
   assert.match(appSource, /hasPendingWorkspaceInvitation\(\)/)
+  assert.match(appSource, /location\.pathname === '\/login'/)
   assert.match(appSource, /to="\/workspaces\/invitations\/accept"/)
   assert.match(appSource, /path="\/workspaces\/invitations\/accept"/)
   assert.match(appSource, /storageKey=\{WORKSPACE_INVITATION_STORAGE_KEY\}/)
@@ -26,6 +27,7 @@ test('invitation route preserves a fragment token only in session storage across
   assert.match(pageSource, /window\.history\.replaceState\(/)
   assert.match(pageSource, /<Navigate to="\/login" replace state=\{\{ from: INVITATION_ROUTE \}\}/)
   assert.match(loginSource, /if \(!loading && !authLoading && isAuthenticated\)/)
+  assert.match(loginSource, /hasPendingWorkspaceInvitation\(WORKSPACE_INVITATION_STORAGE_KEY\)/)
   assert.doesNotMatch(pageSource, /[?&]token=/)
 })
 

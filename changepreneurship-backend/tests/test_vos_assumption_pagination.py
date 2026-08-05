@@ -28,7 +28,7 @@ def test_assumption_list_paginates_filtered_owner_records(app, client):
         db.session.add_all([
             AssumptionRecord(user_id=user_id, assumption_text='Customers will pay', assumption_type='HYPOTHESIS', status='UNTESTED', updated_at=base),
             AssumptionRecord(user_id=user_id, assumption_text='Customers need faster exports', assumption_type='HYPOTHESIS', status='TESTED', updated_at=base + timedelta(days=1)),
-            AssumptionRecord(user_id=user_id, assumption_text='Other market belief', assumption_type='USER_BELIEF', status='VALIDATED', updated_at=base + timedelta(days=2)),
+            AssumptionRecord(user_id=user_id, assumption_text='Other market belief', assumption_type='USER_BELIEF', status='TESTED', updated_at=base + timedelta(days=2)),
             AssumptionRecord(user_id=other.id, assumption_text='Customers will pay', assumption_type='HYPOTHESIS', status='TESTED', updated_at=base + timedelta(days=3)),
         ])
         db.session.commit()

@@ -126,11 +126,40 @@ def normalize_assumption_dict(
         and provenance != PROVENANCE_AI_PROVIDER
     ):
         assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
+    raw_evidence_ids = normalized.get('evidence_ids')
+    evidence_ids = []
+    if isinstance(raw_evidence_ids, list):
+        for evidence_id in raw_evidence_ids:
+            if (
+                isinstance(evidence_id, int)
+                and not isinstance(evidence_id, bool)
+                and evidence_id > 0
+                and evidence_id not in evidence_ids
+            ):
+                evidence_ids.append(evidence_id)
+    if raw_evidence_ids is not None:
+        normalized['evidence_ids'] = evidence_ids
+
+    # JSON projections cannot claim evidence-derived confidence after their
+    # links normalize to nothing. Ownership is enforced at every write route;
+    # the successor database migration enforces it for relational records.
     if (
         assumption_type in EVIDENCE_DERIVED_ASSUMPTION_TYPES
-        and not normalized.get('evidence_ids')
+        and not evidence_ids
     ):
         assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
+    if provenance == PROVENANCE_EVIDENCE and not evidence_ids:
+        provenance = (
+            default_provenance
+            if default_provenance != PROVENANCE_EVIDENCE
+            else PROVENANCE_LEGACY_UNKNOWN
+        )
+
+    status = str(normalized.get('status') or '').strip().upper()
+    if status == 'VALIDATED' and not evidence_ids:
+        normalized['status'] = (
+            'TESTED' if normalized.get('tested') else 'UNTESTED'
+        )
 
     normalized['assumption_type'] = assumption_type
     normalized['provenance'] = provenance
@@ -161,13 +190,6 @@ def strongest_assumption_type_from_evidence(evidence_entries) -> str:
     ]
     if not fresh_entries:
         return ASSUMPTION_TYPE_HYPOTHESIS
-    if any(
-        getattr(entry, 'externally_validated', False)
-        and bool((getattr(entry, 'validated_by', None) or '').strip())
-        for entry in fresh_entries
-    ):
-        return ASSUMPTION_TYPE_VERIFIED_FACT
-
     strength_map = {
         'BEHAVIORAL': ASSUMPTION_TYPE_BEHAVIORAL_EVIDENCE,
         'DIRECT': ASSUMPTION_TYPE_STRONG_VALIDATION,
@@ -192,16 +214,10 @@ def strongest_assumption_type_from_evidence(evidence_entries) -> str:
 
 
 def evidence_supports_validation(evidence_entries) -> bool:
-    """A validated claim needs fresh direct/behavioral or validated evidence."""
+    """A validated claim needs fresh direct or behavioral evidence."""
     return any(
         not getattr(entry, 'is_stale', False)
-        and (
-            getattr(entry, 'evidence_status', 'WEAK') == 'VALIDATING'
-            or (
-                getattr(entry, 'evidence_status', 'WEAK') == 'VALIDATED'
-                and bool((getattr(entry, 'validated_by', None) or '').strip())
-            )
-        )
+        and getattr(entry, 'evidence_status', 'WEAK') == 'VALIDATING'
         for entry in evidence_entries
     )
 

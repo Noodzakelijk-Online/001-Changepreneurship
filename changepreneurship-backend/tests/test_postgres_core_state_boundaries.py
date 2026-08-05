@@ -8,9 +8,10 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, event, select, text
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from src.models.account_erasure_receipt import AccountErasureReceipt
 from src.models import assessment as assessment_models
 from src.models.assessment import (
     Assessment,
@@ -51,6 +52,7 @@ def postgres_core_app():
         SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SECRET_KEY="postgres-core-state-test-secret",
+        INVITATION_LOOKUP_KEY="postgres-core-state-invitation-test-key",
         TESTING=True,
     )
     db.init_app(app)
@@ -153,20 +155,29 @@ def postgres_core_app():
                     )
                 )
                 for user_id in user_ids:
-                    connection.execute(
-                        text(
-                            "SELECT set_config("
-                            "'app.data_consent_erasure_user_id', :user_id, true)"
-                        ),
-                        {"user_id": str(user_id)},
-                    )
-                    connection.execute(
-                        text(
-                            "SELECT set_config("
-                            "'app.owner_audit_erasure_user_id', :user_id, true)"
-                        ),
-                        {"user_id": str(user_id)},
-                    )
+                    if connection.scalar(
+                        select(AccountErasureReceipt.receipt_id)
+                        .where(
+                            AccountErasureReceipt.anonymized_user_id
+                            == user_id
+                        )
+                        .limit(1)
+                    ) is not None:
+                        continue
+                    for marker in (
+                        'app.data_consent_erasure_user_id',
+                        'app.owner_audit_erasure_user_id',
+                    ):
+                        connection.execute(
+                            text(
+                                "SELECT set_config("
+                                ":marker, :user_id, true)"
+                            ),
+                            {
+                                "marker": marker,
+                                "user_id": str(user_id),
+                            },
+                        )
                     connection.execute(
                         delete(User.__table__).where(User.id == user_id)
                     )
@@ -184,7 +195,7 @@ def _set_application_name(application_name):
 
 
 def _assert_database_lock_wait(app, application_name):
-    deadline = monotonic() + 20
+    deadline = monotonic() + 10
     with app.app_context():
         try:
             while monotonic() < deadline:
@@ -706,7 +717,24 @@ def test_postgres_privacy_redaction_preserves_concurrent_review_append(
     action_locked = Event()
     allow_append_commit = Event()
     deletion_started = Event()
-    deletion_application_name = f"p116-review-erasure-{uuid4().hex}"
+    deletion_reached_action_lock = Event()
+    thread_state = local()
+    with app.app_context():
+        engine = db.engine
+
+    def capture_deletion_action_lock(
+        _connection,
+        _cursor,
+        statement,
+        _parameters,
+        _context,
+        _executemany,
+    ):
+        if not getattr(thread_state, "deleting_reviewer", False):
+            return
+        normalized = statement.casefold()
+        if "user_action" in normalized and "for update" in normalized:
+            deletion_reached_action_lock.set()
 
     def append_review():
         with app.app_context():
@@ -748,25 +776,35 @@ def test_postgres_privacy_redaction_preserves_concurrent_review_append(
     def delete_reviewer():
         with app.app_context():
             try:
-                _set_application_name(deletion_application_name)
+                thread_state.deleting_reviewer = True
                 deletion_started.set()
-                return DataPrivacyService()._execute_deletion(
-                    deleted_reviewer_id
+                return DataPrivacyService().delete_account(
+                    deleted_reviewer_id,
+                    str(uuid4()),
                 )
             finally:
+                thread_state.deleting_reviewer = False
                 db.session.remove()
 
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        appending = executor.submit(append_review)
-        assert action_locked.wait(timeout=10)
-        deleting = executor.submit(delete_reviewer)
-        assert deletion_started.wait(timeout=10)
-        try:
-            _assert_database_lock_wait(app, deletion_application_name)
-        finally:
-            allow_append_commit.set()
-        appending.result(timeout=20)
-        receipt = deleting.result(timeout=30)
+    event.listen(engine, "before_cursor_execute", capture_deletion_action_lock)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            appending = executor.submit(append_review)
+            assert action_locked.wait(timeout=10)
+            deleting = executor.submit(delete_reviewer)
+            assert deletion_started.wait(timeout=10)
+            try:
+                assert deletion_reached_action_lock.wait(timeout=10)
+            finally:
+                allow_append_commit.set()
+            appending.result(timeout=20)
+            receipt = deleting.result(timeout=30)
+    finally:
+        event.remove(
+            engine,
+            "before_cursor_execute",
+            capture_deletion_action_lock,
+        )
 
     assert receipt["is_complete"] is True
     assert receipt["counts"]["user_action_audit_trails_redacted"] == 1

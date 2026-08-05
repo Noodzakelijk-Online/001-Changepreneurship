@@ -20,17 +20,17 @@ from src.models.vos_records import (
 
 
 COLLECTIONS = [
-    (ContactRecord, 'contacts'),
-    (OutreachRecord, 'outreach'),
-    (RiskRecord, 'risks'),
-    (DecisionRecord, 'decisions'),
-    (RelationshipRecord, 'relationships'),
-    (TaskRecord, 'tasks'),
-    (DocumentRecord, 'documents'),
-    (MetricRecord, 'metrics'),
-    (IntegrationRecord, 'integrations'),
-    (ApprovalRecord, 'approvals'),
-    (VersionRecord, 'versions'),
+    (ContactRecord, 'contacts', '/api/v1/vos/contacts'),
+    (OutreachRecord, 'outreach', '/api/v1/vos/outreach'),
+    (RiskRecord, 'risks', '/api/v1/vos/risks'),
+    (DecisionRecord, 'decisions', '/api/v1/vos/decisions'),
+    (RelationshipRecord, 'relationships', '/api/v1/vos/relationships'),
+    (TaskRecord, 'tasks', '/api/v1/vos/tasks'),
+    (DocumentRecord, 'documents', '/api/v1/vos/documents'),
+    (MetricRecord, 'metrics', '/api/v1/vos/metrics'),
+    (IntegrationRecord, 'integrations', '/api/v1/vos/integrations'),
+    (ApprovalRecord, 'approvals', '/api/v1/vos/approvals'),
+    (VersionRecord, 'versions', '/api/v1/vos/versions'),
 ]
 
 
@@ -81,12 +81,17 @@ def _record(model, user_id, index, timestamp):
     return model(**values)
 
 
-@pytest.mark.parametrize('model,collection_key', COLLECTIONS, ids=[key for _, key in COLLECTIONS])
+@pytest.mark.parametrize(
+    'model,collection_key,endpoint',
+    COLLECTIONS,
+    ids=[key for _, key, _ in COLLECTIONS],
+)
 def test_vos_collection_first_and_final_pages_are_bounded_sorted_and_owner_scoped(
     app,
     client,
     model,
     collection_key,
+    endpoint,
 ):
     user_id, headers = _headers(app, collection_key)
     timestamp = datetime(2026, 3, 1)
@@ -107,11 +112,11 @@ def test_vos_collection_first_and_final_pages_are_bounded_sorted_and_owner_scope
         db.session.commit()
 
     first = client.get(
-        f'/api/v1/vos/{collection_key}?page=1&per_page=100',
+        f'{endpoint}?page=1&per_page=100',
         headers=headers,
     )
     final = client.get(
-        f'/api/v1/vos/{collection_key}?page=2&per_page=100',
+        f'{endpoint}?page=2&per_page=100',
         headers=headers,
     )
 

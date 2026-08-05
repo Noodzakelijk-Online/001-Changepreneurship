@@ -403,8 +403,6 @@ export default function ValueZonePage() {
                   className={`flex items-start gap-2 p-2.5 rounded-lg border ${
                     ev.stale
                       ? 'border-orange-500/20 bg-orange-500/5'
-                      : ev.externally_validated
-                      ? 'border-emerald-500/20 bg-emerald-500/5'
                       : 'border-white/[0.05] bg-white/[0.01]'
                   }`}
                   data-testid="claim-evidence-item"
@@ -431,9 +429,6 @@ export default function ValueZonePage() {
                       )}
                       {ev.stale && (
                         <span className="text-[10px] font-semibold text-orange-400 bg-orange-500/10 px-1 rounded">stale</span>
-                      )}
-                      {ev.externally_validated && !ev.stale && (
-                        <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-1 rounded">validated</span>
                       )}
                       {/* S7-1: Show claim label if available */}
                       {(ev.claim_label || ev.claim_key) && (

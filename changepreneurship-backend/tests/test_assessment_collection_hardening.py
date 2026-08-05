@@ -517,7 +517,7 @@ def test_submit_validates_phase_question_count_values_and_total_growth(
         headers=headers,
         json={
             "section_id": "general",
-            "question_id": "q-001",
+            "question_id": "problem-experiences",
             "question_text": "Existing question",
             "response_type": "text",
             "response_value": "updated individually",
@@ -560,11 +560,11 @@ def test_submit_validates_phase_question_count_values_and_total_growth(
         assert AssessmentResponse.query.filter_by(
             assessment_id=assessment_id,
             question_id="problem-experiences",
-        ).one().get_response_value() == "updated"
+        ).one().get_response_value() == "updated individually"
         assert AssessmentResponse.query.filter_by(
             assessment_id=assessment_id,
             question_id="q-001",
-        ).one().get_response_value() == "updated individually"
+        ).one().get_response_value() == "old"
 
 
 def test_progress_metadata_is_object_only_and_bounded_after_merge(app, client):

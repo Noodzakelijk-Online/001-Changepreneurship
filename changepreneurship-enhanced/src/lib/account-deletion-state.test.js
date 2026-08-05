@@ -5,12 +5,16 @@ import {
   ACCOUNT_DELETION_RECEIPT_STORAGE_KEY,
   ACCOUNT_DELETION_OPERATION_STORAGE_KEY,
   ACCOUNT_DELETION_RECEIPT_TTL_MS,
+  ACCOUNT_DELETION_SESSION_GENERATION_STORAGE_KEY,
   clearDeletionOperationId,
   clearDeletionReceipt,
   clearOwnerScopedUiStorage,
+  createDeletionSessionBinding,
   createDeletionOperationId,
   readDeletionOperationId,
   readDeletionReceipt,
+  readDeletionSessionGeneration,
+  rotateDeletionSessionGeneration,
   sanitizeDeletionOperationId,
   sanitizeCompletedDeletionReceipt,
   storeDeletionOperationId,
@@ -29,6 +33,17 @@ class MemoryStorage {
   setItem(key, value) { this.values.set(key, String(value)) }
 }
 
+class SelectiveWriteFailureStorage extends MemoryStorage {
+  constructor(failedKeys, entries = []) {
+    super(entries)
+    this.failedKeys = new Set(failedKeys)
+  }
+
+  setItem(key, value) {
+    if (!this.failedKeys.has(key)) super.setItem(key, value)
+  }
+}
+
 const serverReceipt = {
   is_complete: true,
   receipt_id: `del_${'a'.repeat(32)}`,
@@ -37,6 +52,10 @@ const serverReceipt = {
   retained_note: 'server-controlled copy is not persisted',
   email: 'deleted-founder@example.test',
 }
+
+const sessionGenerationA = '11111111-1111-4111-8111-111111111111'
+const sessionGenerationB = '22222222-2222-4222-8222-222222222222'
+const cryptoFor = value => ({ randomUUID: () => value })
 
 test('a completed receipt is validated, canonicalized, and stripped to non-identifying fields', () => {
   assert.deepEqual(sanitizeCompletedDeletionReceipt(serverReceipt), {
@@ -84,24 +103,36 @@ test('invalid durable receipt data fails closed and is removed', () => {
 test('deletion recovery keeps only one canonical high-entropy operation UUID', () => {
   const storage = new MemoryStorage()
   const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerSession = createDeletionSessionBinding(17, {
+    generation: 4,
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
   const generated = createDeletionOperationId({ randomUUID: () => operationId })
 
   assert.equal(generated, operationId)
   assert.equal(sanitizeDeletionOperationId(operationId), operationId)
   assert.equal(sanitizeDeletionOperationId('founder@example.test'), null)
-  assert.equal(storeDeletionOperationId(operationId, storage, 1_000), operationId)
-  assert.equal(readDeletionOperationId(storage, 1_001), operationId)
+  assert.equal(
+    storeDeletionOperationId(operationId, ownerSession, storage, 1_000),
+    operationId,
+  )
+  assert.equal(
+    readDeletionOperationId(ownerSession, storage, 1_001),
+    operationId,
+  )
   const storedEnvelope = JSON.parse(
     storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY),
   )
   assert.deepEqual(
     Object.keys(storedEnvelope).sort(),
-    ['expires_at', 'operation_id', 'version'],
+    ['expires_at', 'operation_id', 'owner_id', 'session_generation', 'version'],
   )
   assert.deepEqual(storedEnvelope, {
     expires_at: 1_000 + ACCOUNT_DELETION_RECEIPT_TTL_MS,
     operation_id: operationId,
-    version: 1,
+    owner_id: '17',
+    session_generation: sessionGenerationA,
+    version: 2,
   })
   assert.equal(
     storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY)
@@ -111,25 +142,184 @@ test('deletion recovery keeps only one canonical high-entropy operation UUID', (
 
   clearDeletionOperationId(storage)
   assert.equal(storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY), null)
-  assert.equal(readDeletionOperationId(storage, 1_002), null)
+  assert.equal(readDeletionOperationId(ownerSession, storage, 1_002), null)
   assert.throws(
     () => createDeletionOperationId({ randomUUID: () => 'not-a-uuid' }),
     /Secure deletion recovery is unavailable/,
   )
 })
 
+test('the operation UUID falls back to secure random values when randomUUID is unavailable', () => {
+  const source = Uint8Array.from({ length: 16 }, (_, index) => index)
+  const operationId = createDeletionOperationId({
+    getRandomValues(target) {
+      target.set(source)
+      return target
+    },
+  })
+
+  assert.match(
+    operationId,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  )
+  assert.equal(operationId[14], '4')
+  assert.match(operationId[19], /[89ab]/)
+})
+
 test('expired or malformed deletion operation state is removed', () => {
   const operationId = '123e4567-e89b-42d3-a456-426614174000'
   const storage = new MemoryStorage()
-  storeDeletionOperationId(operationId, storage, 1_000)
+  const ownerSession = createDeletionSessionBinding('owner-a', {
+    generation: 2,
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  storeDeletionOperationId(operationId, ownerSession, storage, 1_000)
 
   assert.equal(
-    readDeletionOperationId(storage, 1_000 + ACCOUNT_DELETION_RECEIPT_TTL_MS),
+    readDeletionOperationId(
+      ownerSession,
+      storage,
+      1_000 + ACCOUNT_DELETION_RECEIPT_TTL_MS,
+    ),
     null,
   )
   storage.setItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY, '{bad-json')
-  assert.equal(readDeletionOperationId(storage, 1_001), null)
+  assert.equal(readDeletionOperationId(ownerSession, storage, 1_001), null)
   assert.equal(storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY), null)
+})
+
+test('silent storage write failures cannot authorize an account deletion request', () => {
+  const generationStorage = new SelectiveWriteFailureStorage([
+    ACCOUNT_DELETION_SESSION_GENERATION_STORAGE_KEY,
+  ])
+
+  assert.equal(
+    rotateDeletionSessionGeneration(
+      generationStorage,
+      cryptoFor(sessionGenerationA),
+    ),
+    null,
+  )
+  assert.equal(readDeletionSessionGeneration(generationStorage), null)
+  assert.equal(createDeletionSessionBinding(17, {
+    generation: 4,
+    token: 'owner-a-session',
+  }, generationStorage, cryptoFor(sessionGenerationA)), null)
+
+  const operationStorage = new SelectiveWriteFailureStorage([
+    ACCOUNT_DELETION_OPERATION_STORAGE_KEY,
+  ], [[
+    ACCOUNT_DELETION_SESSION_GENERATION_STORAGE_KEY,
+    sessionGenerationA,
+  ]])
+  const ownerSession = createDeletionSessionBinding(17, {
+    generation: 4,
+    token: 'owner-a-session',
+  }, operationStorage)
+
+  assert.equal(
+    storeDeletionOperationId(
+      '123e4567-e89b-42d3-a456-426614174000',
+      ownerSession,
+      operationStorage,
+      1_000,
+    ),
+    null,
+  )
+  assert.equal(
+    operationStorage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY),
+    null,
+  )
+})
+
+test('a delayed owner-A deletion response cannot complete after owner B replaces the session', async () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerA = createDeletionSessionBinding(17, {
+    generation: 4,
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  storeDeletionOperationId(operationId, ownerA, storage, 1_000)
+
+  let releaseResponse
+  const delayedResponse = new Promise(resolve => { releaseResponse = resolve })
+  let navigationCalls = 0
+  let sessionInvalidationCalls = 0
+  let ownerStateClearCalls = 0
+  const settleDeletion = async () => {
+    const receipt = await delayedResponse
+    if (readDeletionOperationId(ownerB, storage, 1_001) !== operationId) {
+      return false
+    }
+    ownerStateClearCalls += 1
+    navigationCalls += 1
+    sessionInvalidationCalls += 1
+    return Boolean(receipt)
+  }
+
+  rotateDeletionSessionGeneration(storage, cryptoFor(sessionGenerationB))
+  const ownerB = createDeletionSessionBinding(29, {
+    generation: 5,
+    token: 'owner-b-session',
+  }, storage)
+  const settlement = settleDeletion()
+  releaseResponse(sanitizeCompletedDeletionReceipt(serverReceipt))
+
+  assert.equal(await settlement, false)
+  assert.equal(ownerStateClearCalls, 0)
+  assert.equal(navigationCalls, 0)
+  assert.equal(sessionInvalidationCalls, 0)
+  assert.equal(storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY), null)
+})
+
+test('the initiating operation remains recoverable after erasure removes the session', async () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerA = createDeletionSessionBinding(17, {
+    generation: 4,
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  const erasedSession = createDeletionSessionBinding(null, {
+    generation: 5,
+    token: null,
+  }, storage)
+  const recovered = []
+
+  storeDeletionOperationId(operationId, ownerA, storage, 1_000)
+  const claimedOperation = readDeletionOperationId(
+    erasedSession,
+    storage,
+    1_001,
+  )
+  if (claimedOperation) recovered.push(claimedOperation)
+
+  assert.deepEqual(recovered, [operationId])
+  assert.notEqual(storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY), null)
+})
+
+test('the owner binding survives reload while the API generation restarts', () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const initiatingSession = createDeletionSessionBinding(17, {
+    generation: 4,
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+
+  storeDeletionOperationId(operationId, initiatingSession, storage, 1_000)
+  const reloadedSession = createDeletionSessionBinding(17, {
+    generation: 0,
+    token: 'owner-a-session',
+  }, storage)
+
+  assert.equal(readDeletionSessionGeneration(storage), sessionGenerationA)
+  assert.equal(
+    storage.getItem(ACCOUNT_DELETION_SESSION_GENERATION_STORAGE_KEY),
+    sessionGenerationA,
+  )
+  assert.equal(
+    readDeletionOperationId(reloadedSession, storage, 1_001),
+    operationId,
+  )
 })
 
 test('account deletion clears owner-scoped browser state without deleting locale or receipt proof', () => {

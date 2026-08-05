@@ -108,7 +108,7 @@ class VentureGuidanceService:
 
         # ── Safety warnings (do_not_do_yet) ───────────────────────────
         # QF: Venture State owns do-not-do truth. Guidance only renders it.
-        do_not_do_yet = state.get('not_ready_for', [])
+        do_not_do_yet = state.get('not_ready_for', [])[:3]
 
         # ── Pending approvals ─────────────────────────────────────────
         pending_approvals_raw = UserAction.query.filter(

@@ -374,6 +374,16 @@ def test_professional_review_endpoint_rejects_deep_json_without_500(
     assert response.json['error'] == 'Request body is too deeply nested'
 
 
+def test_professional_review_depth_check_ignores_braces_inside_text(client):
+    response = client.post(
+        '/api/v1/professional-review/check',
+        headers=_professional_review_headers(client, 'quoted-braces'),
+        json={'text': ('{' * 5_000) + ('}' * 5_000)},
+    )
+
+    assert response.status_code == 200
+
+
 def test_low_select_choices_do_not_become_positive_signals():
     snapshot = FirstSnapshotService().compute(
         'clear_idea',

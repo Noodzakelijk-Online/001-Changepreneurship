@@ -455,8 +455,10 @@ class UserActionService:
     def record_outcome(
         self,
         action_id: int,
-        outcome: str,
+        outcome: object,
         outcome_data: dict = None,
+        *,
+        commit: bool = True,
     ) -> UserAction:
         """
         User or system records what actually happened (last state).
@@ -474,11 +476,20 @@ class UserActionService:
             actor='user',
             data={'outcome': outcome, 'outcome_data': outcome_data or {}},
         )
-        action.result_data = {**(action.result_data or {}), 'outcome': outcome, **(outcome_data or {})}
-        db.session.commit()
-        self._emit_lifecycle_notification(
-            action, 'OUTCOME_RECORDED', 'Action outcome recorded', 'The outcome for {action} has been recorded.',
-        )
+        action.outcome_data = dict(outcome_data or {})
+        action.result_data = {
+            **(action.result_data if isinstance(action.result_data, dict) else {}),
+            **action.outcome_data,
+            'outcome': outcome,
+        }
+        if commit:
+            db.session.commit()
+            self._emit_lifecycle_notification(
+                action,
+                'OUTCOME_RECORDED',
+                'Action outcome recorded',
+                'The outcome for {action} has been recorded.',
+            )
         return action
 
     def mark_failed(self, action_id: int, reason: str) -> UserAction:

@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import AssessmentShell from './AssessmentShell'
-import { Users, Star, Building2, Calculator, Settings, Rocket, FileText, Lock, AlertTriangle, Sparkles } from 'lucide-react'
+import { Users, Star, Building2, Calculator, Settings, Rocket, FileText, Lock, AlertTriangle, Sparkles, Loader2, CheckCircle2 } from 'lucide-react'
 import { useAssessment } from '../../contexts/AssessmentContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
 import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
 import EvidencePromptBanner from '../evidence/EvidencePromptBanner'
+import usePhaseDeliverable from '../../hooks/usePhaseDeliverable'
 
 const PROFILE_DISPLAY = {
   [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
@@ -61,6 +62,57 @@ const EvidenceGateBanner = ({ lockReason }) => (
     </div>
   </div>
 );
+
+const flattenPhaseResponses = responses => Object.values(responses || {}).reduce(
+  (flattened, sectionResponses) => (
+    sectionResponses && typeof sectionResponses === 'object'
+      ? { ...flattened, ...sectionResponses }
+      : flattened
+  ),
+  {},
+)
+
+const BlueprintResultPanel = ({ status, deliverable, error, retry }) => {
+  if (status === 'loading' || status === 'generating') {
+    return (
+      <div className="flex items-center justify-center gap-3 py-8 text-sm text-slate-400" role="status" aria-live="polite">
+        <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
+        {status === 'generating' ? 'Generating your Business Pillars Blueprint…' : 'Loading your blueprint…'}
+      </div>
+    )
+  }
+  if (status === 'error') {
+    return (
+      <div className="flex flex-col items-center gap-3 py-8 text-center" role="alert">
+        <AlertTriangle className="h-6 w-6 text-amber-400" />
+        <p className="max-w-md text-sm text-slate-400">{error || 'Could not generate your blueprint yet.'}</p>
+        <button type="button" onClick={retry} className="text-xs text-indigo-400 underline hover:text-indigo-300">
+          Try again
+        </button>
+      </div>
+    )
+  }
+  if (!deliverable) return null
+
+  const ready = deliverable.ready_for_concept_testing === true
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4" role="status" aria-live="polite">
+      {ready
+        ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+        : <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />}
+      <div>
+        <p className="text-sm font-semibold text-white">
+          {ready ? 'Business Pillars Blueprint ready' : 'Blueprint needs stronger pillars'}
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-400">
+          {ready
+            ? 'Your saved answers produced the canonical blueprint required for Product Concept Testing.'
+            : 'Review the unanswered or conflicting pillars above. The next phase stays locked until the blueprint is coherent.'}
+        </p>
+      </div>
+    </div>
+  )
+}
 
 const BusinessPillarsPlanning = () => {
   const {
@@ -157,6 +209,46 @@ const BusinessPillarsPlanning = () => {
     }
   ], [])
 
+  const flattenedResponses = useMemo(
+    () => flattenPhaseResponses(responses),
+    [responses],
+  )
+  const assessableSections = sections.filter(section => section.questions?.length)
+  const overallProgress = assessableSections.length
+    ? Math.round(assessableSections.reduce((total, section) => {
+      const answered = Object.keys(responses[section.id] || {}).length
+      return total + Math.round((answered / section.questions.length) * 100)
+    }, 0) / assessableSections.length)
+    : 0
+  const isComplete = overallProgress >= 100
+  const buildPhase4SavePayload = useCallback(
+    pendingResponses => ({
+      responses: { ...flattenedResponses, ...pendingResponses },
+    }),
+    [flattenedResponses],
+  )
+  const {
+    canAdvance,
+    deliverable,
+    status,
+    error,
+    syncResponse,
+    retry,
+    flush: flushDedicatedSave,
+    saveState,
+    retrySave,
+  } = usePhaseDeliverable({
+    dataEndpoint: '/v1/phase4/pillars',
+    submitEndpoint: '/v1/phase4/submit',
+    resultEndpoint: '/v1/phase4/blueprint',
+    resultKey: 'blueprint',
+    isComplete,
+    baseSaveState: saveStates.business_pillars,
+    retryBaseSave: () => retryFailedSaves('business_pillars'),
+    buildSavePayload: buildPhase4SavePayload,
+    canUseDeliverable: blueprint => blueprint?.ready_for_concept_testing === true,
+  })
+
   // Update section progress when responses change
   useEffect(() => {
     const newProgress = {}
@@ -169,14 +261,12 @@ const BusinessPillarsPlanning = () => {
     })
     setSectionProgress(newProgress)
     
-    const totalSections = sections.length - 1
-    const completedSections = Object.values(newProgress).filter(progress => progress >= 100).length
-    const overallProgress = Math.round((completedSections / totalSections) * 100)
     updateProgress('business_pillars', overallProgress)
-  }, [responses, sections, updateProgress])
+  }, [overallProgress, responses, sections, updateProgress])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('business_pillars', questionId, answer, sectionId)
+    syncResponse(questionId, answer)
     const section = sections.find(s => s.id === sectionId)
     const total = section?.questions?.length || 1
     const updated = { ...(responses[sectionId] || {}), [questionId]: answer }
@@ -209,10 +299,17 @@ const BusinessPillarsPlanning = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
-      saveState={saveStates.business_pillars}
-      onRetrySave={() => retryFailedSaves('business_pillars')}
+      saveState={saveState}
+      onRetrySave={retrySave}
       sectionProgress={sectionProgress}
-      onNext={() => completePhase('business_pillars', () => updatePhase('product_concept_testing'))}
+      onNext={async () => {
+        if (!canAdvance) return
+        const result = await flushDedicatedSave()
+        if (result.success) {
+          await completePhase('business_pillars', () => updatePhase('product_concept_testing'))
+        }
+      }}
+      canAdvance={canAdvance}
       nextLabel="Next Phase: Product Concept Testing"
       requireCompleteResponses
       skippedQuestions={getSkippedQuestions(
@@ -231,7 +328,16 @@ const BusinessPillarsPlanning = () => {
           ? <ProfileDetectionBadge profileType={profileType} confidence={profileConfidence} />
           : null
       }
-    />
+    >
+      {isComplete ? (
+        <BlueprintResultPanel
+          status={status}
+          deliverable={deliverable}
+          error={error}
+          retry={retry}
+        />
+      ) : null}
+    </AssessmentShell>
       )}
     </>
   )

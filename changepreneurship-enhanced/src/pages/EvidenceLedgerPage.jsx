@@ -12,7 +12,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   FlaskConical, Plus, Filter, RefreshCw, CheckCircle2,
-  AlertTriangle, Info, ChevronDown, ChevronUp, Shield,
+  AlertTriangle, Info, ChevronDown, ChevronUp,
   TrendingUp, Users, FileText, Zap, Search,
 } from 'lucide-react'
 import apiService from '../services/api'
@@ -348,29 +348,7 @@ function GapPanel({ gaps }) {
 // ---------------------------------------------------------------------------
 // Evidence Entry Row
 // ---------------------------------------------------------------------------
-function EvidenceRow({ entry, onValidated }) {
-  const [showValidate, setShowValidate] = useState(false)
-  const [validatedBy, setValidatedBy] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [validationError, setValidationError] = useState(null)
-
-  async function handleValidate(e) {
-    e.preventDefault()
-    if (!validatedBy.trim()) return
-    setValidationError(null)
-    setSaving(true)
-    try {
-      const r = await apiService.post(`/v1/evidence/${entry.id}/validate`, { validated_by: validatedBy.trim() })
-      if (!r.success) throw new Error(r.error || 'Evidence validation failed')
-      setShowValidate(false)
-      onValidated?.()
-    } catch (error) {
-      setValidationError(error.message || 'Evidence validation failed')
-    } finally {
-      setSaving(false)
-    }
-  }
-
+function EvidenceRow({ entry }) {
   const dateStr = entry.collected_at || entry.created_at?.slice(0, 10) || ''
   const isStale = entry.is_stale
 
@@ -387,11 +365,6 @@ function EvidenceRow({ entry, onValidated }) {
             </span>
             {entry.phase && (
               <span className="text-[10px] text-slate-600">Phase {entry.phase}</span>
-            )}
-            {entry.externally_validated && (
-              <span className="text-[10px] text-emerald-400 flex items-center gap-0.5">
-                <Shield className="h-3 w-3" /> Validated
-              </span>
             )}
             {isStale && (
               <span className="text-[10px] text-yellow-500">⚠ Stale</span>
@@ -411,46 +384,8 @@ function EvidenceRow({ entry, onValidated }) {
         </div>
         <div className="shrink-0 text-right">
           <p className="text-[10px] text-slate-600">{dateStr}</p>
-          {!entry.externally_validated && (
-            <button
-              onClick={() => setShowValidate(v => !v)}
-              className="mt-1 text-[10px] text-cyan-600 hover:text-cyan-400 flex items-center gap-0.5"
-            >
-              <Shield className="h-3 w-3" />
-              {showValidate ? 'Cancel' : 'Validate'}
-            </button>
-          )}
         </div>
       </div>
-
-      {showValidate && (
-        <form onSubmit={handleValidate} className="mt-2 space-y-2">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={validatedBy}
-              onChange={e => setValidatedBy(e.target.value)}
-              maxLength={200}
-              required
-              aria-label="Who validated this evidence"
-              placeholder="Validated by (e.g. Mentor: Jane Smith)"
-              className="flex-1 rounded bg-slate-900 border border-white/10 text-slate-200 text-xs px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
-            />
-            <button
-              type="submit"
-              disabled={saving || !validatedBy.trim()}
-              className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
-            >
-              {saving ? '…' : 'Save'}
-            </button>
-          </div>
-          {validationError && (
-            <p role="alert" className="text-xs text-red-400">
-              {validationError}. Check the name and try again.
-            </p>
-          )}
-        </form>
-      )}
     </div>
   )
 }
@@ -542,7 +477,7 @@ export default function EvidenceLedgerPage() {
             </div>
             <div>
               <h1 className="text-lg font-bold text-white">Evidence Ledger</h1>
-              <p className="text-xs text-slate-500">Track and validate your market evidence</p>
+              <p className="text-xs text-slate-500">Separate observed market signals from assumptions</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -589,8 +524,8 @@ export default function EvidenceLedgerPage() {
           {[
             { label: 'Ledger total', value: summary?.total ?? '—', icon: FileText, color: 'text-slate-300' },
             { label: 'Direct/Behavioral', value: summary?.direct_count ?? '—', icon: Users, color: 'text-blue-400' },
+            { label: 'Fresh items', value: summary?.fresh_count ?? '—', icon: CheckCircle2, color: 'text-emerald-400' },
             { label: 'Stale items', value: summary?.stale_count ?? '—', icon: AlertTriangle, color: 'text-yellow-400' },
-            { label: 'Validated', value: summary?.validated_count ?? '—', icon: Shield, color: 'text-emerald-400' },
           ].map(({ label, value, icon: Icon, color }) => (
             <div key={label} className="rounded-xl border border-white/8 bg-white/[0.02] p-4 flex items-center gap-3">
               <Icon className={`h-5 w-5 shrink-0 ${color}`} />
@@ -744,7 +679,7 @@ export default function EvidenceLedgerPage() {
             ) : entries.length > 0 ? (
               <div className="space-y-2">
                 {entries.map(entry => (
-                  <EvidenceRow key={entry.id} entry={entry} onValidated={load} />
+                  <EvidenceRow key={entry.id} entry={entry} />
                 ))}
               </div>
             ) : null}

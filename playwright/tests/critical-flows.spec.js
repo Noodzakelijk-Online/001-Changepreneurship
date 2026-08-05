@@ -526,6 +526,11 @@ test.describe('Suite CF-H — Cross-page venture state consistency (S1-1)', () =
         action_type: 'SEND_VALIDATION_OUTREACH',
         title: 'CF-H5 test outreach',
         rationale: 'Testing approval visible result',
+        action_data: {
+          recipient_email: 'cf-h5@example.test',
+          subject: 'CF-H5 validation outreach',
+          message_body: 'Would you be available for a validation interview?',
+        },
         expected_outcome: 'User sees post-approval state',
         effort_days: 1,
         confidence_score: 0.5,
@@ -536,10 +541,15 @@ test.describe('Suite CF-H — Cross-page venture state consistency (S1-1)', () =
     const proposeBody = await proposeRes.json()
     const actionId = proposeBody.id
     expect(actionId, 'proposed action must have id').toBeTruthy()
+    const contentHash = proposeBody.action?.content_hash
+    expect(contentHash, 'proposed external action must expose its review hash').toBeTruthy()
 
     const approveRes = await page.request.post(`/api/v1/actions/${actionId}/approve`, {
       headers: headersFor(),
-      data: JSON.stringify({ rationale: 'Testing S3-1 approval state' }),
+      data: JSON.stringify({
+        rationale: 'Testing S3-1 approval state',
+        acknowledged_content_hash: contentHash,
+      }),
     })
     expect(approveRes.ok(), `approve must return 2xx, got ${approveRes.status()}`).toBe(true)
 

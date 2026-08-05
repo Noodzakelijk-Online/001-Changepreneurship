@@ -57,6 +57,11 @@ def seed_action_lifecycle():
     proposed = UserAction(
         user_id=user.id,
         action_type='VALIDATION_OUTREACH',
+        action_data={
+            'recipient_email': 'e2e-recipient@example.test',
+            'subject': 'E2E validation outreach',
+            'message_body': 'Would you be available for a validation interview?',
+        },
         title='E2E seed: Validate Phase 1 — talk to customers',
         phase_id='market_research',
         source='venture_state',

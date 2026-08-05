@@ -958,7 +958,9 @@ const UnifiedDashboard = () => {
               <span className="text-sm font-medium text-gray-400">Progress details &amp; metrics</span>
             </div>
             <div className="flex items-center gap-3 text-xs text-gray-600">
-              <span>{completedPhasesCount}/7 phases</span>
+              <span data-testid="validated-phase-count">
+                {completedPhasesCount}/7 phases
+              </span>
               <span>{Math.round(overallProgress)}% overall</span>
             </div>
           </summary>

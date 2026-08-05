@@ -1,4 +1,11 @@
+import {
+  sanitizeCompletedDeletionReceipt,
+  sanitizeDeletionOperationId,
+} from '../lib/accountDeletionState.js'
+
 const ACCOUNT_CONFIRMATION = 'DELETE MY ACCOUNT'
+const DEFAULT_RECOVERY_TIMEOUT_MS = 10_000
+const MAX_RECOVERY_TIMEOUT_MS = 60_000
 
 function publicError(result) {
   const value = result?.data?.error || result?.error
@@ -7,6 +14,87 @@ function publicError(result) {
 
 export function deletionConfirmationText() {
   return ACCOUNT_CONFIRMATION
+}
+
+export async function requestDeletionReceiptRecovery(
+  operationId,
+  {
+    apiBaseUrl = '/api',
+    fetchImpl = globalThis.fetch,
+    timeoutMs = DEFAULT_RECOVERY_TIMEOUT_MS,
+  } = {},
+) {
+  const canonicalOperationId = sanitizeDeletionOperationId(operationId)
+  if (!canonicalOperationId || typeof fetchImpl !== 'function') {
+    return {
+      receipt: null,
+      result: { success: false, error: 'Deletion recovery is unavailable.' },
+    }
+  }
+
+  const boundedTimeoutMs = Number.isFinite(timeoutMs)
+    ? Math.min(Math.max(timeoutMs, 1), MAX_RECOVERY_TIMEOUT_MS)
+    : DEFAULT_RECOVERY_TIMEOUT_MS
+  const abortController = typeof globalThis.AbortController === 'function'
+    ? new globalThis.AbortController()
+    : null
+  const timeoutError = new Error('Deletion recovery timed out.')
+  let timeoutId = null
+
+  try {
+    const request = (async () => {
+      const response = await fetchImpl(
+        `${String(apiBaseUrl).replace(/\/+$/, '')}/v1/privacy/delete-account/recover`,
+        {
+          method: 'POST',
+          credentials: 'omit',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deletion_operation_id: canonicalOperationId }),
+          ...(abortController ? { signal: abortController.signal } : {}),
+        },
+      )
+      let raw = null
+      try { raw = await response.json() } catch {}
+      const data = raw && typeof raw === 'object' && 'data' in raw
+        ? raw.data
+        : raw
+      const result = response.ok
+        ? { success: true, data, status: response.status }
+        : {
+            success: false,
+            data,
+            error: data?.error || raw?.error || `HTTP ${response.status}`,
+            status: response.status,
+          }
+      return {
+        receipt: result.success
+          ? sanitizeCompletedDeletionReceipt(result.data)
+          : null,
+        result,
+      }
+    })()
+    const timeout = new Promise((_, reject) => {
+      timeoutId = globalThis.setTimeout(() => {
+        abortController?.abort()
+        reject(timeoutError)
+      }, boundedTimeoutMs)
+    })
+    return await Promise.race([request, timeout])
+  } catch (error) {
+    return {
+      receipt: null,
+      result: {
+        success: false,
+        error: error === timeoutError
+          ? timeoutError.message
+          : error instanceof Error
+            ? error.message
+            : 'Deletion recovery failed.',
+      },
+    }
+  } finally {
+    if (timeoutId !== null) globalThis.clearTimeout(timeoutId)
+  }
 }
 
 export function isDeletionOutcomeAmbiguous(result) {

@@ -244,7 +244,7 @@ def test_reminder_operation_ids_are_unique_per_owner(app, client):
         None,
         "not-a-uuid",
         "00000000-0000-0000-0000-000000000000",
-        uuid4().hex,
+        "12345678123456781234567812345678",
     ),
 )
 def test_reminder_api_rejects_invalid_operation_ids(

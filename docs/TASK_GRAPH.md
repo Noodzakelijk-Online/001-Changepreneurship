@@ -1,6 +1,6 @@
 # Task Graph
 
-**Date:** 2026-07-29
+**Date:** 2026-08-01
 
 **PDF phase:** 086 — Task graph and dependency map
 
@@ -15,8 +15,9 @@ flowchart TD
   Config["Fail-closed production configuration"] --> Auth["Authentication and session restoration"]
   Auth --> Onboarding["Safe first-run and onboarding state"]
   Auth --> Workspace["Workspace membership, roles, and private invitations"]
-  Onboarding --> Assessment["Owner-scoped assessment save and resume"]
-  Assessment --> Canonical["Canonical venture, evidence, and readiness state"]
+  Onboarding --> Assessment["Owner-scoped assessment save, resume, and snapshot invalidation"]
+  Assessment --> Evidence["Fresh owned evidence and venture-scoped provenance"]
+  Evidence --> Canonical["Canonical venture, evidence, and readiness state"]
   Canonical --> Dashboard["Truthful dashboard, blockers, and next action"]
   Canonical --> Guidance["Deterministic or consented, metered guidance"]
   Dashboard --> Action["Owner-scoped proposed action"]
@@ -28,11 +29,11 @@ flowchart TD
   Stop --> Queue
   Queue --> External["Optional external executor"]
 
-  Auth --> Privacy["Consent, export, and deletion"]
+  Auth --> Privacy["Consent, export, and recoverable owner-fenced deletion"]
   Privacy --> Retention["Dry-run retention and legal holds"]
   Config --> Support["Metadata-only support bundle"]
 
-  Config --> Migration["PostgreSQL migration and data invariants"]
+  Config --> Migration["PostgreSQL migration, downgrade locks, and data invariants"]
   Config --> Compose["Canonical Compose stack"]
   Migration --> Compose
   Compose --> Browser["Playwright all/compat and four-viewport QA"]
@@ -47,25 +48,35 @@ flowchart TD
   Browser --> Candidate
   Support --> Candidate
   Candidate --> Clone["Clean-clone and graph refresh"]
-  Clone --> PR["Push final-closeout PR (number pending) and green required checks"]
+  Clone --> PR["Push final reviewed revision to PR #77 and obtain green required checks"]
   PR --> Oracle["Required Oracle audit with PR link"]
   Oracle --> Complete["Evidence-backed Phase 116 decision"]
 
   External -. "real provider/deployment/user/Stripe proof excluded" .-> Complete
 ```
 
+## Current Pushed-Gate State
+
+PR [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
+currently points to `40f9c8c090889c4df7d2c56ccdb4a650084be950`.
+[CI run 30708674100](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30708674100)
+is failing. The PostgreSQL boundary selection ended
+`39 passed, 1 failed, 1 error`; tracked `dist` consistency failed; and E2E
+ended `40 passed, 5 failed`. Later remediation is not frozen or pushed, so the final candidate node
+remains pending.
+
 ## Dependency Contract
 
 | Node | Current repository evidence | Required downstream evidence |
 | --- | --- | --- |
 | Configuration/auth | Production validation, explicit anonymous-route allowlist, missing/invalid-token inventory, session and origin guards | Final focused/full results for the frozen revision |
-| Assessment/canonical state | Backend persistence, stale-save protection, canonical artifact synchronization, collection constraints | Final regression plus running-stack save/resume journey |
+| Assessment/evidence/canonical state | Backend persistence, stale-save protection, failed-recomputation snapshot invalidation, rejection of founder self-validation and future/overflow dates, fresh `DIRECT`/`BEHAVIORAL` qualification, venture-scoped locked assumption projection, canonical artifact synchronization, and collection constraints | Final focused/PostgreSQL regression plus running-stack save/resume journey |
 | Dashboard/guidance | Per-source failure state, retry/export fail-closed behavior, consent/pricing/credit/provider-failure controls | Browser fault injection and required viewport review; real provider proof is excluded |
 | Workspace/review | Tenant membership, private invitation, reviewer roles, no self-review, decision audit | Final RBAC/race/browser result; independent user proof is excluded |
-| Queue/external action | Queue-only `202` contract, worker process, leases, claim fencing, bounded retries, stable idempotency, receipt reconciliation, signed callbacks, revocation cleanup, operator stop | Final worker/action/E2E results; real delivery/deployed-worker proof is excluded |
-| Privacy/retention/support | Export/delete/consent controls, bounded rerun-safe legal-hold retention, metadata-only consented support bundle; isolated PostgreSQL restore and retention passed | Legal/process approval remains an operational release gate |
-| Migration/Compose/browser | Single migration head, PostgreSQL 16 upgrade/downgrade/re-upgrade, no-drift check, concurrency and restore evidence; local 200,000-row query plans without temp spill and below-one-second sampled queries; canonical Compose and Playwright runners | `all`/`compat` runs, four-viewport results, clean artifact diff, and preservation or affected-source rerun of the database evidence |
-| Candidate/PR/Oracle | Matrix, verification, trace, graph, normal review workflow | Frozen commit, clean clone, refreshed graph, green PR checks, Oracle verdict, and accepted remediation |
+| Queue/external action | Queue-only `202` contract, worker process, leases, claim fencing, bounded retries, stable idempotency, pre-mutation outcome validation, atomic action/evidence/VOS rollback, receipt reconciliation, signed callbacks, revocation cleanup, operator stop | Final focused worker/action/E2E results; real delivery/deployed-worker proof is excluded |
+| Privacy/retention/support | Export/delete/consent controls, deletion pre-dispatch recovery-state storage, stale owner/session response fencing, bounded rerun-safe legal-hold retention, and metadata-only consented support bundle; prior local PostgreSQL restore/retention evidence exists | Final focused/browser evidence; legal/process approval remains an operational release gate |
+| Migration/Compose/browser | Single migration head, downgrade locks that preserve owner-audit/provenance evidence, prior local PostgreSQL upgrade/downgrade/no-drift/concurrency/restore/query-plan evidence, and canonical Compose/Playwright runners | Exact-candidate reconciliation of affected database evidence, `all`/`compat`, four-viewport results, and clean artifact diff |
+| Candidate/PR/Oracle | Matrix, verification, trace, graph, normal review workflow; PR #77 exists with failing pushed `40f9c8c` evidence | Frozen final commit, clean clone, refreshed graph, green PR #77 checks, Oracle verdict, and accepted remediation |
 
 ## Scope Exceptions
 

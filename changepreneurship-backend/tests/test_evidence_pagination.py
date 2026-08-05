@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta
 
+import pytest
 from sqlalchemy import event
+from sqlalchemy.exc import IntegrityError
 
 from src.models.assessment import User, UserSession, db
 from src.models.ecosystem import EvidenceLedgerEntry
@@ -121,8 +123,6 @@ def test_evidence_summary_is_owner_scoped_and_independent_of_filters_and_pages(a
                 strength='BELIEF',
                 description='Old founder belief',
                 stale_at=now - timedelta(days=1),
-                externally_validated=True,
-                validated_by='Ledger reviewer',
             ),
             EvidenceLedgerEntry(
                 user_id=user_id,
@@ -137,8 +137,6 @@ def test_evidence_summary_is_owner_scoped_and_independent_of_filters_and_pages(a
                 strength='BEHAVIORAL',
                 description='Other owner signal',
                 stale_at=now - timedelta(days=1),
-                externally_validated=True,
-                validated_by='Other reviewer',
             ),
         ])
         db.session.commit()
@@ -154,7 +152,7 @@ def test_evidence_summary_is_owner_scoped_and_independent_of_filters_and_pages(a
     assert data['summary']['total'] == 3
     assert data['summary']['direct_count'] == 1
     assert data['summary']['stale_count'] == 1
-    assert data['summary']['validated_count'] == 1
+    assert data['summary']['fresh_count'] == 2
     assert data['summary']['strength_distribution']['by_strength'] == {
         'AI_RESEARCH': 0,
         'BEHAVIORAL': 0,
@@ -178,12 +176,100 @@ def test_evidence_create_rejects_caller_supplied_validation_state(app, client):
     })
 
     assert response.status_code == 400
-    assert 'cannot be pre-validated' in response.get_json()['error']
+    assert 'cannot be self-validated' in response.get_json()['error']
     with app.app_context():
         assert EvidenceLedgerEntry.query.filter_by(user_id=user_id).count() == 0
 
 
-def test_evidence_validation_requires_owner_and_validator_identity(app, client):
+@pytest.mark.parametrize('collected_at', [
+    (datetime.utcnow().date() + timedelta(days=1)).isoformat(),
+    '9999-12-31',
+])
+def test_evidence_create_rejects_future_or_overflowing_collected_at(
+    app,
+    client,
+    collected_at,
+):
+    user_id, headers = _headers(app)
+
+    response = client.post('/api/v1/evidence', headers=headers, json={
+        'evidence_type': 'customer_interview',
+        'strength': 'DIRECT',
+        'description': 'A signal dated beyond the accepted range',
+        'collected_at': collected_at,
+    })
+
+    assert response.status_code == 400
+    assert 'collected_at' in response.get_json()['error']
+    with app.app_context():
+        assert EvidenceLedgerEntry.query.filter_by(user_id=user_id).count() == 0
+
+
+def test_stale_direct_evidence_does_not_project_phase4_unlock(app, client):
+    _user_id, headers = _headers(app)
+    collected_at = (
+        datetime.utcnow().date() - timedelta(days=181)
+    ).isoformat()
+
+    response = client.post('/api/v1/evidence', headers=headers, json={
+        'evidence_type': 'customer_interview',
+        'strength': 'DIRECT',
+        'description': 'An old customer interview',
+        'collected_at': collected_at,
+    })
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data['entry']['is_stale'] is True
+    assert data['changes_decision']['would_change'] is False
+    assert data['changes_decision']['projected_decision'] == 'NO_CHANGE'
+    assert 'unlock' not in data['changes_decision']['reason'].casefold()
+
+
+def test_only_the_first_fresh_direct_evidence_projects_phase4_unlock(app, client):
+    _user_id, headers = _headers(app)
+    payload = {
+        'evidence_type': 'customer_interview',
+        'strength': 'DIRECT',
+        'description': 'A current customer interview',
+    }
+
+    first = client.post('/api/v1/evidence', headers=headers, json=payload)
+    second = client.post('/api/v1/evidence', headers=headers, json={
+        **payload,
+        'description': 'A second current customer interview',
+    })
+
+    assert first.status_code == 201
+    assert first.get_json()['changes_decision'] == {
+        'would_change': True,
+        'current_decision': 'MISSING_DIRECT_EVIDENCE',
+        'projected_decision': 'UNLOCK_PHASE_4',
+        'reason': (
+            'This DIRECT evidence is the first direct customer signal. '
+            'Phase 4 (Business Pillars) will unlock.'
+        ),
+    }
+    assert second.status_code == 201
+    assert second.get_json()['changes_decision']['would_change'] is False
+    assert second.get_json()['changes_decision']['projected_decision'] == 'NO_CHANGE'
+
+
+def test_evidence_table_rejects_self_asserted_validation_state(app):
+    user_id, _headers_value = _headers(app)
+    with app.app_context(), pytest.raises(IntegrityError):
+        db.session.add(EvidenceLedgerEntry(
+            user_id=user_id,
+            evidence_type='mentor_feedback',
+            strength='BELIEF',
+            description='Founder-entered validation claim',
+            externally_validated=True,
+            validated_by='Claimed reviewer',
+        ))
+        db.session.commit()
+
+
+def test_evidence_has_no_founder_validation_endpoint(app, client):
     owner_id, owner_headers = _headers(app)
     with app.app_context():
         other = User(
@@ -209,25 +295,23 @@ def test_evidence_validation_requires_owner_and_validator_identity(app, client):
         entry_id = entry.id
 
     other_headers = {'Authorization': 'Bearer ledger-validator-other-token'}
-    assert client.post(
+    other_response = client.post(
         f'/api/v1/evidence/{entry_id}/validate',
         headers=other_headers,
         json={'validated_by': 'Wrong owner'},
-    ).status_code == 404
-    assert client.post(
-        f'/api/v1/evidence/{entry_id}/validate',
-        headers=owner_headers,
-        json={'validated_by': '   '},
-    ).status_code == 400
-
-    response = client.post(
+    )
+    owner_response = client.post(
         f'/api/v1/evidence/{entry_id}/validate',
         headers=owner_headers,
         json={'validated_by': 'Independent reviewer'},
     )
-    assert response.status_code == 200
-    assert response.get_json()['entry']['externally_validated'] is True
-    assert response.get_json()['entry']['validated_by'] == 'Independent reviewer'
+
+    assert other_response.status_code == 405
+    assert owner_response.status_code == 405
+    with app.app_context():
+        stored = db.session.get(EvidenceLedgerEntry, entry_id)
+        assert stored.externally_validated is False
+        assert stored.validated_by is None
 
 
 def test_evidence_list_derives_rows_summary_and_gaps_from_one_owner_snapshot(app, client):

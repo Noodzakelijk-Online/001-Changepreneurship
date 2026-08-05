@@ -89,8 +89,6 @@ def get_executive_summary():
     })
 
 
-@dashboard_bp.route('/api/dashboard/executive-summary/refresh', methods=['POST'])
-@cross_origin()
 def refresh_executive_summary():
     """Refresh dashboard data for authenticated user"""
     user, user_session, error, status_code = verify_session_token()
@@ -118,8 +116,6 @@ def refresh_executive_summary():
     })
 
 
-@dashboard_bp.route('/api/dashboard/sub-element/<element_key>', methods=['GET'])
-@cross_origin()
 def get_sub_element_details(element_key):
     """Get detailed data for specific business sub-element"""
     # Use proper session authentication
@@ -145,8 +141,6 @@ def get_sub_element_details(element_key):
     })
 
 
-@dashboard_bp.route('/api/dashboard/metrics', methods=['GET'])
-@cross_origin()
 def get_dashboard_metrics():
     """Get aggregated dashboard metrics for the authenticated user."""
     user, user_session, error, status_code = verify_session_token()
@@ -200,8 +194,6 @@ def dashboard_health_check():
             'error': 'Dashboard health check failed'
         }), 500
 
-@dashboard_bp.route('/api/dashboard/sub-elements', methods=['GET'])
-@cross_origin()
 def get_all_sub_elements():
     """
     Get list of all available sub-elements with basic info
@@ -238,8 +230,6 @@ def get_all_sub_elements():
             'error': 'Failed to retrieve sub-elements list'
         }), 500
 
-@dashboard_bp.route('/api/dashboard/insights', methods=['GET'])
-@cross_origin()
 def get_ai_insights():
     """Get AI insights for the authenticated user."""
     user, user_session, error, status_code = verify_session_token()

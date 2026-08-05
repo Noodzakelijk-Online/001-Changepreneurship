@@ -144,8 +144,6 @@ def upsert_business_dev():
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase6/readiness ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase6_bp.route('/phase6/readiness', methods=['GET'])
-@limiter.limit('60 per hour')
 def readiness():
     user, _s, error, code = verify_session_token()
     if error:

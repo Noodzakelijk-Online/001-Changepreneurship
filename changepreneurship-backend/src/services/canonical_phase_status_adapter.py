@@ -17,7 +17,7 @@ Usage:
     adapter.get_phase_progress_display('market_research') # → {'percentage': 100, 'form_completed': True, ...}
     adapter.get_current_phase()                    # → 'market_research'
     adapter.get_next_phase()                       # → 'business_pillars'
-    adapter.get_evidence_status(strength, externally_validated) # → 'VALIDATING'
+    adapter.get_evidence_status(strength)             # → 'VALIDATING'
 
 Architecture:
   - ALL data comes from VentureStateService.get_or_compute(user_id)
@@ -54,7 +54,7 @@ EVIDENCE_STATUS_MAP = {
 }
 
 # Which evidence statuses count for phase direct-evidence gates
-EVIDENCE_COUNTS_FOR_DIRECT_GATE = {'VALIDATING', 'VALIDATED'}
+EVIDENCE_COUNTS_FOR_DIRECT_GATE = {'VALIDATING'}
 
 
 class CanonicalPhaseStatusAdapter:
@@ -191,24 +191,20 @@ class CanonicalPhaseStatusAdapter:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def get_evidence_status(strength: str, externally_validated: bool = False) -> str:
+    def get_evidence_status(strength: str) -> str:
         """
         Map evidence strength → canonical evidence_status.
         Per canonical_state_contract.md §Evidence Status.
-
-        externally_validated=True always returns 'VALIDATED' regardless of strength.
         """
-        if externally_validated:
-            return 'VALIDATED'
         return EVIDENCE_STATUS_MAP.get(strength or 'BELIEF', 'WEAK')
 
     @staticmethod
-    def evidence_counts_for_direct_gate(strength: str, externally_validated: bool = False) -> bool:
+    def evidence_counts_for_direct_gate(strength: str) -> bool:
         """
         True if this evidence item counts toward the DIRECT evidence gate.
-        Only DIRECT + BEHAVIORAL (or externally_validated) count.
+        Only DIRECT + BEHAVIORAL count.
         """
-        status = CanonicalPhaseStatusAdapter.get_evidence_status(strength, externally_validated)
+        status = CanonicalPhaseStatusAdapter.get_evidence_status(strength)
         return status in EVIDENCE_COUNTS_FOR_DIRECT_GATE
 
     # ------------------------------------------------------------------

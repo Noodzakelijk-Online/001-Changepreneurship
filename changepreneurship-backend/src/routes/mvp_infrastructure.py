@@ -556,7 +556,6 @@ def approve_action(action_id):
         return _action_operation_failure(user.id, action_id, "approve", exc)
 
 
-@mvp_bp.route("/actions/<int:action_id>/reject", methods=["POST"])
 def reject_action(action_id):
     user, error_response = _current_user_or_error()
     if error_response:
@@ -576,7 +575,6 @@ def reject_action(action_id):
         return _action_operation_failure(user.id, action_id, "reject", exc)
 
 
-@mvp_bp.route("/actions/<int:action_id>/cancel", methods=["POST"])
 def cancel_action(action_id):
     user, error_response = _current_user_or_error()
     if error_response:

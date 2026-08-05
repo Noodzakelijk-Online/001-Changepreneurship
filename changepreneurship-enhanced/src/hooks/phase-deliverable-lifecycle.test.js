@@ -9,6 +9,10 @@ import {
 } from './phaseDeliverableLifecycle.js'
 
 const hookSource = readFileSync(new URL('./usePhaseDeliverable.js', import.meta.url), 'utf8')
+const phase4Source = readFileSync(
+  new URL('../components/assessment/BusinessPillarsPlanning.jsx', import.meta.url),
+  'utf8',
+)
 
 test('a failed authoritative GET stays an error and cannot auto-generate', () => {
   const outcome = resolveDeliverableLoadResult(
@@ -171,7 +175,10 @@ test('retry re-runs the GET and unmount flushes pending dedicated answers', () =
   assert.match(hookSource, /const syncResult = await flush\(loadSession\)/)
   assert.match(hookSource, /isPhaseDeliverableDirty\(saveChannel\)/)
   assert.match(hookSource, /enqueuePhaseDeliverableGeneration\(saveChannel/)
-  assert.match(hookSource, /deliverableRevision === responseRevision \? deliverable : null/)
+  assert.match(
+    hookSource,
+    /deliverableRevision === responseRevision[\s\S]*canUseDeliverable\(deliverable\)[\s\S]*\? deliverable : null/,
+  )
 })
 
 test('phase advancement requires a usable, authoritative deliverable', () => {
@@ -205,4 +212,18 @@ test('phase advancement requires a usable, authoritative deliverable', () => {
       false,
     )
   }
+})
+
+test('phase 4 saves questionnaire answers and generates its canonical blueprint before advancing', () => {
+  assert.match(hookSource, /buildSavePayload\(batch\.responses\)/)
+  assert.match(phase4Source, /dataEndpoint: '\/v1\/phase4\/pillars'/)
+  assert.match(phase4Source, /submitEndpoint: '\/v1\/phase4\/submit'/)
+  assert.match(phase4Source, /resultEndpoint: '\/v1\/phase4\/blueprint'/)
+  assert.match(phase4Source, /syncResponse\(questionId, answer\)/)
+  assert.match(phase4Source, /if \(!canAdvance\) return/)
+  assert.match(phase4Source, /await flushDedicatedSave\(\)/)
+  assert.match(
+    phase4Source,
+    /canUseDeliverable: blueprint => blueprint\?\.ready_for_concept_testing === true/,
+  )
 })

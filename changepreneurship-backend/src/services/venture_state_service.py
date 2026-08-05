@@ -26,7 +26,12 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.models.assessment import db, Assessment, AssessmentResponse
+from src.models.assessment import (
+    db,
+    Assessment,
+    AssessmentResponse,
+    lock_user_rows_for_update,
+)
 from src.models.user_action import UserAction, BlockerEvent
 from src.models.venture_record import VentureRecord, EVIDENCE_STRENGTH_ORDER
 from src.models.ecosystem import VentureStateSnapshot, EvidenceLedgerEntry
@@ -94,6 +99,10 @@ class VentureStateService:
           - after every evidence add (via route hooks)
         """
         try:
+            # Refreshes are derived from mutable owner state. Serialize the
+            # build and snapshot write on the stable owner row so a slower
+            # refresh cannot overwrite a newer submission's state.
+            lock_user_rows_for_update({user_id})
             state = self._build_state(user_id)
             self._persist_snapshot(user_id, state)
             state['_cache_hit'] = False
@@ -536,16 +545,12 @@ class VentureStateService:
         self, user_id: int, venture_id: Optional[int]
     ) -> bool:
         """
-        Returns True if user has ≥1 EvidenceLedgerEntry with DIRECT or BEHAVIORAL strength.
+        Returns True if user has fresh DIRECT or BEHAVIORAL evidence.
         CEO rule: AI research (strength=AI_RESEARCH) does NOT count for Phase 4 gate.
         S1-3 fix: query by user_id only (same as evidence API route and EvidenceAnalysisService).
         """
         for item in EvidenceLedgerEntry.query.filter_by(user_id=user_id).all():
-            try:
-                idx = EVIDENCE_STRENGTH_ORDER.index(item.strength)
-            except ValueError:
-                idx = 0
-            if idx >= PHASE4_MIN_EVIDENCE_STRENGTH:
+            if item.counts_for_direct_gate:
                 return True
         return False
 
@@ -637,6 +642,7 @@ class VentureStateService:
         items = EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
 
         by_strength = {s: 0 for s in EVIDENCE_STRENGTH_ORDER}
+        fresh_by_strength = {s: 0 for s in EVIDENCE_STRENGTH_ORDER}
         stale_count = 0
         now = datetime.utcnow()
         for item in items:
@@ -645,10 +651,12 @@ class VentureStateService:
             stale_at = getattr(item, 'stale_at', None)
             if stale_at and stale_at <= now:
                 stale_count += 1
+            elif item.strength in fresh_by_strength:
+                fresh_by_strength[item.strength] += 1
 
         total = len(items)
         strong = sum(
-            by_strength.get(s, 0)
+            fresh_by_strength.get(s, 0)
             for s in ('DIRECT', 'BEHAVIORAL')
         )
         return {
@@ -657,8 +665,8 @@ class VentureStateService:
             'by_strength': by_strength,
             'has_direct_evidence': strong > 0,
             # T3: explicit named fields for canonical summary
-            'direct_count': by_strength.get('DIRECT', 0),
-            'behavioral_count': by_strength.get('BEHAVIORAL', 0),
+            'direct_count': fresh_by_strength.get('DIRECT', 0),
+            'behavioral_count': fresh_by_strength.get('BEHAVIORAL', 0),
             'ai_research_count': by_strength.get('AI_RESEARCH', 0),
             'stale_count': stale_count,
             # T3-fix: populated in _build_state after missing_evidence is computed

@@ -34,8 +34,6 @@ _benchmark_svc  = BenchmarkIntelligenceService()
 # ---------------------------------------------------------------------------
 # GET /api/v1/progress/dashboard
 # ---------------------------------------------------------------------------
-@progress_bp.route('/progress/dashboard', methods=['GET'])
-@limiter.limit('120 per hour')
 def get_dashboard():
     """Full user progress dashboard."""
     user, session, error, code = verify_session_token()
@@ -95,8 +93,6 @@ def get_phases():
 # ---------------------------------------------------------------------------
 # GET /api/v1/progress/current-phase
 # ---------------------------------------------------------------------------
-@progress_bp.route('/progress/current-phase', methods=['GET'])
-@limiter.limit('300 per hour')
 def get_current_phase():
     """Returns the current/active phase summary — proxies VentureState (single source of truth)."""
     user, session, error, code = verify_session_token()
@@ -193,8 +189,6 @@ def get_blockers():
 # ---------------------------------------------------------------------------
 # POST /api/v1/benchmark/outcome
 # ---------------------------------------------------------------------------
-@progress_bp.route('/benchmark/outcome', methods=['POST'])
-@limiter.limit('20 per hour')
 def record_benchmark_outcome():
     """
     Record an anonymised benchmark outcome.

@@ -17,8 +17,6 @@ from src.utils.limiter import limiter
 credits_bp = Blueprint('credits', __name__)
 
 
-@credits_bp.route('/credits/balance', methods=['GET'])
-@limiter.limit('120 per hour')
 def get_balance():
     user, _s, error, code = verify_session_token()
     if error:

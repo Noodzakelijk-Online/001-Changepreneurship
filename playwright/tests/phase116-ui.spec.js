@@ -13,6 +13,17 @@ const json = (route, body, status = 200) => route.fulfill({
   body: JSON.stringify(body),
 })
 
+async function installReminderOperationId(page) {
+  await page.addInitScript(() => {
+    if (typeof globalThis.crypto.randomUUID !== 'function') {
+      Object.defineProperty(globalThis.crypto, 'randomUUID', {
+        configurable: true,
+        value: () => '00000000-0000-4000-8000-000000000001',
+      })
+    }
+  })
+}
+
 const defaultVentureState = {
   blockers: [],
   phase_gates: {
@@ -519,8 +530,10 @@ test('@phase116 workspace invitation survives the login handoff without URL leak
 
 test('@phase116 notification reminders can be scheduled and cancelled', async ({ page }) => {
   let scheduledBody = null
+  let scheduledReminder = null
   let cancelledReminderId = null
 
+  await installReminderOperationId(page)
   await installAuthenticatedApi(page, {
     handle: async ({ route, request, path }) => {
       if (path === '/api/v1/notifications') {
@@ -528,26 +541,33 @@ test('@phase116 notification reminders can be scheduled and cancelled', async ({
         return true
       }
       if (path === '/api/v1/notifications/reminders' && request.method() === 'GET') {
-        await json(route, { data: { reminders: [] } })
+        await json(route, {
+          data: {
+            reminders: scheduledReminder ? [scheduledReminder] : [],
+            pagination: { limit: 50, next_cursor: null },
+          },
+        })
         return true
       }
       if (path === '/api/v1/notifications/reminders' && request.method() === 'POST') {
         scheduledBody = request.postDataJSON()
+        scheduledReminder = {
+          id: 505,
+          title: scheduledBody.title,
+          due_at: scheduledBody.due_at,
+          recurrence_seconds: scheduledBody.recurrence_seconds,
+          status: 'SCHEDULED',
+        }
         await json(route, {
           data: {
-            reminder: {
-              id: 505,
-              title: scheduledBody.title,
-              due_at: scheduledBody.due_at,
-              recurrence_seconds: scheduledBody.recurrence_seconds,
-              status: 'PENDING',
-            },
+            reminder: scheduledReminder,
           },
         }, 201)
         return true
       }
       if (path === '/api/v1/notifications/reminders/505/cancel') {
         cancelledReminderId = 505
+        scheduledReminder = null
         await json(route, { data: { reminder: { id: 505, status: 'CANCELLED' } } })
         return true
       }
@@ -562,7 +582,7 @@ test('@phase116 notification reminders can be scheduled and cancelled', async ({
   await page.getByLabel('Repeat').selectOption('604800')
   await page.getByRole('button', { name: 'Schedule a reminder', exact: true }).click()
 
-  const reminderList = page.getByRole('list', { name: 'Scheduled reminders' })
+  const reminderList = page.getByRole('list', { name: 'Scheduled and failed reminders', exact: true })
   await expect(reminderList).toContainText('Review customer interview notes')
   expect(scheduledBody.title).toBe('Review customer interview notes')
   expect(scheduledBody.recurrence_seconds).toBe(604800)
@@ -576,7 +596,7 @@ test('@phase116 notification reminders can be scheduled and cancelled', async ({
   expect(cancelledReminderId).toBe(505)
 })
 
-test('@phase116 reminder cursor preserves rows across retry, delivery shifts, and cancellation', async ({ page }) => {
+test('@phase116 reminder cursor retries and restarts safely after scheduling and cancellation', async ({ page }) => {
   const unexpectedConsoleErrors = []
   page.on('console', message => {
     if (['error', 'warning'].includes(message.type()) && !message.text().includes('503')) {
@@ -590,16 +610,23 @@ test('@phase116 reminder cursor preserves rows across retry, delivery shifts, an
     due_at: '2099-01-02T09:30:00Z',
     status: 'SCHEDULED',
   })
-  const firstCursorReminders = Array.from({ length: 50 }, (_, index) => reminderFor(index + 1))
+  const originalReminders = Array.from({ length: 101 }, (_, index) => reminderFor(index + 1))
   const reminderCursorRequests = []
   let cursorOneAttempts = 0
   let reminderWasCancelled = false
   let scheduledBody = null
   let scheduledReminder = null
+  let reminderRevision = 1
   let releaseCancellation = () => {}
   let markCancellationStarted = () => {}
   const cancellationStarted = new Promise(resolve => { markCancellationStarted = resolve })
+  const currentReminders = () => [
+    ...originalReminders.filter(reminder => !reminderWasCancelled || reminder.id !== 51),
+    ...(scheduledReminder ? [scheduledReminder] : []),
+  ]
+  const cursorFor = offset => `cursor-after-${offset}-r${reminderRevision}`
 
+  await installReminderOperationId(page)
   await installAuthenticatedApi(page, {
     handle: async ({ route, request, url, path }) => {
       if (path === '/api/v1/notifications') {
@@ -612,42 +639,30 @@ test('@phase116 reminder cursor preserves rows across retry, delivery shifts, an
         expect(url.searchParams.get('limit')).toBe('50')
         expect(url.searchParams.has('page')).toBe(false)
         expect(url.searchParams.has('per_page')).toBe(false)
-        if (requestedCursor === 'cursor-after-50') {
+        if (requestedCursor === 'cursor-after-50-r1') {
           cursorOneAttempts += 1
           if (cursorOneAttempts === 1) {
             await json(route, { error: 'Cursor page unavailable' }, 503)
-          } else {
-            await json(route, {
-              data: {
-                reminders: Array.from({ length: 50 }, (_, index) => reminderFor(index + 51)),
-                pagination: {
-                  limit: 50,
-                  next_cursor: 'cursor-after-100',
-                },
-              },
-            })
+            return true
           }
-          return true
         }
-        if (requestedCursor === 'cursor-after-100') {
-          expect(reminderWasCancelled).toBe(true)
-          expect(scheduledReminder).not.toBeNull()
-          await json(route, {
-            data: {
-              reminders: [reminderFor(101)],
-              pagination: {
-                limit: 50,
-                next_cursor: null,
-              },
-            },
-          })
-          return true
+
+        let offset = 0
+        if (requestedCursor !== null) {
+          if (requestedCursor === cursorFor(50)) offset = 50
+          else if (requestedCursor === cursorFor(100)) offset = 100
+          else throw new Error(`Unexpected or stale reminder cursor: ${requestedCursor}`)
         }
-        expect(requestedCursor).toBeNull()
+        const records = currentReminders()
+        const pageRecords = records.slice(offset, offset + 50)
+        const nextOffset = offset + 50
         await json(route, {
           data: {
-            reminders: firstCursorReminders,
-            pagination: { limit: 50, next_cursor: 'cursor-after-50' },
+            reminders: pageRecords,
+            pagination: {
+              limit: 50,
+              next_cursor: records.length > nextOffset ? cursorFor(nextOffset) : null,
+            },
           },
         })
         return true
@@ -661,6 +676,7 @@ test('@phase116 reminder cursor preserves rows across retry, delivery shifts, an
           recurrence_seconds: scheduledBody.recurrence_seconds,
           status: 'SCHEDULED',
         }
+        reminderRevision += 1
         await json(route, { data: { reminder: scheduledReminder } }, 201)
         return true
       }
@@ -668,6 +684,7 @@ test('@phase116 reminder cursor preserves rows across retry, delivery shifts, an
         markCancellationStarted()
         await new Promise(resolve => { releaseCancellation = resolve })
         reminderWasCancelled = true
+        reminderRevision += 1
         await json(route, { data: { reminder: { id: 51, status: 'CANCELLED' } } })
         return true
       }
@@ -681,7 +698,7 @@ test('@phase116 reminder cursor preserves rows across retry, delivery shifts, an
   await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible()
   await page.locator('summary').filter({ hasText: /^Schedule a reminder$/ }).click()
 
-  const reminderList = page.getByRole('list', { name: 'Scheduled reminders' })
+  const reminderList = page.getByRole('list', { name: 'Scheduled and failed reminders', exact: true })
   await expect(reminderList.getByRole('listitem')).toHaveCount(50)
   await page.getByRole('button', { name: 'Load more' }).click()
 
@@ -689,49 +706,62 @@ test('@phase116 reminder cursor preserves rows across retry, delivery shifts, an
   await expect(reminderList.getByRole('listitem')).toHaveCount(50)
   await page.getByRole('button', { name: 'Try again' }).click()
 
-  const cancellingReminder = reminderList.getByRole('listitem').filter({ hasText: 'Reminder 51' })
-  await expect(cancellingReminder).toBeVisible()
   await expect(reminderList.getByRole('listitem')).toHaveCount(100)
   expect(cursorOneAttempts).toBe(2)
-  expect(reminderCursorRequests.filter(cursor => cursor === 'cursor-after-50')).toHaveLength(2)
-  expect(reminderCursorRequests).not.toContain('cursor-after-100')
+  expect(reminderCursorRequests.filter(cursor => cursor === 'cursor-after-50-r1')).toHaveLength(2)
+  expect(reminderCursorRequests).not.toContain('cursor-after-100-r1')
 
   await page.getByLabel('What should we remind you about?').fill('Scheduled tail reminder')
   await page.getByLabel('When').fill('2100-01-02T09:30')
   await page.getByRole('button', { name: 'Schedule a reminder', exact: true }).click()
 
-  await expect(reminderList.getByRole('listitem')).toHaveCount(101)
-  await expect(reminderList.getByText('Scheduled tail reminder', { exact: true })).toBeVisible()
+  await expect(page.locator('div[aria-live="polite"].sr-only')).toHaveText('Reminder scheduled.')
+  await expect(reminderList.getByRole('listitem')).toHaveCount(50)
+  await expect(reminderList.getByText('Scheduled tail reminder', { exact: true })).toHaveCount(0)
   expect(scheduledBody.title).toBe('Scheduled tail reminder')
   expect(scheduledBody.due_at).toMatch(/^2100-01-02T/)
   expect(scheduledBody.operation_id).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   )
 
+  await page.getByRole('button', { name: 'Load more' }).click()
+  await expect(reminderList.getByRole('listitem')).toHaveCount(100)
+  const cancellingReminder = reminderList.getByRole('listitem').filter({ hasText: 'Reminder 51' })
+  await expect(cancellingReminder).toBeVisible()
   await cancellingReminder.getByRole('button', { name: 'Cancel' }).click()
   await cancellationStarted
   await expect(cancellingReminder.getByRole('button', { name: 'Cancelling…' })).toBeVisible()
   releaseCancellation()
   await expect(cancellingReminder).toBeHidden()
-  await expect(reminderList.getByRole('listitem')).toHaveCount(100)
+  await expect(reminderList.getByRole('listitem')).toHaveCount(50)
 
   const requestsBeforeFinalCursor = reminderCursorRequests.length
   await page.getByRole('button', { name: 'Load more' }).click()
+  await expect(reminderList.getByRole('listitem')).toHaveCount(100)
+  await page.getByRole('button', { name: 'Load more' }).click()
   await expect(reminderList.getByRole('listitem')).toHaveCount(101)
   await expect(reminderList.getByText('Reminder 101', { exact: true })).toBeVisible()
+  await expect(reminderList.getByText('Scheduled tail reminder', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Load more' })).toBeHidden()
   expect(cursorOneAttempts).toBe(2)
-  expect(reminderCursorRequests.slice(requestsBeforeFinalCursor)).toEqual(['cursor-after-100'])
-  expect(await reminderList.locator('li > span > span').allTextContents()).toEqual([
+  expect(reminderCursorRequests.slice(requestsBeforeFinalCursor)).toEqual([
+    'cursor-after-50-r3',
+    'cursor-after-100-r3',
+  ])
+  expect(await reminderList.locator('li > div > span > span').allTextContents()).toEqual([
     ...Array.from({ length: 50 }, (_, index) => `Reminder ${index + 1}`),
     ...Array.from({ length: 50 }, (_, index) => `Reminder ${index + 52}`),
     'Scheduled tail reminder',
   ])
   expect(reminderCursorRequests).toEqual([
     null,
-    'cursor-after-50',
-    'cursor-after-50',
-    'cursor-after-100',
+    'cursor-after-50-r1',
+    'cursor-after-50-r1',
+    null,
+    'cursor-after-50-r2',
+    null,
+    'cursor-after-50-r3',
+    'cursor-after-100-r3',
   ])
   expect(unexpectedConsoleErrors).toEqual([])
 })
@@ -776,11 +806,11 @@ test('@phase116 AI rate-limit cooldown blocks early retry and explains recovery'
         await route.fulfill({
           status: 429,
           contentType: 'application/json',
-          headers: { 'Retry-After': '2' },
+          headers: { 'Retry-After': '10' },
           body: JSON.stringify({
             error: 'Too many requests',
             code: 'RATE_LIMITED',
-            retry_after_seconds: 2,
+            retry_after_seconds: 10,
           }),
         })
       } else {
@@ -804,9 +834,7 @@ test('@phase116 AI rate-limit cooldown blocks early retry and explains recovery'
   await expect(cooldownStatus).toHaveText(
     'The request limit was reached. Wait for the countdown before retrying.',
   )
-  const retryButton = page.getByRole('button', {
-    name: 'The request limit was reached. Wait for the countdown before retrying.',
-  })
+  const retryButton = page.getByRole('button', { name: /^Retry in \d+s$/ })
   await expect(retryButton).toBeDisabled()
 
   const desktopScreenshot = testInfo.outputPath('ai-rate-limit-desktop.png')
@@ -820,7 +848,7 @@ test('@phase116 AI rate-limit cooldown blocks early retry and explains recovery'
 
   await expect(cooldownStatus).toHaveText(
     'The cooldown is complete. It is safe to retry.',
-    { timeout: 4_000 },
+    { timeout: 12_000 },
   )
   await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
@@ -1339,7 +1367,7 @@ function evidenceSnapshot(entries) {
       total: entries.length,
       direct_count: directCount,
       stale_count: entries.filter(entry => entry.is_stale).length,
-      validated_count: entries.filter(entry => entry.externally_validated).length,
+      fresh_count: entries.filter(entry => !entry.is_stale).length,
       strength_distribution: distribution,
     },
     gaps: {
@@ -1363,8 +1391,6 @@ const evidenceEntry = (overrides = {}) => ({
   source_url: null,
   collected_at: '2026-08-01',
   created_at: '2026-08-01T12:00:00Z',
-  externally_validated: false,
-  validated_by: null,
   is_stale: false,
   ...overrides,
 })
@@ -1389,7 +1415,7 @@ test('@phase116 evidence first-load failure never fabricates zero totals', async
   await page.goto('/evidence-ledger')
 
   await expect(page.getByRole('alert')).toContainText('Evidence could not be loaded')
-  for (const label of ['Ledger total', 'Direct/Behavioral', 'Stale items', 'Validated']) {
+  for (const label of ['Ledger total', 'Direct/Behavioral', 'Fresh items', 'Stale items']) {
     await expect(page.getByText(label, { exact: true }).locator('..').locator('p').first()).toHaveText('—')
   }
   await expect(page.getByText('Results unavailable')).toBeVisible()
@@ -1426,31 +1452,22 @@ test('@phase116 evidence refresh failure retains one truthful stale snapshot', a
   await expect(page.getByText('Evidence base looks good')).toBeVisible()
 })
 
-test('@phase116 evidence validation failure preserves input and supports retry', async ({ page }) => {
+test('@phase116 evidence ledger never offers founder self-validation', async ({ page }) => {
   let validateAttempts = 0
-  let validated = false
-  const entry = evidenceEntry({ description: 'Awaiting external review' })
+  const entry = evidenceEntry({
+    description: 'Observed customer evidence',
+    externally_validated: true,
+    validated_by: 'Founder-entered reviewer',
+  })
   await installAuthenticatedApi(page, {
-    handle: async ({ route, request, path }) => {
+    handle: async ({ route, path }) => {
       if (path === '/api/v1/evidence') {
-        await json(route, {
-          data: evidenceSnapshot([{
-            ...entry,
-            externally_validated: validated,
-            validated_by: validated ? 'Independent reviewer' : null,
-          }]),
-        })
+        await json(route, { data: evidenceSnapshot([entry]) })
         return true
       }
       if (path === `/api/v1/evidence/${entry.id}/validate`) {
-        expect(request.method()).toBe('POST')
         validateAttempts += 1
-        if (validateAttempts === 1) {
-          await json(route, { error: 'Validation service unavailable' }, 503)
-        } else {
-          validated = true
-          await json(route, { data: { entry: { ...entry, externally_validated: true } } })
-        }
+        await json(route, { error: 'Founder validation is forbidden' }, 404)
         return true
       }
       return false
@@ -1458,18 +1475,11 @@ test('@phase116 evidence validation failure preserves input and supports retry',
   })
 
   await page.goto('/evidence-ledger')
-  await page.getByRole('button', { name: 'Validate', exact: true }).click()
-  const validator = page.getByLabel('Who validated this evidence')
-  await validator.fill('Independent reviewer')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-
-  await expect(page.getByRole('alert')).toContainText('Validation service unavailable')
-  await expect(validator).toHaveValue('Independent reviewer')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-
-  await expect(page.getByText('Validated', { exact: true }).last()).toBeVisible()
+  await expect(page.getByText(entry.description)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Validate', exact: true })).toHaveCount(0)
-  expect(validateAttempts).toBe(2)
+  await expect(page.getByLabel('Who validated this evidence')).toHaveCount(0)
+  await expect(page.getByText('Validated', { exact: true })).toHaveCount(0)
+  expect(validateAttempts).toBe(0)
 })
 
 test('@phase116 evidence filters ignore a slower obsolete response', async ({ page }) => {

@@ -18,6 +18,7 @@ from src.models.venture_record import VentureRecord
 from src.models.ecosystem import EvidenceLedgerEntry
 from src.services.phase2_idea_service import Phase2IdeaService
 from src.services.phase2_artifact_service import Phase2ArtifactService
+from src.services.evidence_analysis_service import EvidenceAnalysisService
 from src.services.assumption_tracker import (
     AssumptionTracker,
     PROVENANCE_EVIDENCE,
@@ -196,8 +197,6 @@ def submit_phase2():
 # ---------------------------------------------------------------------------
 # GET /api/v1/phase2/venture
 # ---------------------------------------------------------------------------
-@phase2_bp.route('/phase2/venture', methods=['GET'])
-@limiter.limit('60 per hour')
 def get_venture():
     """Return the user's active VentureRecord."""
     user, session, error, status_code = verify_session_token()
@@ -225,8 +224,6 @@ def get_venture():
 # ---------------------------------------------------------------------------
 # PUT /api/v1/phase2/venture/<int:venture_id>
 # ---------------------------------------------------------------------------
-@phase2_bp.route('/phase2/venture/<int:venture_id>', methods=['PUT'])
-@limiter.limit('30 per hour')
 def update_venture(venture_id):
     """
     Update a venture (versioned).
@@ -272,8 +269,6 @@ def update_venture(venture_id):
 # ---------------------------------------------------------------------------
 # POST /api/v1/phase2/assumptions/test
 # ---------------------------------------------------------------------------
-@phase2_bp.route('/phase2/assumptions/test', methods=['POST'])
-@limiter.limit('60 per hour')
 def mark_assumption_tested():
     """
     User explicitly marks an assumption as tested.
@@ -447,6 +442,10 @@ def submit_evidence():
         strength=strength,
         description=description.strip(),
         source_url=source[:255],
+        collected_at=datetime.utcnow().date(),
+        stale_at=EvidenceAnalysisService.compute_stale_at(
+            evidence_type.strip(),
+        ),
     )
     db.session.add(entry)
     db.session.commit()

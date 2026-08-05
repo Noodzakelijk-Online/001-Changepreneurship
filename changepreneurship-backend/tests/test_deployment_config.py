@@ -654,19 +654,29 @@ def test_ci_checks_untracked_frontend_build_outputs_and_postgres_retention():
     )[0]
 
     assert 'git status --porcelain --untracked-files=all -- dist' in ci
+    assert "FLASK_SKIP_DOTENV: '1'" in runtime_step
     assert "POSTGRES_RUNTIME_DATABASE_CONFIRMED_DISPOSABLE: 'true'" in runtime_step
+    assert (
+        'POSTGRES_RUNTIME_DATABASE_URL: '
+        'postgresql://postgres:ci-backup-restore-password@127.0.0.1:5432/'
+        'changepreneurship_ci_source'
+    ) in runtime_step
     for postgres_suite in (
         (
             'test_current_record_invariants.py::'
             'test_latest_profile_creation_serializes_on_postgres'
         ),
         'test_postgres_ai_boundaries.py',
+        'test_postgres_assumption_provenance_forward_migration.py',
+        'test_postgres_assumption_provenance_migration.py',
         'test_postgres_billing_action_boundaries.py',
         'test_postgres_consent_append_only.py',
         'test_postgres_core_state_boundaries.py',
+        'test_postgres_owner_audit_append_only.py',
+        'test_postgres_phase_assumption_concurrency.py',
         'test_postgres_smtp_boundaries.py',
     ):
-        assert postgres_suite in runtime_step
+        assert f'tests/{postgres_suite}' in runtime_step
     retention_step = ci.split(
         '      - name: Exercise isolated PostgreSQL retention apply and legal hold',
         1,

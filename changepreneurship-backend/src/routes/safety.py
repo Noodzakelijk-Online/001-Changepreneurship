@@ -545,7 +545,6 @@ def update_venture(venture_id):
     return jsonify({'venture': venture.to_dict()}), 200
 
 
-@safety_bp.route('/ventures/<int:venture_id>/archive', methods=['POST'])
 def archive_venture(venture_id):
     """Archive a venture (soft delete)."""
     user, _session, error, code = verify_session_token()

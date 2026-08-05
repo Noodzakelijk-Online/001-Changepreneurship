@@ -141,7 +141,10 @@ class EvidenceAnalysisService:
 
         total = sum(by_strength.values())
         strong_count = sum(by_strength.get(s, 0) for s in STRONG_STRENGTHS)
-        direct_count = sum(by_strength.get(s, 0) for s in DIRECT_STRENGTHS)
+        direct_count = sum(
+            item.strength in DIRECT_STRENGTHS and not item.is_stale
+            for item in ledger_items
+        )
 
         return {
             'by_strength': by_strength,
@@ -264,17 +267,24 @@ class EvidenceAnalysisService:
 
         # Simplified decision impact analysis:
         # A DIRECT or BEHAVIORAL entry unlocks Phase 4 → significant impact
-        dist_before = self.strength_distribution(user_id)
+        other_entries = EvidenceLedgerEntry.query.filter(
+            EvidenceLedgerEntry.user_id == user_id,
+            EvidenceLedgerEntry.id != entry_id,
+        ).all()
+        dist_before = self.strength_distribution(user_id, entries=other_entries)
         current_has_direct = dist_before['has_direct']
+        qualifies_for_direct_gate = (
+            entry.strength in DIRECT_STRENGTHS and not entry.is_stale
+        )
 
-        if entry.strength in DIRECT_STRENGTHS and not current_has_direct:
+        if qualifies_for_direct_gate and not current_has_direct:
             would_change = True
             reason = (
                 f'This {entry.strength} evidence is the first direct customer signal. '
                 'Phase 4 (Business Pillars) will unlock.'
             )
             projected_decision = 'UNLOCK_PHASE_4'
-        elif entry.strength in DIRECT_STRENGTHS:
+        elif qualifies_for_direct_gate:
             would_change = False
             reason = 'Phase 4 is already unlocked by existing direct evidence.'
             projected_decision = 'NO_CHANGE'
@@ -342,21 +352,28 @@ class EvidenceAnalysisService:
         if entries is not None:
             return sum(
                 item.strength in DIRECT_STRENGTHS
+                and not item.is_stale
                 and (phase_num == 4 or item.phase == phase_num)
                 for item in entries
             )
 
+        fresh_filter = (
+            EvidenceLedgerEntry.stale_at.is_(None)
+            | (EvidenceLedgerEntry.stale_at > datetime.utcnow())
+        )
         if phase_num == 4:
             # Phase 4 gate: any DIRECT/BEHAVIORAL evidence from any phase unlocks it
             return EvidenceLedgerEntry.query.filter(
                 EvidenceLedgerEntry.user_id == user_id,
                 EvidenceLedgerEntry.strength.in_(list(DIRECT_STRENGTHS)),
+                fresh_filter,
             ).count()
 
         return EvidenceLedgerEntry.query.filter(
             EvidenceLedgerEntry.user_id == user_id,
             EvidenceLedgerEntry.phase == phase_num,
             EvidenceLedgerEntry.strength.in_(list(DIRECT_STRENGTHS)),
+            fresh_filter,
         ).count()
 
     @staticmethod

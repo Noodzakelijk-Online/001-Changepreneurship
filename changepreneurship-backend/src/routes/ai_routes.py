@@ -629,7 +629,6 @@ def get_dashboard_executive_summary():
     return get_consensus()
 
 
-@ai_bp.route('/health', methods=['GET'])
 def health_check():
     """Check AI service health and available LLMs"""
     service = AIConsensusService()

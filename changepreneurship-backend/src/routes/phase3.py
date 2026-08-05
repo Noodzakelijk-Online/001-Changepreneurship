@@ -23,7 +23,7 @@ from datetime import datetime
 
 from flask import Blueprint, request, jsonify
 
-from src.models.assessment import db
+from src.models.assessment import db, lock_user_rows_for_update
 from src.models.market_research import CompetitorEntry, MarketContext, MarketValidityReport
 from src.models.venture_record import (
     VentureRecord,
@@ -36,6 +36,7 @@ from src.services.assumption_tracker import (
     PROVENANCE_SYSTEM_RULE,
 )
 from src.services.phase3_market_service import Phase3MarketService
+from src.services.evidence_analysis_service import EvidenceAnalysisService
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 from src.utils.phase_access import require_phase_unlocked
@@ -136,6 +137,12 @@ def _phase3_report_fingerprint(
                 'id': item.id,
                 'strength': item.strength,
                 'description': item.description,
+                'stale_at': (
+                    item.stale_at.isoformat()
+                    if item.stale_at is not None
+                    else None
+                ),
+                'is_stale': item.is_stale,
             }
             for item in sorted(evidence_items, key=lambda item: item.id)
         ],
@@ -165,8 +172,6 @@ def _public_report_data(report_data):
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase3/assumptions ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase3_bp.route('/phase3/assumptions', methods=['GET'])
-@limiter.limit('60 per hour')
 def get_assumptions():
     """Return assumptions list from the active VentureRecord (Phase 2 CVC)."""
     user, _s, error, code = verify_session_token()
@@ -210,15 +215,25 @@ def add_evidence():
     venture = _active_venture(user.id)
 
     # Parse optional date
-    evidence_date = None
+    evidence_date = datetime.utcnow().date()
     raw_date = data.get('evidence_date')
     if raw_date:
         try:
             evidence_date = datetime.strptime(raw_date, '%Y-%m-%d').date()
-        except ValueError:
-            pass
+        except (TypeError, ValueError):
+            return jsonify({'error': 'evidence_date must be ISO date (YYYY-MM-DD)'}), 400
+        if evidence_date > datetime.utcnow().date():
+            return jsonify({'error': 'evidence_date cannot be in the future'}), 400
 
     # Write only to EvidenceLedgerEntry (authoritative store — EvidenceItem deprecated)
+    try:
+        stale_at = EvidenceAnalysisService.compute_stale_at(
+            evidence_type,
+            evidence_date,
+        )
+    except (OverflowError, ValueError):
+        return jsonify({'error': 'evidence_date is outside the supported date range'}), 400
+
     entry = EvidenceLedgerEntry(
         user_id=user.id,
         venture_id=venture.id if venture else None,
@@ -228,6 +243,7 @@ def add_evidence():
         description=description,
         source_url=data.get('source', '')[:255],
         collected_at=evidence_date,
+        stale_at=stale_at,
     )
     db.session.add(entry)
     db.session.commit()
@@ -281,8 +297,6 @@ def list_evidence():
 
 # ΓöÇΓöÇΓöÇ DELETE /api/v1/phase3/evidence/<id> ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase3_bp.route('/phase3/evidence/<int:item_id>', methods=['DELETE'])
-@limiter.limit('30 per hour')
 def delete_evidence(item_id):
     user, _s, error, code = verify_session_token()
     if error:
@@ -364,8 +378,6 @@ def list_competitors():
 
 # ΓöÇΓöÇΓöÇ DELETE /api/v1/phase3/competitors/<id> ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase3_bp.route('/phase3/competitors/<int:entry_id>', methods=['DELETE'])
-@limiter.limit('30 per hour')
 def delete_competitor(entry_id):
     user, _s, error, code = verify_session_token()
     if error:
@@ -573,9 +585,23 @@ def submit_phase3():
         from src.models.vos_records import AssumptionRecord
         gaps = mvr_data.get('validation_gaps', [])
         assumption_texts = [g for g in gaps if isinstance(g, str) and len(g.strip()) >= 15]
+        source_version = 'phase3_validation_gap_rule_v1'
+        lock_user_rows_for_update({user.id})
+        (
+            VentureRecord.query
+            .filter_by(id=venture.id, user_id=user.id)
+            .with_for_update()
+            .one()
+        )
         for text in assumption_texts[:5]:
             text = text.strip()[:500]
-            existing = AssumptionRecord.query.filter_by(user_id=user.id, assumption_text=text).first()
+            existing = AssumptionRecord.query.filter_by(
+                user_id=user.id,
+                venture_id=venture.id,
+                phase=3,
+                assumption_text=text,
+                source_version=source_version,
+            ).first()
             if not existing:
                 db.session.add(AssumptionRecord(
                     user_id=user.id,
@@ -585,7 +611,7 @@ def submit_phase3():
                     assumption_type=ASSUMPTION_TYPE_HYPOTHESIS,
                     status='UNTESTED',
                     provenance=PROVENANCE_SYSTEM_RULE,
-                    source_version='phase3_validation_gap_rule_v1',
+                    source_version=source_version,
                 ))
         db.session.commit()
     except Exception as exc:
@@ -645,8 +671,6 @@ def get_report():
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase3/interview-script ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase3_bp.route('/phase3/interview-script', methods=['GET'])
-@limiter.limit('20 per hour')
 def get_interview_script():
     """Generate a personalised interview/outreach script from the venture concept."""
     user, _s, error, code = verify_session_token()

@@ -22,6 +22,7 @@ MIGRATIONS = (
     "20260801_01_owner_lifecycle_audit.py",
     "20260801_02_notification_reminder_integrity.py",
     "20260801_03_assumption_provenance_truth.py",
+    "20260801_04_assumption_provenance_forward.py",
 )
 
 
@@ -84,6 +85,8 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
         sa.Column("user_id", sa.Integer),
         sa.Column("venture_id", sa.Integer),
         sa.Column("created_at", sa.DateTime),
+        sa.Column("collected_at", sa.Date),
+        sa.Column("evidence_type", sa.String(50)),
         sa.Column("strength", sa.String(20)),
         sa.Column("externally_validated", sa.Boolean),
         sa.Column("validated_by", sa.String(200)),
@@ -138,7 +141,7 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert get_head_revision() == "assumption_provenance_truth"
+        assert get_head_revision() == "assumption_provenance_forward"
         assert "workspace_id" in {
             column["name"] for column in inspector.get_columns("user_action")
         }
@@ -219,12 +222,19 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             "ck_assumption_record_status",
             "ck_assumption_record_provenance",
             "ck_assumption_record_ai_provenance",
+            "ck_assumption_record_evidence_truth",
         }.issubset(
             constraint["name"]
             for constraint in inspector.get_check_constraints(
                 "assumption_record"
             )
         )
+        assert "ck_evidence_ledger_no_self_validation" in {
+            constraint["name"]
+            for constraint in inspector.get_check_constraints(
+                "evidence_ledger_entry"
+            )
+        }
         assert {
             column["name"]: column
             for column in inspector.get_columns("assumption_record")

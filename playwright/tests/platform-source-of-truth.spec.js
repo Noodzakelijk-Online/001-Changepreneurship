@@ -8,7 +8,7 @@
  *   Every API surface must agree on:
  *     - phase status (VALIDATED_COMPLETE vs DRAFT_COMPLETE)
  *     - completed_phases count (VALIDATED_COMPLETE only)
- *     - evidence_status vocabulary (VALIDATING/SUPPORTING/INFORMING/WEAK/STALE/VALIDATED)
+ *     - evidence_status vocabulary (VALIDATING/SUPPORTING/INFORMING/WEAK/STALE)
  *     - canonical_status in assessment /phases response
  *
  * Tests run against:
@@ -166,7 +166,7 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
       expect(entry, `evidence ${entry.id} must have evidence_status`).toHaveProperty('evidence_status')
       expect(entry, `evidence ${entry.id} must have counts_for_direct_gate`).toHaveProperty('counts_for_direct_gate')
 
-      const validStatuses = ['VALIDATED', 'VALIDATING', 'SUPPORTING', 'INFORMING', 'WEAK', 'STALE']
+      const validStatuses = ['VALIDATING', 'SUPPORTING', 'INFORMING', 'WEAK', 'STALE']
       expect(
         validStatuses,
         `evidence ${entry.id} evidence_status must be one of the canonical values`
@@ -179,13 +179,13 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
     const evidenceRes = await apiGet(page, '/v1/evidence')
     const directEntries = (evidenceRes?.entries ?? []).filter(
-      e => e.strength === 'DIRECT' && !e.externally_validated && !e.is_stale
+      e => e.strength === 'DIRECT' && !e.is_stale
     )
 
     for (const entry of directEntries) {
       expect(
         entry.evidence_status,
-        `DIRECT evidence ${entry.id} without externally_validated must be VALIDATING (not VALIDATED)`
+        `DIRECT evidence ${entry.id} must be VALIDATING`
       ).toBe('VALIDATING')
     }
   })
@@ -195,7 +195,7 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
 
     const evidenceRes = await apiGet(page, '/v1/evidence')
     const beliefEntries = (evidenceRes?.entries ?? []).filter(
-      e => e.strength === 'BELIEF' && !e.externally_validated && !e.is_stale
+      e => e.strength === 'BELIEF' && !e.is_stale
     )
 
     for (const entry of beliefEntries) {
@@ -206,19 +206,13 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
     }
   })
 
-  test('externally validated evidence must get VALIDATED status regardless of strength', async ({ page }) => {
+  test('evidence responses must not expose founder-entered validation provenance', async ({ page }) => {
     if (!_demoToken) test.skip()
 
     const evidenceRes = await apiGet(page, '/v1/evidence')
-    const extValidated = (evidenceRes?.entries ?? []).filter(
-      e => e.externally_validated === true && !e.is_stale
-    )
-
-    for (const entry of extValidated) {
-      expect(
-        entry.evidence_status,
-        `externally_validated evidence ${entry.id} must have VALIDATED status`
-      ).toBe('VALIDATED')
+    for (const entry of evidenceRes?.entries ?? []) {
+      expect(entry).not.toHaveProperty('externally_validated')
+      expect(entry).not.toHaveProperty('validated_by')
     }
   })
 
@@ -261,7 +255,7 @@ test.describe('Platform Source-of-Truth — Cross-Surface Agreement', () => {
     const evidenceNodes = (mapData?.nodes ?? []).filter(n => n.type === 'EVIDENCE')
     const beliefIds = new Set(
       (evidenceRes?.entries ?? [])
-        .filter(e => e.strength === 'BELIEF' && !e.externally_validated && !e.is_stale)
+        .filter(e => e.strength === 'BELIEF' && !e.is_stale)
         .map(e => e.id)
     )
 

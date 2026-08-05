@@ -1,5 +1,5 @@
 /**
- * usePhaseDeliverable — shared wiring for phases 5, 6, 7 to the backend's
+ * usePhaseDeliverable — shared wiring for phases 4, 5, 6, 7 to the backend's
  * dedicated per-phase endpoints (ConceptTestResult / VentureEnvironment / PrototypeTestResult).
  *
  * Each of those phases needs the same three moves:
@@ -40,6 +40,8 @@ import {
 } from './phaseDeliverableSaveChannel.js'
 
 const SYNC_DEBOUNCE_MS = 800
+const buildDefaultSavePayload = responses => ({ responses })
+const acceptAnyDeliverable = deliverable => hasDeliverablePayload(deliverable)
 
 export default function usePhaseDeliverable({
   dataEndpoint,
@@ -49,6 +51,8 @@ export default function usePhaseDeliverable({
   isComplete,
   baseSaveState,
   retryBaseSave,
+  buildSavePayload = buildDefaultSavePayload,
+  canUseDeliverable = acceptAnyDeliverable,
 }) {
   const capturedSession = apiService.captureSession()
   const sessionGeneration = capturedSession.generation
@@ -114,7 +118,7 @@ export default function usePhaseDeliverable({
         try {
           result = await apiService.patch(
             dataEndpoint,
-            { responses: batch.responses },
+            buildSavePayload(batch.responses),
             { signal },
           )
         } catch (requestError) {
@@ -139,7 +143,13 @@ export default function usePhaseDeliverable({
         })
         return { success: true }
       })
-  }, [dataEndpoint, saveChannel, sessionGeneration, sessionToken])
+  }, [
+    buildSavePayload,
+    dataEndpoint,
+    saveChannel,
+    sessionGeneration,
+    sessionToken,
+  ])
 
   // Debounced per keystroke: textareas fire this on every character, but the
   // PATCH endpoints are rate-limited (120/hour) — batch and send once the user
@@ -501,7 +511,10 @@ export default function usePhaseDeliverable({
 
   return {
     canAdvance: canAdvanceWithDeliverable({
-      deliverable: deliverableRevision === responseRevision ? deliverable : null,
+      deliverable: (
+        deliverableRevision === responseRevision
+        && canUseDeliverable(deliverable)
+      ) ? deliverable : null,
       saveState,
       status,
     }),

@@ -2,6 +2,7 @@ import json
 import math
 from datetime import datetime
 from hashlib import sha256
+from time import sleep
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func, select
@@ -341,6 +342,7 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
             # concurrent insert. End that snapshot; subsequent attempts insert
             # directly, so the unique constraint resolves creator vs. winner.
             session.rollback()
+            sleep(0.01 * (attempt + 1))
 
 
 def recompute_assessment_status(
@@ -616,16 +618,28 @@ def _persist_assessment_with_bridge(user_id: int, assessment):
 
     Other phases preserve their established post-commit bridge behavior.
     """
-    if (
+    atomic_bridge = (
         assessment.is_completed
         and assessment.phase_id in {'idea_discovery', 'market_research'}
-    ):
+    )
+    if atomic_bridge:
         bridge_result = _bridge_completed_assessment(user_id, assessment)
-        db.session.commit()
-        return bridge_result
 
+    # Invalidate the cache in the same durable transaction as the assessment.
+    # A failed best-effort recompute must never leave pre-submit state looking
+    # fresh for the five-minute cache TTL.
+    from src.models.ecosystem import VentureStateSnapshot
+    snapshot = VentureStateSnapshot.query.filter_by(user_id=user_id).first()
+    if snapshot is not None:
+        snapshot.computed_at = datetime(1970, 1, 1)
     db.session.commit()
-    return _bridge_completed_assessment(user_id, assessment)
+
+    if not atomic_bridge:
+        bridge_result = _bridge_completed_assessment(user_id, assessment)
+
+    from src.services.venture_state_service import VentureStateService
+    VentureStateService().compute(user_id)
+    return bridge_result
 
 
 def _bridge_phase2(user_id: int, resp_map: dict, db):

@@ -285,6 +285,7 @@ function PhaseDataPreview({ phase, data }) {
             </span>
           </div>
         )}
+        {data.verdict && <p className="text-xs text-slate-400">Verdict: <span className="text-white">{data.verdict}</span></p>}
         {data.recommendation && <p className="text-xs text-slate-400 line-clamp-2">{data.recommendation}</p>}
       </div>
     )

@@ -97,13 +97,13 @@ class TestAuthentication:
         
     def test_protected_route_without_token(self, client):
         """Should reject access without token"""
-        response = client.get('/api/user/profile')
+        response = client.get('/api/auth/profile')
         assert response.status_code == 401
         
     def test_protected_route_with_invalid_token(self, client):
         """Should reject invalid token"""
         headers = {'Authorization': 'Bearer invalid_token_here'}
-        response = client.get('/api/user/profile', headers=headers)
+        response = client.get('/api/auth/profile', headers=headers)
         assert response.status_code == 401
         
     def test_protected_route_with_valid_token(self, client):
@@ -123,7 +123,7 @@ class TestAuthentication:
         
         # Access protected route
         headers = {'Authorization': f'Bearer {token}'}
-        response = client.get('/api/user/profile', headers=headers)
+        response = client.get('/api/auth/profile', headers=headers)
         assert response.status_code in [200, 404]  # 404 if no profile yet
         
     def test_logout(self, client):
