@@ -43,6 +43,7 @@ RETIRED_ENDPOINTS = {
 }
 
 _DYNAMIC = "<dynamic>"
+_PYTHON_HTTP_MODULES = {"httpx", "requests"}
 _STRING_TOKEN = r"(?:`(?:\\.|[^`])*`|'(?:\\.|[^'])*'|\"(?:\\.|[^\"])*\")"
 _JS_CALL = re.compile(
     rf"(?P<callee>\bfetch|\b(?P<object>[A-Za-z_$][\w$]*)\."
@@ -50,11 +51,6 @@ _JS_CALL = re.compile(
     rf"\s*\(\s*(?P<target>{_STRING_TOKEN})",
     re.IGNORECASE,
 )
-_METHOD_OPTION = re.compile(
-    r"\bmethod\s*:\s*['\"](DELETE|GET|PATCH|POST|PUT)['\"]",
-    re.IGNORECASE,
-)
-_METHOD_KEY = re.compile(r"\bmethod\s*:", re.IGNORECASE)
 _CONVERTER_PATTERNS = {
     "float": rf"(?:{re.escape(_DYNAMIC)}|\d+\.\d+)",
     "int": rf"(?:{re.escape(_DYNAMIC)}|\d+)",
@@ -175,20 +171,30 @@ def _extract_javascript_calls(
 ) -> list[CallSite]:
     cleaned = _blank_js_comments(source)
     code_positions = _javascript_code_positions(cleaned)
+    http_receivers = _javascript_http_receivers(
+        cleaned,
+        relative_path,
+        code_positions,
+    )
+    fetch_is_global = not _javascript_code_match_exists(
+        re.compile(
+            r"\b(?:class|const|function|let|var)\s+fetch\b|"
+            r"\bimport\s+(?:\*\s+as\s+)?fetch\b|"
+            r"\bimport\s*\{[^}]*?(?:\bfetch\b(?!\s+as\b)|\bas\s+fetch\b)"
+            r"[^}]*\}\s*from|"
+            r"\b(?:const|let|var)\s*\{[^}]*\bfetch\b[^}]*\}",
+        ),
+        cleaned,
+        code_positions,
+    )
     calls = []
     for match in _JS_CALL.finditer(cleaned):
         if not code_positions[match.start()]:
             continue
         object_name = match.group("object")
-        if (
-            object_name
-            and object_name.lower() != "this"
-            and not re.search(
-                r"(?:api|axios|client|http|request)",
-                object_name,
-                re.IGNORECASE,
-            )
-        ):
+        if object_name and object_name not in http_receivers:
+            continue
+        if not object_name and not fetch_is_global:
             continue
         target = _normalize_target(match.group("target"))
         if target is None:
@@ -198,15 +204,103 @@ def _extract_javascript_calls(
             methods = {suffix.upper()}
         else:
             tail = _javascript_call_tail(cleaned, match.end())
-            methods = {item.upper() for item in _METHOD_OPTION.findall(tail)}
-            if not methods:
-                if _METHOD_KEY.search(tail):
-                    continue
-                methods = {"GET"}
+            has_options, method = _javascript_top_level_method(tail)
+            if has_options and method is None:
+                continue
+            methods = {method or "GET"}
         line = cleaned.count("\n", 0, match.start()) + 1
         for method in sorted(methods):
             calls.append(CallSite(method, target, category, relative_path, line))
     return calls
+
+
+def _javascript_code_match_exists(
+    pattern: re.Pattern[str],
+    source: str,
+    code_positions: list[bool],
+) -> bool:
+    return any(code_positions[match.start()] for match in pattern.finditer(source))
+
+
+def _javascript_http_receivers(
+    source: str,
+    relative_path: str,
+    code_positions: list[bool],
+) -> set[str]:
+    """Return JavaScript clients proven by an API-service or axios import."""
+    receivers = set()
+    axios_receivers = set()
+    imports = re.compile(
+        r"\bimport\s+(?P<binding>[A-Za-z_$][\w$]*)"
+        r"(?:\s*,\s*\{[^}]*\})?\s+from\s+"
+        r"['\"](?P<module>[^'\"]+)['\"]",
+    )
+    namespace_imports = re.compile(
+        r"\bimport\s+\*\s+as\s+(?P<binding>[A-Za-z_$][\w$]*)\s+"
+        r"from\s+['\"](?P<module>[^'\"]+)['\"]",
+    )
+    for match in (*imports.finditer(source), *namespace_imports.finditer(source)):
+        if not code_positions[match.start()]:
+            continue
+        module = match.group("module")
+        if module == "axios" or re.search(
+            r"(?:^|/)services/api(?:\.js)?$",
+            module,
+        ):
+            binding = match.group("binding")
+            receivers.add(binding)
+            if module == "axios":
+                axios_receivers.add(binding)
+    requires = re.compile(
+        r"\b(?:const|let|var)\s+(?P<binding>[A-Za-z_$][\w$]*)\s*=\s*"
+        r"require\(\s*['\"]axios['\"]\s*\)",
+    )
+    for match in requires.finditer(source):
+        if code_positions[match.start()]:
+            binding = match.group("binding")
+            receivers.add(binding)
+            axios_receivers.add(binding)
+
+    aliases = re.compile(
+        r"\b(?:const|let|var)\s+(?P<binding>[A-Za-z_$][\w$]*)\s*=\s*"
+        r"(?P<source>[A-Za-z_$][\w$]*)\s*(?:;|$)",
+        re.MULTILINE,
+    )
+    factories = re.compile(
+        r"\b(?:const|let|var)\s+(?P<binding>[A-Za-z_$][\w$]*)\s*=\s*"
+        r"(?P<source>[A-Za-z_$][\w$]*)\.create\s*\(",
+    )
+    changed = True
+    while changed:
+        changed = False
+        for match in aliases.finditer(source):
+            if not code_positions[match.start()] or match.group("source") not in receivers:
+                continue
+            binding = match.group("binding")
+            if binding not in receivers:
+                receivers.add(binding)
+                changed = True
+            if match.group("source") in axios_receivers:
+                axios_receivers.add(binding)
+        for match in factories.finditer(source):
+            if (
+                not code_positions[match.start()]
+                or match.group("source") not in axios_receivers
+            ):
+                continue
+            binding = match.group("binding")
+            if binding not in receivers:
+                receivers.add(binding)
+                changed = True
+    if relative_path.replace("\\", "/").endswith(
+        "changepreneurship-enhanced/src/services/api.js"
+    ) and _javascript_code_match_exists(
+        re.compile(r"\bclass\s+ApiService\b"),
+        source,
+        code_positions,
+    ):
+        receivers.add("this")
+    return receivers
 
 
 def _javascript_code_positions(source: str) -> list[bool]:
@@ -266,6 +360,110 @@ def _javascript_call_tail(source: str, start: int) -> str:
     return source[start:]
 
 
+def _javascript_top_level_method(tail: str) -> tuple[bool, str | None]:
+    """Resolve only a top-level method option from a literal options object."""
+    index = 0
+    while index < len(tail) and tail[index].isspace():
+        index += 1
+    if index >= len(tail) or tail[index] != ",":
+        return False, None
+    index += 1
+    while index < len(tail) and tail[index].isspace():
+        index += 1
+    if index >= len(tail) or tail[index] != "{":
+        return True, None
+
+    brace_depth = 0
+    bracket_depth = 0
+    paren_depth = 0
+    state = "code"
+    entry_start = False
+    method = "GET"
+    while index < len(tail):
+        current = tail[index]
+        if state in {"single", "double", "template"}:
+            delimiter = {"single": "'", "double": '"', "template": "`"}[state]
+            if current == "\\":
+                index += 1
+            elif current == delimiter:
+                state = "code"
+        else:
+            at_top_level = (
+                brace_depth == 1 and bracket_depth == 0 and paren_depth == 0
+            )
+            if at_top_level and entry_start:
+                if current.isspace():
+                    index += 1
+                    continue
+                if tail.startswith("...", index):
+                    method = None
+                    entry_start = False
+                    index += 2
+                elif current == "[":
+                    method = None
+                    entry_start = False
+                else:
+                    method_match = re.match(
+                        r"(?:method\b|['\"]method['\"])\s*(?P<colon>:)?",
+                        tail[index:],
+                    )
+                    accessor_match = re.match(
+                        r"(?:async|get|set)\s+method\b",
+                        tail[index:],
+                    )
+                    if method_match:
+                        if method_match.group("colon"):
+                            value_start = index + method_match.end()
+                            value_match = re.match(
+                                r"\s*['\"](DELETE|GET|PATCH|POST|PUT)['\"]",
+                                tail[value_start:],
+                                re.IGNORECASE,
+                            )
+                            method = (
+                                value_match.group(1).upper() if value_match else None
+                            )
+                        else:
+                            method = None
+                        entry_start = False
+                    elif accessor_match:
+                        method = None
+                        entry_start = False
+                    else:
+                        entry_start = False
+
+            if current == "'":
+                state = "single"
+            elif current == '"':
+                state = "double"
+            elif current == "`":
+                state = "template"
+            elif current == "{":
+                brace_depth += 1
+                if brace_depth == 1:
+                    entry_start = True
+            elif current == "}":
+                if brace_depth == 1 and bracket_depth == 0 and paren_depth == 0:
+                    return True, method
+                brace_depth -= 1
+            elif current == "[":
+                bracket_depth += 1
+            elif current == "]":
+                bracket_depth -= 1
+            elif current == "(":
+                paren_depth += 1
+            elif current == ")":
+                paren_depth -= 1
+            elif (
+                current == ","
+                and brace_depth == 1
+                and bracket_depth == 0
+                and paren_depth == 0
+            ):
+                entry_start = True
+        index += 1
+    return True, None
+
+
 def _python_bindings(tree: ast.AST) -> dict[str, str]:
     bindings = {}
     for node in ast.walk(tree):
@@ -321,15 +519,15 @@ def _extract_python_calls(
     except SyntaxError:
         return []
     bindings = _python_bindings(tree)
+    http_receivers = _python_http_receivers(tree)
     calls = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         receiver = _python_receiver_name(node.func.value)
-        if not receiver or not re.search(
-            r"(?:client|http|request|session|transport)",
-            receiver,
-            re.IGNORECASE,
+        if not receiver or not (
+            receiver in http_receivers
+            or receiver.split(".", 1)[0] in http_receivers
         ):
             continue
         method = node.func.attr.upper()
@@ -350,6 +548,57 @@ def _extract_python_calls(
     return calls
 
 
+def _python_http_receivers(tree: ast.AST) -> set[str]:
+    """Return imported HTTP modules and clients created from those modules."""
+    receivers = set()
+    constructors = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".", 1)[0]
+                if root in _PYTHON_HTTP_MODULES:
+                    receivers.add(alias.asname or root)
+        elif isinstance(node, ast.ImportFrom):
+            root = (node.module or "").split(".", 1)[0]
+            if root in _PYTHON_HTTP_MODULES:
+                for alias in node.names:
+                    if alias.name in {"Client", "AsyncClient", "Session"}:
+                        constructors.add(alias.asname or alias.name)
+
+    for node in ast.walk(tree):
+        value = None
+        targets = []
+        if isinstance(node, ast.Assign):
+            value = node.value
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            value = node.value
+            targets = [node.target]
+        elif isinstance(node, ast.withitem):
+            value = node.context_expr
+            targets = [node.optional_vars] if node.optional_vars is not None else []
+        if not isinstance(value, ast.Call):
+            continue
+        if isinstance(value.func, ast.Attribute):
+            constructor_receiver = _python_receiver_name(value.func.value)
+            is_http_constructor = (
+                value.func.attr in {"Client", "AsyncClient", "Session"}
+                and constructor_receiver is not None
+                and constructor_receiver.split(".", 1)[0] in receivers
+            )
+        elif isinstance(value.func, ast.Name):
+            is_http_constructor = value.func.id in constructors
+        else:
+            is_http_constructor = False
+        if not is_http_constructor:
+            continue
+        for target in targets:
+            target_name = _python_receiver_name(target)
+            if target_name:
+                receivers.add(target_name)
+    return receivers | constructors
+
+
 def _python_receiver_name(node: ast.AST) -> str | None:
     parts = []
     while isinstance(node, ast.Attribute):
@@ -360,6 +609,8 @@ def _python_receiver_name(node: ast.AST) -> str | None:
         return ".".join(reversed(parts))
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
         return _python_receiver_name(node.func.value)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        return node.func.id
     return None
 
 
@@ -370,6 +621,7 @@ def _extract_powershell_calls(
     relative_path: str,
 ) -> list[CallSite]:
     cleaned = _blank_powershell_comments(source)
+    code_positions = _powershell_code_positions(cleaned)
     calls = []
     command = re.compile(r"Invoke-(?:RestMethod|WebRequest)\b[^\r\n]{0,1200}", re.IGNORECASE)
     target_option = re.compile(
@@ -377,6 +629,8 @@ def _extract_powershell_calls(
         re.IGNORECASE,
     )
     for match in command.finditer(cleaned):
+        if not code_positions[match.start()]:
+            continue
         target_match = target_option.search(match.group(0))
         if target_match is None:
             continue
@@ -392,6 +646,50 @@ def _extract_powershell_calls(
         line = cleaned.count("\n", 0, match.start()) + 1
         calls.append(CallSite(method, target, category, relative_path, line))
     return calls
+
+
+def _powershell_code_positions(source: str) -> list[bool]:
+    """Mark executable PowerShell positions, excluding strings and here-strings."""
+    positions = [True] * len(source)
+    state = "code"
+    index = 0
+    while index < len(source):
+        current = source[index]
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if state in {"single", "double"}:
+            positions[index] = False
+            delimiter = {"single": "'", "double": '"'}[state]
+            if current == "`" and index + 1 < len(source):
+                positions[index + 1] = False
+                index += 1
+            elif current == delimiter:
+                state = "code"
+        elif state in {"here_single", "here_double"}:
+            positions[index] = False
+            delimiter = "'" if state == "here_single" else '"'
+            line_start = source.rfind("\n", 0, index) + 1
+            after_marker = source[index + 2 : index + 3]
+            if (
+                current == delimiter
+                and following == "@"
+                and source[line_start:index].strip() == ""
+                and after_marker in {"", "\r", "\n"}
+            ):
+                positions[index + 1] = False
+                state = "code"
+                index += 1
+        elif current == "@" and following in {"'", '"'}:
+            positions[index] = positions[index + 1] = False
+            state = "here_single" if following == "'" else "here_double"
+            index += 1
+        elif current == "'":
+            positions[index] = False
+            state = "single"
+        elif current == '"':
+            positions[index] = False
+            state = "double"
+        index += 1
+    return positions
 
 
 def _blank_powershell_comments(source: str) -> str:
@@ -485,6 +783,34 @@ def _manifest_line(source: str, method: str, path: str) -> int:
     return source.count("\n", 0, offset) + 1
 
 
+def _python_selector_exists(source: str, selector: str) -> bool:
+    """Require a selector to resolve to a real Python test function."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    nodes = list(tree.body)
+    parts = selector.split("::")
+    for index, part in enumerate(parts):
+        match = next(
+            (
+                node
+                for node in nodes
+                if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == part
+            ),
+            None,
+        )
+        if match is None:
+            return False
+        if index == len(parts) - 1:
+            return isinstance(match, (ast.FunctionDef, ast.AsyncFunctionDef))
+        if not isinstance(match, ast.ClassDef):
+            return False
+        nodes = list(match.body)
+    return False
+
+
 def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
     manifest_path = repository_root / RETENTION_MANIFEST
     if not manifest_path.exists():
@@ -566,12 +892,7 @@ def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
             continue
         if test_selector:
             test_source = test_file.read_text(encoding="utf-8")
-            selector_name = test_selector.rsplit("::", 1)[-1]
-            if not re.search(
-                rf"^\s*(?:async\s+)?def\s+{re.escape(selector_name)}\b",
-                test_source,
-                re.MULTILINE,
-            ):
+            if not _python_selector_exists(test_source, test_selector):
                 errors.append(
                     f"{method} {path} acceptance selector does not exist: "
                     f"{test_reference}"

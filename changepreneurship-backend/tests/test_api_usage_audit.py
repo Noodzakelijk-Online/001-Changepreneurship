@@ -46,6 +46,7 @@ def test_api_usage_cli_matches_live_inventory(app):
 
 def test_route_matching_is_method_boundary_comment_and_converter_safe(tmp_path):
     source = """
+import apiService from './services/api.js'
 // apiService.post('/v1/actions/123')
 apiService.get('/v1/actions/123')
 apiService.post('/v1/actions/123/approve', {})
@@ -120,17 +121,59 @@ apiService.post('/v1/actions/not-an-int', {})
 
 def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     javascript_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
         "fetch('/api/v1/items', { method: selectedMethod })\n"
+        "apiCache.get('/api/v1/items')\n"
+        "const fakeSource = new Map()\n"
+        "fakeSource.get('/api/v1/items')\n"
+        "const fakeImport = \"import fake from './services/api.js'\"\n"
+        "fake.get('/api/v1/fake')\n"
+        "const fakeShadow = 'const fetch = local'\n"
+        "const FETCH = localFetch\n"
+        "fetch('/api/v1/global')\n"
+        "fetch('/api/v1/nested', {body: JSON.stringify({method: 'POST'})})\n"
+        "apiService.request('/api/v1/created', {method: 'POST'})\n"
+        "apiService.request('/api/v1/spread-only', {...options})\n"
+        "apiService.request('/api/v1/shorthand', {method})\n"
+        "apiService.request('/api/v1/duplicate', "
+        "{method: 'GET', method: 'POST'})\n"
+        "apiService.request('/api/v1/late-spread', "
+        "{method: 'POST', ...options})\n"
+        "apiService.request('/api/v1/late-method', "
+        "{...options, method: 'PATCH'})\n"
+        "apiService.request('/api/v1/uppercase-key', {METHOD: 'POST'})\n"
+        "import axios from 'axios'\n"
+        "const transport = axios.create({})\n"
+        "transport.post('/api/v1/transport')\n"
         "const example = \"apiService.post('/api/v1/items')\"\n",
         suffix=".js",
         category="frontend",
         relative_path="changepreneurship-enhanced/src/example.js",
     )
-    assert javascript_calls == []
+    assert {(call.method, call.target) for call in javascript_calls} == {
+        ("GET", "/api/v1/nested"),
+        ("GET", "/api/v1/global"),
+        ("POST", "/api/v1/created"),
+        ("POST", "/api/v1/duplicate"),
+        ("POST", "/api/v1/transport"),
+        ("PATCH", "/api/v1/late-method"),
+        ("GET", "/api/v1/uppercase-key"),
+    }
+
+    fake_service_calls = _extract_call_sites(
+        "const docs = 'class ApiService {}'\n"
+        "this.get('/api/v1/fake-service')\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/services/api.js",
+    )
+    assert fake_service_calls == []
 
     python_calls = _extract_call_sites(
         "mapping.get('/api/v1/items')\n"
-        "http_client.post('/api/v1/items')\n",
+        "cache_client.get('/api/v1/items')\n"
+        "import requests as outbound_http\n"
+        "outbound_http.post('/api/v1/items')\n",
         suffix=".py",
         category="backend_service_or_worker",
         relative_path="changepreneurship-backend/src/example.py",
@@ -142,6 +185,11 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     powershell_calls = _extract_call_sites(
         "# Invoke-RestMethod -Uri '/api/v1/ignored' -Method POST\n"
         "<# Invoke-WebRequest -Uri '/api/v1/also-ignored' #>\n"
+        "$example = \"Invoke-RestMethod -Uri '/api/v1/string' -Method POST\"\n"
+        "$here = @'\nInvoke-WebRequest -Uri '/api/v1/here-string' -Method PUT\n'@\n"
+        "$embedded = @'\ntext '@ remains literal\n"
+        "Invoke-WebRequest -Uri '/api/v1/embedded-here-string' -Method PUT\n"
+        "'@\n"
         "Invoke-RestMethod -Uri '/api/v1/items' -Method POST\n",
         suffix=".ps1",
         category="operator_script",
@@ -208,7 +256,44 @@ def test_acceptance_only_route_requires_an_explicit_retention_manifest(tmp_path)
     assert route["usage_class"] == "acceptance_only"
     assert route["retention"]["owner"] == "compatibility"
 
+    (tmp_path / "tests" / "test_api_retention_manifest.py").write_text(
+        '"""def test_retained_api_contract_is_executable():\n    pass\n"""\n',
+        encoding="utf-8",
+    )
     invalid_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    invalid_manifest["contracts"][0]["acceptance"]["test"] = (
+        "tests/test_api_retention_manifest.py::"
+        "test_retained_api_contract_is_executable"
+    )
+    manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
+    inventory = build_api_usage_inventory(fake_app, tmp_path)
+    assert inventory["manifest_errors"] == [
+        "GET /api/v1/compatibility/<uuid:item_id> acceptance selector does not "
+        "exist: tests/test_api_retention_manifest.py::"
+        "test_retained_api_contract_is_executable"
+    ]
+
+    (tmp_path / "tests" / "test_api_retention_manifest.py").write_text(
+        "async def test_retained_api_contract_is_executable():\n    pass\n",
+        encoding="utf-8",
+    )
+    inventory = build_api_usage_inventory(fake_app, tmp_path)
+    assert not inventory["manifest_errors"]
+
+    (tmp_path / "tests" / "test_api_retention_manifest.py").write_text(
+        "class TestRetainedApiContract:\n"
+        "    def test_retained_api_contract_is_executable(self):\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    invalid_manifest["contracts"][0]["acceptance"]["test"] = (
+        "tests/test_api_retention_manifest.py::TestRetainedApiContract::"
+        "test_retained_api_contract_is_executable"
+    )
+    manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
+    inventory = build_api_usage_inventory(fake_app, tmp_path)
+    assert not inventory["manifest_errors"]
+
     invalid_manifest["contracts"][0]["acceptance"]["test"] = (
         "tests/test_api_retention_manifest.py::test_missing_selector"
     )
