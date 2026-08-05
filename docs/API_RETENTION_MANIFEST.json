@@ -1,0 +1,3218 @@
+{
+  "schema_version": 1,
+  "contracts": [
+    {
+      "method": "POST",
+      "path": "/api/ai-adoption/assess-readiness",
+      "endpoint": "ai_adoption.assess_readiness",
+      "usage_class": "acceptance_only",
+      "owner": "ai_adoption",
+      "consumer": "Authenticated compatibility clients of the ai_adoption API surface that still depend on POST /api/ai-adoption/assess-readiness.",
+      "retention_reason": "Retain POST /api/ai-adoption/assess-readiness as the registered ai_adoption.assess_readiness contract while the ai_adoption surface remains supported.",
+      "retirement_condition": "Remove after ai_adoption.assess_readiness is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai-adoption/assess-readiness",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai-adoption/complete-analysis",
+      "endpoint": "ai_adoption.get_complete_analysis",
+      "usage_class": "acceptance_only",
+      "owner": "ai_adoption",
+      "consumer": "Authenticated compatibility clients of the ai_adoption API surface that still depend on GET /api/ai-adoption/complete-analysis.",
+      "retention_reason": "Retain GET /api/ai-adoption/complete-analysis as the registered ai_adoption.get_complete_analysis contract while the ai_adoption surface remains supported.",
+      "retirement_condition": "Remove after ai_adoption.get_complete_analysis is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai-adoption/complete-analysis",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-adoption/create-roadmap",
+      "endpoint": "ai_adoption.create_roadmap",
+      "usage_class": "acceptance_only",
+      "owner": "ai_adoption",
+      "consumer": "Authenticated compatibility clients of the ai_adoption API surface that still depend on POST /api/ai-adoption/create-roadmap.",
+      "retention_reason": "Retain POST /api/ai-adoption/create-roadmap as the registered ai_adoption.create_roadmap contract while the ai_adoption surface remains supported.",
+      "retirement_condition": "Remove after ai_adoption.create_roadmap is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai-adoption/create-roadmap",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-adoption/identify-opportunities",
+      "endpoint": "ai_adoption.identify_opportunities",
+      "usage_class": "acceptance_only",
+      "owner": "ai_adoption",
+      "consumer": "Authenticated compatibility clients of the ai_adoption API surface that still depend on POST /api/ai-adoption/identify-opportunities.",
+      "retention_reason": "Retain POST /api/ai-adoption/identify-opportunities as the registered ai_adoption.identify_opportunities contract while the ai_adoption surface remains supported.",
+      "retirement_condition": "Remove after ai_adoption.identify_opportunities is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai-adoption/identify-opportunities",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/consensus",
+      "endpoint": "ai.get_consensus",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated compatibility clients of the ai API surface that still depend on GET /api/ai/consensus.",
+      "retention_reason": "Retain GET /api/ai/consensus as the registered ai.get_consensus contract while the ai surface remains supported.",
+      "retirement_condition": "Remove after ai.get_consensus is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/consensus",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/context",
+      "endpoint": "ai.get_ai_context",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated compatibility clients of the ai API surface that still depend on GET /api/ai/context.",
+      "retention_reason": "Retain GET /api/ai/context as the registered ai.get_ai_context contract while the ai surface remains supported.",
+      "retirement_condition": "Remove after ai.get_ai_context is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/context",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/dashboard/executive-summary",
+      "endpoint": "ai.get_dashboard_executive_summary",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated compatibility clients of the ai API surface that still depend on GET /api/ai/dashboard/executive-summary.",
+      "retention_reason": "Retain GET /api/ai/dashboard/executive-summary as the registered ai.get_dashboard_executive_summary contract while the ai surface remains supported.",
+      "retirement_condition": "Remove after ai.get_dashboard_executive_summary is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/dashboard/executive-summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/executive-summary",
+      "endpoint": "ai.get_executive_summary",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated compatibility clients of the ai API surface that still depend on GET /api/ai/executive-summary.",
+      "retention_reason": "Retain GET /api/ai/executive-summary as the registered ai.get_executive_summary contract while the ai surface remains supported.",
+      "retirement_condition": "Remove after ai.get_executive_summary is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/executive-summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/insights-report",
+      "endpoint": "ai.get_insights_report",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated compatibility clients of the ai API surface that still depend on GET /api/ai/insights-report.",
+      "retention_reason": "Retain GET /api/ai/insights-report as the registered ai.get_insights_report contract while the ai surface remains supported.",
+      "retirement_condition": "Remove after ai.get_insights_report is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/insights-report",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/recommendations/<int:user_id>",
+      "endpoint": "ai_recommendations.get_recommendations",
+      "usage_class": "acceptance_only",
+      "owner": "ai_recommendations",
+      "consumer": "Authenticated compatibility clients of the ai_recommendations API surface that still depend on GET /api/ai/recommendations/<int:user_id>.",
+      "retention_reason": "Retain GET /api/ai/recommendations/<int:user_id> as the registered ai_recommendations.get_recommendations contract while the ai_recommendations surface remains supported.",
+      "retirement_condition": "Remove after ai_recommendations.get_recommendations is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/recommendations/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/recommendations/action-plan/<int:user_id>",
+      "endpoint": "ai_recommendations.get_action_plan",
+      "usage_class": "acceptance_only",
+      "owner": "ai_recommendations",
+      "consumer": "Authenticated compatibility clients of the ai_recommendations API surface that still depend on GET /api/ai/recommendations/action-plan/<int:user_id>.",
+      "retention_reason": "Retain GET /api/ai/recommendations/action-plan/<int:user_id> as the registered ai_recommendations.get_action_plan contract while the ai_recommendations surface remains supported.",
+      "retirement_condition": "Remove after ai_recommendations.get_action_plan is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/recommendations/action-plan/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment/<phase_id>/questions",
+      "endpoint": "assessment.get_phase_questions",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Authenticated compatibility clients of the assessment API surface that still depend on GET /api/assessment/<phase_id>/questions.",
+      "retention_reason": "Retain GET /api/assessment/<phase_id>/questions as the registered assessment.get_phase_questions contract while the assessment surface remains supported.",
+      "retirement_condition": "Remove after assessment.get_phase_questions is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/placeholder/questions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment/<phase_id>/submit",
+      "endpoint": "assessment.submit_phase_assessment",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Authenticated compatibility clients of the assessment API surface that still depend on POST /api/assessment/<phase_id>/submit.",
+      "retention_reason": "Retain POST /api/assessment/<phase_id>/submit as the registered assessment.submit_phase_assessment contract while the assessment surface remains supported.",
+      "retirement_condition": "Remove after assessment.submit_phase_assessment is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/placeholder/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment/responses",
+      "endpoint": "assessment.get_current_user_responses",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Authenticated compatibility clients of the assessment API surface that still depend on GET /api/assessment/responses.",
+      "retention_reason": "Retain GET /api/assessment/responses as the registered assessment.get_current_user_responses contract while the assessment surface remains supported.",
+      "retirement_condition": "Remove after assessment.get_current_user_responses is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/responses",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment/responses/user/<int:user_id>",
+      "endpoint": "assessment.get_user_responses",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Authenticated compatibility clients of the assessment API surface that still depend on GET /api/assessment/responses/user/<int:user_id>.",
+      "retention_reason": "Retain GET /api/assessment/responses/user/<int:user_id> as the registered assessment.get_user_responses contract while the assessment surface remains supported.",
+      "retirement_condition": "Remove after assessment.get_user_responses is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/responses/user/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment/sync-all",
+      "endpoint": "assessment.sync_all_assessments",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Authenticated compatibility clients of the assessment API surface that still depend on GET /api/assessment/sync-all.",
+      "retention_reason": "Retain GET /api/assessment/sync-all as the registered assessment.sync_all_assessments contract while the assessment surface remains supported.",
+      "retirement_condition": "Remove after assessment.sync_all_assessments is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/sync-all",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/dashboard/complete-user/create",
+      "endpoint": "dashboard.create_complete_user",
+      "usage_class": "acceptance_only",
+      "owner": "dashboard",
+      "consumer": "Authenticated compatibility clients of the dashboard API surface that still depend on POST /api/dashboard/complete-user/create.",
+      "retention_reason": "Retain POST /api/dashboard/complete-user/create as the registered dashboard.create_complete_user contract while the dashboard surface remains supported.",
+      "retirement_condition": "Remove after dashboard.create_complete_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/complete-user/create",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/dashboard/executive-summary",
+      "endpoint": "dashboard.get_executive_summary",
+      "usage_class": "acceptance_only",
+      "owner": "dashboard",
+      "consumer": "Authenticated compatibility clients of the dashboard API surface that still depend on GET /api/dashboard/executive-summary.",
+      "retention_reason": "Retain GET /api/dashboard/executive-summary as the registered dashboard.get_executive_summary contract while the dashboard surface remains supported.",
+      "retirement_condition": "Remove after dashboard.get_executive_summary is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/executive-summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/dashboard/health",
+      "endpoint": "dashboard.dashboard_health_check",
+      "usage_class": "external_boundary",
+      "owner": "dashboard",
+      "consumer": "Deployment, container, and platform health probes.",
+      "retention_reason": "Retain GET /api/dashboard/health as the registered dashboard.dashboard_health_check contract while the dashboard surface remains supported.",
+      "retirement_condition": "Remove after dashboard.dashboard_health_check is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/health",
+        "expected_statuses": [
+          200
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/dashboard/test-data/cleanup",
+      "endpoint": "dashboard.cleanup_test_data",
+      "usage_class": "acceptance_only",
+      "owner": "dashboard",
+      "consumer": "Authenticated compatibility clients of the dashboard API surface that still depend on DELETE /api/dashboard/test-data/cleanup.",
+      "retention_reason": "Retain DELETE /api/dashboard/test-data/cleanup as the registered dashboard.cleanup_test_data contract while the dashboard surface remains supported.",
+      "retirement_condition": "Remove after dashboard.cleanup_test_data is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/test-data/cleanup",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/dashboard/test-data/create",
+      "endpoint": "dashboard.create_test_data",
+      "usage_class": "acceptance_only",
+      "owner": "dashboard",
+      "consumer": "Authenticated compatibility clients of the dashboard API surface that still depend on POST /api/dashboard/test-data/create.",
+      "retention_reason": "Retain POST /api/dashboard/test-data/create as the registered dashboard.create_test_data contract while the dashboard surface remains supported.",
+      "retirement_condition": "Remove after dashboard.create_test_data is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/test-data/create",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/enhanced-assessment/complete-phase",
+      "endpoint": "enhanced_assessment.complete_phase",
+      "usage_class": "acceptance_only",
+      "owner": "enhanced_assessment",
+      "consumer": "Authenticated compatibility clients of the enhanced_assessment API surface that still depend on POST /api/enhanced-assessment/complete-phase.",
+      "retention_reason": "Retain POST /api/enhanced-assessment/complete-phase as the registered enhanced_assessment.complete_phase contract while the enhanced_assessment surface remains supported.",
+      "retirement_condition": "Remove after enhanced_assessment.complete_phase is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/enhanced-assessment/complete-phase",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/enhanced-assessment/final-results",
+      "endpoint": "enhanced_assessment.get_final_results",
+      "usage_class": "acceptance_only",
+      "owner": "enhanced_assessment",
+      "consumer": "Authenticated compatibility clients of the enhanced_assessment API surface that still depend on POST /api/enhanced-assessment/final-results.",
+      "retention_reason": "Retain POST /api/enhanced-assessment/final-results as the registered enhanced_assessment.get_final_results contract while the enhanced_assessment surface remains supported.",
+      "retirement_condition": "Remove after enhanced_assessment.get_final_results is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/enhanced-assessment/final-results",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/enhanced-assessment/start",
+      "endpoint": "enhanced_assessment.start_assessment",
+      "usage_class": "acceptance_only",
+      "owner": "enhanced_assessment",
+      "consumer": "Authenticated compatibility clients of the enhanced_assessment API surface that still depend on POST /api/enhanced-assessment/start.",
+      "retention_reason": "Retain POST /api/enhanced-assessment/start as the registered enhanced_assessment.start_assessment contract while the enhanced_assessment surface remains supported.",
+      "retirement_condition": "Remove after enhanced_assessment.start_assessment is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/enhanced-assessment/start",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/enhanced-assessment/status",
+      "endpoint": "enhanced_assessment.get_assessment_status",
+      "usage_class": "acceptance_only",
+      "owner": "enhanced_assessment",
+      "consumer": "Authenticated compatibility clients of the enhanced_assessment API surface that still depend on GET /api/enhanced-assessment/status.",
+      "retention_reason": "Retain GET /api/enhanced-assessment/status as the registered enhanced_assessment.get_assessment_status contract while the enhanced_assessment surface remains supported.",
+      "retirement_condition": "Remove after enhanced_assessment.get_assessment_status is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/enhanced-assessment/status",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/create",
+      "endpoint": "mind_mapping.create_mind_map",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Authenticated compatibility clients of the mind_mapping API surface that still depend on POST /api/mind-mapping/create.",
+      "retention_reason": "Retain POST /api/mind-mapping/create as the registered mind_mapping.create_mind_map contract while the mind_mapping surface remains supported.",
+      "retirement_condition": "Remove after mind_mapping.create_mind_map is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/create",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/create-connection",
+      "endpoint": "mind_mapping.create_connection",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Authenticated compatibility clients of the mind_mapping API surface that still depend on POST /api/mind-mapping/create-connection.",
+      "retention_reason": "Retain POST /api/mind-mapping/create-connection as the registered mind_mapping.create_connection contract while the mind_mapping surface remains supported.",
+      "retirement_condition": "Remove after mind_mapping.create_connection is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/create-connection",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/create-scenario",
+      "endpoint": "mind_mapping.create_scenario",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Authenticated compatibility clients of the mind_mapping API surface that still depend on POST /api/mind-mapping/create-scenario.",
+      "retention_reason": "Retain POST /api/mind-mapping/create-scenario as the registered mind_mapping.create_scenario contract while the mind_mapping surface remains supported.",
+      "retirement_condition": "Remove after mind_mapping.create_scenario is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/create-scenario",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/export-business-plan",
+      "endpoint": "mind_mapping.export_business_plan",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Authenticated compatibility clients of the mind_mapping API surface that still depend on POST /api/mind-mapping/export-business-plan.",
+      "retention_reason": "Retain POST /api/mind-mapping/export-business-plan as the registered mind_mapping.export_business_plan contract while the mind_mapping surface remains supported.",
+      "retirement_condition": "Remove after mind_mapping.export_business_plan is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/export-business-plan",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/generate",
+      "endpoint": "mind_mapping.create_mind_map",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Authenticated compatibility clients of the mind_mapping API surface that still depend on POST /api/mind-mapping/generate.",
+      "retention_reason": "Retain POST /api/mind-mapping/generate as the registered mind_mapping.create_mind_map contract while the mind_mapping surface remains supported.",
+      "retirement_condition": "Remove after mind_mapping.create_mind_map is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/generate",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/update-node",
+      "endpoint": "mind_mapping.update_node",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Authenticated compatibility clients of the mind_mapping API surface that still depend on POST /api/mind-mapping/update-node.",
+      "retention_reason": "Retain POST /api/mind-mapping/update-node as the registered mind_mapping.update_node contract while the mind_mapping surface remains supported.",
+      "retirement_condition": "Remove after mind_mapping.update_node is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/update-node",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/actions",
+      "endpoint": "mvp_infrastructure.propose_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/actions.",
+      "retention_reason": "Retain POST /api/mvp/actions as the registered mvp_infrastructure.propose_action contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.propose_action is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/actions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/actions/<int:action_id>",
+      "endpoint": "mvp_infrastructure.get_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on GET /api/mvp/actions/<int:action_id>.",
+      "retention_reason": "Retain GET /api/mvp/actions/<int:action_id> as the registered mvp_infrastructure.get_action contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.get_action is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/actions/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/actions/<int:action_id>/edit",
+      "endpoint": "mvp_infrastructure.edit_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/actions/<int:action_id>/edit.",
+      "retention_reason": "Retain POST /api/mvp/actions/<int:action_id>/edit as the registered mvp_infrastructure.edit_action contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.edit_action is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/actions/1/edit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/bootstrap-from-assessment",
+      "endpoint": "mvp_infrastructure.bootstrap_from_assessment",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/bootstrap-from-assessment.",
+      "retention_reason": "Retain POST /api/mvp/bootstrap-from-assessment as the registered mvp_infrastructure.bootstrap_from_assessment contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.bootstrap_from_assessment is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/bootstrap-from-assessment",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/consent",
+      "endpoint": "mvp_infrastructure.list_consent",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on GET /api/mvp/consent.",
+      "retention_reason": "Retain GET /api/mvp/consent as the registered mvp_infrastructure.list_consent contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.list_consent is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/consent",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/consent",
+      "endpoint": "mvp_infrastructure.record_consent",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/consent.",
+      "retention_reason": "Retain POST /api/mvp/consent as the registered mvp_infrastructure.record_consent contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.record_consent is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/consent",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/decide-next-step",
+      "endpoint": "mvp_infrastructure.decide_next_step",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/decide-next-step.",
+      "retention_reason": "Retain POST /api/mvp/decide-next-step as the registered mvp_infrastructure.decide_next_step contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.decide_next_step is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/decide-next-step",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/external-connections",
+      "endpoint": "mvp_infrastructure.list_external_connections",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on GET /api/mvp/external-connections.",
+      "retention_reason": "Retain GET /api/mvp/external-connections as the registered mvp_infrastructure.list_external_connections contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.list_external_connections is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/external-connections",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/external-connections/stub",
+      "endpoint": "mvp_infrastructure.create_external_connection_stub",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/external-connections/stub.",
+      "retention_reason": "Retain POST /api/mvp/external-connections/stub as the registered mvp_infrastructure.create_external_connection_stub contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.create_external_connection_stub is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/external-connections/stub",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/journey-state",
+      "endpoint": "mvp_infrastructure.get_journey_state",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on GET /api/mvp/journey-state.",
+      "retention_reason": "Retain GET /api/mvp/journey-state as the registered mvp_infrastructure.get_journey_state contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.get_journey_state is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/journey-state",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/actions/<int:action_id>/can-execute",
+      "endpoint": "mvp_logic.can_execute_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on GET /api/mvp/logic/actions/<int:action_id>/can-execute.",
+      "retention_reason": "Retain GET /api/mvp/logic/actions/<int:action_id>/can-execute as the registered mvp_logic.can_execute_action contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.can_execute_action is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/actions/1/can-execute",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/actions/<int:action_id>/outcome",
+      "endpoint": "mvp_logic.record_action_outcome",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/actions/<int:action_id>/outcome.",
+      "retention_reason": "Retain POST /api/mvp/logic/actions/<int:action_id>/outcome as the registered mvp_logic.record_action_outcome contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.record_action_outcome is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/actions/1/outcome",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/actions/<int:action_id>/outcomes",
+      "endpoint": "mvp_logic.list_action_outcomes",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on GET /api/mvp/logic/actions/<int:action_id>/outcomes.",
+      "retention_reason": "Retain GET /api/mvp/logic/actions/<int:action_id>/outcomes as the registered mvp_logic.list_action_outcomes contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.list_action_outcomes is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/actions/1/outcomes",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/actions/<int:action_id>/permission-policy",
+      "endpoint": "mvp_logic.create_action_permission",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/actions/<int:action_id>/permission-policy.",
+      "retention_reason": "Retain POST /api/mvp/logic/actions/<int:action_id>/permission-policy as the registered mvp_logic.create_action_permission contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.create_action_permission is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/actions/1/permission-policy",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/ai-boundary/evaluate-action",
+      "endpoint": "mvp_logic.evaluate_ai_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/ai-boundary/evaluate-action.",
+      "retention_reason": "Retain POST /api/mvp/logic/ai-boundary/evaluate-action as the registered mvp_logic.evaluate_ai_action contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.evaluate_ai_action is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/ai-boundary/evaluate-action",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/assumptions",
+      "endpoint": "mvp_logic.list_assumptions",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on GET /api/mvp/logic/assumptions.",
+      "retention_reason": "Retain GET /api/mvp/logic/assumptions as the registered mvp_logic.list_assumptions contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.list_assumptions is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/assumptions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/assumptions",
+      "endpoint": "mvp_logic.create_assumption",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/assumptions.",
+      "retention_reason": "Retain POST /api/mvp/logic/assumptions as the registered mvp_logic.create_assumption contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.create_assumption is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/assumptions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/benchmark-events",
+      "endpoint": "mvp_logic.list_benchmark_events",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on GET /api/mvp/logic/benchmark-events.",
+      "retention_reason": "Retain GET /api/mvp/logic/benchmark-events as the registered mvp_logic.list_benchmark_events contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.list_benchmark_events is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/benchmark-events",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/connection-mode",
+      "endpoint": "mvp_logic.get_connection_mode",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on GET /api/mvp/logic/connection-mode.",
+      "retention_reason": "Retain GET /api/mvp/logic/connection-mode as the registered mvp_logic.get_connection_mode contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.get_connection_mode is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/connection-mode",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/connection-mode",
+      "endpoint": "mvp_logic.set_connection_mode",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/connection-mode.",
+      "retention_reason": "Retain POST /api/mvp/logic/connection-mode as the registered mvp_logic.set_connection_mode contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.set_connection_mode is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/connection-mode",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/cost-estimates",
+      "endpoint": "mvp_logic.list_cost_estimates",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on GET /api/mvp/logic/cost-estimates.",
+      "retention_reason": "Retain GET /api/mvp/logic/cost-estimates as the registered mvp_logic.list_cost_estimates contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.list_cost_estimates is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/cost-estimates",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/cost-estimates",
+      "endpoint": "mvp_logic.create_cost_estimate",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/cost-estimates.",
+      "retention_reason": "Retain POST /api/mvp/logic/cost-estimates as the registered mvp_logic.create_cost_estimate contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.create_cost_estimate is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/cost-estimates",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/evidence",
+      "endpoint": "mvp_logic.list_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on GET /api/mvp/logic/evidence.",
+      "retention_reason": "Retain GET /api/mvp/logic/evidence as the registered mvp_logic.list_evidence contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.list_evidence is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/evidence",
+      "endpoint": "mvp_logic.create_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/evidence.",
+      "retention_reason": "Retain POST /api/mvp/logic/evidence as the registered mvp_logic.create_evidence contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.create_evidence is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/evidence/guard-claim",
+      "endpoint": "mvp_logic.guard_claim",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/evidence/guard-claim.",
+      "retention_reason": "Retain POST /api/mvp/logic/evidence/guard-claim as the registered mvp_logic.guard_claim contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.guard_claim is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/evidence/guard-claim",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/founder-type",
+      "endpoint": "mvp_logic.classify_founder_type",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/founder-type.",
+      "retention_reason": "Retain POST /api/mvp/logic/founder-type as the registered mvp_logic.classify_founder_type contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.classify_founder_type is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/founder-type",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/professional-review/check",
+      "endpoint": "mvp_logic.check_professional_review",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/professional-review/check.",
+      "retention_reason": "Retain POST /api/mvp/logic/professional-review/check as the registered mvp_logic.check_professional_review contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.check_professional_review is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/professional-review/check",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/professional-review/detect",
+      "endpoint": "mvp_logic.detect_professional_review",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/professional-review/detect.",
+      "retention_reason": "Retain POST /api/mvp/logic/professional-review/detect as the registered mvp_logic.detect_professional_review contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.detect_professional_review is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/professional-review/detect",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/spending-caps",
+      "endpoint": "mvp_logic.create_spending_cap",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/spending-caps.",
+      "retention_reason": "Retain POST /api/mvp/logic/spending-caps as the registered mvp_logic.create_spending_cap contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.create_spending_cap is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/spending-caps",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/spending-caps/check",
+      "endpoint": "mvp_logic.check_spending_cap",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/spending-caps/check.",
+      "retention_reason": "Retain POST /api/mvp/logic/spending-caps/check as the registered mvp_logic.check_spending_cap contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.check_spending_cap is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/spending-caps/check",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/user-fit",
+      "endpoint": "mvp_logic.list_user_fit",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on GET /api/mvp/logic/user-fit.",
+      "retention_reason": "Retain GET /api/mvp/logic/user-fit as the registered mvp_logic.list_user_fit contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.list_user_fit is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/user-fit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/user-fit",
+      "endpoint": "mvp_logic.classify_user_fit",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Authenticated compatibility clients of the mvp_logic API surface that still depend on POST /api/mvp/logic/user-fit.",
+      "retention_reason": "Retain POST /api/mvp/logic/user-fit as the registered mvp_logic.classify_user_fit contract while the mvp_logic surface remains supported.",
+      "retirement_condition": "Remove after mvp_logic.classify_user_fit is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/user-fit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/phase-gates",
+      "endpoint": "mvp_infrastructure.list_phase_gates",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on GET /api/mvp/phase-gates.",
+      "retention_reason": "Retain GET /api/mvp/phase-gates as the registered mvp_infrastructure.list_phase_gates contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.list_phase_gates is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/phase-gates",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/phase-gates",
+      "endpoint": "mvp_infrastructure.create_phase_gate",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/phase-gates.",
+      "retention_reason": "Retain POST /api/mvp/phase-gates as the registered mvp_infrastructure.create_phase_gate contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.create_phase_gate is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/phase-gates",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/readiness-profile",
+      "endpoint": "mvp_infrastructure.get_readiness_profile",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on GET /api/mvp/readiness-profile.",
+      "retention_reason": "Retain GET /api/mvp/readiness-profile as the registered mvp_infrastructure.get_readiness_profile contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.get_readiness_profile is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/readiness-profile",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/readiness-profile",
+      "endpoint": "mvp_infrastructure.upsert_readiness_profile",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/readiness-profile.",
+      "retention_reason": "Retain POST /api/mvp/readiness-profile as the registered mvp_infrastructure.upsert_readiness_profile contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.upsert_readiness_profile is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/readiness-profile",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/ventures",
+      "endpoint": "mvp_infrastructure.list_ventures",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on GET /api/mvp/ventures.",
+      "retention_reason": "Retain GET /api/mvp/ventures as the registered mvp_infrastructure.list_ventures contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.list_ventures is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/ventures",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/ventures",
+      "endpoint": "mvp_infrastructure.create_venture",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Authenticated compatibility clients of the mvp_infrastructure API surface that still depend on POST /api/mvp/ventures.",
+      "retention_reason": "Retain POST /api/mvp/ventures as the registered mvp_infrastructure.create_venture contract while the mvp_infrastructure surface remains supported.",
+      "retirement_condition": "Remove after mvp_infrastructure.create_venture is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/ventures",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/purpose-discovery/summary",
+      "endpoint": "purpose_discovery.get_purpose_summary",
+      "usage_class": "acceptance_only",
+      "owner": "purpose_discovery",
+      "consumer": "Authenticated compatibility clients of the purpose_discovery API surface that still depend on GET /api/purpose-discovery/summary.",
+      "retention_reason": "Retain GET /api/purpose-discovery/summary as the registered purpose_discovery.get_purpose_summary contract while the purpose_discovery surface remains supported.",
+      "retirement_condition": "Remove after purpose_discovery.get_purpose_summary is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/purpose-discovery/summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/readiness",
+      "endpoint": "readiness",
+      "usage_class": "external_boundary",
+      "owner": "readiness",
+      "consumer": "Deployment, container, and platform health probes.",
+      "retention_reason": "Retain GET /api/readiness as the registered readiness contract while the readiness surface remains supported.",
+      "retirement_condition": "Remove after readiness is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/readiness",
+        "expected_statuses": [
+          200
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/user/runway",
+      "endpoint": "user.get_runway",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Authenticated compatibility clients of the user API surface that still depend on GET /api/user/runway.",
+      "retention_reason": "Retain GET /api/user/runway as the registered user.get_runway contract while the user surface remains supported.",
+      "retirement_condition": "Remove after user.get_runway is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/user/runway",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/user/runway",
+      "endpoint": "user.update_runway",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Authenticated compatibility clients of the user API surface that still depend on PATCH /api/user/runway.",
+      "retention_reason": "Retain PATCH /api/user/runway as the registered user.update_runway contract while the user surface remains supported.",
+      "retirement_condition": "Remove after user.update_runway is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/user/runway",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/users",
+      "endpoint": "user.get_users",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Authenticated compatibility clients of the user API surface that still depend on GET /api/users.",
+      "retention_reason": "Retain GET /api/users as the registered user.get_users contract while the user surface remains supported.",
+      "retirement_condition": "Remove after user.get_users is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/users",
+      "endpoint": "user.create_user",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Authenticated compatibility clients of the user API surface that still depend on POST /api/users.",
+      "retention_reason": "Retain POST /api/users as the registered user.create_user contract while the user surface remains supported.",
+      "retirement_condition": "Remove after user.create_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/users/<int:user_id>",
+      "endpoint": "user.delete_user",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Authenticated compatibility clients of the user API surface that still depend on DELETE /api/users/<int:user_id>.",
+      "retention_reason": "Retain DELETE /api/users/<int:user_id> as the registered user.delete_user contract while the user surface remains supported.",
+      "retirement_condition": "Remove after user.delete_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/users/<int:user_id>",
+      "endpoint": "user.get_user",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Authenticated compatibility clients of the user API surface that still depend on GET /api/users/<int:user_id>.",
+      "retention_reason": "Retain GET /api/users/<int:user_id> as the registered user.get_user contract while the user surface remains supported.",
+      "retirement_condition": "Remove after user.get_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/users/<int:user_id>",
+      "endpoint": "user.update_user",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Authenticated compatibility clients of the user API surface that still depend on PUT /api/users/<int:user_id>.",
+      "retention_reason": "Retain PUT /api/users/<int:user_id> as the registered user.update_user contract while the user surface remains supported.",
+      "retirement_condition": "Remove after user.update_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/actions/<int:action_id>/cancel",
+      "endpoint": "actions.cancel_action",
+      "usage_class": "acceptance_only",
+      "owner": "actions",
+      "consumer": "Authenticated compatibility clients of the actions API surface that still depend on POST /api/v1/actions/<int:action_id>/cancel.",
+      "retention_reason": "Retain POST /api/v1/actions/<int:action_id>/cancel as the registered actions.cancel_action contract while the actions surface remains supported.",
+      "retirement_condition": "Remove after actions.cancel_action is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/actions/1/cancel",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/actions/mentors",
+      "endpoint": "actions.search_mentors",
+      "usage_class": "acceptance_only",
+      "owner": "actions",
+      "consumer": "Authenticated compatibility clients of the actions API surface that still depend on GET /api/v1/actions/mentors.",
+      "retention_reason": "Retain GET /api/v1/actions/mentors as the registered actions.search_mentors contract while the actions surface remains supported.",
+      "retirement_condition": "Remove after actions.search_mentors is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/actions/mentors",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/actions/outreach/draft",
+      "endpoint": "actions.draft_outreach",
+      "usage_class": "acceptance_only",
+      "owner": "actions",
+      "consumer": "Authenticated compatibility clients of the actions API surface that still depend on POST /api/v1/actions/outreach/draft.",
+      "retention_reason": "Retain POST /api/v1/actions/outreach/draft as the registered actions.draft_outreach contract while the actions surface remains supported.",
+      "retirement_condition": "Remove after actions.draft_outreach is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/actions/outreach/draft",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/actions/propose",
+      "endpoint": "actions.propose_action",
+      "usage_class": "acceptance_only",
+      "owner": "actions",
+      "consumer": "Authenticated compatibility clients of the actions API surface that still depend on POST /api/v1/actions/propose.",
+      "retention_reason": "Retain POST /api/v1/actions/propose as the registered actions.propose_action contract while the actions surface remains supported.",
+      "retirement_condition": "Remove after actions.propose_action is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/actions/propose",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/billing/stripe/webhook",
+      "endpoint": "billing.stripe_webhook",
+      "usage_class": "external_boundary",
+      "owner": "billing",
+      "consumer": "Signed external webhook sender for the billing integration.",
+      "retention_reason": "Retain POST /api/v1/billing/stripe/webhook as the registered billing.stripe_webhook contract while the billing surface remains supported.",
+      "retirement_condition": "Remove after billing.stripe_webhook is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/billing/stripe/webhook",
+        "expected_statuses": [
+          400
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/billing/subscription",
+      "endpoint": "billing.legacy_subscription_endpoint",
+      "usage_class": "acceptance_only",
+      "owner": "billing",
+      "consumer": "Authenticated compatibility clients of the billing API surface that still depend on GET /api/v1/billing/subscription.",
+      "retention_reason": "Retain GET /api/v1/billing/subscription as the registered billing.legacy_subscription_endpoint contract while the billing surface remains supported.",
+      "retirement_condition": "Remove after billing.legacy_subscription_endpoint is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/billing/subscription",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/connections",
+      "endpoint": "safety.list_connections",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on GET /api/v1/connections.",
+      "retention_reason": "Retain GET /api/v1/connections as the registered safety.list_connections contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.list_connections is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/connections",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/connections",
+      "endpoint": "safety.create_connection",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on POST /api/v1/connections.",
+      "retention_reason": "Retain POST /api/v1/connections as the registered safety.create_connection contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.create_connection is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/connections",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/connections/<int:connection_id>",
+      "endpoint": "safety.delete_connection",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on DELETE /api/v1/connections/<int:connection_id>.",
+      "retention_reason": "Retain DELETE /api/v1/connections/<int:connection_id> as the registered safety.delete_connection contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.delete_connection is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/connections/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/connections/<int:connection_id>",
+      "endpoint": "safety.get_connection",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on GET /api/v1/connections/<int:connection_id>.",
+      "retention_reason": "Retain GET /api/v1/connections/<int:connection_id> as the registered safety.get_connection contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.get_connection is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/connections/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/consent/log",
+      "endpoint": "safety.get_consent_log",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on GET /api/v1/consent/log.",
+      "retention_reason": "Retain GET /api/v1/consent/log as the registered safety.get_consent_log contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.get_consent_log is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/consent/log",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/consent/revoke",
+      "endpoint": "safety.revoke_consent",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on POST /api/v1/consent/revoke.",
+      "retention_reason": "Retain POST /api/v1/consent/revoke as the registered safety.revoke_consent contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.revoke_consent is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/consent/revoke",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/credits/history",
+      "endpoint": "credits.get_history",
+      "usage_class": "acceptance_only",
+      "owner": "credits",
+      "consumer": "Authenticated compatibility clients of the credits API surface that still depend on GET /api/v1/credits/history.",
+      "retention_reason": "Retain GET /api/v1/credits/history as the registered credits.get_history contract while the credits surface remains supported.",
+      "retirement_condition": "Remove after credits.get_history is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/credits/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/deliverables",
+      "endpoint": "deliverables.list_deliverables",
+      "usage_class": "acceptance_only",
+      "owner": "deliverables",
+      "consumer": "Authenticated compatibility clients of the deliverables API surface that still depend on GET /api/v1/deliverables.",
+      "retention_reason": "Retain GET /api/v1/deliverables as the registered deliverables.list_deliverables contract while the deliverables surface remains supported.",
+      "retirement_condition": "Remove after deliverables.list_deliverables is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/deliverables",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/evidence/gaps",
+      "endpoint": "evidence.get_evidence_gaps",
+      "usage_class": "acceptance_only",
+      "owner": "evidence",
+      "consumer": "Authenticated compatibility clients of the evidence API surface that still depend on GET /api/v1/evidence/gaps.",
+      "retention_reason": "Retain GET /api/v1/evidence/gaps as the registered evidence.get_evidence_gaps contract while the evidence surface remains supported.",
+      "retirement_condition": "Remove after evidence.get_evidence_gaps is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/evidence/gaps",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/evidence/ledger",
+      "endpoint": "evidence.list_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "evidence",
+      "consumer": "Authenticated compatibility clients of the evidence API surface that still depend on GET /api/v1/evidence/ledger.",
+      "retention_reason": "Retain GET /api/v1/evidence/ledger as the registered evidence.list_evidence contract while the evidence surface remains supported.",
+      "retirement_condition": "Remove after evidence.list_evidence is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/evidence/ledger",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/export/<phase_key>",
+      "endpoint": "deliverables.export_deliverable",
+      "usage_class": "acceptance_only",
+      "owner": "deliverables",
+      "consumer": "Authenticated compatibility clients of the deliverables API surface that still depend on GET /api/v1/export/<phase_key>.",
+      "retention_reason": "Retain GET /api/v1/export/<phase_key> as the registered deliverables.export_deliverable contract while the deliverables surface remains supported.",
+      "retirement_condition": "Remove after deliverables.export_deliverable is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/export/placeholder",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/export/venture-snapshot",
+      "endpoint": "deliverables.venture_snapshot_export",
+      "usage_class": "acceptance_only",
+      "owner": "deliverables",
+      "consumer": "Authenticated compatibility clients of the deliverables API surface that still depend on GET /api/v1/export/venture-snapshot.",
+      "retention_reason": "Retain GET /api/v1/export/venture-snapshot as the registered deliverables.venture_snapshot_export contract while the deliverables surface remains supported.",
+      "retirement_condition": "Remove after deliverables.venture_snapshot_export is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/export/venture-snapshot",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/activity",
+      "endpoint": "metrics.get_activity_metrics",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "Authenticated compatibility clients of the metrics API surface that still depend on GET /api/v1/metrics/activity.",
+      "retention_reason": "Retain GET /api/v1/metrics/activity as the registered metrics.get_activity_metrics contract while the metrics surface remains supported.",
+      "retirement_condition": "Remove after metrics.get_activity_metrics is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/metrics/activity",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/benchmark",
+      "endpoint": "metrics.get_benchmark_metrics",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "Authenticated compatibility clients of the metrics API surface that still depend on GET /api/v1/metrics/benchmark.",
+      "retention_reason": "Retain GET /api/v1/metrics/benchmark as the registered metrics.get_benchmark_metrics contract while the metrics surface remains supported.",
+      "retirement_condition": "Remove after metrics.get_benchmark_metrics is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/metrics/benchmark",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/platform-kpis",
+      "endpoint": "metrics.get_platform_kpis",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "Authenticated compatibility clients of the metrics API surface that still depend on GET /api/v1/metrics/platform-kpis.",
+      "retention_reason": "Retain GET /api/v1/metrics/platform-kpis as the registered metrics.get_platform_kpis contract while the metrics surface remains supported.",
+      "retirement_condition": "Remove after metrics.get_platform_kpis is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/metrics/platform-kpis",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mind-map",
+      "endpoint": "mind_map_v1.get_mind_map",
+      "usage_class": "acceptance_only",
+      "owner": "mind_map_v1",
+      "consumer": "Authenticated compatibility clients of the mind_map_v1 API surface that still depend on GET /api/v1/mind-map.",
+      "retention_reason": "Retain GET /api/v1/mind-map as the registered mind_map_v1.get_mind_map contract while the mind_map_v1 surface remains supported.",
+      "retirement_condition": "Remove after mind_map_v1.get_mind_map is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/mind-map",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mind-map/refresh",
+      "endpoint": "mind_map_v1.refresh_mind_map",
+      "usage_class": "acceptance_only",
+      "owner": "mind_map_v1",
+      "consumer": "Authenticated compatibility clients of the mind_map_v1 API surface that still depend on POST /api/v1/mind-map/refresh.",
+      "retention_reason": "Retain POST /api/v1/mind-map/refresh as the registered mind_map_v1.refresh_mind_map contract while the mind_map_v1 surface remains supported.",
+      "retirement_condition": "Remove after mind_map_v1.refresh_mind_map is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/mind-map/refresh",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/<int:notification_id>/dismiss",
+      "endpoint": "notifications.dismiss_notification",
+      "usage_class": "acceptance_only",
+      "owner": "notifications",
+      "consumer": "Authenticated compatibility clients of the notifications API surface that still depend on POST /api/v1/notifications/<int:notification_id>/dismiss.",
+      "retention_reason": "Retain POST /api/v1/notifications/<int:notification_id>/dismiss as the registered notifications.dismiss_notification contract while the notifications surface remains supported.",
+      "retirement_condition": "Remove after notifications.dismiss_notification is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/notifications/1/dismiss",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/<int:notification_id>/read",
+      "endpoint": "notifications.mark_notification_read",
+      "usage_class": "acceptance_only",
+      "owner": "notifications",
+      "consumer": "Authenticated compatibility clients of the notifications API surface that still depend on POST /api/v1/notifications/<int:notification_id>/read.",
+      "retention_reason": "Retain POST /api/v1/notifications/<int:notification_id>/read as the registered notifications.mark_notification_read contract while the notifications surface remains supported.",
+      "retirement_condition": "Remove after notifications.mark_notification_read is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/notifications/1/read",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/onboarding/export",
+      "endpoint": "onboarding_v1.export_onboarding_snapshot",
+      "usage_class": "acceptance_only",
+      "owner": "onboarding_v1",
+      "consumer": "Authenticated compatibility clients of the onboarding_v1 API surface that still depend on GET /api/v1/onboarding/export.",
+      "retention_reason": "Retain GET /api/v1/onboarding/export as the registered onboarding_v1.export_onboarding_snapshot contract while the onboarding_v1 surface remains supported.",
+      "retirement_condition": "Remove after onboarding_v1.export_onboarding_snapshot is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/onboarding/export",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/onboarding/snapshot",
+      "endpoint": "onboarding_v1.get_onboarding_snapshot",
+      "usage_class": "acceptance_only",
+      "owner": "onboarding_v1",
+      "consumer": "Authenticated compatibility clients of the onboarding_v1 API surface that still depend on GET /api/v1/onboarding/snapshot.",
+      "retention_reason": "Retain GET /api/v1/onboarding/snapshot as the registered onboarding_v1.get_onboarding_snapshot contract while the onboarding_v1 surface remains supported.",
+      "retirement_condition": "Remove after onboarding_v1.get_onboarding_snapshot is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/onboarding/snapshot",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/onboarding/state",
+      "endpoint": "onboarding_v1.onboarding_state",
+      "usage_class": "acceptance_only",
+      "owner": "onboarding_v1",
+      "consumer": "Authenticated compatibility clients of the onboarding_v1 API surface that still depend on GET /api/v1/onboarding/state.",
+      "retention_reason": "Retain GET /api/v1/onboarding/state as the registered onboarding_v1.onboarding_state contract while the onboarding_v1 surface remains supported.",
+      "retirement_condition": "Remove after onboarding_v1.onboarding_state is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/onboarding/state",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase1/history",
+      "endpoint": "phase1.get_phase1_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase1",
+      "consumer": "Authenticated compatibility clients of the phase1 API surface that still depend on GET /api/v1/phase1/history.",
+      "retention_reason": "Retain GET /api/v1/phase1/history as the registered phase1.get_phase1_history contract while the phase1 surface remains supported.",
+      "retirement_condition": "Remove after phase1.get_phase1_history is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase1/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase2/evidence",
+      "endpoint": "phase2.submit_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "phase2",
+      "consumer": "Authenticated compatibility clients of the phase2 API surface that still depend on POST /api/v1/phase2/evidence.",
+      "retention_reason": "Retain POST /api/v1/phase2/evidence as the registered phase2.submit_evidence contract while the phase2 surface remains supported.",
+      "retirement_condition": "Remove after phase2.submit_evidence is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase2/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase2/history",
+      "endpoint": "phase2.get_phase2_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase2",
+      "consumer": "Authenticated compatibility clients of the phase2 API surface that still depend on GET /api/v1/phase2/history.",
+      "retention_reason": "Retain GET /api/v1/phase2/history as the registered phase2.get_phase2_history contract while the phase2 surface remains supported.",
+      "retirement_condition": "Remove after phase2.get_phase2_history is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase2/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase2/submit",
+      "endpoint": "phase2.submit_phase2",
+      "usage_class": "acceptance_only",
+      "owner": "phase2",
+      "consumer": "Authenticated compatibility clients of the phase2 API surface that still depend on POST /api/v1/phase2/submit.",
+      "retention_reason": "Retain POST /api/v1/phase2/submit as the registered phase2.submit_phase2 contract while the phase2 surface remains supported.",
+      "retirement_condition": "Remove after phase2.submit_phase2 is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase2/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase3/competitors",
+      "endpoint": "phase3.list_competitors",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Authenticated compatibility clients of the phase3 API surface that still depend on GET /api/v1/phase3/competitors.",
+      "retention_reason": "Retain GET /api/v1/phase3/competitors as the registered phase3.list_competitors contract while the phase3 surface remains supported.",
+      "retirement_condition": "Remove after phase3.list_competitors is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/competitors",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase3/competitors",
+      "endpoint": "phase3.add_competitor",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Authenticated compatibility clients of the phase3 API surface that still depend on POST /api/v1/phase3/competitors.",
+      "retention_reason": "Retain POST /api/v1/phase3/competitors as the registered phase3.add_competitor contract while the phase3 surface remains supported.",
+      "retirement_condition": "Remove after phase3.add_competitor is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/competitors",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase3/evidence",
+      "endpoint": "phase3.list_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Authenticated compatibility clients of the phase3 API surface that still depend on GET /api/v1/phase3/evidence.",
+      "retention_reason": "Retain GET /api/v1/phase3/evidence as the registered phase3.list_evidence contract while the phase3 surface remains supported.",
+      "retirement_condition": "Remove after phase3.list_evidence is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase3/evidence",
+      "endpoint": "phase3.add_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Authenticated compatibility clients of the phase3 API surface that still depend on POST /api/v1/phase3/evidence.",
+      "retention_reason": "Retain POST /api/v1/phase3/evidence as the registered phase3.add_evidence contract while the phase3 surface remains supported.",
+      "retirement_condition": "Remove after phase3.add_evidence is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase3/history",
+      "endpoint": "phase3.get_phase3_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Authenticated compatibility clients of the phase3 API surface that still depend on GET /api/v1/phase3/history.",
+      "retention_reason": "Retain GET /api/v1/phase3/history as the registered phase3.get_phase3_history contract while the phase3 surface remains supported.",
+      "retirement_condition": "Remove after phase3.get_phase3_history is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase3/market-data",
+      "endpoint": "phase3.get_market_data",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Authenticated compatibility clients of the phase3 API surface that still depend on GET /api/v1/phase3/market-data.",
+      "retention_reason": "Retain GET /api/v1/phase3/market-data as the registered phase3.get_market_data contract while the phase3 surface remains supported.",
+      "retirement_condition": "Remove after phase3.get_market_data is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/market-data",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase3/market-data",
+      "endpoint": "phase3.update_market_data",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Authenticated compatibility clients of the phase3 API surface that still depend on PATCH /api/v1/phase3/market-data.",
+      "retention_reason": "Retain PATCH /api/v1/phase3/market-data as the registered phase3.update_market_data contract while the phase3 surface remains supported.",
+      "retirement_condition": "Remove after phase3.update_market_data is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/market-data",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase3/submit",
+      "endpoint": "phase3.submit_phase3",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Authenticated compatibility clients of the phase3 API surface that still depend on POST /api/v1/phase3/submit.",
+      "retention_reason": "Retain POST /api/v1/phase3/submit as the registered phase3.submit_phase3 contract while the phase3 surface remains supported.",
+      "retirement_condition": "Remove after phase3.submit_phase3 is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase4/blueprint",
+      "endpoint": "phase4.get_blueprint",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Authenticated compatibility clients of the phase4 API surface that still depend on GET /api/v1/phase4/blueprint.",
+      "retention_reason": "Retain GET /api/v1/phase4/blueprint as the registered phase4.get_blueprint contract while the phase4 surface remains supported.",
+      "retirement_condition": "Remove after phase4.get_blueprint is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/blueprint",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase4/history",
+      "endpoint": "phase4.get_phase4_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Authenticated compatibility clients of the phase4 API surface that still depend on GET /api/v1/phase4/history.",
+      "retention_reason": "Retain GET /api/v1/phase4/history as the registered phase4.get_phase4_history contract while the phase4 surface remains supported.",
+      "retirement_condition": "Remove after phase4.get_phase4_history is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase4/pillars",
+      "endpoint": "phase4.get_pillars",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Authenticated compatibility clients of the phase4 API surface that still depend on GET /api/v1/phase4/pillars.",
+      "retention_reason": "Retain GET /api/v1/phase4/pillars as the registered phase4.get_pillars contract while the phase4 surface remains supported.",
+      "retirement_condition": "Remove after phase4.get_pillars is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/pillars",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase4/pillars",
+      "endpoint": "phase4.update_pillars",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Authenticated compatibility clients of the phase4 API surface that still depend on PATCH /api/v1/phase4/pillars.",
+      "retention_reason": "Retain PATCH /api/v1/phase4/pillars as the registered phase4.update_pillars contract while the phase4 surface remains supported.",
+      "retirement_condition": "Remove after phase4.update_pillars is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/pillars",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase4/submit",
+      "endpoint": "phase4.submit_phase4",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Authenticated compatibility clients of the phase4 API surface that still depend on POST /api/v1/phase4/submit.",
+      "retention_reason": "Retain POST /api/v1/phase4/submit as the registered phase4.submit_phase4 contract while the phase4 surface remains supported.",
+      "retirement_condition": "Remove after phase4.submit_phase4 is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase5/concept-tests",
+      "endpoint": "phase5.get_concept_tests",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Authenticated compatibility clients of the phase5 API surface that still depend on GET /api/v1/phase5/concept-tests.",
+      "retention_reason": "Retain GET /api/v1/phase5/concept-tests as the registered phase5.get_concept_tests contract while the phase5 surface remains supported.",
+      "retirement_condition": "Remove after phase5.get_concept_tests is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/concept-tests",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase5/concept-tests",
+      "endpoint": "phase5.upsert_concept_tests",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Authenticated compatibility clients of the phase5 API surface that still depend on PATCH /api/v1/phase5/concept-tests.",
+      "retention_reason": "Retain PATCH /api/v1/phase5/concept-tests as the registered phase5.upsert_concept_tests contract while the phase5 surface remains supported.",
+      "retirement_condition": "Remove after phase5.upsert_concept_tests is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/concept-tests",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase5/history",
+      "endpoint": "phase5.get_phase5_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Authenticated compatibility clients of the phase5 API surface that still depend on GET /api/v1/phase5/history.",
+      "retention_reason": "Retain GET /api/v1/phase5/history as the registered phase5.get_phase5_history contract while the phase5 surface remains supported.",
+      "retirement_condition": "Remove after phase5.get_phase5_history is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase5/result",
+      "endpoint": "phase5.get_result",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Authenticated compatibility clients of the phase5 API surface that still depend on GET /api/v1/phase5/result.",
+      "retention_reason": "Retain GET /api/v1/phase5/result as the registered phase5.get_result contract while the phase5 surface remains supported.",
+      "retirement_condition": "Remove after phase5.get_result is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/result",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase5/submit",
+      "endpoint": "phase5.submit_concept_test",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Authenticated compatibility clients of the phase5 API surface that still depend on POST /api/v1/phase5/submit.",
+      "retention_reason": "Retain POST /api/v1/phase5/submit as the registered phase5.submit_concept_test contract while the phase5 surface remains supported.",
+      "retirement_condition": "Remove after phase5.submit_concept_test is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase6/business-dev",
+      "endpoint": "phase6.get_business_dev",
+      "usage_class": "acceptance_only",
+      "owner": "phase6",
+      "consumer": "Authenticated compatibility clients of the phase6 API surface that still depend on GET /api/v1/phase6/business-dev.",
+      "retention_reason": "Retain GET /api/v1/phase6/business-dev as the registered phase6.get_business_dev contract while the phase6 surface remains supported.",
+      "retirement_condition": "Remove after phase6.get_business_dev is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase6/business-dev",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase6/business-dev",
+      "endpoint": "phase6.upsert_business_dev",
+      "usage_class": "acceptance_only",
+      "owner": "phase6",
+      "consumer": "Authenticated compatibility clients of the phase6 API surface that still depend on PATCH /api/v1/phase6/business-dev.",
+      "retention_reason": "Retain PATCH /api/v1/phase6/business-dev as the registered phase6.upsert_business_dev contract while the phase6 surface remains supported.",
+      "retirement_condition": "Remove after phase6.upsert_business_dev is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase6/business-dev",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase6/history",
+      "endpoint": "phase6.get_phase6_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase6",
+      "consumer": "Authenticated compatibility clients of the phase6 API surface that still depend on GET /api/v1/phase6/history.",
+      "retention_reason": "Retain GET /api/v1/phase6/history as the registered phase6.get_phase6_history contract while the phase6 surface remains supported.",
+      "retirement_condition": "Remove after phase6.get_phase6_history is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase6/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase6/submit",
+      "endpoint": "phase6.submit_business_dev",
+      "usage_class": "acceptance_only",
+      "owner": "phase6",
+      "consumer": "Authenticated compatibility clients of the phase6 API surface that still depend on POST /api/v1/phase6/submit.",
+      "retention_reason": "Retain POST /api/v1/phase6/submit as the registered phase6.submit_business_dev contract while the phase6 surface remains supported.",
+      "retirement_condition": "Remove after phase6.submit_business_dev is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase6/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase7/prototype-test",
+      "endpoint": "phase7.get_prototype_test",
+      "usage_class": "acceptance_only",
+      "owner": "phase7",
+      "consumer": "Authenticated compatibility clients of the phase7 API surface that still depend on GET /api/v1/phase7/prototype-test.",
+      "retention_reason": "Retain GET /api/v1/phase7/prototype-test as the registered phase7.get_prototype_test contract while the phase7 surface remains supported.",
+      "retirement_condition": "Remove after phase7.get_prototype_test is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase7/prototype-test",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase7/prototype-test",
+      "endpoint": "phase7.upsert_prototype_test",
+      "usage_class": "acceptance_only",
+      "owner": "phase7",
+      "consumer": "Authenticated compatibility clients of the phase7 API surface that still depend on PATCH /api/v1/phase7/prototype-test.",
+      "retention_reason": "Retain PATCH /api/v1/phase7/prototype-test as the registered phase7.upsert_prototype_test contract while the phase7 surface remains supported.",
+      "retirement_condition": "Remove after phase7.upsert_prototype_test is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase7/prototype-test",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase7/submit",
+      "endpoint": "phase7.submit_prototype_test",
+      "usage_class": "acceptance_only",
+      "owner": "phase7",
+      "consumer": "Authenticated compatibility clients of the phase7 API surface that still depend on POST /api/v1/phase7/submit.",
+      "retention_reason": "Retain POST /api/v1/phase7/submit as the registered phase7.submit_prototype_test contract while the phase7 surface remains supported.",
+      "retirement_condition": "Remove after phase7.submit_prototype_test is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase7/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/post-journey/modes",
+      "endpoint": "post_journey.get_post_journey_modes",
+      "usage_class": "acceptance_only",
+      "owner": "post_journey",
+      "consumer": "Authenticated compatibility clients of the post_journey API surface that still depend on GET /api/v1/post-journey/modes.",
+      "retention_reason": "Retain GET /api/v1/post-journey/modes as the registered post_journey.get_post_journey_modes contract while the post_journey surface remains supported.",
+      "retirement_condition": "Remove after post_journey.get_post_journey_modes is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/post-journey/modes",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/privacy/connected-accounts",
+      "endpoint": "privacy.get_connected_accounts",
+      "usage_class": "acceptance_only",
+      "owner": "privacy",
+      "consumer": "Authenticated compatibility clients of the privacy API surface that still depend on GET /api/v1/privacy/connected-accounts.",
+      "retention_reason": "Retain GET /api/v1/privacy/connected-accounts as the registered privacy.get_connected_accounts contract while the privacy surface remains supported.",
+      "retirement_condition": "Remove after privacy.get_connected_accounts is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/privacy/connected-accounts",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/privacy/delete-account/recover",
+      "endpoint": "privacy.recover_account_deletion",
+      "usage_class": "acceptance_only",
+      "owner": "privacy",
+      "consumer": "Authenticated compatibility clients of the privacy API surface that still depend on POST /api/v1/privacy/delete-account/recover.",
+      "retention_reason": "Retain POST /api/v1/privacy/delete-account/recover as the registered privacy.recover_account_deletion contract while the privacy surface remains supported.",
+      "retirement_condition": "Remove after privacy.recover_account_deletion is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/privacy/delete-account/recover",
+        "expected_statuses": [
+          404
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/professional-review",
+      "endpoint": "professional_review.get_professional_review",
+      "usage_class": "acceptance_only",
+      "owner": "professional_review",
+      "consumer": "Authenticated compatibility clients of the professional_review API surface that still depend on GET /api/v1/professional-review.",
+      "retention_reason": "Retain GET /api/v1/professional-review as the registered professional_review.get_professional_review contract while the professional_review surface remains supported.",
+      "retirement_condition": "Remove after professional_review.get_professional_review is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/professional-review",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/professional-review/check",
+      "endpoint": "professional_review.check_text_for_review",
+      "usage_class": "acceptance_only",
+      "owner": "professional_review",
+      "consumer": "Authenticated compatibility clients of the professional_review API surface that still depend on POST /api/v1/professional-review/check.",
+      "retention_reason": "Retain POST /api/v1/professional-review/check as the registered professional_review.check_text_for_review contract while the professional_review surface remains supported.",
+      "retirement_condition": "Remove after professional_review.check_text_for_review is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/professional-review/check",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/progress/phases",
+      "endpoint": "progress.get_phases",
+      "usage_class": "acceptance_only",
+      "owner": "progress",
+      "consumer": "Authenticated compatibility clients of the progress API surface that still depend on GET /api/v1/progress/phases.",
+      "retention_reason": "Retain GET /api/v1/progress/phases as the registered progress.get_phases contract while the progress surface remains supported.",
+      "retirement_condition": "Remove after progress.get_phases is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/progress/phases",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sandbox/receipts",
+      "endpoint": "sandbox.sandbox_receipts",
+      "usage_class": "test_only",
+      "owner": "sandbox",
+      "consumer": "Non-production integration-test setup owned by the backend test harness.",
+      "retention_reason": "Retain GET /api/v1/sandbox/receipts as the registered sandbox.sandbox_receipts contract while the sandbox surface remains supported.",
+      "retirement_condition": "Remove after sandbox.sandbox_receipts is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/sandbox/receipts",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sandbox/receive",
+      "endpoint": "sandbox.sandbox_receive",
+      "usage_class": "test_only",
+      "owner": "sandbox",
+      "consumer": "Non-production integration-test setup owned by the backend test harness.",
+      "retention_reason": "Retain POST /api/v1/sandbox/receive as the registered sandbox.sandbox_receive contract while the sandbox surface remains supported.",
+      "retirement_condition": "Remove after sandbox.sandbox_receive is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/sandbox/receive",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/test/post-journey-scenario",
+      "endpoint": "test_helpers.post_journey_scenario",
+      "usage_class": "test_only",
+      "owner": "test_helpers",
+      "consumer": "Non-production integration-test setup owned by the backend test harness.",
+      "retention_reason": "Retain POST /api/v1/test/post-journey-scenario as the registered test_helpers.post_journey_scenario contract while the test_helpers surface remains supported.",
+      "retirement_condition": "Remove after test_helpers.post_journey_scenario is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/test/post-journey-scenario",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/test/seed-action-lifecycle",
+      "endpoint": "test_helpers.seed_action_lifecycle",
+      "usage_class": "test_only",
+      "owner": "test_helpers",
+      "consumer": "Non-production integration-test setup owned by the backend test harness.",
+      "retention_reason": "Retain POST /api/v1/test/seed-action-lifecycle as the registered test_helpers.seed_action_lifecycle contract while the test_helpers surface remains supported.",
+      "retirement_condition": "Remove after test_helpers.seed_action_lifecycle is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/test/seed-action-lifecycle",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/test/seed-sandbox-lifecycle",
+      "endpoint": "test_helpers.seed_sandbox_lifecycle",
+      "usage_class": "test_only",
+      "owner": "test_helpers",
+      "consumer": "Non-production integration-test setup owned by the backend test harness.",
+      "retention_reason": "Retain POST /api/v1/test/seed-sandbox-lifecycle as the registered test_helpers.seed_sandbox_lifecycle contract while the test_helpers surface remains supported.",
+      "retirement_condition": "Remove after test_helpers.seed_sandbox_lifecycle is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/test/seed-sandbox-lifecycle",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users",
+      "endpoint": "user_v1.get_users",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Authenticated compatibility clients of the user_v1 API surface that still depend on GET /api/v1/users.",
+      "retention_reason": "Retain GET /api/v1/users as the registered user_v1.get_users contract while the user_v1 surface remains supported.",
+      "retirement_condition": "Remove after user_v1.get_users is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/users",
+      "endpoint": "user_v1.create_user",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Authenticated compatibility clients of the user_v1 API surface that still depend on POST /api/v1/users.",
+      "retention_reason": "Retain POST /api/v1/users as the registered user_v1.create_user contract while the user_v1 surface remains supported.",
+      "retirement_condition": "Remove after user_v1.create_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/users/<int:user_id>",
+      "endpoint": "user_v1.delete_user",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Authenticated compatibility clients of the user_v1 API surface that still depend on DELETE /api/v1/users/<int:user_id>.",
+      "retention_reason": "Retain DELETE /api/v1/users/<int:user_id> as the registered user_v1.delete_user contract while the user_v1 surface remains supported.",
+      "retirement_condition": "Remove after user_v1.delete_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users/<int:user_id>",
+      "endpoint": "user_v1.get_user",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Authenticated compatibility clients of the user_v1 API surface that still depend on GET /api/v1/users/<int:user_id>.",
+      "retention_reason": "Retain GET /api/v1/users/<int:user_id> as the registered user_v1.get_user contract while the user_v1 surface remains supported.",
+      "retirement_condition": "Remove after user_v1.get_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/users/<int:user_id>",
+      "endpoint": "user_v1.update_user",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Authenticated compatibility clients of the user_v1 API surface that still depend on PUT /api/v1/users/<int:user_id>.",
+      "retention_reason": "Retain PUT /api/v1/users/<int:user_id> as the registered user_v1.update_user contract while the user_v1 surface remains supported.",
+      "retirement_condition": "Remove after user_v1.update_user is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/value-zone",
+      "endpoint": "value_zone_v1.get_value_zone",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone_v1",
+      "consumer": "Authenticated compatibility clients of the value_zone_v1 API surface that still depend on GET /api/v1/value-zone.",
+      "retention_reason": "Retain GET /api/v1/value-zone as the registered value_zone_v1.get_value_zone contract while the value_zone_v1 surface remains supported.",
+      "retirement_condition": "Remove after value_zone_v1.get_value_zone is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/value-zone",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/value-zone/refresh",
+      "endpoint": "value_zone_v1.refresh_value_zone",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone_v1",
+      "consumer": "Authenticated compatibility clients of the value_zone_v1 API surface that still depend on POST /api/v1/value-zone/refresh.",
+      "retention_reason": "Retain POST /api/v1/value-zone/refresh as the registered value_zone_v1.refresh_value_zone contract while the value_zone_v1 surface remains supported.",
+      "retirement_condition": "Remove after value_zone_v1.refresh_value_zone is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/value-zone/refresh",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/venture-builder/components/<component_id>",
+      "endpoint": "venture_builder.update_component",
+      "usage_class": "acceptance_only",
+      "owner": "venture_builder",
+      "consumer": "Authenticated compatibility clients of the venture_builder API surface that still depend on PUT /api/v1/venture-builder/components/<component_id>.",
+      "retention_reason": "Retain PUT /api/v1/venture-builder/components/<component_id> as the registered venture_builder.update_component contract while the venture_builder surface remains supported.",
+      "retirement_condition": "Remove after venture_builder.update_component is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture-builder/components/placeholder",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/changes",
+      "endpoint": "venture_changes.get_venture_changes",
+      "usage_class": "acceptance_only",
+      "owner": "venture_changes",
+      "consumer": "Authenticated compatibility clients of the venture_changes API surface that still depend on GET /api/v1/venture/changes.",
+      "retention_reason": "Retain GET /api/v1/venture/changes as the registered venture_changes.get_venture_changes contract while the venture_changes surface remains supported.",
+      "retirement_condition": "Remove after venture_changes.get_venture_changes is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/changes",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/cockpit",
+      "endpoint": "venture_cockpit.get_venture_cockpit",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Authenticated compatibility clients of the venture_cockpit API surface that still depend on GET /api/v1/venture/cockpit.",
+      "retention_reason": "Retain GET /api/v1/venture/cockpit as the registered venture_cockpit.get_venture_cockpit contract while the venture_cockpit surface remains supported.",
+      "retirement_condition": "Remove after venture_cockpit.get_venture_cockpit is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/cockpit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/venture/detect-user-type",
+      "endpoint": "graduation.detect_user_type",
+      "usage_class": "acceptance_only",
+      "owner": "graduation",
+      "consumer": "Authenticated compatibility clients of the graduation API surface that still depend on POST /api/v1/venture/detect-user-type.",
+      "retention_reason": "Retain POST /api/v1/venture/detect-user-type as the registered graduation.detect_user_type contract while the graduation surface remains supported.",
+      "retirement_condition": "Remove after graduation.detect_user_type is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/detect-user-type",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/founder-matrix",
+      "endpoint": "venture_cockpit.get_founder_matrix",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Authenticated compatibility clients of the venture_cockpit API surface that still depend on GET /api/v1/venture/founder-matrix.",
+      "retention_reason": "Retain GET /api/v1/venture/founder-matrix as the registered venture_cockpit.get_founder_matrix contract while the venture_cockpit surface remains supported.",
+      "retirement_condition": "Remove after venture_cockpit.get_founder_matrix is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/founder-matrix",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/low-score-messages",
+      "endpoint": "venture_cockpit.get_low_score_messages",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Authenticated compatibility clients of the venture_cockpit API surface that still depend on GET /api/v1/venture/low-score-messages.",
+      "retention_reason": "Retain GET /api/v1/venture/low-score-messages as the registered venture_cockpit.get_low_score_messages contract while the venture_cockpit surface remains supported.",
+      "retirement_condition": "Remove after venture_cockpit.get_low_score_messages is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/low-score-messages",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/progress-summary",
+      "endpoint": "venture_cockpit.get_progress_summary",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Authenticated compatibility clients of the venture_cockpit API surface that still depend on GET /api/v1/venture/progress-summary.",
+      "retention_reason": "Retain GET /api/v1/venture/progress-summary as the registered venture_cockpit.get_progress_summary contract while the venture_cockpit surface remains supported.",
+      "retirement_condition": "Remove after venture_cockpit.get_progress_summary is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/progress-summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/safety",
+      "endpoint": "metrics.get_venture_safety",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "Authenticated compatibility clients of the metrics API surface that still depend on GET /api/v1/venture/safety.",
+      "retention_reason": "Retain GET /api/v1/venture/safety as the registered metrics.get_venture_safety contract while the metrics surface remains supported.",
+      "retirement_condition": "Remove after metrics.get_venture_safety is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/safety",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/score-freshness",
+      "endpoint": "venture_cockpit.get_score_freshness",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Authenticated compatibility clients of the venture_cockpit API surface that still depend on GET /api/v1/venture/score-freshness.",
+      "retention_reason": "Retain GET /api/v1/venture/score-freshness as the registered venture_cockpit.get_score_freshness contract while the venture_cockpit surface remains supported.",
+      "retirement_condition": "Remove after venture_cockpit.get_score_freshness is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/score-freshness",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/venture/state/sync",
+      "endpoint": "venture_state.sync_canonical_artifacts",
+      "usage_class": "acceptance_only",
+      "owner": "venture_state",
+      "consumer": "Authenticated compatibility clients of the venture_state API surface that still depend on POST /api/v1/venture/state/sync.",
+      "retention_reason": "Retain POST /api/v1/venture/state/sync as the registered venture_state.sync_canonical_artifacts contract while the venture_state surface remains supported.",
+      "retirement_condition": "Remove after venture_state.sync_canonical_artifacts is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/state/sync",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ventures",
+      "endpoint": "safety.list_ventures",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on GET /api/v1/ventures.",
+      "retention_reason": "Retain GET /api/v1/ventures as the registered safety.list_ventures contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.list_ventures is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/ventures",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ventures",
+      "endpoint": "safety.create_venture",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on POST /api/v1/ventures.",
+      "retention_reason": "Retain POST /api/v1/ventures as the registered safety.create_venture contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.create_venture is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/ventures",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ventures/<int:venture_id>",
+      "endpoint": "safety.get_venture",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on GET /api/v1/ventures/<int:venture_id>.",
+      "retention_reason": "Retain GET /api/v1/ventures/<int:venture_id> as the registered safety.get_venture contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.get_venture is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/ventures/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/ventures/<int:venture_id>",
+      "endpoint": "safety.update_venture",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Authenticated compatibility clients of the safety API surface that still depend on PATCH /api/v1/ventures/<int:venture_id>.",
+      "retention_reason": "Retain PATCH /api/v1/ventures/<int:venture_id> as the registered safety.update_venture contract while the safety surface remains supported.",
+      "retirement_condition": "Remove after safety.update_venture is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/ventures/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/approvals",
+      "endpoint": "vos.list_approvals",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/approvals.",
+      "retention_reason": "Retain GET /api/v1/vos/approvals as the registered vos.list_approvals contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_approvals is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/approvals",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/contacts",
+      "endpoint": "vos.list_contacts",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/contacts.",
+      "retention_reason": "Retain GET /api/v1/vos/contacts as the registered vos.list_contacts contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_contacts is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/contacts",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/decisions",
+      "endpoint": "vos.list_decisions",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/decisions.",
+      "retention_reason": "Retain GET /api/v1/vos/decisions as the registered vos.list_decisions contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_decisions is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/decisions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/vos/decisions",
+      "endpoint": "vos.create_decision",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on POST /api/v1/vos/decisions.",
+      "retention_reason": "Retain POST /api/v1/vos/decisions as the registered vos.create_decision contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.create_decision is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/decisions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/documents",
+      "endpoint": "vos.list_documents",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/documents.",
+      "retention_reason": "Retain GET /api/v1/vos/documents as the registered vos.list_documents contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_documents is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/documents",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/integrations",
+      "endpoint": "vos.list_integrations",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/integrations.",
+      "retention_reason": "Retain GET /api/v1/vos/integrations as the registered vos.list_integrations contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_integrations is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/integrations",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/metrics",
+      "endpoint": "vos.list_metrics",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/metrics.",
+      "retention_reason": "Retain GET /api/v1/vos/metrics as the registered vos.list_metrics contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_metrics is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/metrics",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/outreach",
+      "endpoint": "vos.list_outreach",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/outreach.",
+      "retention_reason": "Retain GET /api/v1/vos/outreach as the registered vos.list_outreach contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_outreach is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/outreach",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/relationships",
+      "endpoint": "vos.list_relationships",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/relationships.",
+      "retention_reason": "Retain GET /api/v1/vos/relationships as the registered vos.list_relationships contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_relationships is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/relationships",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/risks",
+      "endpoint": "vos.list_risks",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/risks.",
+      "retention_reason": "Retain GET /api/v1/vos/risks as the registered vos.list_risks contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_risks is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/risks",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/vos/risks",
+      "endpoint": "vos.create_risk",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on POST /api/v1/vos/risks.",
+      "retention_reason": "Retain POST /api/v1/vos/risks as the registered vos.create_risk contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.create_risk is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/risks",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/summary",
+      "endpoint": "vos.vos_summary",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/summary.",
+      "retention_reason": "Retain GET /api/v1/vos/summary as the registered vos.vos_summary contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.vos_summary is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/tasks",
+      "endpoint": "vos.list_tasks",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/tasks.",
+      "retention_reason": "Retain GET /api/v1/vos/tasks as the registered vos.list_tasks contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_tasks is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/tasks",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/versions",
+      "endpoint": "vos.list_versions",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Authenticated compatibility clients of the vos API surface that still depend on GET /api/v1/vos/versions.",
+      "retention_reason": "Retain GET /api/v1/vos/versions as the registered vos.list_versions contract while the vos surface remains supported.",
+      "retirement_condition": "Remove after vos.list_versions is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/versions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workspaces/<int:workspace_id>",
+      "endpoint": "workspaces.get_workspace",
+      "usage_class": "acceptance_only",
+      "owner": "workspaces",
+      "consumer": "Authenticated compatibility clients of the workspaces API surface that still depend on GET /api/v1/workspaces/<int:workspace_id>.",
+      "retention_reason": "Retain GET /api/v1/workspaces/<int:workspace_id> as the registered workspaces.get_workspace contract while the workspaces surface remains supported.",
+      "retirement_condition": "Remove after workspaces.get_workspace is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/workspaces/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workspaces/<int:workspace_id>/audit-events",
+      "endpoint": "workspaces.list_audit_events",
+      "usage_class": "acceptance_only",
+      "owner": "workspaces",
+      "consumer": "Authenticated compatibility clients of the workspaces API surface that still depend on GET /api/v1/workspaces/<int:workspace_id>/audit-events.",
+      "retention_reason": "Retain GET /api/v1/workspaces/<int:workspace_id>/audit-events as the registered workspaces.list_audit_events contract while the workspaces surface remains supported.",
+      "retirement_condition": "Remove after workspaces.list_audit_events is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/workspaces/1/audit-events",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workspaces/<int:workspace_id>/review-actions/<int:action_id>/history",
+      "endpoint": "review_queue.review_history",
+      "usage_class": "acceptance_only",
+      "owner": "review_queue",
+      "consumer": "Authenticated compatibility clients of the review_queue API surface that still depend on GET /api/v1/workspaces/<int:workspace_id>/review-actions/<int:action_id>/history.",
+      "retention_reason": "Retain GET /api/v1/workspaces/<int:workspace_id>/review-actions/<int:action_id>/history as the registered review_queue.review_history contract while the review_queue surface remains supported.",
+      "retirement_condition": "Remove after review_queue.review_history is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/workspaces/1/review-actions/1/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/value-zone/analyze-market",
+      "endpoint": "value_zone.analyze_market",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Authenticated compatibility clients of the value_zone API surface that still depend on POST /api/value-zone/analyze-market.",
+      "retention_reason": "Retain POST /api/value-zone/analyze-market as the registered value_zone.analyze_market contract while the value_zone surface remains supported.",
+      "retirement_condition": "Remove after value_zone.analyze_market is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/analyze-market",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/value-zone/analyze-passions",
+      "endpoint": "value_zone.analyze_passions",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Authenticated compatibility clients of the value_zone API surface that still depend on POST /api/value-zone/analyze-passions.",
+      "retention_reason": "Retain POST /api/value-zone/analyze-passions as the registered value_zone.analyze_passions contract while the value_zone surface remains supported.",
+      "retirement_condition": "Remove after value_zone.analyze_passions is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/analyze-passions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/value-zone/analyze-skills",
+      "endpoint": "value_zone.analyze_skills",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Authenticated compatibility clients of the value_zone API surface that still depend on POST /api/value-zone/analyze-skills.",
+      "retention_reason": "Retain POST /api/value-zone/analyze-skills as the registered value_zone.analyze_skills contract while the value_zone surface remains supported.",
+      "retirement_condition": "Remove after value_zone.analyze_skills is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/analyze-skills",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/value-zone/complete-analysis",
+      "endpoint": "value_zone.get_complete_analysis",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Authenticated compatibility clients of the value_zone API surface that still depend on GET /api/value-zone/complete-analysis.",
+      "retention_reason": "Retain GET /api/value-zone/complete-analysis as the registered value_zone.get_complete_analysis contract while the value_zone surface remains supported.",
+      "retirement_condition": "Remove after value_zone.get_complete_analysis is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/complete-analysis",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/value-zone/find-zones",
+      "endpoint": "value_zone.find_value_zones",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Authenticated compatibility clients of the value_zone API surface that still depend on POST /api/value-zone/find-zones.",
+      "retention_reason": "Retain POST /api/value-zone/find-zones as the registered value_zone.find_value_zones contract while the value_zone surface remains supported.",
+      "retirement_condition": "Remove after value_zone.find_value_zones is deleted from the Flask route map and compatibility consumers have migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/find-zones",
+        "expected_statuses": [
+          401
+        ]
+      }
+    }
+  ]
+}

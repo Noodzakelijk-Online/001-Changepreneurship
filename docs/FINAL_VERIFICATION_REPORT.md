@@ -20,9 +20,9 @@ that verdict is returned and every substantiated non-excluded finding is
 resolved, the giant goal remains `Partial` rather than `Implemented`.
 
 The exact current PR SHA and exact-head workflow links are maintained in the PR
-body after each push. The implementation baseline through
-`db00b7fe4a3258d4e237baa2037a762d72977eb6` includes the deterministic API
-usage audit and its bounded-reference regression.
+body after each push. The current implementation includes the method-aware API
+usage audit, explicit retention manifest, adversarial regressions, and
+executable retained-contract probes.
 
 ## Verified Evidence
 
@@ -39,7 +39,7 @@ usage audit and its bounded-reference regression.
 | Compose | Canonical production-oriented Compose configuration passed validation without reading a `.env` file. |
 | Secrets | Pinned full-history Gitleaks scan passed. |
 | Dependency and license compliance | Python dependency checks, frontend production audit, license policy, notices, and canonical SBOM workflow passed. |
-| API usage audit | All `293` registered API route groups are classified: `172` frontend, `7` internal, `6` external boundaries, and `108` acceptance-only. There are zero unresolved orphans, zero retired routes re-registered, and at most three evidence references per caller category. |
+| API usage audit | All `296` default method/path pairs are classified using parsed HTTP calls or an explicit retained-contract manifest: `112` frontend, `181` acceptance-only, and `3` external boundaries. Test helpers add `5` test-only pairs. There are zero unresolved orphans, invalid/unregistered/redundant non-test manifest entries, or retired routes re-registered; adversarial and executable-manifest probes pass. |
 | Fresh checkout | A detached clean checkout passed the applicable frontend install/test/lint/build and unchanged-generated-bundle gate; GitHub independently checked out and verified the candidate. |
 | Normal and security review | No unresolved merge-blocking correctness, authorization, privacy, billing, provider-failure, migration, CI, or evidence-integrity finding remains. |
 

@@ -18,8 +18,8 @@ classified in [`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md):
 
 | Status | Count |
 | --- | ---: |
-| Implemented | 109 |
-| Not applicable | 3 |
+| Implemented | 111 |
+| Not applicable | 1 |
 | Partial | 4 |
 | Missing | 0 |
 | Blocked | 0 |
@@ -31,9 +31,8 @@ security, compliance, clean-checkout, artifact, route-usage, or GitHub Actions
 gap is hidden behind those rows.
 
 The exact current PR SHA and exact-head workflow links are maintained in the PR
-body after every push. The implementation and evidence baseline through
-`082de95500ee9186853c325944a751956815f1e4` includes the current final
-verification report and the deterministic bounded-reference API usage audit.
+body after every push. The current implementation and evidence baseline includes
+the reconciled reports and the method-aware, manifest-backed API usage audit.
 
 ## Authoritative Closeout Evidence
 
@@ -63,8 +62,8 @@ documents above.
 | Full browser and visual baseline | `667 passed, 2 skipped`; responsive, accessibility, interaction, and snapshot review pass. |
 | Security and privacy | Full-history secret scan, owner isolation, authorization, public-error, privacy-rights, retention, and support-evidence gates pass. |
 | Compliance | License policy, notices, dependency audits, and canonical SBOM workflow pass. |
-| API usage | All `293` registered route groups are classified: `172` frontend, `7` internal, `6` external boundaries, and `108` acceptance-only; zero unresolved orphans and zero retired routes re-registered. |
-| API evidence bounds | Every caller category contributes at most three file/line references per route, enforced by a regression test. |
+| API usage | All `296` default method/path pairs are classified using parsed HTTP calls or explicit retained-contract evidence: `112` frontend, `181` acceptance-only, and `3` external boundaries; test helpers add `5` test-only pairs. Zero unresolved orphans, invalid/unregistered/redundant non-test manifest entries, or retired routes remain. |
+| API evidence integrity | Method separation, parent/child boundaries, comment exclusion, converter semantics, negative-test exclusion, explicit manifest requirements, executable expected-status probes, and the three-reference category cap are enforced by regressions. |
 | Clean checkout | A detached checkout and GitHub's independent checkout pass the applicable build, generated-artifact, and verification gates. |
 | Review | Normal, security, migration, CI, route-usage, test, documentation, UI, and browser review have no unresolved merge-blocking finding. |
 

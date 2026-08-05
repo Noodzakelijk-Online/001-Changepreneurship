@@ -2,42 +2,79 @@
 
 ## Scope and Result
 
-This audit inventories every registered `/api` route, its methods, concrete
-repository callers or executable acceptance probes, authentication boundary,
-retention reason, and retired-route guard. The final inventory contains `293`
-registered route groups:
+The audit inventories every registered `/api` **method/path pair** against
+parsed first-party HTTP call sites or an explicit retained-contract decision.
+It does not count arbitrary source-text occurrences, comments, sibling routes,
+the wrong HTTP method, invalid converter literals, or negative tests as runtime
+callers.
 
-- `172` called by the first-party frontend;
-- `7` called by backend services or workers;
-- `6` intentionally exposed as external health/readiness/callback boundaries;
-- `108` retained as acceptance-tested API or compatibility contracts without a
-  first-party runtime caller.
+The default application route map contains `293` route groups and `296`
+method/path pairs:
 
-There are `0` unresolved orphans and `0` retired endpoints still registered.
-An acceptance-only route is not silently assumed useful: the generated record
-names its executable test/browser references and states why it is retained.
+- `112` have parsed first-party frontend HTTP calls;
+- `181` are explicit acceptance/compatibility contracts; and
+- `3` are explicit external health/readiness/webhook boundaries.
+
+The test-enabled route map adds `5` non-production contracts, for `298` route
+groups and `301` method/path pairs. The checked-in retention manifest therefore
+contains `189` entries in total.
+
+There are `0` unresolved orphans, `0` invalid manifest entries, `0`
+unregistered non-test manifest entries, `0` redundant manifest entries, and
+`0` retired endpoints still registered.
+
+## Evidence Model
+
+Runtime caller evidence is extracted only from concrete HTTP calls:
+
+- frontend `fetch`, `apiService.request`, and method-specific service calls;
+- Python HTTP client calls in backend services or workers; and
+- PowerShell `Invoke-RestMethod` or `Invoke-WebRequest` calls in operator
+  scripts.
+
+The extractor records the request method, normalized target path, source file,
+and line. Route matching is anchored to the complete path, preserves Flask
+converter semantics, and treats `/api`-relative frontend paths explicitly.
+References are capped at three per caller category.
+
+Backend and browser tests are not runtime callers. A method/path pair without a
+parsed runtime caller must have a route-specific entry in
+[`API_RETENTION_MANIFEST.json`](API_RETENTION_MANIFEST.json) containing:
+
+- the owning surface and concrete compatibility/external/test consumer;
+- the retention reason and retirement condition;
+- a concrete path satisfying the Flask converters;
+- an executable acceptance test; and
+- the exact expected response status.
+
+`tests/test_api_retention_manifest.py` executes every retained contract against
+an isolated in-memory test database. A negative test alone never creates or
+retains a contract.
 
 ## Core API Surfaces
 
 - `/api/auth/*`: registration, login, logout, session/profile verification.
-- `/api/assessment/*`: phase list, start/resume, response save, progress update, response read.
+- `/api/assessment/*`: phase list, start/resume, response save, progress update,
+  and response read.
 - `/api/analytics/*`: dashboard analytics.
-- `/api/v1/privacy/*`: user export, delete account, connected accounts.
-- `/api/v1/*`: phase-specific, venture-state, evidence, deliverables, actions, billing, and LLM status routes.
+- `/api/v1/privacy/*`: user export, delete account, and connected accounts.
+- `/api/v1/*`: phase-specific, venture-state, evidence, deliverables, actions,
+  billing, and provider-control routes.
 - `/api/health`: lightweight health endpoint.
-- `/api/readiness`: database-backed readiness endpoint used by deployment health checks.
+- `/api/readiness`: database-backed readiness endpoint used by deployment
+  health checks.
 
-## Route Contract Inventory
+## Deterministic Commands
 
-Operators can emit the registered API surface as deterministic JSON without
-starting a public documentation endpoint:
+Operators can emit the registered API surface without starting a public
+documentation endpoint:
 
 ```powershell
 cd changepreneurship-backend
 flask --app src.main api-contracts | Select-Object -Last 1
 ```
 
-The complete route-to-caller/orphan inventory is emitted separately:
+The method-aware route-to-caller/retention inventory is emitted separately:
 
 ```powershell
 cd changepreneurship-backend
@@ -45,64 +82,36 @@ $env:FLASK_SKIP_DOTENV = '1'
 flask --app src.main api-usage-audit | Select-Object -Last 1
 ```
 
-`api-usage-audit` scans frontend source, backend services/workers, backend
-tests, Playwright tests, and operator scripts. Each live route includes its
-usage class, caller categories, bounded file/line references, and retention
-reason. The command fails its regression test when a new route has no concrete
-reference or when a retired route reappears.
+The JSON output contains route-group and method-pair counts, usage-class
+counts, manifest validation results, retired-route results, unresolved orphans,
+and the evidence record for every method/path pair. The CLI/live-inventory
+equality test makes the output deterministic.
 
-The inventory contains each `/api/**` route and its application methods, plus
-the required error-envelope fields and anonymous-boundary inventory. The only
-anonymous methods are explicit endpoint-name exceptions for authentication,
-health/readiness, CORS preflight, and signed webhook/callback boundaries.
-`tests/test_phase009_route_error_contract.py` walks the same live route map and
-requires both missing and invalid tokens to receive `401` from every other API
-method. A new sibling route cannot inherit public access from a path prefix.
+## Authentication and Error Contracts
 
-The final-line filter excludes existing startup diagnostics from the JSON
-stream. A public OpenAPI surface is intentionally deferred until the platform
-has a public integration or SDK that needs one.
+The inventory complements, rather than replaces, the live authentication and
+error-contract gates. `tests/test_phase009_route_error_contract.py` walks the
+same URL map and requires missing and invalid tokens to receive `401` from
+every non-public API method. Public access is granted only by explicit endpoint
+name for authentication, health/readiness, CORS preflight, and signed
+webhook/callback boundaries.
 
-## Error Contract
-
-Every JSON response under `/api` with a `4xx` or `5xx` status includes:
-
-```json
-{
-  "success": false,
-  "error": "A non-empty string"
-}
-```
-
-Existing response fields remain in place for backwards compatibility.
-Successful responses, including the liveness and ready states, are unchanged.
-Non-JSON and binary responses are not rewritten. Unhandled API exceptions
-return a generic `500` message in development and production; exception
-details remain server-side in logs.
-
-## Safety Controls
-
-- Production requires `SECRET_KEY` and `ALLOWED_ORIGINS`.
-- Production rejects unexpected state-changing request origins.
-- Production now rejects `ENABLE_TEST_HELPERS=true`.
-- Every non-allowlisted API method authenticates before route logic; retained
-  owner-scoped assessment, venture, action, privacy, MVP, and workspace routes
-  also have focused owner/non-owner coverage.
-- The unused public Principles catalogue is no longer registered.
-- Provider-backed insights require AI-processing consent, pricing, credits, and
-  rate limits; Stripe credit grants require a signed webhook.
+Every JSON response under `/api` with a `4xx` or `5xx` status includes a
+non-empty `success: false` and `error` contract. Successful, non-JSON, and binary
+responses remain unchanged, and unhandled API exceptions expose only generic
+client text.
 
 ## Verification
 
-- `tests/test_api_error_contract.py` covers legacy and v1 authentication
-  failures, API `404` and `500` behavior, readiness field preservation,
-  success/binary pass-through, and deterministic route inventory output.
-- `tests/test_phase009_route_error_contract.py` covers the public endpoint
-  allowlist, missing/invalid-token route inventory, raw exception/source
-  scans, finite public domain errors, and type-only global error logging.
-- `tests/test_api_usage_audit.py` walks the live URL map, requires every route
-  to have concrete caller or acceptance-probe references, rejects unresolved
-  orphans and re-registered retired routes, and proves the CLI output is the
-  deterministic live inventory.
+- `tests/test_api_usage_audit.py` proves method separation, parent/child path
+  boundaries, comment exclusion, converter validity, true-orphan failure,
+  explicit-manifest enforcement, retired-route rejection, bounded references,
+  and CLI/live-inventory equality.
+- `tests/test_api_retention_manifest.py` executes all `189` retained contracts
+  and checks their recorded expected statuses.
+- `tests/test_phase009_route_error_contract.py` proves the public endpoint
+  allowlist and authentication boundary for the live route map.
+- `tests/test_api_error_contract.py` covers deterministic route inventory,
+  readiness preservation, error envelopes, and safe API `404`/`500` behavior.
 - `tests/test_health_endpoints.py` keeps the operational probe contract
-  explicit, including the normalized not-ready response.
+  explicit, including normalized not-ready behavior.

@@ -80,6 +80,7 @@
 | Production rejects test helpers | Direct production import with `ENABLE_TEST_HELPERS=true` | Rejected before app startup |
 | Mock routes stay test-only | `tests/test_mvp_mock_guards.py` | Passed |
 | Mock LLMs cannot run in production | Direct production import with `LLM_PROVIDER=mock`; `tests/test_production_config.py` | Rejected; passed |
+| Every registered API method/path has real runtime evidence or an explicit retained-contract decision | `tests/test_api_usage_audit.py`; `tests/test_api_retention_manifest.py`; `docs/API_RETENTION_MANIFEST.json` | `296` default pairs plus `5` test-only pairs classified; all adversarial and executable expected-status probes pass; zero unresolved orphans or invalid/redundant manifest entries |
 | Browser security headers reject origin-prefix bypasses | `tests/test_security_headers.py` | Passed |
 | Production session-cookie and missing-origin CSRF contract | `tests/test_auth.py::test_production_auth_session_cookie_is_strict`; `tests/test_security_headers.py::test_production_csrf_check_rejects_cookie_auth_without_origin_or_referer` | 3 focused register/login/denial cases passed; live proxy/browser proof is not claimed |
 | Owner-only action changes | `tests/test_action_authorization.py` | Passed |
