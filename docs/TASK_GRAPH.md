@@ -1,14 +1,14 @@
 # Task Graph
 
-**Date:** 2026-08-01
+**Date:** 2026-08-08
 
 **PDF phase:** 086 — Task graph and dependency map
 
-**Status:** Implemented; final candidate evidence remains gated downstream
+**Status:** Implemented; final repository-controlled evidence is accepted
 
-This graph describes the current product and closeout dependencies. It does
-not infer a final test, CI, deployment, provider, user, Stripe, or Oracle result
-from source presence.
+This graph describes the current product and closeout dependencies. Final CI
+and Oracle results are recorded only from observed external evidence; the four
+approved real-world exclusions remain unclaimed.
 
 ```mermaid
 flowchart TD
@@ -49,9 +49,9 @@ flowchart TD
   Support --> Candidate
   Authorization --> Candidate["Frozen authorized candidate"]
   Candidate --> Clone["Clean-clone and graph refresh"]
-  Clone --> PR["Push authorized revision to PR #77 and obtain green required checks"]
-  PR --> Oracle["Required Oracle audit with PR link"]
-  Oracle --> Complete["Evidence-backed Phase 116 decision"]
+  Clone --> PR["Accepted implementation head 3b09d49; 8/8 required checks green"]
+  PR --> Oracle["GPT-5.6 Pro Oracle PASS"]
+  Oracle --> Complete["115 Implemented / 0 Partial / 1 Not applicable"]
   Complete --> OwnerReview["Owner merge review; PR remains draft and unmerged"]
 
   External -. "real provider/deployment/user/Stripe proof excluded" .-> Complete
@@ -60,13 +60,14 @@ flowchart TD
 ## Current Pushed-Gate State
 
 PR [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
-has a green remote head at `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d`:
-[CI 31043536764](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043536764),
-[License/SBOM 31043535696](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043535696),
-and [MVP infrastructure 31043535545](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043535545). A local API-provenance hardening
-delta is explicitly authorized for commit/push. Its downstream nodes are
-exact-head CI, mandatory Oracle audit/remediation, final handoff, and owner merge
-review while PR #77 remains draft/unmerged.
+has accepted implementation head
+`3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`. All eight required jobs passed in
+[CI 31232727902](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727902),
+[License/SBOM 31232727899](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727899),
+and [MVP infrastructure 31232727903](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727903).
+GPT-5.6 Pro Oracle session `agent-codexpr77p-2608080439-fbf291` then returned
+`VERDICT: PASS`. The evidence-only reconciliation is the final repository
+handoff step; owner merge review remains downstream while PR #77 stays draft.
 
 ## Dependency Contract
 
@@ -79,7 +80,7 @@ review while PR #77 remains draft/unmerged.
 | Queue/external action | Queue-only contract, leases/fencing, retries, idempotency, atomic outcome projection, receipts, signed callbacks, revocation, operator stop | Complete on backend/worker/E2E evidence; real delivery/deployed-worker proof excluded |
 | Privacy/retention/support | Export/delete/consent, durable deletion recovery, stale-owner fencing, legal-hold retention, metadata-only support bundle | Complete on backend/PostgreSQL/frontend/E2E evidence; real deployed process proof excluded |
 | Migration/Compose/browser | Single migration head, downgrade locks, upgrade/concurrency/restore/query-plan evidence, canonical Compose/Playwright runners | Complete on final PostgreSQL/Compose/E2E/check evidence |
-| Candidate/PR/Oracle | Matrix, verification, trace, task graph, normal review, clean checkout, and green pre-candidate remote-head PR #77 checks | Authorized candidate push, exact-head CI, final GPT-5.6 Sol Pro verdict, accepted remediation, and owner merge review remain |
+| Candidate/PR/Oracle | Matrix, verification, trace, task graph, normal review, clean checkout, exact-head 8/8 green PR #77 checks, and mandatory GPT-5.6 Pro Oracle PASS | Evidence-only head confirmation and owner merge review remain; neither is a missing repository-controlled product phase |
 
 ## Scope Exceptions
 
@@ -92,7 +93,7 @@ this scoped goal.
 ## Phase-086 Verification
 
 The graph covers the founder workflow, human review, durable workers, privacy
-operations, candidate verification, PR checks, and mandatory Oracle gate. No
-product code change was needed for this documentation refresh. Phase 086 is
-implemented; the downstream owner-review, exact-head CI, and mandatory Oracle
-gates remain pending.
+operations, candidate verification, exact-head PR checks, and the accepted
+mandatory Oracle gate. No product code change was needed for this documentation
+refresh. Phase 086 is implemented; owner review remains only the final merge
+gate.

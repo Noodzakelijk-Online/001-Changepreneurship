@@ -213,3 +213,29 @@
 - PR #77 still has no recorded review, and `Robert-Velhorst` remains requested
   for final merge review. The user explicitly authorized committing and pushing
   this candidate; the PR remains draft and must not be merged by Codex.
+
+## 2026-08-08 — Final Exact-Head And Oracle Closeout
+
+- Committed the reviewed API-provenance hardening as `0e18888`
+  (`fix(api-audit): harden control-flow provenance`) and pushed it to PR #77.
+- Exact-head CI surfaced two new upstream security advisories. The frontend
+  production path resolved `nanoid 3.3.16`, so `2524c6c` pinned `nanoid 3.3.17`.
+  The backend audit flagged `pypdf 6.14.2` for CVE-2026-71852 and
+  CVE-2026-71870; `3b09d49` upgraded to `pypdf 6.15.0` and updated the bounded
+  text-extraction shim for its RTL helper contract. Local focused verification
+  passed `184/184` frontend tests and `16/16` resume/PDF tests.
+- Immutable implementation head
+  `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` passed all eight required jobs:
+  CI run `31232727902`, License/SBOM run `31232727899`, and MVP infrastructure
+  run `31232727903`. The backend job also passed strict locked `pip-audit`,
+  PostgreSQL migration/concurrency/retention/backup-restore gates, and the full
+  pytest suite.
+- The mandatory shared Oracle review completed in session
+  `agent-codexpr77p-2608080439-fbf291` with verified GPT-5.6 Pro selection and
+  `VERDICT: PASS`. It found no substantiated non-excluded repository-controlled
+  gap and explicitly approved reconciling phases 095, 096, 097, and 115 to
+  `Implemented`.
+- Final repository-controlled classification is 115 Implemented, 0 Partial, 0
+  Missing, 0 non-excluded Blocked, and 1 Not applicable. The four approved
+  real-world exclusions remain unclaimed. This reconciliation is evidence-only;
+  PR #77 remains draft and unmerged for owner merge review.

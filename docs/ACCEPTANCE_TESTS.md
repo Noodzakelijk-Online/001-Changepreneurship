@@ -162,6 +162,11 @@ result.
 - API responses have a restrictive content-security policy and disable camera, geolocation, and microphone permissions.
 - Production builds hide the MVP mock-execution control, and its backend routes return 404 outside an explicit non-production test environment.
 
-See `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` for current
-candidate gate state. See `docs/REQUIREMENTS_TRACEABILITY.md` for the
-requirement-to-code, focused-test, and remaining-proof mapping.
+See `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` for the
+accepted exact-head/Oracle gate state. The accepted implementation head
+`3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` passed all eight required jobs in
+CI `31232727902`, License/SBOM `31232727899`, and MVP infrastructure
+`31232727903`; GPT-5.6 Pro Oracle session
+`agent-codexpr77p-2608080439-fbf291` returned `VERDICT: PASS`. See
+`docs/REQUIREMENTS_TRACEABILITY.md` for the requirement-to-code and final
+evidence mapping. The four approved real-world exclusions remain unclaimed.

@@ -1,12 +1,13 @@
 # Supply-Chain And Dependency Review
 
-**Review date:** 2026-08-01
+**Review date:** 2026-08-08
 
 ## Historical Dependency Results And Current Scope
 
-The numerical findings below are the retained 2026-07-30 reference. No image
-build or vulnerability scan was run for this documentation update; the next
-candidate must generate fresh evidence after source freeze.
+The numerical image findings below retain the 2026-07-30 reference. Current
+dependency evidence is exact-head GitHub Actions at
+`3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`: CI `31232727902` and
+License/SBOM `31232727899` both passed their locked dependency audits.
 
 - The dated frontend lockfile reported **0 vulnerabilities** in
   both the production selection and the complete development graph.
@@ -82,8 +83,15 @@ image ID, complete scan, and browser proof before release.
 
 The only source use of `pypdf` is the bounded resume-PDF parser. `6.15.0`
 replaces `6.14.2` after CI identified CVE-2026-71852 and CVE-2026-71870 in the
-older pin. The focused resume regression suite remains the compatibility gate;
-a clean container install remains the deployment-level confirmation.
+older pin. The bounded RTL extraction shim was updated for the 6.15.0 helper
+contract, and all 16 focused resume/PDF tests passed before exact-head backend
+CI completed successfully.
+
+The frontend production graph also received a narrow `nanoid` override from
+`3.3.16` to `3.3.17` after exact-head CI surfaced a HIGH advisory in the
+`@tailwindcss/vite -> vite -> postcss -> nanoid` path. Local `pnpm audit --prod`
+and all 184 frontend tests passed; the exact-head frontend and License/SBOM jobs
+then passed in GitHub Actions.
 
 ## Controls And Remaining Work
 

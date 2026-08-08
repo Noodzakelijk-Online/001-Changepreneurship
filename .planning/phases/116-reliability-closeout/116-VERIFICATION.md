@@ -1,19 +1,15 @@
 ---
 phase: 116-reliability-closeout
-verified: pending_exact_head_ci_and_oracle
-status: in_progress
-score: pending exact-head CI and mandatory final Oracle verdict
+verified: implemented_under_approved_exclusions
+status: complete
+score: 8/8 observable truths accepted
 overrides_applied: 0
 scope_exceptions:
   - "Real LLM/provider connection or call"
   - "Proof against a real deployed external environment"
   - "Independent non-technical-user result"
   - "Real Stripe event where Stripe verification applies"
-pending:
-  - truth: "The explicitly authorized API-provenance candidate is pushed and passes exact-head CI"
-    reason: "On 2026-08-08 the user explicitly authorized committing and pushing the candidate to PR #77, superseding the earlier pre-review hold. The resulting immutable SHA and exact-head checks are not yet recorded."
-  - truth: "The mandatory post-PR GPT-5.6 Sol Pro audit accepts the final implementation"
-    reason: "After the authorized candidate is pushed and its exact-head checks are green, the final audit must be completed in the supplied existing ChatGPT conversation against that immutable PR head, and every substantiated non-excluded finding must be resolved."
+pending: []
 ---
 
 # Phase 116: Reliability Closeout Verification
@@ -27,18 +23,25 @@ leaving only the four explicitly excluded real-world proofs unclaimed.
 
 **Final-closeout PR:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
 
-**Green current remote-head result:** all eight checks green for
-`81c2ec9b9b556c3b1360732f45d146ed7a5cb01d`
-**Current verdict:** `in_progress` pending the authorized candidate push,
-exact-head CI, and the mandatory final Oracle verdict
+**Accepted implementation head:**
+`3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`
 
-The API-provenance candidate is based on PR #77 head
-`81c2ec9b9b556c3b1360732f45d146ed7a5cb01d`. On 2026-08-08 the user explicitly
-authorized committing and pushing this candidate; that authorization supersedes
-the earlier pre-review hold. Owner review remains the final merge gate. The
-final closeout evidence commit is intentionally identified by the PR head rather than embedding its own
-self-referential SHA; the exact immutable SHA and current-head check URLs must
-be refreshed only after an approved push.
+**Green exact-head result:** all eight required jobs passed for the accepted
+implementation head in CI run `31232727902`, License/SBOM run `31232727899`,
+and MVP infrastructure run `31232727903`.
+
+**Mandatory Oracle verdict:** `PASS` from GPT-5.6 Pro session
+`agent-codexpr77p-2608080439-fbf291`; the coordinator recorded verified Pro
+selection and a durable harvested result.
+
+**Current verdict:** `Implemented` under the four approved scope exceptions.
+
+The API-provenance candidate was committed and pushed to PR #77, followed by
+targeted dependency-security repairs for `nanoid` and `pypdf`. Exact-head CI
+accepted `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`, and the mandatory GPT-5.6 Pro
+Oracle audit returned `PASS` with no substantiated non-excluded
+repository-controlled finding. Owner review remains the final merge gate, so
+PR #77 stays draft and unmerged.
 
 No `.env` file was read while producing this report. Commands that may load a
 repository environment file used `FLASK_SKIP_DOTENV=1` or the repository's
@@ -60,11 +63,12 @@ are therefore the authoritative phase-by-phase classification.
 
 ## Green Implementation-Baseline Evidence
 
-The `9637aea` implementation baseline was pushed to PR #77 and all required
-checks passed. The current remote head `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d`
-also has all eight required checks green in CI run `31043536764`, License/SBOM
-run `31043535696`, and MVP infrastructure run `31043535545`. The authorized
-API-provenance delta must pass its own exact-head suite after push.
+The `9637aea` implementation baseline and the later `81c2ec9` candidate each
+passed their required checks. The accepted implementation head
+`3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` then passed all eight exact-head
+jobs in CI run `31232727902`, License/SBOM run `31232727899`, and MVP
+infrastructure run `31232727903` after the provenance and dependency-security
+repairs were pushed.
 
 | Workflow / job | Result | Evidence |
 | --- | --- | --- |
@@ -84,7 +88,7 @@ resolved on the pushed revision, not merely in an uncommitted working tree.
 
 | Gate | Verified result |
 | --- | --- |
-| Backend regression | Remote-head Linux/Python 3.12 CI: `1,771 passed, 66 skipped`. Before the latest normal-review continuation/loop-control fixes, the local provenance candidate passed `1,780 passed, 67 skipped, 14,439 warnings` in `388.03s`, exit code `0`, and empty stderr. The latest affected extractor/retention selection passes `6 passed`, including dead-write, function-exit continuation, and loop-control provenance regressions; exact-head CI is required for the pushed candidate. |
+| Backend regression | Exact-head CI run `31232727902` passed the full backend job on `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`, including strict locked dependency audit, PostgreSQL migration/concurrency/retention/backup-restore gates, and the full pytest suite. Earlier local evidence included `1,780 passed, 67 skipped, 14,439 warnings` before the last provenance fixes plus the focused post-fix extractor/retention regressions. |
 | Backend dependencies | `pip check` passed; `pip-audit --strict --no-deps` reported no known vulnerabilities. |
 | PostgreSQL migration path | `1 passed` on an isolated PostgreSQL 16 migration-path database. |
 | PostgreSQL boundary/concurrency selection | `62 passed`, including assumption-provenance migration/concurrency and the formerly unreliable lock-waiter case. |
@@ -97,7 +101,7 @@ resolved on the pushed revision, not merely in an uncommitted working tree.
 | Compliance/SBOM | License policy and canonical SBOM workflow passed on the pushed revision. |
 | API usage/orphan audit | The default route map has `293` groups and `296` method/path pairs: `112` parsed frontend calls, `181` explicit acceptance contracts, and `3` explicit external boundaries. Test helpers add `5` explicit test-only pairs. `0` unresolved orphans, invalid/unregistered/redundant non-test manifest entries, or retired routes re-registered. The authorized delta makes JavaScript/Python receiver provenance fail closed across shadowing, loop/while re-entry, `do...while`, deferred captures/generators, failed match guards, exception paths, exceptional `finally` entry, statically unreachable calls after abrupt or compound-terminating control flow, dead/function-terminating branch writes, and `break`/`continue` loop-control writes while preserving reachable function-exit continuations. The pre-review focused API/retention selection passed `10 passed, 2 warnings`; the latest affected extractor/retention selection passes `6 passed`. |
 | Normal/security/privacy/migration review | No unresolved merge-blocking finding is known in the local candidate. The provenance review reproduced and fixed Python loop/while re-entry, JavaScript `do...while`/while-condition re-entry, implicit-global/deferred-binding cases, failed match guards, deferred generators, exceptional Python `finally` entry after mutation in the try body, `else`, `except`, or `except*` handler, false callers in literal-dead branches, short-circuit/ternary arms, Python loop `else`, JavaScript dead `for` increments, code after always-terminating `if`/`try` statements, and false negatives from dead/terminating branch writes leaking into later reachable state. Live `finally`, conditional continuation, nested-function controls, and reachable continuation after those dead writes remain countable. |
-| Clean checkout | The pre-candidate remote PR head passed detached fresh-checkout and GitHub checkout gates. Exact-head clean-checkout/CI proof for the authorized provenance delta remains pending until it is pushed. |
+| Clean checkout | The detached fresh-checkout gates passed previously, and GitHub independently checked out and passed the accepted exact implementation head. |
 
 ## Observable Truths
 
@@ -109,8 +113,8 @@ resolved on the pushed revision, not merely in an uncommitted working tree.
 | 4 | AI, billing, uploads, privacy, retention, and support fail closed without fabricated production success. | Proven locally and in CI. Real provider, deployed-environment, and real Stripe-event proof remain explicitly excluded. |
 | 5 | External actions are reviewed, owner/workspace scoped, queue-only, idempotent, recoverable, receipt-aware, and stoppable. | Proven by backend worker/action tests and final E2E. Real external delivery is not claimed. |
 | 6 | PostgreSQL migrations, concurrency, provenance, retention, reconciliation, and backup/restore invariants hold on the pushed candidate. | Proven by the final PostgreSQL and backend CI sequence. |
-| 7 | The final authorized candidate passes automated, dependency, security, Compose, browser, compatibility, and artifact-consistency gates on its exact pushed SHA. | Pending until the provenance delta is pushed; the pre-candidate remote head is green. |
-| 8 | The final mandatory GPT-5.6 Sol Pro review accepts all non-excluded work. | Pending until truth 7 is complete. |
+| 7 | The final authorized candidate passes automated, dependency, security, Compose, browser, compatibility, and artifact-consistency gates on its exact pushed SHA. | Proven on `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` by CI `31232727902`, License/SBOM `31232727899`, and MVP infrastructure `31232727903`; all eight required jobs passed. |
+| 8 | The final mandatory GPT-5.6 Sol Pro review accepts all non-excluded work. | Proven by Oracle session `agent-codexpr77p-2608080439-fbf291`: `VERDICT: PASS`, with verified Pro model selection and no substantiated non-excluded repository-controlled gap. |
 
 ## Four Preserved Exclusions
 
@@ -125,15 +129,10 @@ Local contracts for consent, pricing, credits, provider failure, signed Stripe
 webhook simulation, deployment configuration, and user-facing flows are still
 implemented and tested. The exclusion applies only to the real external event.
 
-## Remaining Gate
+## Closeout State
 
-1. Freeze the explicitly authorized provenance candidate onto
-   `codex/phase-116-final-closeout`, push it to PR #77, refresh the immutable
-   SHA/evidence ledger, and require all
-   exact-head checks to pass.
-2. Run GPT-5.6 Sol Pro through the shared Oracle coordinator in the supplied
-   existing ChatGPT conversation, include PR #77 and the final pushed SHA,
-   verify/remediate every substantiated non-excluded finding, and record the
-   accepted verdict.
-3. Reconcile PDF phases 095, 096, 097, and 115 plus this internal closeout
-   ledger, then leave PR #77 draft and unmerged for owner merge review.
+All repository-controlled Phase-116 truths are accepted under the four approved
+scope exceptions. This evidence-only reconciliation must be pushed and allowed
+to complete its exact-head checks, after which PR #77 remains draft and
+unmerged for owner merge review. That owner review is a merge gate, not a
+missing implementation phase.

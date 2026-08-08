@@ -1,11 +1,11 @@
 # Requirements Traceability
 
-**Date:** 2026-08-05
+**Date:** 2026-08-08
 
 **PDF phase:** 085 — Requirements traceability
-**Status:** Implemented; authorized exact-head CI and the mandatory final Oracle
-verdict remain goal-level closeout gates, with owner review retained as the
-final merge gate
+**Status:** Implemented under the four approved scope exceptions; exact-head CI
+and the mandatory Oracle review are accepted, with owner review retained only
+as the final merge gate
 
 ## Candidate Snapshot
 
@@ -13,9 +13,10 @@ final merge gate
 | --- | --- |
 | Working branch | `codex/phase-116-final-closeout` |
 | Verified implementation baseline | `9637aeaa1cb068bec9b170ef9667855d48b1c5db` |
-| Current candidate | Remote [PR #77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77) pre-candidate head `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d` is green. The exact authorized candidate is a local API-provenance delta on top of that head. The user has explicitly authorized committing/pushing it now; owner review remains the final merge gate. |
-| Green implementation-baseline CI | [CI 30972875687](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875687), [License/SBOM 30972875716](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875716), and [MVP infrastructure 30972875685](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875685) passed; the PR body records exact current-head checks |
-| Build/test systems | Flask/Pytest; React 19/Vite 6/ESLint/node:test; Playwright; PostgreSQL 16; Docker Compose; GitHub Actions. Pre-candidate remote-head backend CI is `1,771 passed, 66 skipped`. Before the latest continuation/loop-control fixes, the local provenance candidate passed `1,780 passed, 67 skipped, 14,439 warnings` in `388.03s`; the latest affected extractor/retention selection passes `6 passed`, with exact-head CI required after push. |
+| Accepted implementation | [PR #77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77) head `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` passed all eight required jobs and received a mandatory GPT-5.6 Pro Oracle `PASS`; owner review remains the final merge gate. |
+| Green exact-head CI | [CI 31232727902](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727902), [License/SBOM 31232727899](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727899), and [MVP infrastructure 31232727903](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727903) passed all eight required jobs. |
+| Build/test systems | Flask/Pytest; React 19/Vite 6/ESLint/node:test; Playwright; PostgreSQL 16; Docker Compose; GitHub Actions. Exact-head backend CI passed the strict locked dependency audit, PostgreSQL migration/concurrency/retention/backup-restore gates, and full pytest; exact-head frontend, e2e, secret, Compose, License/SBOM, import, and build checks also passed. |
+| Oracle review | GPT-5.6 Pro session `agent-codexpr77p-2608080439-fbf291` returned `VERDICT: PASS`, found no substantiated non-excluded repository-controlled gap, and approved phases 095, 096, 097, and 115 as `Implemented`. |
 | Runtime artifacts | `.env*`, databases, logs, uploads, Playwright output, and `graphify-out/` are ignored; no `.env` file was read for this audit |
 | Authoritative closeout sources | `GOAL_COMPLETION_MATRIX.md`, `.planning/phases/116-reliability-closeout/116-VERIFICATION.md`, this trace, and `TASK_GRAPH.md` |
 
@@ -58,14 +59,13 @@ The following real-world proofs remain explicitly unclaimed:
 Their local safety, consent, pricing, failure, signature, configuration, and UI
 contracts remain implemented and tested.
 
-## Remaining Goal-Level Gate
+## Final Goal-Level State
 
 Repository implementation, clean-checkout, database, browser, security,
-compliance, artifact, and current pre-candidate remote-head PR checks are
-complete. The local API-provenance delta is explicitly authorized for push and
-still requires green exact-head checks, followed by the mandatory GPT-5.6 Sol Pro audit in
-the supplied existing ChatGPT conversation followed by remediation of every
-substantiated non-excluded finding.
+compliance, artifact, exact-head PR checks, and the mandatory Oracle verdict are
+complete under the four approved scope exceptions. This evidence-only
+reconciliation is subject to its own exact-head confirmation; owner review then
+remains solely as the merge gate for the draft PR.
 
 Required-check monitoring uses the repository's bounded wrapper:
 

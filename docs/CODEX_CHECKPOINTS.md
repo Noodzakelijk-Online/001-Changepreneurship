@@ -154,3 +154,24 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
 - After the final approved push and exact-head green CI, invoke only the shared
   Oracle coordinator command and recover its recorded session/output rather
   than creating a duplicate submission.
+
+## Checkpoint 16: Exact-Head And Oracle Closeout Accepted
+
+- The provenance candidate was committed as `0e18888`, then exact-head CI
+  exposed fresh supply-chain advisories rather than product-code regressions.
+- `nanoid` was pinned to `3.3.17` in commit `2524c6c`; `pypdf` was upgraded to
+  `6.15.0` in commit `3b09d49`, with the bounded resume-PDF extraction shim
+  updated for the new RTL helper contract. Local verification passed `184/184`
+  frontend tests and `16/16` resume/PDF tests.
+- Accepted implementation head
+  `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` passed all eight exact-head jobs:
+  CI `31232727902`, License/SBOM `31232727899`, and MVP infrastructure
+  `31232727903`.
+- The mandatory shared Oracle coordinator run completed as GPT-5.6 Pro session
+  `agent-codexpr77p-2608080439-fbf291`. Model selection evidence recorded
+  `requested=Pro`, `resolved=Pro`, `verified=yes`; the durable result was
+  `VERDICT: PASS` with no substantiated non-excluded repository-controlled gap.
+- Oracle explicitly approved phases 095, 096, 097, and 115 as `Implemented`.
+  The reconciled matrix is therefore 115 Implemented, 0 Partial, 0 Missing, 0
+  non-excluded Blocked, and 1 Not applicable. The four approved real-world
+  exclusions remain unclaimed; PR #77 remains draft/unmerged for owner review.
