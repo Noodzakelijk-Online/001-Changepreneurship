@@ -111,8 +111,10 @@
 The pushed implementation baseline passes backend `1,771/66`, exact
 PostgreSQL `62`, migration path `1`, frontend `184` plus lint/audit/build and
 unchanged tracked `dist`, and the final E2E job. The final workflow links are
-recorded above. Only the mandatory post-PR Oracle verdict remains a goal-level
-closeout gate.
+recorded above. The remaining goal-level closeout sequence is the explicitly
+authorized candidate push with green exact-head checks, followed by the
+mandatory post-PR Oracle verdict/remediation. Owner review remains the final
+merge gate.
 
 Focused current regressions exist for the following contracts:
 

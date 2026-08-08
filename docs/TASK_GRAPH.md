@@ -44,13 +44,15 @@ flowchart TD
   Queue --> Tests
   Privacy --> Tests
   Retention --> Tests
-  Tests --> Candidate["Frozen reviewed candidate"]
+  Tests --> Authorization["Explicit user authorization to freeze and push candidate"]
   Browser --> Candidate
   Support --> Candidate
+  Authorization --> Candidate["Frozen authorized candidate"]
   Candidate --> Clone["Clean-clone and graph refresh"]
-  Clone --> PR["Push final reviewed revision to PR #77 and obtain green required checks"]
+  Clone --> PR["Push authorized revision to PR #77 and obtain green required checks"]
   PR --> Oracle["Required Oracle audit with PR link"]
   Oracle --> Complete["Evidence-backed Phase 116 decision"]
+  Complete --> OwnerReview["Owner merge review; PR remains draft and unmerged"]
 
   External -. "real provider/deployment/user/Stripe proof excluded" .-> Complete
 ```
@@ -58,14 +60,13 @@ flowchart TD
 ## Current Pushed-Gate State
 
 PR [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
-has a verified implementation baseline at
-`9637aeaa1cb068bec9b170ef9667855d48b1c5db`. Its required workflows are
-green: [CI 30972875687](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875687),
-[License/SBOM 30972875716](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875716),
-and [MVP infrastructure 30972875685](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875685). The PR body records exact
-current-head checks after later evidence-only pushes. The only remaining
-downstream node is the mandatory final Oracle verdict and its evidence-backed
-handoff.
+has a green remote head at `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d`:
+[CI 31043536764](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043536764),
+[License/SBOM 31043535696](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043535696),
+and [MVP infrastructure 31043535545](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043535545). A local API-provenance hardening
+delta is explicitly authorized for commit/push. Its downstream nodes are
+exact-head CI, mandatory Oracle audit/remediation, final handoff, and owner merge
+review while PR #77 remains draft/unmerged.
 
 ## Dependency Contract
 
@@ -78,7 +79,7 @@ handoff.
 | Queue/external action | Queue-only contract, leases/fencing, retries, idempotency, atomic outcome projection, receipts, signed callbacks, revocation, operator stop | Complete on backend/worker/E2E evidence; real delivery/deployed-worker proof excluded |
 | Privacy/retention/support | Export/delete/consent, durable deletion recovery, stale-owner fencing, legal-hold retention, metadata-only support bundle | Complete on backend/PostgreSQL/frontend/E2E evidence; real deployed process proof excluded |
 | Migration/Compose/browser | Single migration head, downgrade locks, upgrade/concurrency/restore/query-plan evidence, canonical Compose/Playwright runners | Complete on final PostgreSQL/Compose/E2E/check evidence |
-| Candidate/PR/Oracle | Matrix, verification, trace, task graph, normal review, clean checkout, and green PR #77 checks | Only final GPT-5.6 Sol Pro verdict and accepted remediation remain |
+| Candidate/PR/Oracle | Matrix, verification, trace, task graph, normal review, clean checkout, and green pre-candidate remote-head PR #77 checks | Authorized candidate push, exact-head CI, final GPT-5.6 Sol Pro verdict, accepted remediation, and owner merge review remain |
 
 ## Scope Exceptions
 
@@ -93,4 +94,5 @@ this scoped goal.
 The graph covers the founder workflow, human review, durable workers, privacy
 operations, candidate verification, PR checks, and mandatory Oracle gate. No
 product code change was needed for this documentation refresh. Phase 086 is
-implemented; only the downstream mandatory Oracle verdict remains pending.
+implemented; the downstream owner-review, exact-head CI, and mandatory Oracle
+gates remain pending.

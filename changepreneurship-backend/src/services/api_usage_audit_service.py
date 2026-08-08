@@ -174,6 +174,30 @@ _JS_FUNCTION_TYPES = {
     "generator_function_declaration",
     "method_definition",
 }
+_JS_AMBIGUOUS_CONTROL_TYPES = {
+    "binary_expression",
+    "do_statement",
+    "for_in_statement",
+    "for_statement",
+    "if_statement",
+    "switch_statement",
+    "ternary_expression",
+    "try_statement",
+    "while_statement",
+}
+_JS_IMPLICIT_GLOBALS = {"fetch", "require"}
+_JS_ABRUPT_STATEMENT_TYPES = {
+    "break_statement",
+    "continue_statement",
+    "return_statement",
+    "throw_statement",
+}
+_JS_STATEMENT_LIST_TYPES = {
+    "program",
+    "statement_block",
+    "switch_case",
+    "switch_default",
+}
 
 
 @lru_cache(maxsize=3)
@@ -193,6 +217,229 @@ def _javascript_text(source: bytes, node: Node | None) -> str:
     return source[node.start_byte : node.end_byte].decode("utf-8", errors="ignore")
 
 
+def _javascript_static_boolean(source: bytes, node: Node | None) -> bool | None:
+    while node is not None and node.type == "parenthesized_expression":
+        node = next(iter(node.named_children), None)
+    if node is None:
+        return None
+    if node.type == "true":
+        return True
+    if node.type == "false":
+        return False
+    return None
+
+
+def _javascript_statement_statically_terminates(node: Node, source: bytes) -> bool:
+    if node.type in _JS_ABRUPT_STATEMENT_TYPES:
+        return True
+    if node.type in _JS_STATEMENT_LIST_TYPES:
+        return any(
+            _javascript_statement_statically_terminates(child, source)
+            for child in node.named_children
+        )
+    if node.type == "if_statement":
+        condition = _javascript_static_boolean(
+            source, node.child_by_field_name("condition")
+        )
+        consequence = node.child_by_field_name("consequence")
+        alternative = node.child_by_field_name("alternative")
+        if condition is True:
+            return bool(
+                consequence
+                and _javascript_statement_statically_terminates(
+                    consequence, source
+                )
+            )
+        if condition is False:
+            return bool(
+                alternative
+                and _javascript_statement_statically_terminates(
+                    alternative, source
+                )
+            )
+        return bool(
+            consequence
+            and alternative
+            and _javascript_statement_statically_terminates(consequence, source)
+            and _javascript_statement_statically_terminates(alternative, source)
+        )
+    if node.type == "else_clause":
+        branch = next(iter(node.named_children), None)
+        return bool(
+            branch and _javascript_statement_statically_terminates(branch, source)
+        )
+    if node.type in {"catch_clause", "finally_clause"}:
+        body = node.child_by_field_name("body") or next(
+            (
+                child
+                for child in node.named_children
+                if child.type == "statement_block"
+            ),
+            None,
+        )
+        return bool(
+            body and _javascript_statement_statically_terminates(body, source)
+        )
+    if node.type == "try_statement":
+        finalizer = node.child_by_field_name("finalizer")
+        if finalizer is not None and _javascript_statement_statically_terminates(
+            finalizer, source
+        ):
+            return True
+        body = node.child_by_field_name("body")
+        if body is None or not _javascript_statement_statically_terminates(
+            body, source
+        ):
+            return False
+        handler = node.child_by_field_name("handler")
+        return handler is None or _javascript_statement_statically_terminates(
+            handler, source
+        )
+    return False
+
+
+def _javascript_statement_statically_exits_function(node: Node, source: bytes) -> bool:
+    if node.type in {"return_statement", "throw_statement"}:
+        return True
+    if node.type in {"break_statement", "continue_statement"}:
+        return False
+    if node.type in _JS_STATEMENT_LIST_TYPES:
+        for child in node.named_children:
+            if _javascript_statement_statically_terminates(child, source):
+                return _javascript_statement_statically_exits_function(child, source)
+        return False
+    if node.type == "if_statement":
+        condition = _javascript_static_boolean(
+            source, node.child_by_field_name("condition")
+        )
+        consequence = node.child_by_field_name("consequence")
+        alternative = node.child_by_field_name("alternative")
+        if condition is True:
+            return bool(
+                consequence
+                and _javascript_statement_statically_exits_function(
+                    consequence, source
+                )
+            )
+        if condition is False:
+            return bool(
+                alternative
+                and _javascript_statement_statically_exits_function(
+                    alternative, source
+                )
+            )
+        return bool(
+            consequence
+            and alternative
+            and _javascript_statement_statically_exits_function(consequence, source)
+            and _javascript_statement_statically_exits_function(alternative, source)
+        )
+    if node.type == "else_clause":
+        branch = next(iter(node.named_children), None)
+        return bool(
+            branch and _javascript_statement_statically_exits_function(branch, source)
+        )
+    if node.type in {"catch_clause", "finally_clause"}:
+        body = node.child_by_field_name("body") or next(
+            (
+                child
+                for child in node.named_children
+                if child.type == "statement_block"
+            ),
+            None,
+        )
+        return bool(
+            body and _javascript_statement_statically_exits_function(body, source)
+        )
+    if node.type == "try_statement":
+        finalizer = node.child_by_field_name("finalizer")
+        if finalizer is not None and _javascript_statement_statically_terminates(
+            finalizer, source
+        ):
+            return _javascript_statement_statically_exits_function(finalizer, source)
+        body = node.child_by_field_name("body")
+        if body is None or not _javascript_statement_statically_exits_function(
+            body, source
+        ):
+            return False
+        handler = node.child_by_field_name("handler")
+        return handler is None or _javascript_statement_statically_exits_function(
+            handler, source
+        )
+    return False
+
+
+def _javascript_is_statically_unreachable(node: Node, source: bytes) -> bool:
+    current = node
+    crossed_function_boundary = False
+    while current.parent is not None:
+        parent = current.parent
+        if parent.type in _JS_FUNCTION_TYPES:
+            crossed_function_boundary = True
+
+        if not crossed_function_boundary and parent.type in _JS_STATEMENT_LIST_TYPES:
+            for sibling in parent.named_children:
+                if sibling == current:
+                    break
+                if _javascript_statement_statically_terminates(sibling, source):
+                    return True
+
+        if parent.type == "if_statement":
+            condition = _javascript_static_boolean(
+                source, parent.child_by_field_name("condition")
+            )
+            consequence = parent.child_by_field_name("consequence")
+            alternative = parent.child_by_field_name("alternative")
+            if condition is False and _javascript_contains(consequence, current):
+                return True
+            if condition is True and _javascript_contains(alternative, current):
+                return True
+        elif parent.type == "while_statement":
+            condition = _javascript_static_boolean(
+                source, parent.child_by_field_name("condition")
+            )
+            if condition is False and _javascript_contains(
+                parent.child_by_field_name("body"), current
+            ):
+                return True
+        elif parent.type == "for_statement":
+            condition = _javascript_static_boolean(
+                source, parent.child_by_field_name("condition")
+            )
+            if condition is False:
+                if _javascript_contains(parent.child_by_field_name("body"), current):
+                    return True
+                if _javascript_contains(
+                    parent.child_by_field_name("increment"), current
+                ):
+                    return True
+        elif parent.type == "ternary_expression":
+            condition = _javascript_static_boolean(
+                source, parent.child_by_field_name("condition")
+            )
+            consequence = parent.child_by_field_name("consequence")
+            alternative = parent.child_by_field_name("alternative")
+            if condition is False and _javascript_contains(consequence, current):
+                return True
+            if condition is True and _javascript_contains(alternative, current):
+                return True
+        elif parent.type == "binary_expression" and _javascript_contains(
+            parent.child_by_field_name("right"), current
+        ):
+            left = _javascript_static_boolean(
+                source, parent.child_by_field_name("left")
+            )
+            operator = _javascript_text(
+                source, parent.child_by_field_name("operator")
+            )
+            if (operator == "&&" and left is False) or (
+                operator == "||" and left is True
+            ):
+                return True
+        current = parent
+    return False
+
+
 def _javascript_nodes(node: Node):
     if node.is_error or node.is_missing:
         return
@@ -204,6 +451,12 @@ def _javascript_nodes(node: Node):
 def _javascript_scope_at(scopes: list[_JavascriptScope], position: int):
     candidates = [scope for scope in scopes if scope.start <= position < scope.end]
     return min(candidates, key=lambda scope: (scope.end - scope.start, -scope.start))
+
+
+def _javascript_root_scope(scope: _JavascriptScope) -> _JavascriptScope:
+    while scope.parent is not None:
+        scope = scope.parent
+    return scope
 
 
 def _javascript_scope_name(source: bytes, node: Node) -> str | None:
@@ -342,7 +595,10 @@ def _javascript_for_bindings(
     bindings = []
     for name in names:
         declaring_scope = _javascript_declaring_scope(scope, name)
-        bindings.append((declaring_scope or scope, name, declaring_scope is None))
+        if declaring_scope is not None:
+            bindings.append((declaring_scope, name, False))
+        elif name in _JS_IMPLICIT_GLOBALS:
+            bindings.append((_javascript_root_scope(scope), name, False))
     return bindings
 
 
@@ -361,11 +617,51 @@ def _javascript_resolve_binding(
     position: int,
 ) -> str | None:
     current = scope
+    root = scope
+    deferred_boundary: _JavascriptScope | None = None
     while current is not None:
+        root = current
         if name in current.declared:
-            events = [event for event in current.events.get(name, []) if event[0] <= position]
-            return max(events, default=(0, "unknown"), key=lambda event: event[0])[1]
+            all_events = current.events.get(name, [])
+            if deferred_boundary is not None:
+                local_events = [
+                    event
+                    for event in all_events
+                    if deferred_boundary.start <= event[0] <= position
+                ]
+                if local_events:
+                    return max(
+                        reversed(local_events), key=lambda event: event[0]
+                    )[1]
+                prior_events = [
+                    event for event in all_events if event[0] < deferred_boundary.start
+                ]
+                if not prior_events:
+                    return "unknown"
+                kind = max(reversed(prior_events), key=lambda event: event[0])[1]
+                if any(
+                    event[0] >= deferred_boundary.start and event[1] != kind
+                    for event in all_events
+                ):
+                    return "unknown"
+                return kind
+            events = [event for event in all_events if event[0] <= position]
+            return max(
+                reversed(events),
+                default=(0, "unknown"),
+                key=lambda event: event[0],
+            )[1]
+        if current.kind == "function" and deferred_boundary is None:
+            deferred_boundary = current
         current = current.parent
+    events = [event for event in root.events.get(name, []) if event[0] <= position]
+    if deferred_boundary is not None and any(
+        event[0] >= deferred_boundary.start
+        for event in root.events.get(name, [])
+    ):
+        return "unknown"
+    if events:
+        return max(reversed(events), key=lambda event: event[0])[1]
     return None
 
 
@@ -379,6 +675,132 @@ def _javascript_declaring_scope(
             return current
         current = current.parent
     return None
+
+
+def _javascript_ambiguous_boundary(
+    node: Node,
+    binding_scope: _JavascriptScope,
+) -> Node | None:
+    current = node.parent
+    while current is not None:
+        if (
+            current.start_byte == binding_scope.start
+            and current.end_byte == binding_scope.end
+        ):
+            return None
+        if current.type in (_JS_AMBIGUOUS_CONTROL_TYPES | _JS_FUNCTION_TYPES):
+            return current
+        current = current.parent
+    return None
+
+
+def _javascript_contains(container: Node | None, node: Node) -> bool:
+    return bool(
+        container is not None
+        and container.start_byte <= node.start_byte
+        and node.end_byte <= container.end_byte
+    )
+
+
+def _javascript_ambiguous_reset_positions(
+    node: Node,
+    binding_scope: _JavascriptScope,
+) -> set[int]:
+    positions = set()
+    current = node.parent
+    while current is not None:
+        if (
+            current.start_byte == binding_scope.start
+            and current.end_byte == binding_scope.end
+        ):
+            break
+        if current.type in _JS_FUNCTION_TYPES:
+            positions.add(current.start_byte)
+        elif current.type in {"if_statement", "ternary_expression"}:
+            consequence = current.child_by_field_name("consequence")
+            alternative = current.child_by_field_name("alternative")
+            if alternative is not None and _javascript_contains(consequence, node):
+                positions.add(alternative.start_byte)
+        elif current.type == "do_statement":
+            body = current.child_by_field_name("body")
+            positions.add(current.start_byte)
+            if body is not None:
+                positions.add(body.start_byte)
+        elif current.type == "while_statement":
+            body = current.child_by_field_name("body")
+            positions.add(current.start_byte)
+            if body is not None and _javascript_contains(body, node):
+                positions.add(body.start_byte)
+        elif current.type == "for_statement":
+            body = current.child_by_field_name("body")
+            initializer = current.child_by_field_name("initializer")
+            increment = current.child_by_field_name("increment")
+            if not _javascript_contains(initializer, node):
+                positions.add(current.start_byte)
+            if body is not None and (
+                _javascript_contains(body, node) or _javascript_contains(increment, node)
+            ):
+                positions.add(body.start_byte)
+        elif current.type == "for_in_statement":
+            body = current.child_by_field_name("body")
+            if body is not None and _javascript_contains(body, node):
+                positions.add(body.start_byte)
+        elif current.type == "try_statement":
+            body = current.child_by_field_name("body")
+            handler = current.child_by_field_name("handler")
+            finalizer = current.child_by_field_name("finalizer")
+            if _javascript_contains(body, node):
+                if handler is not None:
+                    positions.add(handler.start_byte)
+                if finalizer is not None:
+                    positions.add(finalizer.start_byte)
+            elif finalizer is not None and _javascript_contains(handler, node):
+                positions.add(finalizer.start_byte)
+        elif current.type == "switch_statement":
+            body = next(
+                (child for child in current.named_children if child.type == "switch_body"),
+                None,
+            )
+            clauses = list(body.named_children) if body is not None else []
+            for index, clause in enumerate(clauses):
+                if _javascript_contains(clause, node):
+                    positions.update(item.start_byte for item in clauses[index + 1 :])
+                    break
+        current = current.parent
+    return positions
+
+
+def _javascript_add_ambiguity_events(
+    scope: _JavascriptScope,
+    name: str,
+    node: Node,
+):
+    for position in _javascript_ambiguous_reset_positions(node, scope):
+        _javascript_add_event(scope, name, position, "unknown")
+    boundary = _javascript_ambiguous_boundary(node, scope)
+    if boundary is not None:
+        _javascript_add_event(scope, name, boundary.end_byte, "unknown")
+
+
+def _javascript_terminating_branch_restore_position(
+    node: Node,
+    binding_scope: _JavascriptScope,
+    source: bytes,
+) -> int | None:
+    boundary = _javascript_ambiguous_boundary(node, binding_scope)
+    if boundary is None or boundary.type != "if_statement":
+        return None
+    consequence = boundary.child_by_field_name("consequence")
+    if boundary.child_by_field_name("alternative") is not None:
+        return None
+    if not _javascript_contains(consequence, node):
+        return None
+    return (
+        boundary.end_byte
+        if consequence is not None
+        and _javascript_statement_statically_exits_function(consequence, source)
+        else None
+    )
 
 
 def _javascript_call_arguments(node: Node) -> list[Node]:
@@ -449,6 +871,8 @@ def _javascript_value_kind(
     function = node.child_by_field_name("function")
     if function is not None and function.type == "identifier":
         if _javascript_text(source, function) == "require":
+            if _javascript_resolve_binding(scope, "require", node.start_byte) is not None:
+                return "unknown"
             arguments = _javascript_call_arguments(node)
             if arguments and _javascript_text(source, arguments[0]).strip("'\"") == "axios":
                 return "axios"
@@ -519,6 +943,14 @@ def _javascript_prepare_bindings(
 
     for node in nodes:
         scope = _javascript_scope_at(scopes, node.start_byte)
+        if node.type in {
+            "assignment_expression",
+            "augmented_assignment_expression",
+            "for_in_statement",
+            "update_expression",
+            "variable_declarator",
+        } and _javascript_is_statically_unreachable(node, source):
+            continue
         if node.type == "import_statement":
             module = _javascript_text(source, node.child_by_field_name("source")).strip(
                 "'\""
@@ -538,23 +970,59 @@ def _javascript_prepare_bindings(
             target = node.child_by_field_name("name")
             value = node.child_by_field_name("value")
             variable_scope = _javascript_variable_scope(node, scopes, source)
-            kind = _javascript_value_kind(value, source, scope)
+            kind = (
+                _javascript_value_kind(value, source, scope)
+                if target is not None and target.type == "identifier"
+                else "unknown"
+            )
             for name in _javascript_pattern_names(target, source):
                 _javascript_add_event(variable_scope, name, node.end_byte, kind)
+                _javascript_add_ambiguity_events(variable_scope, name, node)
         elif node.type == "for_in_statement":
             for binding_scope, name, _ in _javascript_for_bindings(node, scopes, source):
                 _javascript_add_event(binding_scope, name, node.start_byte, "unknown")
-        elif node.type == "assignment_expression":
+        elif node.type in {"assignment_expression", "augmented_assignment_expression"}:
             left = node.child_by_field_name("left")
-            if left is not None and left.type == "identifier":
-                name = _javascript_text(source, left)
+            for name in _javascript_pattern_names(left, source):
                 binding_scope = _javascript_declaring_scope(scope, name)
                 if binding_scope is None:
-                    continue
-                kind = _javascript_value_kind(
-                    node.child_by_field_name("right"), source, scope
+                    if name not in _JS_IMPLICIT_GLOBALS:
+                        continue
+                    binding_scope = _javascript_root_scope(scope)
+                previous_kind = (
+                    _javascript_resolve_binding(binding_scope, name, node.start_byte)
+                    or "unknown"
+                )
+                kind = (
+                    _javascript_value_kind(
+                        node.child_by_field_name("right"), source, scope
+                    )
+                    if node.type == "assignment_expression"
+                    and left is not None
+                    and left.type == "identifier"
+                    else "unknown"
                 )
                 _javascript_add_event(binding_scope, name, node.end_byte, kind)
+                _javascript_add_ambiguity_events(binding_scope, name, node)
+                restore_position = _javascript_terminating_branch_restore_position(
+                    node, binding_scope, source
+                )
+                if restore_position is not None:
+                    _javascript_add_event(
+                        binding_scope, name, restore_position, previous_kind
+                    )
+        elif node.type == "update_expression":
+            target = next(iter(node.named_children), None)
+            for name in _javascript_pattern_names(target, source):
+                binding_scope = _javascript_declaring_scope(scope, name)
+                if binding_scope is None:
+                    if name not in _JS_IMPLICIT_GLOBALS:
+                        continue
+                    binding_scope = _javascript_root_scope(scope)
+                _javascript_add_event(
+                    binding_scope, name, node.end_byte, "unknown"
+                )
+                _javascript_add_ambiguity_events(binding_scope, name, node)
         elif node.type in {
             "function_declaration",
             "generator_function_declaration",
@@ -664,6 +1132,8 @@ def _extract_javascript_calls(
     for node in _javascript_nodes(tree.root_node):
         if node.type != "call_expression":
             continue
+        if _javascript_is_statically_unreachable(node, source_bytes):
+            continue
         function = node.child_by_field_name("function")
         if function is None:
             continue
@@ -736,12 +1206,15 @@ class _PythonScope:
     kind: str = "module"
     global_names: set[str] | None = None
     nonlocal_names: set[str] | None = None
+    write_lines: dict[str, list[int]] | None = None
+    capture_line: int | None = None
 
     def __post_init__(self):
         self.local_names = set() if self.local_names is None else self.local_names
         self.values = {} if self.values is None else self.values
         self.global_names = set() if self.global_names is None else self.global_names
         self.nonlocal_names = set() if self.nonlocal_names is None else self.nonlocal_names
+        self.write_lines = {} if self.write_lines is None else self.write_lines
 
     def _root(self) -> _PythonScope:
         current = self
@@ -760,6 +1233,31 @@ class _PythonScope:
     def binding_scope(self, name: str) -> _PythonScope:
         return self
 
+    def _resolve_captured(self, name: str, boundary: int) -> _PythonBinding | None:
+        if name in self.global_names:
+            if name in self.write_lines:
+                return None
+            root = self._root()
+            root_boundary = self.capture_line if self.capture_line is not None else boundary
+            return root._resolve_captured(name, root_boundary)
+        if name in self.nonlocal_names:
+            if name in self.write_lines:
+                return None
+            if self.parent is None:
+                return None
+            parent_boundary = self.capture_line if self.capture_line is not None else boundary
+            return self.parent._resolve_captured(name, parent_boundary)
+        if name in self.values:
+            if any(line >= boundary for line in self.write_lines.get(name, [])):
+                return None
+            return self.values[name]
+        if name in self.local_names:
+            return None
+        if self.parent is None:
+            return None
+        parent_boundary = self.capture_line if self.capture_line is not None else boundary
+        return self.parent._resolve_captured(name, parent_boundary)
+
     def resolve(self, name: str) -> _PythonBinding | None:
         if name in self.global_names:
             if name in self.values:
@@ -775,7 +1273,11 @@ class _PythonScope:
             return self.values[name]
         if name in self.local_names:
             return None
-        return self.parent.resolve(name) if self.parent is not None else None
+        if self.parent is None:
+            return None
+        if self.capture_line is not None:
+            return self.parent._resolve_captured(name, self.capture_line)
+        return self.parent.resolve(name)
 
 
 class _PythonLocalCollector(ast.NodeVisitor):
@@ -827,6 +1329,15 @@ class _PythonLocalCollector(ast.NodeVisitor):
             self.visit(node.type)
         for statement in node.body:
             self.visit(statement)
+
+    def visit_Match(self, node: ast.Match):
+        self.visit(node.subject)
+        for case in node.cases:
+            self.names.update(_python_match_pattern_names(case.pattern))
+            if case.guard is not None:
+                self.visit(case.guard)
+            for statement in case.body:
+                self.visit(statement)
 
     def _visit_comprehension(self, node: ast.AST, values: list[ast.AST]):
         for generator in node.generators:
@@ -894,22 +1405,327 @@ def _python_target_names(node: ast.AST | None) -> set[str]:
     return set()
 
 
+def _python_match_pattern_names(pattern: ast.pattern) -> set[str]:
+    names = set()
+    for node in ast.walk(pattern):
+        if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            names.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            names.add(node.rest)
+    return names
+
+
+class _PythonScopeWriteCollector(ast.NodeVisitor):
+    def __init__(self, root: ast.AST):
+        self.root = root
+        self.lines: dict[str, list[int]] = {}
+
+    def _add(self, name: str, node: ast.AST):
+        self.lines.setdefault(name, []).append(getattr(node, "lineno", 0))
+
+    def visit_FunctionDef(self, node: ast.FunctionDef):
+        if node is self.root:
+            for statement in node.body:
+                self.visit(statement)
+        else:
+            self._add(node.name, node)
+            for decorator in node.decorator_list:
+                self.visit(decorator)
+            for default in [*node.args.defaults, *node.args.kw_defaults]:
+                if default is not None:
+                    self.visit(default)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):
+        self.visit_FunctionDef(node)
+
+    def visit_Lambda(self, node: ast.Lambda):
+        if node is self.root:
+            self.visit(node.body)
+        else:
+            for default in [*node.args.defaults, *node.args.kw_defaults]:
+                if default is not None:
+                    self.visit(default)
+
+    def visit_ClassDef(self, node: ast.ClassDef):
+        self._add(node.name, node)
+        if node is not self.root:
+            for item in [*node.decorator_list, *node.bases, *node.keywords]:
+                self.visit(item.value if isinstance(item, ast.keyword) else item)
+
+    def visit_Name(self, node: ast.Name):
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self._add(node.id, node)
+
+    def visit_Attribute(self, node: ast.Attribute):
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            name = _python_target_name(node)
+            if name:
+                self._add(name, node)
+        self.generic_visit(node)
+
+    def visit_Import(self, node: ast.Import):
+        for alias in node.names:
+            self._add(alias.asname or alias.name.split(".", 1)[0], node)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom):
+        for alias in node.names:
+            self._add(alias.asname or alias.name, node)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler):
+        if isinstance(node.name, str):
+            self._add(node.name, node)
+        if node.type is not None:
+            self.visit(node.type)
+        for statement in node.body:
+            self.visit(statement)
+
+    def visit_Match(self, node: ast.Match):
+        self.visit(node.subject)
+        for case in node.cases:
+            for name in _python_match_pattern_names(case.pattern):
+                self._add(name, case.pattern)
+            if case.guard is not None:
+                self.visit(case.guard)
+            for statement in case.body:
+                self.visit(statement)
+
+    def _visit_comprehension(self, node: ast.AST, values: list[ast.AST]):
+        for generator in node.generators:
+            self.visit(generator.iter)
+            for condition in generator.ifs:
+                self.visit(condition)
+        for value in values:
+            self.visit(value)
+
+    def visit_ListComp(self, node: ast.ListComp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_SetComp(self, node: ast.SetComp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp):
+        self._visit_comprehension(node, [node.elt])
+
+    def visit_DictComp(self, node: ast.DictComp):
+        self._visit_comprehension(node, [node.key, node.value])
+
+
+def _python_scope_write_lines(root: ast.AST) -> dict[str, list[int]]:
+    collector = _PythonScopeWriteCollector(root)
+    collector.visit(root)
+    return collector.lines
+
+
+def _python_static_boolean(node: ast.AST) -> bool | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, bool):
+        return node.value
+    return None
+
+
+def _python_statements_statically_terminate(statements: list[ast.stmt]) -> bool:
+    return any(_python_statement_statically_terminates(item) for item in statements)
+
+
+def _python_statement_statically_terminates(node: ast.stmt) -> bool:
+    if isinstance(node, (ast.Break, ast.Continue, ast.Raise, ast.Return)):
+        return True
+    if isinstance(node, ast.If):
+        condition = _python_static_boolean(node.test)
+        if condition is True:
+            return _python_statements_statically_terminate(node.body)
+        if condition is False:
+            return _python_statements_statically_terminate(node.orelse)
+        return bool(
+            node.orelse
+            and _python_statements_statically_terminate(node.body)
+            and _python_statements_statically_terminate(node.orelse)
+        )
+    if isinstance(node, (ast.Try, ast.TryStar)):
+        if _python_statements_statically_terminate(node.finalbody):
+            return True
+        if not _python_statements_statically_terminate(node.body):
+            return False
+        return not node.handlers or all(
+            _python_statements_statically_terminate(handler.body)
+            for handler in node.handlers
+        )
+    return False
+
+
+def _python_statically_unreachable_call_ids(root: ast.AST) -> set[int]:
+    unreachable = set()
+
+    def mark_calls(node: ast.AST):
+        unreachable.update(id(item) for item in ast.walk(node) if isinstance(item, ast.Call))
+
+    def visit_node(node: ast.AST):
+        if isinstance(node, ast.If):
+            visit_node(node.test)
+            condition = _python_static_boolean(node.test)
+            if condition is True:
+                visit_statements(node.body)
+                for statement in node.orelse:
+                    mark_calls(statement)
+            elif condition is False:
+                for statement in node.body:
+                    mark_calls(statement)
+                visit_statements(node.orelse)
+            else:
+                visit_statements(node.body)
+                visit_statements(node.orelse)
+            return
+        if isinstance(node, ast.While):
+            visit_node(node.test)
+            condition = _python_static_boolean(node.test)
+            if condition is False:
+                for statement in node.body:
+                    mark_calls(statement)
+            else:
+                visit_statements(node.body)
+            if condition is True:
+                for statement in node.orelse:
+                    mark_calls(statement)
+            else:
+                visit_statements(node.orelse)
+            return
+        if isinstance(node, ast.IfExp):
+            visit_node(node.test)
+            condition = _python_static_boolean(node.test)
+            if condition is True:
+                visit_node(node.body)
+                mark_calls(node.orelse)
+            elif condition is False:
+                mark_calls(node.body)
+                visit_node(node.orelse)
+            else:
+                visit_node(node.body)
+                visit_node(node.orelse)
+            return
+        if isinstance(node, ast.BoolOp):
+            for index, value in enumerate(node.values):
+                visit_node(value)
+                condition = _python_static_boolean(value)
+                decisive = (
+                    isinstance(node.op, ast.And) and condition is False
+                ) or (isinstance(node.op, ast.Or) and condition is True)
+                if decisive:
+                    for remaining in node.values[index + 1 :]:
+                        mark_calls(remaining)
+                    break
+            return
+        for _, value in ast.iter_fields(node):
+            if isinstance(value, list):
+                if value and all(isinstance(item, ast.stmt) for item in value):
+                    visit_statements(value)
+                else:
+                    for item in value:
+                        if isinstance(item, ast.AST):
+                            visit_node(item)
+            elif isinstance(value, ast.AST):
+                visit_node(value)
+
+    def visit_statements(statements: list[ast.stmt]):
+        terminated = False
+        for statement in statements:
+            if terminated:
+                mark_calls(statement)
+                continue
+            visit_node(statement)
+            if _python_statement_statically_terminates(statement):
+                terminated = True
+
+    visit_node(root)
+    return unreachable
+
+
 class _PythonCallExtractor(ast.NodeVisitor):
-    def __init__(self, category: str, relative_path: str):
+    def __init__(
+        self,
+        category: str,
+        relative_path: str,
+        unreachable_call_ids: set[int],
+    ):
         self.category = category
         self.relative_path = relative_path
+        self.unreachable_call_ids = unreachable_call_ids
         self.scope = _PythonScope()
         self.calls: list[CallSite] = []
+        self._exception_state_traces: list[
+            tuple[
+                _PythonScope,
+                list[tuple[set[str], dict[str, _PythonBinding]]],
+            ]
+        ] = []
+        self._loop_control_state_traces: list[
+            tuple[
+                _PythonScope,
+                list[tuple[set[str], dict[str, _PythonBinding]]],
+                list[tuple[set[str], dict[str, _PythonBinding]]],
+            ]
+        ] = []
+
+    def _record_exception_state(self, target_scope: _PythonScope):
+        state = (set(target_scope.local_names), dict(target_scope.values))
+        for traced_scope, states in self._exception_state_traces:
+            if traced_scope is target_scope:
+                states.append(state)
+
+    def _record_loop_control_state(self, *, is_break: bool):
+        if not self._loop_control_state_traces:
+            return
+        traced_scope, break_states, continue_states = self._loop_control_state_traces[-1]
+        if traced_scope is not self.scope:
+            return
+        (break_states if is_break else continue_states).append(self._scope_state())
 
     def _bind_name(self, name: str, binding: _PythonBinding):
         target_scope = self.scope.binding_scope(name)
         target_scope.local_names.add(name)
         target_scope.values[name] = binding
+        self._record_exception_state(target_scope)
 
     def _delete_name(self, name: str):
         target_scope = self.scope.binding_scope(name)
         target_scope.local_names.add(name)
-        target_scope.values.pop(name, None)
+        target_scope.values[name] = _PythonBinding("unknown")
+        self._record_exception_state(target_scope)
+
+    def _scope_state(self) -> tuple[set[str], dict[str, _PythonBinding]]:
+        return set(self.scope.local_names), dict(self.scope.values)
+
+    def _restore_scope_state(
+        self,
+        state: tuple[set[str], dict[str, _PythonBinding]],
+    ):
+        self.scope.local_names = set(state[0])
+        self.scope.values = dict(state[1])
+
+    def _visit_branch(
+        self,
+        state: tuple[set[str], dict[str, _PythonBinding]],
+        statements: list[ast.stmt],
+    ) -> tuple[set[str], dict[str, _PythonBinding]]:
+        self._restore_scope_state(state)
+        for statement in statements:
+            self.visit(statement)
+        return self._scope_state()
+
+    def _merge_scope_states(
+        self,
+        states: list[tuple[set[str], dict[str, _PythonBinding]]],
+    ) -> tuple[set[str], dict[str, _PythonBinding]]:
+        missing = object()
+        local_names = set().union(*(state[0] for state in states))
+        names = set().union(*(state[1] for state in states))
+        values = {}
+        for name in names:
+            bindings = [state[1].get(name, missing) for state in states]
+            if all(binding == bindings[0] for binding in bindings):
+                if bindings[0] is not missing:
+                    values[name] = bindings[0]
+            else:
+                values[name] = _PythonBinding("unknown")
+        return local_names, values
 
     def _resolve_string(self, node: ast.AST | None) -> str | None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -996,6 +1812,7 @@ class _PythonCallExtractor(ast.NodeVisitor):
             if "." in name:
                 self.scope.local_names.add(name)
                 self.scope.values[name] = binding
+                self._record_exception_state(self.scope)
             else:
                 self._bind_name(name, binding)
         elif isinstance(target, (ast.Tuple, ast.List)):
@@ -1085,7 +1902,9 @@ class _PythonCallExtractor(ast.NodeVisitor):
             if not name:
                 continue
             if "." in name:
-                self.scope.values.pop(name, None)
+                self.scope.local_names.add(name)
+                self.scope.values[name] = _PythonBinding("unknown")
+                self._record_exception_state(self.scope)
             else:
                 self._delete_name(name)
 
@@ -1099,7 +1918,299 @@ class _PythonCallExtractor(ast.NodeVisitor):
         if isinstance(node.name, str):
             self._delete_name(node.name)
 
-    def _visit_comprehension(self, node: ast.AST, values: list[ast.AST]):
+    def visit_If(self, node: ast.If):
+        self.visit(node.test)
+        base_state = self._scope_state()
+        condition = _python_static_boolean(node.test)
+        if condition is True:
+            self._restore_scope_state(self._visit_branch(base_state, node.body))
+            return
+        if condition is False:
+            self._restore_scope_state(self._visit_branch(base_state, node.orelse))
+            return
+        body_state = self._visit_branch(base_state, node.body)
+        else_state = self._visit_branch(base_state, node.orelse)
+        continuing_states = []
+        if not _python_statements_statically_terminate(node.body):
+            continuing_states.append(body_state)
+        if not _python_statements_statically_terminate(node.orelse):
+            continuing_states.append(else_state)
+        self._restore_scope_state(
+            self._merge_scope_states(continuing_states or [body_state, else_state])
+        )
+
+    def visit_IfExp(self, node: ast.IfExp):
+        self.visit(node.test)
+        base_state = self._scope_state()
+        condition = _python_static_boolean(node.test)
+        if condition is True:
+            self._restore_scope_state(base_state)
+            self.visit(node.body)
+            return
+        if condition is False:
+            self._restore_scope_state(base_state)
+            self.visit(node.orelse)
+            return
+        self._restore_scope_state(base_state)
+        self.visit(node.body)
+        body_state = self._scope_state()
+        self._restore_scope_state(base_state)
+        self.visit(node.orelse)
+        self._restore_scope_state(
+            self._merge_scope_states([body_state, self._scope_state()])
+        )
+
+    def visit_BoolOp(self, node: ast.BoolOp):
+        if not node.values:
+            return
+        self.visit(node.values[0])
+        state = self._scope_state()
+        previous = node.values[0]
+        for value in node.values[1:]:
+            condition = _python_static_boolean(previous)
+            decisive = (
+                isinstance(node.op, ast.And) and condition is False
+            ) or (isinstance(node.op, ast.Or) and condition is True)
+            if decisive:
+                break
+            self._restore_scope_state(state)
+            self.visit(value)
+            value_state = self._scope_state()
+            forced = (
+                isinstance(node.op, ast.And) and condition is True
+            ) or (isinstance(node.op, ast.Or) and condition is False)
+            state = value_state if forced else self._merge_scope_states([state, value_state])
+            previous = value
+        self._restore_scope_state(state)
+
+    def _visit_loop(
+        self,
+        node: ast.For | ast.AsyncFor | ast.While,
+        *,
+        target: ast.AST | None = None,
+    ):
+        is_while = isinstance(node, ast.While)
+        static_while = _python_static_boolean(node.test) if is_while else None
+        if static_while is False:
+            self.visit(node.test)
+            for statement in node.orelse:
+                self.visit(statement)
+            return
+        pre_test_state = self._scope_state() if is_while else None
+        test_call_count = len(self.calls)
+        self.visit(node.iter if isinstance(node, (ast.For, ast.AsyncFor)) else node.test)
+        base_state = self._scope_state()
+
+        def visit_body(
+            entry_state: tuple[set[str], dict[str, _PythonBinding]],
+            *,
+            keep_calls: bool,
+        ) -> tuple[
+            tuple[set[str], dict[str, _PythonBinding]],
+            list[tuple[set[str], dict[str, _PythonBinding]]],
+            list[tuple[set[str], dict[str, _PythonBinding]]],
+        ]:
+            self._restore_scope_state(entry_state)
+            call_count = len(self.calls)
+            break_states: list[tuple[set[str], dict[str, _PythonBinding]]] = []
+            continue_states: list[tuple[set[str], dict[str, _PythonBinding]]] = []
+            trace = (self.scope, break_states, continue_states)
+            self._loop_control_state_traces.append(trace)
+            try:
+                if target is not None:
+                    self._bind_target(target, _PythonBinding("unknown"))
+                for statement in node.body:
+                    self.visit(statement)
+                state = self._scope_state()
+            finally:
+                self._loop_control_state_traces.pop()
+            if not keep_calls:
+                del self.calls[call_count:]
+            return state, break_states, continue_states
+
+        first_iteration, first_break_states, first_continue_states = visit_body(
+            base_state, keep_calls=False
+        )
+        if first_continue_states:
+            first_iteration = self._merge_scope_states(
+                [first_iteration, *first_continue_states]
+            )
+        if is_while:
+            del self.calls[test_call_count:]
+            self._restore_scope_state(
+                self._merge_scope_states([pre_test_state, first_iteration])
+            )
+            self.visit(node.test)
+            loop_entry = self._merge_scope_states([base_state, self._scope_state()])
+        else:
+            loop_entry = self._merge_scope_states([base_state, first_iteration])
+        repeated_iteration, repeated_break_states, repeated_continue_states = visit_body(
+            loop_entry, keep_calls=True
+        )
+        if repeated_continue_states:
+            repeated_iteration = self._merge_scope_states(
+                [repeated_iteration, *repeated_continue_states]
+            )
+        loop_state = self._merge_scope_states(
+            [
+                base_state,
+                repeated_iteration,
+                *first_break_states,
+                *repeated_break_states,
+            ]
+        )
+        self._restore_scope_state(loop_state)
+        if static_while is not True:
+            for statement in node.orelse:
+                self.visit(statement)
+            self._restore_scope_state(
+                self._merge_scope_states([loop_state, self._scope_state()])
+            )
+
+    def visit_Break(self, node: ast.Break):
+        self._record_loop_control_state(is_break=True)
+
+    def visit_Continue(self, node: ast.Continue):
+        self._record_loop_control_state(is_break=False)
+
+    def _visit_branch_with_exception_state(
+        self,
+        state: tuple[set[str], dict[str, _PythonBinding]],
+        statements: list[ast.stmt],
+    ) -> tuple[
+        tuple[set[str], dict[str, _PythonBinding]],
+        tuple[set[str], dict[str, _PythonBinding]],
+    ]:
+        exception_states = [state]
+        trace = (self.scope, exception_states)
+        self._exception_state_traces.append(trace)
+        try:
+            final_state = self._visit_branch(state, statements)
+        finally:
+            self._exception_state_traces.pop()
+        return final_state, self._merge_scope_states(exception_states)
+
+    def _visit_node_with_exception_state(
+        self,
+        state: tuple[set[str], dict[str, _PythonBinding]],
+        node: ast.AST,
+    ) -> tuple[
+        tuple[set[str], dict[str, _PythonBinding]],
+        tuple[set[str], dict[str, _PythonBinding]],
+    ]:
+        self._restore_scope_state(state)
+        exception_states = [state]
+        trace = (self.scope, exception_states)
+        self._exception_state_traces.append(trace)
+        try:
+            self.visit(node)
+        finally:
+            self._exception_state_traces.pop()
+        return self._scope_state(), self._merge_scope_states(exception_states)
+
+    def _visit_try_body(
+        self,
+        node: ast.Try | ast.TryStar,
+    ) -> tuple[
+        tuple[set[str], dict[str, _PythonBinding]],
+        tuple[set[str], dict[str, _PythonBinding]],
+        tuple[set[str], dict[str, _PythonBinding]],
+    ]:
+        base_state = self._scope_state()
+        body_state, handler_entry = self._visit_branch_with_exception_state(
+            base_state, node.body
+        )
+        success_state, else_exception_entry = self._visit_branch_with_exception_state(
+            body_state, node.orelse
+        )
+        return (
+            success_state,
+            handler_entry,
+            self._merge_scope_states([handler_entry, else_exception_entry]),
+        )
+
+    def _visit_finally(
+        self,
+        continuation_state: tuple[set[str], dict[str, _PythonBinding]],
+        exceptional_states: list[tuple[set[str], dict[str, _PythonBinding]]],
+        statements: list[ast.stmt],
+    ):
+        if not statements:
+            self._restore_scope_state(continuation_state)
+            return
+
+        call_count = len(self.calls)
+        self._restore_scope_state(
+            self._merge_scope_states([continuation_state, *exceptional_states])
+        )
+        for statement in statements:
+            self.visit(statement)
+        final_calls = self.calls[call_count:]
+        del self.calls[call_count:]
+
+        self._restore_scope_state(continuation_state)
+        for statement in statements:
+            self.visit(statement)
+        del self.calls[call_count:]
+        self.calls.extend(final_calls)
+
+    def visit_Try(self, node: ast.Try):
+        success_state, handler_entry, finally_exception_entry = self._visit_try_body(node)
+        states = [success_state]
+        finally_exception_states = [finally_exception_entry]
+        for handler in node.handlers:
+            handler_state, handler_exception_entry = self._visit_node_with_exception_state(
+                handler_entry, handler
+            )
+            states.append(handler_state)
+            finally_exception_states.append(handler_exception_entry)
+        continuation_state = self._merge_scope_states(states)
+        self._visit_finally(
+            continuation_state, finally_exception_states, node.finalbody
+        )
+
+    def visit_TryStar(self, node: ast.TryStar):
+        success_state, handler_state, finally_exception_entry = self._visit_try_body(node)
+        finally_exception_states = [finally_exception_entry]
+        for handler in node.handlers:
+            handler_result, handler_exception_entry = self._visit_node_with_exception_state(
+                handler_state, handler
+            )
+            finally_exception_states.append(handler_exception_entry)
+            handler_state = self._merge_scope_states(
+                [handler_state, handler_result]
+            )
+        continuation_state = self._merge_scope_states([success_state, handler_state])
+        self._visit_finally(
+            continuation_state, finally_exception_states, node.finalbody
+        )
+
+    def visit_Match(self, node: ast.Match):
+        self.visit(node.subject)
+        base_state = self._scope_state()
+        case_entry = base_state
+        states = []
+        for case in node.cases:
+            self._restore_scope_state(case_entry)
+            for name in _python_match_pattern_names(case.pattern):
+                self._bind_name(name, _PythonBinding("unknown"))
+            if case.guard is not None:
+                self.visit(case.guard)
+            fallthrough_state = self._scope_state()
+            for statement in case.body:
+                self.visit(statement)
+            states.append(self._scope_state())
+            case_entry = self._merge_scope_states([case_entry, fallthrough_state])
+        states.append(case_entry)
+        self._restore_scope_state(self._merge_scope_states(states))
+
+    def _visit_comprehension(
+        self,
+        node: ast.AST,
+        values: list[ast.AST],
+        *,
+        deferred: bool = False,
+    ):
         if not node.generators:
             for value in values:
                 self.visit(value)
@@ -1114,6 +2225,7 @@ class _PythonCallExtractor(ast.NodeVisitor):
             parent=previous,
             local_names=local_names,
             kind="function",
+            capture_line=node.lineno if deferred else None,
         )
         try:
             self._bind_target(first.target, _PythonBinding("unknown"))
@@ -1136,7 +2248,7 @@ class _PythonCallExtractor(ast.NodeVisitor):
         self._visit_comprehension(node, [node.elt])
 
     def visit_GeneratorExp(self, node: ast.GeneratorExp):
-        self._visit_comprehension(node, [node.elt])
+        self._visit_comprehension(node, [node.elt], deferred=True)
 
     def visit_DictComp(self, node: ast.DictComp):
         self._visit_comprehension(node, [node.key, node.value])
@@ -1154,12 +2266,12 @@ class _PythonCallExtractor(ast.NodeVisitor):
     visit_AsyncWith = visit_With
 
     def visit_For(self, node: ast.For):
-        self.visit(node.iter)
-        self._bind_target(node.target, _PythonBinding("unknown"))
-        for statement in [*node.body, *node.orelse]:
-            self.visit(statement)
+        self._visit_loop(node, target=node.target)
 
     visit_AsyncFor = visit_For
+
+    def visit_While(self, node: ast.While):
+        self._visit_loop(node)
 
     def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef):
         for decorator in node.decorator_list:
@@ -1177,6 +2289,8 @@ class _PythonCallExtractor(ast.NodeVisitor):
             kind="function",
             global_names=global_names,
             nonlocal_names=nonlocal_names,
+            write_lines=_python_scope_write_lines(node),
+            capture_line=node.lineno,
         )
         try:
             for statement in node.body:
@@ -1200,6 +2314,8 @@ class _PythonCallExtractor(ast.NodeVisitor):
             kind="function",
             global_names=global_names,
             nonlocal_names=nonlocal_names,
+            write_lines=_python_scope_write_lines(node),
+            capture_line=node.lineno,
         )
         try:
             self.visit(node.body)
@@ -1219,7 +2335,8 @@ class _PythonCallExtractor(ast.NodeVisitor):
             self.scope = previous
 
     def visit_Call(self, node: ast.Call):
-        self._record_http_call(node)
+        if id(node) not in self.unreachable_call_ids:
+            self._record_http_call(node)
         self.generic_visit(node)
 
 
@@ -1233,7 +2350,12 @@ def _extract_python_calls(
         tree = ast.parse(source)
     except SyntaxError:
         return []
-    extractor = _PythonCallExtractor(category, relative_path)
+    extractor = _PythonCallExtractor(
+        category,
+        relative_path,
+        _python_statically_unreachable_call_ids(tree),
+    )
+    extractor.scope.write_lines = _python_scope_write_lines(tree)
     extractor.visit(tree)
     return extractor.calls
 

@@ -157,3 +157,59 @@
 - Local Markdown links, the complete 000–115 sequence, allowed status
   vocabulary, code-fence balance, and documentation diff whitespace were
   checked. No `.env` file was read.
+
+## 2026-08-06 — API usage provenance closeout review
+
+- Resumed from PR #77 remote head
+  `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d` in a detached owner-review
+  worktree; no `.env` file was read.
+- Hardened JavaScript HTTP-client provenance for shadowed `require`,
+  destructuring, compound/update assignments, conditional and switch paths,
+  loops, exception paths, deferred functions, and re-entry ambiguity.
+- Hardened Python provenance for branches, deletion, loops, comprehensions,
+  `try`/`try*` exception states, match captures, and ambiguous bindings.
+- Normal review found one additional Python later-iteration false caller. A
+  failing loop-reentry regression reproduced it before the shared loop-state
+  analysis was corrected; the extractor regression then passed.
+- Continued normal review reproduced and fixed three additional false callers:
+  a concise arrow-function mutation that tied the deferred boundary event, an
+  implicit-global `fetch` reassignment that was not tracked, and a Python match
+  capture that was not treated as function-wide local scope.
+- Final normal review reproduced two more false callers where an earlier-defined
+  JavaScript or Python function captured a valid HTTP client that was reassigned
+  later. Captured bindings now check later lexical writes, including nested
+  JavaScript closures, while preserving definite in-function reinitialization.
+- Continued adversarial review then reproduced and fixed JavaScript `do...while`
+  and while-condition re-entry, a deferred Python generator after client
+  reassignment, a failed Python match guard whose capture persists, and Python
+  while-condition re-entry.
+- The last normal-review pass reproduced a Python `try/finally` false caller:
+  the `finally` block was analyzed only from normal/handled continuation state,
+  ignoring an exceptional try-body state after client mutation. A first fix was
+  rejected by review because it also polluted a fully convergent post-`try`
+  continuation; the regression suite now proves that safe convergence remains
+  countable.
+- The root-cause exception tracing now distinguishes normal continuation from
+  states that can enter `finally` after an exception in the try body, `else`,
+  `except`, or `except*` handler. Focused regressions prove ambiguous `finally`
+  calls are rejected across all four paths while stable/convergent controls are
+  retained.
+- Continued normal review also rejected statically unreachable callers after
+  direct or compound-terminating control flow, including literal-dead branches,
+  short-circuit/ternary arms, Python `while True ... else`, and JavaScript dead
+  `for` increments. Live `finally`, conditional continuation, and nested
+  JavaScript function controls remain countable.
+- The pre-review focused extractor regression and API/retention suite
+  passed (`1 passed`; `10 passed` with `2 warnings`). The final continuation
+  review then fixed dead/terminating branch writes poisoning later reachable
+  binding state. A subsequent normal-review pass also fixed `break`/`continue`
+  writes being treated like function exits, which could make post-loop
+  provenance falsely safe. The latest affected extractor/retention selection
+  passes `6 passed`, including the reachability/loop-control regression. Syntax
+  compilation and diff whitespace checks pass. The earlier full-backend run
+  passed (`1,780 passed, 67 skipped, 14,439 warnings`) in `388.03s` with exit
+  code `0` and an empty stderr log before those latest fixes, so the
+  authorized pushed candidate still requires exact-head CI proof.
+- PR #77 still has no recorded review, and `Robert-Velhorst` remains requested
+  for final merge review. The user explicitly authorized committing and pushing
+  this candidate; the PR remains draft and must not be merged by Codex.

@@ -4,12 +4,15 @@
 
 **Verified implementation baseline:** `9637aeaa1cb068bec9b170ef9667855d48b1c5db`
 
-**Current candidate:** the latest PR #77 head; its immutable SHA is recorded in
-the PR body and GitHub check suite after each push
+**Current remote PR head:** `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d`
+
+**Authorized candidate:** an API-provenance hardening delta on top of the remote
+PR head. The user has explicitly authorized committing and pushing it now;
+owner review remains the final merge gate.
 
 **Final-closeout PR:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
 
-**Green implementation-baseline checks:** [CI run 30972875687](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875687), [License/SBOM run 30972875716](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875716), and [MVP infrastructure run 30972875685](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875685) — all required jobs passed. Exact current-head SHA/check URLs are maintained in the PR body.
+**Green current-remote-head checks:** [CI run 31043536764](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043536764), [License/SBOM run 31043535696](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043535696), and [MVP infrastructure run 31043535545](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31043535545) — all eight required jobs passed for remote head `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d`. Exact-head proof for the authorized provenance delta remains pending until it is pushed.
 
 This is the current closeout index for the 116 phases in
 `D:/001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf`. It supersedes the
@@ -39,8 +42,11 @@ is complete.
 
 These are the PDF status values; no custom `Combined`, `Evidenced locally`, or
 `Partial — local gap` status is used. The excluded proofs are scope exceptions,
-not claims that those events happened. The separate post-PR Oracle consultation
-is a required goal-level gate and remains `pending`.
+not claims that those events happened. The current distribution is **111
+Implemented, 4 Partial, 0 Missing, 0 non-excluded Blocked, and 1 Not
+applicable**. The remaining goal-level sequence is the authorized candidate
+push with exact-head green CI, and the mandatory post-PR Oracle
+consultation/remediation.
 
 ## Per-phase matrix
 
@@ -120,8 +126,8 @@ is a required goal-level gate and remains `pending`.
 | 071 | User guide and help system | Implemented | Guide and localized Help Center/navigation exist; independent non-technical-user validation is excluded. |
 | 072 | Troubleshooting guide and error catalog | Implemented | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) plus stable API/UI error states cover current safe outcomes. |
 | 073 | UI action audit | Implemented | The full interaction/visual suite and final E2E pass with no unresolved UI finding; later changes do not touch UI source. |
-| 074 | Backend endpoint usage audit | Implemented | [`API_USAGE_AUDIT.md`](API_USAGE_AUDIT.md), [`API_RETENTION_MANIFEST.json`](API_RETENTION_MANIFEST.json), and `flask api-usage-audit` inventory all `296` default method/path pairs (`301` with test helpers) using parsed HTTP calls or explicit retained-contract evidence; unresolved orphans, invalid/redundant manifest entries, and re-registered retired routes are all `0`. |
-| 075 | Documentation truthfulness audit | Implemented | Current closeout documents name the green workflow runs, distinguish implementation proof from the pending Oracle verdict, and preserve all four exclusions without claiming real external events. |
+| 074 | Backend endpoint usage audit | Implemented | [`API_USAGE_AUDIT.md`](API_USAGE_AUDIT.md), [`API_RETENTION_MANIFEST.json`](API_RETENTION_MANIFEST.json), and `flask api-usage-audit` inventory all `296` default method/path pairs (`301` with test helpers) using parsed HTTP calls or explicit retained-contract evidence; unresolved orphans, invalid/redundant manifest entries, and re-registered retired routes are all `0`. The authorized candidate additionally makes JavaScript/Python HTTP-client provenance fail closed across lexical shadowing, deferred execution, loop re-entry, match guards, exception/finally paths, statically unreachable calls after abrupt/compound-terminating control flow, and reachable continuation after dead/terminating branch writes. |
+| 075 | Documentation truthfulness audit | Implemented | Current closeout documents distinguish the green pre-candidate remote PR head from the authorized provenance delta, record the remaining exact-head CI/Oracle sequence, and preserve all four exclusions without claiming real external events. |
 | 076 | Technical debt register | Implemented | [`TECHNICAL_DEBT_REGISTER.md`](TECHNICAL_DEBT_REGISTER.md) distinguishes exact-candidate gates, operational approval, scope exceptions, and real remaining ceilings. |
 | 077 | Bug hunt log | Implemented | The log records root-cause fixes for the three CI jobs plus cancellation routing, deep-JSON handling, and bundle reproducibility; final checks are green. |
 | 078 | Red-team review loop one | Implemented | Security/backend normal review and adversarial tests complete with no unresolved merge blocker; affected backend checks pass. |
@@ -131,9 +137,9 @@ is a required goal-level gate and remains `pending`.
 | 082 | Autonomy-first product review | Implemented | [`AUTONOMY_PRODUCT_REVIEW.md`](AUTONOMY_PRODUCT_REVIEW.md) and queue/manual/no-fake-success boundaries review the autonomy contract; live founder result is excluded. |
 | 083 | Value review | Implemented | [`VALUE_AND_REALISM_REVIEW.md`](VALUE_AND_REALISM_REVIEW.md) evaluates useful founder outcomes and truthful limits; independent user result is excluded. |
 | 084 | Product realism review | Implemented | Product/runtime/provider/manual-delivery boundaries are documented and enforced; deployed/user proof is excluded. |
-| 085 | Requirements traceability | Implemented | [`REQUIREMENTS_TRACEABILITY.md`](REQUIREMENTS_TRACEABILITY.md) maps the current contracts to final green workflow evidence and the four explicit exclusions; Oracle remains a separate goal-level gate. |
+| 085 | Requirements traceability | Implemented | [`REQUIREMENTS_TRACEABILITY.md`](REQUIREMENTS_TRACEABILITY.md) maps the current contracts to green workflow evidence and the four explicit exclusions; authorized exact-head CI and Oracle remain closeout gates, while owner review remains the final merge gate. |
 | 086 | Task graph and dependency map | Implemented | [`TASK_GRAPH.md`](TASK_GRAPH.md) maps founder state, review/workers, privacy operations, candidate gates, PR, Oracle, and scope exceptions. |
-| 087 | Codex worklog and checkpoints | Implemented | Worklog/checkpoints preserve historical evidence, final implementation/check runs, and the remaining Oracle handoff. |
+| 087 | Codex worklog and checkpoints | Implemented | Worklog/checkpoints preserve historical evidence, current local verification, and the remaining owner-review/exact-head CI/Oracle handoff sequence. |
 | 088 | Context-loss resume safety | Implemented | Recovery guide plus matrix/trace/verification/gate ledger give the next agent exact state without relying on chat memory. |
 | 089 | Progressive stabilization gates | Implemented | [`STABILIZATION_GATES.md`](STABILIZATION_GATES.md) and the verification ledger order focused, aggregate, runtime, PR, and Oracle proof. |
 | 090 | No vanity work rule | Implemented | Debt/gate documents and Phase-116 changes prioritize real integrity, privacy, runtime, and evidence gaps over speculative features. |
@@ -141,11 +147,11 @@ is a required goal-level gate and remains `pending`.
 | 092 | Fresh-clone dry run | Implemented | A detached fresh worktree passed frontend install/test/lint/build and unchanged-`dist`; GitHub independently checked out and passed the complete candidate. |
 | 093 | Manual verification evidence | Implemented | Consolidated local database, browser, visual, review, bundle, endpoint-inventory, and backup/restore evidence is paired with exact PR workflow URLs. |
 | 094 | Final no-excuses search | Implemented | Diff checks, merge-marker/source scans, full-history secret scan, retired-route guard, and zero-orphan endpoint audit are clean. |
-| 095 | Completion matrix | Partial | This authoritative matrix has all 116 rows and current PR/check evidence. Only the mandatory final Oracle verdict remains to close the goal-level ledger. |
-| 096 | Final verification report | Partial | Phase-116 verification records every repository/CI gate and the four exclusions; its final verdict awaits the mandatory Oracle result. |
-| 097 | Final response requirements | Partial | PR/check links, changed areas, verification, and residual exclusions are prepared; the final handoff awaits the Oracle verdict. |
+| 095 | Completion matrix | Partial | This authoritative matrix has all 116 rows. Final reconciliation still requires the authorized candidate push, exact-head green CI, and accepted mandatory Oracle verdict. |
+| 096 | Final verification report | Partial | The report records the repository evidence and four exclusions, but its immutable final SHA/check ledger cannot be completed until the authorized candidate is pushed and accepted by exact-head CI and Oracle. |
+| 097 | Final response requirements | Partial | PR/check links, changed areas, verification, and exclusions are prepared; the final handoff still needs the immutable pushed SHA, exact-head checks, and accepted Oracle verdict. |
 | 098 | Post-completion maintenance plan | Implemented | [`MAINTENANCE_PLAN.md`](MAINTENANCE_PLAN.md) defines change/release/monthly/incident cadence and evidence refresh. |
-| 099 | Roadmap and blocked items | Implemented | [`ROADMAP_AND_BLOCKERS.md`](ROADMAP_AND_BLOCKERS.md) records the green final workflows, the sole remaining Oracle gate, and the four explicit exclusions. |
+| 099 | Roadmap and blocked items | Implemented | [`ROADMAP_AND_BLOCKERS.md`](ROADMAP_AND_BLOCKERS.md) records the closeout gates and four explicit exclusions; current finalization still requires the authorized candidate push, exact-head CI pass, and Oracle. |
 | 100 | Real-provider cleanup and account safety | Implemented | Repository-controlled cleanup, redaction, consent, pricing, credit, account-safety, and provider-failure controls are implemented and tested; the separately approved real provider account connection/proof remains explicitly excluded. |
 | 101 | Support/debug bundle design | Implemented | Metadata-only consent-hashed bundle implementation rejects raw fields/failures and repository/symlink destinations, writes atomically with owner-only permissions, and has CLI/tests. |
 | 102 | Data retention and archival policy | Implemented | Dry-run-first retention, legal holds, approved transient classes, bounded page commits, partial-failure/rerun semantics, expired-invitation secret redaction, and OID-verified isolation passed in the expanded 28-case selection against PostgreSQL 16. |
@@ -161,12 +167,13 @@ is a required goal-level gate and remains `pending`.
 | 112 | Versioning and changelog discipline | Implemented | Git history, branch/commit evidence, migrations, schema/versioned bundles, and [`CHANGELOG.md`](../CHANGELOG.md) exist; final release entry follows the frozen commit. |
 | 113 | Regression baseline | Implemented | Final baseline: backend `1,771/66`, frontend `184`, PostgreSQL boundary `62`, migration path `1`, exact E2E `49 + 4`, source-equivalent full E2E/visual `667/2`, reproducible 103-file bundle, and backup/restore pass. |
 | 114 | Maintenance and refactoring review | Implemented | Normal, security, UI, migration, CI, route-usage, test, and documentation review completed with no unresolved merge blocker. |
-| 115 | Final human-operator readiness test | Partial | Operator, PostgreSQL, browser, visual, recovery, clean-checkout, and PR checks are green. Only the required post-PR GPT-5.6 Sol Pro verdict remains. |
+| 115 | Final human-operator readiness test | Partial | Operator, PostgreSQL, browser, visual, recovery, and current pre-candidate remote-head PR checks are green. Final readiness still requires the authorized provenance delta's exact-head CI pass and the required post-PR GPT-5.6 Sol Pro verdict; owner review remains the final merge gate. |
 
 ## Remaining exact-candidate closeout
 
-The remaining `Partial` rows are explicit gates, not vague aspirations:
-complete the mandatory post-PR GPT-5.6 Sol Pro audit, reconcile every
-substantiated non-excluded finding, then record the final matrix/report/response
-verdict. All repository, security, migration, browser, and GitHub-check gates
-are otherwise complete.
+The remaining `Partial` rows are explicit gates, not vague aspirations: freeze
+and push the explicitly authorized candidate, require green exact-head CI,
+complete the mandatory post-PR GPT-5.6 Sol Pro audit,
+reconcile every substantiated non-excluded finding, then record the final
+matrix/report/response verdict. The four approved real-world exclusions remain
+unclaimed throughout.

@@ -119,3 +119,38 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
 - Final aggregate/database/browser/visual/clean-clone/PR/Oracle results remain
   `pending`; no older numeric total was promoted to current evidence.
 - No `.env` file was read.
+
+## Checkpoint 15: Authorized API Provenance Candidate
+
+- Base the local candidate on PR #77 head
+  `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d`. The user has explicitly
+  authorized freezing this reviewed delta onto
+  `codex/phase-116-final-closeout` and pushing it to PR #77; owner review is
+  retained as the final merge gate.
+- The intended product diff is limited to
+  `src/services/api_usage_audit_service.py` and
+  `tests/test_api_usage_audit.py`; closeout-document changes record the review
+  and verification evidence and are part of the same authorized candidate.
+- Preserve fail-closed call-site provenance across JavaScript and Python
+  control flow. The normal review's loop/while re-entry, JavaScript `do...while`
+  condition mutation, concise deferred-arrow tie, implicit-global `fetch`,
+  function-wide/failed-guard match capture, late deferred capture/generator
+  reassignment, and exceptional Python `finally` entry from try/else/handler
+  mutation are required regressions, along with the convergent post-`try`
+  control case. Static reachability must also reject literal-dead branches,
+  short-circuit/ternary arms, loop-`else`/dead-`for` paths, and code after
+  always-terminating `if`/`try` statements while preserving live `finally`,
+  conditional continuation, and nested-function controls.
+- The pre-review focused API/retention selection passed `10 passed`; after the
+  latest continuation/loop-control fixes, the affected extractor/retention
+  selection passes with `6 passed`, including the dedicated reachability and
+  loop-control regression. Python syntax compilation and `git diff --check`
+  pass. Before those latest fixes, the local full-backend suite passed with `1,780
+  passed, 67 skipped, 14,439 warnings` in `388.03s`; exact-head CI remains the
+  required proof for the authorized pushed candidate.
+- PR #77 currently has green checks for its pre-candidate remote head and no
+  owner review. The user has explicitly authorized committing and pushing the
+  candidate now; the PR must remain draft and unmerged for owner merge review.
+- After the final approved push and exact-head green CI, invoke only the shared
+  Oracle coordinator command and recover its recorded session/output rather
+  than creating a duplicate submission.

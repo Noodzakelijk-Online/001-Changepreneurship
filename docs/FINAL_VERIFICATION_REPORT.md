@@ -1,9 +1,9 @@
 # Final Verification Report
 
-**Date:** 2026-08-05
+**Date:** 2026-08-06
 **PDF phase:** 096 — Final verification report
-**Status:** Partial only until the mandatory final GPT-5.6 Sol Pro verdict is
-recorded
+**Status:** Partial until the authorized candidate is pushed, exact-head
+checks pass, and the mandatory final GPT-5.6 Sol Pro verdict is recorded
 **Final-closeout PR:**
 [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
 
@@ -11,24 +11,30 @@ recorded
 
 All repository-controlled implementation, migration, database, browser,
 security, compliance, clean-checkout, generated-artifact, route-usage, and
-GitHub Actions gates are implemented and verified. The four user-approved
-real-world exclusions remain explicitly unclaimed.
+GitHub Actions gates are implemented in the current authorized candidate.
+The four user-approved real-world exclusions remain explicitly unclaimed.
 
-The only remaining goal-level gate is the mandatory GPT-5.6 Sol Pro review in
-the supplied existing ChatGPT conversation against the final PR head. Until
-that verdict is returned and every substantiated non-excluded finding is
-resolved, the giant goal remains `Partial` rather than `Implemented`.
+PR #77's pre-candidate remote head is
+`81c2ec9b9b556c3b1360732f45d146ed7a5cb01d` and its checks are green. The user
+has explicitly authorized committing and pushing the additional API-provenance
+hardening now; owner review remains the final merge gate. The remaining sequence
+is therefore the authorized candidate push with exact-head green CI, followed by
+the mandatory GPT-5.6 Sol Pro review in the supplied existing ChatGPT
+conversation. Until that
+sequence completes and every substantiated non-excluded finding is resolved,
+the giant goal remains `Partial` rather than `Implemented`.
 
-The exact current PR SHA and exact-head workflow links are maintained in the PR
-body after each push. The current implementation includes the method-aware API
-usage audit, explicit retention manifest, adversarial regressions, and
-executable retained-contract probes.
+The PR body still contains historical head/test values and must be refreshed
+when the authorized candidate is pushed. The current local
+implementation includes the method-aware API usage audit, explicit retention
+manifest, adversarial provenance regressions, and executable retained-contract
+probes.
 
 ## Verified Evidence
 
 | Gate | Result |
 | --- | --- |
-| Backend regression | Linux/Python 3.12: `1,771 passed, 66 skipped`. |
+| Backend regression | Pre-candidate remote-head Linux/Python 3.12 CI: `1,771 passed, 66 skipped`. Before the latest normal-review continuation/loop-control fixes, the local provenance candidate passed `1,780 passed, 67 skipped, 14,439 warnings` in `388.03s`, exit code `0`, and empty stderr. The latest affected extractor/retention selection passes `6 passed`; exact-head CI is required for the authorized pushed candidate. |
 | PostgreSQL migration path | `1 passed` on an isolated PostgreSQL 16 migration-path database. |
 | PostgreSQL boundary and concurrency selection | `62 passed`, including the formerly failing lock-waiter case. |
 | PostgreSQL backup and restore | Passed with matching migration revision, table/row/sequence fingerprints, sentinel proof, cleanup, and no source mutation. |
@@ -40,8 +46,8 @@ executable retained-contract probes.
 | Secrets | Pinned full-history Gitleaks scan passed. |
 | Dependency and license compliance | Python dependency checks, frontend production audit, license policy, notices, and canonical SBOM workflow passed. |
 | API usage audit | All `296` default method/path pairs are classified using parsed HTTP calls or an explicit retained-contract manifest: `112` frontend, `181` acceptance-only, and `3` external boundaries. Test helpers add `5` test-only pairs. There are zero unresolved orphans, invalid/unregistered/redundant non-test manifest entries, or retired routes re-registered; adversarial and executable-manifest probes pass. |
-| Fresh checkout | A detached clean checkout passed the applicable frontend install/test/lint/build and unchanged-generated-bundle gate; GitHub independently checked out and verified the candidate. |
-| Normal and security review | No unresolved merge-blocking correctness, authorization, privacy, billing, provider-failure, migration, CI, or evidence-integrity finding remains. |
+| Fresh checkout | The pre-candidate remote PR head passed the detached clean-checkout and GitHub checkout gates. Exact-head clean-checkout/CI proof for the authorized provenance delta remains pending until it is pushed. |
+| Normal and security review | Review found and fixed false callers from loop/while re-entry, JavaScript `do...while`/while-condition re-entry, deferred/implicit-global/match/finally cases, statically unreachable calls in literal-dead and abrupt/compound-terminating paths, false negatives from dead/function-terminating branch writes, and false-safe post-loop provenance from `break`/`continue` writes being treated like function exits. Live `finally`, conditional continuation, nested-function controls, and reachable continuation after true function exits remain countable. The pre-review focused API/retention selection passed `10 passed, 2 warnings`; the latest affected extractor/retention selection passes `6 passed`. The earlier full-backend run passed `1,780 passed, 67 skipped, 14,439 warnings` before the latest continuation/loop-control fixes, so exact-head CI remains required for this pushed candidate. No other merge-blocking correctness, authorization, privacy, billing, provider-failure, migration, CI, or evidence-integrity finding is known in the local candidate. |
 
 ## Critical Product Truths
 
@@ -74,19 +80,20 @@ accessibility, and operator-safety behavior remains implemented and tested.
 
 [`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md) contains exactly 116
 unique phase rows using the PDF status vocabulary. Phases 095, 096, 097, and
-115 remain `Partial` solely because they depend on the mandatory final Oracle
-verdict. No repository-controlled implementation gap is hidden behind those
-statuses.
+115 remain `Partial` while the authorized candidate still needs to be frozen,
+pushed, and verified by exact-head CI before the mandatory final Oracle verdict.
+No repository-controlled implementation gap is hidden behind those statuses.
 
 ## Phase 096 — Final Verification Verdict
 
-**Current verdict:** repository-controlled work is complete; the overall giant
-goal awaits only the mandatory final Oracle verdict and any evidence-backed
-non-excluded remediation it identifies.
+**Current verdict:** repository-controlled implementation is complete in the
+local authorized candidate. The overall giant goal still requires the candidate
+push, green exact-head CI, the mandatory final Oracle verdict, and any
+evidence-backed non-excluded remediation it identifies.
 
-This report must be updated to `Implemented` only after the Oracle result is
-recorded against the final PR head and the exact-head checks for the final
-evidence commit are green.
+This report must be updated to `Implemented` only after the authorized
+candidate and any later evidence commit are pushed with green exact-head checks,
+and the accepted Oracle result is recorded against the final PR head.
 
 ## Phase 097 — Final Response Contract
 
@@ -103,12 +110,13 @@ The final handoff must include:
 
 ## Remaining Closeout Sequence
 
-1. obtain green checks for the latest PR head;
+1. freeze the explicitly authorized candidate into one commit, push it to PR #77, refresh
+   the PR evidence, and obtain green exact-head checks;
 2. run the mandatory GPT-5.6 Sol Pro audit in the supplied existing
    conversation;
 3. fix and reverify every substantiated non-excluded finding;
-4. record the accepted verdict and reconcile phases 095, 096, 097, 115, and
-   116;
+4. record the accepted verdict, reconcile PDF phases 095, 096, 097, and 115,
+   and update the internal Phase-116 closeout ledger;
 5. push the evidence-only update and obtain green exact-head checks;
 6. obtain a brief Oracle confirmation for that final evidence-only head; and
-7. update PR #77 for owner review, leaving it draft and unmerged.
+7. leave PR #77 draft and unmerged for owner merge review.

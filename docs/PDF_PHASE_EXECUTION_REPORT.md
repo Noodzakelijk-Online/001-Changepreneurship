@@ -25,10 +25,11 @@ classified in [`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md):
 | Blocked | 0 |
 
 The four `Partial` rows are phases 095, 096, 097, and 115. They are partial
-only because the mandatory final GPT-5.6 Sol Pro verdict has not yet been
-recorded. No repository-controlled implementation, database, browser,
-security, compliance, clean-checkout, artifact, route-usage, or GitHub Actions
-gap is hidden behind those rows.
+only because the authorized provenance candidate's exact-head GitHub Actions
+pass and the mandatory final GPT-5.6 Sol Pro verdict have not yet both been
+recorded. Owner review remains the final merge gate. No other
+repository-controlled implementation, database, browser, security, compliance,
+clean-checkout, artifact, or route-usage gap is hidden behind those rows.
 
 The exact current PR SHA and exact-head workflow links are maintained in the PR
 body after every push. The current implementation and evidence baseline includes
@@ -40,12 +41,12 @@ the reconciled reports and the method-aware, manifest-backed API usage audit.
 | --- | --- |
 | [`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md) | Exactly 116 unique phase rows using the PDF status vocabulary. |
 | [`FINAL_VERIFICATION_REPORT.md`](FINAL_VERIFICATION_REPORT.md) | Current Phase-096 verdict, verification ledger, exclusions, and final response contract. |
-| [Phase-116 verification](../.planning/phases/116-reliability-closeout/116-VERIFICATION.md) | Exact-candidate gate ledger and remaining Oracle condition. |
+| [Phase-116 verification](../.planning/phases/116-reliability-closeout/116-VERIFICATION.md) | Exact-candidate gate ledger and remaining owner-review, exact-head CI, and Oracle conditions. |
 | [`REQUIREMENTS_TRACEABILITY.md`](REQUIREMENTS_TRACEABILITY.md) | Critical requirements mapped to implementation and executable evidence. |
 | [`ACCEPTANCE_TESTS.md`](ACCEPTANCE_TESTS.md) | Acceptance boundaries and their verified commands or workflows. |
 | [`API_USAGE_AUDIT.md`](API_USAGE_AUDIT.md) | Deterministic inventory of every registered API route group and caller class. |
 | [`BUG_HUNT_LOG.md`](BUG_HUNT_LOG.md) | Resolved defects and current no-open-blocker status. |
-| [`ROADMAP_AND_BLOCKERS.md`](ROADMAP_AND_BLOCKERS.md) | Remaining mandatory Oracle gate, exclusions, and owner-review handoff. |
+| [`ROADMAP_AND_BLOCKERS.md`](ROADMAP_AND_BLOCKERS.md) | Remaining owner-review/exact-head CI/Oracle gates, exclusions, and final handoff. |
 
 Historical phase-by-phase worklogs and point-in-time test totals are retained in
 Git history. They are not current completion evidence and must not override the
@@ -55,7 +56,7 @@ documents above.
 
 | Gate | Current evidence |
 | --- | --- |
-| Backend | Linux/Python 3.12: `1,771 passed, 66 skipped`; dependency, migration, concurrency, retention, restore, and full-suite CI gates pass. |
+| Backend | Pre-candidate remote-head Linux/Python 3.12 CI: `1,771 passed, 66 skipped`. Before the latest continuation/loop-control fixes, the local provenance candidate passed `1,780 passed, 67 skipped, 14,439 warnings` in `388.03s`; the latest affected extractor/retention selection passes `6 passed`, and exact-head CI is required after the authorized push. Dependency, migration, concurrency, retention, and restore gates remain green. |
 | PostgreSQL | Migration path `1 passed`; boundary/concurrency selection `62 passed`; guarded backup/restore passed with matching fingerprints and cleanup. |
 | Frontend | `184 passed`; lint, production audit, build, and tracked-bundle consistency pass. |
 | Browser | Exact CI browser suites pass; focused evidence is `49` Chromium plus `4` compatibility tests. |
@@ -82,12 +83,13 @@ implemented and tested.
 
 ## Remaining Closeout Gate
 
-The sole remaining goal-level gate is the mandatory GPT-5.6 Sol Pro audit in
-the user-supplied existing ChatGPT conversation against the latest green PR
-head. Every substantiated non-excluded finding must be fixed, reviewed, tested,
-pushed, and reassessed.
+The owner-review provenance delta must first receive the requested review, be
+frozen and pushed to PR #77, and pass all exact-head checks. The mandatory
+GPT-5.6 Sol Pro audit then runs in the user-supplied existing ChatGPT
+conversation against that immutable green PR head. Every substantiated
+non-excluded finding must be fixed, reviewed, tested, pushed, and reassessed.
 
 After an accepted verdict, phases 095, 096, 097, and 115 and the Phase-116
 verification ledger must be reconciled to complete. The resulting evidence-only
 head must pass all exact-head checks and receive a final brief Oracle
-confirmation. PR #77 must remain draft and unmerged for owner review.
+confirmation. PR #77 must remain draft and unmerged for owner merge review.

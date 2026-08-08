@@ -219,8 +219,6 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "apiService.get('/api/v1/after-loop-shadow')\n"
         "for (const fetch of []) { fetch('/api/v1/loop-fetch-shadow') }\n"
         "fetch('/api/v1/after-loop-fetch-shadow')\n"
-        "for (fetch of []) { fetch('/api/v1/assigned-loop-fetch') }\n"
-        "fetch('/api/v1/after-assigned-loop-fetch')\n"
         "{ const apiService = apiCache; "
         "apiService.get('/api/v1/block-shadow') }\n"
         "apiService.get('/api/v1/after-shadow')\n"
@@ -259,6 +257,70 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "const localTransport = axios.create("
         "{baseURL: 'http://localhost:5000'})\n"
         "localTransport.get('/api/v1/local-factory')\n"
+        "const commonjsAxios = require('axios')\n"
+        "commonjsAxios.get('/api/v1/commonjs')\n"
+        "function shadowedRequire(require) {\n"
+        "  const client = require('axios')\n"
+        "  client.get('/api/v1/shadowed-require')\n"
+        "}\n"
+        "const { defaults } = axios\n"
+        "defaults.get('/api/v1/destructured-axios')\n"
+        "let destructuredClient = apiService\n"
+        ";[destructuredClient] = [apiCache]\n"
+        "destructuredClient.get('/api/v1/destructured-assignment')\n"
+        "let logicalClient = apiService\n"
+        "logicalClient ||= apiCache\n"
+        "logicalClient.get('/api/v1/logical-assignment')\n"
+        "let updatedClient = apiService\n"
+        "updatedClient++\n"
+        "updatedClient.get('/api/v1/update-expression')\n"
+        "let conditionalClient = apiCache\n"
+        "if (selectedClient) { conditionalClient = apiCache } "
+        "else { conditionalClient = apiService }\n"
+        "conditionalClient.get('/api/v1/conditional-client')\n"
+        "let branchClient = apiCache\n"
+        "if (selectedClient) { branchClient = apiService } "
+        "else { branchClient.get('/api/v1/branch-alternative') }\n"
+        "let catchClient = apiService\n"
+        "try { catchClient = apiCache; mayThrow(); "
+        "catchClient = apiService } "
+        "catch { catchClient.get('/api/v1/catch-intermediate') }\n"
+        "let finallyClient = apiService\n"
+        "try { finallyClient = apiCache; mayThrow(); "
+        "finallyClient = apiService } "
+        "finally { finallyClient.get('/api/v1/finally-intermediate') }\n"
+        "let ternaryClient = apiCache\n"
+        "selectedClient ? (ternaryClient = apiService) : "
+        "ternaryClient.get('/api/v1/ternary-alternative')\n"
+        "let switchClient = apiCache\n"
+        "switch (selectedClient) { "
+        "case 'service': switchClient = apiService; break; "
+        "case 'cache': switchClient.get('/api/v1/switch-alternative') }\n"
+        "let repeatedClient = apiService\n"
+        "for (const item of items) { "
+        "repeatedClient.get('/api/v1/loop-reentry'); "
+        "repeatedClient = apiCache }\n"
+        "let repeatedDeferred = apiService\n"
+        "function useThenShadow() {\n"
+        "  repeatedDeferred.get('/api/v1/function-reentry')\n"
+        "  repeatedDeferred = apiCache\n"
+        "}\n"
+        "let loopClient = apiCache\n"
+        "for (const item of items) { loopClient = apiService }\n"
+        "loopClient.get('/api/v1/conditional-loop-client')\n"
+        "let shortClient = apiCache\n"
+        "selectedClient && (shortClient = apiService)\n"
+        "shortClient.get('/api/v1/conditional-short-client')\n"
+        "let deferredClient = apiCache\n"
+        "function configureDeferredClient() {\n"
+        "  deferredClient = apiService\n"
+        "  deferredClient.get('/api/v1/deferred-inside')\n"
+        "}\n"
+        "deferredClient.get('/api/v1/deferred-after')\n"
+        "let conciseDeferredClient = apiCache\n"
+        "const configureConciseDeferred = () => "
+        "conciseDeferredClient = apiService\n"
+        "conciseDeferredClient.get('/api/v1/concise-deferred-after')\n"
         "transport.get('https://evil.example/api/v1/external')\n"
         "transport.get('http://localhost:5000/api/v1/local')\n"
         "const example = \"apiService.post('/api/v1/items')\"\n",
@@ -272,18 +334,102 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         ("GET", "/api/v1/after-shadow"),
         ("GET", "/api/v1/after-loop-shadow"),
         ("GET", "/api/v1/after-loop-fetch-shadow"),
-        ("GET", "/api/v1/after-assigned-loop-fetch"),
         ("GET", "/api/v1/nested"),
         ("GET", "/api/v1/global"),
         ("GET", "/api/v1/after-recoverable-jsx-error"),
         ("GET", "/api/v1/local"),
         ("GET", "/api/v1/local-factory"),
+        ("GET", "/api/v1/commonjs"),
+        ("GET", "/api/v1/deferred-inside"),
         ("POST", "/api/v1/created"),
         ("POST", "/api/v1/duplicate"),
         ("POST", "/api/v1/transport"),
         ("PATCH", "/api/v1/late-method"),
         ("GET", "/api/v1/uppercase-key"),
     }
+
+    reassigned_global_calls = _extract_call_sites(
+        "fetch('/api/v1/before-direct-reassignment')\n"
+        "fetch = localFetch\n"
+        "fetch('/api/v1/after-direct-reassignment')\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert {(call.method, call.target) for call in reassigned_global_calls} == {
+        ("GET", "/api/v1/before-direct-reassignment"),
+    }
+
+    loop_reassigned_global_calls = _extract_call_sites(
+        "fetch('/api/v1/before-loop-reassignment')\n"
+        "for (fetch of values) { fetch('/api/v1/inside-loop-reassignment') }\n"
+        "fetch('/api/v1/after-loop-reassignment')\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert {(call.method, call.target) for call in loop_reassigned_global_calls} == {
+        ("GET", "/api/v1/before-loop-reassignment"),
+    }
+
+    deferred_late_reassignment_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "function deferredRequest() {\n"
+        "  apiService.get('/api/v1/deferred-late-reassignment')\n"
+        "}\n"
+        "apiService = fakeClient\n"
+        "deferredRequest()\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert deferred_late_reassignment_calls == []
+
+    nested_deferred_reassignment_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "function makeDeferredRequest() {\n"
+        "  return () => apiService.get('/api/v1/nested-deferred-reassignment')\n"
+        "}\n"
+        "const deferredRequest = makeDeferredRequest()\n"
+        "apiService = fakeClient\n"
+        "deferredRequest()\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert nested_deferred_reassignment_calls == []
+
+    do_condition_reassignment_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "let client = apiService\n"
+        "do { client.get('/api/v1/do-condition') } "
+        "while ((client = fakeClient))\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert do_condition_reassignment_calls == []
+
+    while_condition_reentry_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "let client = apiService\n"
+        "while (client.get('/api/v1/while-condition')) { client = fakeClient }\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert while_condition_reentry_calls == []
+
+    for_update_reentry_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "let client = fakeClient\n"
+        "for (; keepGoing; client = apiService) { "
+        "client.get('/api/v1/for-update-reentry') }\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert for_update_reentry_calls == []
 
     fake_service_calls = _extract_call_sites(
         "const docs = 'class ApiService {}'\n"
@@ -306,10 +452,80 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "    outbound_http = object()\n"
         "    outbound_http.post('/api/v1/class-shadow')\n"
         "outbound_http.post('/api/v1/after-class')\n"
+        "holder.client = outbound_http\n"
+        "def deleted_attribute():\n"
+        "    del holder.client\n"
+        "    holder.client.get('/api/v1/deleted-attribute')\n"
         "def global_shadow():\n"
         "    global outbound_http\n"
         "    outbound_http = object()\n"
         "    outbound_http.post('/api/v1/global-shadow')\n"
+        "def deleted_global():\n"
+        "    global outbound_http\n"
+        "    del outbound_http\n"
+        "    outbound_http.get('/api/v1/deleted-global')\n"
+        "def conditional_import(flag):\n"
+        "    if flag:\n"
+        "        conditional_http = object()\n"
+        "    else:\n"
+        "        import requests as conditional_http\n"
+        "    conditional_http.get('/api/v1/conditional-import')\n"
+        "def consistent_import(flag):\n"
+        "    if flag:\n"
+        "        import requests as consistent_http\n"
+        "    else:\n"
+        "        import httpx as consistent_http\n"
+        "    consistent_http.get('/api/v1/consistent-import')\n"
+        "def loop_binding(items):\n"
+        "    loop_http = object()\n"
+        "    for item in items:\n"
+        "        loop_http = outbound_http\n"
+        "        loop_http.get('/api/v1/loop-inside')\n"
+        "    loop_http.get('/api/v1/loop-after')\n"
+        "def loop_reentry_binding(items):\n"
+        "    reentry_http = outbound_http\n"
+        "    for item in items:\n"
+        "        reentry_http.get('/api/v1/python-loop-reentry')\n"
+        "        reentry_http = object()\n"
+        "def while_binding(flag):\n"
+        "    while_http = object()\n"
+        "    while flag:\n"
+        "        while_http = outbound_http\n"
+        "    while_http.get('/api/v1/while-after')\n"
+        "def try_binding():\n"
+        "    try_http = object()\n"
+        "    try:\n"
+        "        try_http = outbound_http\n"
+        "        try_http.get('/api/v1/try-inside')\n"
+        "    except Exception:\n"
+        "        pass\n"
+        "    try_http.get('/api/v1/try-after')\n"
+        "def try_intermediate_binding(flag):\n"
+        "    intermediate_http = outbound_http\n"
+        "    try:\n"
+        "        if flag:\n"
+        "            intermediate_http = object()\n"
+        "            may_raise()\n"
+        "            intermediate_http = outbound_http\n"
+        "    except Exception:\n"
+        "        intermediate_http.get('/api/v1/try-intermediate-handler')\n"
+        "def try_star_binding():\n"
+        "    star_http = outbound_http\n"
+        "    try:\n"
+        "        may_raise_group()\n"
+        "    except* ValueError:\n"
+        "        star_http = object()\n"
+        "    except* TypeError:\n"
+        "        star_http.get('/api/v1/try-star-handler')\n"
+        "def short_binding(flag):\n"
+        "    short_http = object()\n"
+        "    flag and (short_http := outbound_http)\n"
+        "    short_http.get('/api/v1/short-after')\n"
+        "def match_shadow(value):\n"
+        "    outbound_http.get('/api/v1/before-match-shadow')\n"
+        "    match value:\n"
+        "        case {'client': outbound_http}:\n"
+        "            outbound_http.get('/api/v1/match-shadow')\n"
         "outbound_http.post('/api/v1/after-global-function-definition')\n"
         "outbound_http.post('/api/v1/after-shadow')\n"
         "[outbound_http.get('/api/v1/comprehension-shadow') "
@@ -349,7 +565,150 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         ("GET", "/api/v1/url-keyword"),
         ("GET", "/api/v1/local-client"),
         ("GET", "/api/v1/local"),
+        ("GET", "/api/v1/consistent-import"),
+        ("GET", "/api/v1/loop-inside"),
+        ("GET", "/api/v1/try-inside"),
     }
+
+    deferred_python_reassignment_calls = _extract_call_sites(
+        "import requests as outbound_http\n"
+        "def deferred_request():\n"
+        "    outbound_http.get('/api/v1/python-deferred-late-reassignment')\n"
+        "outbound_http = object()\n"
+        "deferred_request()\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert deferred_python_reassignment_calls == []
+
+    deferred_generator_reassignment_calls = _extract_call_sites(
+        "import requests as client\n"
+        "gen = (client.get('/api/v1/generator-late') for _ in [1])\n"
+        "client = object()\n"
+        "list(gen)\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert deferred_generator_reassignment_calls == []
+
+    failed_match_guard_capture_calls = _extract_call_sites(
+        "import requests as client\n"
+        "value = {'client': object()}\n"
+        "match value:\n"
+        "    case {'client': client} if False:\n"
+        "        pass\n"
+        "    case _:\n"
+        "        client.get('/api/v1/match-guard-late')\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert failed_match_guard_capture_calls == []
+
+    try_finally_reassignment_calls = _extract_call_sites(
+        "import requests as client\n"
+        "try:\n"
+        "    client = object()\n"
+        "    may_raise()\n"
+        "    import requests as client\n"
+        "finally:\n"
+        "    client.get('/api/v1/python-finally-intermediate')\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert try_finally_reassignment_calls == []
+
+    stable_try_finally_calls = _extract_call_sites(
+        "import requests as client\n"
+        "try:\n"
+        "    may_raise()\n"
+        "finally:\n"
+        "    client.get('/api/v1/python-finally-stable')\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert {(call.method, call.target) for call in stable_try_finally_calls} == {
+        ("GET", "/api/v1/python-finally-stable"),
+    }
+
+    convergent_try_calls = _extract_call_sites(
+        "import requests as client\n"
+        "try:\n"
+        "    client = object()\n"
+        "    may_raise()\n"
+        "    import requests as client\n"
+        "except Exception:\n"
+        "    import requests as client\n"
+        "client.get('/api/v1/python-try-convergent')\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert {(call.method, call.target) for call in convergent_try_calls} == {
+        ("GET", "/api/v1/python-try-convergent"),
+    }
+
+    else_finally_reassignment_calls = _extract_call_sites(
+        "import requests as client\n"
+        "try:\n"
+        "    pass\n"
+        "else:\n"
+        "    client = object()\n"
+        "    may_raise()\n"
+        "    import requests as client\n"
+        "finally:\n"
+        "    client.get('/api/v1/python-else-finally-intermediate')\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert else_finally_reassignment_calls == []
+
+    handler_finally_reassignment_calls = _extract_call_sites(
+        "import requests as client\n"
+        "try:\n"
+        "    may_raise()\n"
+        "except Exception:\n"
+        "    client = object()\n"
+        "    may_raise_again()\n"
+        "    import requests as client\n"
+        "finally:\n"
+        "    client.get('/api/v1/python-handler-finally-intermediate')\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert handler_finally_reassignment_calls == []
+
+    try_star_finally_reassignment_calls = _extract_call_sites(
+        "import requests as client\n"
+        "try:\n"
+        "    may_raise_group()\n"
+        "except* ValueError:\n"
+        "    client = object()\n"
+        "    may_raise_again()\n"
+        "    import requests as client\n"
+        "finally:\n"
+        "    client.get('/api/v1/python-try-star-finally-intermediate')\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert try_star_finally_reassignment_calls == []
+
+    while_condition_reentry_calls = _extract_call_sites(
+        "import requests as client\n"
+        "while client.get('/api/v1/python-while-condition'):\n"
+        "    client = object()\n",
+        suffix=".py",
+        category="backend",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert while_condition_reentry_calls == []
 
     powershell_calls = _extract_call_sites(
         "# Invoke-RestMethod -Uri '/api/v1/ignored' -Method POST\n"
@@ -378,6 +737,298 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         ("PATCH", "/api/v1/quoted-method"),
         ("POST", "/api/v1/items")
     }
+
+
+def test_call_extractors_ignore_statically_unreachable_calls():
+    python_calls = _extract_call_sites(
+        "import requests as client\n"
+        "def return_case():\n"
+        "    return\n"
+        "    client.get('/api/v1/unreachable-return')\n"
+        "def raise_case():\n"
+        "    raise RuntimeError()\n"
+        "    client.get('/api/v1/unreachable-raise')\n"
+        "for item in [1]:\n"
+        "    break\n"
+        "    client.get('/api/v1/unreachable-break')\n"
+        "for item in [1]:\n"
+        "    continue\n"
+        "    client.get('/api/v1/unreachable-continue')\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert python_calls == []
+
+    javascript_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "function returnCase() {\n"
+        "  return\n"
+        "  apiService.get('/api/v1/unreachable-return')\n"
+        "}\n"
+        "function throwCase() {\n"
+        "  throw new Error()\n"
+        "  apiService.get('/api/v1/unreachable-throw')\n"
+        "}\n"
+        "for (const item of items) {\n"
+        "  break\n"
+        "  apiService.get('/api/v1/unreachable-break')\n"
+        "}\n"
+        "for (const item of items) {\n"
+        "  continue\n"
+        "  apiService.get('/api/v1/unreachable-continue')\n"
+        "}\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert javascript_calls == []
+
+    python_constant_dead_calls = _extract_call_sites(
+        "import requests as client\n"
+        "if False:\n"
+        "    client.get('/api/v1/dead-if')\n"
+        "while False:\n"
+        "    client.get('/api/v1/dead-while')\n"
+        "False and client.get('/api/v1/dead-and')\n"
+        "True or client.get('/api/v1/dead-or')\n"
+        "client.get('/api/v1/dead-ifexp') if False else None\n"
+        "def dead_after_constant_if():\n"
+        "    if True:\n"
+        "        return\n"
+        "    client.get('/api/v1/dead-after-if')\n"
+        "def dead_after_both_arms(flag):\n"
+        "    if flag:\n"
+        "        return\n"
+        "    else:\n"
+        "        raise RuntimeError()\n"
+        "    client.get('/api/v1/dead-after-both-arms')\n"
+        "def dead_after_try():\n"
+        "    try:\n"
+        "        return\n"
+        "    finally:\n"
+        "        pass\n"
+        "    client.get('/api/v1/dead-after-try')\n"
+        "while True:\n"
+        "    break\n"
+        "else:\n"
+        "    client.get('/api/v1/dead-loop-else')\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert python_constant_dead_calls == []
+
+    javascript_constant_dead_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "if (false) { apiService.get('/api/v1/dead-if') }\n"
+        "while (false) { apiService.get('/api/v1/dead-while') }\n"
+        "false && apiService.get('/api/v1/dead-and')\n"
+        "true || apiService.get('/api/v1/dead-or')\n"
+        "false ? apiService.get('/api/v1/dead-ternary') : null\n"
+        "function deadAfterConstantIf() {\n"
+        "  if (true) { return }\n"
+        "  apiService.get('/api/v1/dead-after-if')\n"
+        "}\n"
+        "function deadAfterBothArms(flag) {\n"
+        "  if (flag) { return } else { throw new Error() }\n"
+        "  apiService.get('/api/v1/dead-after-both-arms')\n"
+        "}\n"
+        "function deadAfterTry() {\n"
+        "  try { return } finally {}\n"
+        "  apiService.get('/api/v1/dead-after-try')\n"
+        "}\n"
+        "for (let index = 0; false; "
+        "apiService.get('/api/v1/dead-for-increment')) {}\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert javascript_constant_dead_calls == []
+
+    python_live_calls = _extract_call_sites(
+        "import requests as client\n"
+        "def maybe(flag):\n"
+        "    if flag:\n"
+        "        return\n"
+        "    client.get('/api/v1/live-maybe')\n"
+        "def finally_case():\n"
+        "    try:\n"
+        "        return\n"
+        "    finally:\n"
+        "        client.get('/api/v1/live-finally')\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert {(call.method, call.target) for call in python_live_calls} == {
+        ("GET", "/api/v1/live-maybe"),
+        ("GET", "/api/v1/live-finally"),
+    }
+
+    javascript_live_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "if (true) { apiService.get('/api/v1/live-if') }\n"
+        "false || apiService.get('/api/v1/live-or')\n"
+        "true && apiService.get('/api/v1/live-and')\n"
+        "true ? apiService.get('/api/v1/live-ternary') : null\n"
+        "function outer() {\n"
+        "  return\n"
+        "  function inner() { apiService.get('/api/v1/live-inner') }\n"
+        "}\n"
+        "function maybe(flag) {\n"
+        "  if (flag) { return }\n"
+        "  apiService.get('/api/v1/live-maybe')\n"
+        "}\n"
+        "function finallyCase() {\n"
+        "  try { return } finally { apiService.get('/api/v1/live-finally') }\n"
+        "}\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert {(call.method, call.target) for call in javascript_live_calls} == {
+        ("GET", "/api/v1/live-if"),
+        ("GET", "/api/v1/live-or"),
+        ("GET", "/api/v1/live-and"),
+        ("GET", "/api/v1/live-ternary"),
+        ("GET", "/api/v1/live-inner"),
+        ("GET", "/api/v1/live-maybe"),
+        ("GET", "/api/v1/live-finally"),
+    }
+
+    python_live_after_dead_write_calls = _extract_call_sites(
+        "import requests as client\n"
+        "if False:\n"
+        "    client = object()\n"
+        "client.get('/api/v1/live-after-dead-if')\n"
+        "while False:\n"
+        "    client = object()\n"
+        "client.get('/api/v1/live-after-dead-while')\n"
+        "False and (client := object())\n"
+        "client.get('/api/v1/live-after-dead-and')\n"
+        "True or (client := object())\n"
+        "client.get('/api/v1/live-after-dead-or')\n"
+        "(client := object()) if False else None\n"
+        "client.get('/api/v1/live-after-dead-ifexp')\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert {(call.method, call.target) for call in python_live_after_dead_write_calls} == {
+        ("GET", "/api/v1/live-after-dead-if"),
+        ("GET", "/api/v1/live-after-dead-while"),
+        ("GET", "/api/v1/live-after-dead-and"),
+        ("GET", "/api/v1/live-after-dead-or"),
+        ("GET", "/api/v1/live-after-dead-ifexp"),
+    }
+
+    javascript_live_after_dead_write_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "let client = apiService\n"
+        "if (false) { client = {} }\n"
+        "client.get('/api/v1/live-after-dead-if')\n"
+        "while (false) { client = {} }\n"
+        "client.get('/api/v1/live-after-dead-while')\n"
+        "false && (client = {})\n"
+        "client.get('/api/v1/live-after-dead-and')\n"
+        "true || (client = {})\n"
+        "client.get('/api/v1/live-after-dead-or')\n"
+        "false ? (client = {}) : null\n"
+        "client.get('/api/v1/live-after-dead-ternary')\n"
+        "for (let index = 0; false; client = {}) {}\n"
+        "client.get('/api/v1/live-after-dead-for')\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert {
+        (call.method, call.target) for call in javascript_live_after_dead_write_calls
+    } == {
+        ("GET", "/api/v1/live-after-dead-if"),
+        ("GET", "/api/v1/live-after-dead-while"),
+        ("GET", "/api/v1/live-after-dead-and"),
+        ("GET", "/api/v1/live-after-dead-or"),
+        ("GET", "/api/v1/live-after-dead-ternary"),
+        ("GET", "/api/v1/live-after-dead-for"),
+    }
+
+    python_live_after_terminating_branch_calls = _extract_call_sites(
+        "import requests\n"
+        "def request_if_reachable(flag):\n"
+        "    client = requests\n"
+        "    if flag:\n"
+        "        client = object()\n"
+        "        return\n"
+        "    client.get('/api/v1/live-after-terminating-branch')\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert {
+        (call.method, call.target)
+        for call in python_live_after_terminating_branch_calls
+    } == {("GET", "/api/v1/live-after-terminating-branch")}
+
+    javascript_live_after_terminating_branch_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "function requestIfReachable(flag) {\n"
+        "  let client = apiService\n"
+        "  if (flag) { client = {}; return }\n"
+        "  client.get('/api/v1/live-after-terminating-branch')\n"
+        "}\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert {
+        (call.method, call.target)
+        for call in javascript_live_after_terminating_branch_calls
+    } == {("GET", "/api/v1/live-after-terminating-branch")}
+
+    python_loop_control_write_calls = _extract_call_sites(
+        "import requests\n"
+        "def break_case(items, flag):\n"
+        "    client = requests\n"
+        "    for item in items:\n"
+        "        if flag:\n"
+        "            client = object()\n"
+        "            break\n"
+        "    client.get('/api/v1/ambiguous-after-break')\n"
+        "def continue_case(items, flag):\n"
+        "    client = requests\n"
+        "    for item in items:\n"
+        "        if flag:\n"
+        "            client = object()\n"
+        "            continue\n"
+        "    client.get('/api/v1/ambiguous-after-continue')\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/example.py",
+    )
+    assert python_loop_control_write_calls == []
+
+    javascript_loop_control_write_calls = _extract_call_sites(
+        "import apiService from './services/api.js'\n"
+        "function breakCase(items, flag) {\n"
+        "  let client = apiService\n"
+        "  for (const item of items) {\n"
+        "    if (flag) { client = {}; break }\n"
+        "  }\n"
+        "  client.get('/api/v1/ambiguous-after-break')\n"
+        "}\n"
+        "function continueCase(items, flag) {\n"
+        "  let client = apiService\n"
+        "  for (const item of items) {\n"
+        "    if (flag) { client = {}; continue }\n"
+        "  }\n"
+        "  client.get('/api/v1/ambiguous-after-continue')\n"
+        "}\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/example.js",
+    )
+    assert javascript_loop_control_write_calls == []
 
 
 def test_acceptance_only_route_requires_an_explicit_retention_manifest(tmp_path):

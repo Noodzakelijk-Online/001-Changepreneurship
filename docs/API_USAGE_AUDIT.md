@@ -37,6 +37,23 @@ and line. Route matching is anchored to the complete path, preserves Flask
 converter semantics, and treats `/api`-relative frontend paths explicitly.
 References are capped at three per caller category.
 
+HTTP-client provenance is fail-closed. The JavaScript parser rejects bindings
+that are shadowed, destructured, compound-updated, or ambiguous across
+branches, loops, deferred functions, switches, exception paths, implicit-global
+`fetch` mutation, equal-position deferred boundaries, and captured-client
+reassignment after a function is defined. The Python parser merges branch,
+loop, comprehension, match, deletion, and `try`/`try*` states, including
+possible exception points, exceptional `finally` entry from try bodies,
+`else`, `except`, and `except*` handlers, later loop iterations, failed
+match-guard capture state, function-wide match-capture scoping, deferred
+generator execution, and later writes to captured clients. A call is retained
+only when the receiver is definitely a supported local HTTP module or client at
+that source position. Calls proved statically unreachable are also rejected,
+including direct/compound abrupt completion, literal-dead branches,
+short-circuit/ternary arms, Python loop `else`, and JavaScript dead `for`
+increments; live `finally`, conditional continuation, and nested-function
+controls remain countable.
+
 Backend and browser tests are not runtime callers. A method/path pair without a
 parsed runtime caller must have a route-specific entry in
 [`API_RETENTION_MANIFEST.json`](API_RETENTION_MANIFEST.json) containing:
@@ -106,7 +123,10 @@ client text.
 - `tests/test_api_usage_audit.py` proves method separation, parent/child path
   boundaries, comment exclusion, converter validity, true-orphan failure,
   explicit-manifest enforcement, retired-route rejection, bounded references,
-  and CLI/live-inventory equality.
+  CLI/live-inventory equality, and adversarial JavaScript/Python provenance
+  changes across shadowing, branches, loops, exceptions, match captures,
+  deletion, compound assignment, implicit globals, deferred scopes, and static
+  reachability after abrupt or compound-terminating control flow.
 - `tests/test_api_retention_manifest.py` executes all `189` retained contracts
   and checks their recorded expected statuses.
 - `tests/test_phase009_route_error_contract.py` proves the public endpoint
