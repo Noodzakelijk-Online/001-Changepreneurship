@@ -318,20 +318,15 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
             for raw_character in text_operands:
                 widths += font.space_width if raw_character == font.space_char else font.get_text_width(raw_character)
                 mapped = font.character_map.get(raw_character, raw_character)
-                codepoint = ord(mapped) if len(mapped) == 1 else 1
-                if (
-                    codepoint <= 0x2F
-                    or 0x3A <= codepoint <= 0x40
-                    or 0x2000 <= codepoint <= 0x206F
-                    or 0x20A0 <= codepoint <= 0x21FF
-                    or codepoint in _text_extraction.CUSTOM_RTL_SPECIAL_CHARS
+                if len(mapped) != 1 or _text_extraction.is_char_neutral(
+                    mapped,
+                    _text_extraction.CUSTOM_RTL_SPECIAL_CHARS,
                 ):
                     text = append_text(mapped, text, reverse=rtl_dir)
-                elif (
-                    0x0590 <= codepoint <= 0x08FF
-                    or 0xFB1D <= codepoint <= 0xFDFF
-                    or 0xFE70 <= codepoint <= 0xFEFF
-                    or _text_extraction.CUSTOM_RTL_MIN <= codepoint <= _text_extraction.CUSTOM_RTL_MAX
+                elif _text_extraction.is_char_rtl(
+                    mapped,
+                    _text_extraction.CUSTOM_RTL_MIN,
+                    _text_extraction.CUSTOM_RTL_MAX,
                 ):
                     if not rtl_dir:
                         rtl_dir = True

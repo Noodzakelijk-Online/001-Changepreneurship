@@ -76,13 +76,14 @@ image ID, complete scan, and browser proof before release.
 | Werkzeug | 3.1.3 | 3.1.6 |
 | requests | 2.32.3 | 2.33.0 |
 | cryptography | 46.0.5 | 48.0.1 |
-| pypdf | 5.4.0 | 6.14.2 |
+| pypdf | 5.4.0 | 6.15.0 |
 | python-dotenv | 1.0.0 | 1.2.2 |
 | psycopg[binary] | 3.2.3 | 3.2.10 |
 
-The only source use of `pypdf` is `PdfReader` in resume parsing, which keeps
-the supported import/call shape. The resume regression suite passes; a clean
-container install remains the deployment-level confirmation.
+The only source use of `pypdf` is the bounded resume-PDF parser. `6.15.0`
+replaces `6.14.2` after CI identified CVE-2026-71852 and CVE-2026-71870 in the
+older pin. The focused resume regression suite remains the compatibility gate;
+a clean container install remains the deployment-level confirmation.
 
 ## Controls And Remaining Work
 
