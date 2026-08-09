@@ -348,6 +348,11 @@ in `finally`, so repeated runs start from clean state.
 Production startup fails when `ENABLE_TEST_HELPERS=true`; do not seed the
 production `backend` service.
 
+The final disposable production-mode and browser rehearsal, including expected
+and actual results for migrations, readiness, both worker heartbeats, safety
+stops, founder paths, and cleanup, is recorded in
+[`FINAL_OPERATOR_READINESS_TEST.md`](FINAL_OPERATOR_READINESS_TEST.md).
+
 ## Emergency Stop
 
 - Stop public traffic at Caddy/reverse proxy.

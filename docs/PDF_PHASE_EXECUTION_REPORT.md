@@ -1,6 +1,6 @@
 # PDF Phase Execution Report
 
-**Date:** 2026-08-08
+**Date:** 2026-08-09
 
 **Source:** `D:/001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf`
 
@@ -14,22 +14,21 @@ is draft and unmerged.
 ## Current Status
 
 All 116 PDF phases are represented in
-[`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md). The historical pushed
-PR tip `c73e7dd99cbc637279903b442c6bc0fcfbefaad2` had green published checks for
-that revision; they are not current exact-head evidence. The accumulated
-pre-freeze candidate adds the closeout delta on that baseline.
+[`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md). The latest
+pre-closeout pushed baseline `3288b8070899e773ed79cf8386c494474bd3aa24`
+had green exact-head checks, including backend `2,260 passed / 69 skipped`,
+frontend `197/197`, browser `84/84`, and compatibility `4/4`. The current
+tracked candidate adds the final closeout delta on that historical baseline.
 
 Observed repository-controlled checks are recorded below, but this tracked
-report does not establish a frozen candidate, its containing SHA, final
-whole-candidate normal/high-risk reviews, clean-clone verification, exact-head
-CI, final Oracle result, or exact containing-commit Graphify evidence. PR #77
-and the final response must record those gates out-of-band after freeze and
-push, without embedding a self-referential SHA. The authoritative
-pre-exact-head/pre-final-Oracle distribution is **110 Implemented, 5 Partial,
-0 Missing, 0 Blocked, and 1 Not applicable**. Phase 074 awaits corrected
-exact-head green. Phases 095, 096, 097, and 115 await an accepted final Oracle
-result for that exact pushed head. Phase 081 alone is Not applicable solely
-under the approved independent non-technical-user exclusion.
+report does not establish its containing SHA, hosted exact-head CI, or final
+independent review. PR #77 and the final response must record those facts
+out-of-band after push, without embedding a self-referential SHA. The
+authoritative repository-controlled distribution is **114 Implemented, 1
+Partial, 0 Missing, 0 Blocked, and 1 Not applicable**. Phase 068 alone is
+Partial pending administrator-enforced `main` protection. Phase 081 alone is
+Not applicable solely under the approved independent non-technical-user
+exclusion.
 
 ## Prior Baseline
 
@@ -38,23 +37,26 @@ The historical accepted repository-preparation head
 `31232727902`, License/SBOM `31232727899`, and MVP infrastructure
 `31232727903`. Oracle session
 `agent-codexpr77p-2608080439-fbf291` returned `VERDICT: PASS` for that
-earlier candidate's repository-controlled preparation. It did not perform or
-accept a final Oracle result for the current corrected exact pushed head and
-therefore cannot clear the current Phase-115 Partial gate. These records are
-preserved as historical evidence only.
+earlier candidate's repository-controlled preparation. These records are
+preserved as historical evidence only and are not promoted to the current
+containing commit.
 
 ## Current Phase Closeout
 
 The previously open repository-controlled work now includes:
 
-- a Python 3.12 backend aggregate of `2,259 passed / 70 skipped / 0 failed` in
-  `599.97s`, with the latest focused AI/auth/retention/credit selection at
-  `168 passed` and with `pip check` and strict `pip-audit` passing;
+- a Python 3.12 backend aggregate of `2,260 passed / 70 skipped / 0 failed` in
+  `342.41s`, with focused retention/usage `19/19`, deployment configuration
+  `34/34`, prior AI/auth/retention/credit `168 passed`, and `pip check` plus
+  strict `pip-audit` passing;
 - frontend `197/197`, lint `0`, and a clean production dependency audit;
 - two path/hash/byte-identical host production builds (`103` files, `9,362,755` bytes each),
   with only the existing `508.95 kB` chunk-size warning;
 - a `9`-service Compose configuration and successful four-service application
   image build;
+- a production-mode disposable rehearsal with seven healthy services,
+  migration head, liveness, safe degraded readiness, operator diagnostics,
+  synchronized backend/both-worker safety stops, and complete cleanup;
 - release metadata `rc.2`, a parsed `6`-job workflow, and Node monitor `12`;
 - historical pre-freeze staged-index Graphify 0.9.5 evidence with `815`
   manifest entries, `791` files selected for re-extraction, `8,752` nodes,
@@ -87,14 +89,18 @@ The previously open repository-controlled work now includes:
   provider/URL credentials, GitHub token bodies from 36–255 characters, Slack
   tokens, compact JWTs, private-key PEMs, and direct list-string secrets (`64`
   focused tests);
-- independent reminder-worker heartbeat and instance-scoped Stripe client;
+- independent reminder-worker heartbeat, shared safety-stop propagation, and
+  instance-scoped Stripe client;
 - aggregate repository CI governance and a live read-only ruleset verifier;
+- a retention-decision quality contract whose `19/19` focused tests reject
+  generic, padded, route-name-only, and duplicate manifest prose;
 - a browser sanitizer regression with corrected repository/container module
   loading;
 - explicit `@critical` selection for all nine CF-A/B/C/C0/D/E/F/G/H suites in
   both browser CI entry points and fail-closed CF-H4/H5 prerequisites; the local
-  historical pre-late-race browser CI-profile runtime passes `83/83`, compatibility `4/4`, full `668 passed / 2
-  conditional skips / 0 failed`, and visual suite `11/11`; one 375px
+  current isolated browser CI-profile runtime passes `84/84`, compatibility
+  `4/4`, while the historical full run remains `668 passed / 2` conditional
+  skips / `0` failed and visual suite `11/11`; one 375px
   Export-action clipping fix now passes frontend `197/197` and lint `0`, with
   a focused post-fix responsive result of `5/5` at 375–1920px;
 - a truthful PostgreSQL live-logical-stream recovery/cleanup contract;
@@ -118,7 +124,7 @@ The previously open repository-controlled work now includes:
 | Artifact | Purpose |
 | --- | --- |
 | [`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md) | Exactly 116 phase rows and repository/external state |
-| [Phase-116 verification](../.planning/phases/116-reliability-closeout/116-VERIFICATION.md) | Accumulated pre-freeze repository-controlled gate ledger and out-of-band boundaries |
+| [Phase-116 verification](../.planning/phases/116-reliability-closeout/116-VERIFICATION.md) | Current repository-controlled gate ledger and out-of-band boundaries |
 | [`FINAL_VERIFICATION_REPORT.md`](FINAL_VERIFICATION_REPORT.md) | Current verdict and blockers |
 | [`FINAL_HANDOFF.md`](FINAL_HANDOFF.md) | All 30 page-122 response requirements |
 | [`REQUIREMENTS_TRACEABILITY.md`](REQUIREMENTS_TRACEABILITY.md) | Requirement-to-source/test/proof mapping |
@@ -153,28 +159,23 @@ remain unperformed and unclaimed.
 | Independent non-technical-user result | Neutral exact 16-task protocol, result form, acceptance/remediation rules, and sanitized evidence schema are prepared | This exclusion alone makes Phase 081 Not applicable |
 | Real Stripe event | Hosted Checkout, strict identity/mode checks, signed simulations, reconciliation/reversal controls, runbook, and sanitized evidence schema are prepared | No Blocked row is created; real financial proof is excluded, unperformed, and unclaimed |
 
-The live governance query exited `2` and did not establish protection locally.
-Merge, branch-governance, tag, release, deployment approval, and rollout are
-separate workflow authority, not extra exclusions and not Blocked phase
-statuses.
+Live required checks are absent, and the exact `main` branch-protection PUT
+returned HTTP `404` with the current non-admin credential. Phase 068 remains
+Partial until a repository administrator applies the declared policy and the
+live verifier exits `0`. Merge, tag, release, deployment approval, and rollout
+remain later workflow authority, not extra exclusions or Blocked statuses.
 
-Exact containing SHA, final whole-candidate reviews, clean-clone verification,
-exact-head CI, Oracle, and exact containing-commit Graphify evidence must be
-recorded out-of-band after freeze/push; they are not tracked-document claims.
-Historical Oracle evidence cannot clear the current gate. An accepted final
-Oracle result for the corrected exact pushed head clears Phases 095, 096, 097,
-and 115; no such result is claimed here.
+Exact containing SHA, hosted exact-head CI, final independent review,
+clean-clone verification, and exact containing-commit graph evidence must be
+recorded out-of-band after push; they are not tracked-document claims.
 
 ## Final Closeout Gate
 
-The current repository-controlled results are accumulated pre-freeze evidence,
-not a frozen-candidate or final-review PASS claim. The current distribution is
-**110 Implemented, 5 Partial, 0 Missing, 0 Blocked, and 1 Not applicable**.
-Phase 074 remains Partial until the corrected exact pushed head is green.
-Phases 095, 096, 097, and 115 remain Partial until the final Oracle result for
-that head is accepted. Phase 081 is Not applicable solely because the
-independent non-technical-user result is excluded. Phases 012 and 100 remain
-Implemented while their respective real provider-call and provider-account
-proofs remain excluded and unclaimed. PR #77 remains draft and unmerged; no
-future exact-head CI or final Oracle result is inferred from repository
-evidence.
+The current repository-controlled distribution is **114 Implemented, 1
+Partial, 0 Missing, 0 Blocked, and 1 Not applicable**. Phase 068 alone remains
+Partial for administrator-enforced branch governance. Phase 081 is Not
+applicable solely because the independent non-technical-user result is
+excluded. Phases 012 and 100 remain Implemented while their respective real
+provider-call and provider-account proofs remain excluded and unclaimed. PR
+#77 remains draft and unmerged; no future containing-SHA check or review result
+is inferred from tracked repository evidence.

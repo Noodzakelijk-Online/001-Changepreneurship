@@ -5,48 +5,46 @@
 **PR state:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
 is draft and unmerged.
 
-**Historical pushed baseline:** tip
-`c73e7dd99cbc637279903b442c6bc0fcfbefaad2`, whose published checks were green
-for that revision before the accumulated closeout delta; they are not current
-exact-head evidence.
+**Latest pre-closeout pushed baseline:**
+`3288b8070899e773ed79cf8386c494474bd3aa24`, whose exact-head backend `2,260 /
+69`, frontend `197/197`, browser `84/84`, compatibility `4/4`, and named
+aggregate/compliance/infrastructure checks were green. The final closeout delta
+makes those results historical.
 
-**Accumulated pre-freeze candidate basis:** `c73e7dd` plus the closeout delta.
-Observed repository-controlled checks are recorded below, but the candidate is
-not yet frozen. Exact containing SHA, final whole-candidate reviews, clean-clone
-verification, exact-head CI, Oracle, and exact containing-commit Graphify must
-be recorded out-of-band after freeze/push without a self-referential SHA.
+**Current candidate basis:** `3288b807` plus the final closeout delta. Exact
+containing SHA, hosted exact-head CI, final whole-candidate review, clean-clone
+verification, and exact containing-commit graph evidence must be recorded
+out-of-band after push without a self-referential SHA.
 
 The historical accepted repository-preparation head
 `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`, its three green workflow runs,
-and its Oracle PASS remain historical evidence only. That Oracle result was for
-an earlier repository-preparation head and cannot clear the current Phase-115
-Partial gate; an accepted final Oracle result for the corrected exact pushed
-head is still required.
+and its Oracle PASS remain historical evidence only.
 
-## Accumulated Pre-Freeze Evidence
+## Current Local Evidence
 
 The observed checks below are current for the accumulated working candidate.
 They do not replace the out-of-band exact-candidate gates.
 
 | Gate group | Observed state |
 | --- | --- |
-| Backend and dependencies | **PASS**: Python 3.12 `2,259 passed / 70 skipped / 0 failed` in `599.97s`; focused AI/auth/retention/credit `168 passed`; `pip check` and strict `pip-audit` pass |
+| Backend and dependencies | **PASS**: Python 3.12 `2,260 passed / 70 skipped / 0 failed` in `342.41s`; focused retention/usage `19/19`, deployment configuration `34/34`, prior AI/auth/retention/credit `168 passed`; `pip check` and strict `pip-audit` pass |
 | Frontend and artifacts | **PASS**: `197/197`, lint `0`, production audit clean; two path/hash/byte-identical host builds of `103` files and `9,362,755` bytes, retaining only the existing `508.95 kB` warning |
 | Runtime packaging and release checks | **PASS**: Compose resolves `9` services; four-service build passes; release metadata `rc.2`; workflow parse `6` jobs; Node monitor `12` |
-| Browser and PostgreSQL | **PASS within evidence boundary**: historical pre-late-race full browser `668 passed / 2 conditional skips / 0 failed`; current focused account-deletion race `5/5`; prior focused responsive `5/5`; migration `3`, runtime/concurrency `64` (`49 + 15`), retention `1`, and live logical-stream recovery pass |
+| API usage and retention decisions | **PASS**: focused `19/19`; `195` retained contracts; all inventory error sets `0`; generic/padded/duplicate decisions fail closed |
+| Browser and PostgreSQL | **PASS within evidence boundary**: current isolated browser CI `84/84` plus compatibility `4/4`; historical full browser `668 passed / 2 conditional skips / 0 failed`; prior focused responsive `5/5`; migration `3`, runtime/concurrency `64` (`49 + 15`), retention `1`, and live logical-stream recovery pass |
+| Production-mode operator rehearsal | **PASS**: seven services healthy; migration at head; liveness OK; readiness safely degraded; `doctor` clean; backend and both workers report the same stop set; exact project cleanup complete |
 | Historical pre-freeze graph | Staged-index Graphify 0.9.5 records `815` manifest entries, `791` files selected for re-extraction, `8,752` nodes, `17,332` post-build undirected links, and `538` raw communities. Raw JSON has `0` absolute source paths, `0` missing/blank/dangling endpoints, and `0` exact duplicate links, plus resolver self-loops `input-otp` and `sonner`. Generated-report community and knowledge-gap summaries are excluded as internally inconsistent; raw producer-edge collapse is not assessable from the persisted simple graph |
-| Exact-candidate closure | **Out-of-band after freeze/push**: exact containing SHA, final whole-candidate normal/high-risk reviews, clean-clone verification, exact-head CI, Oracle, and exact containing-commit Graphify |
+| Exact-candidate closure | **Out-of-band after push**: exact containing SHA, final whole-candidate normal/high-risk review, clean-clone verification, hosted exact-head CI, and exact containing-commit graph evidence |
 
 ## Current Partial Gates
 
 | Phase | Current repository state | Remaining acceptance gate |
 | --- | --- | --- |
-| 074 — backend endpoint usage audit | Corrected JavaScript/Python HTTP-client provenance logic is present and locally checked | Corrected exact pushed head must be green |
-| 095, 096, 097, and 115 — final matrix/report/response/operator-readiness closeout | Matrix, reports, runbooks, local gates, recovery controls, and handoff are prepared | Final Oracle result for the corrected exact pushed head must be accepted |
+| 068 — CI/CD quality gates | Fail-closed workflows, aggregate gate, declared policy, verifier, and monitor exist; latest baseline checks were green | A repository administrator must apply `.github/repository-governance.json` to `main` and obtain live verifier exit `0`; the current PUT returned HTTP `404` |
 
-No phase is currently Blocked. The authoritative pre-exact-head/pre-final-
-Oracle distribution is **110 Implemented, 5 Partial, 0 Missing, 0 Blocked, and
-1 Not applicable**. Phase 081 alone is Not applicable.
+No phase is currently Blocked. The authoritative distribution is **114
+Implemented, 1 Partial, 0 Missing, 0 Blocked, and 1 Not applicable**. Phase 068
+alone is Partial; Phase 081 alone is Not applicable.
 
 ## Exactly Four Approved External Exclusions
 
@@ -57,10 +55,10 @@ Oracle distribution is **110 Implemented, 5 Partial, 0 Missing, 0 Blocked, and
 | Independent non-technical-user result | Neutral exact 16-task protocol and result schema exist; automation cannot establish independence | This exclusion alone makes Phase 081 Not applicable |
 | Real Stripe event | Hosted Checkout, strict identity/mode checks, signed simulations, reconciliation, reversal controls, runbook, and sanitized evidence schema exist; real financial proof is excluded, unperformed, and unclaimed | No Blocked row is created |
 
-The live branch-governance query exited `2` and did not establish protection
-locally. Merge, branch-governance, tag, release, deployment approval, and
-rollout remain authorized workflow decisions. They are separate from the four
-exclusions and do not create another exclusion or Blocked phase.
+Live required checks are absent, and the exact branch-protection PUT returned
+HTTP `404` with the current non-admin credential. This is the concrete Phase
+068 gap, not a fifth exclusion. Merge, tag, release, deployment approval, and
+rollout remain later authorized workflow decisions.
 
 ## PostgreSQL Recovery Boundary
 
@@ -92,6 +90,10 @@ exclusion; the local recovery drill does not perform or claim that proof.
 - Legacy Stripe identity gate/backfill and deployment wiring.
 - Reminder-worker heartbeat, external evidence validator with modern
   GitHub/Slack/JWT/PEM/list secret detection, and four templates.
+- Shared reminder-worker safety-stop propagation and a passing disposable
+  production-mode operator rehearsal.
+- Route-specific retention-decision quality enforcement and `19/19` focused
+  API usage/manifest coverage.
 - Release version checker and fail-closed aggregate CI/governance policy.
 - Documentation truth split and the page-122 handoff.
 
@@ -99,11 +101,10 @@ exclusion; the local recovery drill does not perform or claim that proof.
 
 Do not call the current candidate released, merged, deployed, provider-
 verified, Stripe-verified, independently user-validated, or branch-protected.
-PR #77 remains draft and unmerged. When accumulated pre-freeze repository-
-controlled results are reported, distinguish historical SHA/CI/Oracle evidence
-from the out-of-band exact-candidate gates, the exactly four approved external
-exclusions, and separate workflow authority. The authoritative matrix remains
-**110 Implemented, 5 Partial, 0 Missing, 0 Blocked, and 1 Not applicable**:
-Phase 074 awaits corrected exact-head green; Phases 095, 096, 097, and 115 await
-accepted final Oracle for that head; Phase 081 alone is Not applicable solely
-under the independent non-technical-user exclusion.
+PR #77 remains draft and unmerged. Distinguish historical SHA/check/review
+evidence from the out-of-band containing-commit gates, the exactly four
+approved external exclusions, and separate workflow authority. The
+authoritative matrix is **114 Implemented, 1 Partial, 0 Missing, 0 Blocked, and
+1 Not applicable**: Phase 068 awaits administrator-enforced `main` protection;
+Phase 081 alone is Not applicable solely under the independent non-technical-
+user exclusion.

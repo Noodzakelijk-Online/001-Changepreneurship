@@ -291,7 +291,7 @@ jobs:
       - name: Validate pinned production Compose configuration
         run: >-
           docker compose -f docker-compose.yml config --format json
-          | python -c "import json, sys; services = json.load(sys.stdin)['services']; expected_reminder_environment = {'ALLOWED_ORIGINS', 'DATABASE_URL', 'ENCRYPTION_KEY', 'FLASK_ENV', 'REDIS_URL', 'SECRET_KEY', 'UPLOAD_MALWARE_SCANNER', 'UPLOAD_MALWARE_SCANNER_HOST', 'UPLOAD_MALWARE_SCANNER_PORT', 'UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS'}; assert all(services[name]['environment']['FLASK_ENV'] == 'production' for name in ('backend', 'action-worker', 'notification-reminder-worker')); assert set(services['notification-reminder-worker']['environment']) == expected_reminder_environment"
+          | python -c "import json, sys; services = json.load(sys.stdin)['services']; expected_reminder_environment = {'ALLOWED_ORIGINS', 'DATABASE_URL', 'ENCRYPTION_KEY', 'FLASK_ENV', 'OPERATOR_SAFETY_STOP', 'REDIS_URL', 'SECRET_KEY', 'UPLOAD_MALWARE_SCANNER', 'UPLOAD_MALWARE_SCANNER_HOST', 'UPLOAD_MALWARE_SCANNER_PORT', 'UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS'}; assert all(services[name]['environment']['FLASK_ENV'] == 'production' for name in ('backend', 'action-worker', 'notification-reminder-worker')); assert set(services['notification-reminder-worker']['environment']) == expected_reminder_environment"
 
   e2e-smoke:
     runs-on: ubuntu-latest

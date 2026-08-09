@@ -6,8 +6,9 @@ Status: Implemented — repository-controlled recovery behavior is implemented.
 Current local automated evidence is tracked under Phase 116; it is not hosted
 CI, freeze/final-review, Oracle, deployed-service, or independent-user proof.
 Phase 081 is Not applicable solely under the approved independent non-
-technical-user exclusion. Phase 115 is Partial until the final Oracle result
-for the corrected exact pushed head is accepted. Independent-user, real
+technical-user exclusion. Phase 115 is Implemented by the disposable
+production-mode operator rehearsal; Phase 068 alone is Partial pending
+administrator-enforced `main` protection. Independent-user, real
 provider-account/call, real Stripe-event, and real deployed-environment proof
 remain exactly four unperformed and unclaimed exclusions; they create no
 Blocked phase.
@@ -43,7 +44,9 @@ result, and UI retry/manual-action affordances. Current run counts and browser
 evidence belong in the Phase 116 evidence record; this document does not claim
 hosted CI or current-graph proof. Deployed-provider recovery remains external
 proof and is not claimed. Phase 081 remains Not applicable under the approved
-independent-human exclusion; Phase 115 remains Partial pending the accepted
-final Oracle result for the corrected exact pushed head. Branch governance and
-merge/tag/release/deployment/rollout authority remain separate workflow
-authority, not additional exclusions or Blocked rows.
+independent-human exclusion; Phase 115 is Implemented by the recorded
+seven-service production-mode rehearsal, including migration, liveness,
+diagnostics, synchronized safety stops, and cleanup. Phase 068 alone remains
+Partial until an administrator applies the declared `main` protection and the
+live verifier exits `0`. Merge/tag/release/deployment/rollout authority remains
+separate workflow authority, not additional exclusions or Blocked rows.

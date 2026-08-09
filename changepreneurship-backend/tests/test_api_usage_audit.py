@@ -1726,9 +1726,19 @@ def test_acceptance_only_route_requires_an_explicit_retention_manifest(tmp_path)
                         "endpoint": "compatibility_contract",
                         "usage_class": "acceptance_only",
                         "owner": "compatibility",
-                        "consumer": "Versioned compatibility clients.",
-                        "retention_reason": "Retain the versioned compatibility contract.",
-                        "retirement_condition": "Remove after all clients migrate.",
+                        "consumer": (
+                            "Versioned compatibility clients that still read "
+                            "owner-scoped item details during migration."
+                        ),
+                        "retention_reason": (
+                            "The compatibility contract preserves validated UUID "
+                            "routing and owner-scoped item lookup behavior."
+                        ),
+                        "retirement_condition": (
+                            "Remove it after every compatibility client uses the "
+                            "versioned replacement and the migration report confirms "
+                            "no requests for this UUID route."
+                        ),
                         "acceptance": {
                             "test": (
                                 "tests/test_api_retention_manifest.py::"
@@ -1888,6 +1898,206 @@ def test_retention_manifest_shape_validation_fails_closed(tmp_path):
     ]
 
 
+def test_retention_manifest_decisions_must_be_route_specific_and_unique(tmp_path):
+    (tmp_path / "docs").mkdir()
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_compatibility_contract.py").write_text(
+        "def test_compatibility_contract():\n    pass\n",
+        encoding="utf-8",
+    )
+    manifest_path = tmp_path / "docs" / "API_RETENTION_MANIFEST.json"
+    contract = {
+        "method": "GET",
+        "path": "/api/v1/compatibility",
+        "endpoint": "compatibility.read_contract",
+        "usage_class": "acceptance_only",
+        "owner": "compatibility",
+        "consumer": (
+            "Versioned compatibility readers that load owner-scoped migration "
+            "details for saved legacy links."
+        ),
+        "retention_reason": (
+            "The compatibility read preserves UUID validation, owner isolation, "
+            "and the legacy response shape during migration."
+        ),
+        "retirement_condition": (
+            "Remove it after every compatibility reader uses the versioned item "
+            "registry and telemetry confirms no legacy-link requests for one "
+            "deprecation window."
+        ),
+        "acceptance": {
+            "test": (
+                "tests/test_compatibility_contract.py::"
+                "test_compatibility_contract"
+            ),
+            "concrete_path": "/api/v1/compatibility",
+            "expected_statuses": [401],
+        },
+    }
+
+    manifest_path.write_text(
+        json.dumps({"schema_version": 1, "contracts": [contract]}),
+        encoding="utf-8",
+    )
+    manifest, errors = _load_retention_manifest(tmp_path)
+    assert not errors
+    assert set(manifest) == {("GET", "/api/v1/compatibility")}
+
+    terse = dict(contract)
+    terse.update(
+        {
+            "consumer": "Any client.",
+            "retention_reason": "Retain this endpoint.",
+            "retirement_condition": "Remove when unused.",
+        }
+    )
+    manifest_path.write_text(
+        json.dumps({"schema_version": 1, "contracts": [terse]}),
+        encoding="utf-8",
+    )
+    manifest, errors = _load_retention_manifest(tmp_path)
+    assert not manifest
+    assert any("consumer must contain at least" in error for error in errors)
+    assert any("retention_reason must contain at least" in error for error in errors)
+    assert any(
+        "retirement_condition must contain at least" in error for error in errors
+    )
+
+    padded = dict(contract)
+    padded.update(
+        {
+            "consumer": (
+                "Authenticated compatibility clients call this endpoint to use "
+                "its fully documented behavior during normal application operation."
+            ),
+            "retention_reason": (
+                "Retain this compatibility endpoint because it provides the "
+                "documented behavior required by current authenticated clients."
+            ),
+            "retirement_condition": (
+                "Remove this compatibility endpoint after every current client has "
+                "migrated to a documented replacement and normal operations no "
+                "longer require it."
+            ),
+        }
+    )
+    manifest_path.write_text(
+        json.dumps({"schema_version": 1, "contracts": [padded]}),
+        encoding="utf-8",
+    )
+    manifest, errors = _load_retention_manifest(tmp_path)
+    assert not manifest
+    assert any(
+        "must include at least 5 concrete domain or dependency terms beyond "
+        "its route identifiers" in error
+        for error in errors
+    )
+
+    invalid_decisions = (
+        (
+            "retirement_condition",
+            (
+                "Retire this compatibility endpoint after every reader adopts "
+                "the UUID registry and telemetry confirms owner-isolated migration."
+            ),
+            "must begin with an explicit removal action",
+        ),
+        (
+            "retirement_condition",
+            (
+                "Remove this compatibility endpoint with UUID registry parity, "
+                "owner isolation, migration telemetry, archived links, and "
+                "validated pagination evidence recorded."
+            ),
+            "must name a conditional retirement trigger",
+        ),
+        (
+            "all",
+            {
+                "consumer": (
+                    "Billing reconciliation operators inspect webhook ledger "
+                    "settlement receipts during incident recovery."
+                ),
+                "retention_reason": (
+                    "The billing ledger preserves webhook identity, settlement "
+                    "totals, refund evidence, and recovery timestamps."
+                ),
+                "retirement_condition": (
+                    "Remove the billing ledger after webhook settlement migration "
+                    "confirms refund evidence and recovery tooling no longer reads "
+                    "these receipts."
+                ),
+            },
+            "must reference a route, endpoint, or owner-specific identifier",
+        ),
+        (
+            "all",
+            {
+                "consumer": (
+                    "Compatibility readers inspect UUID aliases, pagination "
+                    "cursors, ownership claims, and archived links."
+                ),
+                "retention_reason": (
+                    "Billing reconciliation preserves webhook signatures, "
+                    "settlement amounts, refund receipts, and dispute chronology."
+                ),
+                "retirement_condition": (
+                    "Remove this mapping after telemetry confirms adoption across "
+                    "dashboard widgets, export bundles, and mentor portals."
+                ),
+            },
+            "must share a concrete domain or dependency term",
+        ),
+    )
+    for field, replacement, expected_error in invalid_decisions:
+        invalid = dict(contract)
+        if field == "all":
+            invalid.update(replacement)
+        else:
+            invalid[field] = replacement
+        manifest_path.write_text(
+            json.dumps({"schema_version": 1, "contracts": [invalid]}),
+            encoding="utf-8",
+        )
+        manifest, errors = _load_retention_manifest(tmp_path)
+        assert not manifest
+        assert any(expected_error in error for error in errors)
+
+    duplicate = dict(contract)
+    duplicate.update(
+        {
+            "path": "/api/v1/compatibility-alias",
+            "endpoint": "compatibility.read_alias_contract",
+            "consumer": f"{contract['consumer'].upper()}!!!",
+            "retention_reason": f"{contract['retention_reason'].upper()}!!!",
+            "retirement_condition": (
+                f"{contract['retirement_condition'].upper()}!!!"
+            ),
+            "acceptance": {
+                **contract["acceptance"],
+                "concrete_path": "/api/v1/compatibility-alias",
+            },
+        }
+    )
+    manifest_path.write_text(
+        json.dumps(
+            {"schema_version": 1, "contracts": [contract, duplicate]}
+        ),
+        encoding="utf-8",
+    )
+    manifest, errors = _load_retention_manifest(tmp_path)
+    assert set(manifest) == {("GET", "/api/v1/compatibility")}
+    assert errors == [
+        "GET /api/v1/compatibility-alias duplicates consumer decision text "
+        "from GET /api/v1/compatibility.",
+        "GET /api/v1/compatibility-alias duplicates retention_reason decision "
+        "text from GET /api/v1/compatibility.",
+        "GET /api/v1/compatibility-alias duplicates retirement_condition "
+        "decision text from GET /api/v1/compatibility.",
+    ]
+
+
 def test_test_only_contract_requires_helper_route_and_non_missing_probe(tmp_path):
     (tmp_path / "docs").mkdir()
     tests = tmp_path / "tests"
@@ -1903,9 +2113,18 @@ def test_test_only_contract_requires_helper_route_and_non_missing_probe(tmp_path
         "endpoint": "test_helpers.helper",
         "usage_class": "test_only",
         "owner": "e2e",
-        "consumer": "Deterministic E2E setup.",
-        "retention_reason": "Retain the guarded helper contract.",
-        "retirement_condition": "Remove with the dependent E2E scenario.",
+        "consumer": (
+            "Guarded E2E setup clients that create deterministic helper state "
+            "for the sandbox lifecycle."
+        ),
+        "retention_reason": (
+            "The helper preserves authenticated fixture setup behind the "
+            "non-production route gate for lifecycle tests."
+        ),
+        "retirement_condition": (
+            "Remove it after the sandbox lifecycle tests replace this helper and "
+            "CI proves no suite invokes the test-only route."
+        ),
         "acceptance": {
             "test": "tests/test_helper_contract.py::test_helper_contract",
             "concrete_path": "/api/v1/test/helper",

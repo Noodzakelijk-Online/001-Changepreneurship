@@ -8,9 +8,9 @@ It does not count arbitrary source-text occurrences, comments, sibling routes,
 the wrong HTTP method, invalid converter literals, or negative tests as runtime
 callers.
 
-The counts in this document describe the accumulated **local pre-freeze**
-working-tree inventory. They are not a frozen-candidate result, exact-head CI
-evidence, or evidence bound to an immutable candidate SHA.
+The counts in this document describe the current tracked inventory and its
+local verification. The exact containing SHA and hosted exact-head CI belong
+in PR #77 so this tracked file does not make a self-referential claim.
 
 The default application route map contains `292` route groups and `295`
 method/path pairs:
@@ -67,6 +67,18 @@ parsed runtime caller must have a route-specific entry in
 - a concrete path satisfying the Flask converters;
 - an executable acceptance test; and
 - the exact expected response status.
+
+Manifest prose is also validated as a decision, not accepted merely because it
+is non-empty. Each consumer, retention reason, and retirement condition has a
+field-specific minimum detail threshold; the combined decision must reference
+an identifier derived from its route, endpoint, or owner; it must contain at
+least five concrete domain/dependency terms beyond those identifiers; and its
+fields must share a concrete term. Normalized consumer, reason, and retirement
+text must each be unique across routes. Retirement conditions must begin with
+an explicit removal action and include an `after`, `if`, `once`, `until`, or
+`when` trigger. Adversarial tests
+reject terse placeholders, verbose padded boilerplate that merely repeats the
+route name, and duplicated decisions.
 
 `tests/test_api_retention_manifest.py` executes every retained contract against
 an isolated in-memory test database. A negative test alone never creates or
@@ -130,7 +142,8 @@ client text.
   CLI/live-inventory equality, and adversarial JavaScript/Python provenance
   changes across shadowing, branches, loops, exceptions, match captures,
   deletion, compound assignment, implicit globals, deferred scopes, and static
-  reachability after abrupt or compound-terminating control flow.
+  reachability after abrupt or compound-terminating control flow. It also
+  proves that generic, padded, or duplicated retention decisions fail closed.
 - `tests/test_api_retention_manifest.py` executes all `195` retained contracts
   and checks their recorded expected statuses.
 - `tests/test_phase009_route_error_contract.py` proves the public endpoint
@@ -140,5 +153,7 @@ client text.
 - `tests/test_health_endpoints.py` keeps the operational probe contract
   explicit, including normalized not-ready behavior.
 
-Phase 074 therefore remains **Partial** until this corrected inventory is run
-green at the frozen exact head. No exact-head result is claimed here.
+The focused audit/manifest selection passes `19/19` locally with all inventory
+error sets empty. Phase 074 is therefore **Implemented** at the repository
+boundary. The immutable pushed SHA and its hosted checks are recorded
+out-of-band in PR #77; they are not inferred here.

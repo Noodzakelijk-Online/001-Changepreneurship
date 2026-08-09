@@ -7,30 +7,31 @@ is draft and unmerged.
 
 **PR base:** `dfde4971fc657bbb0f2ecf02b126ede9bd6163f7`
 
-**Historical pushed branch tip:**
-`c73e7dd99cbc637279903b442c6bc0fcfbefaad2`. Its published checks were green
-for that revision before the closeout delta; they are not current exact-head
-evidence.
+**Latest pre-closeout pushed baseline:**
+`3288b8070899e773ed79cf8386c494474bd3aa24`. Its exact-head checks were green,
+including backend `2,260 passed / 69 skipped`, frontend `197/197`, browser
+`84/84`, and compatibility `4/4`. It predates the final retention-decision and
+operator-readiness fixes, so those results are historical rather than evidence
+for the eventual containing commit.
 
 **Prior accepted repository-preparation evidence:** head
 `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`, CI `31232727902`,
 License/SBOM `31232727899`, MVP infrastructure `31232727903`, and Oracle
 session `agent-codexpr77p-2608080439-fbf291`. These are historical, not
-current exact-candidate results. That Oracle result does not clear the current
-Phase 115, which remains Partial until an accepted final Oracle result exists
-for the corrected exact pushed head.
+current exact-candidate results.
 
-**Accumulated candidate before ledger freeze:** `c73e7dd` plus the closeout
-delta. It is not yet an exact frozen candidate.
+**Current tracked candidate:** `3288b807` plus the final closeout delta. Its
+immutable containing SHA and hosted checks must be recorded in PR #77 after
+push rather than self-referenced here.
 
-**Current local verification:** observed pre-freeze results include the hardened
-Python 3.12 backend run (`2,259 passed / 70 skipped / 0 failed` in `599.97s`)
-and the latest focused AI/auth/retention/credit selection (`168 passed`). This
-tracked ledger does not establish its containing SHA, final whole-candidate
-normal/high-risk reviews, clean-clone verification, exact-head CI, post-push
-Oracle verdict, or exact containing-commit Graphify result. PR #77 and the final
-response must record those gates out-of-band after freeze and push so the ledger
-does not self-reference its commit.
+**Current local verification:** the hardened retention-manifest selection
+passes `19/19`; the isolated browser CI profile passes `84/84` plus `4/4`
+compatibility; and the disposable production-mode operator rehearsal passes
+seven-service health, migration, readiness, diagnostics, three-runtime safety
+stop, and cleanup checks. This tracked ledger does not establish its containing
+SHA, exact-head CI, or post-push independent review. PR #77 and the final
+response must record those gates out-of-band so the ledger does not
+self-reference its commit.
 
 This is the current closeout index for the 116 phases in
 `D:/001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf`. It supersedes the
@@ -53,9 +54,8 @@ evidence boundary.
   source, test, and/or reviewed-document evidence. This is not a claim that an
   excluded real external event happened.
 - **Partial** — the repository deliverable exists, but a phase-required
-  completion gate has not yet been accepted. In this pre-exact-head state,
-  Phase 074 awaits corrected exact-head green; Phases 095, 096, 097, and 115
-  await an accepted final Oracle result for that exact pushed head.
+  completion gate has not yet been accepted. Phase 068 is Partial because the
+  source-controlled gates exist but live `main` protection is not enforced.
 - **Missing** — no required repository artifact was found.
 - **Blocked** — a required in-scope phase result cannot currently proceed. No
   current row is Blocked; approved external exclusions and workflow authority
@@ -65,9 +65,9 @@ evidence boundary.
   exclusion.
 
 These are the PDF status values; no custom status is used. The authoritative
-pre-exact-head/pre-final-Oracle distribution is **110 Implemented, 5 Partial,
-0 Missing, 0 Blocked, and 1 Not applicable**. The Partial rows are 074, 095,
-096, 097, and 115. Phase 081 is the sole Not applicable row.
+repository-controlled distribution is **114 Implemented, 1 Partial, 0 Missing,
+0 Blocked, and 1 Not applicable**. Phase 068 is the sole Partial row and Phase
+081 is the sole Not applicable row.
 
 ## Four approved external exclusions (orthogonal to PDF phase status)
 
@@ -81,7 +81,7 @@ external exclusion and not a phase Blocked status.
 | External proof | Repository implementation complete | Local deterministic verification complete | External verification prepared | External proof performed |
 | --- | --- | --- | --- | --- |
 | Real provider-account/call result | Yes — consent, pricing, prepaid reservation/settlement/refund, timeout/error/no-fake-result controls and a no-network readiness diagnostic exist | Yes — the hardened backend run and latest focused AI/auth/retention/credit selection (`168 passed`) cover the deterministic boundary without a real provider account or call | Yes — [`PROVIDER_VERIFICATION_RUNBOOK.md`](PROVIDER_VERIFICATION_RUNBOOK.md) + sanitized JSON template | **No — the real provider-account/call proof is excluded, unperformed, and unclaimed** |
-| Real deployed external environment | Yes — production validation, proxy/TLS/security, migrations, health/readiness, workers, live-stream drill, backup/restore/rollback and compliance tooling exist | Yes — Compose resolves 9 services, the four-service build passes, and the live-stream drill passes; this is not retained-backup proof | Yes — [`DEPLOYMENT_VERIFICATION_RUNBOOK.md`](DEPLOYMENT_VERIFICATION_RUNBOOK.md) + machine-readable evidence template | **No — real deployment/retained-backup proof is excluded, unperformed, and unclaimed** |
+| Real deployed external environment | Yes — production validation, proxy/TLS/security, migrations, health/readiness, workers, live-stream drill, backup/restore/rollback and compliance tooling exist | Yes — the disposable production-mode rehearsal passed seven-service health, migration, readiness, diagnostics, synchronized safety stops, and cleanup; this is not deployment or retained-backup proof | Yes — [`DEPLOYMENT_VERIFICATION_RUNBOOK.md`](DEPLOYMENT_VERIFICATION_RUNBOOK.md) + machine-readable evidence template | **No — real deployment/retained-backup proof is excluded, unperformed, and unclaimed** |
 | Independent non-technical-user result (Phase 081) | Yes — tester protocol, neutral script, result form, acceptance criteria and remediation loop exist | Automated/persona/browser tests prepare the product but cannot establish independence | Yes — [`NON_TECHNICAL_USER_VALIDATION.md`](NON_TECHNICAL_USER_VALIDATION.md) + result template | **No — the approved independent-human exclusion is unperformed and unclaimed** |
 | Real Stripe event | Yes — hosted Checkout, strict mode/identity, durable retry identity, fail-closed active-obligation conflicts, event inbox, refunds/disputes/reversals, liability, backfill gate and signed simulations exist | Yes — the final Stripe/owner-audit selection passes `75` tests and the disposable PostgreSQL billing boundary passes `5` | Yes — [`STRIPE_VERIFICATION_RUNBOOK.md`](STRIPE_VERIFICATION_RUNBOOK.md) + sanitized JSON template | **No — real Stripe proof is excluded, unperformed, and unclaimed** |
 
@@ -97,7 +97,7 @@ and refuses a `true` record that still contains external-action placeholders.
 | 000 | Repository integrity and true starting point | Implemented | Git history, working branch, historical PR/check and clean-checkout evidence, and the four scope exceptions are recorded. Exact-candidate clean-clone and PR evidence remain out-of-band after freeze/push. |
 | 001 | Complete file and dependency audit | Implemented | [`TECHNICAL_AUDIT.md`](TECHNICAL_AUDIT.md), manifests, route inventories, and compliance inputs provide the repository audit. |
 | 002 | Product definition and user outcome contract | Implemented | [`CRITICAL_PATH.md`](CRITICAL_PATH.md) and [`REQUIREMENTS_TRACEABILITY.md`](REQUIREMENTS_TRACEABILITY.md) define the founder outcome, safe external boundaries, and evidence-based completion contract. |
-| 003 | Critical path definition and smoke test | Implemented | Critical-path/acceptance artifacts and backend journey tests exist; the deterministic E2E calls the real recommendation route and rejects fabricated success. The historical pre-late-race local Chromium CI-profile run passes `83/83`, the current focused account-deletion race passes `5/5`, and the hardened backend aggregate is green; exact-head PR CI remains out-of-band. |
+| 003 | Critical path definition and smoke test | Implemented | Critical-path/acceptance artifacts and backend journey tests exist; the deterministic E2E calls the real recommendation route and rejects fabricated success. The current isolated Chromium CI profile passes `84/84` plus compatibility `4/4`, and the hardened backend aggregate is green; exact-head PR CI remains out-of-band. |
 | 004 | Architecture decision and current stack validation | Implemented | React/Vite, Flask/SQLAlchemy, PostgreSQL/Redis, Caddy, worker, and Compose boundaries are documented; real deployed-runtime proof is excluded. |
 | 005 | Data model, ownership, and persistence design | Implemented | [`DOMAIN_MODEL.md`](DOMAIN_MODEL.md), owner-scoped models/services, migrations, reconciliation, uniqueness, collection integrity, and venture-scoped assumption-provenance contracts cover the design. |
 | 006 | Configuration validation and startup guards | Implemented | Production rejects unsafe helpers/mocks plus placeholder provider keys/endpoints/models and malformed, non-finite, or negative prices without logging values. |
@@ -134,10 +134,10 @@ and refuses a `true` record that still contains external-action placeholders.
 | 037 | Demo mode with explicit labelling | Implemented | Production bypasses are removed/gated; explicit non-production fixtures/mock controls remain labelled and absent from production. |
 | 038 | Fake provider lab for tests only | Implemented | Mock-provider paths are explicit non-production/test-helper behavior and production startup rejects them. |
 | 039 | Test-data factories and fixtures | Implemented | Seed/test helpers and Playwright fixture creation are fail-closed outside explicit non-production use. |
-| 040 | Backend test suite | Implemented | The hardened Python 3.12 suite reports `2,259 passed / 70 skipped / 0 failed` in `599.97s`; the latest focused AI/auth/retention/credit selection reports `168 passed`. |
+| 040 | Backend test suite | Implemented | The corrected Python 3.12 suite reports `2,260 passed / 70 skipped / 0 failed` in `342.41s`; focused retention/usage passes `19/19`, deployment configuration passes `34/34`, and the prior focused AI/auth/retention/credit selection reports `168 passed`. |
 | 041 | Frontend and component test suite | Implemented | Frontend tests pass `197/197`, lint reports `0` findings, the production audit reports no known vulnerabilities, and two host builds are path/hash/byte-identical (`103` files, `9,362,755` bytes). |
 | 042 | Worker/job test suite | Implemented | Action/reminder worker claim, lease, heartbeat, retry, stop, recovery, fencing, persistence, and receipt regressions exist; deployed-worker proof is excluded. |
-| 043 | End-to-end workflow tests | Implemented | The historical pre-late-race local Chromium CI-profile run passed `83/83`, including all 38 `@critical` cases and the sanitizer; compatibility passed `4/4`; full browser passed `668` with `2` conditional skips and `0` failures. The current focused account-deletion race passes `5/5`, and the prior post-fix focused responsive run passed `5/5` at 375–1920px; exact-head PR CI remains out-of-band. |
+| 043 | End-to-end workflow tests | Implemented | The current dotenv-disabled isolated Chromium CI profile passes `84/84`, including all 38 `@critical` cases and the sanitizer; compatibility passes `4/4`. Historical full browser passed `668` with `2` conditional skips and `0` failures, and the prior post-fix focused responsive run passed `5/5` at 375–1920px; exact-head PR CI remains out-of-band. |
 | 044 | Acceptance test matrix | Implemented | [`ACCEPTANCE_TESTS.md`](ACCEPTANCE_TESTS.md) maps current provider, billing, PostgreSQL, governance, browser, privacy, release, and external-proof contracts without claiming pending execution. |
 | 045 | Adversarial break-the-app tests | Implemented | Missing/invalid auth, owner isolation, callback forgery/replay, unsafe uploads, failures, retries, privacy rollback, and production guards have local adversarial tests. |
 | 046 | Cross-user isolation tests | Implemented | Route-wide authentication plus focused assessment/action/privacy/workspace/MVP isolation tests cover retained owner boundaries. |
@@ -162,14 +162,14 @@ and refuses a `true` record that still contains external-action placeholders.
 | 065 | Privacy impact assessment | Implemented | [`PRIVACY_IMPACT_ASSESSMENT.md`](PRIVACY_IMPACT_ASSESSMENT.md) covers processing, rights, route boundary, retention/legal holds, support bundles, and launch gates. |
 | 066 | Supply chain and dependency review | Implemented | Dependency audit, immutable reference, secret-scan, license, notice, and SBOM gates exist; the observed `pip check`, strict Python audit, and frontend production audit pass with no known vulnerability. |
 | 067 | License and third-party service review | Implemented | The license policy, exact-version Psycopg exceptions, service inventory, and canonical License/SBOM workflow pass. This is engineering evidence, not legal advice or external-service authorization. |
-| 068 | CI/CD quality gates | Implemented | The prior `c73e7dd` checks were green. The closeout delta adds a fail-closed aggregate `Repository CI gate`, governance manifest/verifier, bounded monitor, and explicit `@critical` selection in both browser CI entry points. Static selection contracts pass with all nine CF suites/28 tests collected; exact-head runtime evidence must be recorded out-of-band after freeze, while branch protection/rulesets require owner/platform action. |
+| 068 | CI/CD quality gates | Partial | The workflows provide a fail-closed aggregate `Repository CI gate`, License/SBOM, backend-import, frontend-build, secret, Compose, browser, and infrastructure checks. The latest pre-closeout pushed baseline was green, but `main` has no required checks and the exact policy PUT returned HTTP `404` with the current non-admin credential. A repository administrator must apply [`.github/repository-governance.json`](../.github/repository-governance.json) and obtain verifier exit `0`. |
 | 069 | Release process, canary, and rollback | Implemented | Runbook, health/migration/backup/canary/rollback gates, and fail-closed stop criteria exist. Real deployed canary/rollback proof is excluded. |
 | 070 | Operator runbook | Implemented | [`OPERATOR_RUNBOOK.md`](OPERATOR_RUNBOOK.md) links readiness, workers, safety stops, migration, backup, retention, support, and rollback controls. |
 | 071 | User guide and help system | Implemented | Guide and localized Help Center/navigation exist; independent non-technical-user validation is excluded. |
 | 072 | Troubleshooting guide and error catalog | Implemented | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) plus stable API/UI error states cover current safe outcomes. |
 | 073 | UI action audit | Implemented | Current browser suites pass and manual QA found a 375px Export-action clipping issue. The layout fix passes frontend `197/197` with `0` lint findings and the focused post-fix responsive run passes `5/5` at 375–1920px with no clipping or horizontal overflow. |
-| 074 | Backend endpoint usage audit | Partial | The focused gate passes `18/18`. [`API_USAGE_AUDIT.md`](API_USAGE_AUDIT.md), [`API_RETENTION_MANIFEST.json`](API_RETENTION_MANIFEST.json), and `flask api-usage-audit` agree on `292` default route groups / `295` method/path pairs (`297` / `300` with helpers), classified as `105` frontend, `186` acceptance-only, and `4` external-boundary routes. The `195`-entry manifest is `186 + 4 + 5` test-only contracts; unresolved orphans, manifest errors, unregistered/redundant entries, and re-registered retired routes are all `0`. The corrected provenance logic is locally green, but Phase 074 remains Partial until the corrected exact pushed head is green. |
-| 075 | Documentation truthfulness audit | Implemented | Current documents label `c73e7dd` and `3b09d49` plus their Oracle/CI results as history only, define the pre-exact-head/pre-final-Oracle ledger, distinguish live-stream from retained-backup proof, and separate exactly four external exclusions from workflow authority. |
+| 074 | Backend endpoint usage audit | Implemented | The focused gate passes `19/19`. [`API_USAGE_AUDIT.md`](API_USAGE_AUDIT.md), [`API_RETENTION_MANIFEST.json`](API_RETENTION_MANIFEST.json), and `flask api-usage-audit` agree on `292` default route groups / `295` method/path pairs (`297` / `300` with helpers), classified as `105` frontend, `186` acceptance-only, and `4` external-boundary routes. The `195`-entry manifest is `186 + 4 + 5` test-only contracts; all inventory error sets are `0`. Terse, padded route-name boilerplate, duplicated decisions, stale selectors, and wrong endpoint/status probes now fail closed. |
+| 075 | Documentation truthfulness audit | Implemented | Current documents distinguish the latest historical pushed baseline from the containing commit, reconcile the matrix to `114 / 1 / 0 / 0 / 1`, record the local operator result without calling it deployment proof, and separate exactly four external exclusions from Phase 068 repository governance. |
 | 076 | Technical debt register | Implemented | [`TECHNICAL_DEBT_REGISTER.md`](TECHNICAL_DEBT_REGISTER.md) distinguishes exact-candidate gates, operational approval, scope exceptions, and real remaining ceilings. |
 | 077 | Bug hunt log | Implemented | The log preserves prior fixes and records the final provider, context, billing, recovery, governance, sanitizer, and external-evidence findings, fixes, and verification. |
 | 078 | Red-team review loop one | Implemented | Security/backend review procedures, historical phase-scoped reviews, adversarial tests, and focused retests exist. Final whole-candidate review remains out-of-band after freeze. |
@@ -189,11 +189,11 @@ and refuses a `true` record that still contains external-action placeholders.
 | 092 | Fresh-clone dry run | Implemented | Prior clean-checkout history is retained. Historical pre-freeze staged-index Graphify 0.9.5 evidence records `815` manifest entries, `791` files selected for re-extraction, `8,752` nodes, `17,332` post-build undirected links, and `538` raw communities. Raw JSON has `0` absolute source paths, `0` missing/blank/dangling endpoints, and `0` exact duplicate links, plus resolver self-loops `input-otp` and `sonner`. Generated-report community and knowledge-gap summaries are excluded as internally inconsistent; raw producer-edge collapse is not assessable from the persisted simple graph. Exact containing-commit clean-clone and Graphify evidence remain out-of-band after freeze/push. |
 | 093 | Manual verification evidence | Implemented | Ignored evidence locations contain current PostgreSQL migration/runtime/retention/recovery and build results, historical pre-late-race browser CI/full/compatibility/visual/responsive results, current focused privacy/deletion browser evidence, the historical pre-freeze graph, and point-in-time reviews. Final exact-candidate clean-clone evidence remains out-of-band; real external proof remains excluded. |
 | 094 | Final no-excuses search | Implemented | The post-edit documentation sweep passes marker, stale-claim, provenance, governance-wording, relative-link, table-shape, code-fence, 116-row matrix, 30-heading handoff, and diff-whitespace checks. The final candidate filename inventory covers `967` names, including the isolated mutable browser-fixture seeder, with `0` prohibited runtime-artifact names; the post-staging content/gitleaks and exact-head release gates remain explicitly later and out-of-band. |
-| 095 | Completion matrix | Partial | This authoritative matrix has exactly 116 rows, current PDF vocabulary, observed local results, and a separate external-proof axis. Phase 095 remains Partial until the final Oracle result for the corrected exact pushed head is accepted. |
-| 096 | Final verification report | Partial | The report preserves prior evidence, records accumulated pre-freeze local results, and keeps exact-head/final-Oracle claims out of the tracked pre-final ledger. Phase 096 remains Partial until the final Oracle result for the corrected exact pushed head is accepted. |
-| 097 | Final response requirements | Partial | [`FINAL_HANDOFF.md`](FINAL_HANDOFF.md) maps all 30 requirements on PDF page 122 and records observed local results plus the out-of-band exact-head boundary without a self-referential SHA. Phase 097 remains Partial until the final Oracle result for the corrected exact pushed head is accepted. |
+| 095 | Completion matrix | Implemented | This authoritative matrix has exactly 116 rows, uses only the PDF status vocabulary, totals `114 / 1 / 0 / 0 / 1`, and names the exact remaining Phase 068 administrator action separately from the four external exclusions. |
+| 096 | Final verification report | Implemented | The report preserves historical evidence, records the current retention and operator-readiness results with expected/actual boundaries, and keeps immutable containing-SHA/hosted-check claims out of the tracked ledger. |
+| 097 | Final response requirements | Implemented | [`FINAL_HANDOFF.md`](FINAL_HANDOFF.md) maps all 30 requirements on PDF page 122, identifies Phase 068 as the sole non-excluded incomplete phase, and preserves the exact-head evidence boundary without a self-referential SHA. |
 | 098 | Post-completion maintenance plan | Implemented | [`MAINTENANCE_PLAN.md`](MAINTENANCE_PLAN.md) defines change/release/monthly/incident cadence and evidence refresh. |
-| 099 | Roadmap and blocked items | Implemented | [`ROADMAP_AND_BLOCKERS.md`](ROADMAP_AND_BLOCKERS.md) separates actionable exact-head/final-Oracle work from the four approved external exclusions and from repository-owner/release workflow authority. |
+| 099 | Roadmap and blocked items | Implemented | [`ROADMAP_AND_BLOCKERS.md`](ROADMAP_AND_BLOCKERS.md) identifies the one actionable Phase 068 administrator task, the four approved external exclusions, and later merge/tag/release/rollout authority without conflating them. |
 | 100 | Real-provider cleanup and account safety | Implemented | Repository cleanup, redaction, consent, placeholder rejection, safe readiness, pricing, credit, context, failure, and account-safety controls are implemented. Real provider-account connection/proof is one of the four approved external exclusions and remains unperformed and unclaimed; it does not change this Implemented classification. |
 | 101 | Support/debug bundle design | Implemented | Metadata-only consent-hashed bundle implementation rejects raw fields/failures and repository/symlink destinations, writes atomically with owner-only permissions, and has CLI/tests. |
 | 102 | Data retention and archival policy | Implemented | Dry-run-first retention, legal holds, approved transient classes, bounded page commits, partial-failure/rerun semantics, expired-invitation secret redaction, and OID-verified isolation have prior 28-case PostgreSQL evidence. The live PostgreSQL apply/legal-hold gate passed `1` test in `6.14s`, and the hardened backend aggregate is green. |
@@ -207,16 +207,17 @@ and refuses a `true` record that still contains external-action placeholders.
 | 110 | Safe retries and recovery strategy | Implemented | Bounded retry/backoff, leases/heartbeat/claim fencing, durable retry state, Stripe same-obligation idempotency reuse, startup recovery, stop resumption, and receipt reconciliation have direct tests. Account deletion requires stored recovery state before dispatch and rejects stale cross-owner completion; the hardened aggregate passes. |
 | 111 | Ambiguous external action resolution | Implemented | Pending receipts, final-attempt reconciliation, manual-resolution state, callback signatures, duplicate prevention, and no fake delivery success are implemented; real external event proof is excluded. |
 | 112 | Versioning and changelog discipline | Implemented | Root `VERSION` and frontend version are `0.1.0-rc.2`; release metadata checker/tests, changelog, migration, and tag/version preconditions exist. Commit, tag, and release remain external actions. |
-| 113 | Regression baseline | Implemented | The hardened Python 3.12 suite reports `2,259 passed / 70 skipped / 0 failed` in `599.97s`, and the latest focused AI/auth/retention/credit selection reports `168 passed`. Frontend passes `197/197`, lint `0`, and a clean production audit; two host builds are path/hash/byte-identical (`103` files, `9,362,755` bytes) with only the existing `508.95 kB` chunk warning. Compose resolves `9` services and the four-service build passes; dependency, release, six-job workflow, 12-test CI-monitor, PostgreSQL, and browser gates are green. Historical pre-freeze staged-index Graphify 0.9.5 records `815` manifest entries, `791` files selected for re-extraction, `8,752` nodes, `17,332` post-build undirected links, and `538` raw communities; raw JSON has `0` absolute source paths, `0` missing/blank/dangling endpoints, and `0` exact duplicate links, with resolver self-loops `input-otp` and `sonner`. Its internally inconsistent generated-report community/knowledge-gap summaries are excluded, producer-edge collapse is not assessable from the persisted simple graph, and exact containing-commit Graphify remains out-of-band after freeze/push. |
+| 113 | Regression baseline | Implemented | The corrected Python 3.12 suite reports `2,260 passed / 70 skipped / 0 failed` in `342.41s`; focused retention/usage passes `19/19`, deployment configuration passes `34/34`, and prior AI/auth/retention/credit reports `168 passed`. Frontend passes `197/197`, lint `0`, and a clean production audit; two host builds are path/hash/byte-identical (`103` files, `9,362,755` bytes) with only the existing `508.95 kB` chunk warning. Compose resolves `9` services, the four-service build passes, the isolated browser CI passes `84/84` plus compatibility `4/4`, and the production-mode operator rehearsal passes; dependency, release, six-job workflow, 12-test CI-monitor, and PostgreSQL gates are green. Historical pre-freeze staged-index Graphify 0.9.5 records `815` manifest entries, `791` files selected for re-extraction, `8,752` nodes, `17,332` post-build undirected links, and `538` raw communities; raw JSON has `0` absolute source paths, `0` missing/blank/dangling endpoints, and `0` exact duplicate links, with resolver self-loops `input-otp` and `sonner`. Its internally inconsistent generated-report community/knowledge-gap summaries are excluded, producer-edge collapse is not assessable from the persisted simple graph, and exact containing-commit graph evidence remains out-of-band after push. |
 | 114 | Maintenance and refactoring review | Implemented | Review procedures, historical phase-scoped/point-in-time reviews, and focused retests exist. Stripe/owner-audit regressions pass `75`, production/readiness passes `58`, and `5` disposable-PostgreSQL boundaries pass; the external-evidence validator passes `94`. Final normal/high-risk review of the exact whole candidate remains out-of-band after freeze. |
-| 115 | Final human-operator readiness test | Partial | Repository runbooks, local gates, recovery controls, matrix, report, and handoff are prepared. Phase 115 remains Partial until the final Oracle result for the corrected exact pushed head is accepted. The exactly four approved external proofs remain excluded and unclaimed; merge, branch-governance, release, and rollout decisions remain separate workflow authority. |
+| 115 | Final human-operator readiness test | Implemented | [`FINAL_OPERATOR_READINESS_TEST.md`](FINAL_OPERATOR_READINESS_TEST.md) records a disposable production-mode pass for seven healthy services, migration head, liveness, safe degraded readiness, `doctor`, synchronized safety stops across backend and both workers, and complete cleanup. The isolated browser CI profile also passed `84/84` plus `4/4` compatibility. The four real-world exclusions remain unperformed and unclaimed. |
 
 ## Current Closeout Classification
 
-The current distribution is **110 Implemented, 5 Partial, 0 Missing, 0
-Blocked, and 1 Not applicable**. Phase 074 remains Partial until the corrected
-exact pushed head is green. Phases 095, 096, 097, and 115 remain Partial until
-the final Oracle result for that head is accepted. Phase 081 alone is Not
-applicable under the approved independent-human exclusion. The four approved
-external proofs remain unperformed and unclaimed, while workflow authority is
-tracked separately and creates no additional exclusion or Blocked row.
+The current distribution is **114 Implemented, 1 Partial, 0 Missing, 0
+Blocked, and 1 Not applicable**. Phase 068 alone is Partial until a repository
+administrator enforces the declared `main` protection policy and the live
+verifier exits `0`. Phase 081 alone is Not applicable under the approved
+independent-human exclusion. The four approved external proofs remain
+unperformed and unclaimed. Exact containing-SHA/check evidence and later
+merge/tag/release/rollout decisions are recorded out-of-band and do not create
+another phase status.

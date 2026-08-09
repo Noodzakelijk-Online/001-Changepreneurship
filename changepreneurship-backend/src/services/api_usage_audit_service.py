@@ -54,6 +54,75 @@ RETIRED_ENDPOINTS = {
     "/api/v1/progress/dashboard",
 }
 
+_RETENTION_DESCRIPTION_FIELDS = (
+    "consumer",
+    "retention_reason",
+    "retirement_condition",
+)
+_RETENTION_MINIMUM_WORDS = {
+    "consumer": 7,
+    "retention_reason": 9,
+    "retirement_condition": 13,
+}
+_RETENTION_ANCHOR_STOP_WORDS = {
+    "api",
+    "contract",
+    "create",
+    "delete",
+    "endpoint",
+    "float",
+    "get",
+    "handler",
+    "head",
+    "id",
+    "infrastructure",
+    "int",
+    "item",
+    "list",
+    "logic",
+    "mvp",
+    "only",
+    "operations",
+    "options",
+    "patch",
+    "path",
+    "platform",
+    "post",
+    "put",
+    "read",
+    "route",
+    "safety",
+    "string",
+    "test",
+    "update",
+    "upsert",
+    "uuid",
+    "v1",
+    "v2",
+    "write",
+}
+_RETENTION_GENERIC_WORDS = frozenset(
+    """
+    a all allow allowed allows an and any application are as at authenticated
+    available be because been before behavior by call called caller callers
+    calls can client clients continue continues contract current currently
+    data declared documented does during each endpoint enforce enforced enforces
+    ensure ensured ensures every existing explicit feature features for from
+    fully function functionality functions generic has have if in into is it
+    item items its keep keeping keeps kept later legacy longer made make makes
+    may migrate migrated migration must need needed needs new no normal not of
+    old on once one only operation operations ordinary other own per phase
+    preserve preserved preserves process processes provides real record records
+    remain remains remove removed replacement require required requires response
+    responses result results retain retained retire retired retiring route same
+    service services should specific supported system that the their them then
+    there these they this to until unused use used user users uses using when
+    where which while will with without workflow workflows
+    """.split()
+)
+_RETENTION_WORD = re.compile(r"[a-z0-9]+", re.IGNORECASE)
+_RETIREMENT_TRIGGER = re.compile(r"\b(?:after|if|once|until|when)\b")
+
 _DYNAMIC = "\x00api-audit-dynamic\x00"
 _LOCAL_API_BASE = "\x00api-audit-local-base\x00"
 _LITERAL_DYNAMIC = "%00api-audit-dynamic%00"
@@ -3499,6 +3568,105 @@ def _python_selector_exists(source: str, selector: str) -> bool:
     )
 
 
+def _retention_words(value: str, *, remove_route_parameters: bool = False) -> set[str]:
+    if remove_route_parameters:
+        value = re.sub(r"<[^>]+>", " ", value)
+    value = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", value)
+    raw_words = [word.lower() for word in _RETENTION_WORD.findall(value)]
+    words = set(raw_words)
+    for index, word in enumerate(raw_words[:-1]):
+        if word == "phase" and raw_words[index + 1].isdigit():
+            words.add(f"phase{raw_words[index + 1]}")
+    for word in tuple(words):
+        if len(word) > 4 and word.endswith("ies"):
+            words.add(f"{word[:-3]}y")
+        elif len(word) > 4 and word.endswith("s") and not word.endswith(
+            ("is", "ss", "us")
+        ):
+            words.add(word[:-1])
+    return words
+
+
+def _retention_decision_anchors(entry: dict) -> set[str]:
+    anchors = _retention_words(
+        " ".join((entry["path"], entry["endpoint"], entry["owner"])),
+        remove_route_parameters=True,
+    )
+    return {
+        word
+        for word in anchors
+        if len(word) >= 3
+        and not word.isdigit()
+        and word not in _RETENTION_ANCHOR_STOP_WORDS
+    }
+
+
+def _normalized_retention_decision(value: str) -> str:
+    value = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", value)
+    return " ".join(word.lower() for word in _RETENTION_WORD.findall(value))
+
+
+def _retention_decision_errors(entry: dict) -> list[str]:
+    errors = []
+    field_words = {}
+    for field, minimum in _RETENTION_MINIMUM_WORDS.items():
+        words = _RETENTION_WORD.findall(entry[field])
+        if len(words) < minimum:
+            errors.append(f"{field} must contain at least {minimum} words.")
+        field_words[field] = _retention_words(entry[field])
+
+    retirement_condition = entry["retirement_condition"].strip()
+    if not retirement_condition.lower().startswith("remove"):
+        errors.append("retirement_condition must begin with an explicit removal action.")
+    if not _RETIREMENT_TRIGGER.search(retirement_condition.lower()):
+        errors.append(
+            "retirement_condition must name a conditional retirement trigger."
+        )
+
+    anchors = _retention_decision_anchors(entry)
+    combined_words = set().union(*field_words.values())
+    if not anchors.intersection(combined_words):
+        errors.append(
+            "decision text must reference a route, endpoint, or owner-specific "
+            "identifier."
+        )
+
+    concrete_words = {
+        word
+        for word in combined_words
+        if len(word) >= 3
+        and not word.isdigit()
+        and word not in _RETENTION_GENERIC_WORDS
+        and word not in anchors
+    }
+    if len(concrete_words) < 5:
+        errors.append(
+            "decision text must include at least 5 concrete domain or dependency "
+            "terms beyond its route identifiers."
+        )
+
+    specific_by_field = [
+        {
+            word
+            for word in field_words[field]
+            if len(word) >= 3
+            and not word.isdigit()
+            and word not in _RETENTION_GENERIC_WORDS
+        }
+        for field in _RETENTION_DESCRIPTION_FIELDS
+    ]
+    shared_specific_words = (
+        specific_by_field[0].intersection(specific_by_field[1])
+        | specific_by_field[0].intersection(specific_by_field[2])
+        | specific_by_field[1].intersection(specific_by_field[2])
+    )
+    if not shared_specific_words:
+        errors.append(
+            "decision fields must share a concrete domain or dependency term."
+        )
+    return errors
+
+
 def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
     manifest_path = repository_root / RETENTION_MANIFEST
     if not manifest_path.exists():
@@ -3520,6 +3688,7 @@ def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
     if not isinstance(contracts, list):
         return {}, errors + ["Retention manifest contracts must be a list."]
     entries = {}
+    seen_decisions = {field: {} for field in _RETENTION_DESCRIPTION_FIELDS}
     for index, entry in enumerate(contracts):
         if not isinstance(entry, dict):
             errors.append(f"Retention manifest contract {index} must be an object.")
@@ -3555,6 +3724,25 @@ def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
             "test_only",
         }:
             errors.append(f"{method} {path} has invalid usage_class.")
+            continue
+        decision_errors = _retention_decision_errors(entry)
+        if decision_errors:
+            errors.extend(
+                f"{method} {path} {decision_error}"
+                for decision_error in decision_errors
+            )
+            continue
+        duplicate_decisions = []
+        for field in _RETENTION_DESCRIPTION_FIELDS:
+            normalized = _normalized_retention_decision(entry[field])
+            previous = seen_decisions[field].get(normalized)
+            if previous:
+                duplicate_decisions.append(
+                    f"{method} {path} duplicates {field} decision text from "
+                    f"{previous[0]} {previous[1]}."
+                )
+        if duplicate_decisions:
+            errors.extend(duplicate_decisions)
             continue
         acceptance = entry.get("acceptance")
         if not isinstance(acceptance, dict):
@@ -3600,6 +3788,9 @@ def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
         entry = dict(entry)
         entry["manifest_line"] = _manifest_line(source, method, path)
         entries[key] = entry
+        for field in _RETENTION_DESCRIPTION_FIELDS:
+            normalized = _normalized_retention_decision(entry[field])
+            seen_decisions[field][normalized] = key
     return entries, errors
 
 

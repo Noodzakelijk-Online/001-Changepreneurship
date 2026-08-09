@@ -177,6 +177,7 @@ services:
       UPLOAD_MALWARE_SCANNER_PORT: "3310"
       UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS: ${UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS:-5}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://changepreneurship.duckdns.org}
+      OPERATOR_SAFETY_STOP: ${OPERATOR_SAFETY_STOP:-}
     depends_on:
       backend:
         condition: service_healthy

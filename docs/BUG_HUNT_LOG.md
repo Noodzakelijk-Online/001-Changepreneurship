@@ -1,15 +1,18 @@
 # Bug Hunt Log
 
-**Historical pushed baseline:** `c73e7dd99cbc637279903b442c6bc0fcfbefaad2`
-(`docs(closeout): record final verification verdict`). Its historical CI and
-Oracle results are not used as proof for the accumulated `0.1.0-rc.2`
-pre-freeze candidate.
+**Latest pre-closeout pushed baseline:**
+`3288b8070899e773ed79cf8386c494474bd3aa24`. Its exact-head backend `2,260 /
+69`, frontend `197/197`, browser `84/84`, compatibility `4/4`, and named
+aggregate/compliance/infrastructure results are historical after the final
+closeout delta.
 
 **Accumulated pre-freeze verification:** observed repository-controlled results;
-browser aggregates below are historical pre-late-race evidence, while the current
-focused account-deletion race file passes `5/5`. Backend/frontend aggregates are current and
-include Python 3.12 `2,259 passed / 70 skipped / 0 failed` in `599.97s` and a
-latest focused AI/auth/retention/credit selection of `168 passed`. Frontend
+historical full-browser aggregates below remain supplemental, while the current
+isolated Chromium CI profile passes `84/84` plus compatibility `4/4`.
+Backend/frontend aggregates are current and include Python 3.12 `2,260 passed /
+70 skipped / 0 failed` in `342.41s`, focused retention/usage `19/19`, deployment
+configuration `34/34`, and a prior focused AI/auth/retention/credit selection of
+`168 passed`. Frontend
 passes `197/197`, lint `0`, and a clean
 production audit; two host builds are byte-identical (`103` files / `9,362,755`
 bytes) with only the existing `508.95 kB` warning. Compose resolves `9` services
@@ -29,27 +32,24 @@ excluded because they are internally inconsistent. Raw producer-edge collapse
 is not assessable from the persisted simple graph.
 
 **Unclaimed exact-candidate gates:** PR #77 remains draft and unmerged. After
-freeze and push, record the exact containing SHA, final normal and high-risk
-whole-candidate reviews, clean-clone evidence, exact-head CI, Oracle, and exact
-containing-commit Graphify result. Phase 074 remains Partial until the corrected
-API-usage audit is green at exact head. Phases 095, 096, 097, and 115 remain
-Partial until the mandatory final Oracle review returns an accepted verdict.
-No current candidate SHA, exact-head result, or final Oracle verdict is claimed
-here. The `c73e7dd` CI and `3b09d49` Oracle results are historical only.
+push, record the exact containing SHA, final normal/high-risk whole-candidate
+review, clean-clone evidence, exact-head CI, and exact containing-commit graph
+result. No containing SHA or hosted result is claimed here. Historical results
+are not promoted across the final closeout delta.
 
-**Current pre-freeze PDF status:** `110 Implemented / 5 Partial / 0 Missing / 0
-Blocked / 1 N/A`. The five Partial rows are 074, 095, 096, 097, and 115. Phase
-081 is N/A solely because a genuinely independent non-technical-human result is
-a mandatory exclusion. Phases 012 and 100 remain Implemented while their
-excluded real-provider proof stays explicitly unclaimed.
+**Current PDF status:** `114 Implemented / 1 Partial / 0 Missing / 0 Blocked /
+1 N/A`. Phase 068 alone is Partial pending administrator-enforced `main`
+protection. Phase 081 is N/A solely because a genuinely independent non-
+technical-human result is an approved exclusion. Phases 012 and 100 remain
+Implemented while their excluded real-provider proof stays explicitly
+unclaimed.
 
 Exactly four mandatory exclusions remain unclaimed: (1) a real metered
 LLM/provider call, (2) a real deployed external environment, including retained
 backup proof, (3) an independent non-technical-user result, and (4) a real
-Stripe event. The live governance verifier's exit `2` establishes neither the
-presence nor absence of branch protection. Repository governance and authority
-to merge, tag, release, or deploy are separate workflow controls, not additional
-mandatory exclusions.
+Stripe event. Live required checks are absent and the exact branch-protection
+PUT returned HTTP `404` with the current non-admin credential. That is the sole
+Phase 068 gap, not an additional mandatory exclusion.
 
 **Earlier verified implementation baseline:** `9637aeaa1cb068bec9b170ef9667855d48b1c5db`
 on [PR #77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77).
@@ -82,17 +82,19 @@ The implementation-baseline [CI run 30972875687](https://github.com/Noodzakelijk
 | Fixed | The action cancellation handler existed but was no longer registered as an API route after a merge overlap. | Restored `POST /api/v1/actions/<id>/cancel` with rate limiting and direct authentication, owner-isolation, valid-cancel, audit, and terminal-state rejection coverage; hardened backend checks pass. |
 | Fixed | Excessively nested professional-review JSON could be swallowed by Flask's silent parser and misclassified as a missing text field on Linux. | Added a bounded pre-parse depth scanner that ignores quoted braces and rejects excessive nesting before JSON decoding; focused body/depth cases and the observed Linux suite pass. |
 | Fixed | Windows/Ubuntu line-ending differences changed Vite/Rollup chunk hashes and failed tracked-`dist` consistency. | Frontend JS/JSX/CSS/HTML are pinned to LF. The exact Ubuntu 24.04 / Actions Node 22.22.0 build was committed, a fresh checkout rebuilt without changing `dist`, and the final frontend job passed. |
-| Fixed | The endpoint audit searched raw route-like text, grouped methods together, and could accept comments, child routes, invalid converter literals, the wrong method, or a negative test as caller/retention evidence. | The focused gate passes `18/18`. `flask api-usage-audit` inventories parsed HTTP calls and requires a route-specific retained contract for every non-runtime pair. The live default inventory has `292` route groups / `295` method/path pairs (`105` frontend, `186` acceptance-only, `4` external-boundary); helper mode has `297` / `300`; the `195`-entry manifest is `186 + 4 + 5` test-only contracts; unresolved orphans, manifest errors, unregistered/redundant entries, and re-registered retired routes are all `0`. |
+| Fixed | The endpoint audit searched raw route-like text, grouped methods together, and could accept comments, child routes, invalid converter literals, the wrong method, or a negative test as caller/retention evidence. | The focused gate passes `19/19`. `flask api-usage-audit` inventories parsed HTTP calls and requires a route-specific retained contract for every non-runtime pair. The live default inventory has `292` route groups / `295` method/path pairs (`105` frontend, `186` acceptance-only, `4` external-boundary); helper mode has `297` / `300`; the `195`-entry manifest is `186 + 4 + 5` test-only contracts; all inventory error sets are `0`. |
+| Fixed | A retention manifest entry could use terse or verbose generated boilerplate without recording an explicit route-specific decision; the first validator draft also treated `with` alone as a conditional removal trigger. | Deterministic quality checks now require field detail, route/endpoint/owner linkage, at least five independent domain/dependency terms, cross-field coherence, explicit removal beginning with `Remove`, an `after`/`if`/`once`/`until`/`when` trigger, and normalized uniqueness. Adversarial terse, padded, non-action, non-conditional, unanchored, incoherent, and case/punctuation-normalized duplicate cases fail; the focused gate passes `19/19`. |
 | Fixed | The parsed endpoint audit could still count a call after an HTTP-client binding became ambiguous through JavaScript shadowing/control flow or Python branches, exceptions, deletion, match capture, later loop iterations, and deferred execution after a later reassignment; it could also count calls that were statically unreachable after abrupt/compound-terminating control flow, while dead or terminating branch writes could hide a later reachable caller. A historical API-provenance review additionally found that `break`/`continue` writes could be mistaken for function exits and make post-loop provenance look safer than it is. | Binding-state provenance now fails closed across those constructs. Historical point-in-time review regressions cover loop/while re-entry, JavaScript `do...while`/while-condition re-entry, deferred/implicit-global/match/finally cases, literal-dead branches, abrupt/compound termination, reachable continuation after function exits, and ambiguous loop-control writes. Focused post-fix regressions pass; exact-head backend CI `31232727902` on `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` is prior evidence only. |
 | Fixed | Historical exact-head dependency audits surfaced a HIGH `nanoid 3.3.16` advisory and `pypdf 6.14.2` vulnerabilities CVE-2026-71852/CVE-2026-71870. | `nanoid` is overridden to `3.3.17`; `pypdf` is pinned to `6.15.0`, with the bounded PDF text-extraction shim updated for its RTL helper API. Historical local verification passed `184/184` frontend tests and `16/16` resume/PDF tests; frontend, backend, and License/SBOM jobs in runs `31232727902` and `31232727899` are prior evidence only. |
 | Fixed and aggregate-verified | Placeholder provider credentials, endpoints, or model identifiers could be counted as ready configuration. | The shared placeholder classifier covers provider settings; the redacted, network-free readiness command reports invalid variable names without values and exits nonzero when prerequisites are unusable. The latest focused AI/auth/retention/credit selection passes `168` tests, and the hardened backend aggregate passes. |
 | Fixed and aggregate-verified | Failure to build canonical venture context could let an AI insight request continue without its governance context. | Context construction raises a typed failure and the route returns retryable `AI_CONTEXT_UNAVAILABLE` with `credits_charged: false` before cache, billing, or provider side effects. The latest focused AI/auth/retention/credit selection passes `168` tests, and the hardened backend aggregate passes. |
-| Fixed and browser-verified | The existing AI-insight HTML allowlist lacked a browser-level hostile-output regression. | The Playwright case injects scripts, handlers, unsafe URLs/elements, styles/data attributes, and disallowed classes while preserving the allowlist. It passes inside the historical pre-late-race local Chromium CI-profile result of `83/83`; exact-head PR CI remains out-of-band. |
-| Fixed and browser-verified | `run-e2e.ps1 -Suite ci` and `npm run test:ci` selected smoke/phase116/queue cases but omitted most untagged critical-flow suites. | All nine CF-A/B/C/C0/D/E/F/G/H suites plus strengthened action, Value Zone, and export invariants are selected; all 38 critical tests pass within the historical pre-late-race local Chromium CI-profile result of `83/83`. |
+| Fixed and browser-verified | The existing AI-insight HTML allowlist lacked a browser-level hostile-output regression. | The Playwright case injects scripts, handlers, unsafe URLs/elements, styles/data attributes, and disallowed classes while preserving the allowlist. It passes inside the current isolated Chromium CI-profile result of `84/84`. |
+| Fixed and browser-verified | `run-e2e.ps1 -Suite ci` and `npm run test:ci` selected smoke/phase116/queue cases but omitted most untagged critical-flow suites. | All nine CF-A/B/C/C0/D/E/F/G/H suites plus strengthened action, Value Zone, and export invariants are selected; all 38 critical tests pass within the current isolated Chromium CI-profile result of `84/84`, with compatibility `4/4`. |
 | Fixed and browser-verified | Mutable action-lifecycle tests reused the shared `draft_phase3` account, so their `BEHAVIORAL` evidence contaminated later strict source-of-truth assertions. | E2E Compose now seeds a third `action_lifecycle` account and global setup provides its separate token; lifecycle tests cannot use the immutable draft token. The focused deployment/dependency selection reports `37 passed`; the historical pre-late-race full Playwright run passed `670` total / `668` passed / `2` intentional conditional skips / `0` failures, and the current focused account-deletion race file passes `5/5`. Scoped Chrome DevTools Hercules QA records `21` tested / `0` product failures and confirms zero draft direct/behavioral evidence; exact-run screenshot-file persistence was a tooling limitation, with inline inspection and separate Playwright artifacts retained. |
 | Fixed and browser-verified | CF-H4/H5 could return early on unexpected roadmap access or action-proposal failure, converting a broken prerequisite into a passing test. | Both paths assert the expected successful response and fail with a diagnostic status; the historical pre-late-race local Chromium CI-profile result is `83/83`. |
 | Fixed and browser-verified | At 375px width, the Export action clipped instead of remaining fully reachable. | The layout fix passes frontend `197/197` tests and lint with `0` findings. Historical pre-late-race CI/full/compatibility and visual regression suites are green; the focused post-fix responsive run passed `5/5` at 375–1920px with no overflow, clipping, browser errors, failed requests, or HTTP responses at or above 400. |
-| Fixed and locally verified; live governance unproven | Release version metadata and minimum GitHub governance controls were not represented by one machine-checkable contract. | `VERSION`, package metadata, and this changelog are synchronized; the fail-closed aggregate job is present; release `rc.2`, workflow parse `6`, and Node monitor `12` pass. The live verifier exits `2` because branch protection could not be proven with available access. Repository-owner governance remains a separate unclaimed workflow control; it is not folded into the deployed-environment exclusion. |
+| Partial; administrator action required | Release version metadata and minimum GitHub governance controls were not represented by one machine-checkable contract. | `VERSION`, package metadata, aggregate job, declared policy, verifier, and monitor exist. Live required checks are absent and the exact protection PUT returned HTTP `404` with the current non-admin credential. Phase 068 remains Partial until an administrator applies the policy and obtains verifier exit `0`. |
+| Fixed and production-mode verified | The notification-reminder worker was healthy but did not receive the same `OPERATOR_SAFETY_STOP` value as the backend and action worker, contradicting the three-runtime operator procedure. | Compose now propagates the value and the resolved-environment regression asserts it. The final disposable production-mode rehearsal required all three runtime outputs to match; seven services, migration, readiness, `doctor`, safety stops, and cleanup passed. |
 | Fixed and aggregate-verified | Refund, dispute, and aggregate `charge.refunded` events could be conflated or replayed without durable semantic-event accounting. | Durable webhook/event adjustments reconcile refund and dispute identities idempotently; `charge.refunded` remains only a reconciliation signal, and partial-refund/dispute overlap stays separate. Stripe/owner-audit coverage passes `75` tests and `5` disposable-PostgreSQL billing boundaries pass. |
 | Fixed and aggregate-verified | A refund or dispute after purchased credits were spent could be hidden by a zero-balance clamp. | Reversal accounting persists a negative credit liability and blocks further metered work until resolution instead of silently creating value. The hardened backend and focused PostgreSQL aggregates pass. |
 | Fixed locally; real Stripe/deployment proof excluded | Legacy settled purchases without durable payment-intent, charge, and livemode identity could not safely route a later metadata-free refund or dispute. | The provider-free read-only release gate blocks rollout when identity is missing. Apply requires exact confirmation and atomic Stripe session/payment identity validation. Repository verification passes; authorized real-account/deployed execution remains explicitly unclaimed within the Stripe and deployed-environment mandatory exclusions. |

@@ -16,6 +16,7 @@ REMINDER_WORKER_ENVIRONMENT_KEYS = {
     'DATABASE_URL',
     'ENCRYPTION_KEY',
     'FLASK_ENV',
+    'OPERATOR_SAFETY_STOP',
     'REDIS_URL',
     'SECRET_KEY',
     'UPLOAD_MALWARE_SCANNER',
@@ -43,6 +44,7 @@ def _resolved_production_compose():
         'REDIS_PASSWORD': 'ci-redis-password',
         'SECRET_KEY': 'ci-secret-key-not-for-production',
         'ENCRYPTION_KEY': TEST_FERNET_KEY,
+        'OPERATOR_SAFETY_STOP': 'external_actions',
         'ALLOWED_ORIGINS': 'https://changepreneurship.example.test',
         'CADDY_ADMIN_HASH': (
             '$2a$14$KjI0n7NUORLNQIYRVQO6OuqOATGKXpuLOtNfjr0D0jmdtBRJNSAuG'
@@ -246,6 +248,7 @@ def test_production_compose_runs_reminder_worker_after_migrated_backend_readines
     assert 'command: ["python", "-m", "src.services.notification_reminder_worker"]' in reminder_block
     assert set(reminder_environment) == REMINDER_WORKER_ENVIRONMENT_KEYS
     assert reminder_environment['FLASK_ENV'] == 'production'
+    assert reminder_environment['OPERATOR_SAFETY_STOP'] == 'external_actions'
     assert '      backend:\n        condition: service_healthy' in reminder_block
 
     startup_environment = {

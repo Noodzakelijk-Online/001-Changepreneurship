@@ -422,12 +422,12 @@
   final-gate reconciliation below supersedes that classification. No `.env`
   file was read.
 
-## 2026-08-09 — Pre-Freeze Final-Gate Reconciliation
+## 2026-08-09 — Superseded Historical Pre-Freeze Final-Gate Reconciliation
 
-- The current classification is **110 Implemented, 5 Partial, 0 Missing, 0
+- The point-in-time classification was **110 Implemented, 5 Partial, 0 Missing, 0
   Blocked, and 1 N/A**.
-- Phase 074 is Partial pending a corrected green exact-head API-usage audit.
-  Phases 095, 096, 097, and 115 are Partial pending an accepted verdict from
+- Phase 074 was Partial pending a corrected green exact-head API-usage audit.
+  Phases 095, 096, 097, and 115 were Partial pending an accepted verdict from
   the mandatory final Oracle review. Phase 081 is N/A solely for the excluded
   genuinely independent non-technical-human result.
 - Phases 012 and 100 remain Implemented. Their excluded real-provider proof is
@@ -440,3 +440,43 @@
 - PR #77 remains draft and unmerged. The `c73e7dd` CI and `3b09d49` Oracle PASS
   are historical only. No frozen candidate SHA, corrected exact-head result, or
   final Oracle verdict is claimed in this pre-freeze entry.
+
+## 2026-08-09 — Final Local Closeout Remediation
+
+- Reproduced a Phase-074 fail-open decision gap: the retention-manifest loader
+  accepted `Retain this endpoint` and `Remove when unused` as explicit
+  route-specific decisions.
+- Added deterministic decision validation for per-field detail, route/endpoint/
+  owner linkage, independent domain/dependency terms, cross-field coherence,
+  conditional removal, and normalized uniqueness. Normal review removed `with`
+  as a standalone trigger and added direct non-action, non-conditional,
+  unanchored, incoherent, and case/punctuation-normalized duplicate regressions.
+  Terse and verbose padded route-name-only cases also fail. The focused API
+  usage/retention selection passes `19/19`; all `195` current decisions pass.
+- Attempted the declared `main` protection policy once. Live required checks
+  are absent and GitHub returned HTTP `404` to the protection PUT with the
+  current non-admin credential. Phase 068 remains Partial pending a repository
+  administrator applying `.github/repository-governance.json` and obtaining
+  verifier exit `0`.
+- Started Docker Desktop and ran the dotenv-disabled isolated CI profile with
+  disposable credentials: Chromium passed `84/84`, compatibility passed `4/4`,
+  and the exact project cleaned up its containers, volumes, network, and local
+  images.
+- Ran a disposable production-mode operator rehearsal. The first run found that
+  the healthy notification-reminder worker did not receive the backend/action-
+  worker safety-stop set. Compose now propagates the setting and a resolved-
+  environment regression proves it.
+- The final production rehearsal passed seven healthy services, migration
+  `credit_purchase_reversals (head)`, liveness, truthful degraded readiness,
+  `doctor`, exact three-runtime safety-stop agreement, and cleanup. Phase 115
+  is Implemented at the local repository-controlled boundary; real deployment
+  remains excluded and unclaimed.
+- The corrected full Python 3.12 backend regression passes `2,260 / 70 / 0` in
+  `342.41s`; focused retention/usage passes `19/19` and deployment configuration
+  passes `34/34`.
+- Reconciled the authoritative distribution to **114 Implemented, 1 Partial, 0
+  Missing, 0 Blocked, and 1 N/A**. Phase 068 alone is Partial; Phase 081 alone
+  is N/A. No `.env` file was read.
+- The immutable containing SHA, hosted exact-head checks, final Oracle, and
+  exact-commit graph evidence remain out-of-band until push. PR #77 remains
+  draft and unmerged.

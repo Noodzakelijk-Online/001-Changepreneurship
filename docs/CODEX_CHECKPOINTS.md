@@ -324,12 +324,12 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
   freeze/push; no self-referential SHA is permitted.
 - No `.env` file was read during this reconciliation.
 
-## Checkpoint 19: Pre-Freeze Final-Gate Reconciliation
+## Checkpoint 19: Superseded Historical Pre-Freeze Final-Gate Reconciliation
 
-- Current total: **110 Implemented, 5 Partial, 0 Missing, 0 Blocked, and 1
+- Point-in-time total: **110 Implemented, 5 Partial, 0 Missing, 0 Blocked, and 1
   N/A**.
-- Phase 074 is Partial pending a corrected green exact-head API-usage audit.
-  Phases 095, 096, 097, and 115 are Partial pending the mandatory final Oracle's
+- Phase 074 was Partial pending a corrected green exact-head API-usage audit.
+  Phases 095, 096, 097, and 115 were Partial pending the mandatory final Oracle's
   accepted verdict.
 - Phase 081 is N/A solely for the mandatory independent non-technical-human
   exclusion. Phases 012 and 100 remain Implemented while excluded real-provider
@@ -342,3 +342,37 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
 - PR #77 remains draft and unmerged. The `c73e7dd` CI and `3b09d49` Oracle PASS
   are historical only. This checkpoint claims no frozen candidate SHA,
   corrected exact-head result, or final Oracle verdict.
+
+## Checkpoint 20: Final Local Closeout Remediation
+
+- Latest pre-closeout pushed baseline:
+  `3288b8070899e773ed79cf8386c494474bd3aa24`; its exact-head backend `2,260 /
+  69`, frontend `197/197`, browser `84/84`, compatibility `4/4`, and named
+  aggregate/compliance/infrastructure checks are historical after this delta.
+- Phase 074 now rejects terse, padded route-name-only, and normalized duplicate
+  retention decisions. Focused usage/retention coverage passes `19/19` with
+  all `195` decisions valid and every inventory error set empty.
+- Normal review tightened retirement triggers to `after`/`if`/`once`/`until`/
+  `when` and added direct non-action, non-conditional, unanchored, incoherent,
+  and case/punctuation-normalized duplicate regressions.
+- Phase 115 passed a dotenv-disabled isolated browser CI run (`84/84` plus
+  compatibility `4/4`) and a disposable production-mode rehearsal: seven
+  services healthy, migration at head, liveness OK, readiness safely degraded,
+  `doctor` clean, backend/both-worker safety stops identical, and cleanup
+  complete.
+- The first production rehearsal exposed missing reminder-worker safety-stop
+  propagation. The Compose environment and its resolved-configuration test were
+  corrected before the passing final rehearsal.
+- The corrected full Python 3.12 backend regression passes `2,260 / 70 / 0` in
+  `342.41s`; focused retention/usage passes `19/19` and deployment configuration
+  passes `34/34`.
+- Live `main` required checks remain absent. The exact branch-protection PUT
+  returned HTTP `404` with the current non-admin credential. Phase 068 remains
+  Partial until an administrator applies the declared policy and the verifier
+  exits `0`.
+- Authoritative distribution: **114 Implemented, 1 Partial, 0 Missing, 0
+  Blocked, and 1 N/A**. Phase 068 alone is Partial and Phase 081 alone is N/A.
+  The four approved external proofs remain unperformed and unclaimed.
+- No `.env` file was read. PR #77 remains draft and unmerged. Exact containing
+  SHA, hosted checks, final Oracle, and exact-commit graph evidence remain
+  out-of-band until push.
