@@ -9,7 +9,13 @@ db = SQLAlchemy()
 _DELETED_ACCOUNT_PASSWORD_SENTINEL = 'DELETED'
 _USER_ERASURE_ADVISORY_LOCK_NAMESPACE = 0x43485052  # "CHPR"
 _DELETED_OWNER_CHECKOUT_UPDATE_FIELDS = frozenset({
+    'provider_charge_id',
+    'provider_livemode',
+    'provider_payment_intent_id',
     'provider_session_id',
+    'reconciliation_required',
+    'reversed_amount_cents',
+    'reversed_credits',
     'resolved_at',
     'status',
     'updated_at',
@@ -88,6 +94,19 @@ def _is_checkout_reconciliation_update(session, instance) -> bool:
         for attribute in sa_inspect(instance).attrs
         if attribute.history.has_changes()
     }
+    if instance.user_id is None:
+        user_history = sa_inspect(instance).attrs.user_id.history
+        is_erasure_detachment = bool(
+            changed_fields == {'user_id'}
+            and user_history.deleted
+            and user_history.deleted[0] is not None
+        )
+        if not is_erasure_detachment and not changed_fields.issubset(
+            _DELETED_OWNER_CHECKOUT_UPDATE_FIELDS
+        ):
+            raise ValueError('deleted accounts cannot receive new data')
+        if is_erasure_detachment:
+            return True
     return changed_fields.issubset(
         _DELETED_OWNER_CHECKOUT_UPDATE_FIELDS
     )

@@ -1,5 +1,4 @@
 """Dashboard API - Executive summary and business insights"""
-import json
 import os
 import tempfile
 from datetime import datetime
@@ -9,9 +8,20 @@ from flask import Blueprint, current_app, jsonify, send_file
 from flask_cors import cross_origin
 from sqlalchemy import text
 
-from ..models.assessment import User, db
+from ..models.assessment import (
+    User,
+    db,
+    lock_user_erasure_fences,
+    lock_user_rows_for_update,
+)
 from ..services.complete_user_generator import CompleteUserGenerator
 from ..services.dashboard_service import DashboardDataGenerator
+from ..services.personal_cache_service import (
+    PersonalCacheState,
+    dashboard_summary_cache_key,
+    read_fenced_json_cache,
+    write_fenced_json_cache,
+)
 from ..services.test_data_generator import TestDataGenerator
 from ..utils.auth import verify_session_token
 from ..utils.redis_client import get_redis_client
@@ -27,8 +37,34 @@ complete_user_generator = CompleteUserGenerator()
 _DASHBOARD_CACHE_TTL = 300  # 5 minutes
 
 
-def _dashboard_cache_key(user_id):
-    return f"dashboard:executive_summary:{user_id}"
+def _dashboard_data_unavailable_response():
+    """Return one non-disclosing response for cache failure or erasure fence."""
+    return jsonify({
+        'success': False,
+        'error': 'Dashboard data is temporarily unavailable. Try again.',
+        'error_code': 'DASHBOARD_DATA_UNAVAILABLE',
+        'retryable': True,
+    }), 503
+
+
+def _lock_dashboard_disclosure_boundary(user_id: int) -> bool:
+    """Serialize the final dashboard disclosure with account erasure."""
+    user_id = int(user_id)
+    try:
+        # Dashboard generation is read-only and its payload is materialized.
+        # Reset the read transaction before taking the canonical advisory ->
+        # User order, then retain both locks through request teardown.
+        db.session.rollback()
+        lock_user_erasure_fences([user_id])
+        locked_owners = lock_user_rows_for_update([user_id])
+        owner = locked_owners[0] if locked_owners else None
+        return owner is not None and owner.password_hash != 'DELETED'
+    except Exception as exc:
+        current_app.logger.error(
+            "[Dashboard] final founder-data boundary failed error_type=%s",
+            type(exc).__name__,
+        )
+        return False
 
 
 def _test_helpers_available():
@@ -48,39 +84,76 @@ def get_executive_summary():
     if error:
         return jsonify(error), status_code
 
-    current_app.logger.info("[Dashboard] Executive summary requested (user_id=%s)", user.id)
+    user_id = int(user.id)
+    current_app.logger.info("[Dashboard] Executive summary requested (user_id=%s)", user_id)
 
     # Try Redis cache first
     redis = get_redis_client()
-    cache_key = _dashboard_cache_key(user.id)
-    if redis:
-        try:
-            cached = redis.get(cache_key)
-            if cached:
-                current_app.logger.info("[Dashboard] Cache HIT (user_id=%s)", user.id)
-                return jsonify({
-                    'success': True,
-                    'data': json.loads(cached),
-                    'generated_at': datetime.utcnow().isoformat(),
-                    'from_cache': True
-                })
-        except Exception as exc:
-            current_app.logger.warning(
-                "[Dashboard] Redis read failed (error_type=%s)",
-                type(exc).__name__,
-            )
+    cache_key = dashboard_summary_cache_key(user_id)
+    if redis is None and os.environ.get('REDIS_URL'):
+        return _dashboard_data_unavailable_response()
 
-    dashboard_data = dashboard_service.generate_executive_summary(user.id)
+    if redis is not None:
+        cache_state, cached = read_fenced_json_cache(
+            redis,
+            user_id=user_id,
+            cache_key=cache_key,
+        )
+        if cache_state is not PersonalCacheState.AVAILABLE:
+            return _dashboard_data_unavailable_response()
+        if cached is not None:
+            if not _lock_dashboard_disclosure_boundary(user_id):
+                return _dashboard_data_unavailable_response()
+            final_state, final_cached = read_fenced_json_cache(
+                redis,
+                user_id=user_id,
+                cache_key=cache_key,
+            )
+            if (
+                final_state is not PersonalCacheState.AVAILABLE
+                or final_cached is None
+            ):
+                return _dashboard_data_unavailable_response()
+            current_app.logger.info(
+                "[Dashboard] Cache HIT (user_id=%s)",
+                user_id,
+            )
+            return jsonify({
+                'success': True,
+                'data': final_cached,
+                'generated_at': datetime.utcnow().isoformat(),
+                'from_cache': True
+            })
+
+    dashboard_data = dashboard_service.generate_executive_summary(user_id)
 
     # Store in cache
-    if redis:
-        try:
-            redis.set(cache_key, json.dumps(dashboard_data), ex=_DASHBOARD_CACHE_TTL)
-        except Exception as exc:
-            current_app.logger.warning(
-                "[Dashboard] Redis write failed (error_type=%s)",
-                type(exc).__name__,
-            )
+    if redis is not None:
+        publication_state = write_fenced_json_cache(
+            redis,
+            user_id=user_id,
+            cache_key=cache_key,
+            data=dashboard_data,
+            ttl_seconds=_DASHBOARD_CACHE_TTL,
+        )
+        if publication_state is not PersonalCacheState.AVAILABLE:
+            return _dashboard_data_unavailable_response()
+
+    if not _lock_dashboard_disclosure_boundary(user_id):
+        return _dashboard_data_unavailable_response()
+
+    if redis is not None:
+        final_state, final_cached = read_fenced_json_cache(
+            redis,
+            user_id=user_id,
+            cache_key=cache_key,
+        )
+        if (
+            final_state is not PersonalCacheState.AVAILABLE
+            or final_cached is None
+        ):
+            return _dashboard_data_unavailable_response()
+        dashboard_data = final_cached
 
     return jsonify({
         'success': True,
@@ -99,7 +172,7 @@ def refresh_executive_summary():
     redis = get_redis_client()
     if redis:
         try:
-            redis.delete(_dashboard_cache_key(user.id))
+            redis.delete(dashboard_summary_cache_key(user.id))
         except Exception as exc:
             current_app.logger.warning(
                 "[Dashboard] Cache invalidation failed (error_type=%s)",
@@ -178,7 +251,7 @@ def dashboard_health_check():
             'timestamp': datetime.utcnow().isoformat(),
             'components': {
                 'database': 'connected',
-                'ai_service': 'operational',
+                'rule_based_insights': 'operational',
                 'dashboard_generator': 'functional'
             }
         })

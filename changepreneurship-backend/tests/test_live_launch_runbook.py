@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from src.services.stripe_checkout_service import StripeCheckoutService
+
 
 RUNBOOK = (
     Path(__file__).resolve().parents[2]
@@ -14,10 +16,20 @@ def test_stripe_launch_contract_covers_delayed_and_expired_checkout_events():
         1,
     )[1].split("## 4. Operational acceptance checks", 1)[0]
 
-    assert "`checkout.session.completed`" in stripe_section
-    assert "`checkout.session.async_payment_succeeded`" in stripe_section
-    assert "`checkout.session.async_payment_failed`" in stripe_section
-    assert "`checkout.session.expired`" in stripe_section
+    supported_events = (
+        StripeCheckoutService.COMPLETION_EVENTS
+        | StripeCheckoutService.REFUND_EVENTS
+        | StripeCheckoutService.DISPUTE_WORKFLOW_EVENTS
+        | StripeCheckoutService.DISPUTE_FINANCIAL_EVENTS
+        | {
+            StripeCheckoutService.ASYNC_FAILURE_EVENT,
+            StripeCheckoutService.EXPIRATION_EVENT,
+            StripeCheckoutService.CHARGE_REFUNDED_EVENT,
+        }
+    )
+    assert len(supported_events) == 13
+    for event_type in supported_events:
+        assert f"`{event_type}`" in stripe_section
     assert "signed webhook is the only" in stripe_section
     assert "account deletion can proceed" in stripe_section
     assert "credits an active account exactly once" in stripe_section

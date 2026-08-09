@@ -19,8 +19,13 @@ from typing import Optional
 
 from src.models.assessment import db, User, lock_user_rows_for_update
 from src.models.credits import (
-    AI_INSIGHTS_ATTEMPT_PREFIX, CreditAccount, CreditLedgerEntry,
-    INTRODUCTORY_CREDITS, STATUS_CHARGED, STATUS_CREDITED, STATUS_REFUNDED,
+    AI_INSIGHTS_ATTEMPT_PREFIX, CHECKOUT_STATUS_CREDITED,
+    CHECKOUT_STATUS_CREATING, CHECKOUT_STATUS_OPEN,
+    CHECKOUT_STATUS_PARTIALLY_REVERSED,
+    CHECKOUT_STATUS_RECONCILIATION_REQUIRED, CHECKOUT_STATUS_REVERSED,
+    CreditAccount, CreditCheckoutIntent, CreditLedgerEntry,
+    CreditPurchaseAdjustment, INTRODUCTORY_CREDITS, STATUS_CHARGED,
+    STATUS_CREDITED, STATUS_REFUNDED,
     billed_credits_for,
 )
 
@@ -416,8 +421,8 @@ def charge(
     CEO §8.1 "No incurred cost means no passed-on cost" (19980-19983): if
     actual_cost_eur is 0, the action is logged but never blocks or costs credits.
     """
-    account = get_or_create_account(user_id, for_update=True)
     credits_needed = billed_credits_for(actual_cost_eur)
+    account = get_or_create_account(user_id, for_update=True)
 
     if attempt_key is not None:
         blocked = _reconcile_attempts_locked(
@@ -715,6 +720,9 @@ def settle_quote(
         raise ValueError("Actual output usage must be an integer")
     if input_tokens < 0 or output_tokens < 0:
         raise ValueError("Actual token usage must not be negative")
+    if isinstance(actual_cost_eur, bool):
+        raise ValueError("Actual usage cost must be finite and non-negative")
+    actual_credits = billed_credits_for(actual_cost_eur)
     actual_cost_eur = float(actual_cost_eur)
     if not math.isfinite(actual_cost_eur) or actual_cost_eur < 0:
         raise ValueError("Actual usage cost must be finite and non-negative")
@@ -722,7 +730,6 @@ def settle_quote(
         raise ValueError("Actual token usage exceeds the approved usage quote")
     if actual_cost_eur > entry.actual_cost_eur:
         raise ValueError("Actual usage cost exceeds the approved usage quote")
-    actual_credits = billed_credits_for(actual_cost_eur)
     if actual_credits > entry.billed_credits:
         raise ValueError("Actual usage exceeds the approved usage quote")
     if (
@@ -818,6 +825,8 @@ def grant_paid_credits(
         # Negative means balance was funded, not that a metered action charged
         # the founder.  The receipt remains in the same immutable ledger.
         billed_credits=-credits,
+        reversed_credits=0,
+        reversed_amount_cents=0,
         balance_after=account.balance,
         status=STATUS_CREDITED,
     )
@@ -827,6 +836,184 @@ def grant_paid_credits(
     else:
         db.session.flush()
     return entry.to_dict(), True
+
+
+def sync_paid_credit_reversal(
+    intent: CreditCheckoutIntent,
+    *,
+    owner_active: bool,
+) -> dict:
+    """Apply the current capped Refund/Dispute effect to a paid-credit receipt.
+
+    The caller must already hold the User row and ``intent`` row locks.  This
+    function then follows the shared billing lock order: CreditAccount before
+    the purchase ledger.  A spent purchase may therefore produce a negative
+    balance liability, which naturally blocks further metered provider work.
+    No account or ledger is ever created for an erased owner.
+    """
+    active_adjustments = CreditPurchaseAdjustment.query.filter_by(
+        checkout_intent_id=intent.id,
+        is_active=True,
+    ).all()
+    effective_amount_cents = min(
+        intent.amount_cents,
+        sum(
+            adjustment.effective_amount_cents
+            for adjustment in active_adjustments
+        ),
+    )
+    permanent_refund_amount_cents = min(
+        intent.amount_cents,
+        sum(
+            adjustment.effective_amount_cents
+            for adjustment in active_adjustments
+            if adjustment.kind == 'REFUND'
+            and adjustment.status == 'succeeded'
+        ),
+    )
+    # Credits are an integer balance. Never round a fractional-credit refund
+    # up, because even a one-cent Refund would then revoke ten cents of paid
+    # value and could deepen a spent account's negative liability. The exact
+    # provider amount remains durable below while whole credits are revoked as
+    # cumulative adjustments cross each complete credit-value boundary.
+    reversed_credits = (
+        intent.credits * effective_amount_cents
+    ) // intent.amount_cents
+    reversed_credits = min(intent.credits, reversed_credits)
+
+    entry = None
+    account = None
+    if owner_active and intent.user_id is not None:
+        account = (
+            CreditAccount.query
+            .filter_by(user_id=intent.user_id)
+            .with_for_update()
+            .first()
+        )
+        entry = (
+            CreditLedgerEntry.query
+            .filter_by(
+                provider_reference=intent.provider_session_id,
+                payment_provider='stripe',
+                status=STATUS_CREDITED,
+            )
+            .with_for_update()
+            .first()
+        )
+        if entry is not None and account is None:
+            raise ValueError('Paid credit receipt has no credit account')
+
+    previous_status = intent.status
+    previous_reconciliation_required = intent.reconciliation_required
+    previous_reversed_credits = (
+        entry.reversed_credits
+        if entry is not None
+        else intent.reversed_credits
+    )
+    if entry is not None:
+        delta = reversed_credits - entry.reversed_credits
+        account.balance -= delta
+        entry.reversed_credits = reversed_credits
+        entry.reversed_amount_cents = effective_amount_cents
+        entry.balance_after = account.balance
+
+    intent.reversed_amount_cents = effective_amount_cents
+    intent.reversed_credits = reversed_credits
+    net_credited_credits = max(0, intent.credits - reversed_credits)
+
+    if entry is not None:
+        # The paid-credit receipt exists and the account delta above made the
+        # reversal state durable.  Only now may the payment lifecycle collapse
+        # into the derived reversal status.
+        intent.reconciliation_required = False
+        if reversed_credits >= intent.credits:
+            intent.status = CHECKOUT_STATUS_REVERSED
+            intent.resolved_at = intent.resolved_at or datetime.utcnow()
+        elif effective_amount_cents > 0:
+            intent.status = CHECKOUT_STATUS_PARTIALLY_REVERSED
+        else:
+            intent.status = CHECKOUT_STATUS_CREDITED
+    elif owner_active:
+        # A Refund or Dispute can arrive before checkout.session.completed.
+        # Record its financial effect, but keep an unresolved purchase in its
+        # deletion-blocking payment state until a paid-credit receipt exists.
+        # An adjustment proves provider-side payment activity, so expiration
+        # alone must not make this checkout safe to erase.
+        intent.reconciliation_required = True
+        if previous_status not in {
+            CHECKOUT_STATUS_CREATING,
+            CHECKOUT_STATUS_OPEN,
+        }:
+            intent.status = CHECKOUT_STATUS_RECONCILIATION_REQUIRED
+    else:
+        # Erasure removes the account and paid-credit ledger by design.  If a
+        # provisional hold later releases, positive paid value has reappeared
+        # with nowhere to credit it.  Preserve that as an operator-visible
+        # liability instead of silently treating the detached purchase as
+        # settled.  A new post-erasure reversal of an already settled purchase
+        # does not, by itself, invent a liability.
+        regained_paid_value = reversed_credits < previous_reversed_credits
+        had_uncredited_obligation = (
+            previous_reconciliation_required
+            or previous_status == CHECKOUT_STATUS_RECONCILIATION_REQUIRED
+        )
+        detached_hold_released = (
+            previous_status in {
+                CHECKOUT_STATUS_PARTIALLY_REVERSED,
+                CHECKOUT_STATUS_REVERSED,
+            }
+            and regained_paid_value
+        )
+        intent.reconciliation_required = bool(
+            net_credited_credits > 0
+            and (had_uncredited_obligation or detached_hold_released)
+        )
+        if intent.reconciliation_required:
+            intent.status = CHECKOUT_STATUS_RECONCILIATION_REQUIRED
+        elif had_uncredited_obligation:
+            # A fully effective hold currently eliminates the detached paid
+            # value, but keep the reversal marker so a later release can be
+            # recognized as newly positive value.
+            intent.status = (
+                CHECKOUT_STATUS_REVERSED
+                if reversed_credits >= intent.credits
+                else CHECKOUT_STATUS_PARTIALLY_REVERSED
+            )
+        elif (
+            effective_amount_cents > 0
+            and permanent_refund_amount_cents == effective_amount_cents
+        ):
+            # A successful Refund is terminal in the semantic state machine,
+            # so reflecting it on an already-settled detached purchase cannot
+            # create a later false positive when a provisional hold releases.
+            intent.status = (
+                CHECKOUT_STATUS_REVERSED
+                if reversed_credits >= intent.credits
+                else CHECKOUT_STATUS_PARTIALLY_REVERSED
+            )
+        elif (
+            effective_amount_cents == 0
+            and reversed_credits == 0
+            and previous_status == CHECKOUT_STATUS_PARTIALLY_REVERSED
+        ):
+            # A sub-credit provisional hold can make the settled purchase look
+            # partially reversed without revoking any whole credit. If it
+            # releases after erasure, restore the truthful settled state. A
+            # released whole-credit hold is handled above as regained value.
+            intent.status = CHECKOUT_STATUS_CREDITED
+        else:
+            # Preserve the payment lifecycle that existed at erasure.  The
+            # reversal amounts remain available for financial reconciliation
+            # without rewriting CREDITED/EXPIRED into a misleading state.
+            intent.status = previous_status
+
+    return {
+        'effective_amount_cents': effective_amount_cents,
+        'previous_reversed_credits': previous_reversed_credits,
+        'reversed_credits': reversed_credits,
+        'net_credited_credits': net_credited_credits,
+        'purchase_recorded': entry is not None,
+    }
 
 
 def refund(entry_id: int, user_id: int) -> bool:

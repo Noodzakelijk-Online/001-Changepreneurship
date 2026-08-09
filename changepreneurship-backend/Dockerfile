@@ -48,11 +48,11 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import requests; response = requests.get('http://localhost:5000/api/readiness', timeout=5); response.raise_for_status()" || exit 1
 
 # Run migrations and start server
-CMD ["sh", "-c", "python migrate_upgrade.py && gunicorn --bind 0.0.0.0:5000 --workers 4 --timeout 120 wsgi:app"]
+CMD ["sh", "-c", "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities && gunicorn --bind 0.0.0.0:5000 --workers 4 --timeout 120 wsgi:app"]
 
 # The isolated fixture service opts into this target. Production builds use the
 # final runtime target below and cannot invoke these destructive seeders.
 FROM app-runtime AS e2e-fixtures
-COPY --chown=appuser:appuser seed_demo_full.py seed_draft_phase3.py ./
+COPY --chown=appuser:appuser seed_demo_full.py seed_draft_phase3.py seed_action_lifecycle.py ./
 
 FROM app-runtime AS runtime

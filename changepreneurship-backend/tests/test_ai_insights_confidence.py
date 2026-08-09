@@ -41,6 +41,9 @@ def test_insights_report_returns_confidence_metadata(client, monkeypatch):
         def will_hit_cache(self, _user_id, _assessment_data):
             return False
 
+        def probe_personal_cache_state(self, _user_id):
+            return ai_routes.PersonalCacheState.AVAILABLE
+
         def generate_report(
             self,
             _user_id,

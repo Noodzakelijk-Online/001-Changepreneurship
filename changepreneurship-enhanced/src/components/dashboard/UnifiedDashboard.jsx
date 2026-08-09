@@ -845,13 +845,13 @@ const UnifiedDashboard = () => {
       {/* Header */}
       <div className="bg-black/80 border-b border-cyan-500/20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <div className="bg-gradient-to-r from-cyan-500 to-purple-500 p-3 rounded-lg shadow-lg shadow-cyan-500/50">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center space-x-3 sm:space-x-4">
+              <div className="shrink-0 bg-gradient-to-r from-cyan-500 to-purple-500 p-3 rounded-lg shadow-lg shadow-cyan-500/50">
                 <BarChart3 className="h-6 w-6 text-white" />
               </div>
-              <div>
-                <h1 className="text-2xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
+              <div className="min-w-0">
+                <h1 className="break-words text-xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent sm:text-2xl">
                   {ventureState?.venture_name || 'My Venture Dashboard'}
                 </h1>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
@@ -874,12 +874,12 @@ const UnifiedDashboard = () => {
                 </div>
               </div>
             </div>
-            <div className="flex items-center space-x-3">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-3">
               <Button
                 variant="outline"
                 onClick={refreshDashboard}
                 disabled={loading}
-                className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
+                className="w-full border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white sm:w-auto"
               >
                 <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
@@ -890,7 +890,7 @@ const UnifiedDashboard = () => {
                 disabled={!canExport}
                 aria-describedby={hasFailedSources ? 'dashboard-data-integrity-notice' : undefined}
                 title={!canExport ? 'Export is unavailable until all dashboard data loads successfully.' : undefined}
-                className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
+                className="w-full border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white sm:w-auto"
               >
                 <Download className="h-4 w-4 mr-2" />
                 Export

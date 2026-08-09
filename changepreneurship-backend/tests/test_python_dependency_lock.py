@@ -44,6 +44,14 @@ def test_python312_constraints_pin_every_runtime_and_test_requirement():
     assert {"flask", "pytest", "pip-audit"} <= constrained_names
 
 
+def test_idna_is_a_direct_pinned_runtime_dependency():
+    runtime_requirements = _requirement_lines(BACKEND / "requirements.txt")
+    constraints = _requirement_lines(BACKEND / "constraints-py312.txt")
+
+    assert "idna==3.18" in runtime_requirements
+    assert "idna==3.18" in constraints
+
+
 def test_every_backend_install_consumer_uses_python312_constraints():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     mvp_ci = (
@@ -91,6 +99,7 @@ def test_backend_runtime_image_excludes_test_and_build_dependencies():
     app_runtime = runtime.split("FROM app-runtime AS e2e-fixtures", 1)[0]
     assert "seed_demo_full.py" not in app_runtime
     assert "seed_draft_phase3.py" not in app_runtime
+    assert "seed_action_lifecycle.py" not in app_runtime
     assert "tests/" in dockerignore
     assert "requirements-test.txt" in dockerignore
 

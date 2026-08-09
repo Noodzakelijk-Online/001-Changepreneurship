@@ -18,6 +18,8 @@ _EVENT_RESOURCES = {
     "assessment.invalidated": "assessment",
     "assessment.response_saved": "assessment",
     "assessment.started": "assessment",
+    "credit.purchase_adjusted": "credit_checkout_intent",
+    "credit.purchase_credited": "credit_checkout_intent",
     "notification.created": "notification",
     "notification.dismissed": "notification",
     "reminder.cancelled": "notification_reminder",
@@ -52,6 +54,7 @@ _PHASE_IDS = frozenset({
 })
 _STATUSES = frozenset({
     "ACTIVE",
+    "CREATING",
     "INACTIVE",
     "SCHEDULED",
     "CANCELLED",
@@ -60,6 +63,11 @@ _STATUSES = frozenset({
     "FAILED",
     "IN_PROGRESS",
     "COMPLETE",
+    "OPEN",
+    "CREDITED",
+    "RECONCILIATION_REQUIRED",
+    "PARTIALLY_REVERSED",
+    "REVERSED",
 })
 
 

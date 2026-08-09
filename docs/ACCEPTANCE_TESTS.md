@@ -1,172 +1,189 @@
 # Acceptance Tests
 
 **Final-closeout PR:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
+is draft and unmerged.
 
-**Verified implementation baseline:** `9637aeaa1cb068bec9b170ef9667855d48b1c5db`
+**Historical pushed baseline:** `c73e7dd99cbc637279903b442c6bc0fcfbefaad2`.
+Its published checks were green for that revision before the closeout delta;
+they are not current exact-head evidence.
 
-**Green implementation-baseline workflow evidence:** [CI run 30972875687](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875687), [License/SBOM run 30972875716](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875716), and [MVP infrastructure run 30972875685](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/30972875685) all passed. The PR body records the exact current-head checks after later evidence-only pushes.
+**Current candidate basis (not frozen):** `c73e7dd` plus the accumulated
+closeout delta. This tracked pre-freeze ledger records named local evidence; it
+does not establish the immutable SHA, final independent normal or high-risk
+accumulated-candidate reviews, clean-clone verification, exact-head CI, Oracle,
+or exact containing-commit Graphify. Those items are intentionally out-of-band
+after freeze/push.
 
-## Automated
+This file defines acceptance contracts and summarizes current local evidence. Exact
+commands, environments, and detailed outputs belong in the
+[Phase-116 verification ledger](../.planning/phases/116-reliability-closeout/116-VERIFICATION.md);
+historical counts are not copied forward as current evidence.
 
-- Backend unit/API suite: `cd changepreneurship-backend && python -m pytest tests -q`
-- Frontend install: `cd changepreneurship-enhanced && pnpm install --frozen-lockfile`
-- Frontend unit suite: `cd changepreneurship-enhanced && pnpm run test`
-- Frontend lint: `cd changepreneurship-enhanced && pnpm run lint`
-- Frontend build: `cd changepreneurship-enhanced && pnpm run build`
-- Tracked frontend bundle consistency, after the build: `cd changepreneurship-enhanced && git status --porcelain --untracked-files=all -- dist`; the command must print nothing.
-- Isolated browser suites, from the repository root: `pwsh ./run-e2e.ps1 -Suite all` and `pwsh ./run-e2e.ps1 -Suite compat`.
+## Required Commands
 
-## Required Acceptance Criteria
+Run the smallest focused selection while implementing, then the complete
+candidate gates:
 
-- Production startup fails if `ENABLE_TEST_HELPERS=true`.
-- Test helper routes are unavailable unless explicitly enabled outside production.
-- MVP mock-execution and stub-connection routes are hidden unless explicit non-production test helpers are enabled.
-- API responses set restrictive frame, MIME, CSP, and browser-permission headers.
-- Runtime logs, local databases, uploaded user files, and secrets are not committed.
-- Authenticated users can create and resume their own assessments.
-- Cross-user assessment reads are rejected.
-- Phase 2–4 completion is backend-authoritative: every active required answer,
-  including declared nested/structured fields, must be substantive before a
-  phase can complete; incomplete responses remain saved without unlocking the
-  next phase or synthesizing completion artifacts.
-- Regulatory classification uses the same normalized token/text cases in the
-  browser, first snapshot, and founder operating matrix; explicit `yes` and
-  `unsure` answers take the cautious route.
-- Privacy export and delete endpoints require an authenticated session.
-- Resume uploads reject oversized, malformed, binary-text, and unsupported PDF inputs before analysis.
-- Production resume uploads reject files unless the configured malware scanner returns clean; non-production/test can explicitly label scanning as disabled.
-- LLM provider failures do not create fake production success.
-- Prepaid credit replenishment persists a durable intent before opening Stripe-hosted, one-time Checkout.
-- Stripe webhook handling verifies the signed entry boundary and credits a validated payment at most once across retries and out-of-order events.
-- Credit reservations settle to bounded actual usage, return unused credits, and cannot be refunded twice.
-- The checkout lifecycle migration is reversible, and PostgreSQL owner-deletion races fail closed before provider contact or disclosure.
-- Manual-delivery confirmation is owner-scoped, accepts only a bounded JSON
-  object with literal `true`, and is replay-safe across projection failures
-  and duplicate retries. Legacy ambiguous delivery requires a separate,
-  explicit owner resolution and cannot bypass that check through the generic
-  confirmation path.
-- Action-outcome requests validate all nested fields and evidence types before
-  mutating the action. A successful validated outcome persists the action,
-  evidence entry, and Venture Operating System (VOS) projection atomically; any
-  evidence or projection failure rolls them all back.
-- A failed assessment-state recomputation invalidates the previous snapshot so
-  later reads cannot treat stale phase gates as fresh.
-- Founder-supplied evidence or assumptions cannot self-assert external
-  validation or evidence-derived confidence.
-- Only fresh, owner-scoped `DIRECT` or `BEHAVIORAL` evidence can qualify an
-  assumption or unlock a phase; stale, indirect, status-only, or unresolved
-  evidence cannot.
-- Evidence collection dates in the future or outside the supported datetime
-  range are rejected before persistence or phase projection.
-- Phase-generated assumptions are venture-scoped and projected under locking
-  so retries and concurrent submissions cannot deduplicate across ventures or
-  create competing canonical rows.
-- Account deletion is not sent unless its recoverable operation ID and owner/
-  session binding were successfully stored first.
-- A delayed deletion response for owner A cannot clear owner B's state,
-  invalidate owner B's session, or store owner A's receipt after a session
-  replacement.
-- Destructive migration downgrades acquire the required database locks and
-  refuse before DDL when owner-audit or assumption-provenance evidence would be
-  lost; timeout/refusal paths preserve that evidence and schema.
-- Production register/login cookies are `HttpOnly`, `Secure`,
-  `SameSite=Strict`, and scoped to `/`; cookie-authenticated state changes are
-  rejected when both `Origin` and `Referer` are absent.
+```powershell
+# Backend, from changepreneurship-backend
+python -m pytest tests -q
+python -m pip check
+python -m pip_audit --strict --no-deps -r constraints-py312.txt
 
-## Evidence Matrix
+# Frontend, from changepreneurship-enhanced
+pnpm run test
+pnpm run lint
+pnpm audit --prod
+pnpm run build
 
-| Requirement | Evidence | Result |
+# Browser, from repository root
+.\run-e2e.ps1 -Suite ci
+.\run-e2e.ps1 -Suite all
+.\run-e2e.ps1 -Suite visual
+.\run-e2e.ps1 -Suite compat
+```
+
+The PostgreSQL gates require a confirmed disposable PostgreSQL 16 database.
+The recovery drill compares `pg_control_system().system_identifier` and always
+requires target-database and target-cluster confirmations. Same-cluster use is
+allowed only for literal-loopback disposable tests with additional source-
+cluster and same-cluster confirmations. Commands must not implicitly load a
+repository `.env` file.
+
+## Acceptance Matrix
+
+| Contract | Direct evidence | Expected result |
 | --- | --- | --- |
-| Production rejects test helpers | Direct production import with `ENABLE_TEST_HELPERS=true` | Rejected before app startup |
-| Mock routes stay test-only | `tests/test_mvp_mock_guards.py` | Passed |
-| Mock LLMs cannot run in production | Direct production import with `LLM_PROVIDER=mock`; `tests/test_production_config.py` | Rejected; passed |
-| Every registered API method/path has real runtime evidence or an explicit retained-contract decision | `tests/test_api_usage_audit.py`; `tests/test_api_retention_manifest.py`; `docs/API_RETENTION_MANIFEST.json` | `296` default pairs plus `5` test-only pairs classified; all adversarial and executable expected-status probes pass; zero unresolved orphans or invalid/redundant manifest entries |
-| Browser security headers reject origin-prefix bypasses | `tests/test_security_headers.py` | Passed |
-| Production session-cookie and missing-origin CSRF contract | `tests/test_auth.py::test_production_auth_session_cookie_is_strict`; `tests/test_security_headers.py::test_production_csrf_check_rejects_cookie_auth_without_origin_or_referer` | 3 focused register/login/denial cases passed; live proxy/browser proof is not claimed |
-| Owner-only action changes | `tests/test_action_authorization.py` | Passed |
-| Phase 2–4 required-answer completion is backend-authoritative | `tests/test_assessment.py::test_progress_completion_rejects_incomplete_contract_and_keeps_partial_save`; `tests/test_assessment.py::test_submit_rejects_incomplete_structured_response`; `tests/test_assessment.py::test_submit_accepts_complete_current_questionnaire_contract`; `changepreneurship-enhanced/src/components/assessment/assessment-response-completion.test.js` | 19 focused backend cases and 5 frontend contract cases passed; the final backend/frontend jobs passed |
-| Regulatory classification is fail-closed and consistent across consumers | `tests/test_first_snapshot_contract.py`; backend/frontend `onboarding-regulatory-cases.json` fixtures; `scripts/check_onboarding_taxonomy_parity.py`; `changepreneurship-enhanced/src/pages/onboarding-classification.test.js` | The frontend exercises its local mirror, CI rejects drift, and the final backend/frontend/E2E jobs passed |
-| Privacy export/delete require session and fail safely | `tests/test_privacy.py` | Passed |
-| Resume intake rejects unsafe inputs | `tests/test_resume_upload.py` | Passed |
-| Unmetered/fake provider calls do not claim live success | `tests/test_unmetered_llm_guards.py` | Passed |
-| Hosted one-time Checkout persists before provider contact | `tests/test_stripe_checkout.py::test_checkout_persists_before_hosted_one_time_session` | Passed in the final backend suite; real Stripe-event proof is excluded |
-| Signed webhook reconciliation is idempotent and credits once | `tests/test_operator_safety_stop.py::test_stripe_stop_blocks_new_checkout_but_not_signed_webhook_reconciliation`; `tests/test_stripe_checkout.py::test_verified_payment_credits_once_even_when_a_webhook_retries`; delayed, reordered, and retry cases in the checkout file | Deterministic signed-webhook simulations passed; real Stripe event excluded |
-| Credit settlement and refund preserve the ledger | `tests/test_credit_service.py::test_settle_quote_returns_unused_credits_and_records_actual_tokens`; `tests/test_credit_service.py::test_refund_is_not_double_spendable` | Passed in the final backend suite |
-| Billing migration and PostgreSQL owner/deletion boundary | `tests/test_credit_checkout_migration.py`; `tests/test_postgres_billing_action_boundaries.py::test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure` | Passed in the final migration/PostgreSQL/backend gates |
-| Manual confirmation and legacy ambiguous-delivery resolution are bounded and replay-safe | `tests/test_delivery_recovery.py` literal-true, malformed/oversized-body, projection-failure, duplicate-retry, generic-bypass, legacy-ambiguous, and owner/idempotency cases | Passed; no real delivery result is claimed |
-| Action outcomes validate before mutation and commit action/evidence/VOS atomically | `tests/test_action_authorization.py` invalid-evidence, malformed-follow-up, evidence-failure, projection-failure, and atomic-success cases | Passed in the final Linux/Python suite (`1,771 passed, 66 skipped`) |
-| Failed assessment recomputation invalidates the old snapshot | `tests/test_assessment.py::test_submit_invalidates_old_snapshot_when_refresh_fails` | Passed in the final backend suite |
-| Founder input cannot self-validate evidence or confidence | `tests/test_evidence_pagination.py` self-validation rejection/table/endpoint cases; `tests/test_assumption_provenance_contract.py` reserved-type, confidence, status-only, and unresolved-ID cases | Passed in the final backend suite |
-| Only fresh owned `DIRECT`/`BEHAVIORAL` evidence qualifies or unlocks phase state | `tests/test_evidence_pagination.py` stale/first-fresh projection cases; `tests/test_assumption_provenance_contract.py` fresh behavioral and nonqualifying-signal cases; `playwright/tests/platform-source-of-truth.spec.js` | Passed in final backend and E2E gates |
-| Future and overflowing evidence dates fail before persistence | `tests/test_evidence_pagination.py::test_evidence_create_rejects_future_or_overflowing_collected_at` | Passed in the final backend suite |
-| Assumption projection is venture-scoped and race-safe | `tests/test_phase_assumption_provenance.py`; `tests/test_postgres_phase_assumption_concurrency.py` | Passed in the final backend suite and exact PostgreSQL selection (`62 passed`) |
-| Deletion refuses to start without durable recovery state | `changepreneurship-enhanced/src/lib/account-deletion-state.test.js`; `changepreneurship-enhanced/src/pages/privacy-deletion-recovery.test.js`; `playwright/tests/account-deletion-session-race.spec.js`; `playwright/tests/phase116-ui.spec.js` | Passed in final frontend and E2E gates |
-| Delayed owner-A deletion completion cannot invalidate owner B | `changepreneurship-enhanced/src/lib/account-deletion-state.test.js`; `changepreneurship-enhanced/src/pages/privacy-deletion-recovery.test.js`; `playwright/tests/account-deletion-session-race.spec.js`; `playwright/tests/phase116-ui.spec.js` | Passed in final frontend and E2E gates |
-| Downgrade locking preserves owner-audit/provenance evidence | `tests/test_postgres_owner_audit_append_only.py`; `tests/test_assumption_provenance_migration.py`; `tests/test_postgres_assumption_provenance_migration.py` | Passed in the final exact PostgreSQL selection (`62 passed`) |
-| Runtime/secret artifact filenames are not tracked | `git ls-files` filename check (examples/templates excluded) | Passed |
-| Browser workflow | Canonical `run-e2e.ps1` CI and compatibility suites against an isolated non-production stack | Final E2E job passed; focused evidence is `49 + 4`, with source-equivalent full baseline `667 passed, 2 skipped` |
+| Production rejects test helpers, mock providers, placeholder secrets, provider keys/endpoints/models, unsafe proxy values, and malformed/non-finite/negative prices | `tests/test_production_config.py`; `tests/test_provider_readiness.py` | Startup/readiness fails closed without printing configuration values |
+| Provider readiness is no-network and redacted | `provider_readiness.py`; `src/utils/provider_readiness.py`; focused tests | Nonzero exit for invalid/missing requirements; never claims account/model authorization |
+| Canonical AI context is mandatory before any metered provider work | `tests/test_insights_provider_failure.py` | HTTP 503 `AI_CONTEXT_UNAVAILABLE`; no cache probe, provider call, charge, settlement, or ledger side effect |
+| Legacy AI consensus/executive-summary aliases cannot bypass metering | `tests/test_external_error_privacy.py::test_legacy_consensus_routes_cannot_dispatch_or_bypass_credits`; `docs/API_RETENTION_MANIFEST.json` | Unauthenticated requests remain `401`; authenticated requests receive HTTP `410` `AI_CONSENSUS_ENDPOINT_RETIRED`, `credits_charged: false`, and no assessment/provider/credit side effect |
+| AI work requires consent, configured pricing, sufficient credits, bounded usage, safe failure, and truthful no-result UI | provider, credit, consent, rate-limit, and browser tests | No fabricated provider success and no double charge/refund |
+| Provider HTML is sanitized in the real browser implementation | `playwright/tests/insight-sanitizer.spec.js` | The CI selection reaches it through `@phase116`; scripts, SVG, images, handlers, styles, JavaScript links, and forbidden attributes are removed while the explicit formatting allowlist is preserved |
+| Browser CI cannot omit the critical founder suites or silently accept failed prerequisites | `playwright/package.json`; `run-e2e.ps1`; `playwright/tests/critical-flows.spec.js`; static selection contracts | Both CI entry points select `@critical`; CF-A/B/C/C0/D/E/F/G/H remain selected and action, Value Zone, and export gates bring discovery to 38 critical tests; shared-state retry skips and unexpected prerequisites fail closed |
+| Mutable browser workflows cannot contaminate the immutable draft source-of-truth fixture | `seed_draft_phase3.py`; `seed_action_lifecycle.py`; `playwright/global-setup.js`; `playwright/tests/action-lifecycle.spec.js`; deployment/dependency contracts | Compose seeds a separate `action_lifecycle` account and token; lifecycle tests never use `draft_phase3`; both E2E seeders stay outside the production runtime image |
+| Every non-public API method authenticates and every registered method/path has runtime or retained-contract evidence | `tests/test_phase009_route_error_contract.py`; `tests/test_api_usage_audit.py`; `tests/test_api_retention_manifest.py`; `docs/API_RETENTION_MANIFEST.json` | Missing/invalid credentials denied; no unresolved orphan, invalid manifest row, or retired route |
+| Public errors/logs do not disclose exception details, secrets, founder content, or provider payloads | public-error, logging-redaction, provider, privacy, and support-bundle tests | Stable public code/message; internal type/code-only logging |
+| Founder registration, login, onboarding, assessment save/resume, completion, recommendation, dashboard, and export remain owner-scoped and truthful | auth, assessment, onboarding, dashboard, privacy, deterministic E2E, and full browser suites | Critical path completes without stale cross-owner writes or fake recommendation success |
+| Phase 2–4 completion is backend-authoritative | assessment completion and frontend mirror tests | Incomplete answers remain saved but do not complete/unlock/synthesize artifacts |
+| Evidence and confidence cannot be self-validated | evidence/provenance/PostgreSQL/browser tests | Only fresh owned `DIRECT` or `BEHAVIORAL` evidence qualifies |
+| Dashboard states distinguish loading, empty, partial, failed, retry, stale response, and success; export fails closed | dashboard unit/browser tests | No failure is converted into normal empty/success data |
+| Action/review/external-delivery paths are owner/workspace scoped, queue-only, idempotent, recoverable, signed, and stoppable | action, review, worker, delivery-recovery, callback, and E2E tests | No synchronous fake delivery; duplicates/replays/ambiguous outcomes remain safe |
+| Notification and reminder workers have independent liveness | `tests/test_notification_reminders.py`; Compose checks | Expired/missing worker heartbeat fails worker health even when web is healthy |
+| Account deletion is transactional, recoverable before dispatch, and stale-owner fenced | privacy, deletion recovery, PostgreSQL boundary, frontend, and browser tests | No partial deletion; owner-A completion cannot clear owner-B state |
+| Resume uploads are authenticated, bounded, traversal-safe, in-memory, and fail closed on scanning/parser failure | resume/file-safety tests | Unsafe type/name/content rejected without writing attacker-selected paths |
+| Core workflows are not subscription-gated | billing/route/browser contracts | Optional prepaid provider credits do not block non-metered founder work |
+| Checkout uses hosted Stripe, one durable active obligation, and an instance-scoped client | `tests/test_stripe_checkout.py`; `tests/test_postgres_billing_action_boundaries.py` | Same-obligation ambiguous `CREATING` retries reuse the durable idempotency key; different amount, `OPEN`, duplicate-active, or `RECONCILIATION_REQUIRED` state returns sanitized HTTP 409 before provider contact; no mutable global SDK key |
+| Stripe mode identity and runtime configuration are exact | Stripe/config tests | Test/live mismatch, non-Boolean `livemode`, inconsistent object identity, or whitespace-padded key/webhook/base URL fails closed |
+| Credit conversion is deterministic | credit/Stripe tests | Decimal half-up conversion; any positive attributable cost consumes at least one credit |
+| Webhook reconciliation is durable and idempotent | Stripe webhook inbox, checkout, reconciliation, and operator-stop tests | Duplicate/reordered events cannot double credit or reverse twice |
+| Refund/dispute semantics preserve financial liability | Stripe/credit/privacy/PostgreSQL tests | Partial/full refunds, dispute withdrawal/reinstatement, overlap, already-spent negative balance, and erased-owner cases reconcile correctly |
+| Legacy purchase identities gate service startup | `tests/test_stripe_identity_backfill.py`; deployment/release tests | Dry gate requires zero missing identities; apply requires exact confirmation, verified provider objects, and matching mode |
+| Credit reversal schema is migration-safe | `20260808_01_credit_purchase_reversals.py`; migration/PostgreSQL tests | Upgrade creates constraints/indexes/FKs; before any DDL, downgrade refuses detached/erased-owner and active-owner identity, webhook, refund/dispute, reconciliation, adjustment, or reversal evidence |
+| PostgreSQL runtime and migration URLs are explicitly disposable and cannot be rerouted | `tests/postgres_runtime.py`; `tests/test_postgres_runtime_guard.py` | Matching URL plus `*_CONFIRMED_DISPOSABLE=true` required; PostgreSQL scheme and delimited <code>test&#124;testing&#124;ci&#124;e2e</code> database-name token required; every query parameter and fragment rejected without echoing credentials |
+| PostgreSQL recovery drill is truthful | `tests/test_backup_restore_runbook.py` | Reports `live_logical_stream`, never retained-backup proof; compares PG16 cluster identifiers and requires cluster confirmations; verified target claim; bounded drop/quarantine cleanup |
+| Retained-backup proof remains separate | deployment evidence schema/runbook | Real retrieval, decryption, checksum, age/retention, ACL, restore, application-role, and cleanup evidence required |
+| Release metadata is coherent | `scripts/check_release_metadata.py`; `tests/test_release_metadata.py` | Root `VERSION`, frontend version, changelog, and tag/release preconditions agree |
+| Repository governance fails closed | `.github/repository-governance.json`; `scripts/verify_github_governance.py`; `tests/test_repository_governance.py` | Aggregate `Repository CI gate` cannot pass if a required job is absent/skipped/failed; live ruleset uncertainty exits nonzero |
+| External evidence cannot fabricate proof or retain secrets | `tests/test_external_evidence.py`; four templates under `docs/evidence/` | `94/94` focused tests pass. Templates validate with `external_proof_performed: false`; provider/URL/Stripe-client credentials, GitHub token bodies from 36–255 characters, Slack tokens, compact JWTs, private-key PEMs, direct list-string secrets, placeholders, and false performed claims are rejected. Performed evidence requires an independently trusted exact commit SHA and bounded freshness, SHA-256 artifact/reference identifiers, the exact eight-service deployment inventory, provider quote/reservation/settlement integrity, structured canonical Stripe lifecycle proof tied to the checkout receipt, and Phase-081 commit binding. |
+| Generated frontend assets are deterministic | two clean production builds plus tracked-`dist` comparison | Same file set/content; no unexplained tracked artifact drift |
+| Runtime/secret artifacts are not tracked | filename/content scan and pinned secret scan | No `.env`, local DB, log, upload, browser report, key, or customer data committed |
 
-## Current Candidate Evidence Policy
+## PostgreSQL Cleanup And Quarantine Contract
 
-The pushed implementation baseline passes backend `1,771/66`, exact
-PostgreSQL `62`, migration path `1`, frontend `184` plus lint/audit/build and
-unchanged tracked `dist`, and the final E2E job. The final workflow links are
-recorded above. The remaining goal-level closeout sequence is the explicitly
-authorized candidate push with green exact-head checks, followed by the
-mandatory post-PR Oracle verdict/remediation. Owner review remains the final
-merge gate.
+The supplemental recovery drill must bind a target claim to database name, OID,
+and random token digest and reverify that claim before mutation. If a normal
+drop fails, it may revoke `CONNECT`, disable connections, terminate only
+sessions for the expected OID, quarantine the database, and retry a bounded
+drop. An ambiguous claim yields `retained_ambiguous` and must not mutate the
+target. Valid cleanup states are `dropped`, `quarantined`,
+`retained_ambiguous`, and `not_created`. Host/admin loss and `SIGKILL`
+still require an external TTL.
 
-Focused current regressions exist for the following contracts:
+## External Proof Acceptance
 
-- every non-allowlisted registered API method rejects both missing and invalid
-  credentials, and public errors/logs do not expose raw exception details;
-- dashboard HTTP/network/partial failures stay explicit, retryable, race-safe,
-  and non-exportable until every source succeeds;
-- Phase 2–4 completion rejects missing or malformed required/structured
-  answers while preserving partial saves (19 backend assessment/bridge cases
-  and 5 frontend completion cases passed in the latest focused handoff);
-- mirrored regulatory-classification fixtures plus the repository parity gate
-  keep browser, first-snapshot, and operating-matrix vocabulary aligned and
-  cautious for `yes`/`unsure` without cross-tree frontend reads;
-- action execution is queue-only, lease/fence/retry/receipt protected, review
-  scoped, callback signed, and operator-stoppable; manual confirmation is
-  literal-true, bounded, and replay-safe, while ambiguous delivery requires
-  explicit owner resolution; outcome payloads are validated before mutation,
-  and action/evidence/VOS writes share one rollback boundary;
-- failed assessment recomputation invalidates stale snapshots rather than
-  leaving an old phase gate fresh;
-- founder input cannot self-validate evidence/confidence; only fresh owned
-  `DIRECT`/`BEHAVIORAL` evidence qualifies, and future/overflow dates fail
-  before persistence;
-- phase assumption projection is venture-scoped and row-lock protected;
-- account deletion requires stored recovery state before dispatch and fences
-  delayed owner-A completion from replacement owner B;
-- destructive downgrades lock and refuse before losing owner-audit or
-  assumption-provenance evidence;
-- register/login cookie attributes and missing-`Origin`/`Referer` rejection are
-  directly asserted for the production cookie-auth flow;
-- PostgreSQL migration/bootstrap and founder-profile concurrency paths;
-- privacy deletion/export, dry-run retention/legal holds, and metadata-only
-  support bundles;
-- EN/NL preference, catalogue keys, date formatting, and dynamic document
-  language.
+The repository prepares deterministic boundaries for exactly four approved
+external exclusions. None is claimed as performed:
 
-These focused files prove the intended contracts, not the final aggregate
-result.
+- **Real provider-account/call result:** Phase 012 remains Implemented without
+  a real authorized provider-call result; Phase 100 remains Implemented without
+  real provider-account connection/proof. Both proofs are excluded,
+  unperformed, and unclaimed.
+- **Real deployed external environment:** hosting, DNS/TLS, infrastructure,
+  retained-backup, and live-operator proof remain excluded, unperformed, and
+  unclaimed.
+- **Independent non-technical-user result:** this exclusion alone makes Phase
+  081 Not applicable; automated or persona testing cannot claim independence.
+- **Real Stripe event:** the authorized account, endpoint, keys, and financial
+  event proof remain excluded, unperformed, and unclaimed.
 
-- Dashboard test-data routes are hidden unless non-production test helpers are explicitly enabled.
-- Privacy export includes every mapped user-owned record and foreign-key descendant while redacting authentication and provider-secret fields. Deletion discovers the same record set and fails closed when a local purge fails or a legacy active recurring subscription must be cancelled first.
-- Legacy user-resource access is isolated: authenticated callers cannot retrieve another user's profile, and the duplicate `/api/users` account-creation endpoint is retired.
-- Legacy recommendation endpoints are deterministic and visibly labelled as local processing; consented, priced provider insights use `/api/ai/insights-report`.
-- Resume analysis accepts at most 5 MB, bounds file reads, verifies PDF signatures and page counts, and rejects binary text or parser failures without sending data to an analyzer.
-- API responses have a restrictive content-security policy and disable camera, geolocation, and microphone permissions.
-- Production builds hide the MVP mock-execution control, and its backend routes return 404 outside an explicit non-production test environment.
+These exclusions do not create a Blocked phase. Phase 074 remains Partial until
+the corrected exact pushed head is green. Phases 095, 096, 097, and 115 remain
+Partial until the final Oracle result for that head is accepted. Exact-head CI
+and final Oracle are candidate gates, while merge, branch-governance, tag,
+release, deployment approval, and rollout are separate workflow authority;
+none is an additional external exclusion. PR #77 remains draft and unmerged.
 
-See `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` for the
-accepted exact-head/Oracle gate state. The accepted implementation head
-`3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` passed all eight required jobs in
-CI `31232727902`, License/SBOM `31232727899`, and MVP infrastructure
-`31232727903`; GPT-5.6 Pro Oracle session
-`agent-codexpr77p-2608080439-fbf291` returned `VERDICT: PASS`. See
-`docs/REQUIREMENTS_TRACEABILITY.md` for the requirement-to-code and final
-evidence mapping. The four approved real-world exclusions remain unclaimed.
+Sanitized evidence must be stored outside source control and validated with
+`validate_external_evidence.py`. No local simulation may set
+`external_proof_performed: true`.
+
+## Current Local Repository-Controlled Evidence (Pre-Freeze)
+
+| Gate | Observed result |
+| --- | --- |
+| Backend aggregate | **PASS** on Python 3.12: `2,259 passed / 70 skipped / 0 failed` in `599.97s`; latest focused AI/auth/retention/credit selection: `168 passed` |
+| Python dependencies | **PASS**: `pip check` and strict `pip-audit` |
+| Frontend | **PASS**: `197/197` tests, lint `0`, production audit clean |
+| Deterministic host builds | **PASS**: two identical builds, `103` files and `9,362,809` bytes each; the existing `508.97 kB` chunk-size warning remains non-blocking |
+| Compose | **PASS**: configuration resolves `9` services and the four-service application build completes |
+| Release/workflow/runtime checks | **PASS**: release metadata `rc.2`, workflow parse `6` jobs, Node monitor `12` |
+| Browser fixture isolation | **PASS**: focused backend configuration/dependency selection `37 passed`; immutable `draft_phase3` and mutable `action_lifecycle` use separate seeded accounts and tokens |
+| Code graph | **HISTORICAL PRE-FREEZE ONLY**: staged-index Graphify 0.9.5 recorded `815` manifest entries, `791` files selected for re-extraction, `8,752` nodes, `17,332` post-build undirected links, and `538` raw communities. The raw JSON had `0` absolute source paths, `0` missing, blank, or dangling endpoints, and `0` exact duplicate links. Two resolver self-loops remained: `input-otp` and `sonner`. Generated-report community and knowledge-gap summaries were excluded because they were internally inconsistent. Raw producer-edge collapse is not assessable from the persisted simple graph. Exact containing-commit Graphify is intentionally out-of-band after freeze/push |
+| Browser/responsive | **PASS with truthful evidence boundary**: historical pre-late-race full Playwright `670` total / `668` passed / `2` intentional conditional skips / `0` failures; current focused account-deletion race `5/5`; historical standalone visual `11/11`, compatibility `4/4`, and responsive `5/5`; refreshed privacy/deletion visible-browser QA has no product finding |
+| Chrome DevTools Hercules | **PASS WITH TOOLING LIMITATION**: `21` tested / `0` product failures; immutable draft evidence/state, responsive layouts, controls, navigation/focus, sign-out, console, and network behavior passed. Exact-run screenshot files could not be persisted through the DevTools filesystem boundary; inline inspection completed and Playwright artifacts persist separately |
+| Final review and clean clone | **OUT-OF-BAND**: prior scoped reviews and clean-clone evidence are historical only; final independent normal/high-risk reviews and clean-clone verification of the accumulated candidate must be recorded after freeze |
+| Live governance query | **AUTHORITY/UNPROVEN**: the query exited `2` and did not establish branch-governance protection locally; owner/platform action is separate workflow authority, not a fifth exclusion or a Blocked phase status |
+
+Supplemental live PostgreSQL 16 evidence also passed. The migration-path
+selection completed `3` tests in `103.71s` on a fresh separate tmpfs database,
+including the representative prior-schema upgrade/downgrade/re-upgrade path.
+Runtime and concurrency boundaries passed `64` tests total (`49 + 15`) on a
+fresh tmpfs PostgreSQL 16 runtime database. The live retention apply/legal-hold
+gate passed `1` test in `6.14s`. This does not substitute for retained-backup
+proof. The later live PG16 drill passed with
+`backup_kind=live_logical_stream`, `cleanup_status=dropped`, and
+`cluster_isolation=same_disposable_test_cluster`; the restored revision was
+`credit_purchase_reversals` with `91` tables, `37` rows, and `88` sequences.
+An independent query confirmed target count `0`. Retained artifact and restored
+ownership/ACL remain false and require external operator evidence.
+
+Browser detail: historical pre-late-race Chromium CI `83/83` (including all 38
+`@critical` tests and the sanitizer), standalone compatibility `4/4`, standalone
+visual `11/11`, and full
+Playwright `670` total / `668` passed / `2` intentional conditional skips / `0`
+failures. The full run executed mutable lifecycle evidence cases before strict
+draft-state checks; separate seeded accounts kept `draft_phase3` immutable.
+Manual responsive QA found one
+375px Export-action clipping issue. Its fix passes frontend `197/197` tests and
+lint with `0` findings. The focused post-fix responsive run passed `5/5` at
+375, 390, 768, 1366, and 1920px with no horizontal overflow, clipped controls,
+console/page errors, failed requests, or HTTP responses at or above 400. Scoped
+Chrome DevTools Hercules QA added `21` tested / `0` product failures and
+confirmed zero direct/behavioral draft evidence with
+`MAPPED_UNVALIDATED` score `72`. DevTools could display but not persist the
+exact-run screenshots because of its filesystem boundary; inline inspection
+completed and persistent Playwright artifacts remain available.
+
+The named local repository-controlled gates have the results above, but the
+accumulated candidate is not yet frozen and no final whole-candidate PASS is
+claimed here. The authoritative pre-exact-head/pre-final-Oracle matrix remains
+`110 Implemented / 5 Partial / 0 Missing / 0 Blocked / 1 Not applicable`.
+Phase 074 awaits corrected exact-head green; Phases 095, 096, 097, and 115 await
+an accepted final Oracle result for that head. Phase 081 is Not applicable
+solely under the independent non-technical-user exclusion. Phases 012 and 100
+remain Implemented while their respective real provider-call and
+provider-account proofs remain excluded and unclaimed. No performance claim is
+made for any of the four exclusions: a real provider-account/call result, a
+real deployed external environment, an independent non-technical-user result,
+or a real Stripe event.

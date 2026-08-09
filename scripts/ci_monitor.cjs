@@ -21,6 +21,7 @@ const REQUIRED_CHECKS = Object.freeze([
   { workflow: 'CI', name: 'frontend' },
   { workflow: 'CI', name: 'compose-config' },
   { workflow: 'CI', name: 'e2e-smoke' },
+  { workflow: 'CI', name: 'Repository CI gate' },
   { workflow: 'Dependency Licenses And SBOM', name: 'License policy and SBOM' },
   { workflow: 'MVP Infrastructure Checks', name: 'Backend import check' },
   { workflow: 'MVP Infrastructure Checks', name: 'Frontend build check' },

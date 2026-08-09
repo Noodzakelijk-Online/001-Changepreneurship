@@ -32,6 +32,51 @@ def test_billed_credits_for_zero_cost_is_zero():
     assert billed_credits_for(0.0) == 0
 
 
+@pytest.mark.parametrize(
+    ("actual_cost_eur", "expected"),
+    [
+        ("0.019999", 1),
+        ("0.020000", 1),
+        ("0.020001", 1),
+    ],
+)
+def test_every_positive_cost_around_the_old_rounding_gap_costs_a_credit(
+    actual_cost_eur,
+    expected,
+):
+    assert billed_credits_for(actual_cost_eur) == expected
+
+
+@pytest.mark.parametrize(
+    "actual_cost_eur",
+    [-0.01, "nan", "inf", "-inf", "1e1000000", None, True],
+)
+def test_billed_credits_rejects_invalid_negative_and_nonfinite_costs(
+    actual_cost_eur,
+):
+    with pytest.raises(
+        ValueError,
+        match="finite and non-negative",
+    ):
+        billed_credits_for(actual_cost_eur)
+
+
+def test_invalid_cost_does_not_create_or_mutate_a_credit_account(app):
+    with app.app_context():
+        user = _make_user("invalid-cost@example.com")
+        db.session.commit()
+
+        with pytest.raises(ValueError, match="finite and non-negative"):
+            credit_service.charge(
+                user_id=user.id,
+                action_type="invalid_cost",
+                category="AI_REASONING",
+                actual_cost_eur="nan",
+            )
+
+        assert CreditAccount.query.filter_by(user_id=user.id).count() == 0
+
+
 # ── Account lifecycle ────────────────────────────────────────────────────────
 
 def test_new_account_seeds_a_one_time_introduction_without_a_tier_cap(app):
@@ -277,6 +322,32 @@ def test_settle_quote_returns_unused_credits_and_records_actual_tokens(app):
         assert receipt["output_tokens"] == 80
         assert receipt["model"] == "actual-model"
         assert credit_service.get_or_create_account(user.id).balance == 45
+
+
+def test_settle_quote_keeps_a_minimum_credit_for_positive_provider_cost(app):
+    with app.app_context():
+        user = _make_user("tiny-settlement@example.com")
+        db.session.commit()
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="tiny_quoted_ai",
+            category="AI_REASONING",
+            actual_cost_eur=0.40,
+            input_tokens=4000,
+            output_tokens=8000,
+        )
+        assert allowed is True
+
+        receipt = credit_service.settle_quote(
+            info["entry"]["id"],
+            user.id,
+            actual_cost_eur="0.001",
+            input_tokens=1,
+            output_tokens=1,
+        )
+
+        assert receipt["billed_credits"] == 1
+        assert credit_service.get_or_create_account(user.id).balance == 49
 
 
 @pytest.mark.parametrize(

@@ -6,19 +6,31 @@ from collections import Counter
 from pathlib import Path
 
 from flask import Blueprint, Flask
+from werkzeug.routing import BaseConverter
 
 from src.services.api_usage_audit_service import (
     RETIRED_ENDPOINTS,
     _api_route_map,
     _extract_call_sites,
+    _iter_caller_files,
     _load_retention_manifest,
     _route_pattern,
+    _scan_roots,
     _test_only_route_map_errors,
     build_api_usage_inventory,
 )
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_ROOT = REPOSITORY_ROOT / "changepreneurship-backend"
+
+
+def _extract_local_python_call_sites(source: str, **kwargs):
+    """Keep parser-control tests executable under real Python HTTP semantics."""
+
+    executable_source = source.replace(
+        "'/api/", "'http://localhost:5000/api/"
+    ).replace('"/api/', '"http://localhost:5000/api/')
+    return _extract_call_sites(executable_source, **kwargs)
 
 
 def _application_route_map(*, helpers_enabled: bool) -> dict[tuple[str, str], str]:
@@ -63,6 +75,7 @@ def _application_route_map(*, helpers_enabled: bool) -> dict[tuple[str, str], st
 
 def test_every_registered_api_endpoint_has_a_concrete_caller_or_acceptance_probe(app):
     inventory = build_api_usage_inventory(app, REPOSITORY_ROOT)
+    manifest, manifest_errors = _load_retention_manifest(REPOSITORY_ROOT)
     assert not inventory["unresolved_orphans"], (
         "Registered API endpoints must be wired to the frontend, a worker or "
         "operator script, or an executable acceptance probe. Retire routes "
@@ -72,6 +85,19 @@ def test_every_registered_api_endpoint_has_a_concrete_caller_or_acceptance_probe
     assert not inventory["unregistered_manifest_entries"]
     assert not inventory["redundant_manifest_entries"]
     assert not inventory["retired_endpoints_still_registered"]
+    assert not manifest_errors
+    assert inventory["retention_manifest_entry_count"] == len(manifest)
+    assert inventory["retention_manifest_usage_class_counts"] == dict(
+        sorted(Counter(entry["usage_class"] for entry in manifest.values()).items())
+    )
+    assert inventory["test_only_manifest_entry_count"] == sum(
+        entry["usage_class"] == "test_only" for entry in manifest.values()
+    )
+    assert set(inventory["runtime_caller_counts_by_category"]) <= {
+        "backend_service_or_worker",
+        "frontend",
+        "operator_script",
+    }
     assert inventory["route_method_count"] == len(inventory["routes"])
     assert all(route["retention_reason"] for route in inventory["routes"])
     assert all(route["caller_categories"] for route in inventory["routes"])
@@ -118,37 +144,283 @@ apiService.post('/v1/actions/not-an-int', {})
         relative_path="changepreneurship-enhanced/src/example.js",
     )
     assert {(call.method, call.target) for call in calls} == {
-        ("GET", "/v1/actions/123"),
-        ("POST", "/v1/actions/123/approve"),
-        ("POST", "/v1/actions/not-an-int"),
+        ("GET", "/api/v1/actions/123"),
+        ("POST", "/api/v1/actions/123/approve"),
+        ("POST", "/api/v1/actions/not-an-int"),
     }
 
     matcher = _route_pattern("/api/v1/actions/<int:action_id>")
     assert matcher.fullmatch("/api/v1/actions/123")
-    assert matcher.fullmatch("/v1/actions/<dynamic>")
-    assert not matcher.fullmatch("/v1/actions/123/approve")
-    assert not matcher.fullmatch("/v1/actions/not-an-int")
+    dynamic_calls = _extract_call_sites(
+        "const actionId = selectActionId()\n"
+        "fetch(`/api/v1/actions/${actionId}`)\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/dynamic.js",
+    )
+    assert len(dynamic_calls) == 1
+    assert matcher.fullmatch(dynamic_calls[0].target)
+    assert not matcher.fullmatch("/api/v1/actions/<dynamic>")
+
+    static_numeric_calls = _extract_call_sites(
+        "fetch(`/api/v1/actions/${-1}`)\n"
+        "fetch(`/api/v1/actions/${+1e2}`)\n"
+        "fetch(`/api/v1/actions/${1e309}`)\n"
+        "fetch(`/api/v1/actions/${9007199254740993}`)\n"
+        "fetch(`/api/v1/actions/${0x20000000000001}`)\n"
+        "fetch(`/api/v1/actions/${9007199254740993n}`)\n"
+        "fetch(`/api/v1/actions/${NaN}`)\n"
+        "fetch(`/api/v1/actions/${Infinity}`)\n"
+        "fetch(`/api/v1/actions/${-Infinity}`)\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/static-numeric.js",
+    )
+    assert [call.target for call in static_numeric_calls] == [
+        "/api/v1/actions/-1",
+        "/api/v1/actions/100",
+        "/api/v1/actions/Infinity",
+        "/api/v1/actions/9007199254740992",
+        "/api/v1/actions/9007199254740992",
+        "/api/v1/actions/9007199254740993",
+        "/api/v1/actions/NaN",
+        "/api/v1/actions/Infinity",
+        "/api/v1/actions/-Infinity",
+    ]
+    assert not matcher.fullmatch(static_numeric_calls[0].target)
+    assert matcher.fullmatch(static_numeric_calls[1].target)
+    assert not matcher.fullmatch(static_numeric_calls[2].target)
+    assert matcher.fullmatch(static_numeric_calls[3].target)
+    assert matcher.fullmatch(static_numeric_calls[4].target)
+    assert matcher.fullmatch(static_numeric_calls[5].target)
+    assert all(
+        not matcher.fullmatch(call.target) for call in static_numeric_calls[6:]
+    )
+
+    shadowed_nonfinite_calls = _extract_call_sites(
+        "function load(Infinity, NaN) {\n"
+        "  fetch(`/api/v1/actions/${Infinity}`)\n"
+        "  fetch(`/api/v1/actions/${NaN}`)\n"
+        "}\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/shadowed-nonfinite.js",
+    )
+    assert len(shadowed_nonfinite_calls) == 2
+    assert all(matcher.fullmatch(call.target) for call in shadowed_nonfinite_calls)
+
+    unsupported_static_calls = _extract_call_sites(
+        "fetch(`/api/v1/actions/${1 + 2}`)\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/unsupported-static.js",
+    )
+    assert unsupported_static_calls == []
+
+    line_continuation_source = (
+        "if ('"
+        + "\\"
+        + "\n"
+        + "') fetch('/api/v1/actions/123')\n"
+        + "fetch('/api/v1/actions/"
+        + "\\"
+        + "\n"
+        + "123')\n"
+    )
+    line_continuation_calls = _extract_call_sites(
+        line_continuation_source,
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/line-continuation.js",
+    )
+    assert [call.target for call in line_continuation_calls] == [
+        "/api/v1/actions/123"
+    ]
+
+    string_matcher = _route_pattern("/api/v1/items/<item>")
+    assert not string_matcher.fullmatch("/api/v1/items/a%2Fb")
+    assert not string_matcher.fullmatch("/api/v1/items/a%2fb?ignored=yes")
+    assert string_matcher.fullmatch("/api/v1/items/a%5Cb#ignored")
+    assert string_matcher.fullmatch(r"/api/v1/items/a\b")
+    assert string_matcher.fullmatch("/api/v1/items/value?ignored=yes#fragment")
+    assert not _route_pattern("/api/v1/items/a%3Fb").fullmatch(
+        "/api/v1/items/a%3Fb"
+    )
+    assert _route_pattern("/api/v1/items/a?b").fullmatch("/api/v1/items/a%3Fb")
+    assert _route_pattern("/api/v1/items/a#b").fullmatch("/api/v1/items/a%23b")
+    assert _route_pattern("/api/v1/items/a%b").fullmatch("/api/v1/items/a%25b")
+    assert _route_pattern("/api/v1/items/a%25b").fullmatch(
+        "/api/v1/items/a%2525b"
+    )
+    assert _route_pattern("/api/v1/items/€").fullmatch(
+        "/api/v1/items/%E2%82%AC"
+    )
+
+    transport_semantics_calls = _extract_call_sites(
+        "fetch('/v1/actions/123')\n"
+        "fetch(`${API_BASE_URL}/v1/actions/123`)\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/transport-semantics.js",
+    )
+    assert [call.target for call in transport_semantics_calls] == [
+        "/v1/actions/123",
+        "/api/v1/actions/123",
+    ]
+    assert not matcher.fullmatch(transport_semantics_calls[0].target)
+    assert matcher.fullmatch(transport_semantics_calls[1].target)
+
+    literal_interpolation_calls = _extract_call_sites(
+        "fetch('/api/v1/actions/${actionId}')\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/literal-interpolation.js",
+    )
+    assert len(literal_interpolation_calls) == 1
+    assert not matcher.fullmatch(literal_interpolation_calls[0].target)
+
+    literal_sentinel_calls = _extract_local_python_call_sites(
+        "import requests\n"
+        "requests.get('/api/v1/actions/\\x00api-audit-dynamic\\x00')\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/literal-sentinel.py",
+    )
+    assert len(literal_sentinel_calls) == 1
+    assert not matcher.fullmatch(literal_sentinel_calls[0].target)
+
+    composed_literal_sentinel_calls = _extract_local_python_call_sites(
+        "import requests\n"
+        "requests.get('/api/v1/actions/' + "
+        "'\\x00api-audit-' + 'dynamic\\x00')\n"
+        "requests.get(f\"/api/v1/actions/"
+        "\\x00api-audit-{'dynamic'}\\x00\")\n"
+        "requests.get('/api/v1/actions/{}{}'.format("
+        "'\\x00api-audit-', 'dynamic\\x00'))\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/composed-literal-sentinel.py",
+    )
+    assert len(composed_literal_sentinel_calls) == 3
+    assert all(
+        not matcher.fullmatch(call.target)
+        for call in composed_literal_sentinel_calls
+    )
+
+    joined_literal_sentinel_calls = _extract_local_python_call_sites(
+        "import requests\n"
+        "requests.get(''.join(["
+        "'/api/v1/actions/\\x00api-audit-', 'dynamic\\x00']))\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/joined-literal-sentinel.py",
+    )
+    assert not joined_literal_sentinel_calls
+
+    complex_format_calls = _extract_local_python_call_sites(
+        "import requests\n"
+        "width = select_width()\n"
+        "requests.get('/api/v1/actions/{:{}}'.format(12, width))\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/complex-format.py",
+    )
+    assert not complex_format_calls
+
+    nested_dynamic_calls = _extract_local_python_call_sites(
+        "import requests\n"
+        "runtime_id = select_runtime_id()\n"
+        "segment = f'{runtime_id}'\n"
+        "requests.get(f'/api/v1/actions/{segment}')\n"
+        "requests.get('/api/v1/actions/{}'.format(segment))\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/nested-dynamic.py",
+    )
+    assert len(nested_dynamic_calls) == 2
+    assert all(matcher.fullmatch(call.target) for call in nested_dynamic_calls)
+    assert not matcher.fullmatch("/api/v1/actions/123/approve")
+    assert not matcher.fullmatch("/api/v1/actions/not-an-int")
+
+    escaped_child_calls = _extract_call_sites(
+        r"fetch('/api/v1/actions/123\u002Fapprove', {method: 'POST'})" "\n",
+        suffix=".js",
+        category="frontend",
+        relative_path="changepreneurship-enhanced/src/escaped-child.js",
+    )
+    assert [(call.method, call.target) for call in escaped_child_calls] == [
+        ("POST", "/api/v1/actions/123/approve")
+    ]
+    assert not matcher.fullmatch(escaped_child_calls[0].target)
 
     float_matcher = _route_pattern("/api/v1/scores/<float:value>")
-    assert float_matcher.fullmatch("/v1/scores/1.5")
-    assert not float_matcher.fullmatch("/v1/scores/1")
+    assert float_matcher.fullmatch("/api/v1/scores/1.5")
+    assert not float_matcher.fullmatch("/api/v1/scores/1")
 
     uuid_matcher = _route_pattern("/api/v1/items/<uuid:item_id>")
     assert uuid_matcher.fullmatch(
-        "/v1/items/00000000-0000-0000-0000-000000000000"
+        "/api/v1/items/00000000-0000-0000-0000-000000000000"
     )
 
     path_matcher = _route_pattern("/api/v1/files/<path:filename>")
-    assert path_matcher.fullmatch("/v1/files/one/two.txt")
-    assert not path_matcher.fullmatch("/v1/files//two.txt")
+    assert path_matcher.fullmatch("/api/v1/files/one/two.txt")
+    assert not path_matcher.fullmatch("/api/v1/files//two.txt")
+
+    bounded_int_matcher = _route_pattern(
+        "/api/v1/bounded/<int(min=10,max=20):item_id>"
+    )
+    assert bounded_int_matcher.fullmatch("/api/v1/bounded/10")
+    assert bounded_int_matcher.fullmatch("/api/v1/bounded/20")
+    assert not bounded_int_matcher.fullmatch("/api/v1/bounded/9")
+    assert not bounded_int_matcher.fullmatch("/api/v1/bounded/21")
+
+    class EvenIntConverter(BaseConverter):
+        regex = r"\d+"
+
+        def to_python(self, value):
+            parsed = int(value)
+            if parsed % 2:
+                raise ValueError("odd values are outside this route contract")
+            return parsed
+
+    custom_app = Flask("custom-converter")
+    custom_app.url_map.converters["even_int"] = EvenIntConverter
+
+    @custom_app.get("/api/v1/custom/<even_int:item_id>")
+    def custom_converter_route(item_id):
+        return {"item_id": item_id}
+
+    custom_rule = next(
+        rule
+        for rule in custom_app.url_map.iter_rules()
+        if rule.rule.startswith("/api/v1/custom/")
+    )
+    custom_matcher = _route_pattern(custom_rule)
+    assert custom_matcher.fullmatch("/api/v1/custom/12")
+    assert not custom_matcher.fullmatch("/api/v1/custom/11")
 
     frontend = tmp_path / "changepreneurship-enhanced" / "src"
     frontend.mkdir(parents=True)
     (frontend / "example.js").write_text(source, encoding="utf-8")
+    (frontend / "custom.js").write_text(
+        "import apiService from './services/api.js'\n"
+        "apiService.get('/v1/custom/12')\n",
+        encoding="utf-8",
+    )
     (frontend / "example.test.js").write_text(
         "apiService.post('/v1/actions/123', {})\n",
         encoding="utf-8",
     )
+    for test_name in (
+        "example_test.js",
+        "example-test.js",
+        "test-example.js",
+    ):
+        (frontend / test_name).write_text(
+            "import apiService from './services/api.js'\n"
+            "apiService.post('/v1/actions/123', {})\n",
+            encoding="utf-8",
+        )
     frontend_tests = frontend / "tests"
     frontend_tests.mkdir()
     (frontend_tests / "negative.js").write_text(
@@ -174,6 +446,10 @@ apiService.post('/v1/actions/not-an-int', {})
         "import requests\nrequests.post('/api/v1/actions/123')\n",
         encoding="utf-8",
     )
+    (scripts / "negative.Tests.ps1").write_text(
+        "Invoke-RestMethod -Uri '/api/v1/actions/123' -Method POST\n",
+        encoding="utf-8",
+    )
     backend_src_tests = tmp_path / "changepreneurship-backend" / "src" / "tests"
     backend_src_tests.mkdir(parents=True)
     (backend_src_tests / "test_client.py").write_text(
@@ -185,6 +461,10 @@ apiService.post('/v1/actions/not-an-int', {})
         json.dumps({"schema_version": 1, "contracts": []}),
         encoding="utf-8",
     )
+    custom_inventory = build_api_usage_inventory(custom_app, tmp_path)
+    assert not custom_inventory["unresolved_orphans"]
+    assert custom_inventory["routes"][0]["usage_class"] == "frontend"
+
     fake_app = Flask(__name__)
 
     @fake_app.post("/api/v1/actions/<int:action_id>")
@@ -197,6 +477,90 @@ apiService.post('/v1/actions/not-an-int', {})
             "endpoint": "action_parent",
             "method": "POST",
             "path": "/api/v1/actions/<int:action_id>",
+        }
+    ]
+
+
+def test_api_service_wrapper_requires_a_runtime_consumer(tmp_path):
+    frontend = tmp_path / "changepreneurship-enhanced" / "src"
+    services = frontend / "services"
+    services.mkdir(parents=True)
+    (services / "api.js").write_text(
+        "class ApiService {\n"
+        "  getWrapperOnlyResource() {\n"
+        "    return this.get('/v1/wrapper-only')\n"
+        "  }\n"
+        "  checkApiHealth() {\n"
+        "    return fetch(`${API_BASE_URL}/health`)\n"
+        "  }\n"
+        "}\n"
+        "export default new ApiService()\n",
+        encoding="utf-8",
+    )
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "API_RETENTION_MANIFEST.json").write_text(
+        json.dumps({"schema_version": 1, "contracts": []}),
+        encoding="utf-8",
+    )
+    app = Flask("wrapper-reachability")
+
+    @app.get("/api/v1/wrapper-only")
+    def wrapper_only_resource():
+        return {"resource": []}
+
+    @app.get("/api/health")
+    def api_health():
+        return {"status": "healthy"}
+
+    inventory = build_api_usage_inventory(app, tmp_path)
+    assert inventory["unresolved_orphans"] == [
+        {"endpoint": "api_health", "method": "GET", "path": "/api/health"},
+        {
+            "endpoint": "wrapper_only_resource",
+            "method": "GET",
+            "path": "/api/v1/wrapper-only",
+        },
+    ]
+
+    (frontend / "consumer.js").write_text(
+        "import apiService from './services/api.js'\n"
+        "apiService.getWrapperOnlyResource()\n",
+        encoding="utf-8",
+    )
+    inventory = build_api_usage_inventory(app, tmp_path)
+    assert inventory["unresolved_orphans"] == [
+        {"endpoint": "api_health", "method": "GET", "path": "/api/health"}
+    ]
+    wrapper_route = next(
+        route
+        for route in inventory["routes"]
+        if route["path"] == "/api/v1/wrapper-only"
+    )
+    assert wrapper_route["usage_class"] == "frontend"
+    assert wrapper_route["references"] == [
+        {
+            "category": "frontend",
+            "path": "changepreneurship-enhanced/src/services/api.js",
+            "line": 3,
+        }
+    ]
+
+    (frontend / "health-consumer.js").write_text(
+        "import apiService from './services/api.js'\n"
+        "apiService.checkApiHealth()\n",
+        encoding="utf-8",
+    )
+    inventory = build_api_usage_inventory(app, tmp_path)
+    assert not inventory["unresolved_orphans"]
+    health_route = next(
+        route for route in inventory["routes"] if route["path"] == "/api/health"
+    )
+    assert health_route["references"] == [
+        {
+            "category": "frontend",
+            "path": "changepreneurship-enhanced/src/services/api.js",
+            "line": 6,
         }
     ]
 
@@ -239,6 +603,10 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "apiService.request('/api/v1/created', {method: 'POST'})\n"
         "apiService.request('/api/v1/spread-only', {...options})\n"
         "apiService.request('/api/v1/shorthand', {method})\n"
+        "apiService.request('/api/v1/computed-method', "
+        "{['method']: 'POST'})\n"
+        "apiService.request('/api/v1/getter-method', "
+        "{get method() { return 'POST' }})\n"
         "apiService.request('/api/v1/duplicate', "
         "{method: 'GET', method: 'POST'})\n"
         "apiService.request('/api/v1/late-spread', "
@@ -252,11 +620,31 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "const externalTransport = axios.create("
         "{baseURL: 'https://evil.example'})\n"
         "externalTransport.get('/api/v1/external-factory')\n"
+        "const protocolRelativeTransport = axios.create("
+        "{baseURL: '//evil.example'})\n"
+        "protocolRelativeTransport.get('/api/v1/protocol-relative-factory')\n"
+        "const deceptiveLocalTransport = axios.create("
+        "{baseURL: 'https://evil.example\\\\@localhost'})\n"
+        "deceptiveLocalTransport.get('/api/v1/deceptive-local-factory')\n"
         "const dynamicTransport = axios.create({baseURL})\n"
         "dynamicTransport.get('/api/v1/dynamic-factory')\n"
         "const localTransport = axios.create("
         "{baseURL: 'http://localhost:5000'})\n"
         "localTransport.get('/api/v1/local-factory')\n"
+        "const prefixedTransport = axios.create("
+        "{baseURL: 'http://localhost:5000/prefix'})\n"
+        "prefixedTransport.get('/api/v1/prefixed-factory')\n"
+        "prefixedTransport.get('../api/v1/dot-segment-factory')\n"
+        "prefixedTransport.get('%2e%2e/api/v1/encoded-dot-factory')\n"
+        "const relativePrefixedTransport = axios.create("
+        "{baseURL: '/relative-prefix'})\n"
+        "relativePrefixedTransport.get('/api/v1/relative-prefixed-factory')\n"
+        "const wrongPortTransport = axios.create("
+        "{baseURL: 'http://localhost:5999'})\n"
+        "wrongPortTransport.get('/api/v1/wrong-port-factory')\n"
+        "const wrongSchemeTransport = axios.create("
+        "{baseURL: 'https://localhost:5000'})\n"
+        "wrongSchemeTransport.get('/api/v1/wrong-scheme-factory')\n"
         "const commonjsAxios = require('axios')\n"
         "commonjsAxios.get('/api/v1/commonjs')\n"
         "function shadowedRequire(require) {\n"
@@ -322,30 +710,42 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "conciseDeferredClient = apiService\n"
         "conciseDeferredClient.get('/api/v1/concise-deferred-after')\n"
         "transport.get('https://evil.example/api/v1/external')\n"
+        "transport.get('//evil.example/api/v1/protocol-relative')\n"
+        "transport.get('https://evil.example\\\\@localhost/api/v1/deceptive-local')\n"
         "transport.get('http://localhost:5000/api/v1/local')\n"
+        "transport.get('http://localhost:5999/api/v1/wrong-port')\n"
+        "transport.get('https://localhost:5000/api/v1/wrong-scheme')\n"
+        "fetch(`/api/v1/static-template/${'not-an-int'}`)\n"
+        "fetch(`/api/v1/static-template/${123}`)\n"
         "const example = \"apiService.post('/api/v1/items')\"\n",
         suffix=".js",
         category="frontend",
         relative_path="changepreneurship-enhanced/src/example.js",
     )
     assert {(call.method, call.target) for call in javascript_calls} == {
-        ("GET", "/api/v1/before-shadow"),
-        ("GET", "/api/v1/reassigned-before"),
-        ("GET", "/api/v1/after-shadow"),
-        ("GET", "/api/v1/after-loop-shadow"),
+        ("GET", "/api/api/v1/before-shadow"),
+        ("GET", "/api/api/v1/reassigned-before"),
+        ("GET", "/api/api/v1/after-shadow"),
+        ("GET", "/api/api/v1/after-loop-shadow"),
         ("GET", "/api/v1/after-loop-fetch-shadow"),
         ("GET", "/api/v1/nested"),
         ("GET", "/api/v1/global"),
-        ("GET", "/api/v1/after-recoverable-jsx-error"),
+        ("GET", "/api/api/v1/after-recoverable-jsx-error"),
         ("GET", "/api/v1/local"),
         ("GET", "/api/v1/local-factory"),
+        ("GET", "/prefix/api/v1/prefixed-factory"),
+        ("GET", "/api/v1/dot-segment-factory"),
+        ("GET", "/api/v1/encoded-dot-factory"),
+        ("GET", "/relative-prefix/api/v1/relative-prefixed-factory"),
         ("GET", "/api/v1/commonjs"),
-        ("GET", "/api/v1/deferred-inside"),
-        ("POST", "/api/v1/created"),
-        ("POST", "/api/v1/duplicate"),
+        ("GET", "/api/api/v1/deferred-inside"),
+        ("GET", "/api/v1/static-template/not-an-int"),
+        ("GET", "/api/v1/static-template/123"),
+        ("POST", "/api/api/v1/created"),
+        ("POST", "/api/api/v1/duplicate"),
         ("POST", "/api/v1/transport"),
-        ("PATCH", "/api/v1/late-method"),
-        ("GET", "/api/v1/uppercase-key"),
+        ("PATCH", "/api/api/v1/late-method"),
+        ("GET", "/api/api/v1/uppercase-key"),
     }
 
     reassigned_global_calls = _extract_call_sites(
@@ -440,7 +840,53 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     )
     assert fake_service_calls == []
 
-    python_calls = _extract_call_sites(
+    python_transport_semantics_calls = _extract_call_sites(
+        "import httpx\n"
+        "import requests\n"
+        "requests.get('/api/v1/requests-relative')\n"
+        "requests.get('http://localhost:5000/api/v1/requests-absolute')\n"
+        "requests.get(' http://localhost:5000/api/v1/requests-leading')\n"
+        "requests.get('http://localhost:5000/api/v1/requests-trailing ')\n"
+        "requests.Session().get('/api/v1/session-relative')\n"
+        "requests.Session().get("
+        "'http://localhost:5000/api/v1/session-absolute')\n"
+        "httpx.get('/api/v1/httpx-relative')\n"
+        "httpx.get('http://localhost:5000/api/v1/httpx-absolute')\n"
+        "httpx.get(' http://localhost:5000/api/v1/httpx-leading')\n"
+        "httpx.get('http://localhost:5000/api/v1/httpx-trailing ')\n"
+        "no_base = httpx.Client()\n"
+        "no_base.get('/api/v1/no-base-relative')\n"
+        "no_base.get('http://localhost:5000/api/v1/no-base-absolute')\n"
+        "prefixed = httpx.Client("
+        "base_url='http://localhost:5000/prefix')\n"
+        "prefixed.get('/api/v1/prefixed')\n"
+        "prefixed.get('../api/v1/httpx-dot-segment')\n"
+        "prefixed.get(' /api/v1/httpx-leading-relative')\n"
+        "prefixed.get('/api/v1/httpx-trailing-relative ')\n"
+        "prefixed.get('ftp://localhost:5000/api/v1/unsupported-scheme')\n"
+        "external = httpx.Client(base_url='https://evil.example/prefix')\n"
+        "external.get('/api/v1/external')\n",
+        suffix=".py",
+        category="backend_service_or_worker",
+        relative_path="changepreneurship-backend/src/transport-semantics.py",
+    )
+    assert {
+        (call.method, call.target) for call in python_transport_semantics_calls
+    } == {
+        ("GET", "/api/v1/requests-absolute"),
+        ("GET", "/api/v1/requests-leading"),
+        ("GET", "/api/v1/requests-trailing "),
+        ("GET", "/api/v1/session-absolute"),
+        ("GET", "/api/v1/httpx-absolute"),
+        ("GET", "/api/v1/httpx-trailing "),
+        ("GET", "/api/v1/no-base-absolute"),
+        ("GET", "/prefix/api/v1/prefixed"),
+        ("GET", "/api/v1/httpx-dot-segment"),
+        ("GET", "/prefix/ /api/v1/httpx-leading-relative"),
+        ("GET", "/prefix/api/v1/httpx-trailing-relative "),
+    }
+
+    python_calls = _extract_local_python_call_sites(
         "mapping.get('/api/v1/items')\n"
         "cache_client.get('/api/v1/items')\n"
         "import httpx\n"
@@ -545,8 +991,18 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "external_client.get('/api/v1/external-client')\n"
         "local_client = httpx.Client(base_url='http://localhost:5000')\n"
         "local_client.get('/api/v1/local-client')\n"
+        "session_client = outbound_http.Session()\n"
+        "session_client.post('/api/v1/session-client')\n"
+        "with httpx.Client(base_url='http://localhost:5000') as scoped_client:\n"
+        "    scoped_client.put('/api/v1/scoped-client')\n"
+        "async def use_async_client():\n"
+        "    async with httpx.AsyncClient() as async_client:\n"
+        "        await async_client.delete('/api/v1/async-client')\n"
         "outbound_http.get('https://evil.example/api/v1/external')\n"
-        "outbound_http.get('http://127.0.0.1:5000/api/v1/local')\n",
+        "outbound_http.get('http://127.0.0.1:5000/api/v1/local')\n"
+        "outbound_http.get(f\"/api/v1/static-f/{'not-an-int'}\")\n"
+        "outbound_http.get('/api/v1/static-format/{}'.format('not-an-int'))\n"
+        "outbound_http.get(f'/api/v1/static-f/{123}')\n",
         suffix=".py",
         category="backend_service_or_worker",
         relative_path="changepreneurship-backend/src/example.py",
@@ -564,13 +1020,19 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         ("DELETE", "/api/v1/request-keyword"),
         ("GET", "/api/v1/url-keyword"),
         ("GET", "/api/v1/local-client"),
+        ("POST", "/api/v1/session-client"),
+        ("PUT", "/api/v1/scoped-client"),
+        ("DELETE", "/api/v1/async-client"),
         ("GET", "/api/v1/local"),
+        ("GET", "/api/v1/static-f/not-an-int"),
+        ("GET", "/api/v1/static-format/not-an-int"),
+        ("GET", "/api/v1/static-f/123"),
         ("GET", "/api/v1/consistent-import"),
         ("GET", "/api/v1/loop-inside"),
         ("GET", "/api/v1/try-inside"),
     }
 
-    deferred_python_reassignment_calls = _extract_call_sites(
+    deferred_python_reassignment_calls = _extract_local_python_call_sites(
         "import requests as outbound_http\n"
         "def deferred_request():\n"
         "    outbound_http.get('/api/v1/python-deferred-late-reassignment')\n"
@@ -582,7 +1044,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     )
     assert deferred_python_reassignment_calls == []
 
-    deferred_generator_reassignment_calls = _extract_call_sites(
+    deferred_generator_reassignment_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "gen = (client.get('/api/v1/generator-late') for _ in [1])\n"
         "client = object()\n"
@@ -593,7 +1055,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     )
     assert deferred_generator_reassignment_calls == []
 
-    failed_match_guard_capture_calls = _extract_call_sites(
+    failed_match_guard_capture_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "value = {'client': object()}\n"
         "match value:\n"
@@ -607,7 +1069,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     )
     assert failed_match_guard_capture_calls == []
 
-    try_finally_reassignment_calls = _extract_call_sites(
+    try_finally_reassignment_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "try:\n"
         "    client = object()\n"
@@ -621,7 +1083,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     )
     assert try_finally_reassignment_calls == []
 
-    stable_try_finally_calls = _extract_call_sites(
+    stable_try_finally_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "try:\n"
         "    may_raise()\n"
@@ -635,7 +1097,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         ("GET", "/api/v1/python-finally-stable"),
     }
 
-    convergent_try_calls = _extract_call_sites(
+    convergent_try_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "try:\n"
         "    client = object()\n"
@@ -652,7 +1114,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         ("GET", "/api/v1/python-try-convergent"),
     }
 
-    else_finally_reassignment_calls = _extract_call_sites(
+    else_finally_reassignment_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "try:\n"
         "    pass\n"
@@ -668,7 +1130,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     )
     assert else_finally_reassignment_calls == []
 
-    handler_finally_reassignment_calls = _extract_call_sites(
+    handler_finally_reassignment_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "try:\n"
         "    may_raise()\n"
@@ -684,7 +1146,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     )
     assert handler_finally_reassignment_calls == []
 
-    try_star_finally_reassignment_calls = _extract_call_sites(
+    try_star_finally_reassignment_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "try:\n"
         "    may_raise_group()\n"
@@ -700,7 +1162,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     )
     assert try_star_finally_reassignment_calls == []
 
-    while_condition_reentry_calls = _extract_call_sites(
+    while_condition_reentry_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "while client.get('/api/v1/python-while-condition'):\n"
         "    client = object()\n",
@@ -725,7 +1187,9 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "  -Method POST\n"
         "Invoke-WebRequest -Uri '/api/v1/quoted-method' -Method 'PATCH'\n"
         "Invoke-WebRequest -Uri '/api/v1/dynamic-method' -Method $method\n"
+        "Invoke-WebRequest -Uri $uri -Method POST\n"
         "Invoke-WebRequest -Uri 'https://evil.example/api/v1/external' -Method GET\n"
+        "Invoke-WebRequest -Uri http://localhost:5000/api/v1/unquoted -Method PUT\n"
         "Invoke-RestMethod; Write-Host -Uri '/api/v1/later-command' -Method POST\n"
         "Invoke-RestMethod -Uri '/api/v1/items' -Method POST\n",
         suffix=".ps1",
@@ -735,12 +1199,160 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
     assert {(call.method, call.target) for call in powershell_calls} == {
         ("POST", "/api/v1/continued"),
         ("PATCH", "/api/v1/quoted-method"),
+        ("PUT", "/api/v1/unquoted"),
         ("POST", "/api/v1/items")
     }
 
 
+def _extract_powershell_test_pairs(source):
+    calls = _extract_call_sites(
+        source,
+        suffix=".ps1",
+        category="operator_script",
+        relative_path="scripts/example.ps1",
+    )
+    return [(call.method, call.target) for call in calls]
+
+
+def test_powershell_extractor_honors_here_string_terminators():
+    calls = _extract_powershell_test_pairs(
+        "$single = @'\n"
+        "  '@\n"
+        "Invoke-RestMethod -Uri '/api/v1/still-single-here' -Method POST\n"
+        "'@\n"
+        '$double = @"\n'
+        '  "@\n'
+        "Invoke-WebRequest -Uri '/api/v1/still-double-here' -Method PUT\n"
+        '"@\n'
+        "$single_trailing = @'\n"
+        "content\n"
+        "'@; Invoke-RestMethod -Uri '/api/v1/after-single-here' -Method POST\n"
+        '$double_trailing = @"\n'
+        "content\n"
+        '"@; Invoke-WebRequest -Uri \'/api/v1/after-double-here\' -Method PUT\n'
+    )
+
+    assert calls == [
+        ("POST", "/api/v1/after-single-here"),
+        ("PUT", "/api/v1/after-double-here"),
+    ]
+
+
+def test_powershell_extractor_respects_command_boundaries():
+    calls = _extract_powershell_test_pairs(
+        "Invoke-RestMethod -Uri '/api/v1/first' -Method GET && "
+        "Invoke-WebRequest -Uri '/api/v1/second' -Method POST\n"
+        "Invoke-RestMethod -Uri '/api/v1/default' && Send-Thing -Method POST\n"
+        "$grouped = (Invoke-RestMethod -Uri '/api/v1/grouped') -and "
+        "(Send-Thing -Method PATCH)\n"
+        "Invoke-RestMethod -Uri '/api/v1/background' & Send-Thing -Method PUT\n"
+        "MyInvoke-WebRequest -Uri '/api/v1/prefixed' -Method DELETE\n"
+    )
+
+    assert calls == [
+        ("GET", "/api/v1/first"),
+        ("POST", "/api/v1/second"),
+        ("GET", "/api/v1/default"),
+        ("GET", "/api/v1/grouped"),
+        ("GET", "/api/v1/background"),
+    ]
+
+
+def test_powershell_extractor_supports_real_invocation_forms():
+    calls = _extract_powershell_test_pairs(
+        ". Invoke-RestMethod -Uri '/api/v1/dot-invoke' -Method PATCH\n"
+        "return Invoke-WebRequest -Uri '/api/v1/returned' -Method DELETE\n"
+        "Microsoft.PowerShell.Utility\\Invoke-WebRequest "
+        "-Uri '/api/v1/qualified' -Method POST\n"
+    )
+
+    assert calls == [
+        ("PATCH", "/api/v1/dot-invoke"),
+        ("DELETE", "/api/v1/returned"),
+        ("POST", "/api/v1/qualified"),
+    ]
+
+
+def test_powershell_extractor_supports_colon_parameters_without_get_fallback():
+    calls = _extract_powershell_test_pairs(
+        "Invoke-WebRequest -Uri '/api/v1/dynamic-colon' -Method:$method\n"
+        "Invoke-WebRequest -Uri:'/api/v1/literal-colon' -Method:POST\n"
+        "Invoke-RestMethod -Url:'/api/v1/url-colon' -Method:'PATCH'\n"
+        "Invoke-RestMethod -Uri:<# target\n"
+        "gap #>'/api/v1/colon-commented' -Method:<# method\n"
+        "gap #>POST\n"
+    )
+
+    assert calls == [
+        ("POST", "/api/v1/literal-colon"),
+        ("PATCH", "/api/v1/url-colon"),
+        ("POST", "/api/v1/colon-commented"),
+    ]
+
+
+def test_powershell_extractor_supports_option_value_line_continuations():
+    calls = _extract_powershell_test_pairs(
+        "Invoke-RestMethod -Uri `\n"
+        "  '/api/v1/continued-value' -Method `\n"
+        "  POST\n"
+    )
+
+    assert calls == [("POST", "/api/v1/continued-value")]
+
+
+def test_powershell_extractor_handles_multiline_comments_and_code_escapes():
+    calls = _extract_powershell_test_pairs(
+        "Invoke-RestMethod <#\n"
+        "comment\n"
+        "#> -Uri '/api/v1/after-block' -Method POST\n"
+        "Invoke-RestMethod -Uri <# target gap\n"
+        "still target gap #> '/api/v1/comment-separated' "
+        "-Method <# method gap #> POST\n"
+        "Write-Host foo`#bar; "
+        "Invoke-RestMethod -Uri '/api/v1/after-hash' -Method PATCH\n"
+        "Write-Host `\"text`\"; "
+        "Invoke-WebRequest -Uri '/api/v1/after-quote' -Method PUT\n"
+    )
+
+    assert calls == [
+        ("POST", "/api/v1/after-block"),
+        ("POST", "/api/v1/comment-separated"),
+        ("PATCH", "/api/v1/after-hash"),
+        ("PUT", "/api/v1/after-quote"),
+    ]
+
+
+def test_powershell_extractor_rejects_incomplete_and_embedded_options():
+    calls = _extract_powershell_test_pairs(
+        "Invoke-RestMethod -Uri '/api/v1/missing-method-value' -Method\n"
+        "Invoke-RestMethod -Uri '/api/v1/dynamic-comment-method' "
+        "-Method <# unresolved #> $verb\n"
+        "Invoke-RestMethod -OtherUri '/api/v1/not-a-uri-option' -Method POST\n"
+        "Invoke-RestMethod -Uri '/api/v1/default-get' -Fake-Method POST\n"
+        "$Invoke-RestMethod -Uri '/api/v1/variable-name' -Method DELETE\n"
+        "Some.Invoke-WebRequest -Uri '/api/v1/member-suffix' -Method POST\n"
+        ".\\Invoke-RestMethod -Uri '/api/v1/path-suffix' -Method POST\n"
+        "Write-Host Invoke-WebRequest -Uri '/api/v1/argument-command' "
+        "-Method POST\n"
+        "Write-Host foo`#Invoke-RestMethod -Uri '/api/v1/false-hash' "
+        "-Method POST\n"
+        "Write-Host `\"Invoke-WebRequest -Uri '/api/v1/false-quote' "
+        "-Method POST `\"\n"
+        "Invoke-RestMethod -Uri '/api/v1/nested-method' "
+        "(Send-Thing -Method POST)\n"
+        "Invoke-RestMethod -Uri '/api/v1/nested-brace-method' "
+        "{ Send-Thing -Method PUT }\n"
+    )
+
+    assert calls == [
+        ("GET", "/api/v1/default-get"),
+        ("GET", "/api/v1/nested-method"),
+        ("GET", "/api/v1/nested-brace-method"),
+    ]
+
+
 def test_call_extractors_ignore_statically_unreachable_calls():
-    python_calls = _extract_call_sites(
+    python_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "def return_case():\n"
         "    return\n"
@@ -784,7 +1396,7 @@ def test_call_extractors_ignore_statically_unreachable_calls():
     )
     assert javascript_calls == []
 
-    python_constant_dead_calls = _extract_call_sites(
+    python_constant_dead_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "if False:\n"
         "    client.get('/api/v1/dead-if')\n"
@@ -793,6 +1405,15 @@ def test_call_extractors_ignore_statically_unreachable_calls():
         "False and client.get('/api/v1/dead-and')\n"
         "True or client.get('/api/v1/dead-or')\n"
         "client.get('/api/v1/dead-ifexp') if False else None\n"
+        "if 0:\n"
+        "    client.get('/api/v1/dead-zero-if')\n"
+        "if None:\n"
+        "    client.get('/api/v1/dead-none-if')\n"
+        "if '':\n"
+        "    client.get('/api/v1/dead-empty-string-if')\n"
+        "0 and client.get('/api/v1/dead-zero-and')\n"
+        "for item in []:\n"
+        "    client.get('/api/v1/dead-empty-loop')\n"
         "def dead_after_constant_if():\n"
         "    if True:\n"
         "        return\n"
@@ -826,6 +1447,12 @@ def test_call_extractors_ignore_statically_unreachable_calls():
         "false && apiService.get('/api/v1/dead-and')\n"
         "true || apiService.get('/api/v1/dead-or')\n"
         "false ? apiService.get('/api/v1/dead-ternary') : null\n"
+        "if (0) { apiService.get('/api/v1/dead-zero-if') }\n"
+        "if (null) { apiService.get('/api/v1/dead-null-if') }\n"
+        "if ('') { apiService.get('/api/v1/dead-empty-string-if') }\n"
+        "0 && apiService.get('/api/v1/dead-zero-and')\n"
+        "for (const item of []) { "
+        "apiService.get('/api/v1/dead-empty-loop') }\n"
         "function deadAfterConstantIf() {\n"
         "  if (true) { return }\n"
         "  apiService.get('/api/v1/dead-after-if')\n"
@@ -846,7 +1473,7 @@ def test_call_extractors_ignore_statically_unreachable_calls():
     )
     assert javascript_constant_dead_calls == []
 
-    python_live_calls = _extract_call_sites(
+    python_live_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "def maybe(flag):\n"
         "    if flag:\n"
@@ -868,20 +1495,20 @@ def test_call_extractors_ignore_statically_unreachable_calls():
 
     javascript_live_calls = _extract_call_sites(
         "import apiService from './services/api.js'\n"
-        "if (true) { apiService.get('/api/v1/live-if') }\n"
-        "false || apiService.get('/api/v1/live-or')\n"
-        "true && apiService.get('/api/v1/live-and')\n"
-        "true ? apiService.get('/api/v1/live-ternary') : null\n"
+        "if (true) { apiService.get('/v1/live-if') }\n"
+        "false || apiService.get('/v1/live-or')\n"
+        "true && apiService.get('/v1/live-and')\n"
+        "true ? apiService.get('/v1/live-ternary') : null\n"
         "function outer() {\n"
         "  return\n"
-        "  function inner() { apiService.get('/api/v1/live-inner') }\n"
+        "  function inner() { apiService.get('/v1/live-inner') }\n"
         "}\n"
         "function maybe(flag) {\n"
         "  if (flag) { return }\n"
-        "  apiService.get('/api/v1/live-maybe')\n"
+        "  apiService.get('/v1/live-maybe')\n"
         "}\n"
         "function finallyCase() {\n"
-        "  try { return } finally { apiService.get('/api/v1/live-finally') }\n"
+        "  try { return } finally { apiService.get('/v1/live-finally') }\n"
         "}\n",
         suffix=".js",
         category="frontend",
@@ -897,7 +1524,7 @@ def test_call_extractors_ignore_statically_unreachable_calls():
         ("GET", "/api/v1/live-finally"),
     }
 
-    python_live_after_dead_write_calls = _extract_call_sites(
+    python_live_after_dead_write_calls = _extract_local_python_call_sites(
         "import requests as client\n"
         "if False:\n"
         "    client = object()\n"
@@ -927,17 +1554,17 @@ def test_call_extractors_ignore_statically_unreachable_calls():
         "import apiService from './services/api.js'\n"
         "let client = apiService\n"
         "if (false) { client = {} }\n"
-        "client.get('/api/v1/live-after-dead-if')\n"
+        "client.get('/v1/live-after-dead-if')\n"
         "while (false) { client = {} }\n"
-        "client.get('/api/v1/live-after-dead-while')\n"
+        "client.get('/v1/live-after-dead-while')\n"
         "false && (client = {})\n"
-        "client.get('/api/v1/live-after-dead-and')\n"
+        "client.get('/v1/live-after-dead-and')\n"
         "true || (client = {})\n"
-        "client.get('/api/v1/live-after-dead-or')\n"
+        "client.get('/v1/live-after-dead-or')\n"
         "false ? (client = {}) : null\n"
-        "client.get('/api/v1/live-after-dead-ternary')\n"
+        "client.get('/v1/live-after-dead-ternary')\n"
         "for (let index = 0; false; client = {}) {}\n"
-        "client.get('/api/v1/live-after-dead-for')\n",
+        "client.get('/v1/live-after-dead-for')\n",
         suffix=".js",
         category="frontend",
         relative_path="changepreneurship-enhanced/src/example.js",
@@ -953,7 +1580,7 @@ def test_call_extractors_ignore_statically_unreachable_calls():
         ("GET", "/api/v1/live-after-dead-for"),
     }
 
-    python_live_after_terminating_branch_calls = _extract_call_sites(
+    python_live_after_terminating_branch_calls = _extract_local_python_call_sites(
         "import requests\n"
         "def request_if_reachable(flag):\n"
         "    client = requests\n"
@@ -975,7 +1602,7 @@ def test_call_extractors_ignore_statically_unreachable_calls():
         "function requestIfReachable(flag) {\n"
         "  let client = apiService\n"
         "  if (flag) { client = {}; return }\n"
-        "  client.get('/api/v1/live-after-terminating-branch')\n"
+        "  client.get('/v1/live-after-terminating-branch')\n"
         "}\n",
         suffix=".js",
         category="frontend",
@@ -986,7 +1613,7 @@ def test_call_extractors_ignore_statically_unreachable_calls():
         for call in javascript_live_after_terminating_branch_calls
     } == {("GET", "/api/v1/live-after-terminating-branch")}
 
-    python_loop_control_write_calls = _extract_call_sites(
+    python_loop_control_write_calls = _extract_local_python_call_sites(
         "import requests\n"
         "def break_case(items, flag):\n"
         "    client = requests\n"
@@ -1049,8 +1676,44 @@ def test_acceptance_only_route_requires_an_explicit_retention_manifest(tmp_path)
     def compatibility_contract(item_id):
         return {"item_id": str(item_id)}
 
+    frontend_root = tmp_path / "changepreneurship-enhanced" / "src"
+    frontend_root.mkdir(parents=True)
+    concrete_uuid = "00000000-0000-4000-8000-000000000000"
+    frontend_source = (
+        "import axios from 'axios'\n"
+        "fetch(`/api/v1/compatibility/${1e309}`)\n"
+        "fetch(`/api/v1/compatibility/${NaN}`)\n"
+        f"fetch('/api/v1/compatibility/{concrete_uuid}%2Fchild')\n"
+        f"fetch('/api/v1/compatibility/{concrete_uuid}%3Fchild')\n"
+        "const prefixed = axios.create("
+        "{baseURL: 'http://localhost:5000/prefix'})\n"
+        f"prefixed.get('/api/v1/compatibility/{concrete_uuid}')\n"
+        + "if ('"
+        + "\\"
+        + "\n"
+        + f"') fetch('/api/v1/compatibility/{concrete_uuid}')\n"
+    )
+    (frontend_root / "false-evidence.js").write_text(
+        frontend_source,
+        encoding="utf-8",
+    )
+    backend_root = tmp_path / "changepreneurship-backend" / "src" / "services"
+    backend_root.mkdir(parents=True)
+    (backend_root / "false_evidence.py").write_text(
+        "import httpx\n"
+        "import requests\n"
+        f"requests.get('/api/v1/compatibility/{concrete_uuid}')\n"
+        f"requests.Session().get('/api/v1/compatibility/{concrete_uuid}')\n"
+        f"requests.get('http://localhost:5000/api/v1/compatibility/{concrete_uuid} ')\n"
+        f"httpx.get(' http://localhost:5000/api/v1/compatibility/{concrete_uuid}')\n"
+        "client = httpx.Client()\n"
+        f"client.get('/api/v1/compatibility/{concrete_uuid}')\n",
+        encoding="utf-8",
+    )
+
     inventory = build_api_usage_inventory(fake_app, tmp_path)
     assert len(inventory["unresolved_orphans"]) == 1
+    assert inventory["routes"][0]["references"] == []
 
     manifest_path.write_text(
         json.dumps(
@@ -1067,7 +1730,10 @@ def test_acceptance_only_route_requires_an_explicit_retention_manifest(tmp_path)
                         "retention_reason": "Retain the versioned compatibility contract.",
                         "retirement_condition": "Remove after all clients migrate.",
                         "acceptance": {
-                            "test": "tests/test_api_retention_manifest.py",
+                            "test": (
+                                "tests/test_api_retention_manifest.py::"
+                                "test_retained_api_contract_is_executable"
+                            ),
                             "concrete_path": (
                                 "/api/v1/compatibility/"
                                 "00000000-0000-4000-8000-000000000000"
@@ -1087,11 +1753,35 @@ def test_acceptance_only_route_requires_an_explicit_retention_manifest(tmp_path)
     assert route["usage_class"] == "acceptance_only"
     assert route["retention"]["owner"] == "compatibility"
 
+    invalid_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    invalid_manifest["contracts"][0]["acceptance"]["test"] = (
+        "tests/test_api_retention_manifest.py"
+    )
+    manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
+    inventory = build_api_usage_inventory(fake_app, tmp_path)
+    assert inventory["manifest_errors"] == [
+        "GET /api/v1/compatibility/<uuid:item_id> acceptance test must include "
+        "a pytest selector: tests/test_api_retention_manifest.py"
+    ]
+
+    (tmp_path / "tests" / "test_api_retention_manifest.py").write_text(
+        "def helper_contract():\n    pass\n",
+        encoding="utf-8",
+    )
+    invalid_manifest["contracts"][0]["acceptance"]["test"] = (
+        "tests/test_api_retention_manifest.py::helper_contract"
+    )
+    manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
+    inventory = build_api_usage_inventory(fake_app, tmp_path)
+    assert inventory["manifest_errors"] == [
+        "GET /api/v1/compatibility/<uuid:item_id> acceptance selector does not "
+        "exist: tests/test_api_retention_manifest.py::helper_contract"
+    ]
+
     (tmp_path / "tests" / "test_api_retention_manifest.py").write_text(
         '"""def test_retained_api_contract_is_executable():\n    pass\n"""\n',
         encoding="utf-8",
     )
-    invalid_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     invalid_manifest["contracts"][0]["acceptance"]["test"] = (
         "tests/test_api_retention_manifest.py::"
         "test_retained_api_contract_is_executable"
@@ -1125,6 +1815,24 @@ def test_acceptance_only_route_requires_an_explicit_retention_manifest(tmp_path)
     inventory = build_api_usage_inventory(fake_app, tmp_path)
     assert not inventory["manifest_errors"]
 
+    (tmp_path / "tests" / "test_api_retention_manifest.py").write_text(
+        "class HelperContract:\n"
+        "    def test_retained_api_contract_is_executable(self):\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    invalid_manifest["contracts"][0]["acceptance"]["test"] = (
+        "tests/test_api_retention_manifest.py::HelperContract::"
+        "test_retained_api_contract_is_executable"
+    )
+    manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
+    inventory = build_api_usage_inventory(fake_app, tmp_path)
+    assert inventory["manifest_errors"] == [
+        "GET /api/v1/compatibility/<uuid:item_id> acceptance selector does not "
+        "exist: tests/test_api_retention_manifest.py::HelperContract::"
+        "test_retained_api_contract_is_executable"
+    ]
+
     invalid_manifest["contracts"][0]["acceptance"]["test"] = (
         "tests/test_api_retention_manifest.py::test_missing_selector"
     )
@@ -1135,7 +1843,9 @@ def test_acceptance_only_route_requires_an_explicit_retention_manifest(tmp_path)
         "exist: tests/test_api_retention_manifest.py::test_missing_selector"
     ]
 
-    invalid_manifest["contracts"][0]["acceptance"]["test"] = "../outside.py"
+    invalid_manifest["contracts"][0]["acceptance"]["test"] = (
+        "../outside.py::test_outside"
+    )
     manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
     inventory = build_api_usage_inventory(fake_app, tmp_path)
     assert inventory["manifest_errors"] == [
@@ -1218,6 +1928,8 @@ def test_test_only_contract_requires_helper_route_and_non_missing_probe(tmp_path
     inventory = build_api_usage_inventory(helper_app, tmp_path)
     assert not inventory["manifest_errors"]
     assert not inventory["unregistered_manifest_entries"]
+    assert inventory["test_only_manifest_entry_count"] == 1
+    assert not inventory["test_only_entries_not_in_current_route_map"]
     manifest, manifest_errors = _load_retention_manifest(tmp_path)
     assert not manifest_errors
     helper_routes = _api_route_map(helper_app)
@@ -1247,7 +1959,8 @@ def test_test_only_contract_requires_helper_route_and_non_missing_probe(tmp_path
     ]
     stale_app = Flask(__name__)
     inventory = build_api_usage_inventory(stale_app, tmp_path)
-    assert inventory["unregistered_manifest_entries"] == [
+    assert not inventory["unregistered_manifest_entries"]
+    assert inventory["test_only_entries_not_in_current_route_map"] == [
         {"method": "POST", "path": "/api/v1/test/helper"}
     ]
 

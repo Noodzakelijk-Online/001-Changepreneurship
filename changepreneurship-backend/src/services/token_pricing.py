@@ -12,6 +12,21 @@ from typing import Dict
 
 INPUT_RATE_ENV = "LLM_INPUT_EUR_PER_M_TOKEN"
 OUTPUT_RATE_ENV = "LLM_OUTPUT_EUR_PER_M_TOKEN"
+PER_MILLION_TOKENS = 1_000_000
+RATE_REQUIREMENT = "finite positive number with non-zero per-token cost"
+
+
+def is_valid_rate(value: str | None) -> bool:
+    """Return whether a configured rate can produce a billable token cost."""
+    try:
+        parsed = float(value) if value is not None else math.nan
+    except (TypeError, ValueError):
+        return False
+    return (
+        math.isfinite(parsed)
+        and parsed > 0
+        and parsed / PER_MILLION_TOKENS > 0
+    )
 
 
 def _rate(name: str) -> float | None:
@@ -21,14 +36,20 @@ def _rate(name: str) -> float | None:
     try:
         value = float(raw)
     except ValueError as exc:
-        raise ValueError(f"{name} must be a finite non-negative number") from exc
-    if not math.isfinite(value) or value < 0:
-        raise ValueError(f"{name} must be a finite non-negative number")
+        raise ValueError(f"{name} must be a {RATE_REQUIREMENT}") from exc
+    if not is_valid_rate(raw):
+        raise ValueError(f"{name} must be a {RATE_REQUIREMENT}")
     return value
 
 
 def configured() -> bool:
-    return _rate(INPUT_RATE_ENV) is not None and _rate(OUTPUT_RATE_ENV) is not None
+    try:
+        return (
+            _rate(INPUT_RATE_ENV) is not None
+            and _rate(OUTPUT_RATE_ENV) is not None
+        )
+    except ValueError:
+        return False
 
 
 def estimate_tokens(text: str, *, framing_tokens: int = 0) -> int:
@@ -45,7 +66,10 @@ def cost_eur(input_tokens: int, output_tokens: int) -> float:
     output_rate = _rate(OUTPUT_RATE_ENV)
     if input_rate is None or output_rate is None:
         raise RuntimeError("Token pricing is not configured")
-    return ((max(0, input_tokens) * input_rate) + (max(0, output_tokens) * output_rate)) / 1_000_000
+    return (
+        (max(0, input_tokens) * input_rate)
+        + (max(0, output_tokens) * output_rate)
+    ) / PER_MILLION_TOKENS
 
 
 def quote(

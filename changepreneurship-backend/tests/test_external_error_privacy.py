@@ -1,11 +1,12 @@
 import logging
+import socket
 import smtplib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from src.models.assessment import User, db
+from src.models.assessment import User, UserSession, db
 from src.models.data_consent_log import (
     CATEGORY_ACCOUNT_CONN,
     CATEGORY_OUTREACH,
@@ -48,36 +49,111 @@ def test_external_failure_paths_do_not_emit_raw_exception_details(relative_path)
         "/api/ai/dashboard/executive-summary",
     ),
 )
-def test_consensus_routes_return_and_log_only_stable_failure_data(
+def test_legacy_consensus_routes_cannot_dispatch_or_bypass_credits(
+    app,
     client,
     monkeypatch,
-    caplog,
     path,
 ):
-    private_detail = "founder-plan=private provider-token=private"
+    token = "retired-ai-route-session"
+    with app.app_context():
+        user = User(
+            username="retired-ai-route-owner",
+            email="retired-ai-route-owner@example.test",
+            password_hash="hashed",
+        )
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(
+            UserSession(
+                user_id=user.id,
+                session_token=token,
+                expires_at=(
+                    datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
+                ),
+            )
+        )
+        db.session.commit()
 
+        def database_snapshot():
+            return {
+                table.name: sorted(
+                    (
+                        tuple(row)
+                        for row in db.session.execute(table.select()).all()
+                    ),
+                    key=repr,
+                )
+                for table in db.metadata.sorted_tables
+            }
+
+        before = database_snapshot()
+
+    for key in ("GROQ_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY"):
+        monkeypatch.setenv(key, f"configured-{key.lower()}")
+
+    forbidden_boundaries = []
+
+    def forbid(boundary):
+        def fail(*_args, **_kwargs):
+            forbidden_boundaries.append(boundary)
+            raise AssertionError(f"legacy route crossed {boundary}")
+
+        return fail
+
+    class ForbiddenConsensusService:
+        def __init__(self, *_args, **_kwargs):
+            forbid("provider construction")()
+
+    monkeypatch.setattr(ai_routes, "AIConsensusService", ForbiddenConsensusService)
     monkeypatch.setattr(
         ai_routes,
-        "verify_session_token",
-        lambda: (SimpleNamespace(id=42), object(), None, 200),
+        "collect_assessment_data",
+        forbid("assessment collection"),
     )
-    monkeypatch.setattr(ai_routes, "has_consent", lambda *_args: True)
+    monkeypatch.setattr(ai_routes, "has_consent", forbid("consent lookup"))
+    for mutator in (
+        "charge",
+        "reconcile_attempts_before_reuse",
+        "refund",
+        "resolve_attempt",
+        "settle_quote",
+    ):
+        monkeypatch.setattr(
+            ai_routes.credit_service,
+            mutator,
+            forbid(f"credit mutation: {mutator}"),
+        )
+    monkeypatch.setattr(socket.socket, "connect", forbid("network socket"))
 
-    def fail_collection(_user_id):
-        raise RuntimeError(private_detail)
+    missing = client.get(path)
+    invalid = client.get(
+        path,
+        headers={"Authorization": "Bearer invalid-retired-route-token"},
+    )
+    response = client.get(
+        path,
+        headers={"Authorization": f"Bearer {token}"},
+    )
 
-    monkeypatch.setattr(ai_routes, "collect_assessment_data", fail_collection)
-
-    with caplog.at_level(logging.ERROR, logger="src.routes.ai_routes"):
-        response = client.get(path)
-
-    assert response.status_code == 500
-    assert response.get_json()["error"] == "Unable to generate AI consensus"
-    assert response.get_json()["error_code"] == "AI_CONSENSUS_FAILED"
-    assert private_detail not in response.get_data(as_text=True)
-    assert private_detail not in caplog.text
-    assert "user_id=42" in caplog.text
-    assert "RuntimeError" in caplog.text
+    assert missing.status_code == 401
+    assert invalid.status_code == 401
+    assert response.status_code == 410
+    assert response.get_json() == {
+        "success": False,
+        "error": "This endpoint is retired",
+        "error_code": "AI_CONSENSUS_ENDPOINT_RETIRED",
+        "detail": (
+            "Use POST /api/ai/insights-report for consented, metered AI "
+            "insights."
+        ),
+        "replacement": "/api/ai/insights-report",
+        "retryable": False,
+        "credits_charged": False,
+    }
+    assert forbidden_boundaries == []
+    with app.app_context():
+        assert database_snapshot() == before
 
 
 def test_smtp_failure_record_log_and_exception_hide_provider_detail(

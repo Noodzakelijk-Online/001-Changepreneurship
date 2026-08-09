@@ -16,9 +16,11 @@ from src.models.data_consent_log import (
     record_consent,
 )
 from src.routes import ai_routes
+from src.routes import dashboard as dashboard_routes
 from src.services import credit_service
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsPrompt, InsightsReportService
+from src.services.personal_cache_service import PersonalCacheState
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
 
 
@@ -86,6 +88,9 @@ def _configure_live_report(monkeypatch, user_id, provider_call):
         def probe_cached_report(self, probe_user_id, prompt):
             cached = cached_reports.get((probe_user_id, prompt))
             return True, None if cached is None else dict(cached)
+
+        def probe_personal_cache_state(self, _user_id):
+            return PersonalCacheState.AVAILABLE
 
         def build_prompt(self, _user_id, _assessment_data):
             return InsightsPrompt("system", "assessment data")
@@ -514,10 +519,150 @@ def test_postgres_ai_final_boundary_serializes_revocation_and_deletion(
         else:
             assert status == 503
             assert payload["success"] is False
-            assert payload["error_code"] == "BILLING_RECONCILIATION_REQUIRED"
+            assert payload["error_code"] == "AI_INSIGHTS_UNAVAILABLE"
             assert payload["retryable"] is True
-            assert payload["reconciliation_required"] is True
+            assert payload["credits_charged"] is False
+            assert "reconciliation_required" not in payload
             assert "report" not in payload
             assert mutation_result["is_complete"] is True
             assert db.session.get(User, user_id).password_hash == "DELETED"
             assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 0
+
+
+def test_postgres_ai_post_probe_disclosure_holds_erasure_fence_until_return(
+    postgres_ai_app,
+    monkeypatch,
+):
+    app, tracked_user_ids = postgres_ai_app
+    user_id = _seed_user(app, tracked_user_ids)
+    probe_complete = Event()
+    release_response = Event()
+    deletion_name = f"p116-ai-post-probe-{uuid4().hex}"
+
+    _configure_live_report(monkeypatch, user_id, lambda: None)
+    real_final_boundary = ai_routes._final_insights_privacy_boundary_available
+
+    def pause_after_final_probe(service, requested_user_id):
+        available = real_final_boundary(service, requested_user_id)
+        assert available is True
+        probe_complete.set()
+        assert release_response.wait(timeout=10)
+        return True
+
+    monkeypatch.setattr(
+        ai_routes,
+        "_final_insights_privacy_boundary_available",
+        pause_after_final_probe,
+    )
+
+    def delete_account():
+        with app.app_context():
+            try:
+                _set_application_name(deletion_name)
+                return DataPrivacyService().delete_account(user_id, str(uuid4()))
+            finally:
+                db.session.remove()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        requesting = executor.submit(_request_report, app)
+        assert probe_complete.wait(timeout=10)
+        deleting = executor.submit(delete_account)
+        try:
+            _assert_database_lock_wait(app, deletion_name)
+        finally:
+            release_response.set()
+
+        status, payload = requesting.result(timeout=20)
+        deletion_result = deleting.result(timeout=20)
+
+    assert status == 200
+    assert payload["success"] is True
+    assert "report" in payload
+    assert deletion_result["is_complete"] is True
+    with app.app_context():
+        assert db.session.get(User, user_id).password_hash == "DELETED"
+
+
+def test_postgres_no_redis_dashboard_holds_erasure_fence_until_return(
+    postgres_ai_app,
+    monkeypatch,
+):
+    app, tracked_user_ids = postgres_ai_app
+    user_id = _seed_user(app, tracked_user_ids)
+    private_marker = "serialized dashboard disclosure"
+    probe_complete = Event()
+    release_response = Event()
+    deletion_name = f"p116-dashboard-post-probe-{uuid4().hex}"
+
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setattr(dashboard_routes, "get_redis_client", lambda: None)
+    monkeypatch.setattr(
+        dashboard_routes,
+        "verify_session_token",
+        lambda: (SimpleNamespace(id=user_id), None, None, None),
+    )
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        "generate_executive_summary",
+        lambda requested_user_id: (
+            {"private_founder_summary": private_marker}
+            if requested_user_id == user_id
+            else pytest.fail("dashboard requested the wrong owner")
+        ),
+    )
+    real_final_boundary = dashboard_routes._lock_dashboard_disclosure_boundary
+
+    def pause_after_final_probe(requested_user_id):
+        available = real_final_boundary(requested_user_id)
+        assert available is True
+        probe_complete.set()
+        assert release_response.wait(timeout=10)
+        return True
+
+    monkeypatch.setattr(
+        dashboard_routes,
+        "_lock_dashboard_disclosure_boundary",
+        pause_after_final_probe,
+    )
+
+    def request_dashboard():
+        with app.test_request_context(
+            "/api/dashboard/executive-summary",
+            method="GET",
+        ):
+            try:
+                result = dashboard_routes.get_executive_summary.__wrapped__()
+                if isinstance(result, tuple):
+                    response, status = result[:2]
+                else:
+                    response, status = result, result.status_code
+                return status, response.get_json()
+            finally:
+                db.session.remove()
+
+    def delete_account():
+        with app.app_context():
+            try:
+                _set_application_name(deletion_name)
+                return DataPrivacyService().delete_account(user_id, str(uuid4()))
+            finally:
+                db.session.remove()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        requesting = executor.submit(request_dashboard)
+        assert probe_complete.wait(timeout=10)
+        deleting = executor.submit(delete_account)
+        try:
+            _assert_database_lock_wait(app, deletion_name)
+        finally:
+            release_response.set()
+
+        status, payload = requesting.result(timeout=20)
+        deletion_result = deleting.result(timeout=20)
+
+    assert status == 200
+    assert payload["success"] is True
+    assert payload["data"] == {"private_founder_summary": private_marker}
+    assert deletion_result["is_complete"] is True
+    with app.app_context():
+        assert db.session.get(User, user_id).password_hash == "DELETED"

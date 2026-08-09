@@ -4,96 +4,126 @@
 
 **PDF phase:** 086 — Task graph and dependency map
 
-**Status:** Implemented; final repository-controlled evidence is accepted
+**Prior pushed baseline:** `c73e7dd99cbc637279903b442c6bc0fcfbefaad2`
+on [PR #77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77).
+Its CI is historical only. The PR remains draft and unmerged.
 
-This graph describes the current product and closeout dependencies. Final CI
-and Oracle results are recorded only from observed external evidence; the four
-approved real-world exclusions remain unclaimed.
+**Accumulated pre-freeze candidate basis:** prior tip plus the closeout delta.
+Observed repository-controlled checks are recorded below; the candidate is not
+yet frozen. Exact containing SHA, final whole-candidate reviews, clean-clone
+verification, exact-head CI, Oracle, and exact containing-commit Graphify remain
+out-of-band after freeze/push. No candidate SHA or result is claimed here.
 
 ```mermaid
 flowchart TD
-  Config["Fail-closed production configuration"] --> Auth["Authentication and session restoration"]
-  Auth --> Onboarding["Safe first-run and onboarding state"]
-  Auth --> Workspace["Workspace membership, roles, and private invitations"]
-  Onboarding --> Assessment["Owner-scoped assessment save, resume, and snapshot invalidation"]
-  Assessment --> Evidence["Fresh owned evidence and venture-scoped provenance"]
-  Evidence --> Canonical["Canonical venture, evidence, and readiness state"]
-  Canonical --> Dashboard["Truthful dashboard, blockers, and next action"]
-  Canonical --> Guidance["Deterministic or consented, metered guidance"]
-  Dashboard --> Action["Owner-scoped proposed action"]
-  Guidance --> Action
-  Workspace --> Review["Peer review queue and no self-review"]
-  Action --> Review
-  Review --> Queue["Durable queue claim, lease, retry, and receipt"]
-  Config --> Stop["Operator safety stop"]
-  Stop --> Queue
-  Queue --> External["Optional external executor"]
+  Config["Fail-closed configuration and provider readiness"] --> Auth["Authentication and owner session"]
+  Auth --> Onboarding["Truthful onboarding and regulatory classification"]
+  Onboarding --> Assessment["Owner-scoped assessment save and resume"]
+  Assessment --> Evidence["Evidence and provenance"]
+  Evidence --> Recommendation["Canonical context and deterministic/provider recommendation"]
+  Recommendation --> Dashboard["Dashboard, next actions, and export"]
 
-  Auth --> Privacy["Consent, export, and recoverable owner-fenced deletion"]
-  Privacy --> Retention["Dry-run retention and legal holds"]
-  Config --> Support["Metadata-only support bundle"]
+  Review["Workspace review and no self-review"] --> Action["Queue-only external action"]
+  Action --> Worker["Claim, lease, heartbeat, retry, receipt, and stop"]
 
-  Config --> Migration["PostgreSQL migration, downgrade locks, and data invariants"]
-  Config --> Compose["Canonical Compose stack"]
-  Migration --> Compose
-  Compose --> Browser["Playwright all/compat and four-viewport QA"]
+  Checkout["Hosted Checkout and durable provider identities"] --> Inbox["Signed webhook event inbox"]
+  Inbox --> Reversal["Refund, dispute, reinstatement, and negative liability"]
+  Backfill["Legacy identity dry gate and authorized backfill"] --> Checkout
 
-  Assessment --> Tests["Backend/frontend/security regression"]
+  Privacy["Export, deletion, consent, and retention"] --> Reversal
+  Migration["Alembic reversal migration"] --> Reversal
+
+  Recovery["PostgreSQL live logical stream drill"] --> Cleanup["Claim-bound drop or quarantine"]
+  Cleanup --> LocalProof["Supplemental local proof"]
+  Retained["Real retained-backup artifact"] -. "part of deployed-environment exclusion" .-> Deployment["Real deployed environment and retained backup"]
+
+  Config --> Tests["Focused and aggregate tests"]
   Dashboard --> Tests
-  Review --> Tests
-  Queue --> Tests
+  Worker --> Tests
+  Reversal --> Tests
   Privacy --> Tests
-  Retention --> Tests
-  Tests --> Authorization["Explicit user authorization to freeze and push candidate"]
-  Browser --> Candidate
-  Support --> Candidate
-  Authorization --> Candidate["Frozen authorized candidate"]
-  Candidate --> Clone["Clean-clone and graph refresh"]
-  Clone --> PR["Accepted implementation head 3b09d49; 8/8 required checks green"]
-  PR --> Oracle["GPT-5.6 Pro Oracle PASS"]
-  Oracle --> Complete["115 Implemented / 0 Partial / 1 Not applicable"]
-  Complete --> OwnerReview["Owner merge review; PR remains draft and unmerged"]
+  Migration --> Tests
+  LocalProof --> Tests
+  Sanitizer["Real sanitizer browser regression"] --> Selection["@critical selection: 9 suites, 28 tests"]
+  Selection --> Browser["Local CI-profile, full, visual, and compatibility runtime suites"]
 
-  External -. "real provider/deployment/user/Stripe proof excluded" .-> Complete
+  Tests --> Accumulated["Accumulated pre-freeze evidence"]
+  Browser --> Accumulated
+  Docs["Matrix, trace, report, and 30-item handoff"] --> Accumulated
+  Accumulated --> Freeze["Freeze candidate and record exact SHA"]
+  Freeze --> Push["Push exact candidate to existing PR #77"]
+  Push --> ExactLocal["Exact Graphify, clean clone, and final normal/high-risk reviews"]
+  Push --> Aggregate["Required jobs plus Repository CI gate"]
+  Aggregate --> Phase074["Phase 074 corrected exact-head green"]
+  ExactLocal --> Oracle["Mandatory final exact-candidate Oracle"]
+  Phase074 --> Oracle
+  Oracle --> FinalOracle["Accepted final Oracle: Phases 095/096/097/115"]
+  FinalOracle --> Owner["Owner approval, merge, tag, release, deploy"]
+
+  Provider["Real metered provider call"] -.-> Exclusions["Exactly four mandatory exclusions: explicitly unclaimed"]
+  Stripe["Real Stripe event"] -.-> Exclusions
+  Deployment -.-> Exclusions
+  Human["Independent non-technical tester"] -.-> Phase081["Phase 081 N/A solely for the independent-human exclusion"]
+  Phase081 -.-> Exclusions
 ```
 
-## Current Pushed-Gate State
+## Current Gate State
 
-PR [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
-has accepted implementation head
-`3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`. All eight required jobs passed in
-[CI 31232727902](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727902),
-[License/SBOM 31232727899](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727899),
-and [MVP infrastructure 31232727903](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/31232727903).
-GPT-5.6 Pro Oracle session `agent-codexpr77p-2608080439-fbf291` then returned
-`VERDICT: PASS`. The evidence-only reconciliation is the final repository
-handoff step; owner merge review remains downstream while PR #77 stays draft.
+| Node | State |
+| --- | --- |
+| Prior pushed PR | `c73e7dd`; its published checks are historical only; PR #77 remains draft and unmerged |
+| Accumulated pre-freeze candidate | Observed component results are recorded, but no frozen exact-candidate or final-review PASS is claimed |
+| Phase 074 API-usage audit | **Partial**; current counts are local pre-freeze inventory only, pending a corrected green exact-head run |
+| Backend and dependency aggregate | **PASS** on Python 3.12: `2,259 passed / 70 skipped / 0 failed` in `599.97s`; focused AI/auth/retention/credit `168 passed`; `pip check` and strict `pip-audit` pass |
+| Frontend and deterministic artifacts | **PASS**: `197/197`, lint `0`, production audit clean; two path/hash/byte-identical host builds, `103` files and `9,362,809` bytes each; existing `508.97 kB` warning retained |
+| Compose and release plumbing | **PASS**: `9`-service configuration, four-service build, release metadata `rc.2`, workflow parse `6` jobs, Node monitor `12` |
+| Historical pre-freeze code graph | Staged-index Graphify 0.9.5 records `815` manifest entries, `791` files selected for re-extraction, `8,752` nodes, `17,332` post-build undirected links, and `538` raw communities. Raw JSON has `0` absolute source paths, `0` missing/blank/dangling endpoints, and `0` exact duplicate links, plus resolver self-loops `input-otp` and `sonner`. Generated-report community and knowledge-gap summaries are excluded as internally inconsistent; raw producer-edge collapse is not assessable from the persisted simple graph |
+| PostgreSQL live-logical-stream recovery | Pass; `cleanup_status=dropped`, same-disposable-test-cluster isolation, independent target count `0` |
+| Browser CI-profile/full/compatibility runtime | Historical pre-late-race pass: local CI-profile `83/83`, compatibility `4/4`, full `668 passed / 2 conditional skips / 0 failed`; current focused account-deletion race `5/5`; not exact-head PR CI |
+| Frontend tests/lint | Pass; `197/197`, lint `0` after privacy/deletion closeout |
+| Browser visual/responsive closeout | Pass; visual suite `11/11`, focused post-fix responsive `5/5` at 375–1920px |
+| Live PostgreSQL 16 migration path | Pass; `3` tests in `103.71s` on a fresh separate tmpfs database |
+| Live PostgreSQL 16 runtime/concurrency boundaries | Pass; `64` tests total (`49 + 15`) on a fresh tmpfs runtime database |
+| Live PostgreSQL 16 retention | Pass; apply/legal-hold gate `1` test in `6.14s` |
+| Exact-candidate closure | Unclaimed after freeze/push: exact containing SHA, final whole-candidate normal/high-risk reviews, clean-clone verification, exact containing-commit Graphify, exact-head PR checks, and final Oracle |
+| GitHub protection/rulesets | The live query exited `2` and proves neither presence nor absence; owner/platform proof is an unclaimed workflow control, separate from the four mandatory exclusions |
+| Phases 095/096/097 | **Partial**; pending the mandatory final Oracle's accepted verdict |
+| Phase 081 independent human UAT | **N/A** solely because the genuinely independent non-technical-human result is a mandatory exclusion |
+| Phase 115 final readiness | **Partial**; pending the mandatory final Oracle's accepted verdict; excluded real-world proof remains unclaimed |
 
 ## Dependency Contract
 
-| Node | Current repository evidence | Required downstream evidence |
+| Node | Repository evidence | Downstream proof |
 | --- | --- | --- |
-| Configuration/auth | Production validation, anonymous-route allowlist, missing/invalid-token inventory, session/origin guards, and zero-orphan route audit | Complete on final backend/CI evidence |
-| Assessment/evidence/canonical state | Backend persistence, stale-save protection, snapshot invalidation, provenance rules, locked projections, canonical synchronization, and collection constraints | Complete on final backend/PostgreSQL/E2E evidence |
-| Dashboard/guidance | Per-source failure state, retry/export fail-closed behavior, consent/pricing/credit/provider-failure controls | Complete on frontend/E2E/visual evidence; real provider proof excluded |
-| Workspace/review | Tenant membership, private invitation, reviewer roles, no self-review, decision audit | Complete on RBAC/race/browser evidence; independent-user result excluded |
-| Queue/external action | Queue-only contract, leases/fencing, retries, idempotency, atomic outcome projection, receipts, signed callbacks, revocation, operator stop | Complete on backend/worker/E2E evidence; real delivery/deployed-worker proof excluded |
-| Privacy/retention/support | Export/delete/consent, durable deletion recovery, stale-owner fencing, legal-hold retention, metadata-only support bundle | Complete on backend/PostgreSQL/frontend/E2E evidence; real deployed process proof excluded |
-| Migration/Compose/browser | Single migration head, downgrade locks, upgrade/concurrency/restore/query-plan evidence, canonical Compose/Playwright runners | Complete on final PostgreSQL/Compose/E2E/check evidence |
-| Candidate/PR/Oracle | Matrix, verification, trace, task graph, normal review, clean checkout, exact-head 8/8 green PR #77 checks, and mandatory GPT-5.6 Pro Oracle PASS | Evidence-only head confirmation and owner merge review remain; neither is a missing repository-controlled product phase |
+| Configuration/auth | Placeholder rejection, pricing validation, public allowlist, token/session/origin guards | Hardened backend/security aggregate |
+| Assessment/evidence | Save coordination, exact completion, stale fencing, provenance, locks | PostgreSQL and browser critical path |
+| Recommendation/dashboard | Canonical context, consent/pricing/credit, failure truth, sanitizer, per-source UI states | Provider tests and browser suites; the real provider call is a mandatory exclusion and remains unclaimed |
+| Review/action/workers | Tenant roles, approval, queue, leases, heartbeat, idempotency, receipts, callbacks, stops | Worker/action/E2E aggregate |
+| Billing | Hosted Checkout, mode identity, webhook inbox, reversal migration, backfill gate, liability | Hardened backend/PostgreSQL gates pass; the real Stripe event is a mandatory exclusion and remains unclaimed |
+| Privacy | Export/delete/consent/retention/support, stale-owner recovery | Backend/PostgreSQL/browser aggregate |
+| PostgreSQL recovery | Live stream, dump hash, sentinel, claim, quarantine/drop | Focused tests; retained-backup proof remains external |
+| Release/governance | VERSION, changelog, metadata checker, aggregate CI gate, governance verifier | Repository-controlled metadata/workflow checks pass; exact SHA/final reviews/clean clone/CI/Oracle/exact graph remain unclaimed. Owner governance and merge/tag/release/deploy authority are separate workflow controls, not mandatory exclusions |
+| Final documentation | 116-row matrix, verification ledger, trace, roadmap, 30-item handoff | Accumulated reconciliation is recorded; Phases 095/096/097/115 remain Partial until the mandatory final Oracle is accepted |
 
-## Scope Exceptions
+## Historical Evidence Boundary
 
-The real LLM/provider connection, real deployed external-environment result,
-independent non-technical-user result, and real Stripe event are excluded
-proofs. Their local safety boundaries remain upstream dependencies; the dotted
-edge records that their real-world result is not a completion prerequisite for
-this scoped goal.
+The earlier accepted repository-preparation head
+`3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`, its three workflow runs, and
+Oracle PASS remain historical evidence only. The CI published for `c73e7dd` is
+historical only as well. They do not satisfy any node added or
+changed by the accumulated pre-freeze closeout delta. That Oracle accepted
+repository-controlled preparation only; it is not the mandatory final Oracle
+for the current candidate. PR #77 remains draft and unmerged.
 
-## Phase-086 Verification
+## Phase-086 Result
 
-The graph covers the founder workflow, human review, durable workers, privacy
-operations, candidate verification, exact-head PR checks, and the accepted
-mandatory Oracle gate. No product code change was needed for this documentation
-refresh. Phase 086 is implemented; owner review remains only the final merge
-gate.
+The graph covers founder state, provider truth, review/workers, billing
+reversals, privacy, PostgreSQL recovery, accumulated pre-freeze evidence,
+out-of-band exact-candidate gates, and external proof. Phase 086 documentation
+is Implemented; freeze-dependent exact SHA/review/clone/CI/Oracle/Graphify
+evidence remains unclaimed. The current pre-freeze matrix is **110 Implemented,
+5 Partial, 0 Missing, 0 Blocked, and 1 N/A**. Phase 074 awaits a corrected green
+exact-head run; Phases 095, 096, 097, and 115 await the mandatory final Oracle's
+accepted verdict; Phase 081 is N/A solely for the independent-human exclusion.
+Phases 012 and 100 remain Implemented while excluded real proof remains
+unclaimed.

@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * Global setup: authenticate once as demo_full and save session state.
- * Also fetches a token for draft_phase3 test user (Phase 3 form 100%, 0 evidence → DRAFT_COMPLETE).
+ * Also fetches tokens for the immutable draft_phase3 contract fixture and the
+ * isolated action_lifecycle founder used by state-mutating action tests.
  * Saves the raw session token to /tmp/playwright-token.txt so tests
  * can inject it via page.addInitScript() BEFORE the React app initializes.
  * This avoids repeated logins that trigger the backend rate limit.
@@ -11,13 +12,35 @@ import { writeFileSync } from 'fs'
 
 const CREDS            = { username: 'demo_full', password: 'DemoFull2024!' }
 const DRAFT_CREDS      = { username: 'draft_phase3', password: 'DraftPhase32024!' }
+const ACTION_CREDS     = { username: 'action_lifecycle', password: 'ActionLifecycle2024!' }
 const BASE             = process.env.BASE_URL || 'http://127.0.0.1:3000'
 const STATE            = '/tmp/playwright-auth.json'
 const TOKEN_FILE       = '/tmp/playwright-token.txt'
 const DRAFT_TOKEN_FILE = '/tmp/playwright-draft-token.txt'
+const ACTION_TOKEN_FILE = '/tmp/playwright-action-token.txt'
+
+async function saveRequiredApiToken(page, { credentials, label, outputPath }) {
+  const response = await page.request.post(`${BASE}/api/auth/login`, {
+    data: {
+      email: `${credentials.username}@changepreneurship.test`,
+      password: credentials.password,
+    },
+  })
+  if (!response.ok()) {
+    throw new Error(
+      `[globalSetup] required ${label} fixture login failed with HTTP ${response.status()}`
+    )
+  }
+  const body = await response.json()
+  if (!body.session_token) {
+    throw new Error(`[globalSetup] required ${label} fixture returned no session_token`)
+  }
+  writeFileSync(outputPath, body.session_token)
+  console.log(`[globalSetup] ${label} token saved:`, outputPath)
+}
 
 export default async function globalSetup() {
-  // The Compose `fixture-seed` service runs both deterministic fixture scripts
+  // The Compose `fixture-seed` service runs all deterministic fixture scripts
   // before this container starts. Do not try to use `docker exec` here: the
   // Playwright container deliberately has no Docker socket or CLI access.
   const browser = await chromium.launch()
@@ -43,21 +66,16 @@ export default async function globalSetup() {
   await page.context().storageState({ path: STATE })
 
   // ── Fetch required draft_phase3 fixture token via API ─────────────────────
-  const apiResp = await page.request.post(`${BASE}/api/auth/login`, {
-    data: { email: DRAFT_CREDS.username + '@changepreneurship.test', password: DRAFT_CREDS.password },
+  await saveRequiredApiToken(page, {
+    credentials: DRAFT_CREDS,
+    label: 'draft_phase3',
+    outputPath: DRAFT_TOKEN_FILE,
   })
-  if (!apiResp.ok()) {
-    throw new Error(
-      `[globalSetup] required draft_phase3 fixture login failed with HTTP ${apiResp.status()}`
-    )
-  }
-  const body = await apiResp.json()
-  const draftToken = body.session_token
-  if (!draftToken) {
-    throw new Error('[globalSetup] required draft_phase3 fixture returned no session_token')
-  }
-  writeFileSync(DRAFT_TOKEN_FILE, draftToken)
-  console.log('[globalSetup] draft_phase3 token saved:', DRAFT_TOKEN_FILE)
+  await saveRequiredApiToken(page, {
+    credentials: ACTION_CREDS,
+    label: 'action_lifecycle',
+    outputPath: ACTION_TOKEN_FILE,
+  })
 
   await browser.close()
   console.log('[globalSetup] Done | token file:', TOKEN_FILE)

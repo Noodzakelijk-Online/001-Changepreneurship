@@ -65,6 +65,36 @@ def _save_partial_assessment_response(client, headers, question_id, value):
     )
 
 
+def _assert_successful_deterministic_recommendations(response, user_id):
+    assert response.status_code == 200, response.json
+    payload = response.json
+    assert payload['success'] is True
+
+    recommendation_data = payload['data']
+    assert recommendation_data['user_id'] == user_id
+    assert recommendation_data['generation'] == {
+        'mode': 'deterministic',
+        'external_processing': False,
+        'provider_insights_url': '/api/ai/insights-report',
+    }
+    assert recommendation_data['recommendations']
+    assert all(
+        isinstance(item.get('title'), str)
+        and item['title'].strip()
+        and isinstance(item.get('description'), str)
+        and item['description'].strip()
+        for item in recommendation_data['recommendations']
+    )
+    assert recommendation_data['next_steps']
+    assert all(
+        isinstance(item.get('action'), str)
+        and item['action'].strip()
+        and isinstance(item.get('description'), str)
+        and item['description'].strip()
+        for item in recommendation_data['next_steps']
+    )
+
+
 class TestFullUserJourney:
     """Test complete user journey from start to finish"""
     
@@ -85,6 +115,7 @@ class TestFullUserJourney:
         assert register_response.status_code == 201
         assert 'session_token' in register_response.json
         token = register_response.json['session_token']
+        user_id = register_response.json['user']['id']
         headers = {'Authorization': f'Bearer {token}'}
 
         dashboard = client.get('/api/analytics/dashboard/overview', headers=headers)
@@ -232,15 +263,21 @@ class TestFullUserJourney:
         profile = client.get('/api/analytics/dashboard/entrepreneur-profile', headers=headers)
         assert profile.status_code == 200
         
-        recommendations = client.get('/api/ai-recommendations', headers=headers)
-        assert recommendations.status_code in [200, 404]
+        recommendations = client.get(
+            f'/api/ai/recommendations/{user_id}',
+            headers=headers,
+        )
+        _assert_successful_deterministic_recommendations(
+            recommendations,
+            user_id,
+        )
         
         responses = client.get('/api/assessment/responses', headers=headers)
         assert responses.status_code == 200
         
         export = client.get('/api/v1/privacy/export', headers=headers)
         assert export.status_code == 200
-        assert export.json['profile']['id'] == register_response.json['user']['id']
+        assert export.json['profile']['id'] == user_id
 
         health = client.get('/api/health')
         assert health.status_code == 200
@@ -537,12 +574,14 @@ class TestFullStackIntegration:
     def test_ai_pipeline(self, client):
         """Test AI recommendation pipeline"""
         # Setup completed user
-        client.post('/api/auth/register', json={
+        registration = client.post('/api/auth/register', json={
             'username': 'ai_pipeline',
             'email': 'ai@test.com',
             'password': 'Pass1234567!',
             'password_confirmation': 'Pass1234567!'
         })
+        assert registration.status_code == 201
+        user_id = registration.json['user']['id']
         login = client.post('/api/auth/login', json={
             'username': 'ai_pipeline',
             'password': 'Pass1234567!'
@@ -557,16 +596,12 @@ class TestFullStackIntegration:
         assert phase1.status_code == 200
         
         # Request AI recommendations
-        ai_response = client.get('/api/ai-recommendations', headers=headers)
-        
-        # Should return recommendations or graceful error
-        assert ai_response.status_code in [200, 404, 503]
-        
-        if ai_response.status_code == 200:
-            assert 'recommendations' in ai_response.json or 'insights' in ai_response.json
-            print("\n✅ AI PIPELINE TEST PASSED")
-        else:
-            print("\n⚠️  AI PIPELINE TEST SKIPPED (service unavailable)")
+        ai_response = client.get(
+            f'/api/ai/recommendations/{user_id}',
+            headers=headers,
+        )
+        _assert_successful_deterministic_recommendations(ai_response, user_id)
+        print("\n✅ AI PIPELINE TEST PASSED")
 
 
 if __name__ == '__main__':

@@ -48,12 +48,50 @@ def test_live_token_cost_refuses_missing_price_configuration(monkeypatch):
         token_pricing.cost_eur(10, 10)
 
 
-@pytest.mark.parametrize("invalid_rate", ["nan", "inf", "-1"])
-def test_token_pricing_rejects_nonfinite_or_negative_rates(
-    monkeypatch, invalid_rate,
+@pytest.mark.parametrize(
+    "invalid_rate",
+    (
+        "0",
+        "-0",
+        "0.0",
+        "nan",
+        "inf",
+        "-inf",
+        "-1",
+        "5e-324",
+        "not-a-number",
+    ),
+)
+@pytest.mark.parametrize(
+    "rate_name",
+    (token_pricing.INPUT_RATE_ENV, token_pricing.OUTPUT_RATE_ENV),
+)
+def test_runtime_pricing_rejects_non_billable_rates_before_quote(
+    monkeypatch,
+    invalid_rate,
+    rate_name,
 ):
-    monkeypatch.setenv("LLM_INPUT_EUR_PER_M_TOKEN", invalid_rate)
-    monkeypatch.setenv("LLM_OUTPUT_EUR_PER_M_TOKEN", "1")
+    monkeypatch.setenv(token_pricing.INPUT_RATE_ENV, "1")
+    monkeypatch.setenv(token_pricing.OUTPUT_RATE_ENV, "1")
+    monkeypatch.setenv(rate_name, invalid_rate)
 
-    with pytest.raises(ValueError, match="finite non-negative"):
-        token_pricing.configured()
+    assert token_pricing.configured() is False
+    with pytest.raises(
+        ValueError,
+        match="finite positive number with non-zero per-token cost",
+    ):
+        token_pricing.quote("provider-bound prompt", 1)
+
+
+def test_insights_route_uses_fail_closed_runtime_pricing_gate(monkeypatch):
+    from src.routes import ai_routes
+
+    monkeypatch.setenv(token_pricing.INPUT_RATE_ENV, "0")
+    monkeypatch.setenv(token_pricing.OUTPUT_RATE_ENV, "0")
+
+    assert ai_routes.token_pricing_configured() is False
+    with pytest.raises(
+        ValueError,
+        match="finite positive number with non-zero per-token cost",
+    ):
+        ai_routes.quote("provider-bound prompt", 1)

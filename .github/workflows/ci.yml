@@ -83,13 +83,17 @@ jobs:
           PGPASSWORD: ci-backup-restore-password
           PGSSLMODE: disable
       - name: Exercise PostgreSQL Alembic upgrade path
-        run: >-
-          python -m pytest
-          -p no:black -p no:flake8 -p no:mypy
-          tests/test_postgres_migration_path.py -q
+        run: |
+          mkdir -p ../graphify-out/ci-postgres
+          python -m pytest \
+            -p no:black -p no:flake8 -p no:mypy \
+            tests/test_postgres_migration_path.py \
+            --junitxml=../graphify-out/ci-postgres/migration-path.xml \
+            -q
         env:
           AUTO_CREATE_SQLITE_SCHEMA: 'false'
           FLASK_SKIP_DOTENV: '1'
+          POSTGRES_MIGRATION_DATABASE_CONFIRMED_DISPOSABLE: 'true'
           POSTGRES_MIGRATION_DATABASE_URL: postgresql://postgres:ci-backup-restore-password@127.0.0.1:5432/changepreneurship_ci_migrations
           RATELIMIT_ENABLED: 'false'
           SECRET_KEY: ci-migration-secret-not-for-production
@@ -111,9 +115,11 @@ jobs:
           tests/test_postgres_billing_action_boundaries.py
           tests/test_postgres_consent_append_only.py
           tests/test_postgres_core_state_boundaries.py
-          tests/test_postgres_owner_audit_append_only.py
+          tests/test_postgres_notification_reminder_integrity.py
           tests/test_postgres_phase_assumption_concurrency.py
           tests/test_postgres_smtp_boundaries.py
+          tests/test_postgres_owner_audit_append_only.py
+          --junitxml=../graphify-out/ci-postgres/runtime-boundaries.xml
           -q
         env:
           AUTO_CREATE_SQLITE_SCHEMA: 'false'
@@ -127,6 +133,7 @@ jobs:
           python -m pytest
           -p no:black -p no:flake8 -p no:mypy
           tests/test_data_retention.py::test_retention_apply_and_hold_on_postgres
+          --junitxml=../graphify-out/ci-postgres/retention.xml
           -q
         env:
           AUTO_CREATE_SQLITE_SCHEMA: 'false'
@@ -163,24 +170,65 @@ jobs:
           PGPASSWORD: ci-backup-restore-password
           PGSSLMODE: disable
       - name: Run guarded PostgreSQL backup and restore drill
-        run: >-
-          python ../scripts/postgres_backup_restore_drill.py
-          --source-host 127.0.0.1
-          --source-port 5432
-          --source-database changepreneurship_ci_source
-          --source-user postgres
-          --source-sslmode disable
-          --target-host 127.0.0.1
-          --target-port 5432
-          --target-database changepreneurship_restore_drill_ci
-          --target-user postgres
-          --target-sslmode disable
-          --confirm-target-database changepreneurship_restore_drill_ci
+        shell: bash
+        run: |
+          set -euo pipefail
+          target_database="changepreneurship_restore_drill_ci_$(python -c 'import secrets; print(secrets.token_hex(12))')"
+          printf 'backup_restore_target=%s\n' "$target_database" \
+            > ../graphify-out/ci-postgres/backup-restore.log
+          set +e
+          python ../scripts/postgres_backup_restore_drill.py \
+            --source-host 127.0.0.1 \
+            --source-port 5432 \
+            --source-database changepreneurship_ci_source \
+            --source-user postgres \
+            --source-sslmode disable \
+            --target-host 127.0.0.1 \
+            --target-port 5432 \
+            --target-database "$target_database" \
+            --target-user postgres \
+            --target-sslmode disable \
+            --confirm-target-database "$target_database" \
+            2>&1 | tee -a ../graphify-out/ci-postgres/backup-restore.log
+          drill_status=$?
+          set -e
+          remaining_targets="$(
+            psql \
+              --host 127.0.0.1 \
+              --port 5432 \
+              --username postgres \
+              --dbname postgres \
+              --set ON_ERROR_STOP=1 \
+              --set target_database="$target_database" \
+              --tuples-only \
+              --no-align \
+              --command "SELECT count(*) FROM pg_catalog.pg_database WHERE datname = :'target_database';"
+          )"
+          printf 'backup_restore_target_remaining=%s\n' "$remaining_targets" \
+            | tee -a ../graphify-out/ci-postgres/backup-restore.log
+          if [[ "$remaining_targets" != "0" ]]; then
+            exit 1
+          fi
+          exit "$drill_status"
         env:
+          BACKUP_DRILL_ALLOW_SAME_CLUSTER_FOR_DISPOSABLE_TESTS: 'true'
+          BACKUP_DRILL_SOURCE_CLUSTER_CONFIRMED_DISPOSABLE: 'true'
+          BACKUP_DRILL_TARGET_CONFIRMED_DISPOSABLE: 'true'
+          BACKUP_DRILL_TARGET_CLUSTER_CONFIRMED_DISPOSABLE: 'true'
           BACKUP_DRILL_SOURCE_PASSWORD: ci-backup-restore-password
           BACKUP_DRILL_TARGET_PASSWORD: ci-backup-restore-password
           BACKUP_DRILL_COMMAND_TIMEOUT_SECONDS: '300'
+          PGPASSWORD: ci-backup-restore-password
+          PGSSLMODE: disable
       - run: python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q
+      - name: Upload PostgreSQL verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: postgres-verification
+          path: graphify-out/ci-postgres
+          if-no-files-found: error
+          retention-days: 7
 
   frontend:
     runs-on: ubuntu-latest
@@ -278,3 +326,41 @@ jobs:
             graphify-out/screenshots
           if-no-files-found: error
           retention-days: 7
+
+  required-check:
+    name: Repository CI gate
+    if: ${{ always() }}
+    needs:
+      - secret-scan
+      - backend
+      - frontend
+      - compose-config
+      - e2e-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every core CI job to pass
+        shell: bash
+        env:
+          SECRET_SCAN_RESULT: ${{ needs.secret-scan.result }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          COMPOSE_CONFIG_RESULT: ${{ needs.compose-config.result }}
+          E2E_SMOKE_RESULT: ${{ needs.e2e-smoke.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for result_name in \
+            SECRET_SCAN_RESULT \
+            BACKEND_RESULT \
+            FRONTEND_RESULT \
+            COMPOSE_CONFIG_RESULT \
+            E2E_SMOKE_RESULT
+          do
+            result="${!result_name}"
+            printf '%s=%s\n' "$result_name" "$result"
+            if [[ "$result" != "success" ]]; then
+              failed=1
+            fi
+          done
+          exit "$failed"

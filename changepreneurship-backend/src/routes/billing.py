@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 from src.models.credits import CREDIT_VALUE_EUR, MARKUP_MULTIPLIER
 from src.services import credit_service
 from src.services.stripe_checkout_service import (
+    StripeCheckoutConflictError,
     StripeCheckoutError,
     StripeCheckoutReconciliationError,
     StripeCheckoutService,
@@ -97,6 +98,16 @@ def create_credit_checkout():
             ),
             "error_code": "INVALID_CREDIT_AMOUNT",
         }), 400
+    except StripeCheckoutConflictError as exc:
+        logger.info(
+            "[billing] Stripe checkout conflict user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            "error": "A credit checkout is already in progress",
+            "error_code": "CREDIT_CHECKOUT_CONFLICT",
+        }), 409
     except StripeCheckoutError as exc:
         logger.warning(
             "[billing] Stripe checkout unavailable user_id=%s error_type=%s",

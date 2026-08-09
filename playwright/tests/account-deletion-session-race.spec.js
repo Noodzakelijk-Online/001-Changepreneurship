@@ -154,6 +154,99 @@ test('@phase116 storage persistence failure shows secure recovery and sends no d
   })
 })
 
+test('@phase116 receipt recovery 429 persists a probe-only cooldown across reload', async ({ page }) => {
+  const browserErrors = observeBrowserErrors(page, message => (
+    message.text().includes('status of 429')
+  ))
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const sessionGeneration = '11111111-1111-4111-8111-111111111111'
+  let recoveryRequests = 0
+
+  await page.clock.install({ time: new Date('2026-08-09T00:00:00.000Z') })
+
+  await page.addInitScript(({
+    operationId: savedOperationId,
+    operationKey,
+    sessionGeneration: savedSessionGeneration,
+    sessionGenerationKey,
+  }) => {
+    sessionStorage.setItem(sessionGenerationKey, savedSessionGeneration)
+    if (!sessionStorage.getItem(operationKey)) {
+      sessionStorage.setItem(operationKey, JSON.stringify({
+        expires_at: Date.now() + 60_000,
+        operation_id: savedOperationId,
+        owner_id: '101',
+        recovery_retry_not_before: null,
+        retry_classification: null,
+        retry_not_before: null,
+        session_generation: savedSessionGeneration,
+        version: 5,
+      }))
+    }
+  }, {
+    operationId,
+    operationKey: OPERATION_STORAGE_KEY,
+    sessionGeneration,
+    sessionGenerationKey: SESSION_GENERATION_STORAGE_KEY,
+  })
+  await installApi(page, async ({ route, request, path }) => {
+    if (path !== '/api/v1/privacy/delete-account/recover') return false
+    recoveryRequests += 1
+    expect(request.method()).toBe('POST')
+    expect(request.headers().authorization).toBeUndefined()
+    expect(request.postDataJSON()).toEqual({ deletion_operation_id: operationId })
+    if (recoveryRequests === 1) {
+      await route.fulfill({
+        status: 429,
+        contentType: 'application/json',
+        headers: { 'Retry-After': '30' },
+        body: JSON.stringify({
+          error: 'Too many receipt checks.',
+          retry_after_seconds: 30,
+        }),
+      })
+    } else {
+      await json(route, {
+        deleted_at: '2026-08-01T10:30:00+00:00',
+        is_complete: true,
+        receipt_id: `del_${'c'.repeat(32)}`,
+      })
+    }
+    return true
+  })
+
+  await page.goto('/account-deleted')
+  await expect(page.getByRole('heading', {
+    name: 'Wait before checking deletion status again',
+  })).toBeVisible()
+  await expect(page.getByRole('button', {
+    name: /^Check again in \d+s$/,
+  })).toBeDisabled()
+  const firstEnvelope = await page.evaluate(key => (
+    JSON.parse(sessionStorage.getItem(key) || 'null')
+  ), OPERATION_STORAGE_KEY)
+  const pageNow = await page.evaluate(() => Date.now())
+  expect(firstEnvelope.recovery_retry_not_before).toBeGreaterThan(pageNow)
+  expect(firstEnvelope.retry_classification).toBeNull()
+
+  await page.reload()
+  await expect(page.getByRole('heading', {
+    name: 'Wait before checking deletion status again',
+  })).toBeVisible()
+  expect(recoveryRequests).toBe(1)
+
+  await page.clock.runFor(30_000)
+  await expect(page.getByRole('button', {
+    name: 'Check deletion status again',
+  })).toBeEnabled({ timeout: 4_000 })
+  await page.getByRole('button', {
+    name: 'Check deletion status again',
+  }).click()
+  await expect(page.getByRole('heading', { name: 'Account deleted' })).toBeVisible()
+  expect(recoveryRequests).toBe(2)
+  expect(browserErrors).toEqual([])
+})
+
 test('@phase116 delayed owner-A deletion response cannot affect replacement owner B', async ({ page }, testInfo) => {
   const browserErrors = observeBrowserErrors(page)
   let releaseDeletion
@@ -301,8 +394,11 @@ test('@phase116 erased session reload recovers receipt publicly and clears owner
       expires_at: Date.now() + 60_000,
       operation_id: savedOperationId,
       owner_id: '101',
+      recovery_retry_not_before: null,
+      retry_classification: null,
+      retry_not_before: null,
       session_generation: savedSessionGeneration,
-      version: 2,
+      version: 5,
     }))
     localStorage.setItem('questionProgress', JSON.stringify({ private_answer: true }))
     localStorage.setItem('lastLocation', JSON.stringify({ question: 'private founder answer' }))
@@ -434,8 +530,11 @@ test('@phase116 leaving the checking page quarantines a late public recovery rec
       expires_at: Date.now() + 60_000,
       operation_id: savedOperationId,
       owner_id: '101',
+      recovery_retry_not_before: null,
+      retry_classification: null,
+      retry_not_before: null,
       session_generation: savedSessionGeneration,
-      version: 2,
+      version: 5,
     }))
     localStorage.setItem('questionProgress', JSON.stringify({ owner_a: true }))
   }, {

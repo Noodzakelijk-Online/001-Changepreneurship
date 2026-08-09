@@ -580,8 +580,12 @@ def reconcile_credits_command(apply: bool, confirm: str):
                 # Replenishment receipts historically store a negative
                 # ``billed_credits`` value because they fund the account.  A
                 # few early imports used a positive value, so treat the
-                # status as authoritative and add the magnitude either way.
-                expected_balance += abs(entry.billed_credits)
+                # status as authoritative and add the magnitude either way,
+                # net of durable refund/dispute reversals.
+                expected_balance += max(
+                    0,
+                    abs(entry.billed_credits) - entry.reversed_credits,
+                )
             # REFUNDED entries intentionally contribute neither balance nor
             # spend: refund() has already restored both denormalized fields.
             if entry.status == STATUS_CHARGED and (
@@ -606,6 +610,65 @@ def reconcile_credits_command(apply: bool, confirm: str):
         click.echo(f'credit_balance_repaired: {len(mismatches)}')
     if mismatches and not apply:
         raise click.ClickException('credit reconciliation required; rerun with explicit confirmation to apply')
+    click.echo('status: ok')
+
+
+@app.cli.command('backfill-stripe-purchase-identities')
+@click.option(
+    '--apply',
+    is_flag=True,
+    help='Retrieve and persist verified legacy PaymentIntent/Charge identities.',
+)
+@click.option(
+    '--confirm',
+    default='',
+    help='Required with --apply: BACKFILL_STRIPE_PURCHASE_IDENTITIES',
+)
+def backfill_stripe_purchase_identities_command(apply: bool, confirm: str):
+    """Fail closed until every settled Stripe purchase has a routing identity."""
+    from src.services.stripe_checkout_service import (
+        StripeCheckoutError,
+        StripeCheckoutService,
+    )
+
+    if apply and confirm != 'BACKFILL_STRIPE_PURCHASE_IDENTITIES':
+        raise click.UsageError(
+            '--apply requires --confirm '
+            'BACKFILL_STRIPE_PURCHASE_IDENTITIES'
+        )
+
+    before = StripeCheckoutService.legacy_identity_readiness()
+    db.session.rollback()
+    result = {'attempted': 0, 'backfilled': 0, 'failed': 0}
+    if apply and before['missing_provider_identity']:
+        try:
+            result = StripeCheckoutService.backfill_legacy_purchase_identities()
+        except StripeCheckoutError as exc:
+            raise click.ClickException(str(exc)) from None
+
+    after = StripeCheckoutService.legacy_identity_readiness()
+    db.session.rollback()
+    click.echo(
+        'stripe_identity_required_purchases: '
+        f"{after['identity_required_purchases']}"
+    )
+    click.echo(
+        'stripe_identity_missing_before: '
+        f"{before['missing_provider_identity']}"
+    )
+    if apply:
+        click.echo(f"stripe_identity_backfill_attempted: {result['attempted']}")
+        click.echo(f"stripe_identity_backfilled: {result['backfilled']}")
+        click.echo(f"stripe_identity_backfill_failed: {result['failed']}")
+    click.echo(
+        'stripe_identity_missing_after: '
+        f"{after['missing_provider_identity']}"
+    )
+    if result['failed'] or not after['ready']:
+        raise click.ClickException(
+            'legacy Stripe purchase identity reconciliation required; '
+            'run the explicitly confirmed backfill before release'
+        )
     click.echo('status: ok')
 
 

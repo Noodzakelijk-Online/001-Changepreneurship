@@ -181,11 +181,17 @@ def test_stripe_stop_blocks_new_checkout_but_not_signed_webhook_reconciliation(
 ):
     calls = {"checkout": 0, "webhook": 0}
 
-    class FakeSession:
-        @staticmethod
-        def create(**_kwargs):
-            calls["checkout"] += 1
-            return {"id": "cs_test", "url": "https://checkout.example.test"}
+    class FakeStripeClient:
+        def __init__(self, _api_key):
+            def create(_params=None, _options=None):
+                calls["checkout"] += 1
+                return {"id": "cs_test", "url": "https://checkout.example.test"}
+
+            self.v1 = SimpleNamespace(
+                checkout=SimpleNamespace(
+                    sessions=SimpleNamespace(create=create),
+                ),
+            )
 
     class FakeWebhook:
         @staticmethod
@@ -194,15 +200,19 @@ def test_stripe_stop_blocks_new_checkout_but_not_signed_webhook_reconciliation(
             assert payload == b"{}"
             assert signature == "signature"
             assert secret == "whsec_test"
-            return {"type": "checkout.session.completed"}
+            return {
+                "id": "evt_signed_reconciliation",
+                "type": "checkout.session.completed",
+                "livemode": False,
+                "created": 1_700_000_000,
+            }
 
     fake_stripe = SimpleNamespace(
-        checkout=SimpleNamespace(Session=FakeSession),
+        StripeClient=FakeStripeClient,
         Webhook=FakeWebhook,
-        api_key=None,
     )
     monkeypatch.setattr(StripeCheckoutService, "_stripe", staticmethod(lambda: fake_stripe))
-    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_example")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://changepreneurship.example")
     monkeypatch.setenv(ENVIRONMENT_VARIABLE, STRIPE_CHECKOUT)

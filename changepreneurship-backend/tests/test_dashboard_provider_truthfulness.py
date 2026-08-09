@@ -41,27 +41,27 @@ def _generator(monkeypatch):
     return generator
 
 
-def test_all_provider_failures_preserve_complete_rule_based_dashboard(
-    monkeypatch,
-):
-    class EmptyClient:
-        provider = 'configured'
-        model = 'configured-model'
-
-        def generate(self, **_kwargs):
-            return ' \n '
-
-    class EmptyConsensus:
+def test_legacy_dashboard_flags_cannot_dispatch_a_provider(monkeypatch):
+    class ForbiddenClient:
         def __init__(self, **_kwargs):
-            pass
+            raise AssertionError(
+                'the deterministic dashboard must not create an LLM client'
+            )
 
-        def run(self, **_kwargs):
-            return {'majority': [], 'minority_reviews': [], 'raw': []}
+    class ForbiddenConsensus:
+        def __init__(self, **_kwargs):
+            raise AssertionError(
+                'the deterministic dashboard must not create LLM consensus'
+            )
 
     monkeypatch.setenv('USE_LLM', 'true')
     monkeypatch.setenv('LLM_CONSENSUS', 'true')
-    monkeypatch.setattr(llm_client_module, 'LLMClient', EmptyClient)
-    monkeypatch.setattr(llm_consensus_module, 'LLMConsensus', EmptyConsensus)
+    monkeypatch.setattr(llm_client_module, 'LLMClient', ForbiddenClient)
+    monkeypatch.setattr(
+        llm_consensus_module,
+        'LLMConsensus',
+        ForbiddenConsensus,
+    )
     generator = _generator(monkeypatch)
 
     result = generator.generate_executive_summary('7')
@@ -78,56 +78,6 @@ def test_all_provider_failures_preserve_complete_rule_based_dashboard(
     }
     assert 'narrative' not in result['ai_insights']
     assert 'consensus' not in result['ai_insights']
-
-
-def test_partial_consensus_lists_only_actual_responders(monkeypatch):
-    class EmptyClient:
-        provider = 'configured'
-        model = 'configured-model'
-
-        def generate(self, **_kwargs):
-            return ''
-
-    class PartialConsensus:
-        def __init__(self, **_kwargs):
-            pass
-
-        def run(self, **_kwargs):
-            return {
-                'majority': ['[STRENGTH] Actual provider finding'],
-                'minority_reviews': [],
-                'raw': [{
-                    'provider': 'actual-provider',
-                    'model': 'actual-model',
-                    'text': '[STRENGTH] Actual provider finding',
-                }],
-            }
-
-    monkeypatch.setenv('USE_LLM', 'true')
-    monkeypatch.setenv('LLM_CONSENSUS', 'true')
-    monkeypatch.setattr(llm_client_module, 'LLMClient', EmptyClient)
-    monkeypatch.setattr(
-        llm_consensus_module,
-        'LLMConsensus',
-        PartialConsensus,
-    )
-    generator = _generator(monkeypatch)
-
-    result = generator.generate_executive_summary('7')
-
-    assert result['ai_insights']['consensus']['models'] == [{
-        'provider': 'actual-provider',
-        'model': 'actual-model',
-    }]
-    assert result['ai_insights']['key_insights'][0] == {
-        'type': 'strength',
-        'title': 'Strength Identified',
-        'description': 'Actual provider finding',
-        'source': 'llm_consensus',
-    }
-    assert result['ai_insights']['governance']['label'] == (
-        'AI_INTERPRETATION'
-    )
 
 
 def test_no_data_dashboard_never_runs_provider_infrastructure_test(

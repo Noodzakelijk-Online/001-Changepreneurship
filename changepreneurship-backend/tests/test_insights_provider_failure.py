@@ -18,9 +18,11 @@ from src.services import insights_report_service as insights_report_module
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import (
     InsightsContextMetadata,
+    InsightsContextUnavailableError,
     InsightsPrompt,
     InsightsReportService,
 )
+from src.services.personal_cache_service import PersonalCacheState
 from src.utils import redis_client
 
 
@@ -345,7 +347,31 @@ def _assert_truthful_deduplication_failure(response):
     assert 'usage_receipt' not in response.json
 
 
+def _assert_insights_privacy_unavailable(response):
+    assert response.status_code == 503
+    assert response.json == {
+        'success': False,
+        'error': 'AI insights are temporarily unavailable.',
+        'error_code': 'AI_INSIGHTS_UNAVAILABLE',
+        'retryable': True,
+        'credits_charged': False,
+    }
+    assert 'report' not in response.json
+    assert 'usage_receipt' not in response.json
+
+
 def _patch_metered_insights_dependencies(monkeypatch, provider):
+    if isinstance(provider, type) and not callable(
+        getattr(provider, 'probe_personal_cache_state', None)
+    ):
+        # Narrow route doubles must declare the final privacy contract instead
+        # of relying on a production fail-open compatibility path.
+        monkeypatch.setattr(
+            provider,
+            'probe_personal_cache_state',
+            lambda _service, _user_id: PersonalCacheState.AVAILABLE,
+            raising=False,
+        )
     monkeypatch.setattr(ai_routes, 'InsightsReportService', provider)
     monkeypatch.setattr(ai_routes, 'has_consent', lambda *_args: True)
     monkeypatch.setattr(ai_routes, 'is_capability_stopped', lambda *_args: False)
@@ -1081,6 +1107,93 @@ def test_cache_fingerprint_ignores_volatile_context_timestamp(monkeypatch):
     assert service._cache_key(7, first) == service._cache_key(7, second)
 
 
+def test_canonical_context_failure_blocks_cache_billing_and_provider(
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    side_effects = []
+
+    def fail_context(_user_id):
+        raise RuntimeError('private canonical context failure detail')
+
+    monkeypatch.setenv('GROQ_API_KEY', 'configured-for-unit-test')
+    monkeypatch.setattr(
+        ai_context_builder,
+        'build_venture_context',
+        fail_context,
+    )
+    monkeypatch.setattr(
+        InsightsReportService,
+        'probe_cached_report',
+        lambda *_args: side_effects.append('cache') or (True, None),
+    )
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: side_effects.append('charge'),
+    )
+    monkeypatch.setattr(
+        InsightsReportService,
+        '_call_groq',
+        lambda *_args: side_effects.append('provider'),
+    )
+    monkeypatch.setattr(
+        ai_routes,
+        'collect_assessment_data',
+        lambda _user_id: {'phases': [], 'responses': {}},
+    )
+    with client.application.app_context():
+        ledger_count_before = CreditLedgerEntry.query.count()
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    assert response.status_code == 503
+    assert response.json == {
+        'success': False,
+        'error': (
+            'Canonical venture context is temporarily unavailable. '
+            'No AI request was sent.'
+        ),
+        'error_code': 'AI_CONTEXT_UNAVAILABLE',
+        'retryable': True,
+        'credits_charged': False,
+    }
+    assert 'private canonical context failure detail' not in response.get_data(
+        as_text=True,
+    )
+    assert side_effects == []
+    with client.application.app_context():
+        assert CreditLedgerEntry.query.count() == ledger_count_before
+
+
+def test_build_prompt_exposes_only_typed_context_failure(monkeypatch):
+    monkeypatch.setattr(
+        ai_context_builder,
+        'build_venture_context',
+        lambda _user_id: (_ for _ in ()).throw(
+            RuntimeError('private context detail')
+        ),
+    )
+
+    with pytest.raises(
+        InsightsContextUnavailableError,
+        match='Canonical AI governance context is unavailable',
+    ) as raised:
+        InsightsReportService().build_prompt(
+            7,
+            {'phases': [], 'responses': {}},
+        )
+
+    assert 'private context detail' not in str(raised.value)
+
+
 def test_missing_provider_key_returns_truthful_non_success(
     client,
     monkeypatch,
@@ -1558,18 +1671,22 @@ def test_post_fence_deletion_rollback_blocks_billing_and_provider_dispatch(
         'redis://configured-but-unavailable.example.test/0',
     )
     monkeypatch.setattr(redis_client, 'get_redis', lambda: None)
+    operation_id = str(uuid4())
 
     deletion = client.post(
         '/api/v1/privacy/delete-account',
         headers=headers,
         json={
             'confirm': 'DELETE MY ACCOUNT',
-            'deletion_operation_id': str(uuid4()),
+            'deletion_operation_id': operation_id,
         },
     )
 
     assert deletion.status_code == 500
-    assert deletion.json['code'] == 'session_cache_eviction_failed'
+    assert deletion.json['code'] == 'deletion_incomplete_cache_fenced'
+    assert deletion.json['failure_code'] == 'session_cache_eviction_failed'
+    assert deletion.json['cache_state'] == 'fenced_and_purged'
+    assert deletion.json['retry_with_same_operation_id'] is True
     assert deletion.json['is_complete'] is False
     assert _insights_redis.get(f'insights:erasure:{user_id}') == '1'
 
@@ -1606,6 +1723,19 @@ def test_post_fence_deletion_rollback_blocks_billing_and_provider_dispatch(
 
     _assert_truthful_deduplication_failure(response)
     assert side_effects == []
+
+    monkeypatch.setattr(redis_client, 'get_redis', lambda: _insights_redis)
+    retried_deletion = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=headers,
+        json={
+            'confirm': 'DELETE MY ACCOUNT',
+            'deletion_operation_id': operation_id,
+        },
+    )
+
+    assert retried_deletion.status_code == 200
+    assert retried_deletion.json['is_complete'] is True
 
 
 def test_report_service_defaults_to_no_provider_dispatch(monkeypatch):
@@ -1947,6 +2077,9 @@ def test_confirmed_settlement_and_publication_exception_never_refund(
         groq_key = 'configured'
         groq_model = 'test-model'
 
+        def probe_personal_cache_state(self, _user_id):
+            return PersonalCacheState.AVAILABLE
+
         def probe_cached_report(self, _user_id, _prompt):
             return True, deepcopy(cached_report['value'])
 
@@ -2077,6 +2210,9 @@ def test_prewrite_publication_failure_refunds_settled_attempt_before_retry(
     class Provider:
         groq_key = 'configured'
         groq_model = 'test-model'
+
+        def probe_personal_cache_state(self, _user_id):
+            return PersonalCacheState.AVAILABLE
 
         def probe_cached_report(self, _user_id, _prompt):
             return True, deepcopy(cached_report['value'])
@@ -2276,6 +2412,9 @@ def test_resolution_failure_refunds_settlement_before_cache_expiry_retry(
     class Provider:
         groq_key = 'configured'
         groq_model = 'test-model'
+
+        def probe_personal_cache_state(self, _user_id):
+            return PersonalCacheState.AVAILABLE
 
         def probe_cached_report(self, _user_id, _prompt):
             return True, deepcopy(cached_report['value'])
@@ -3276,7 +3415,7 @@ def test_tombstoned_owner_after_cache_snapshot_never_receives_report(
         assert CreditLedgerEntry.query.count() == 0
 
 
-def test_account_deletion_after_settlement_resolution_allows_authorized_response_without_retention(
+def test_account_deletion_after_settlement_resolution_blocks_founder_disclosure(
     app,
     client,
     monkeypatch,
@@ -3310,6 +3449,11 @@ def test_account_deletion_after_settlement_resolution_allows_authorized_response
                 },
             }
 
+        def probe_personal_cache_state(self, _user_id):
+            # Even the explicitly supported no-Redis mode must not disclose a
+            # report after the SQL owner tombstone has committed.
+            return PersonalCacheState.AVAILABLE
+
     _patch_metered_insights_dependencies(monkeypatch, Provider)
     real_resolve_attempt = ai_routes.credit_service.resolve_attempt
 
@@ -3335,11 +3479,7 @@ def test_account_deletion_after_settlement_resolution_allows_authorized_response
         json={},
     )
 
-    assert response.status_code == 200
-    assert response.json['success'] is True
-    assert response.json['report'] == provider_report
-    assert response.json['from_cache'] is False
-    assert response.json['usage_receipt']['status'] == 'CHARGED'
+    _assert_insights_privacy_unavailable(response)
     assert deletion_receipt['is_complete'] is True
     with app.app_context():
         owner = ai_routes.User.query.filter_by(id=user_id).one()
@@ -3350,6 +3490,530 @@ def test_account_deletion_after_settlement_resolution_allows_authorized_response
         key.startswith(f'insights:report:{user_id}:')
         for key in _insights_redis._values
     )
+
+
+def test_erasure_after_settlement_before_cache_publication_is_not_billing_alarm(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    provider_report = _valid_cached_report('test-model')
+    deletion_receipt = {}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = 'test-model'
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            return {
+                **deepcopy(provider_report),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+        def publish_cached_report(self, _user_id, _prompt, _report):
+            receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
+            deletion_receipt.update(receipt)
+            assert receipt['is_complete'] is True
+            return False
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    _assert_insights_privacy_unavailable(response)
+    assert response.json['error_code'] != 'BILLING_RECONCILIATION_REQUIRED'
+    assert deletion_receipt['is_complete'] is True
+    with app.app_context():
+        owner = ai_routes.User.query.filter_by(id=user_id).one()
+        assert owner.password_hash == 'DELETED'
+        assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 0
+
+
+def test_erasure_winning_during_settled_refund_is_confirmed_without_false_billing_alarm(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    report = _valid_report()
+    attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service('test-model'),
+        user_id,
+        InsightsPrompt('system', 'assessment data'),
+    )
+
+    with app.app_context():
+        entry_id = _reserve_insights_attempt(
+            user_id,
+            attempt_key,
+            'test-model',
+            settled_report=report,
+        )
+        result_digest = ai_routes._insights_report_digest(report)
+        assert ai_routes.credit_service.resolve_attempt(
+            entry_id,
+            user_id,
+            attempt_key,
+            'AI Insights Report token usage',
+            result_digest,
+        ) is True
+
+        def erase_while_refund_waits(_entry_id, _user_id):
+            deletion = DataPrivacyService().delete_account(
+                user_id,
+                str(uuid4()),
+            )
+            assert deletion['is_complete'] is True
+            return False
+
+        monkeypatch.setattr(
+            ai_routes,
+            '_refund_after_dispatch_failure',
+            erase_while_refund_waits,
+        )
+
+        assert ai_routes._compensate_settled_attempt(
+            entry_id,
+            user_id,
+        ) is ai_routes._SettledCompensationOutcome.ERASED
+        owner = ai_routes.User.query.filter_by(id=user_id).one()
+        assert owner.password_hash == 'DELETED'
+        assert CreditLedgerEntry.query.filter_by(id=entry_id).count() == 0
+
+
+def test_late_erasure_fence_blocks_cached_report_disclosure(
+    app,
+    client,
+    monkeypatch,
+    _insights_redis,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    cached_report = _valid_cached_report('test-model')
+    counters = {'final_probe': 0, 'provider': 0}
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = 'test-model'
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report)
+
+        def probe_personal_cache_state(self, requested_user_id):
+            counters['final_probe'] += 1
+            _insights_redis.set(
+                f'insights:erasure:{requested_user_id}',
+                '1',
+            )
+            return super().probe_personal_cache_state(requested_user_id)
+
+        def generate_report(self, *_args, **_kwargs):
+            counters['provider'] += 1
+            return pytest.fail('a cache hit must not contact the provider')
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail('a cache hit must not reserve credit'),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    _assert_insights_privacy_unavailable(response)
+    assert counters == {'final_probe': 1, 'provider': 0}
+    with app.app_context():
+        assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 0
+
+
+def test_final_configured_redis_outage_hides_fresh_report_and_refunds_charge(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    provider_report = _valid_cached_report('test-model')
+    monkeypatch.setenv(
+        'REDIS_URL',
+        'redis://configured-but-unavailable.example.test/0',
+    )
+
+    class FailedRedis:
+        def eval(self, *_args, **_kwargs):
+            raise ConnectionError('final Redis probe unavailable')
+
+    class Provider(InsightsReportService):
+        generation_lock = None
+
+        def __init__(self):
+            self.groq_key = 'configured'
+            self.groq_model = 'test-model'
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def generate_report(self, *_args, **_kwargs):
+            return {
+                **deepcopy(provider_report),
+                '_metering': {
+                    'provider': 'groq',
+                    'model': self.groq_model,
+                    'input_tokens': 10,
+                    'output_tokens': 10,
+                },
+            }
+
+        def probe_personal_cache_state(self, requested_user_id):
+            self._get_redis = lambda: FailedRedis()
+            return super().probe_personal_cache_state(requested_user_id)
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    _assert_insights_privacy_unavailable(response)
+    with app.app_context():
+        entry = CreditLedgerEntry.query.filter_by(user_id=user_id).one()
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+        assert entry.status == 'REFUNDED'
+        assert entry.refunded_at is not None
+        assert ending_account['balance'] == starting_account['balance']
+        assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+
+
+def test_missing_final_privacy_probe_fails_closed(app, client):
+    registration = _register(client)
+    user_id = registration['user']['id']
+
+    with app.app_context():
+        assert ai_routes._final_insights_privacy_boundary_available(
+            object(),
+            user_id,
+        ) is False
+
+
+def test_final_privacy_boundary_uses_advisory_owner_cache_order(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    events = []
+    monkeypatch.setattr(
+        ai_routes,
+        'lock_user_erasure_fences',
+        lambda user_ids: events.append(('advisory', tuple(user_ids))),
+    )
+    monkeypatch.setattr(
+        ai_routes,
+        'lock_user_rows_for_update',
+        lambda user_ids: (
+            events.append(('owner', tuple(user_ids)))
+            or [SimpleNamespace(id=user_id, password_hash='hashed')]
+        ),
+    )
+    service = SimpleNamespace(
+        probe_personal_cache_state=lambda requested_user_id: (
+            events.append(('cache', requested_user_id))
+            or PersonalCacheState.AVAILABLE
+        ),
+    )
+
+    with app.app_context():
+        assert ai_routes._final_insights_privacy_boundary_available(
+            service,
+            user_id,
+        ) is True
+
+    assert events == [
+        ('advisory', (user_id,)),
+        ('owner', (user_id,)),
+        ('cache', user_id),
+    ]
+
+
+def test_metered_dispatch_takes_erasure_fence_before_consent_owner_lock(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    events = []
+    monkeypatch.setattr(
+        ai_routes,
+        'lock_user_erasure_fences',
+        lambda user_ids: events.append(('advisory', tuple(user_ids))),
+    )
+    monkeypatch.setattr(
+        ai_routes,
+        'get_user_consent_status',
+        lambda requested_user_id, *, for_update: (
+            events.append(('consent-owner', requested_user_id, for_update))
+            or {ai_routes.CATEGORY_AI_PROCESSING: True}
+        ),
+    )
+
+    with app.app_context():
+        assert ai_routes._lock_metered_ai_dispatch(user_id) is None
+
+    assert events == [
+        ('advisory', (user_id,)),
+        ('consent-owner', user_id, True),
+    ]
+
+
+def test_exact_reconciliation_erasure_before_resolution_is_not_billing_alarm(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    cached_report = _valid_cached_report('test-model')
+    provider_calls = []
+    charge_calls = []
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report)
+
+        def probe_personal_cache_state(self, _user_id):
+            return PersonalCacheState.AVAILABLE
+
+        def generate_report(self, *_args, **_kwargs):
+            provider_calls.append(True)
+            return pytest.fail('exact reconciliation must not redispatch')
+
+    attempt_key = ai_routes._insights_attempt_key(
+        Provider(),
+        user_id,
+        prompt,
+    )
+    with app.app_context():
+        _reserve_insights_attempt(
+            user_id,
+            attempt_key,
+            'test-model',
+            settled_report=cached_report,
+        )
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    real_resolve_attempt = ai_routes.credit_service.resolve_attempt
+
+    def erase_then_resolve(*args, **kwargs):
+        receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
+        assert receipt['is_complete'] is True
+        return real_resolve_attempt(*args, **kwargs)
+
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'resolve_attempt',
+        erase_then_resolve,
+    )
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **kwargs: charge_calls.append(kwargs) or pytest.fail(
+            'erased exact reconciliation must not create a second charge'
+        ),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    _assert_insights_privacy_unavailable(response)
+    assert response.json['error_code'] != 'BILLING_RECONCILIATION_REQUIRED'
+    assert provider_calls == []
+    assert charge_calls == []
+    with app.app_context():
+        owner = ai_routes.User.query.filter_by(id=user_id).one()
+        assert owner.password_hash == 'DELETED'
+        assert CreditLedgerEntry.query.filter_by(user_id=user_id).count() == 0
+
+
+def test_exact_reconciliation_final_fence_hides_cache_and_refunds_charge(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    cached_report = _valid_cached_report('test-model')
+    provider_calls = []
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def probe_cached_report(self, _user_id, _prompt):
+            return True, deepcopy(cached_report)
+
+        def probe_personal_cache_state(self, _user_id):
+            return PersonalCacheState.FENCED
+
+        def generate_report(self, *_args, **_kwargs):
+            provider_calls.append(True)
+            return pytest.fail('exact reconciliation must not redispatch')
+
+    attempt_key = ai_routes._insights_attempt_key(
+        _identity_only_insights_service('test-model'),
+        user_id,
+        prompt,
+    )
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+        entry_id = _reserve_insights_attempt(
+            user_id,
+            attempt_key,
+            'test-model',
+            settled_report=cached_report,
+        )
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    monkeypatch.setattr(
+        ai_routes.credit_service,
+        'charge',
+        lambda **_kwargs: pytest.fail(
+            'exact reconciliation must not create a second charge'
+        ),
+    )
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    _assert_insights_privacy_unavailable(response)
+    assert provider_calls == []
+    with app.app_context():
+        entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+        assert entry.status == 'REFUNDED'
+        assert entry.refunded_at is not None
+        assert ending_account['balance'] == starting_account['balance']
+        assert ending_account['monthly_spend'] == starting_account['monthly_spend']
+
+
+def test_cache_appearing_after_reservation_is_refunded_then_hidden_by_final_fence(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    user_id = registration['user']['id']
+    prompt = InsightsPrompt('system', 'assessment data')
+    cached_report = _valid_cached_report('test-model')
+    cache_probes = []
+    provider_calls = []
+
+    class Provider:
+        groq_key = 'configured'
+        groq_model = 'test-model'
+
+        def build_prompt(self, _user_id, _assessment_data):
+            return prompt
+
+        def probe_cached_report(self, _user_id, _prompt):
+            cache_probes.append(True)
+            return (
+                True,
+                deepcopy(cached_report) if len(cache_probes) == 3 else None,
+            )
+
+        def probe_personal_cache_state(self, _user_id):
+            return PersonalCacheState.FENCED
+
+        def generate_report(self, *_args, **_kwargs):
+            provider_calls.append(True)
+            return pytest.fail('the late cache must prevent provider dispatch')
+
+    _patch_metered_insights_dependencies(monkeypatch, Provider)
+    with app.app_context():
+        starting_account = ai_routes.credit_service.get_balance(user_id)
+
+    response = client.post(
+        '/api/ai/insights-report',
+        headers={
+            'Authorization': f"Bearer {registration['session_token']}",
+        },
+        json={},
+    )
+
+    _assert_insights_privacy_unavailable(response)
+    assert cache_probes == [True, True, True]
+    assert provider_calls == []
+    with app.app_context():
+        entry = CreditLedgerEntry.query.filter_by(user_id=user_id).one()
+        ending_account = ai_routes.credit_service.get_balance(user_id)
+        assert entry.status == 'REFUNDED'
+        assert entry.refunded_at is not None
+        assert ending_account['balance'] == starting_account['balance']
+        assert ending_account['monthly_spend'] == starting_account['monthly_spend']
 
 
 @pytest.mark.parametrize('release_mode', ['publication', 'expiry'])
@@ -4874,6 +5538,11 @@ def test_lease_loss_during_provider_call_cannot_dispatch_or_settle_twice(
         '_insights_confidence',
         lambda _data: {'label': 'LOW'},
     )
+    monkeypatch.setattr(
+        ai_routes,
+        '_final_insights_privacy_boundary_available',
+        lambda _service, _user_id: True,
+    )
 
     def post_report():
         with app.test_client() as thread_client:
@@ -5014,6 +5683,11 @@ def test_concurrent_normal_and_refresh_requests_single_flight_and_reuse_cache(
         ai_routes,
         '_insights_confidence',
         lambda _data: {'label': 'LOW'},
+    )
+    monkeypatch.setattr(
+        ai_routes,
+        '_final_insights_privacy_boundary_available',
+        lambda _service, _user_id: True,
     )
 
     request_start = threading.Barrier(2)

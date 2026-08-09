@@ -15,8 +15,10 @@ from migrate_upgrade import (
     _script_directory,
     get_head_revision,
 )
+from tests.postgres_runtime import require_disposable_postgres_migration_url
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY_ROOT = BACKEND_ROOT.parent
 PRIOR_REVISION = MINIMUM_SUPPORTED_UPGRADE_REVISION
 CONSENT_APPEND_ONLY_TRIGGERS = {
     'data_consent_log_append_only_guard',
@@ -33,8 +35,10 @@ ERASURE_RECEIPT_IMMUTABLE_TRIGGERS = {
 LATER_TABLES = {
     'account_erasure_receipt',
     'credit_checkout_intent',
+    'credit_purchase_adjustment',
     'notification_reminder',
     'owner_audit_event',
+    'stripe_webhook_event',
     'workspace_invitation',
     'workspace_audit_event',
 }
@@ -131,6 +135,25 @@ POST_BASELINE_INDEXES = {
     },
     'credit_checkout_intent': {
         'ix_credit_checkout_intent_user_status': ('user_id', 'status'),
+        'ix_credit_checkout_intent_provider_payment_intent_id': (
+            'provider_payment_intent_id',
+        ),
+        'ix_credit_checkout_intent_provider_charge_id': (
+            'provider_charge_id',
+        ),
+    },
+    'credit_purchase_adjustment': {
+        'ix_credit_purchase_adjustment_intent_kind': (
+            'checkout_intent_id',
+            'kind',
+        ),
+        'ix_credit_purchase_adjustment_user_created': (
+            'user_id',
+            'created_at',
+        ),
+        'ix_credit_purchase_adjustment_provider_charge_id': (
+            'provider_charge_id',
+        ),
     },
 }
 REQUIRED_CHECKS = {
@@ -154,7 +177,18 @@ REQUIRED_CHECKS = {
     'credit_checkout_intent': {
         'ck_credit_checkout_intent_positive_credits',
         'ck_credit_checkout_intent_positive_amount',
+        'ck_credit_checkout_intent_reversed_amount',
+        'ck_credit_checkout_intent_reversed_credits',
         'ck_credit_checkout_intent_status',
+    },
+    'credit_ledger_entry': {
+        'ck_credit_ledger_entry_reversed_amount',
+        'ck_credit_ledger_entry_reversed_credits',
+    },
+    'credit_purchase_adjustment': {
+        'ck_credit_purchase_adjustment_kind',
+        'ck_credit_purchase_adjustment_positive_amount',
+        'ck_credit_purchase_adjustment_effective_amount',
     },
 }
 REQUIRED_UNIQUES = {
@@ -171,6 +205,9 @@ REQUIRED_UNIQUES = {
     'credit_checkout_intent': {
         'uq_credit_checkout_intent_checkout_key',
         'uq_credit_checkout_intent_provider_session_id',
+    },
+    'credit_purchase_adjustment': {
+        'uq_credit_purchase_adjustment_provider_object_id',
     },
     'notification_reminder': {
         'uq_notification_reminder_user_operation',
@@ -194,7 +231,14 @@ REQUIRED_FOREIGN_KEYS = (
     ),
     ('assessment', 'user_id', 'user', 'CASCADE'),
     ('assessment_response', 'assessment_id', 'assessment', 'CASCADE'),
-    ('credit_checkout_intent', 'user_id', 'user', 'RESTRICT'),
+    ('credit_checkout_intent', 'user_id', 'user', 'SET NULL'),
+    (
+        'credit_purchase_adjustment',
+        'checkout_intent_id',
+        'credit_checkout_intent',
+        'RESTRICT',
+    ),
+    ('credit_purchase_adjustment', 'user_id', 'user', 'SET NULL'),
 )
 
 
@@ -294,6 +338,20 @@ def _assert_head_schema(connection):
     inspector = sa.inspect(connection)
     assert _revision_set(connection) == {get_head_revision()}
     assert LATER_TABLES.issubset(inspector.get_table_names())
+
+    checkout_columns = {
+        column['name']: column
+        for column in inspector.get_columns('credit_checkout_intent')
+    }
+    assert checkout_columns['user_id']['nullable'] is True
+    assert {
+        'provider_payment_intent_id',
+        'provider_charge_id',
+        'provider_livemode',
+        'reversed_amount_cents',
+        'reversed_credits',
+        'reconciliation_required',
+    }.issubset(checkout_columns)
 
     for table_name, expected_indexes in POST_BASELINE_INDEXES.items():
         actual_indexes = _index_columns(inspector, table_name)
@@ -404,10 +462,173 @@ def _seed_duplicate_assessments(connection):
     return user_id
 
 
+def test_ci_confirms_separate_disposable_migration_database():
+    workflow = (
+        REPOSITORY_ROOT / '.github' / 'workflows' / 'ci.yml'
+    ).read_text(encoding='utf-8')
+    migration_step = workflow.split(
+        '      - name: Exercise PostgreSQL Alembic upgrade path',
+        1,
+    )[1].split(
+        '      - name: Bootstrap isolated PostgreSQL source',
+        1,
+    )[0]
+
+    assert (
+        "POSTGRES_MIGRATION_DATABASE_CONFIRMED_DISPOSABLE: 'true'"
+        in migration_step
+    )
+    assert (
+        'POSTGRES_MIGRATION_DATABASE_URL: '
+        'postgresql://postgres:ci-backup-restore-password@127.0.0.1:5432/'
+        'changepreneurship_ci_migrations'
+        in migration_step
+    )
+    assert 'POSTGRES_RUNTIME_DATABASE_URL' not in migration_step
+    assert '--junitxml=../graphify-out/ci-postgres/migration-path.xml' in (
+        migration_step
+    )
+
+
+def test_ci_orders_postgres_integrity_and_uploads_cleanup_evidence():
+    workflow = (
+        REPOSITORY_ROOT / '.github' / 'workflows' / 'ci.yml'
+    ).read_text(encoding='utf-8')
+    runtime_step = workflow.split(
+        '      - name: Exercise PostgreSQL concurrency and SMTP boundaries',
+        1,
+    )[1].split(
+        '      - name: Exercise isolated PostgreSQL retention apply and legal hold',
+        1,
+    )[0]
+    owner_audit_suite = 'tests/test_postgres_owner_audit_append_only.py'
+    owner_audit_position = runtime_step.index(owner_audit_suite)
+
+    assert 'tests/test_postgres_notification_reminder_integrity.py' in runtime_step
+    assert all(
+        runtime_step.index(suite) < owner_audit_position
+        for suite in (
+            'tests/test_current_record_invariants.py',
+            'tests/test_postgres_ai_boundaries.py',
+            'tests/test_postgres_assumption_provenance_forward_migration.py',
+            'tests/test_postgres_assumption_provenance_migration.py',
+            'tests/test_postgres_billing_action_boundaries.py',
+            'tests/test_postgres_consent_append_only.py',
+            'tests/test_postgres_core_state_boundaries.py',
+            'tests/test_postgres_notification_reminder_integrity.py',
+            'tests/test_postgres_phase_assumption_concurrency.py',
+            'tests/test_postgres_smtp_boundaries.py',
+        )
+    )
+    assert 'tests/' not in runtime_step.split(owner_audit_suite, 1)[1]
+    assert '--junitxml=../graphify-out/ci-postgres/runtime-boundaries.xml' in (
+        runtime_step
+    )
+
+    retention_step = workflow.split(
+        '      - name: Exercise isolated PostgreSQL retention apply and legal hold',
+        1,
+    )[1].split(
+        '      - name: Seed deterministic non-sensitive restore fixture',
+        1,
+    )[0]
+    assert '--junitxml=../graphify-out/ci-postgres/retention.xml' in (
+        retention_step
+    )
+
+    drill_step = workflow.split(
+        '      - name: Run guarded PostgreSQL backup and restore drill',
+        1,
+    )[1].split(
+        '      - run: python -m pytest',
+        1,
+    )[0]
+    random_target_assignment = (
+        'target_database="changepreneurship_restore_drill_ci_'
+        "$(python -c 'import secrets; print(secrets.token_hex(12))')\""
+    )
+    assert random_target_assignment in drill_step
+    assert '--target-database "$target_database"' in drill_step
+    assert '--confirm-target-database "$target_database"' in drill_step
+    assert 'set -euo pipefail' in drill_step
+    drill_command = (
+        '          set +e\n'
+        '          python ../scripts/postgres_backup_restore_drill.py \\\n'
+        '            --source-host 127.0.0.1 \\\n'
+        '            --source-port 5432 \\\n'
+        '            --source-database changepreneurship_ci_source \\\n'
+        '            --source-user postgres \\\n'
+        '            --source-sslmode disable \\\n'
+        '            --target-host 127.0.0.1 \\\n'
+        '            --target-port 5432 \\\n'
+        '            --target-database "$target_database" \\\n'
+        '            --target-user postgres \\\n'
+        '            --target-sslmode disable \\\n'
+        '            --confirm-target-database "$target_database" \\\n'
+        '            2>&1 | tee -a '
+        '../graphify-out/ci-postgres/backup-restore.log\n'
+        '          drill_status=$?\n'
+        '          set -e'
+    )
+    assert drill_step.count(drill_command) == 1
+    assert 'FROM pg_catalog.pg_database' in drill_step
+    assert '--set target_database="$target_database"' in drill_step
+    assert "WHERE datname = :'target_database';" in drill_step
+    assert 'backup_restore_target_remaining' in drill_step
+    assert (
+        '          if [[ "$remaining_targets" != "0" ]]; then\n'
+        '            exit 1\n'
+        '          fi\n'
+        '          exit "$drill_status"'
+        in drill_step
+    )
+    for confirmation_environment in (
+        'BACKUP_DRILL_ALLOW_SAME_CLUSTER_FOR_DISPOSABLE_TESTS',
+        'BACKUP_DRILL_SOURCE_CLUSTER_CONFIRMED_DISPOSABLE',
+        'BACKUP_DRILL_TARGET_CONFIRMED_DISPOSABLE',
+        'BACKUP_DRILL_TARGET_CLUSTER_CONFIRMED_DISPOSABLE',
+    ):
+        confirmation_line = f"{confirmation_environment}: 'true'"
+        assert drill_step.count(confirmation_line) == 1
+        assert workflow.count(confirmation_environment) == 1
+
+    for endpoint_option, endpoint_line in (
+        ('--source-host', '            --source-host 127.0.0.1 \\\n'),
+        ('--source-port', '            --source-port 5432 \\\n'),
+        ('--target-host', '            --target-host 127.0.0.1 \\\n'),
+        ('--target-port', '            --target-port 5432 \\\n'),
+    ):
+        assert drill_step.count(endpoint_option) == 1
+        assert drill_step.count(endpoint_line) == 1
+    cleanup_probe = (
+        '          remaining_targets="$(\n'
+        '            psql \\\n'
+        '              --host 127.0.0.1 \\\n'
+        '              --port 5432 \\\n'
+        '              --username postgres \\\n'
+        '              --dbname postgres \\\n'
+        '              --set ON_ERROR_STOP=1 \\\n'
+        '              --set target_database="$target_database" \\\n'
+        '              --tuples-only \\\n'
+        '              --no-align \\\n'
+        '              --command "SELECT count(*) FROM pg_catalog.pg_database '
+        "WHERE datname = :'target_database';\"\n"
+        '          )"'
+    )
+    assert drill_step.count(cleanup_probe) == 1
+
+    upload_step = workflow.split(
+        '      - name: Upload PostgreSQL verification evidence',
+        1,
+    )[1].split('\n\n  frontend:', 1)[0]
+    assert 'if: always()' in upload_step
+    assert 'name: postgres-verification' in upload_step
+    assert 'path: graphify-out/ci-postgres' in upload_step
+    assert 'if-no-files-found: error' in upload_step
+
+
 def test_postgres_upgrade_from_representative_prior_schema_to_head():
-    database_url = os.environ.get('POSTGRES_MIGRATION_DATABASE_URL')
-    if not database_url:
-        pytest.skip('POSTGRES_MIGRATION_DATABASE_URL is required')
+    database_url = require_disposable_postgres_migration_url()
 
     engine = sa.create_engine(database_url, pool_pre_ping=True)
     assert not sa.inspect(engine).get_table_names()

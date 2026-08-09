@@ -11,7 +11,12 @@ from src.models.notification import Notification, NotificationReminder
 from src.models.owner_audit_event import OwnerAuditEvent
 from src.routes.notifications import MAX_REMINDER_REQUEST_BYTES
 from src.services.data_retention_service import DataRetentionService
-from src.services.notification_reminder_worker import CLAIM_LEASE, NotificationReminderWorker
+from src.services.notification_reminder_worker import (
+    CLAIM_LEASE,
+    REMINDER_WORKER_HEARTBEAT_KEY,
+    REMINDER_WORKER_HEARTBEAT_TTL_SECONDS,
+    NotificationReminderWorker,
+)
 from src.services.notification_service import (
     MAX_REMINDER_DATA_BYTES,
     MAX_REMINDER_DATA_DEPTH,
@@ -707,6 +712,37 @@ def test_reminder_worker_contains_claim_failures_without_logging_details(
 
     assert "error_type=RuntimeError" in caplog.text
     assert "private database detail" not in caplog.text
+
+
+def test_reminder_worker_heartbeat_is_expiring_and_contains_no_founder_data():
+    calls = []
+
+    class Redis:
+        def set(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            return True
+
+    worker = NotificationReminderWorker(redis_client=Redis())
+
+    assert worker._publish_heartbeat() is True
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert args[0] == REMINDER_WORKER_HEARTBEAT_KEY
+    assert str(args[1]).isdigit()
+    assert kwargs == {"ex": REMINDER_WORKER_HEARTBEAT_TTL_SECONDS}
+
+
+def test_reminder_worker_heartbeat_failure_is_sanitized(caplog):
+    class Redis:
+        def set(self, *_args, **_kwargs):
+            raise RuntimeError("redis://user:private-password@host/founder")
+
+    with caplog.at_level("WARNING"):
+        assert NotificationReminderWorker(redis_client=Redis())._publish_heartbeat() is False
+
+    assert "error_type=RuntimeError" in caplog.text
+    assert "private-password" not in caplog.text
+    assert "founder" not in caplog.text
 
 
 @pytest.mark.parametrize("emit_fails", (False, True), ids=("delivery", "failure"))

@@ -5,11 +5,13 @@ from uuid import uuid4
 
 import pytest
 
+from src.services import data_privacy_service as data_privacy_module
 from src.models.account_erasure_receipt import AccountErasureReceipt
 from src.models.assessment import User, db
 from src.models.ecosystem import EvidenceLedgerEntry
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsReportService
+from src.services.personal_cache_service import personal_cache_erasure_fence_key
 
 
 def _user(username, *, deleted=False):
@@ -34,7 +36,26 @@ def _user(username, *, deleted=False):
     return user
 
 
-def test_erasure_receipt_is_durable_non_identifying_and_idempotent(
+class _ReceiptErasureRedis:
+    def __init__(self):
+        self.values = {}
+
+    def set(self, key, value):
+        self.values[key] = str(value)
+        return True
+
+    def get(self, key):
+        return self.values.get(key)
+
+    def delete(self, key):
+        return int(self.values.pop(key, None) is not None)
+
+    def scan_iter(self, pattern):
+        prefix = pattern.removesuffix('*')
+        return [key for key in self.values if key.startswith(prefix)]
+
+
+def test_erasure_receipt_is_minimal_pseudonymized_and_idempotent(
     app,
     monkeypatch,
 ):
@@ -51,6 +72,8 @@ def test_erasure_receipt_is_durable_non_identifying_and_idempotent(
         assert 'anonymized_user_id' not in first
         assert 'private-erasure-owner' not in json.dumps(first)
         assert all(type(value) is int for value in first['counts'].values())
+        assert 'minimal pseudonymized proof' in first['retained_note']
+        assert 'controller can link' in first['retained_note']
 
         persisted = AccountErasureReceipt.query.filter_by(
             anonymized_user_id=user_id,
@@ -75,11 +98,17 @@ def test_erasure_receipt_rolls_back_with_the_account_deletion(
     app,
     monkeypatch,
 ):
-    monkeypatch.setattr(InsightsReportService, 'invalidate_cache', lambda *_: True)
+    personal_cache = _ReceiptErasureRedis()
+    monkeypatch.setattr(
+        InsightsReportService,
+        '_get_redis',
+        lambda _service: personal_cache,
+    )
 
     with app.app_context():
         user = _user('receipt-rollback-owner')
         user_id = user.id
+        operation_id = str(uuid4())
         db.session.add(EvidenceLedgerEntry(
             user_id=user_id,
             evidence_type='customer_interview',
@@ -89,21 +118,35 @@ def test_erasure_receipt_rolls_back_with_the_account_deletion(
         db.session.commit()
 
         session = db.session()
+        real_commit = session.commit
 
         def fail_after_flush():
             session.flush()
             raise RuntimeError('forced final commit failure')
 
         monkeypatch.setattr(session, 'commit', fail_after_flush)
-        result = DataPrivacyService().delete_account(user_id, str(uuid4()))
+        result = DataPrivacyService().delete_account(user_id, operation_id)
 
         assert result['is_complete'] is False
-        assert result['code'] == 'commit_failed'
+        assert result['code'] == 'deletion_incomplete_cache_fenced'
+        assert result['failure_code'] == 'database_commit_failed'
+        assert result['cache_state'] == 'fenced_and_purged'
+        assert result['retry_with_same_operation_id'] is True
+        assert personal_cache.get(
+            personal_cache_erasure_fence_key(user_id)
+        ) == '1'
         assert AccountErasureReceipt.query.filter_by(
             anonymized_user_id=user_id,
         ).count() == 0
         assert db.session.get(User, user_id).password_hash == 'hashed'
         assert EvidenceLedgerEntry.query.filter_by(user_id=user_id).count() == 1
+
+        monkeypatch.setattr(session, 'commit', real_commit)
+        retried = DataPrivacyService().delete_account(user_id, operation_id)
+        assert retried['is_complete'] is True
+        assert AccountErasureReceipt.query.filter_by(
+            anonymized_user_id=user_id,
+        ).count() == 1
 
 
 def test_erasure_receipt_recovers_a_lost_commit_acknowledgement(
@@ -117,12 +160,18 @@ def test_erasure_receipt_recovers_a_lost_commit_acknowledgement(
         user_id = user.id
         session = db.session()
         real_commit = session.commit
+        real_rollback = session.rollback
 
         def commit_then_lose_acknowledgement():
             real_commit()
             raise ConnectionError('simulated lost commit acknowledgement')
 
+        def rollback_then_lose_acknowledgement():
+            real_rollback()
+            raise ConnectionError('simulated lost rollback acknowledgement')
+
         monkeypatch.setattr(session, 'commit', commit_then_lose_acknowledgement)
+        monkeypatch.setattr(session, 'rollback', rollback_then_lose_acknowledgement)
         result = DataPrivacyService().delete_account(user_id, str(uuid4()))
 
         assert result['is_complete'] is True
@@ -131,6 +180,110 @@ def test_erasure_receipt_recovers_a_lost_commit_acknowledgement(
             anonymized_user_id=user_id,
         ).one().receipt_id == result['receipt_id']
         assert db.session.get(User, user_id).password_hash == 'DELETED'
+
+
+def test_erasure_receipt_unknown_commit_status_discloses_persistent_cache_fence(
+    app,
+    monkeypatch,
+):
+    personal_cache = _ReceiptErasureRedis()
+    monkeypatch.setattr(
+        InsightsReportService,
+        '_get_redis',
+        lambda _service: personal_cache,
+    )
+
+    with app.app_context():
+        user = _user('receipt-unknown-commit-status')
+        user_id = user.id
+        operation_id = str(uuid4())
+        session = db.session()
+
+        class UnavailableRecoverySession:
+            def __init__(self, **_kwargs):
+                pass
+
+            def __enter__(self):
+                raise ConnectionError('receipt recovery connection unavailable')
+
+            def __exit__(self, *_args):
+                return False
+
+        monkeypatch.setattr(
+            data_privacy_module,
+            'Session',
+            UnavailableRecoverySession,
+        )
+
+        def fail_after_flush():
+            session.flush()
+            raise ConnectionError('commit acknowledgement unavailable')
+
+        monkeypatch.setattr(session, 'commit', fail_after_flush)
+        result = DataPrivacyService().delete_account(user_id, operation_id)
+
+        assert result['is_complete'] is False
+        assert result['code'] == 'deletion_status_unknown'
+        assert result['failure_code'] == (
+            'commit_acknowledgement_and_receipt_recovery_failed'
+        )
+        assert result['cache_state'] == 'fenced_and_purged'
+        assert result['retry_with_same_operation_id'] is True
+        assert personal_cache.get(
+            personal_cache_erasure_fence_key(user_id)
+        ) == '1'
+        assert db.session.get(User, user_id).password_hash == 'hashed'
+
+
+def test_erasure_receipt_unknown_when_commit_and_rollback_acknowledgements_fail(
+    app,
+    monkeypatch,
+):
+    personal_cache = _ReceiptErasureRedis()
+    monkeypatch.setattr(
+        InsightsReportService,
+        '_get_redis',
+        lambda _service: personal_cache,
+    )
+
+    with app.app_context():
+        user = _user('receipt-unknown-commit-and-rollback')
+        user_id = user.id
+        operation_id = str(uuid4())
+        session = db.session()
+        real_rollback = session.rollback
+        rollback_calls = 0
+
+        def fail_after_flush():
+            session.flush()
+            raise ConnectionError('commit acknowledgement unavailable')
+
+        def rollback_then_lose_acknowledgement():
+            nonlocal rollback_calls
+            real_rollback()
+            rollback_calls += 1
+            if rollback_calls == 1:
+                raise ConnectionError('rollback acknowledgement unavailable')
+
+        monkeypatch.setattr(session, 'commit', fail_after_flush)
+        monkeypatch.setattr(session, 'rollback', rollback_then_lose_acknowledgement)
+        result = DataPrivacyService().delete_account(user_id, operation_id)
+
+        assert result['is_complete'] is False
+        assert result['code'] == 'deletion_status_unknown'
+        assert result['failure_code'] == (
+            'commit_acknowledgement_and_rollback_failed'
+        )
+        assert result['cache_state'] == 'fenced_and_purged'
+        assert result['retry_with_same_operation_id'] is True
+        assert 'same deletion operation ID' in result['operator_instruction']
+        assert personal_cache.get(
+            personal_cache_erasure_fence_key(user_id)
+        ) == '1'
+        assert AccountErasureReceipt.query.filter_by(
+            anonymized_user_id=user_id,
+        ).count() == 0
+        assert db.session.get(User, user_id).password_hash == 'hashed'
 
 
 @pytest.mark.parametrize('counts', (

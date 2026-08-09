@@ -8,16 +8,20 @@ It does not count arbitrary source-text occurrences, comments, sibling routes,
 the wrong HTTP method, invalid converter literals, or negative tests as runtime
 callers.
 
-The default application route map contains `293` route groups and `296`
+The counts in this document describe the accumulated **local pre-freeze**
+working-tree inventory. They are not a frozen-candidate result, exact-head CI
+evidence, or evidence bound to an immutable candidate SHA.
+
+The default application route map contains `292` route groups and `295`
 method/path pairs:
 
-- `112` have parsed first-party frontend HTTP calls;
-- `181` are explicit acceptance/compatibility contracts; and
-- `3` are explicit external health/readiness/webhook boundaries.
+- `105` have parsed first-party frontend HTTP calls;
+- `186` are explicit acceptance/compatibility contracts; and
+- `4` are explicit external health/readiness/webhook boundaries.
 
-The test-enabled route map adds `5` non-production contracts, for `298` route
-groups and `301` method/path pairs. The checked-in retention manifest therefore
-contains `189` entries in total.
+The test-enabled route map adds `5` non-production contracts, for `297` route
+groups and `300` method/path pairs. The checked-in retention manifest therefore
+contains `195` entries in total.
 
 There are `0` unresolved orphans, `0` invalid manifest entries, `0`
 unregistered non-test manifest entries, `0` redundant manifest entries, and
@@ -127,7 +131,7 @@ client text.
   changes across shadowing, branches, loops, exceptions, match captures,
   deletion, compound assignment, implicit globals, deferred scopes, and static
   reachability after abrupt or compound-terminating control flow.
-- `tests/test_api_retention_manifest.py` executes all `189` retained contracts
+- `tests/test_api_retention_manifest.py` executes all `195` retained contracts
   and checks their recorded expected statuses.
 - `tests/test_phase009_route_error_contract.py` proves the public endpoint
   allowlist and authentication boundary for the live route map.
@@ -135,3 +139,6 @@ client text.
   readiness preservation, error envelopes, and safe API `404`/`500` behavior.
 - `tests/test_health_endpoints.py` keeps the operational probe contract
   explicit, including normalized not-ready behavior.
+
+Phase 074 therefore remains **Partial** until this corrected inventory is run
+green at the frozen exact head. No exact-head result is claimed here.

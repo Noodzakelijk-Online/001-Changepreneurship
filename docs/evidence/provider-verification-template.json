@@ -1,0 +1,31 @@
+{
+  "commit_sha": "REQUIRED_AFTER_REAL_ACTION",
+  "deployed_artifact_identifier": "PENDING_EXTERNAL_ACTION",
+  "timestamp_utc": "REQUIRED_AFTER_REAL_ACTION",
+  "provider": "groq",
+  "model": "REQUIRED_AFTER_REAL_ACTION",
+  "request_type": "metered_insights_report",
+  "operation_reference": "PENDING_EXTERNAL_ACTION",
+  "consent_present": false,
+  "credits_reserved": false,
+  "quoted_credit_amount": null,
+  "reserved_credit_amount": null,
+  "settled_credit_amount": null,
+  "prior_credit_balance": null,
+  "resulting_credit_balance": null,
+  "provider_invocation_count": null,
+  "reservation_count": null,
+  "settlement_count": null,
+  "retry_attempted": false,
+  "retry_evidence_reference": null,
+  "result_category": "NOT_PERFORMED",
+  "usage_metadata": {
+    "input_tokens": null,
+    "output_tokens": null,
+    "total_tokens": null
+  },
+  "settlement_reference": "PENDING_EXTERNAL_ACTION",
+  "settlement_result": "NOT_PERFORMED",
+  "cleanup_revocation_status": "PENDING_EXTERNAL_ACTION",
+  "external_proof_performed": false
+}

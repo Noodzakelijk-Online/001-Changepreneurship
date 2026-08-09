@@ -25,32 +25,32 @@ import { useNavigation } from '@/contexts/NavigationContext.jsx'
 import {
   ACCOUNT_DELETION_RECEIPT_TTL_MS,
   clearDeletionOperationId,
+  consumeDeletionOperationRetryClassification,
   createDeletionSessionBinding,
   createDeletionOperationId,
-  readDeletionOperationId,
+  readDeletionOperationState,
   sanitizeCompletedDeletionReceipt,
   storeDeletionOperationId,
+  storeDeletionOperationRetryClassification,
+  storeDeletionRecoveryRetryDeadline,
   storeDeletionReceipt,
 } from '@/lib/accountDeletionState.js'
+import { useRetryCooldown } from '@/hooks/useRetryCooldown.js'
+import {
+  createRetryDeadline,
+  secondsUntilRetry,
+} from '@/utils/retryCooldown.js'
 import {
   connectedAccountsPath,
   connectionPagination,
 } from './connectedAccountPagination.js'
 import {
+  buildSecureDeletionRecoveryUnavailable,
   buildDeletionRecovery,
   deletionConfirmationText,
   isDeletionOutcomeAmbiguous,
   requestDeletionReceiptRecovery,
 } from './privacyDeletionRecovery.js'
-
-const SECURE_DELETION_RECOVERY_UNAVAILABLE = Object.freeze({
-  kind: 'secure_recovery_unavailable',
-  title: 'Secure account deletion is unavailable',
-  message: 'This browser did not save the recovery key required to verify an irreversible deletion. No deletion request was sent.',
-  nextAction: 'Allow session storage for this site, then reload this page and try again.',
-  safeToRetry: false,
-  requiresManualAction: true,
-})
 
 export default function PrivacyPage() {
   const navigate = useNavigate()
@@ -74,18 +74,51 @@ export default function PrivacyPage() {
   const [deleting, setDeleting] = useState(false)
   const [deleteRecovery, setDeleteRecovery] = useState(null)
   const deletionOperationId = useRef(null)
+  const deleteRetryCooldownSeconds = useRetryCooldown(
+    deleteRecovery?.retryNotBefore,
+  )
+  const recoveryRetryCooldownSeconds = useRetryCooldown(
+    deleteRecovery?.recoveryRetryNotBefore,
+  )
 
-  const getDeletionOperation = useCallback((expectedOperationId = null) => {
+  const getDeletionOwnerSession = useCallback(() => {
     const session = apiService.captureSession()
-    const ownerSession = createDeletionSessionBinding(
+    return createDeletionSessionBinding(
       apiService.getCurrentUser()?.id ?? user?.id,
       session,
     )
-    const operationId = readDeletionOperationId(ownerSession)
-    return expectedOperationId && operationId !== expectedOperationId
-      ? null
-      : operationId
   }, [user?.id])
+
+  const getDeletionOperationState = useCallback((expectedOperationId = null) => {
+    const state = readDeletionOperationState(getDeletionOwnerSession())
+    return expectedOperationId && state?.operationId !== expectedOperationId
+      ? null
+      : state
+  }, [getDeletionOwnerSession])
+
+  const getDeletionOperation = useCallback((expectedOperationId = null) => (
+    getDeletionOperationState(expectedOperationId)?.operationId || null
+  ), [getDeletionOperationState])
+
+  const persistDeletionRetryClassification = useCallback((
+    operationId,
+    retryClassification,
+    retryNotBefore,
+  ) => {
+    if (getDeletionOperation(operationId) !== operationId) return false
+    return storeDeletionOperationRetryClassification(
+      retryClassification,
+      getDeletionOwnerSession(),
+      { retryNotBefore },
+    ) === retryClassification
+  }, [getDeletionOperation, getDeletionOwnerSession])
+
+  const consumeDeletionRetryClassification = useCallback((operationState) => (
+    consumeDeletionOperationRetryClassification(
+      operationState?.retryClassification,
+      getDeletionOwnerSession(),
+    ) === operationState?.operationId
+  ), [getDeletionOwnerSession])
 
   const completeDeletion = useCallback((receipt, operationId) => {
     if (getDeletionOperation(operationId) !== operationId) return false
@@ -106,21 +139,56 @@ export default function PrivacyPage() {
   }, [clearOwnerState, getDeletionOperation, navigate])
 
   const lookupDeletionReceipt = useCallback(async (operationId) => {
-    if (getDeletionOperation(operationId) !== operationId) {
+    const operationState = getDeletionOperationState(operationId)
+    if (operationState?.operationId !== operationId) {
       return { quarantined: true, receipt: null, result: { stale: true } }
+    }
+    const lookupStartedAt = Date.now()
+    if (
+      operationState.recoveryRetryNotBefore
+      && operationState.recoveryRetryNotBefore > lookupStartedAt
+    ) {
+      return {
+        quarantined: false,
+        receipt: null,
+        result: {
+          success: false,
+          error: 'Deletion status checks are temporarily rate limited.',
+          recoveryRetryNotBefore: operationState.recoveryRetryNotBefore,
+          retryAfterSeconds: secondsUntilRetry(
+            operationState.recoveryRetryNotBefore,
+            lookupStartedAt,
+          ),
+          status: 429,
+        },
+      }
     }
     const { receipt, result } = await requestDeletionReceiptRecovery(operationId, {
       apiBaseUrl: apiService.getApiBaseUrl(),
     })
-    if (getDeletionOperation(operationId) !== operationId) {
+    const currentOperationState = getDeletionOperationState(operationId)
+    if (currentOperationState?.operationId !== operationId) {
       return { quarantined: true, receipt: null, result: { stale: true } }
+    }
+    let durableResult = result
+    if (result.status === 429) {
+      const retryNotBefore = createRetryDeadline(
+        result.retryAfterSeconds || 60,
+      )
+      const persistedRetryNotBefore = storeDeletionRecoveryRetryDeadline(
+        retryNotBefore,
+        getDeletionOwnerSession(),
+      )
+      durableResult = persistedRetryNotBefore
+        ? { ...result, recoveryRetryNotBefore: persistedRetryNotBefore }
+        : { ...result, recoveryStatePersistenceFailed: true }
     }
     return {
       quarantined: false,
       receipt,
-      result,
+      result: durableResult,
     }
-  }, [getDeletionOperation])
+  }, [getDeletionOperationState, getDeletionOwnerSession])
 
   const loadConnections = useCallback(async (requestedPage = 1) => {
     const requestSequence = connectionsLoadSequence.current + 1
@@ -162,7 +230,8 @@ export default function PrivacyPage() {
   }, [loadConnections])
 
   useEffect(() => {
-    const operationId = getDeletionOperation()
+    const operationState = getDeletionOperationState()
+    const operationId = operationState?.operationId
     if (!operationId) {
       deletionOperationId.current = null
       return undefined
@@ -177,13 +246,17 @@ export default function PrivacyPage() {
       } else {
         setDeleteRecovery(buildDeletionRecovery(
           result.status === 429 ? result : null,
+          {
+            retryClassification: operationState.retryClassification,
+            retryNotBefore: operationState.retryNotBefore,
+          },
         ))
       }
     }).finally(() => {
       if (!cancelled) setDeleting(false)
     })
     return () => { cancelled = true }
-  }, [completeDeletion, getDeletionOperation, lookupDeletionReceipt])
+  }, [completeDeletion, getDeletionOperationState, lookupDeletionReceipt])
 
   const handleExport = async () => {
     setExporting(true)
@@ -216,21 +289,50 @@ export default function PrivacyPage() {
       || (deleteRecovery && !deleteRecovery.safeToRetry)
     ) return
     setDeleting(true)
+    const operationState = getDeletionOperationState(
+      deletionOperationId.current,
+    )
+    let operationId = operationState?.operationId || null
+    if (!operationId && deleteRecovery?.preserveOperationId) {
+      clearDeletionOperationId()
+      deletionOperationId.current = null
+      setDeleteRecovery(buildSecureDeletionRecoveryUnavailable({
+        requestSent: true,
+      }))
+      setDeleting(false)
+      return
+    }
+    if (deleteRecovery?.preserveOperationId) {
+      if (
+        deleteRetryCooldownSeconds > 0
+        || !operationState?.retryClassification
+        || operationState.retryClassification
+          !== deleteRecovery.retryClassification
+        || !consumeDeletionRetryClassification(operationState)
+      ) {
+        if (deleteRetryCooldownSeconds > 0) {
+          setDeleting(false)
+          return
+        }
+        clearDeletionOperationId()
+        deletionOperationId.current = null
+        setDeleteRecovery(buildSecureDeletionRecoveryUnavailable({
+          requestSent: true,
+        }))
+        setDeleting(false)
+        return
+      }
+    }
     setDeleteRecovery(null)
-    let operationId = getDeletionOperation(deletionOperationId.current)
     let deletionRequestStarted = false
     try {
       if (!operationId) {
         operationId = createDeletionOperationId()
-        const session = apiService.captureSession()
-        const ownerSession = createDeletionSessionBinding(
-          apiService.getCurrentUser()?.id ?? user?.id,
-          session,
-        )
+        const ownerSession = getDeletionOwnerSession()
         if (!storeDeletionOperationId(operationId, ownerSession)) {
           clearDeletionOperationId()
           deletionOperationId.current = null
-          setDeleteRecovery(SECURE_DELETION_RECOVERY_UNAVAILABLE)
+          setDeleteRecovery(buildSecureDeletionRecoveryUnavailable())
           return
         }
         deletionOperationId.current = operationId
@@ -256,19 +358,43 @@ export default function PrivacyPage() {
         } else {
           setDeleteRecovery(buildDeletionRecovery(
             recovered.result.status === 429 ? recovered.result : res,
+            {
+              retryClassification: getDeletionOperationState(operationId)
+                ?.retryClassification,
+              retryNotBefore: getDeletionOperationState(operationId)
+                ?.retryNotBefore,
+            },
           ))
         }
       } else {
         if (getDeletionOperation(operationId) !== operationId) return
-        clearDeletionOperationId()
-        deletionOperationId.current = null
-        setDeleteRecovery(buildDeletionRecovery(res))
+        const recovery = buildDeletionRecovery(res, { deletionRequest: true })
+        if (
+          recovery.retryClassification
+          && !persistDeletionRetryClassification(
+            operationId,
+            recovery.retryClassification,
+            recovery.retryNotBefore,
+          )
+        ) {
+          clearDeletionOperationId()
+          deletionOperationId.current = null
+          setDeleteRecovery(buildSecureDeletionRecoveryUnavailable({
+            requestSent: true,
+          }))
+          return
+        }
+        if (!recovery.preserveOperationId) {
+          clearDeletionOperationId()
+          deletionOperationId.current = null
+        }
+        setDeleteRecovery(recovery)
       }
     } catch {
       if (!deletionRequestStarted) {
         clearDeletionOperationId()
         deletionOperationId.current = null
-        setDeleteRecovery(SECURE_DELETION_RECOVERY_UNAVAILABLE)
+        setDeleteRecovery(buildSecureDeletionRecoveryUnavailable())
         return
       }
       if (operationId) {
@@ -279,6 +405,12 @@ export default function PrivacyPage() {
         } else {
           setDeleteRecovery(buildDeletionRecovery(
             recovered.result.status === 429 ? recovered.result : null,
+            {
+              retryClassification: getDeletionOperationState(operationId)
+                ?.retryClassification,
+              retryNotBefore: getDeletionOperationState(operationId)
+                ?.retryNotBefore,
+            },
           ))
         }
       } else {
@@ -290,6 +422,7 @@ export default function PrivacyPage() {
   }
 
   const checkDeletionStatus = async () => {
+    if (recoveryRetryCooldownSeconds > 0) return
     const operationId = getDeletionOperation(deletionOperationId.current)
     if (!operationId) return
     setDeleting(true)
@@ -303,6 +436,12 @@ export default function PrivacyPage() {
     } else {
       setDeleteRecovery(buildDeletionRecovery(
         recovered.result.status === 429 ? recovered.result : null,
+        {
+          retryClassification: getDeletionOperationState(operationId)
+            ?.retryClassification,
+          retryNotBefore: getDeletionOperationState(operationId)
+            ?.retryNotBefore,
+        },
       ))
       setDeleting(false)
     }
@@ -312,7 +451,7 @@ export default function PrivacyPage() {
     <div className="min-h-screen bg-[#0a0a0f] text-white">
       {/* Header */}
       <div className="bg-[#0a0a0f] border-b border-white/[0.06]">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 flex items-center gap-4">
+        <div className="max-w-2xl mx-auto pl-16 pr-4 sm:px-6 py-6 flex items-center gap-4">
           <Link
             to="/account-settings"
             aria-label="Back to account settings"
@@ -455,8 +594,12 @@ export default function PrivacyPage() {
             <div>
               <h2 className="text-sm font-bold text-red-300 mb-1">Delete My Account</h2>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Permanently removes all your personal data: assessments, responses, actions, evidence,
-                phase history, connected account tokens. This cannot be undone.
+                Permanently removes or anonymizes direct identifying founder data and content,
+                including assessments, responses, actions, evidence, phase history, and connected
+                account tokens. A minimal pseudonymized deletion receipt and, when applicable,
+                detached Stripe lifecycle rows remain for erasure proof and financial reconciliation.
+                Those retained rows are linkable by the service and are not anonymous. This cannot
+                be undone.
               </p>
             </div>
           </div>
@@ -487,13 +630,18 @@ export default function PrivacyPage() {
             onClick={handleDelete}
             disabled={
               deleting
+              || deleteRetryCooldownSeconds > 0
               || deleteConfirm !== deletionConfirmationText()
               || (deleteRecovery && !deleteRecovery.safeToRetry)
             }
             className="flex items-center gap-2 px-4 py-2 bg-red-500/15 border border-red-500/25 text-red-300 text-sm font-medium rounded-lg hover:bg-red-500/25 transition-colors disabled:opacity-40"
           >
             {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-            {deleting ? 'Deleting…' : 'Delete my account permanently'}
+            {deleting
+              ? 'Deleting…'
+              : deleteRetryCooldownSeconds > 0
+                ? `Retry in ${deleteRetryCooldownSeconds}s`
+                : 'Delete my account permanently'}
           </button>
           {deleteRecovery && (
             <div
@@ -521,10 +669,14 @@ export default function PrivacyPage() {
                   <button
                     type="button"
                     onClick={checkDeletionStatus}
-                    disabled={deleting}
-                    className="min-h-11 rounded-md border border-amber-300/25 px-3 py-2 font-medium text-amber-100 hover:bg-amber-400/10"
+                    disabled={deleting || recoveryRetryCooldownSeconds > 0}
+                    className="min-h-11 rounded-md border border-amber-300/25 px-3 py-2 font-medium text-amber-100 hover:bg-amber-400/10 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {deleting ? 'Checking status…' : 'Check deletion status'}
+                    {deleting
+                      ? 'Checking status…'
+                      : recoveryRetryCooldownSeconds > 0
+                        ? `Check again in ${recoveryRetryCooldownSeconds}s`
+                        : 'Check deletion status'}
                   </button>
                 )}
               </div>

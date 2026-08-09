@@ -3,6 +3,7 @@ AI Consensus API Routes
 Multi-LLM business insights endpoints
 """
 from contextlib import contextmanager
+from enum import Enum
 import hashlib
 import json
 import time
@@ -11,10 +12,21 @@ from threading import Event, Thread
 from flask import Blueprint, current_app, jsonify, request
 from werkzeug.exceptions import BadRequest
 from src.services.ai_consensus import AIConsensusService
-from src.services.insights_report_service import InsightsReportService
+from src.services.insights_report_service import (
+    InsightsContextUnavailableError,
+    InsightsReportService,
+)
+from src.services.personal_cache_service import PersonalCacheState
 from src.services.ai_confidence_service import AIConfidenceService
 from src.services.phase_summary_service import PhaseSummaryService
-from src.models.assessment import Assessment, AssessmentResponse, User, db
+from src.models.assessment import (
+    Assessment,
+    AssessmentResponse,
+    User,
+    db,
+    lock_user_erasure_fences,
+    lock_user_rows_for_update,
+)
 from src.utils.auth import verify_session_token
 from src.utils.assessment_collector import collect_assessment_data
 from src.services import credit_service
@@ -23,6 +35,7 @@ from src.models.credits import (
     AI_INSIGHTS_CREDIT_DESCRIPTION,
     CATEGORY_AI_REASONING,
     CreditLedgerEntry,
+    STATUS_REFUNDED,
 )
 from src.services.token_pricing import configured as token_pricing_configured, cost_eur, quote
 from src.models.data_consent_log import (
@@ -333,6 +346,7 @@ def _lock_metered_ai_dispatch(user_id: int) -> str | None:
     The caller keeps this transaction open through provider dispatch and the
     final credit settlement/refund.
     """
+    lock_user_erasure_fences([user_id])
     consent = get_user_consent_status(user_id, for_update=True)
     locked_user = db.session.get(User, user_id, populate_existing=True)
     if locked_user is None or locked_user.password_hash == 'DELETED':
@@ -354,22 +368,79 @@ def _refund_after_dispatch_failure(entry_id: int, user_id: int) -> bool:
         return _refund_reserved_charge(entry_id, user_id)
 
 
+class _SettledCompensationOutcome(str, Enum):
+    """Durable disposition of a settled result that cannot be disclosed."""
+
+    REFUNDED = 'refunded'
+    ERASED = 'erased'
+    UNRESOLVED = 'unresolved'
+
+
+def _locked_settled_compensation_state(
+    entry_id: int,
+    user_id: int,
+) -> _SettledCompensationOutcome | None:
+    """Inspect one settled charge under the canonical erasure lock order."""
+    lock_user_erasure_fences([user_id])
+    locked_owners = lock_user_rows_for_update([user_id])
+    locked_owner = locked_owners[0] if locked_owners else None
+    entry = (
+        CreditLedgerEntry.query
+        .filter_by(id=entry_id, user_id=user_id)
+        .first()
+    )
+    if locked_owner is not None and locked_owner.password_hash == 'DELETED':
+        if entry is None:
+            return _SettledCompensationOutcome.ERASED
+        return _SettledCompensationOutcome.UNRESOLVED
+    if entry is not None and entry.status == STATUS_REFUNDED:
+        return _SettledCompensationOutcome.REFUNDED
+    if (
+        locked_owner is not None
+        and locked_owner.password_hash != 'DELETED'
+        and entry is not None
+    ):
+        return None
+    return _SettledCompensationOutcome.UNRESOLVED
+
+
 def _compensate_settled_attempt(
     entry_id: int,
     user_id: int,
-) -> bool:
-    """Refund a settlement whose recoverable marker was committed atomically."""
+) -> _SettledCompensationOutcome:
+    """Refund a hidden settlement or prove erasure already discharged it."""
+    user_id = int(user_id)
     try:
-        compensated = _refund_after_dispatch_failure(entry_id, user_id)
+        # Repair an aborted transaction and release any earlier row locks before
+        # acquiring the advisory fence. The only safe order is advisory -> User
+        # -> account/ledger rows, matching account deletion.
+        db.session.rollback()
+        initial_state = _locked_settled_compensation_state(entry_id, user_id)
+        if initial_state is not None:
+            return initial_state
+        if _refund_after_dispatch_failure(entry_id, user_id):
+            return _SettledCompensationOutcome.REFUNDED
     except Exception as exc:
-        compensated = False
         logger.error(
             "[InsightsReport] settled-attempt compensation raised "
             "error_type=%s",
             type(exc).__name__,
         )
 
-    return compensated
+    try:
+        # A deletion may win while the refund waits or recovers from a failed
+        # statement. Re-establish one clean, advisory-first snapshot before a
+        # manual billing alarm is allowed.
+        db.session.rollback()
+        final_state = _locked_settled_compensation_state(entry_id, user_id)
+        return final_state or _SettledCompensationOutcome.UNRESOLVED
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] final privacy compensation check failed "
+            "error_type=%s",
+            type(exc).__name__,
+        )
+        return _SettledCompensationOutcome.UNRESOLVED
 
 
 def _relinquish_settled_attempt(
@@ -556,76 +627,105 @@ def _insights_success_response(
     })
 
 
+def _final_insights_privacy_boundary_available(service, user_id: int) -> bool:
+    """Serialize a final founder-data disclosure with account erasure."""
+    user_id = int(user_id)
+    try:
+        # All success data is already materialized. Start a clean transaction so
+        # no earlier read/row lock can invert the canonical advisory -> User
+        # order, then retain both locks through response teardown.
+        db.session.rollback()
+        lock_user_erasure_fences([user_id])
+        locked_owners = lock_user_rows_for_update([user_id])
+        owner = locked_owners[0] if locked_owners else None
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] final founder owner probe failed error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+    if owner is None or owner.password_hash == 'DELETED':
+        logger.warning(
+            "[InsightsReport] success disclosure blocked because founder "
+            "account is unavailable"
+        )
+        return False
+    probe = getattr(service, 'probe_personal_cache_state', None)
+    if not callable(probe):
+        logger.error(
+            "[InsightsReport] final founder-data boundary probe is missing"
+        )
+        return False
+    try:
+        state = probe(user_id)
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] final founder-data boundary probe failed "
+            "error_type=%s",
+            type(exc).__name__,
+        )
+        state = PersonalCacheState.UNAVAILABLE
+    if state is PersonalCacheState.AVAILABLE:
+        return True
+    logger.warning(
+        "[InsightsReport] success disclosure blocked by final founder-data "
+        "boundary state=%s",
+        getattr(state, 'value', 'unavailable'),
+    )
+    return False
+
+
+def _insights_personal_data_unavailable():
+    """Return one public response for either erasure fencing or cache failure."""
+    return jsonify({
+        'success': False,
+        'error': 'AI insights are temporarily unavailable.',
+        'error_code': 'AI_INSIGHTS_UNAVAILABLE',
+        'retryable': True,
+        'credits_charged': False,
+    }), 503
+
+
+def _guard_insights_success(service, user_id: int, response):
+    if not _final_insights_privacy_boundary_available(service, user_id):
+        return _insights_personal_data_unavailable()
+    return response, 200
+
+
 @ai_bp.route('/consensus', methods=['GET'])
 def get_consensus():
+    """Retire the unmetered legacy provider-consensus endpoint.
+
+    Live AI generation is available only through ``POST /insights-report``,
+    where consent, provider pricing, credit reservation, settlement, and
+    refund behavior are enforced as one boundary.
     """
-    Generate AI consensus insights for current user
-    
-    Returns:
-        JSON with multi-LLM consensus analysis
-    """
-    # Verify authentication
-    user, session, error, status_code = verify_session_token()
+    _user, _session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
 
-    # CEO §12.3: sending assessment data to an external AI provider requires
-    # explicit AI_PROCESSING consent — this was modeled in DataConsentLog but
-    # never actually enforced at the call site.
-    if not has_consent(user.id, CATEGORY_AI_PROCESSING):
-        return jsonify({
-            'success': False,
-            'error': 'AI_PROCESSING consent is required before generating AI insights',
-            'consent_required': [CATEGORY_AI_PROCESSING],
-        }), 403
-
-    try:
-        assessment_data = collect_assessment_data(user.id)
-
-        if not assessment_data['phases']:
-            return jsonify({
-                'success': False,
-                'error': 'No assessments found',
-                'message': 'Complete at least one assessment phase to get insights'
-            }), 404
-
-        phase_meta = {
-            'total_phases': len(assessment_data['phases']),
-            'completed_phases': sum(1 for p in assessment_data['phases'] if p.get('completed')),
-            'phases': assessment_data['phases'],
-        }
-
-        consensus_service = AIConsensusService()
-        result = consensus_service.generate_consensus(assessment_data['responses'], phase_meta, user_id=user.id)
-
-        return jsonify(result), 200
-
-    except Exception as exc:
-        logger.error(
-            "Consensus generation failed user_id=%s error_code=AI_CONSENSUS_FAILED "
-            "(error_type=%s)",
-            user.id,
-            type(exc).__name__,
-        )
-        return jsonify({
-            'success': False,
-            'error': 'Unable to generate AI consensus',
-            'error_code': 'AI_CONSENSUS_FAILED',
-        }), 500
+    return jsonify({
+        'success': False,
+        'error': 'This endpoint is retired',
+        'error_code': 'AI_CONSENSUS_ENDPOINT_RETIRED',
+        'detail': (
+            'Use POST /api/ai/insights-report for consented, metered AI '
+            'insights.'
+        ),
+        'replacement': '/api/ai/insights-report',
+        'retryable': False,
+        'credits_charged': False,
+    }), 410
 
 
 @ai_bp.route('/executive-summary', methods=['GET'])
 def get_executive_summary():
-    """
-    Get executive summary (alias for consensus endpoint for compatibility)
-    """
+    """Retired alias for the unmetered consensus endpoint."""
     return get_consensus()
 
 @ai_bp.route('/dashboard/executive-summary', methods=['GET'])
 def get_dashboard_executive_summary():
-    """
-    Dashboard executive summary endpoint (for compatibility with frontend)
-    """
+    """Retired dashboard alias for the unmetered consensus endpoint."""
     return get_consensus()
 
 
@@ -994,13 +1094,19 @@ def get_insights_report():
                             )
 
                         if not reconciled:
-                            if not _compensate_settled_attempt(
+                            compensation = _compensate_settled_attempt(
                                 reconciliation_entry_id,
                                 user.id,
+                            )
+                            if (
+                                compensation
+                                is _SettledCompensationOutcome.UNRESOLVED
                             ):
                                 return _billing_integrity_failure(
                                     retryable=True,
                                 )
+                            if compensation is _SettledCompensationOutcome.ERASED:
+                                return _insights_personal_data_unavailable()
                             logger.warning(
                                 "[InsightsReport] exact cached settlement was "
                                 "refunded because durable fence release could "
@@ -1008,13 +1114,32 @@ def get_insights_report():
                             )
                             return _insights_deduplication_failure()
 
+                        if not _final_insights_privacy_boundary_available(
+                            service,
+                            user.id,
+                        ):
+                            compensation = _compensate_settled_attempt(
+                                reconciliation_entry_id,
+                                user.id,
+                            )
+                            if (
+                                compensation
+                                is _SettledCompensationOutcome.UNRESOLVED
+                            ):
+                                return _billing_integrity_failure(
+                                    retryable=True,
+                                )
+                            return _insights_personal_data_unavailable()
                         return success_response, 200
 
-                    if not _compensate_settled_attempt(
+                    compensation = _compensate_settled_attempt(
                         reconciliation_entry_id,
                         user.id,
-                    ):
+                    )
+                    if compensation is _SettledCompensationOutcome.UNRESOLVED:
                         return _billing_integrity_failure(retryable=True)
+                    if compensation is _SettledCompensationOutcome.ERASED:
+                        return _insights_personal_data_unavailable()
                     # A visible cache entry with a different digest predates
                     # this settled provider result. Treat it as a miss so its
                     # stale content can never justify retaining the charge.
@@ -1072,14 +1197,19 @@ def get_insights_report():
                         reconciliation_entry_id = info.get(
                             'pending_entry_id',
                         )
+                        if not reconciliation_entry_id:
+                            return _billing_integrity_failure(retryable=True)
+                        compensation = _compensate_settled_attempt(
+                            reconciliation_entry_id,
+                            user.id,
+                        )
                         if (
-                            not reconciliation_entry_id
-                            or not _compensate_settled_attempt(
-                                reconciliation_entry_id,
-                                user.id,
-                            )
+                            compensation
+                            is _SettledCompensationOutcome.UNRESOLVED
                         ):
                             return _billing_integrity_failure(retryable=True)
+                        if compensation is _SettledCompensationOutcome.ERASED:
+                            return _insights_personal_data_unavailable()
                         allowed, info = credit_service.charge(**charge_request)
                     if not allowed:
                         if info.get('error') == 'ACTION_IN_PROGRESS':
@@ -1224,13 +1354,18 @@ def get_insights_report():
                             return _billing_integrity_failure()
                         charge_entry_id = None
                         cached_response = dict(final_cached)
-                        return _insights_success_response(
+                        success_response = _insights_success_response(
                             cached_response,
                             governance=governance_meta,
                             ai_confidence=ai_confidence,
                             usage_receipt=None,
                             from_cache=True,
-                        ), 200
+                        )
+                        return _guard_insights_success(
+                            service,
+                            user.id,
+                            success_response,
+                        )
 
                     if is_capability_stopped(AI_PROVIDER):
                         if not _refund_reserved_charge(
@@ -1426,9 +1561,13 @@ def get_insights_report():
                         if attempt_fenced and (
                             not publication_confirmed or not resolved
                         ):
-                            if not _compensate_settled_attempt(
+                            compensation = _compensate_settled_attempt(
                                 settled_entry_id,
                                 user.id,
+                            )
+                            if (
+                                compensation
+                                is _SettledCompensationOutcome.UNRESOLVED
                             ):
                                 _relinquish_settled_attempt(
                                     settled_entry_id,
@@ -1439,6 +1578,9 @@ def get_insights_report():
                                 return _billing_integrity_failure(
                                     retryable=True,
                                 )
+                            if compensation is _SettledCompensationOutcome.ERASED:
+                                settled_entry_id = None
+                                return _insights_personal_data_unavailable()
 
                             logger.warning(
                                 "[InsightsReport] settled attempt was refunded "
@@ -1447,6 +1589,23 @@ def get_insights_report():
                             )
                             settled_entry_id = None
                             return _insights_deduplication_failure()
+                        if not _final_insights_privacy_boundary_available(
+                            service,
+                            user.id,
+                        ):
+                            compensation = _compensate_settled_attempt(
+                                settled_entry_id,
+                                user.id,
+                            )
+                            if (
+                                compensation
+                                is _SettledCompensationOutcome.UNRESOLVED
+                            ):
+                                return _billing_integrity_failure(
+                                    retryable=True,
+                                )
+                            settled_entry_id = None
+                            return _insights_personal_data_unavailable()
                         settled_entry_id = None
                         return success_response, 200
 
@@ -1479,14 +1638,35 @@ def get_insights_report():
                 'credits_charged': False,
             }), 503
 
-        return _insights_success_response(
+        success_response = _insights_success_response(
             report,
             governance=governance_meta,
             ai_confidence=ai_confidence,
             usage_receipt=usage_receipt,
             from_cache=from_cache,
-        ), 200
+        )
+        return _guard_insights_success(
+            service,
+            user.id,
+            success_response,
+        )
 
+    except InsightsContextUnavailableError as exc:
+        logger.error(
+            "[InsightsReport] request blocked before dispatch because "
+            "canonical context is unavailable error_type=%s",
+            type(exc.__cause__).__name__ if exc.__cause__ else type(exc).__name__,
+        )
+        return jsonify({
+            'success': False,
+            'error': (
+                'Canonical venture context is temporarily unavailable. '
+                'No AI request was sent.'
+            ),
+            'error_code': 'AI_CONTEXT_UNAVAILABLE',
+            'retryable': True,
+            'credits_charged': False,
+        }), 503
     except Exception as exc:
         logger.error(
             "[InsightsReport] request failed error_type=%s",
@@ -1496,13 +1676,11 @@ def get_insights_report():
             publication_lease_heartbeat.stop()
             publication_lease_heartbeat = None
         if settled_entry_id:
-            if (
-                not attempt_key
-                or not _compensate_settled_attempt(
-                    settled_entry_id,
-                    user.id,
-                )
-            ):
+            compensation = _compensate_settled_attempt(
+                settled_entry_id,
+                user.id,
+            )
+            if compensation is _SettledCompensationOutcome.UNRESOLVED:
                 if attempt_key and settled_result_digest:
                     _relinquish_settled_attempt(
                         settled_entry_id,
@@ -1511,6 +1689,9 @@ def get_insights_report():
                         settled_result_digest,
                     )
                 return _billing_integrity_failure(retryable=True)
+            if compensation is _SettledCompensationOutcome.ERASED:
+                settled_entry_id = None
+                return _insights_personal_data_unavailable()
             settled_entry_id = None
         elif charge_entry_id:
             try:

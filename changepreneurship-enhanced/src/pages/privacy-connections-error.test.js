@@ -9,5 +9,6 @@ assert.match(source, /connectionsError \? \(/);
 assert.match(source, /<div role="alert"/);
 assert.match(source, /onClick=\{\(\) => loadConnections\(failedConnectionsPage \?\? connectionsPage\)\}/);
 assert.match(source, /aria-label="Back to account settings"/);
+assert.match(source, /max-w-2xl mx-auto pl-16 pr-4 sm:px-6/);
 assert.match(source, /htmlFor="delete-account-confirmation"/);
 assert.match(source, /id="delete-account-confirmation"/);

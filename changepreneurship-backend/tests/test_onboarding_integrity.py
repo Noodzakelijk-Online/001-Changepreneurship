@@ -64,6 +64,28 @@ def _post_intake(client, registration):
     )
 
 
+def _persist_completed_snapshot(app, registration):
+    with app.app_context():
+        db.session.add(OnboardingSnapshot(
+            user_id=registration['user']['id'],
+            starting_point='clear_idea',
+            problem_statement='Founders need a safer planning workflow.',
+            target_user='Independent founders',
+            existing_evidence='Customer conversations',
+            runway_months='Six months',
+            time_per_week='Ten hours',
+            venture_stage='Concept Validation Stage',
+            biggest_risk='Insufficient direct evidence',
+            recommended_starting_phase=2,
+            first_next_action='Interview five prospective customers.',
+            do_not_do_yet=['Do not build before validation.'],
+            all_risks=['Insufficient direct evidence'],
+            completed=True,
+            completed_at=datetime.utcnow(),
+        ))
+        db.session.commit()
+
+
 def test_reonboarding_reconciles_only_system_owned_risks_idempotently(
     app,
     client,
@@ -355,6 +377,189 @@ def test_html_export_escapes_all_dynamic_founder_content(
     assert '>' not in disposition
     assert '\r' not in disposition
     assert '\n' not in disposition
+
+
+def test_json_export_derives_bounded_blockers_from_canonical_and_legacy_fields(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client, 'onboarding-export-canonical-blockers')
+    _persist_completed_snapshot(app, registration)
+    long_validation_gap = 'Add validation evidence. ' * 40
+
+    monkeypatch.setattr(
+        VentureStateService,
+        'get_or_compute',
+        lambda _self, _user_id: {
+            'phase_gates': {
+                'self_discovery': {'status': 'DRAFT_COMPLETE', 'order': 1},
+                'idea_discovery': {
+                    'status': 'BLOCKED',
+                    'order': 2,
+                    'blockers': ['Legacy compatibility blocker.'],
+                    'lock_reason': 'Phase 1 needs validated founder evidence.',
+                    'unlock_conditions': ['Complete one direct interview.'],
+                    'validation_missing': [long_validation_gap],
+                },
+            },
+            'evidence_summary': {
+                'total': 1,
+                'validated': 1,
+                'direct_behavioral': 1,
+            },
+        },
+    )
+
+    response = client.get(
+        '/api/v1/onboarding/export?format=json',
+        headers=_headers(registration),
+    )
+
+    assert response.status_code == 200
+    assert response.json['external_ready'] is False
+    assert response.json['status'] == 'DRAFT'
+    blockers = response.json['blockers']
+    assert 'Phase 2 — Legacy compatibility blocker.' in blockers
+    assert 'Phase 2 — Phase 1 needs validated founder evidence.' in blockers
+    assert 'Phase 2 — Unlock requirement: Complete one direct interview.' in blockers
+    assert any(
+        blocker.startswith('Phase 2 — Validation still needed: Add validation evidence.')
+        for blocker in blockers
+    )
+    assert all(
+        0 < len(blocker) <= onboarding_routes.MAX_EXPORT_BLOCKER_LENGTH
+        for blocker in blockers
+    )
+
+
+@pytest.mark.parametrize(
+    'gate_details',
+    [
+        {},
+        {
+            'phase_id': {'unexpected': 'private-onboarding-phase'},
+            'blockers': {'unexpected': 'private-onboarding-blocker'},
+            'lock_reason': {'unexpected': 'private-onboarding-reason'},
+            'unlock_conditions': [None, 42, {'unexpected': 'private-unlock'}],
+            'validation_missing': False,
+        },
+    ],
+    ids=['missing-details', 'malformed-details'],
+)
+def test_json_export_fails_closed_when_blocked_gate_details_are_unusable(
+    app,
+    client,
+    monkeypatch,
+    gate_details,
+):
+    username = (
+        'onboarding-export-missing-details'
+        if not gate_details
+        else 'onboarding-export-malformed-details'
+    )
+    registration = _register(client, username)
+    _persist_completed_snapshot(app, registration)
+    blocked_gate = {'status': 'BLOCKED', 'order': 2, **gate_details}
+
+    monkeypatch.setattr(
+        VentureStateService,
+        'get_or_compute',
+        lambda _self, _user_id: {
+            'phase_gates': {
+                'self_discovery': {'status': 'DRAFT_COMPLETE', 'order': 1},
+                'idea_discovery': blocked_gate,
+            },
+            'evidence_summary': {
+                'total': 1,
+                'validated': 1,
+                'direct_behavioral': 1,
+            },
+        },
+    )
+
+    response = client.get(
+        '/api/v1/onboarding/export?format=json',
+        headers=_headers(registration),
+    )
+
+    assert response.status_code == 200
+    assert response.json['external_ready'] is False
+    assert response.json['blockers'] == [
+        'Phase 2 — This phase is blocked. Review its requirements before '
+        'sharing externally.'
+    ]
+    assert 'private-onboarding' not in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize(
+    ('case_name', 'gate_key', 'gate_entry'),
+    [
+        (
+            'idea-container',
+            'idea_discovery',
+            [{'private-onboarding-detail': 'must not be serialized'}],
+        ),
+        (
+            'self-container',
+            'self_discovery',
+            [{'private-onboarding-detail': 'must not be serialized'}],
+        ),
+        (
+            'unknown-status',
+            'idea_discovery',
+            {
+                'status': 'CORRUPT',
+                'order': 2,
+                'private-onboarding-detail': 'must not be serialized',
+            },
+        ),
+    ],
+)
+def test_json_export_fails_closed_for_unverifiable_phase_gate_entry(
+    app,
+    client,
+    monkeypatch,
+    case_name,
+    gate_key,
+    gate_entry,
+):
+    registration = _register(client, f'onboarding-export-{case_name}')
+    _persist_completed_snapshot(app, registration)
+    phase_gates = {
+        'self_discovery': {'status': 'DRAFT_COMPLETE', 'order': 1},
+        'idea_discovery': {'status': 'NOT_STARTED', 'order': 2},
+    }
+    phase_gates[gate_key] = gate_entry
+
+    monkeypatch.setattr(
+        VentureStateService,
+        'get_or_compute',
+        lambda _self, _user_id: {
+            'phase_gates': phase_gates,
+            'evidence_summary': {
+                'total': 1,
+                'validated': 1,
+                'direct_behavioral': 1,
+            },
+        },
+    )
+
+    response = client.get(
+        '/api/v1/onboarding/export?format=json',
+        headers=_headers(registration),
+    )
+
+    assert response.status_code == 200
+    assert response.json['external_ready'] is False
+    assert response.json['status'] == 'DRAFT'
+    assert len(response.json['blockers']) == 1
+    assert 'Phase status could not be verified.' in response.json['blockers'][0]
+    assert all(
+        0 < len(blocker) <= onboarding_routes.MAX_EXPORT_BLOCKER_LENGTH
+        for blocker in response.json['blockers']
+    )
+    assert 'private-onboarding-detail' not in response.get_data(as_text=True)
 
 
 def test_onboarding_persists_only_normalized_bounded_intake(app, client):

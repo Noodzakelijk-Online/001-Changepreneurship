@@ -84,6 +84,36 @@ def test_production_backend_requires_encryption_key_from_environment():
     assert 'ENCRYPTION_KEY: ${ENCRYPTION_KEY:?' in backend_block
 
 
+def test_canonical_compose_injects_only_the_reachable_groq_ai_path():
+    resolved_services = _resolved_production_compose()['services']
+    provider_prefixes = (
+        'LLM_',
+        'GROQ_',
+        'OPENAI_',
+        'ANTHROPIC_',
+        'GEMINI_',
+        'MISTRAL_',
+        'OLLAMA_',
+        'AZURE_OPENAI_',
+    )
+    expected_provider_settings = {
+        'LLM_PROVIDER',
+        'LLM_MODEL',
+        'LLM_INPUT_EUR_PER_M_TOKEN',
+        'LLM_OUTPUT_EUR_PER_M_TOKEN',
+        'GROQ_API_KEY',
+    }
+
+    for service_name in ('backend', 'action-worker'):
+        environment = resolved_services[service_name]['environment']
+        provider_settings = {
+            name for name in environment
+            if name == 'USE_LLM' or name.startswith(provider_prefixes)
+        }
+        assert provider_settings == expected_provider_settings
+        assert environment['LLM_PROVIDER'] == 'groq'
+
+
 def test_production_postgres_healthcheck_uses_configured_database_identity():
     compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
     postgres_block = compose.split('  postgres:', 1)[1].split('  # Redis Cache', 1)[0]
@@ -97,14 +127,24 @@ def test_render_blocks_every_service_rollout_on_migrations_and_required_checks()
     render = (ROOT / 'changepreneurship-backend' / 'render.yaml').read_text(
         encoding='utf-8'
     )
+    dockerfile = (ROOT / 'changepreneurship-backend' / 'Dockerfile').read_text(
+        encoding='utf-8'
+    )
     operator_runbook = (ROOT / 'docs' / 'OPERATOR_RUNBOOK.md').read_text(
         encoding='utf-8'
     )
     release_runbook = (ROOT / 'docs' / 'RELEASE_CANARY_ROLLBACK.md').read_text(
         encoding='utf-8'
     )
+    deployment_runbook = (
+        ROOT / 'docs' / 'DEPLOYMENT_VERIFICATION_RUNBOOK.md'
+    ).read_text(encoding='utf-8')
 
-    assert render.count('preDeployCommand: "python migrate_upgrade.py"') == 3
+    stripe_identity_gate = (
+        'python migrate_upgrade.py && python -m flask --app src.main '
+        'backfill-stripe-purchase-identities'
+    )
+    assert render.count(f'preDeployCommand: "{stripe_identity_gate}"') == 3
     assert render.count('autoDeployTrigger: checksPass') == 3
     assert 'startCommand: "gunicorn src.main:app"' in render
     assert 'startCommand: "python -m src.services.action_queue_worker"' in render
@@ -130,7 +170,7 @@ def test_render_blocks_every_service_rollout_on_migrations_and_required_checks()
         'changepreneurship-notification-reminder-worker',
     }
     for service_name, service_block in service_blocks.items():
-        assert 'preDeployCommand: "python migrate_upgrade.py"' in service_block
+        assert f'preDeployCommand: "{stripe_identity_gate}"' in service_block
         assert 'autoDeployTrigger: checksPass' in service_block
         for key in RENDER_PROTECTED_ENVIRONMENT_KEYS:
             declaration = rf'(?m)^      - key: {re.escape(key)}\n        sync: false$'
@@ -145,11 +185,27 @@ def test_render_blocks_every_service_rollout_on_migrations_and_required_checks()
         'changepreneurship-notification-reminder-worker',
     ):
         assert 'healthCheckPath:' not in service_blocks[worker_name]
-    assert 'web service and both workers' in operator_runbook
-    assert 'PostgreSQL advisory' in operator_runbook
-    assert 'concurrent Render hooks' in operator_runbook
-    assert 'web service and both workers each run' in release_runbook
-    assert 'advisory-lock-serialized migrator' in release_runbook
+    assert (
+        f'{stripe_identity_gate} && gunicorn --bind 0.0.0.0:5000'
+        in dockerfile
+    )
+    operator_runbook_flat = ' '.join(operator_runbook.split())
+    release_runbook_flat = ' '.join(release_runbook.split())
+    assert 'web service and both workers' in operator_runbook_flat
+    assert 'PostgreSQL advisory' in operator_runbook_flat
+    assert 'concurrent Render hooks' in operator_runbook_flat
+    assert 'web service and both workers each run' in release_runbook_flat
+    assert 'advisory-lock-serialized migrator' in release_runbook_flat
+    identity_command = (
+        'python -m flask --app src.main backfill-stripe-purchase-identities'
+    )
+    for runbook in (
+        operator_runbook,
+        release_runbook,
+        deployment_runbook,
+    ):
+        assert identity_command in runbook
+        assert 'STRIPE_VERIFICATION_RUNBOOK.md' in runbook
 
 
 def test_production_compose_runs_clamav_and_the_action_worker_after_readiness():
@@ -167,6 +223,12 @@ def test_production_compose_runs_clamav_and_the_action_worker_after_readiness():
     assert '      clamav:\n        condition: service_healthy' in backend_block
     assert 'command: ["python", "-m", "src.services.action_queue_worker"]' in worker_block
     assert 'environment: *backend-environment' in worker_block
+    for smtp_guardrail in (
+        'SMTP_SUPPRESSION_LIST_SHA256',
+        'SMTP_RECIPIENT_DAILY_LIMIT',
+        'SMTP_CONNECTION_DAILY_LIMIT',
+    ):
+        assert f'{smtp_guardrail}: ${{{smtp_guardrail}:-}}' in backend_block
     assert '      backend:\n        condition: service_healthy' in worker_block
     assert '      redis:\n        condition: service_healthy' in worker_block
     assert "changepreneurship:action_worker_heartbeat" in worker_block
@@ -249,6 +311,9 @@ def test_playwright_fixture_stack_isolated_from_production_and_artifacts_are_red
     assert '@postgres-e2e:' in fixture_block
     assert '@postgres:' not in fixture_block
     assert 'target: e2e-fixtures' in fixture_block
+    assert 'python /app/seed_demo_full.py' in fixture_block
+    assert 'python /app/seed_draft_phase3.py' in fixture_block
+    assert 'python /app/seed_action_lifecycle.py' in fixture_block
     e2e_block = compose.split('  e2e-config-guard:', 1)[1].split('  # React Frontend', 1)[0]
     assert 'e2e-network' in e2e_block
     assert '- changepreneurship-network' not in e2e_block
@@ -627,6 +692,21 @@ def test_bounded_ci_monitor_is_executable_and_documented():
     assert 'gh run watch' not in traceability
 
 
+def test_bounded_ci_monitor_unit_suite_is_part_of_the_backend_gate():
+    test_path = ROOT / 'scripts' / 'ci_monitor.test.cjs'
+    result = subprocess.run(
+        ['node', '--test', str(test_path)],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_ci_checkouts_do_not_persist_repository_credentials():
     workflow_root = ROOT / '.github' / 'workflows'
     for workflow_path in workflow_root.glob('*.yml'):
@@ -741,6 +821,9 @@ def test_playwright_ci_forbids_only_and_requires_seeded_fixtures():
         encoding='utf-8'
     )
     setup = (playwright_dir / 'global-setup.js').read_text(encoding='utf-8')
+    action_lifecycle = (
+        playwright_dir / 'tests' / 'action-lifecycle.spec.js'
+    ).read_text(encoding='utf-8')
     package = json.loads(
         (playwright_dir / 'package.json').read_text(encoding='utf-8')
     )
@@ -749,9 +832,77 @@ def test_playwright_ci_forbids_only_and_requires_seeded_fixtures():
     assert 'forbidOnly: Boolean(process.env.CI)' in landing_config
     assert "path.join(artifactRoot, 'compat')" in compat_config
     assert "path.join(resultsRoot, 'compat')" in compat_config
-    assert 'required draft_phase3 fixture login failed' in setup
-    assert 'required draft_phase3 fixture returned no session_token' in setup
-    assert '@smoke|@phase116|@queue' in package['scripts']['test:ci']
+    assert 'required ${label} fixture login failed' in setup
+    assert 'required ${label} fixture returned no session_token' in setup
+    assert "label: 'draft_phase3'" in setup
+    assert "label: 'action_lifecycle'" in setup
+    assert "'/tmp/playwright-action-token.txt'" in setup
+    assert "'/tmp/playwright-action-token.txt'" in action_lifecycle
+    assert "'/tmp/playwright-draft-token.txt'" not in action_lifecycle
+    assert '@smoke|@phase116|@queue|@critical' in package['scripts']['test:ci']
+
+
+def test_ci_selects_every_critical_flow_and_none_can_silently_return():
+    critical_flows = (
+        ROOT / 'playwright' / 'tests' / 'critical-flows.spec.js'
+    ).read_text(encoding='utf-8')
+    suite_names = re.findall(
+        r"test\.describe\('([^']*Suite CF-[^']*)'",
+        critical_flows,
+    )
+
+    assert len(suite_names) == 9
+    assert all('@critical' in name for name in suite_names)
+    assert 'if (res.status() === 403 || res.status() === 404) return' not in (
+        critical_flows
+    )
+    assert 'if (!proposeRes.ok()) return' not in critical_flows
+
+
+def test_ci_selects_strengthened_action_value_zone_and_export_invariants():
+    playwright_tests = ROOT / 'playwright' / 'tests'
+    action_lifecycle = (playwright_tests / 'action-lifecycle.spec.js').read_text(
+        encoding='utf-8'
+    )
+    ecosystem = (
+        playwright_tests / 'ecosystem-source-of-truth.spec.js'
+    ).read_text(encoding='utf-8')
+
+    assert "test.describe('@critical P2-1:" in action_lifecycle
+    assert "test.describe('@critical Suite 6" in ecosystem
+    assert "test('@critical GET /api/v1/onboarding/export" in ecosystem
+    assert "test('@critical Export blockers cannot be external_ready" in ecosystem
+
+
+def test_seeded_e2e_contracts_fail_instead_of_silently_returning():
+    critical_flows = (
+        ROOT / 'playwright' / 'tests' / 'critical-flows.spec.js'
+    ).read_text(encoding='utf-8')
+    ecosystem = (
+        ROOT / 'playwright' / 'tests' / 'ecosystem-source-of-truth.spec.js'
+    ).read_text(encoding='utf-8')
+    action_lifecycle = (
+        ROOT / 'playwright' / 'tests' / 'action-lifecycle.spec.js'
+    ).read_text(encoding='utf-8')
+
+    for stale_bypass in (
+        'if (!vzRes.ok()) return',
+        'if (!dlvRes.ok()) return',
+        'if (!proposeRes.ok()) return',
+        'if (!res.ok()) return',
+    ):
+        assert stale_bypass not in ecosystem
+    assert 'if (!actionId) { test.skip(); return }' not in action_lifecycle
+    assert 'if (!execRes.ok()) { test.skip(); return }' not in action_lifecycle
+    assert 'if (!policy) { test.skip(); return }' not in action_lifecycle
+    assert 'test.skip(!ledgerEntryId' not in critical_flows
+    assert 'if (body.report === null)' not in critical_flows
+    assert 'CF-G2 independent round-trip fixture' in critical_flows
+    assert 'if (blockedCount > 0)' not in ecosystem
+    assert 'if (body.blockers.length > 0)' not in ecosystem
+    assert ecosystem.count(
+        'draft_phase3 fixture must contain blocked downstream phases'
+    ) >= 2
 
 
 def test_e2e_wrapper_invokes_only_the_locked_local_playwright_cli():
@@ -768,7 +919,7 @@ def test_e2e_wrapper_invokes_only_the_locked_local_playwright_cli():
     assert 'npm test' not in runtime_section
     assert 'npx playwright' not in runtime_section
     assert (
-        '$playwrightCli test --grep `"@smoke|@phase116|@queue`" && '
+        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical`" && '
         in runtime_section
     )
     assert runtime_section.count(

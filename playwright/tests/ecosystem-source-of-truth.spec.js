@@ -580,7 +580,7 @@ test.describe('Suite 5 — S5-1: Mind Map canonical contract (no hardcoded story
 // ═════════════════════════════════════════════════════════════════════════════
 // Suite 6 — S5-2: Value Zone canonical contract (cannot contradict VentureState)
 // ═════════════════════════════════════════════════════════════════════════════
-test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
+test.describe('@critical Suite 6 — S5-2: Value Zone canonical contract', () => {
 
   const VALID_VZ_STATUSES = [
     'NOT_MAPPED', 'PARTIALLY_MAPPED', 'MAPPED_UNVALIDATED',
@@ -626,27 +626,32 @@ test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
 
   test('Value Zone cannot claim ACTIVE_VALIDATED without direct evidence', async ({ page }) => {
     // S5-2: DRAFT phases do not activate validated value claims.
-    // If the user has NO direct/behavioral evidence, status must be <= MAPPED_UNVALIDATED
-    if (!_draftToken) return test.skip()
+    // draft_phase3 deterministically has no direct/behavioral evidence.
+    expect(_draftToken, 'required draft_phase3 fixture token must be available').toBeTruthy()
     await withToken(page, _draftToken)
     await goDashboard(page)
 
-    // Check if this user has direct evidence
     const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
-    const hasDirect = stateBody.venture_state?.evidence_summary?.has_direct_evidence ?? false
+    const state = stateBody.venture_state
+    expect(state, 'draft_phase3 fixture must expose venture_state').toBeTruthy()
+    expect(
+      state.evidence_summary?.has_direct_evidence,
+      'draft_phase3 fixture must have no direct evidence',
+    ).toBe(false)
 
-    if (!hasDirect) {
-      // No direct evidence → Value Zone MUST NOT be ACTIVE_VALIDATED
-      const res = await page.request.get('/api/v1/value-zone', { headers: await authHeaders(page, _draftToken) })
-      if (res.ok()) {
-        const { data } = await res.json()
-        expect(
-          data.status,
-          'Without direct evidence, Value Zone must not be ACTIVE_VALIDATED — DRAFT phases do not count'
-        ).not.toBe('ACTIVE_VALIDATED')
-      }
-    }
-    // If user has direct evidence, test skips to avoid false negatives
+    const res = await page.request.get('/api/v1/value-zone', {
+      headers: await authHeaders(page, _draftToken),
+    })
+    expect(
+      res.ok(),
+      `value-zone must be available to draft_phase3, got ${res.status()}`,
+    ).toBe(true)
+    const { data } = await res.json()
+    expect(data, 'value-zone response must contain data').toBeTruthy()
+    expect(
+      data.status,
+      'Without direct evidence, Value Zone must not be ACTIVE_VALIDATED — DRAFT phases do not count'
+    ).not.toBe('ACTIVE_VALIDATED')
   })
 
   test('do_not_claim is present (AI interpretation disclaimer)', async ({ page }) => {
@@ -661,38 +666,34 @@ test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
   })
 
   test('Value Zone does not contradict VentureState phase statuses', async ({ page }) => {
-    await withToken(page, _demoToken)
+    expect(_draftToken, 'required draft_phase3 fixture token must be available').toBeTruthy()
+    await withToken(page, _draftToken)
     await goDashboard(page)
 
     const [vzRes, stateBody] = await Promise.all([
-      page.request.get('/api/v1/value-zone', { headers: await authHeaders(page) }),
-      apiGet(page, '/v1/venture/state'),
+      page.request.get('/api/v1/value-zone', { headers: await authHeaders(page, _draftToken) }),
+      apiGet(page, '/v1/venture/state', _draftToken),
     ])
 
-    if (!vzRes.ok()) return
+    expect(
+      vzRes.ok(),
+      `value-zone must be available to draft_phase3, got ${vzRes.status()}`,
+    ).toBe(true)
     const { data: vz } = await vzRes.json()
     const state = stateBody.venture_state
+    expect(vz, 'value-zone response must contain data').toBeTruthy()
+    expect(state, 'draft_phase3 fixture must expose venture_state').toBeTruthy()
 
     // S5-2: If VentureState has a hard blocker (blocked_count > 0), VZ must not be ACTIVE_VALIDATED
     const blockedCount = state?.phase_summary?.blocked_count ?? 0
-    if (blockedCount > 0) {
-      expect(
-        vz.status,
-        'VentureState has blocked phases — Value Zone must not report ACTIVE_VALIDATED'
-      ).not.toBe('ACTIVE_VALIDATED')
-    }
-
-    // S5-2: If VentureState phase_gates shows all phases < VALIDATED, VZ must not be ACTIVE_VALIDATED
-    // (unless the user has direct evidence — then ACTIVE_VALIDATED is valid from evidence alone)
-    const hasDirect = state?.evidence_summary?.has_direct_evidence ?? false
-    const validatedCount = state?.phase_summary?.validated_complete_count ?? 0
-
-    if (!hasDirect && validatedCount === 0) {
-      expect(
-        ['NOT_MAPPED', 'PARTIALLY_MAPPED'],
-        `With no phases validated and no direct evidence, VZ status must be low`
-      ).toContain(vz.status)
-    }
+    expect(
+      blockedCount,
+      'draft_phase3 fixture must contain blocked downstream phases',
+    ).toBeGreaterThan(0)
+    expect(
+      vz.status,
+      'VentureState has blocked phases — Value Zone must not report ACTIVE_VALIDATED'
+    ).not.toBe('ACTIVE_VALIDATED')
   })
 
   test('Value Zone page loads without JS errors and calls /api/v1/value-zone', async ({ page }) => {
@@ -890,12 +891,15 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
 
   test('DRAFT_COMPLETE phase deliverables cannot be external_ready', async ({ page }) => {
     // S6-1: DRAFT_COMPLETE phase output cannot be EXTERNAL_READY
-    if (!_draftToken) return test.skip()
+    expect(_draftToken, 'required draft fixture token must be available').toBeTruthy()
     await withToken(page, _draftToken)
     await goDashboard(page)
 
     const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page, _draftToken) })
-    if (!res.ok()) return
+    expect(
+      res.ok(),
+      `deliverables must be available to the seeded draft founder, got ${res.status()}`,
+    ).toBe(true)
 
     const { deliverables } = await res.json()
     const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
@@ -935,7 +939,10 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
       apiGet(page, '/v1/venture/state'),
     ])
 
-    if (!dlvRes.ok()) return
+    expect(
+      dlvRes.ok(),
+      `deliverables must be available to the seeded full founder, got ${dlvRes.status()}`,
+    ).toBe(true)
     const { deliverables } = await dlvRes.json()
     const stateDlvs = stateBody.venture_state?.deliverables || {}
 
@@ -963,7 +970,10 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
       apiGet(page, '/v1/venture/state'),
     ])
 
-    if (!dlvRes.ok()) return
+    expect(
+      dlvRes.ok(),
+      `deliverables must expose source-version state, got ${dlvRes.status()}`,
+    ).toBe(true)
     const body = await dlvRes.json()
     const stateHash = stateBody.venture_state?.source_version?.inputs_hash
 
@@ -1075,7 +1085,10 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
         },
       },
     })
-    if (!proposeRes.ok()) return
+    expect(
+      proposeRes.ok(),
+      `seeded founder must be able to propose the validation action, got ${proposeRes.status()}`,
+    ).toBe(true)
     const action = (await proposeRes.json()).action
 
     // Approve + execute → MANUAL_SEND_REQUIRED (P0-2: no live executor)
@@ -1150,7 +1163,10 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
         },
       },
     })
-    if (!proposeRes.ok()) return
+    expect(
+      proposeRes.ok(),
+      `seeded founder must be able to propose the outreach action, got ${proposeRes.status()}`,
+    ).toBe(true)
     const action = (await proposeRes.json()).action
 
     await page.request.post(`/api/v1/actions/${action.id}/approve`, {
@@ -1186,7 +1202,7 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
   })
 
   // S6-2 ──────────────────────────────────────────────────────────────────
-  test('GET /api/v1/onboarding/export?format=json returns export-ready deliverable', async ({ page }) => {
+  test('@critical GET /api/v1/onboarding/export?format=json returns export-ready deliverable', async ({ page }) => {
     await withToken(page, _demoToken)
     await goDashboard(page)
 
@@ -1205,20 +1221,56 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     expect(body.evidence_summary?.total >= 0).toBe(true)
   })
 
-  test('Export blockers cannot be external_ready (S6-2 rule)', async ({ page }) => {
-    // This test validates the rule: if blockers exist, external_ready must be false
-    await withToken(page, _demoToken)
+  test('@critical Export blockers cannot be external_ready (S6-2 rule)', async ({ page }) => {
+    expect(_draftToken, 'required draft_phase3 fixture token must be available').toBeTruthy()
+    await withToken(page, _draftToken)
     await goDashboard(page)
 
-    const res = await page.request.get('/api/v1/onboarding/export?format=json', {
-      headers: await authHeaders(page),
+    const intakeRes = await page.request.post('/api/v1/onboarding/intake', {
+      headers: await authHeaders(page, _draftToken),
+      data: {
+        starting_point: 'clear_idea',
+        answers: {
+          q_problem: 'Distributed product teams lose time to hidden coordination gaps.',
+          q_who: 'Product leaders at distributed SaaS companies.',
+          q_evidence: 'No direct or behavioral evidence has been collected yet.',
+          q_runway: '12',
+          q_time: '20',
+        },
+      },
     })
-    if (!res.ok()) return
+    expect(
+      intakeRes.ok(),
+      `draft onboarding fixture must be created, got ${intakeRes.status()}`,
+    ).toBe(true)
+    const intakeBody = await intakeRes.json()
+    expect(
+      intakeBody.snapshot?.completed,
+      'draft onboarding fixture must be completed before export',
+    ).toBe(true)
+
+    const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
+    const blockedCount = stateBody.venture_state?.phase_summary?.blocked_count ?? 0
+    expect(
+      blockedCount,
+      'draft_phase3 fixture must contain blocked downstream phases',
+    ).toBeGreaterThan(0)
+
+    const res = await page.request.get('/api/v1/onboarding/export?format=json', {
+      headers: await authHeaders(page, _draftToken),
+    })
+    expect(
+      res.ok(),
+      `onboarding export must be available for blocker validation, got ${res.status()}`,
+    ).toBe(true)
     const body = await res.json()
 
-    if (body.blockers.length > 0) {
-      expect(body.external_ready, 'must NOT be external_ready when blockers exist').toBe(false)
-    }
+    expect(Array.isArray(body.blockers), 'export blockers must be an array').toBe(true)
+    expect(
+      body.blockers.length,
+      'blocked draft_phase3 state must be surfaced in the export blockers',
+    ).toBeGreaterThan(0)
+    expect(body.external_ready, 'must NOT be external_ready when blockers exist').toBe(false)
   })
 
   // S7-1 ──────────────────────────────────────────────────────────────────
@@ -1254,7 +1306,10 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     await goDashboard(page)
 
     const res = await page.request.get('/api/ai/context', { headers: await authHeaders(page) })
-    if (!res.ok()) return
+    expect(
+      res.ok(),
+      `AI context must be available for governance validation, got ${res.status()}`,
+    ).toBe(true)
     const body = await res.json()
 
     const rules = body.governance?.rules || []

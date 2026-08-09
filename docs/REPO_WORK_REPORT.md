@@ -94,12 +94,12 @@ Because of those blockers, the repo should be described as locally strengthened 
 
 Primary supporting documents:
 
-- [PDF_PHASE_EXECUTION_REPORT.md](</C:/Users/lenovo/Documents/upwrok work/001-Changepreneurship/docs/PDF_PHASE_EXECUTION_REPORT.md:1>)
-- [FINAL_VERIFICATION_REPORT.md](</C:/Users/lenovo/Documents/upwrok work/001-Changepreneurship/docs/FINAL_VERIFICATION_REPORT.md:1>)
-- [TECHNICAL_AUDIT.md](</C:/Users/lenovo/Documents/upwrok work/001-Changepreneurship/docs/TECHNICAL_AUDIT.md:1>)
-- [ACCEPTANCE_TESTS.md](</C:/Users/lenovo/Documents/upwrok work/001-Changepreneurship/docs/ACCEPTANCE_TESTS.md:1>)
-- [SECURITY.md](</C:/Users/lenovo/Documents/upwrok work/001-Changepreneurship/docs/SECURITY.md:1>)
-- [OPERATOR_RUNBOOK.md](</C:/Users/lenovo/Documents/upwrok work/001-Changepreneurship/docs/OPERATOR_RUNBOOK.md:1>)
+- [PDF_PHASE_EXECUTION_REPORT.md](PDF_PHASE_EXECUTION_REPORT.md)
+- [FINAL_VERIFICATION_REPORT.md](FINAL_VERIFICATION_REPORT.md)
+- [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md)
+- [ACCEPTANCE_TESTS.md](ACCEPTANCE_TESTS.md)
+- [SECURITY.md](SECURITY.md)
+- [OPERATOR_RUNBOOK.md](OPERATOR_RUNBOOK.md)
 
 ## Honest Final Status
 

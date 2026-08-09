@@ -2,10 +2,45 @@ import {
   sanitizeCompletedDeletionReceipt,
   sanitizeDeletionOperationId,
 } from '../lib/accountDeletionState.js'
+import {
+  createRetryDeadline,
+  normalizeRetryAfterSeconds,
+} from '../utils/retryCooldown.js'
 
 const ACCOUNT_CONFIRMATION = 'DELETE MY ACCOUNT'
 const DEFAULT_RECOVERY_TIMEOUT_MS = 10_000
 const MAX_RECOVERY_TIMEOUT_MS = 60_000
+const RETRY_CLASSIFICATIONS = new Set([
+  'deletion_incomplete_cache_fenced',
+  'deletion_cache_boundary_unconfirmed',
+  'deletion_rate_limited',
+])
+
+export function buildSecureDeletionRecoveryUnavailable({
+  requestSent = false,
+} = {}) {
+  if (requestSent) {
+    return Object.freeze({
+      kind: 'secure_recovery_lost_after_request',
+      title: 'Account deletion status needs support',
+      message: 'An earlier account deletion request was sent, but this browser no longer has the protected recovery state required to verify or retry it.',
+      nextAction: 'Do not start a new deletion operation. Contact support to confirm the account status and recover the original operation if possible.',
+      safeToRetry: false,
+      requiresManualAction: true,
+      actionHref: '/help',
+      actionLabel: 'Open help',
+    })
+  }
+
+  return Object.freeze({
+    kind: 'secure_recovery_unavailable',
+    title: 'Secure account deletion is unavailable',
+    message: 'This browser did not save the recovery key required to verify an irreversible deletion. No deletion request was sent.',
+    nextAction: 'Allow session storage for this site, then reload this page and try again.',
+    safeToRetry: false,
+    requiresManualAction: true,
+  })
+}
 
 function publicError(result) {
   const value = result?.data?.error || result?.error
@@ -58,6 +93,14 @@ export async function requestDeletionReceiptRecovery(
       const data = raw && typeof raw === 'object' && 'data' in raw
         ? raw.data
         : raw
+      const retryAfterSeconds = response.status === 429
+        ? normalizeRetryAfterSeconds(
+            raw?.retry_after_seconds
+              ?? data?.retry_after_seconds
+              ?? response.headers?.get?.('Retry-After'),
+            60,
+          )
+        : null
       const result = response.ok
         ? { success: true, data, status: response.status }
         : {
@@ -65,6 +108,7 @@ export async function requestDeletionReceiptRecovery(
             data,
             error: data?.error || raw?.error || `HTTP ${response.status}`,
             status: response.status,
+            ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
           }
       return {
         receipt: result.success
@@ -99,13 +143,31 @@ export async function requestDeletionReceiptRecovery(
 
 export function isDeletionOutcomeAmbiguous(result) {
   const status = Number.isInteger(result?.status) ? result.status : null
-  return status === null || result?.data?.code === 'deletion_status_unknown'
+  return result?.stale === true
+    || status === null
+    || result?.data?.code === 'deletion_status_unknown'
 }
 
-export function buildDeletionRecovery(result) {
+export function buildDeletionRecovery(
+  result,
+  {
+    deletionRequest = false,
+    recoveryRetryNotBefore = null,
+    retryClassification = null,
+    retryNotBefore = null,
+    now = Date.now(),
+  } = {},
+) {
   const status = Number.isInteger(result?.status) ? result.status : null
   const code = result?.data?.code || null
   const error = publicError(result)
+  const persistedRetryClassification = RETRY_CLASSIFICATIONS.has(retryClassification)
+    ? retryClassification
+    : null
+
+  if (result?.recoveryStatePersistenceFailed) {
+    return buildSecureDeletionRecoveryUnavailable({ requestSent: true })
+  }
 
   if (code === 'active_subscription') {
     return {
@@ -147,6 +209,25 @@ export function buildDeletionRecovery(result) {
   }
 
   if (status === 429) {
+    if (deletionRequest || persistedRetryClassification) {
+      const authorizedClassification = deletionRequest
+        ? 'deletion_rate_limited'
+        : persistedRetryClassification
+      const directRetryNotBefore = deletionRequest
+        ? createRetryDeadline(result?.retryAfterSeconds || 60, now)
+        : retryNotBefore
+      return {
+        kind: 'deletion_rate_limited',
+        title: 'Wait before retrying account deletion',
+        message: error || 'The deletion request is temporarily rate limited.',
+        nextAction: 'Wait for the retry time shown by the server, then retry the same protected deletion operation ID. Do not start a new deletion operation.',
+        safeToRetry: true,
+        preserveOperationId: true,
+        retryClassification: authorizedClassification,
+        retryNotBefore: directRetryNotBefore,
+        requiresManualAction: false,
+      }
+    }
     return {
       kind: 'recovery_rate_limited',
       title: 'Wait before checking deletion status again',
@@ -155,16 +236,40 @@ export function buildDeletionRecovery(result) {
       safeToRetry: false,
       requiresManualAction: false,
       canCheckStatus: true,
+      recoveryRetryNotBefore: recoveryRetryNotBefore
+        || result?.recoveryRetryNotBefore
+        || createRetryDeadline(result?.retryAfterSeconds || 60, now),
     }
   }
 
-  if (error && /no account data was changed/i.test(error)) {
+  if (
+    code === 'deletion_incomplete_cache_fenced'
+    || code === 'deletion_cache_boundary_unconfirmed'
+    || persistedRetryClassification
+  ) {
+    const authorizedClassification = RETRY_CLASSIFICATIONS.has(code)
+      ? code
+      : persistedRetryClassification
+    const rateLimitedRetry = authorizedClassification === 'deletion_rate_limited'
     return {
-      kind: 'rolled_back',
-      title: 'Account deletion did not run',
-      message: error,
-      nextAction: 'Your account is unchanged. Check your connection and retry once. If the same error returns, contact support instead of repeating the request.',
+      kind: rateLimitedRetry
+        ? 'deletion_rate_limited'
+        : authorizedClassification === 'deletion_incomplete_cache_fenced'
+          ? 'cache_fenced_retry'
+          : 'cache_boundary_unconfirmed',
+      title: rateLimitedRetry
+        ? 'Wait before retrying account deletion'
+        : 'Account deletion did not complete',
+      message: error || (rateLimitedRetry
+        ? 'The earlier deletion request was rate limited.'
+        : 'The deletion safety boundary could not be completed.'),
+      nextAction: rateLimitedRetry
+        ? 'Wait before retrying the same protected deletion operation ID. Do not start a new deletion operation.'
+        : 'Resolve the temporary service failure, then retry the same protected deletion operation ID. Do not start a new deletion operation.',
       safeToRetry: true,
+      preserveOperationId: true,
+      retryClassification: authorizedClassification,
+      retryNotBefore: rateLimitedRetry ? retryNotBefore : null,
       requiresManualAction: false,
     }
   }

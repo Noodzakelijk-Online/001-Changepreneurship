@@ -5,6 +5,14 @@
 > Use `GOAL_COMPLETION_MATRIX.md` and
 > `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` for current
 > status.
+>
+> Ledger boundary: `c73e7dd99cbc637279903b442c6bc0fcfbefaad2` and its CI are
+> historical. Checkpoint 17 is the superseded pre-aggregate state; Checkpoint
+> 18 records accumulated `0.1.0-rc.2` local results; Checkpoint 19 records the
+> current pre-freeze status. PR #77 remains draft and unmerged. Exact SHA,
+> final whole-candidate reviews, clean-clone verification, exact-head CI,
+> Oracle, and exact containing-commit Graphify evidence must be recorded after
+> freeze and push.
 
 ## Checkpoint 1: Clean Start
 
@@ -155,7 +163,7 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
   Oracle coordinator command and recover its recorded session/output rather
   than creating a duplicate submission.
 
-## Checkpoint 16: Exact-Head And Oracle Closeout Accepted
+## Checkpoint 16: Historical Exact-Head And Oracle Preparation Review
 
 - The provenance candidate was committed as `0e18888`, then exact-head CI
   exposed fresh supply-chain advisories rather than product-code regressions.
@@ -163,7 +171,7 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
   `6.15.0` in commit `3b09d49`, with the bounded resume-PDF extraction shim
   updated for the new RTL helper contract. Local verification passed `184/184`
   frontend tests and `16/16` resume/PDF tests.
-- Accepted implementation head
+- Historical accepted repository-preparation head
   `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` passed all eight exact-head jobs:
   CI `31232727902`, License/SBOM `31232727899`, and MVP infrastructure
   `31232727903`.
@@ -171,7 +179,166 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
   `agent-codexpr77p-2608080439-fbf291`. Model selection evidence recorded
   `requested=Pro`, `resolved=Pro`, `verified=yes`; the durable result was
   `VERDICT: PASS` with no substantiated non-excluded repository-controlled gap.
-- Oracle explicitly approved phases 095, 096, 097, and 115 as `Implemented`.
-  The reconciled matrix is therefore 115 Implemented, 0 Partial, 0 Missing, 0
-  non-excluded Blocked, and 1 Not applicable. The four approved real-world
-  exclusions remain unclaimed; PR #77 remains draft/unmerged for owner review.
+- That historical Oracle accepted the repository-controlled preparation in phases 095, 096,
+  097, and the repository-controlled portion associated with Phase 115. It did
+  not perform or accept Phase 115's composite external/operator exit. A
+  contemporaneous draft classification that treated that exit as complete is
+  not authoritative. At this historical checkpoint, the matrix was **114
+  Implemented, 0 Partial, 0 Missing, 2 Blocked, and 0 Not applicable**. The
+  `3b09d49` Oracle result is historical only; Checkpoint 19 supersedes the old
+  classification.
+
+## Checkpoint 17: Pre-Aggregate Release Hardening (Superseded)
+
+- Starting boundary at this historical checkpoint: prior pushed `HEAD`
+  `c73e7dd99cbc637279903b442c6bc0fcfbefaad2`. Checkpoint 18 supersedes this
+  pre-aggregate verification state.
+- Provider readiness now has a redacted, network-free diagnostic. The candidate
+  rejects placeholder provider credentials, endpoints, and model identifiers,
+  requires configured pricing and an open operator safety stop, and never treats
+  an alternate client as an authorized billed fallback.
+- Canonical AI venture/governance context now fails closed. A context-build
+  failure is designed to return retryable `AI_CONTEXT_UNAVAILABLE` with no
+  provider request or charge instead of silently continuing without context.
+- A Playwright sanitizer regression now exercises hostile provider HTML against
+  the existing explicit safe-element, attribute, and class allowlist. Its
+  historical pre-late-race browser execution passes inside Chromium CI `83/83`.
+- All nine CF-A/B/C/C0/D/E/F/G/H suites now carry `@critical`; both browser CI
+  entry points select that tag. Static contracts pass and Playwright collection
+  finds 38 critical tests including action, Value Zone, and export gates. CF-H4/H5 no longer return silently on unexpected
+  access/proposal failure. Historical pre-late-race browser runtime passes CI `83/83`,
+  compatibility `4/4`, full `668 passed / 2 conditional skips / 0 failed`, and
+  visual suite `11/11`. Manual QA found a 375px Export-action clipping issue;
+  its fix passes frontend `197/197` with `0` lint findings. The focused post-fix
+  responsive run passed `5/5` at 375, 390, 768, 1366, and 1920px without
+  overflow, clipping, browser errors, failed requests, or HTTP error responses.
+- Release metadata and governance candidates add `VERSION`/package/changelog
+  synchronization, a fail-closed aggregate CI job, a declared minimum branch
+  protection policy, and a read-only live/offline governance verifier.
+- Stripe reversal work adds durable semantic refund/dispute adjustments and
+  webhook-event idempotency. Partial refunds and overlapping dispute effects
+  remain distinct, `charge.refunded` is only a reconciliation signal, and a
+  reversal of already-spent purchased credits can create a visible negative
+  liability rather than silently minting value.
+- A provider-free Stripe identity gate blocks release when a settled legacy
+  purchase lacks payment-intent, charge, or mode identity. The guarded repair
+  path requires exact confirmation and an atomic identity match before
+  backfill; migration, deployed-database, and real-event proof remain open.
+- The reversal migration downgrade now refuses before DDL for both detached and
+  active-owner Stripe identity, webhook, refund/dispute, reconciliation,
+  adjustment, or reversal evidence. Focused migration unit coverage is
+  `3 passed`; the subsequent accumulated pre-freeze aggregate is recorded in
+  Checkpoint 18.
+- External readiness artifacts now cover provider, deployment, Stripe, and the
+  independent 16-task non-technical-user protocol. Their templates default to
+  `external_proof_performed: false`, and the validator rejects secret-shaped
+  content, placeholders in completed records, and incomplete result contracts.
+- PostgreSQL recovery is now explicitly supplemental live-logical-stream
+  evidence, not a retained backup. The drill reports false
+  retained-artifact/ACL verification, uses a name/OID/token claim, reverifies
+  before drop/quarantine, emits bounded sanitized cleanup state, and leaves
+  abrupt-loss cleanup to an external TTL.
+- The remediated drill passed live PG16 execution with
+  `backup_kind=live_logical_stream`, same-disposable-test-cluster isolation,
+  `cleanup_status=dropped`, revision/count/fingerprint/sentinel verification,
+  and independent target count `0`. Operator guidance now documents the four
+  flags/system-identifier boundary. Retained artifact and restored ownership/
+  ACL evidence remain external.
+- The historical focused recovery/runbook/deployment/CI contract selection
+  passed `37` tests in `0.32s` on the pinned Python 3.12 environment with
+  third-party pytest plugin autoload disabled. A patch-scoped high-risk review
+  found no code-level finding in the PostgreSQL drill patch; it was not a final
+  whole-candidate review.
+- Verification boundary at this historical checkpoint: PostgreSQL and browser
+  selections were green, but the later hardened backend aggregate had not yet
+  run. Checkpoint 18 supersedes that test boundary. Exact SHA, final
+  whole-candidate reviews, clean-clone verification, exact-head CI, Oracle, and
+  exact containing-commit Graphify evidence remain out-of-band after freeze and
+  push; genuine external proof rolls up only to Phases 081 and 115.
+- The independent 18-phase read-only re-audit at this historical checkpoint was
+  clean after fixes and reported no remaining repository-controlled
+  implementation gap. Checkpoint 18 records the later aggregate, but final
+  whole-candidate normal/high-risk review remains an out-of-band post-freeze
+  gate.
+- The current live PostgreSQL 16 migration-path selection passed `3` tests in
+  `103.71s` on a fresh separate tmpfs database, including the representative
+  prior-schema upgrade/downgrade/re-upgrade path. Retained-backup proof remains
+  separately external.
+- The current live PostgreSQL 16 runtime/concurrency boundaries also passed on
+  a fresh tmpfs runtime database: `49 passed` in the main sequential group and
+  `15 passed` in the owner-audit group (`64` total). Retention and the recovery
+  drill remain separate.
+- The live PostgreSQL retention apply/legal-hold gate passed `1` test in
+  `6.14s`; its JUnit is
+  `graphify-out/phase116-final-verification/postgres-retention.xml`.
+- Disposable runtime/migration URL guards reject every query/fragment routing
+  override without echoing credentials; their focused guard/static selection is
+  `29 passed in 0.17s`. The result does not establish whole-cluster
+  disposability; the later PG16 cluster-identity/confirmation gate has its own
+  green focused coverage and a passed live recovery drill.
+- No `.env` file was read during this documentation reconciliation.
+
+## Checkpoint 18: Accumulated `0.1.0-rc.2` Pre-Freeze Evidence
+
+- Python 3.12 backend passes `2,259` tests, skips `70` explicit conditional or
+  environment cases, and has `0` failures in `599.97s`; the latest focused
+  AI/auth/retention/credit selection reports `168 passed`; `pip check` and the strict
+  dependency audit pass.
+- Frontend passes `197/197`, lint `0`, and a clean production audit. Two host
+  builds are byte-identical at `103` files / `9,362,809` bytes; only the
+  existing non-blocking `508.97 kB` chunk warning remains.
+- Compose resolves `9` services and the four-service application build passes.
+  Release metadata is `0.1.0-rc.2`, workflow parsing finds `6` jobs, and the
+  Node CI-monitor suite passes `12` tests. The live governance verifier exits
+  `2` because branch protection could not be proven with the available external
+  access; configuration state is not inferred.
+- Historical pre-freeze staged-index Graphify 0.9.5 evidence records `815`
+  manifest entries, `791` files selected for re-extraction, `8,752` nodes,
+  `17,332` post-build undirected links, and `538` raw communities. The raw JSON
+  has `0` absolute source paths, `0` missing/blank/dangling endpoints, and `0`
+  exact duplicate links, plus two resolver self-loops: `input-otp` and `sonner`.
+  Generated-report community and knowledge-gap summaries are excluded because
+  they are internally inconsistent. Raw producer-edge collapse is not
+  assessable from the persisted simple graph. Exact containing-commit Graphify
+  remains out-of-band after freeze and push.
+- Full browser execution passes `668` with `2` conditional skips and `0`
+  failures; focused responsive execution passes `5/5`. Earlier phase-scoped,
+  cross-stack, and security/privacy/billing reviews remain historical evidence;
+  they do not establish final normal or high-risk review of the exact whole
+  candidate after freeze.
+- Stripe Checkout now reuses the same durable obligation and idempotency key on
+  compatible ambiguous retry; incompatible, open, duplicate, and
+  reconciliation-required obligations return sanitized HTTP `409` before
+  provider contact; a second-lock fence revalidates owner/intent state; padded
+  Stripe configuration fails closed. Focused Stripe/owner-audit coverage passes
+  `75`; production/readiness coverage passes `58`; and `5`
+  disposable-PostgreSQL billing boundaries pass.
+- External-evidence sanitization covers GitHub `gh[pousr]_` and `github_pat_`
+  bodies of 36–255 characters, Slack `xox*`/`xapp-*`, compact JWTs, PEM private
+  keys, list strings, credential-bearing URLs, and provider-key patterns; `94`
+  focused tests pass.
+- The point-in-time classification that treated Phases 081 and 115 as Blocked
+  is superseded by Checkpoint 19. Exact containing SHA, final whole-candidate
+  normal/high-risk reviews, clean-clone verification, exact-head CI, Oracle,
+  and exact containing-commit Graphify evidence remain unclaimed after
+  freeze/push; no self-referential SHA is permitted.
+- No `.env` file was read during this reconciliation.
+
+## Checkpoint 19: Pre-Freeze Final-Gate Reconciliation
+
+- Current total: **110 Implemented, 5 Partial, 0 Missing, 0 Blocked, and 1
+  N/A**.
+- Phase 074 is Partial pending a corrected green exact-head API-usage audit.
+  Phases 095, 096, 097, and 115 are Partial pending the mandatory final Oracle's
+  accepted verdict.
+- Phase 081 is N/A solely for the mandatory independent non-technical-human
+  exclusion. Phases 012 and 100 remain Implemented while excluded real-provider
+  proof stays explicitly unclaimed.
+- Exactly four mandatory exclusions remain unclaimed: real metered provider,
+  real deployed external environment (including retained-backup proof),
+  independent non-technical user, and real Stripe event. Repository governance
+  and authority to merge, tag, release, or deploy remain separate workflow
+  controls rather than additional exclusions.
+- PR #77 remains draft and unmerged. The `c73e7dd` CI and `3b09d49` Oracle PASS
+  are historical only. This checkpoint claims no frozen candidate SHA,
+  corrected exact-head result, or final Oracle verdict.

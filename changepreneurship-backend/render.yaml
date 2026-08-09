@@ -32,7 +32,7 @@ services:
     rootDir: changepreneurship-backend
     autoDeployTrigger: checksPass
     buildCommand: "python -m pip install --upgrade pip==26.1.2 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
-    preDeployCommand: "python migrate_upgrade.py"
+    preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
     startCommand: "gunicorn src.main:app"
     healthCheckPath: /api/readiness
     envVars:
@@ -59,7 +59,7 @@ services:
     rootDir: changepreneurship-backend
     autoDeployTrigger: checksPass
     buildCommand: "python -m pip install --upgrade pip==26.1.2 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
-    preDeployCommand: "python migrate_upgrade.py"
+    preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
     startCommand: "python -m src.services.action_queue_worker"
     envVars:
       - fromGroup: changepreneurship-production
@@ -85,7 +85,7 @@ services:
     rootDir: changepreneurship-backend
     autoDeployTrigger: checksPass
     buildCommand: "python -m pip install --upgrade pip==26.1.2 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
-    preDeployCommand: "python migrate_upgrade.py"
+    preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
     startCommand: "python -m src.services.notification_reminder_worker"
     envVars:
       - fromGroup: changepreneurship-production

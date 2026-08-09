@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
+from secrets import token_hex
+from string import Formatter
+from urllib.parse import unquote, urljoin, urlsplit
 
 from tree_sitter import Language, Node, Parser
 import tree_sitter_javascript
 import tree_sitter_typescript
+from werkzeug.routing import Map, Rule, ValidationError
 
 
 TEXT_SUFFIXES = {
@@ -39,6 +44,7 @@ HTTP_METHODS = {"DELETE", "GET", "PATCH", "POST", "PUT"}
 RETENTION_MANIFEST = Path("docs/API_RETENTION_MANIFEST.json")
 RETIRED_ENDPOINTS = {
     "/api/ai/health",
+    "/api/analytics/dashboard/assessment-stats",
     "/api/analytics/dashboard/recommendations",
     "/api/dashboard/insights",
     "/api/dashboard/metrics",
@@ -48,28 +54,50 @@ RETIRED_ENDPOINTS = {
     "/api/v1/progress/dashboard",
 }
 
-_DYNAMIC = "<dynamic>"
+_DYNAMIC = "\x00api-audit-dynamic\x00"
+_LOCAL_API_BASE = "\x00api-audit-local-base\x00"
+_LITERAL_DYNAMIC = "%00api-audit-dynamic%00"
+_LITERAL_LOCAL_API_BASE = "%00api-audit-local-base%00"
 _PYTHON_HTTP_MODULES = {"httpx", "requests"}
+_JS_AXIOS_CLIENT_PREFIX = "axios_client:"
 _PS_STRING_TOKEN = r"(?:'(?:''|[^'])*'|\"(?:`.|[^\"])*\")"
-_LOCAL_API_HOSTS = {
-    "127.0.0.1",
-    "::1",
-    "backend",
-    "backend-e2e",
-    "changepreneurship-backend",
-    "localhost",
+_PS_TARGET_TOKEN = rf"(?:{_PS_STRING_TOKEN}|[^\s;|)]+)"
+_PS_LINE_CONTINUATION = r"`[ \t]*(?:\r\n|\n)"
+_PS_BLOCK_COMMENT = r"<#[\s\S]*?#>"
+_PS_INTER_TOKEN_GAP = (
+    rf"(?:[ \t]+|{_PS_LINE_CONTINUATION}|{_PS_BLOCK_COMMENT})+"
+)
+_PS_OPTION_VALUE_SEPARATOR = (
+    rf"(?:{_PS_INTER_TOKEN_GAP}|"
+    rf":(?:[ \t]+|{_PS_LINE_CONTINUATION}|{_PS_BLOCK_COMMENT})*)"
+)
+_APPROVED_LOCAL_API_ORIGINS = {
+    ("http", "127.0.0.1", 5000),
+    ("http", "::1", 5000),
+    ("http", "backend", 5000),
+    ("http", "backend-e2e", 5000),
+    ("http", "changepreneurship-backend", 5000),
+    ("http", "localhost", 5000),
 }
-_CONVERTER_PATTERNS = {
-    "float": rf"(?:{re.escape(_DYNAMIC)}|\d+\.\d+)",
-    "int": rf"(?:{re.escape(_DYNAMIC)}|\d+)",
-    "path": rf"(?:{re.escape(_DYNAMIC)}|[^/][^?#]*)",
-    "string": rf"(?:{re.escape(_DYNAMIC)}|[^/?#]+)",
-    "uuid": (
-        rf"(?:{re.escape(_DYNAMIC)}|"
-        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
-        r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
-    ),
+_JS_URL_ESCAPE = re.compile(
+    r"\\(?:"
+    r"(?P<simple>[/\\])|"
+    r"x(?P<hex>[0-9a-fA-F]{2})|"
+    r"u(?P<unicode>[0-9a-fA-F]{4})|"
+    r"u\{(?P<braced>[0-9a-fA-F]{1,6})\}"
+    r")"
+)
+_JS_URL_DELIMITERS = {
+    0x23: "#",
+    0x2F: "/",
+    0x3A: ":",
+    0x3F: "?",
+    0x40: "@",
+    0x5C: "/",
 }
+_JS_LINE_CONTINUATION = re.compile(r"\\(?:\r\n|[\n\r\u2028\u2029])")
+_BROWSER_ENCODED_DOT = re.compile(r"%2e", re.IGNORECASE)
+_URL_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -102,6 +130,14 @@ def _iter_caller_files(category: str, root: Path):
             continue
         if re.search(r"\.(?:spec|test)\.[^.]+$", path.name, re.IGNORECASE):
             continue
+        if re.search(r"\.tests\.ps1$", path.name, re.IGNORECASE):
+            continue
+        if re.match(
+            r"(?:test[-_].+|.+[-_]test)\.[^.]+$",
+            path.name,
+            re.IGNORECASE,
+        ) or re.match(r"test\.[^.]+$", path.name, re.IGNORECASE):
+            continue
         if path.suffix.lower() == ".py" and re.match(
             r"(?:test_.+|.+_test)\.py$", path.name, re.IGNORECASE
         ):
@@ -113,42 +149,223 @@ def _iter_caller_files(category: str, root: Path):
         yield path
 
 
-def _normalize_target(raw_target: str) -> str | None:
-    target = raw_target.strip()
-    if len(target) >= 2 and target[0] == target[-1] and target[0] in "'\"`":
-        target = target[1:-1]
-    target = target.replace("\\/", "/")
-    target = re.sub(
-        r"\$\{(?:API_BASE_URL|apiService\.getApiBaseUrl\(\))\}",
-        "",
-        target,
+def _protect_literal_sentinels(value: str) -> str:
+    """Prevent source literals from impersonating parser-produced provenance."""
+
+    return value.replace(_DYNAMIC, _LITERAL_DYNAMIC).replace(
+        _LOCAL_API_BASE,
+        _LITERAL_LOCAL_API_BASE,
     )
-    if target.startswith(("http://", "https://")):
-        absolute = urlsplit(target)
-        if absolute.hostname not in _LOCAL_API_HOSTS:
+
+
+def _join_protected_string_parts(parts: list[str]) -> str:
+    """Join resolved parts without allowing a sentinel to form across boundaries."""
+
+    joined = "".join(parts)
+    boundaries = []
+    offset = 0
+    for part in parts[:-1]:
+        offset += len(part)
+        boundaries.append(offset)
+
+    replacements = []
+    for sentinel, literal in (
+        (_DYNAMIC, _LITERAL_DYNAMIC),
+        (_LOCAL_API_BASE, _LITERAL_LOCAL_API_BASE),
+    ):
+        cursor = 0
+        while True:
+            start = joined.find(sentinel, cursor)
+            if start < 0:
+                break
+            end = start + len(sentinel)
+            if any(start < boundary < end for boundary in boundaries):
+                replacements.append((start, end, literal))
+            cursor = start + 1
+
+    if not replacements:
+        return joined
+
+    protected = []
+    cursor = 0
+    for start, end, replacement in sorted(replacements):
+        if start < cursor:
+            continue
+        protected.extend((joined[cursor:start], replacement))
+        cursor = end
+    protected.append(joined[cursor:])
+    return "".join(protected)
+
+
+def _format_protected_string(
+    template: str,
+    positional: list[object],
+    keywords: dict[str, object],
+) -> str:
+    """Format already-protected values while retaining their provenance markers."""
+
+    formatter = Formatter()
+    parts = []
+    automatic_index = 0
+    uses_automatic_indexes = False
+    uses_manual_indexes = False
+    for literal, field_name, format_spec, conversion in formatter.parse(template):
+        parts.append(literal)
+        if field_name is None:
+            continue
+        if "{" in format_spec or "}" in format_spec:
+            raise ValueError("nested format specifications are not statically resolved")
+        if field_name == "":
+            if uses_manual_indexes:
+                raise ValueError("cannot mix automatic and manual field numbering")
+            uses_automatic_indexes = True
+            field_name = str(automatic_index)
+            automatic_index += 1
+        elif field_name.split(".", 1)[0].split("[", 1)[0].isdigit():
+            if uses_automatic_indexes:
+                raise ValueError("cannot mix automatic and manual field numbering")
+            uses_manual_indexes = True
+        value, _ = formatter.get_field(field_name, positional, keywords)
+        if conversion:
+            value = formatter.convert_field(value, conversion)
+        parts.append(formatter.format_field(value, format_spec))
+    return _join_protected_string_parts(parts)
+
+
+def _absolute_origin_is_approved(value: str):
+    try:
+        absolute = urlsplit(value)
+        port = absolute.port
+    except ValueError:
+        return None
+    if absolute.username is not None or absolute.password is not None:
+        return None
+    origin = (absolute.scheme.lower(), (absolute.hostname or "").lower(), port)
+    return absolute if origin in _APPROVED_LOCAL_API_ORIGINS else None
+
+
+def _unwrap_static_string(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"`":
+        return value[1:-1]
+    return value
+
+
+def _routing_path(value: str) -> str:
+    """Return the path representation Werkzeug evaluates for route matching."""
+
+    path = value.split("?", 1)[0].split("#", 1)[0]
+    literal_parts = [
+        _protect_literal_sentinels(unquote(part, errors="replace"))
+        for part in path.split(_DYNAMIC)
+    ]
+    return _DYNAMIC.join(literal_parts)
+
+
+def _normalize_target(raw_target: str) -> str | None:
+    target = _unwrap_static_string(raw_target)
+    target = target.replace("\\/", "/")
+    if target.startswith(_LOCAL_API_BASE):
+        target = "/api" + target.removeprefix(_LOCAL_API_BASE)
+    if _LOCAL_API_BASE in target:
+        return None
+    if target.startswith("//"):
+        return None
+    if target.lower().startswith(("http://", "https://")):
+        absolute = _absolute_origin_is_approved(target)
+        if absolute is None:
             return None
         target = absolute.path
     if not target.startswith("/"):
         return None
     target = target.split("?", 1)[0].split("#", 1)[0]
-    target = re.sub(r"(?<=[^/])\$\{[^}]+\}", "", target)
-    target = re.sub(r"\$\{[^}]+\}", _DYNAMIC, target)
     return target or None
 
 
-def _base_origin_is_local(raw_base: str) -> bool:
-    base = raw_base.strip()
-    if len(base) >= 2 and base[0] == base[-1] and base[0] in "'\"`":
-        base = base[1:-1]
+def _local_base_path(raw_base: str, *, allow_relative: bool) -> str | None:
+    base = _unwrap_static_string(raw_base)
     base = base.replace("\\/", "/")
-    if base.startswith(("http://", "https://")):
-        return urlsplit(base).hostname in _LOCAL_API_HOSTS
-    base = re.sub(
-        r"\$\{(?:API_BASE_URL|apiService\.getApiBaseUrl\(\))\}",
-        "",
-        base,
-    )
-    return base == "" or base.startswith("/")
+    if base.startswith(_LOCAL_API_BASE):
+        base = "/api" + base.removeprefix(_LOCAL_API_BASE)
+    if _LOCAL_API_BASE in base:
+        return None
+    if base.startswith("//"):
+        return None
+    if base.lower().startswith(("http://", "https://")):
+        absolute = _absolute_origin_is_approved(base)
+        if absolute is None or absolute.query or absolute.fragment:
+            return None
+        return absolute.path
+    if allow_relative and (base == "" or base.startswith("/")):
+        if "?" in base or "#" in base:
+            return None
+        return base
+    return None
+
+
+def _normalize_absolute_local_target(raw_target: str) -> str | None:
+    target = _unwrap_static_string(raw_target).replace("\\/", "/")
+    if not target.lower().startswith(("http://", "https://")):
+        return None
+    return _normalize_target(target)
+
+
+def _normalize_requests_target(raw_target: str) -> str | None:
+    """Mirror Requests' leading-whitespace trim without losing trailing path data."""
+
+    return _normalize_absolute_local_target(raw_target.lstrip())
+
+
+def _remove_literal_dot_segments(path: str) -> str:
+    """Remove literal URL dot segments without collapsing repeated slashes."""
+
+    output: list[str] = []
+    for segment in path.split("/"):
+        if segment == ".":
+            continue
+        if segment == "..":
+            if output and output[-1] not in {"", ".."}:
+                output.pop()
+            continue
+        output.append(segment)
+    return "/".join(output)
+
+
+def _normalize_client_target(raw_target: str, base_path: str) -> str | None:
+    """Apply the append-style relative URL merge used by HTTPX clients."""
+
+    target = _unwrap_static_string(raw_target).replace("\\/", "/")
+    if target.startswith("//"):
+        return None
+    scheme = _URL_SCHEME.match(target)
+    if scheme and target[: scheme.end() - 1].lower() not in {"http", "https"}:
+        return None
+    if target.lower().startswith(("http://", "https://")):
+        return _normalize_target(target)
+    merge_base = base_path or "/"
+    if not merge_base.endswith("/"):
+        merge_base += "/"
+    target_path = target.split("?", 1)[0].split("#", 1)[0]
+    merged_path = merge_base + target_path.lstrip("/")
+    return _normalize_target(_remove_literal_dot_segments(merged_path))
+
+
+def _normalize_axios_target(raw_target: str, base_path: str) -> str | None:
+    """Apply Axios' baseURL + relative URL combination before route matching."""
+
+    target = _unwrap_static_string(raw_target).replace("\\/", "/")
+    if target.startswith("//"):
+        return None
+    scheme = _URL_SCHEME.match(target)
+    if scheme and target[: scheme.end() - 1].lower() not in {"http", "https"}:
+        return None
+    if target.lower().startswith(("http://", "https://")):
+        return _normalize_target(target)
+    if not base_path:
+        return _normalize_target(target)
+    combined = f"{base_path.rstrip('/')}/{target.lstrip('/')}" if target else base_path
+    dotted = _BROWSER_ENCODED_DOT.sub(".", combined)
+    normalized = urlsplit(urljoin("http://api-audit.invalid/", dotted)).path
+    return _normalize_target(normalized)
 
 
 @dataclass
@@ -217,6 +434,88 @@ def _javascript_text(source: bytes, node: Node | None) -> str:
     return source[node.start_byte : node.end_byte].decode("utf-8", errors="ignore")
 
 
+def _javascript_numeric_literal(
+    source: bytes,
+    node: Node | None,
+) -> int | float | None:
+    while node is not None and node.type == "parenthesized_expression":
+        node = next(iter(node.named_children), None)
+    if node is None:
+        return None
+
+    sign = 1
+    unary_operator: str | None = None
+    if node.type == "unary_expression":
+        operand = next(iter(node.named_children), None)
+        unary_operator = source[node.start_byte : (operand or node).start_byte].decode(
+            "utf-8", errors="ignore"
+        ).strip()
+        if (
+            operand is None
+            or operand.type != "number"
+            or unary_operator not in {"+", "-"}
+        ):
+            return None
+        node = operand
+        sign = -1 if unary_operator == "-" else 1
+    if node.type != "number":
+        return None
+
+    raw = _javascript_text(source, node).replace("_", "")
+    lowered = raw.lower()
+    is_bigint = lowered.endswith("n")
+    if is_bigint:
+        if unary_operator == "+":
+            return None
+        lowered = lowered[:-1]
+    try:
+        if is_bigint:
+            value: int | float = int(lowered, 0)
+        elif lowered.startswith(("0b", "0o", "0x")):
+            value = float(int(lowered, 0))
+        else:
+            value = float(lowered)
+    except ValueError:
+        return None
+    return value * sign
+
+
+def _javascript_number_to_string(value: int | float) -> str:
+    """Render supported JavaScript Number/BigInt URL literal coercions."""
+
+    if isinstance(value, int):
+        return str(value)
+    if math.isnan(value):
+        return "NaN"
+    if math.isinf(value):
+        return "-Infinity" if value < 0 else "Infinity"
+    if value == 0:
+        return "0"
+
+    sign = "-" if value < 0 else ""
+    absolute = abs(value)
+    shortest = repr(absolute).lower()
+    if 1e-6 <= absolute < 1e21:
+        rendered = format(Decimal(shortest), "f")
+        if "." in rendered:
+            rendered = rendered.rstrip("0").rstrip(".")
+        return sign + (rendered or "0")
+
+    if "e" not in shortest:
+        shortest = format(absolute, ".15e")
+    mantissa, exponent = shortest.split("e", 1)
+    mantissa = mantissa.rstrip("0").rstrip(".")
+    exponent_value = int(exponent)
+    exponent_sign = "+" if exponent_value >= 0 else ""
+    return f"{sign}{mantissa}e{exponent_sign}{exponent_value}"
+
+
+def _decode_javascript_string_runtime(value: str) -> str:
+    """Decode URL-significant escapes and JavaScript line continuations."""
+
+    return _decode_javascript_url_escapes(_JS_LINE_CONTINUATION.sub("", value))
+
+
 def _javascript_static_boolean(source: bytes, node: Node | None) -> bool | None:
     while node is not None and node.type == "parenthesized_expression":
         node = next(iter(node.named_children), None)
@@ -226,7 +525,32 @@ def _javascript_static_boolean(source: bytes, node: Node | None) -> bool | None:
         return True
     if node.type == "false":
         return False
+    if node.type == "null":
+        return False
+    numeric_value = _javascript_numeric_literal(source, node)
+    if numeric_value is not None:
+        return bool(numeric_value)
+    if node.type == "string":
+        raw = _javascript_text(source, node)
+        return bool(_decode_javascript_string_runtime(raw[1:-1]))
+    if node.type == "template_string" and not any(
+        child.type == "template_substitution" for child in node.named_children
+    ):
+        return bool(
+            _decode_javascript_string_runtime(_javascript_text(source, node)[1:-1])
+        )
     return None
+
+
+def _javascript_static_iterable_is_empty(
+    source: bytes,
+    node: Node | None,
+) -> bool:
+    while node is not None and node.type == "parenthesized_expression":
+        node = next(iter(node.named_children), None)
+    if node is None:
+        return False
+    return _javascript_text(source, node).strip() in {"[]", "''", '""', "``"}
 
 
 def _javascript_statement_statically_terminates(node: Node, source: bytes) -> bool:
@@ -413,6 +737,12 @@ def _javascript_is_statically_unreachable(node: Node, source: bytes) -> bool:
                     parent.child_by_field_name("increment"), current
                 ):
                     return True
+        elif parent.type == "for_in_statement":
+            if _javascript_static_iterable_is_empty(
+                source,
+                parent.child_by_field_name("right"),
+            ) and _javascript_contains(parent.child_by_field_name("body"), current):
+                return True
         elif parent.type == "ternary_expression":
             condition = _javascript_static_boolean(
                 source, parent.child_by_field_name("condition")
@@ -808,34 +1138,163 @@ def _javascript_call_arguments(node: Node) -> list[Node]:
     return list(arguments.named_children) if arguments is not None else []
 
 
-def _javascript_string_value(source: bytes, node: Node | None) -> str | None:
+def _decode_javascript_url_escapes(value: str) -> str:
+    """Decode URL delimiters whose JavaScript runtime value affects routing."""
+
+    def replace(match: re.Match[str]) -> str:
+        simple = match.group("simple")
+        if simple is not None:
+            return "/"
+        encoded = match.group("hex") or match.group("unicode") or match.group("braced")
+        delimiter = _JS_URL_DELIMITERS.get(int(encoded, 16))
+        return delimiter if delimiter is not None else match.group(0)
+
+    return _JS_URL_ESCAPE.sub(replace, value)
+
+
+def _javascript_expression_is_dynamic(node: Node) -> bool:
+    dynamic_types = {
+        "assignment_expression",
+        "await_expression",
+        "call_expression",
+        "identifier",
+        "member_expression",
+        "new_expression",
+        "subscript_expression",
+        "update_expression",
+        "yield_expression",
+    }
+    return any(child.type in dynamic_types for child in _javascript_nodes(node))
+
+
+def _javascript_unbound_nonfinite_value(
+    source: bytes,
+    node: Node | None,
+    scope: _JavascriptScope | None,
+) -> str | None:
+    while node is not None and node.type == "parenthesized_expression":
+        node = next(iter(node.named_children), None)
+    if node is None or scope is None:
+        return None
+
+    sign = ""
+    if node.type == "unary_expression":
+        operand = next(iter(node.named_children), None)
+        operator = source[node.start_byte : (operand or node).start_byte].decode(
+            "utf-8", errors="ignore"
+        ).strip()
+        if operand is None or operator not in {"+", "-"}:
+            return None
+        sign = operator
+        node = operand
+    if node.type != "identifier":
+        return None
+    name = _javascript_text(source, node)
+    if name not in {"Infinity", "NaN"}:
+        return None
+    if _javascript_resolve_binding(scope, name, node.start_byte) is not None:
+        return None
+    if name == "NaN":
+        return "NaN"
+    return "-Infinity" if sign == "-" else "Infinity"
+
+
+def _javascript_static_template_value(
+    source: bytes,
+    node: Node | None,
+    scope: _JavascriptScope | None = None,
+) -> str | None:
+    if node is None:
+        return None
+    raw = _javascript_text(source, node)
+    if node.type == "string" and len(raw) >= 2:
+        return _protect_literal_sentinels(
+            _decode_javascript_string_runtime(raw[1:-1])
+        )
+    numeric_value = _javascript_numeric_literal(source, node)
+    if numeric_value is not None:
+        return _javascript_number_to_string(numeric_value)
+    nonfinite_value = _javascript_unbound_nonfinite_value(source, node, scope)
+    if nonfinite_value is not None:
+        return nonfinite_value
+    if node.type in {"false", "null", "true"}:
+        return raw
+    if node.type == "parenthesized_expression" and len(node.named_children) == 1:
+        return _javascript_static_template_value(source, node.named_children[0], scope)
+    return None
+
+
+def _javascript_string_value(
+    source: bytes,
+    node: Node | None,
+    scope: _JavascriptScope | None = None,
+) -> str | None:
     if node is None or node.type not in {"string", "template_string"}:
         return None
-    return _javascript_text(source, node)
+    if node.type == "string":
+        return _protect_literal_sentinels(
+            _decode_javascript_string_runtime(_javascript_text(source, node))
+        )
+
+    cursor = node.start_byte + 1
+    end = max(cursor, node.end_byte - 1)
+    parts = []
+    substitutions = [
+        child for child in node.named_children if child.type == "template_substitution"
+    ]
+    for substitution in substitutions:
+        literal = source[cursor : substitution.start_byte].decode(
+            "utf-8", errors="ignore"
+        )
+        parts.append(
+            _protect_literal_sentinels(_decode_javascript_string_runtime(literal))
+        )
+        expression = next(iter(substitution.named_children), None)
+        expression_text = _javascript_text(source, expression)
+        if expression_text in {"API_BASE_URL", "apiService.getApiBaseUrl()"}:
+            parts.append(_LOCAL_API_BASE)
+        else:
+            static_value = _javascript_static_template_value(source, expression, scope)
+            if static_value is not None:
+                parts.append(static_value)
+            elif expression is not None and _javascript_expression_is_dynamic(expression):
+                parts.append(_DYNAMIC)
+            else:
+                return None
+        cursor = substitution.end_byte
+    literal = source[cursor:end].decode("utf-8", errors="ignore")
+    parts.append(
+        _protect_literal_sentinels(_decode_javascript_string_runtime(literal))
+    )
+    return "".join(parts)
 
 
-def _javascript_client_base_is_local(source: bytes, node: Node) -> bool:
+def _javascript_client_base_path(
+    source: bytes,
+    node: Node,
+    scope: _JavascriptScope,
+) -> str | None:
     arguments = _javascript_call_arguments(node)
     if not arguments:
-        return True
+        return ""
     config = arguments[0]
     if config.type != "object":
-        return False
-    local: bool | None = True
+        return None
+    base_path: str | None = ""
     for child in config.named_children:
         if child.type == "spread_element":
-            local = None
+            base_path = None
             continue
         if child.type in {
             "shorthand_property_identifier",
             "shorthand_property_identifier_pattern",
         }:
             if _javascript_text(source, child) == "baseURL":
-                local = False
+                base_path = None
             continue
         if child.type == "method_definition":
             if _javascript_text(source, child.child_by_field_name("name")) == "baseURL":
-                local = False
+                base_path = None
             continue
         if child.type != "pair":
             continue
@@ -843,16 +1302,30 @@ def _javascript_client_base_is_local(source: bytes, node: Node) -> bool:
         if key is None:
             continue
         if key.type == "computed_property_name":
-            local = None
+            base_path = None
             continue
         if _javascript_text(source, key).strip("'\"") != "baseURL":
             continue
-        raw_base = _javascript_string_value(source, child.child_by_field_name("value"))
+        raw_base = _javascript_string_value(
+            source,
+            child.child_by_field_name("value"),
+            scope,
+        )
         if raw_base is None:
-            local = False
+            base_path = None
             continue
-        local = _base_origin_is_local(raw_base)
-    return local is True
+        base_path = _local_base_path(raw_base, allow_relative=True)
+    return base_path
+
+
+def _javascript_axios_client_kind(base_path: str) -> str:
+    return f"{_JS_AXIOS_CLIENT_PREFIX}{base_path}"
+
+
+def _javascript_axios_client_base_path(kind: str | None) -> str | None:
+    if kind is None or not kind.startswith(_JS_AXIOS_CLIENT_PREFIX):
+        return None
+    return kind.removeprefix(_JS_AXIOS_CLIENT_PREFIX)
 
 
 def _javascript_value_kind(
@@ -887,9 +1360,12 @@ def _javascript_value_kind(
     object_kind = _javascript_resolve_binding(
         scope, _javascript_text(source, object_node), object_node.start_byte
     )
+    if object_kind != "axios":
+        return "unknown"
+    base_path = _javascript_client_base_path(source, node, scope)
     return (
-        "http"
-        if object_kind == "axios" and _javascript_client_base_is_local(source, node)
+        _javascript_axios_client_kind(base_path)
+        if base_path is not None
         else "unknown"
     )
 
@@ -958,7 +1434,7 @@ def _javascript_prepare_bindings(
             approved = module == "axios" or bool(
                 re.search(r"(?:^|/)services/api(?:\.js)?$", module)
             )
-            kind = "axios" if module == "axios" else "http"
+            kind = "axios" if module == "axios" else "api_service"
             for name, supports_http in _javascript_import_bindings(node, source):
                 _javascript_add_event(
                     scope,
@@ -1047,20 +1523,67 @@ def _javascript_prepare_bindings(
                 _javascript_add_event(scope, name, scope.start, "unknown")
 
 
-def _javascript_this_is_api_service(
+def _javascript_api_service_method_name(
     scope: _JavascriptScope,
     relative_path: str,
-) -> bool:
+) -> str | None:
     if not relative_path.replace("\\", "/").endswith(
         "changepreneurship-enhanced/src/services/api.js"
     ):
-        return False
+        return None
     current = scope
     while current is not None:
-        if current.kind == "class" and current.name == "ApiService":
-            return True
+        if (
+            current.kind == "function"
+            and current.name
+            and current.parent is not None
+            and current.parent.kind == "class"
+            and current.parent.name == "ApiService"
+        ):
+            return current.name
         current = current.parent
-    return False
+    return None
+
+
+def _javascript_api_service_method_calls(
+    source: str,
+    *,
+    suffix: str,
+    relative_path: str,
+) -> set[str]:
+    """Return proven calls to imported ApiService methods outside its definition."""
+
+    if relative_path.replace("\\", "/").endswith(
+        "changepreneurship-enhanced/src/services/api.js"
+    ):
+        return set()
+    source_bytes = source.encode("utf-8")
+    tree = _javascript_parser(suffix).parse(source_bytes)
+    scopes = _javascript_scopes(tree.root_node, source_bytes)
+    _javascript_prepare_bindings(tree.root_node, source_bytes, scopes)
+    methods = set()
+    for node in _javascript_nodes(tree.root_node):
+        if node.type != "call_expression" or _javascript_is_statically_unreachable(
+            node, source_bytes
+        ):
+            continue
+        function = node.child_by_field_name("function")
+        object_node, operation = _javascript_object_method(source_bytes, function)
+        if (
+            object_node is None
+            or object_node.type != "identifier"
+            or not operation
+        ):
+            continue
+        scope = _javascript_scope_at(scopes, node.start_byte)
+        kind = _javascript_resolve_binding(
+            scope,
+            _javascript_text(source_bytes, object_node),
+            node.start_byte,
+        )
+        if kind == "api_service":
+            methods.add(operation)
+    return methods
 
 
 def _javascript_object_method(
@@ -1123,6 +1646,7 @@ def _extract_javascript_calls(
     suffix: str,
     category: str,
     relative_path: str,
+    allowed_api_service_methods: set[str] | None = None,
 ) -> list[CallSite]:
     source_bytes = source.encode("utf-8")
     tree = _javascript_parser(suffix).parse(source_bytes)
@@ -1138,7 +1662,18 @@ def _extract_javascript_calls(
         if function is None:
             continue
         scope = _javascript_scope_at(scopes, node.start_byte)
+        enclosing_api_method = _javascript_api_service_method_name(
+            scope,
+            relative_path,
+        )
+        if (
+            enclosing_api_method is not None
+            and enclosing_api_method not in (allowed_api_service_methods or set())
+        ):
+            continue
         operation = None
+        api_service_prefix = False
+        axios_base_path: str | None = None
         if function.type == "identifier" and _javascript_text(
             source_bytes, function
         ) == "fetch":
@@ -1157,27 +1692,38 @@ def _extract_javascript_calls(
             }:
                 continue
             if object_node.type == "this":
-                if not _javascript_this_is_api_service(scope, relative_path):
+                if enclosing_api_method is None:
                     continue
+                api_service_prefix = True
             elif object_node.type == "identifier":
                 kind = _javascript_resolve_binding(
                     scope,
                     _javascript_text(source_bytes, object_node),
                     node.start_byte,
                 )
-                if kind not in {"axios", "http"}:
+                axios_base_path = _javascript_axios_client_base_path(kind)
+                if kind not in {"api_service", "axios"} and axios_base_path is None:
                     continue
+                api_service_prefix = kind == "api_service"
             else:
                 continue
         arguments = _javascript_call_arguments(node)
         target_value = _javascript_string_value(
-            source_bytes, arguments[0] if arguments else None
+            source_bytes,
+            arguments[0] if arguments else None,
+            scope,
         )
         if target_value is None:
             continue
-        target = _normalize_target(target_value)
+        target = (
+            _normalize_axios_target(target_value, axios_base_path)
+            if axios_base_path is not None
+            else _normalize_target(target_value)
+        )
         if target is None:
             continue
+        if api_service_prefix:
+            target = f"/api{target}"
         if operation in {method.lower() for method in HTTP_METHODS}:
             method = operation.upper()
         else:
@@ -1517,9 +2063,32 @@ def _python_scope_write_lines(root: ast.AST) -> dict[str, list[int]]:
 
 
 def _python_static_boolean(node: ast.AST) -> bool | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, bool):
-        return node.value
+    if isinstance(node, ast.Constant) and isinstance(
+        node.value,
+        (bool, bytes, complex, float, int, str, type(None)),
+    ):
+        return bool(node.value)
+    if isinstance(node, (ast.List, ast.Set, ast.Tuple)):
+        if not node.elts:
+            return False
+        if any(isinstance(item, ast.Starred) for item in node.elts):
+            return None
+        return True
+    if isinstance(node, ast.Dict):
+        if not node.keys:
+            return False
+        return None if any(key is None for key in node.keys) else True
     return None
+
+
+def _python_static_iterable_is_empty(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (bytes, str)):
+        return len(node.value) == 0
+    if isinstance(node, (ast.List, ast.Set, ast.Tuple)):
+        return not node.elts
+    if isinstance(node, ast.Dict):
+        return not node.keys
+    return False
 
 
 def _python_statements_statically_terminate(statements: list[ast.stmt]) -> bool:
@@ -1588,6 +2157,16 @@ def _python_statically_unreachable_call_ids(root: ast.AST) -> set[int]:
             else:
                 visit_statements(node.orelse)
             return
+        if isinstance(node, (ast.For, ast.AsyncFor)):
+            visit_node(node.iter)
+            if _python_static_iterable_is_empty(node.iter):
+                for statement in node.body:
+                    mark_calls(statement)
+                visit_statements(node.orelse)
+            else:
+                visit_statements(node.body)
+                visit_statements(node.orelse)
+            return
         if isinstance(node, ast.IfExp):
             visit_node(node.test)
             condition = _python_static_boolean(node.test)
@@ -1648,6 +2227,8 @@ class _PythonCallExtractor(ast.NodeVisitor):
         self.category = category
         self.relative_path = relative_path
         self.unreachable_call_ids = unreachable_call_ids
+        self._missing_static_value = object()
+        self._dynamic_nonce = f"\x00api-audit-dynamic-{token_hex(16)}\x00"
         self.scope = _PythonScope()
         self.calls: list[CallSite] = []
         self._exception_state_traces: list[
@@ -1723,13 +2304,65 @@ class _PythonCallExtractor(ast.NodeVisitor):
             if all(binding == bindings[0] for binding in bindings):
                 if bindings[0] is not missing:
                     values[name] = bindings[0]
+            elif all(
+                isinstance(binding, _PythonBinding)
+                and binding.kind in {"http_module", "httpx_module", "requests_module"}
+                for binding in bindings
+            ):
+                values[name] = _PythonBinding("http_module")
             else:
                 values[name] = _PythonBinding("unknown")
         return local_names, values
 
+    def _static_format_value(self, node: ast.AST | None):
+        missing = self._missing_static_value
+        if isinstance(node, ast.Constant) and isinstance(
+            node.value, (str, int, float, bool, type(None))
+        ):
+            return (
+                _protect_literal_sentinels(node.value)
+                if isinstance(node.value, str)
+                else node.value
+            )
+        if (
+            isinstance(node, ast.UnaryOp)
+            and isinstance(node.op, (ast.UAdd, ast.USub))
+            and isinstance(node.operand, ast.Constant)
+            and isinstance(node.operand.value, (int, float))
+            and not isinstance(node.operand.value, bool)
+        ):
+            return (
+                node.operand.value
+                if isinstance(node.op, ast.UAdd)
+                else -node.operand.value
+            )
+        if isinstance(node, ast.Name):
+            binding = self.scope.resolve(node.id)
+            if binding and binding.kind == "string":
+                return binding.value
+        return missing
+
+    def _resolve_formatted_value(self, node: ast.FormattedValue) -> str:
+        value = self._static_format_value(node.value)
+        if value is self._missing_static_value:
+            return self._dynamic_nonce
+        if node.conversion == ord("r"):
+            value = repr(value)
+        elif node.conversion == ord("a"):
+            value = ascii(value)
+        elif node.conversion == ord("s"):
+            value = str(value)
+        format_spec = self._resolve_string(node.format_spec) if node.format_spec else ""
+        if format_spec is None or self._dynamic_nonce in format_spec:
+            return self._dynamic_nonce
+        try:
+            return format(value, format_spec)
+        except (TypeError, ValueError):
+            return self._dynamic_nonce
+
     def _resolve_string(self, node: ast.AST | None) -> str | None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return node.value
+            return _protect_literal_sentinels(node.value)
         if isinstance(node, ast.Name):
             binding = self.scope.resolve(node.id)
             return binding.value if binding and binding.kind == "string" else None
@@ -1737,15 +2370,17 @@ class _PythonCallExtractor(ast.NodeVisitor):
             parts = []
             for value in node.values:
                 if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                    parts.append(value.value)
+                    parts.append(_protect_literal_sentinels(value.value))
+                elif isinstance(value, ast.FormattedValue):
+                    parts.append(self._resolve_formatted_value(value))
                 else:
-                    parts.append(_DYNAMIC)
-            return "".join(parts)
+                    parts.append(self._dynamic_nonce)
+            return _join_protected_string_parts(parts)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
             left = self._resolve_string(node.left)
             right = self._resolve_string(node.right)
             if left is not None and right is not None:
-                return left + right
+                return _join_protected_string_parts([left, right])
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -1753,8 +2388,47 @@ class _PythonCallExtractor(ast.NodeVisitor):
         ):
             template = self._resolve_string(node.func.value)
             if template is not None:
-                return re.sub(r"\{[^}]*\}", _DYNAMIC, template)
+                try:
+                    parsed_template = list(Formatter().parse(template))
+                except ValueError:
+                    return None
+                if any(
+                    "{" in format_spec or "}" in format_spec
+                    for _, _, format_spec, _ in parsed_template
+                ):
+                    return None
+                positional = [self._static_format_value(argument) for argument in node.args]
+                keywords = {
+                    keyword.arg: self._static_format_value(keyword.value)
+                    for keyword in node.keywords
+                    if keyword.arg is not None
+                }
+                if (
+                    all(value is not self._missing_static_value for value in positional)
+                    and len(keywords) == len(node.keywords)
+                    and all(
+                        value is not self._missing_static_value
+                        for value in keywords.values()
+                    )
+                ):
+                    try:
+                        return _format_protected_string(
+                            template,
+                            positional,
+                            keywords,
+                        )
+                    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                        return None
+                return re.sub(r"\{[^}]*\}", self._dynamic_nonce, template)
         return None
+
+    def _finalize_resolved_string(self, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _protect_literal_sentinels(value).replace(
+            self._dynamic_nonce,
+            _DYNAMIC,
+        )
 
     def _value_binding(self, node: ast.AST | None) -> _PythonBinding:
         string_value = self._resolve_string(node)
@@ -1766,34 +2440,43 @@ class _PythonCallExtractor(ast.NodeVisitor):
             return _PythonBinding("unknown")
         if isinstance(node.func, ast.Name):
             binding = self.scope.resolve(node.func.id)
-            if binding and binding.kind == "http_constructor":
-                return (
-                    _PythonBinding("http_client")
-                    if self._python_client_base_is_local(node)
-                    else _PythonBinding("unknown")
-                )
+            if binding and binding.kind == "requests_constructor":
+                return _PythonBinding("requests_client")
+            if binding and binding.kind == "httpx_constructor":
+                return self._python_httpx_client_binding(node)
             return _PythonBinding("unknown")
         if not isinstance(node.func, ast.Attribute):
             return _PythonBinding("unknown")
         if node.func.attr not in {"AsyncClient", "Client", "Session"}:
             return _PythonBinding("unknown")
         receiver = self._receiver_binding(node.func.value)
-        return (
-            _PythonBinding("http_client")
-            if receiver
-            and receiver.kind == "http_module"
-            and self._python_client_base_is_local(node)
-            else _PythonBinding("unknown")
-        )
+        if (
+            receiver
+            and receiver.kind == "requests_module"
+            and node.func.attr == "Session"
+        ):
+            return _PythonBinding("requests_client")
+        if (
+            receiver
+            and receiver.kind == "httpx_module"
+            and node.func.attr in {"AsyncClient", "Client"}
+        ):
+            return self._python_httpx_client_binding(node)
+        return _PythonBinding("unknown")
 
-    def _python_client_base_is_local(self, node: ast.Call) -> bool:
+    def _python_httpx_client_binding(self, node: ast.Call) -> _PythonBinding:
         base_node = self._keyword(node, "base_url")
         if base_node is None:
-            return True
-        raw_base = self._resolve_string(base_node)
+            return _PythonBinding("httpx_client")
+        raw_base = self._finalize_resolved_string(self._resolve_string(base_node))
         if raw_base is None:
-            return False
-        return _base_origin_is_local(raw_base)
+            return _PythonBinding("unknown")
+        base_path = _local_base_path(raw_base, allow_relative=False)
+        return (
+            _PythonBinding("httpx_client", base_path)
+            if base_path is not None
+            else _PythonBinding("unknown")
+        )
 
     def _receiver_binding(self, node: ast.AST) -> _PythonBinding | None:
         if isinstance(node, ast.Name):
@@ -1803,7 +2486,11 @@ class _PythonCallExtractor(ast.NodeVisitor):
             return self.scope.resolve(name) if name else None
         if isinstance(node, ast.Call):
             binding = self._value_binding(node)
-            return binding if binding.kind == "http_client" else None
+            return (
+                binding
+                if binding.kind in {"httpx_client", "requests_client"}
+                else None
+            )
         return None
 
     def _bind_target(self, target: ast.AST | None, binding: _PythonBinding):
@@ -1830,7 +2517,13 @@ class _PythonCallExtractor(ast.NodeVisitor):
         if not isinstance(node.func, ast.Attribute):
             return
         receiver = self._receiver_binding(node.func.value)
-        if receiver is None or receiver.kind not in {"http_client", "http_module"}:
+        if receiver is None or receiver.kind not in {
+            "httpx_client",
+            "httpx_module",
+            "http_module",
+            "requests_client",
+            "requests_module",
+        }:
             return
         operation = node.func.attr.lower()
         if operation == "request":
@@ -1840,7 +2533,9 @@ class _PythonCallExtractor(ast.NodeVisitor):
                 if len(node.args) > 1
                 else self._keyword(node, "url")
             )
-            method = (self._resolve_string(method_node) or "").upper()
+            method = (
+                self._finalize_resolved_string(self._resolve_string(method_node)) or ""
+            ).upper()
         elif operation in {method.lower() for method in HTTP_METHODS}:
             method = operation.upper()
             target_node = node.args[0] if node.args else self._keyword(node, "url")
@@ -1848,7 +2543,15 @@ class _PythonCallExtractor(ast.NodeVisitor):
             return
         if method not in HTTP_METHODS:
             return
-        target = _normalize_target(self._resolve_string(target_node) or "")
+        raw_target = self._finalize_resolved_string(
+            self._resolve_string(target_node)
+        ) or ""
+        if receiver.kind == "httpx_client" and receiver.value is not None:
+            target = _normalize_client_target(raw_target, receiver.value)
+        elif receiver.kind in {"requests_client", "requests_module"}:
+            target = _normalize_requests_target(raw_target)
+        else:
+            target = _normalize_absolute_local_target(raw_target)
         if target is not None:
             self.calls.append(
                 CallSite(method, target, self.category, self.relative_path, node.lineno)
@@ -1861,7 +2564,7 @@ class _PythonCallExtractor(ast.NodeVisitor):
             self._bind_name(
                 name,
                 _PythonBinding(
-                "http_module" if root in _PYTHON_HTTP_MODULES else "unknown"
+                    f"{root}_module" if root in _PYTHON_HTTP_MODULES else "unknown"
                 ),
             )
 
@@ -1869,12 +2572,12 @@ class _PythonCallExtractor(ast.NodeVisitor):
         root = (node.module or "").split(".", 1)[0]
         for alias in node.names:
             name = alias.asname or alias.name
-            kind = (
-                "http_constructor"
-                if root in _PYTHON_HTTP_MODULES
-                and alias.name in {"AsyncClient", "Client", "Session"}
-                else "unknown"
-            )
+            if root == "requests" and alias.name == "Session":
+                kind = "requests_constructor"
+            elif root == "httpx" and alias.name in {"AsyncClient", "Client"}:
+                kind = "httpx_constructor"
+            else:
+                kind = "unknown"
             self._bind_name(name, _PythonBinding(kind))
 
     def visit_Assign(self, node: ast.Assign):
@@ -2369,19 +3072,28 @@ def _extract_powershell_calls(
     code_positions = _powershell_code_positions(source)
     calls = []
     target_option = re.compile(
-        rf"(?:-Uri|-Url)\s+(?P<target>{_PS_STRING_TOKEN})",
+        rf"(?<![\w-])(?:-Uri|-Url)\b{_PS_OPTION_VALUE_SEPARATOR}"
+        rf"(?P<target>{_PS_TARGET_TOKEN})",
         re.IGNORECASE,
     )
     method_option = re.compile(
-        rf"-Method\s+(?P<method>{_PS_STRING_TOKEN}|[^\s;|)]+)",
+        rf"(?<![\w-])-Method\b{_PS_OPTION_VALUE_SEPARATOR}"
+        rf"(?P<method>{_PS_STRING_TOKEN}|[^\s;|)]+)",
         re.IGNORECASE,
     )
+    method_mention = re.compile(r"(?<![\w-])-Method\b", re.IGNORECASE)
     for start, end in _powershell_command_spans(source, code_positions):
         command = source[start:end]
         target_matches = [
             match
             for match in target_option.finditer(command)
             if code_positions[start + match.start()]
+            and _powershell_position_is_top_level(
+                source,
+                start,
+                start + match.start(),
+                code_positions,
+            )
         ]
         if len(target_matches) != 1:
             continue
@@ -2390,8 +3102,25 @@ def _extract_powershell_calls(
             match
             for match in method_option.finditer(command)
             if code_positions[start + match.start()]
+            and _powershell_position_is_top_level(
+                source,
+                start,
+                start + match.start(),
+                code_positions,
+            )
         ]
-        if len(method_matches) > 1:
+        method_mentions = [
+            match
+            for match in method_mention.finditer(command)
+            if code_positions[start + match.start()]
+            and _powershell_position_is_top_level(
+                source,
+                start,
+                start + match.start(),
+                code_positions,
+            )
+        ]
+        if len(method_mentions) > 1 or len(method_matches) != len(method_mentions):
             continue
         if method_matches:
             method_value = method_matches[0].group("method")
@@ -2402,7 +3131,9 @@ def _extract_powershell_calls(
                 continue
         else:
             method = "GET"
-        target = _normalize_target(target_match.group("target"))
+        target = _normalize_target(
+            _protect_literal_sentinels(target_match.group("target"))
+        )
         if target is None:
             continue
         line = source.count("\n", 0, start) + 1
@@ -2410,16 +3141,103 @@ def _extract_powershell_calls(
     return calls
 
 
+def _powershell_is_command_position(
+    source: str,
+    start: int,
+    code_positions: list[bool],
+) -> bool:
+    """Reject command-name lookalikes used as arguments or member/path suffixes."""
+
+    index = start - 1
+    while index >= 0:
+        current = source[index]
+        if current in " \t\r":
+            index -= 1
+            continue
+        if current == "\n":
+            previous = index - 1
+            while previous >= 0 and source[previous] in " \t\r":
+                previous -= 1
+            if (
+                previous >= 0
+                and source[previous] == "`"
+                and code_positions[previous]
+            ):
+                index = previous - 1
+                continue
+            return True
+        if not code_positions[index]:
+            index -= 1
+            continue
+        if current == ".":
+            return _powershell_is_command_position(source, index, code_positions)
+        if current.isalnum() or current == "_":
+            word_end = index + 1
+            while index >= 0 and (source[index].isalnum() or source[index] == "_"):
+                index -= 1
+            if source[index + 1 : word_end].lower() == "return":
+                return _powershell_is_command_position(
+                    source,
+                    index + 1,
+                    code_positions,
+                )
+            return False
+        return current in ";|&=({["
+    return True
+
+
+def _powershell_position_is_top_level(
+    source: str,
+    command_start: int,
+    position: int,
+    code_positions: list[bool],
+) -> bool:
+    closing_delimiters = {")": "(", "]": "[", "}": "{"}
+    delimiters = []
+    for index in range(command_start, position):
+        if not code_positions[index]:
+            continue
+        current = source[index]
+        if current in "([{":
+            delimiters.append(current)
+        elif current in closing_delimiters:
+            if not delimiters or delimiters[-1] != closing_delimiters[current]:
+                return False
+            delimiters.pop()
+    return not delimiters
+
+
 def _powershell_command_spans(source: str, code_positions: list[bool]):
-    command = re.compile(r"Invoke-(?:RestMethod|WebRequest)\b", re.IGNORECASE)
+    command = re.compile(
+        r"(?<![\w$./\\-])"
+        r"(?:Microsoft\.PowerShell\.Utility\\)?"
+        r"Invoke-(?:RestMethod|WebRequest)\b",
+        re.IGNORECASE,
+    )
+    closing_delimiters = {")": "(", "]": "[", "}": "{"}
     for match in command.finditer(source):
-        if not code_positions[match.start()]:
+        if not code_positions[match.start()] or not _powershell_is_command_position(
+            source,
+            match.start(),
+            code_positions,
+        ):
             continue
         index = match.end()
+        delimiters = []
         while index < len(source):
-            if code_positions[index] and source[index] in ";|":
-                break
-            if source[index] not in "\r\n":
+            current = source[index]
+            if current not in "\r\n":
+                if code_positions[index]:
+                    if current in "([{":
+                        delimiters.append(current)
+                    elif current in closing_delimiters:
+                        if not delimiters:
+                            break
+                        if delimiters[-1] != closing_delimiters[current]:
+                            break
+                        delimiters.pop()
+                    elif not delimiters and current in ";|&":
+                        break
                 index += 1
                 continue
             newline_end = index + 1
@@ -2429,6 +3247,9 @@ def _powershell_command_spans(source: str, code_positions: list[bool]):
                 and source[newline_end] == "\n"
             ):
                 newline_end += 1
+            if delimiters:
+                index = newline_end
+                continue
             previous = index - 1
             while previous >= match.start() and source[previous] in " \t":
                 previous -= 1
@@ -2436,6 +3257,13 @@ def _powershell_command_spans(source: str, code_positions: list[bool]):
                 previous >= match.start()
                 and source[previous] == "`"
                 and code_positions[previous]
+            ):
+                index = newline_end
+                continue
+            if (
+                not code_positions[index]
+                and newline_end < len(source)
+                and not code_positions[newline_end]
             ):
                 index = newline_end
                 continue
@@ -2476,16 +3304,17 @@ def _powershell_code_positions(source: str) -> list[bool]:
             positions[index] = False
             delimiter = "'" if state == "here_single" else '"'
             line_start = source.rfind("\n", 0, index) + 1
-            after_marker = source[index + 2 : index + 3]
             if (
                 current == delimiter
                 and following == "@"
-                and source[line_start:index].strip() == ""
-                and after_marker in {"", "\r", "\n"}
+                and source[line_start:index] == ""
             ):
                 positions[index + 1] = False
                 state = "code"
                 index += 1
+        elif current == "`" and index + 1 < len(source):
+            positions[index + 1] = False
+            index += 1
         elif current == "<" and following == "#":
             positions[index] = positions[index + 1] = False
             state = "block_comment"
@@ -2513,6 +3342,7 @@ def _extract_call_sites(
     suffix: str,
     category: str,
     relative_path: str,
+    allowed_api_service_methods: set[str] | None = None,
 ) -> list[CallSite]:
     if suffix == ".py":
         return _extract_python_calls(
@@ -2531,12 +3361,49 @@ def _extract_call_sites(
         suffix=suffix,
         category=category,
         relative_path=relative_path,
+        allowed_api_service_methods=allowed_api_service_methods,
     )
 
 
-def _route_pattern(rule: str) -> re.Pattern[str]:
+@dataclass(frozen=True)
+class _RoutePatternCandidate:
+    regex: re.Pattern[str]
+    validators: tuple[tuple[str, object], ...]
+
+
+@dataclass(frozen=True)
+class _RoutePattern:
+    candidates: tuple[_RoutePatternCandidate, ...]
+
+    def fullmatch(self, target: str):
+        target = _routing_path(target)
+        for candidate in self.candidates:
+            match = candidate.regex.fullmatch(target)
+            if match is None:
+                continue
+            valid = True
+            for group_name, converter in candidate.validators:
+                value = match.group(group_name)
+                if value == _DYNAMIC:
+                    continue
+                try:
+                    converter.to_python(value)
+                except (TypeError, ValueError, ValidationError):
+                    valid = False
+                    break
+            if valid:
+                return match
+        return None
+
+
+def _route_pattern_candidate(
+    rule: str,
+    converters: dict[str, object],
+) -> _RoutePatternCandidate | None:
     parts = re.split(r"(<[^>]+>)", rule)
     pattern = []
+    validators = []
+    converter_index = 0
     for part in parts:
         if not part:
             continue
@@ -2544,11 +3411,50 @@ def _route_pattern(rule: str) -> re.Pattern[str]:
             pattern.append(re.escape(part))
             continue
         descriptor = part[1:-1]
-        converter = descriptor.split(":", 1)[0] if ":" in descriptor else "string"
-        pattern.append(_CONVERTER_PATTERNS.get(converter, _CONVERTER_PATTERNS["string"]))
-    full = "".join(pattern)
-    without_api_prefix = full.removeprefix(re.escape("/api"))
-    return re.compile(rf"^(?:{full}|{without_api_prefix})$")
+        variable_name = descriptor.split(":", 1)[1] if ":" in descriptor else descriptor
+        converter = converters.get(variable_name)
+        converter_regex = getattr(converter, "regex", None)
+        if converter is None or not isinstance(converter_regex, str):
+            return None
+        group_name = f"converter_{converter_index}"
+        converter_index += 1
+        pattern.append(
+            rf"(?P<{group_name}>(?:{re.escape(_DYNAMIC)}|(?:{converter_regex})))"
+        )
+        validators.append((group_name, converter))
+    return _RoutePatternCandidate(
+        re.compile(rf"^{''.join(pattern)}$"),
+        tuple(validators),
+    )
+
+
+def _route_pattern(rule: str | Rule) -> _RoutePattern:
+    if isinstance(rule, Rule):
+        bound_rule = rule
+        rule_text = rule.rule
+        converters = getattr(rule, "_converters", None)
+        if not isinstance(converters, dict):
+            return _RoutePattern(())
+    else:
+        rule_text = rule
+        try:
+            bound_rule = Rule(rule_text)
+            Map([bound_rule])
+        except (LookupError, TypeError, ValueError):
+            return _RoutePattern(())
+        converters = bound_rule._converters
+
+    candidate_rules = [rule_text]
+    candidates = []
+    for candidate_rule in candidate_rules:
+        try:
+            candidate = _route_pattern_candidate(candidate_rule, converters)
+        except re.error:
+            return _RoutePattern(())
+        if candidate is None:
+            return _RoutePattern(())
+        candidates.append(candidate)
+    return _RoutePattern(tuple(candidates))
 
 
 def _manifest_line(source: str, method: str, path: str) -> int:
@@ -2564,26 +3470,33 @@ def _python_selector_exists(source: str, selector: str) -> bool:
         tree = ast.parse(source)
     except SyntaxError:
         return False
-    nodes = list(tree.body)
     parts = selector.split("::")
-    for index, part in enumerate(parts):
-        match = next(
-            (
-                node
-                for node in nodes
-                if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-                and node.name == part
-            ),
-            None,
+    if len(parts) == 1:
+        return parts[0].startswith("test") and any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == parts[0]
+            for node in tree.body
         )
-        if match is None:
-            return False
-        if index == len(parts) - 1:
-            return isinstance(match, (ast.FunctionDef, ast.AsyncFunctionDef))
-        if not isinstance(match, ast.ClassDef):
-            return False
-        nodes = list(match.body)
-    return False
+    if len(parts) != 2 or not parts[0].startswith("Test") or not parts[1].startswith(
+        "test"
+    ):
+        return False
+    test_class = next(
+        (
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == parts[0]
+        ),
+        None,
+    )
+    return bool(
+        test_class
+        and any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == parts[1]
+            for node in test_class.body
+        )
+    )
 
 
 def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
@@ -2660,6 +3573,12 @@ def _load_retention_manifest(repository_root: Path) -> tuple[dict, list[str]]:
             or any(not isinstance(status, int) or not 100 <= status <= 599 for status in expected)
         ):
             errors.append(f"{method} {path} has invalid acceptance evidence.")
+            continue
+        if not test_selector:
+            errors.append(
+                f"{method} {path} acceptance test must include a pytest selector: "
+                f"{test_reference}"
+            )
             continue
         if entry["usage_class"] == "test_only" and {404, 405}.intersection(expected):
             errors.append(
@@ -2742,19 +3661,37 @@ def _test_only_route_map_errors(
 def build_api_usage_inventory(app, repository_root: Path) -> dict:
     """Return a deterministic method-aware inventory of every registered API route."""
     repository_root = repository_root.resolve()
-    runtime_calls = []
+    caller_sources = []
     for category, root in _scan_roots(repository_root):
         for path in _iter_caller_files(category, root):
             relative_path = path.relative_to(repository_root).as_posix()
             source = path.read_text(encoding="utf-8", errors="ignore")
-            runtime_calls.extend(
-                _extract_call_sites(
+            caller_sources.append(
+                (category, path.suffix.lower(), relative_path, source)
+            )
+
+    used_api_service_methods = set()
+    for category, suffix, relative_path, source in caller_sources:
+        if category == "frontend" and suffix not in {".ps1", ".py"}:
+            used_api_service_methods.update(
+                _javascript_api_service_method_calls(
                     source,
-                    suffix=path.suffix.lower(),
-                    category=category,
+                    suffix=suffix,
                     relative_path=relative_path,
                 )
             )
+
+    runtime_calls = []
+    for category, suffix, relative_path, source in caller_sources:
+        runtime_calls.extend(
+            _extract_call_sites(
+                source,
+                suffix=suffix,
+                category=category,
+                relative_path=relative_path,
+                allowed_api_service_methods=used_api_service_methods,
+            )
+        )
 
     manifest, manifest_errors = _load_retention_manifest(repository_root)
     api_rules = []
@@ -2771,7 +3708,7 @@ def build_api_usage_inventory(app, repository_root: Path) -> dict:
     for rule, methods in api_rules:
         route_group_count += 1
         registered_paths.add(rule.rule)
-        matcher = _route_pattern(rule.rule)
+        matcher = _route_pattern(rule)
         for method in methods:
             key = (method, rule.rule)
             registered_keys.add(key)
@@ -2851,23 +3788,42 @@ def build_api_usage_inventory(app, repository_root: Path) -> dict:
                 }
             )
 
+    unregistered_keys = set(manifest) - registered_keys
     unregistered_manifest_entries = [
         {"method": method, "path": path}
-        for method, path in sorted(set(manifest) - registered_keys)
+        for method, path in sorted(unregistered_keys)
+        if manifest[(method, path)]["usage_class"] != "test_only"
+    ]
+    test_only_entries_not_in_current_route_map = [
+        {"method": method, "path": path}
+        for method, path in sorted(unregistered_keys)
+        if manifest[(method, path)]["usage_class"] == "test_only"
     ]
     redundant_manifest_entries = [
         {"method": method, "path": path}
         for method, path in sorted((set(manifest) & registered_keys) - used_manifest_keys)
     ]
     class_counts = Counter(route["usage_class"] for route in routes)
+    runtime_caller_counts = Counter(call.category for call in runtime_calls)
+    retention_class_counts = Counter(
+        entry["usage_class"] for entry in manifest.values()
+    )
     return {
         "schema_version": 2,
         "route_group_count": route_group_count,
         "route_method_count": len(routes),
         "usage_class_counts": dict(sorted(class_counts.items())),
+        "runtime_caller_counts_by_category": dict(sorted(runtime_caller_counts.items())),
         "retention_manifest_entry_count": len(manifest),
+        "retention_manifest_usage_class_counts": dict(
+            sorted(retention_class_counts.items())
+        ),
+        "test_only_manifest_entry_count": retention_class_counts.get("test_only", 0),
         "manifest_errors": sorted(set(manifest_errors)),
         "unregistered_manifest_entries": unregistered_manifest_entries,
+        "test_only_entries_not_in_current_route_map": (
+            test_only_entries_not_in_current_route_map
+        ),
         "redundant_manifest_entries": redundant_manifest_entries,
         "retired_endpoints": sorted(RETIRED_ENDPOINTS),
         "retired_endpoints_still_registered": sorted(

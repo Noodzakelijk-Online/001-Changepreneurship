@@ -20,7 +20,21 @@ from typing import NamedTuple, Optional
 from groq import Groq
 
 from src.utils.operator_safety_stop import AI_PROVIDER, require_capability_enabled
+from src.utils.production_config import (
+  METERED_LLM_PROVIDER,
+  configured_llm_provider,
+  is_usable_provider_configuration_value,
+  is_valid_llm_model,
+)
 from src.utils.redis_client import get_redis_client
+from src.services.personal_cache_service import (
+  PersonalCacheState,
+  dashboard_summary_cache_key,
+  fence_and_delete_personal_caches,
+  personal_cache_erasure_fence_key,
+  read_fenced_json_cache,
+  write_fenced_json_cache,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -668,6 +682,10 @@ class InsightsContextMetadata(NamedTuple):
   cannot_override: tuple[str, ...]
 
 
+class InsightsContextUnavailableError(RuntimeError):
+  """Canonical governance context could not be built safely."""
+
+
 class InsightsPrompt(NamedTuple):
   """Immutable system and user content used for one metered provider request."""
 
@@ -690,7 +708,8 @@ class InsightsPrompt(NamedTuple):
 class InsightsReportService:
   """Generate AI-powered full insights report for a user."""
 
-  PROVIDER = "groq"
+  PROVIDER = METERED_LLM_PROVIDER
+  DEFAULT_MODEL = "llama-3.3-70b-versatile"
   MAX_OUTPUT_TOKENS = 8192
   RESPONSE_FORMAT = {"type": "json_object"}
   TEMPERATURE = 0.3
@@ -708,8 +727,23 @@ class InsightsReportService:
   )
 
   def __init__(self):
-    self.groq_key = os.getenv("GROQ_API_KEY")
-    self.groq_model = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
+    self.configured_provider = configured_llm_provider(os.environ)
+    configured_model = os.getenv("LLM_MODEL")
+    self.groq_model = (
+      self.DEFAULT_MODEL
+      if configured_model is None
+      else configured_model
+    )
+    configured_key = os.getenv("GROQ_API_KEY")
+    self.groq_key = (
+      configured_key
+      if (
+        self.configured_provider == self.PROVIDER
+        and is_valid_llm_model(self.groq_model)
+        and is_usable_provider_configuration_value(configured_key)
+      )
+      else None
+    )
     self._redis = None
 
   # ------------------------------------------------------------------
@@ -759,6 +793,24 @@ class InsightsReportService:
     if not self._is_usable_report(cached, cached=True):
       return True, None
     return True, dict(cached)
+
+  def probe_personal_cache_state(self, user_id: int) -> PersonalCacheState:
+    """Recheck the founder-data fence immediately before a success response.
+
+    An unconfigured Redis deployment has no persistent cache boundary to
+    consult. A configured but unavailable deployment fails closed, while the
+    shared fenced read distinguishes an active erasure fence from an ordinary
+    available boundary without exposing that distinction to the founder.
+    """
+    redis = self._get_redis()
+    if redis is None and not os.getenv("REDIS_URL", ""):
+      return PersonalCacheState.AVAILABLE
+    state, _cached = read_fenced_json_cache(
+      redis,
+      user_id=user_id,
+      cache_key=f"insights:privacy-boundary:{int(user_id)}",
+    )
+    return state
 
   @staticmethod
   def cache_revision(report: Optional[dict]) -> Optional[str]:
@@ -913,8 +965,15 @@ class InsightsReportService:
         context_metadata.evidence_count,
         context_metadata.blockers_remain,
       )
-    except Exception:
-      logger.warning('[InsightsReport] S7-1 context injection failed — proceeding without canonical context')
+    except Exception as exc:
+      logger.error(
+        '[InsightsReport] canonical context construction failed '
+        'error_type=%s',
+        type(exc).__name__,
+      )
+      raise InsightsContextUnavailableError(
+        'Canonical AI governance context is unavailable'
+      ) from exc
 
     if venture_context_str:
       user_prompt = venture_context_str + '\n\n' + user_prompt
@@ -926,35 +985,25 @@ class InsightsReportService:
     )
 
   def invalidate_cache(self, user_id: int):
-    """Fence and remove all cached reports for an erased user.
+    """Fence and remove all founder-derived caches for an erased user.
 
     The persistent fence closes the race with an already-running generation:
     cache reads and publications use Lua scripts that atomically refuse work
-    after the fence exists. A configured-but-unreachable Redis deployment
-    fails closed so account erasure cannot claim success while personal report
+    after the fence exists. This includes both metered insights and the local
+    executive-summary dashboard. A configured-but-unreachable Redis deployment
+    fails closed so account erasure cannot claim success while personal cache
     data may remain.
     """
     redis = self._get_redis()
     if not redis:
       # No configured Redis means there is no persistent cache to erase.
       return not bool(os.getenv("REDIS_URL", ""))
-    try:
-      fence_written = redis.set(self._erasure_fence_key(user_id), "1")
-      if fence_written is not True:
-        logger.error(
-          "[InsightsReport] cache erasure fence was not persisted"
-        )
-        return False
-      pattern = f"insights:report:{user_id}:*"
-      for key in redis.scan_iter(pattern):
-        redis.delete(key)
-      return True
-    except Exception as exc:
-      logger.error(
-        "[InsightsReport] cache invalidation failed error_type=%s",
-        type(exc).__name__,
-      )
-      return False
+    return fence_and_delete_personal_caches(
+      redis,
+      user_id=user_id,
+      exact_keys=(dashboard_summary_cache_key(user_id),),
+      key_patterns=(f"insights:report:{user_id}:*",),
+    )
 
   # ------------------------------------------------------------------
   # Prompt building
@@ -1018,8 +1067,14 @@ class InsightsReportService:
     }
 
   def _call_groq(self, prompt: InsightsPrompt) -> dict:
-    if not self.groq_key:
-      logger.warning("[InsightsReport] No GROQ_API_KEY — using fallback")
+    if (
+      self.configured_provider != self.PROVIDER
+      or not is_valid_llm_model(self.groq_model)
+      or not is_usable_provider_configuration_value(self.groq_key)
+    ):
+      logger.warning(
+        "[InsightsReport] Provider configuration unavailable — using fallback"
+      )
       return self._fallback_report()
 
     try:
@@ -1128,47 +1183,21 @@ class InsightsReportService:
 
   @staticmethod
   def _erasure_fence_key(user_id: int) -> str:
-    return f"insights:erasure:{user_id}"
+    return personal_cache_erasure_fence_key(user_id)
 
   def _read_cache(self, key: str) -> tuple[bool, Optional[dict]]:
     redis = self._get_redis()
-    if not redis:
-      return False, None
     try:
       user_id = key.split(":", 3)[2]
-      result = redis.eval(
-        """
-        if redis.call('EXISTS', KEYS[1]) == 1 then
-          return {0, false}
-        end
-        local value = redis.call('GET', KEYS[2])
-        return {1, value or false}
-        """,
-        2,
-        self._erasure_fence_key(int(user_id)),
-        key,
+      state, cached = read_fenced_json_cache(
+        redis,
+        user_id=int(user_id),
+        cache_key=key,
       )
-      if not isinstance(result, (list, tuple)) or len(result) != 2:
-        return False, None
-      if int(result[0]) != 1:
-        # A durable erasure fence is also a privacy stop for AI work. If the
-        # surrounding SQL deletion later rolls back, the account may remain
-        # active, but no provider request or billing may proceed until an
-        # operator resolves the persistent fence.
-        return False, None
-      raw = result[1]
-      if raw:
-        return True, json.loads(raw)
-      return True, None
-    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+      return state is PersonalCacheState.AVAILABLE, cached
+    except (IndexError, TypeError, ValueError) as exc:
       logger.warning(
-        "[InsightsReport] invalid cache entry error_type=%s",
-        type(exc).__name__,
-      )
-      return True, None
-    except Exception as exc:
-      logger.warning(
-        "[InsightsReport] cache get failed error_type=%s",
+        "[InsightsReport] invalid cache key error_type=%s",
         type(exc).__name__,
       )
       return False, None
@@ -1177,31 +1206,14 @@ class InsightsReportService:
     return self._read_cache(key)[1]
 
   def _set_cache(self, key: str, data: dict, *, user_id: int) -> bool:
-    redis = self._get_redis()
-    if not redis:
-      return False
-    try:
-      written = redis.eval(
-        """
-        if redis.call('EXISTS', KEYS[1]) == 1 then
-          return 0
-        end
-        redis.call('SETEX', KEYS[2], ARGV[1], ARGV[2])
-        return 1
-        """,
-        2,
-        self._erasure_fence_key(user_id),
-        key,
-        self.CACHE_TTL,
-        json.dumps(data),
-      )
-      return int(written) == 1
-    except Exception as exc:
-      logger.warning(
-        "[InsightsReport] cache set failed error_type=%s",
-        type(exc).__name__,
-      )
-      return False
+    state = write_fenced_json_cache(
+      self._get_redis(),
+      user_id=user_id,
+      cache_key=key,
+      data=data,
+      ttl_seconds=self.CACHE_TTL,
+    )
+    return state is PersonalCacheState.AVAILABLE
 
   # ------------------------------------------------------------------
   # Helpers

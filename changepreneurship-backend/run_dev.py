@@ -9,7 +9,6 @@ except ImportError:
     print("[run_dev] python-dotenv not installed, using existing environment")
 
 print(f"[run_dev] DATABASE_URL configured: {'yes' if os.getenv('DATABASE_URL') else 'no'}")
-print(f"[run_dev] USE_LLM={os.getenv('USE_LLM')}, LLM_CONSENSUS={os.getenv('LLM_CONSENSUS')}")
 
 from src.main import app
 

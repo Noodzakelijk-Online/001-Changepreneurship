@@ -398,14 +398,6 @@ class ApiService {
     return this.request('/analytics/dashboard/entrepreneur-profile');
   }
 
-  /**
-   * Get assessment statistics
-   * @returns {Promise<Object>} Assessment statistics
-   */
-  async getAssessmentStatistics() {
-    return this.request('/analytics/dashboard/assessment-stats');
-  }
-
   // ==================== DATA IMPORT METHODS ====================
 
   /**

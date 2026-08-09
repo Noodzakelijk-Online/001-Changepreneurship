@@ -1,9 +1,12 @@
+import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
+from src.routes import dashboard as dashboard_routes
 from src.routes import privacy as privacy_routes
 from src.models.assessment import Assessment, AssessmentResponse, User, db
 from src.models.ecosystem import EvidenceLedgerEntry
@@ -18,6 +21,11 @@ from src.models.mvp_infrastructure import (
 )
 from src.models.onboarding import OnboardingSnapshot
 from src.models.notification import NotificationReminder
+from src.models.credits import (
+    CHECKOUT_STATUS_PARTIALLY_REVERSED,
+    CreditCheckoutIntent,
+    CreditPurchaseAdjustment,
+)
 from src.models.subscription import UserSubscription
 from src.models.ecosystem import VentureStateSnapshot
 from src.models.user_action import BlockerEvent, UserAction
@@ -31,6 +39,10 @@ from src.models.workspace import (
 )
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsReportService
+from src.services.personal_cache_service import (
+    dashboard_summary_cache_key,
+    personal_cache_erasure_fence_key,
+)
 from src.services import credit_service
 from src.utils import redis_client
 
@@ -55,6 +67,50 @@ def _deletion_payload(operation_id=None):
         'confirm': 'DELETE MY ACCOUNT',
         'deletion_operation_id': operation_id or str(uuid4()),
     }
+
+
+def _assert_dashboard_data_blocked(response, private_marker):
+    assert response.status_code == 503
+    assert response.json['success'] is False
+    assert response.json['error_code'] == 'DASHBOARD_DATA_UNAVAILABLE'
+    assert response.json['retryable'] is True
+    assert 'data' not in response.json
+    assert private_marker not in response.get_data(as_text=True)
+
+
+class _ErasureRedis:
+    def __init__(self):
+        self.values = {}
+
+    def set(self, key, value, ex=None):
+        del ex
+        self.values[key] = str(value)
+        return True
+
+    def get(self, key):
+        return self.values.get(key)
+
+    def eval(self, script, numkeys, *args):
+        assert numkeys == 2
+        fence_key, cache_key = args[:2]
+        if 'GET' in script:
+            if fence_key in self.values:
+                return [0, None]
+            return [1, self.values.get(cache_key)]
+        if 'SETEX' in script:
+            if fence_key in self.values:
+                return 0
+            _ttl, value = args[2:]
+            self.values[cache_key] = value
+            return 1
+        raise AssertionError('unexpected Lua script')
+
+    def delete(self, key):
+        return int(self.values.pop(key, None) is not None)
+
+    def scan_iter(self, pattern):
+        prefix = pattern.removesuffix('*')
+        return [key for key in self.values if key.startswith(prefix)]
 
 
 def test_privacy_export_redacts_credentials_without_removing_usage_token_counts():
@@ -109,6 +165,98 @@ def test_privacy_export_redacts_notification_reminder_claim_token(app, client):
     ledger = response.json['resources']['credit_ledger_entry'][0]
     assert ledger['description'] == 'AI Insights Report token usage'
     assert attempt_key not in response.get_data(as_text=True)
+
+
+def test_privacy_export_sanitizes_financial_ids_and_erasure_detaches_records(
+    app,
+    client,
+):
+    registration = _register(client, 'privacy_billing_record')
+    user_id = registration['user']['id']
+    with app.app_context():
+        intent = CreditCheckoutIntent(
+            checkout_key='private-checkout-key',
+            user_id=user_id,
+            credits=100,
+            amount_cents=1000,
+            currency='eur',
+            status=CHECKOUT_STATUS_PARTIALLY_REVERSED,
+            provider_session_id='cs_private',
+            provider_payment_intent_id='pi_private',
+            provider_charge_id='ch_private',
+            provider_livemode=False,
+            reversed_amount_cents=100,
+            reversed_credits=10,
+            expires_at=datetime.utcnow() + timedelta(hours=1),
+        )
+        db.session.add(intent)
+        db.session.flush()
+        adjustment = CreditPurchaseAdjustment(
+            checkout_intent_id=intent.id,
+            user_id=user_id,
+            provider_object_id='re_private',
+            provider_charge_id='ch_private',
+            kind='REFUND',
+            status='succeeded',
+            amount_cents=100,
+            effective_amount_cents=100,
+            is_active=True,
+            provider_event_id='evt_private',
+            last_event_created=1_700_000_000,
+            last_financial_event_created=1_700_000_000,
+            last_financial_event_type='refund.updated',
+        )
+        db.session.add(adjustment)
+        db.session.commit()
+        intent_id = intent.id
+        adjustment_id = adjustment.id
+
+    exported = client.get(
+        '/api/v1/privacy/export',
+        headers=_headers(registration),
+    )
+
+    assert exported.status_code == 200
+    exported_intent = exported.json['resources']['credit_checkout_intent'][0]
+    exported_adjustment = (
+        exported.json['resources']['credit_purchase_adjustment'][0]
+    )
+    assert exported_intent['reversed_credits'] == 10
+    assert exported_adjustment['kind'] == 'REFUND'
+    assert exported_adjustment['effective_amount_cents'] == 100
+    for private_value in (
+        'private-checkout-key',
+        'cs_private',
+        'pi_private',
+        'ch_private',
+        're_private',
+        'evt_private',
+    ):
+        assert private_value not in exported.get_data(as_text=True)
+
+    deleted = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(registration),
+        json=_deletion_payload(),
+    )
+    assert deleted.status_code == 200
+    assert deleted.json['counts']['credit_checkout_intents_retained'] == 1
+    assert deleted.json['counts']['credit_purchase_adjustment'] == 1
+    retained_note = deleted.json['retained_note']
+    assert 'pseudonymized financial-reconciliation data' in retained_note
+    assert 'not anonymous' in retained_note
+    assert 're-associate them through its Stripe account' in retained_note
+    assert 'applicable lawful basis' in retained_note
+    assert 'retention duration' in retained_note
+    assert 'All personal data has been removed or anonymized' not in retained_note
+    with app.app_context():
+        retained_intent = db.session.get(CreditCheckoutIntent, intent_id)
+        retained_adjustment = db.session.get(
+            CreditPurchaseAdjustment,
+            adjustment_id,
+        )
+        assert retained_intent.user_id is None
+        assert retained_adjustment.user_id is None
 
 
 def test_privacy_export_failure_hides_private_exception_details(
@@ -466,6 +614,8 @@ def test_privacy_delete_fences_and_removes_only_the_owners_insights_cache(
                 f'insights:report:{owner_id}:first': 'private-report-one',
                 f'insights:report:{owner_id}:second': 'private-report-two',
                 f'insights:report:{other_id}:first': 'other-report',
+                dashboard_summary_cache_key(owner_id): 'private-dashboard',
+                dashboard_summary_cache_key(other_id): 'other-dashboard',
             }
 
         def set(self, key, value):
@@ -500,7 +650,344 @@ def test_privacy_delete_fences_and_removes_only_the_owners_insights_cache(
         key.startswith(f'insights:report:{owner_id}:')
         for key in redis.values
     )
+    assert dashboard_summary_cache_key(owner_id) not in redis.values
     assert redis.values[f'insights:report:{other_id}:first'] == 'other-report'
+    assert redis.values[dashboard_summary_cache_key(other_id)] == 'other-dashboard'
+
+
+def test_dashboard_in_flight_generation_cannot_publish_after_erasure_fence(
+    client,
+    monkeypatch,
+):
+    registration = _register(client, 'privacy_dashboard_cache_race')
+    owner_id = registration['user']['id']
+
+    class RaceRedis:
+        def __init__(self):
+            self.values = {}
+
+        def set(self, key, value):
+            self.values[key] = value
+            return True
+
+        def eval(self, script, numkeys, *args):
+            assert numkeys == 2
+            fence_key, cache_key = args[:2]
+            if 'GET' in script:
+                if fence_key in self.values:
+                    return [0, None]
+                return [1, self.values.get(cache_key)]
+            if 'SETEX' in script:
+                if fence_key in self.values:
+                    return 0
+                _ttl, value = args[2:]
+                self.values[cache_key] = value
+                return 1
+            raise AssertionError('unexpected Lua script')
+
+    redis = RaceRedis()
+    monkeypatch.setattr(dashboard_routes, 'get_redis_client', lambda: redis)
+
+    def generate_after_erasure_started(user_id):
+        assert user_id == owner_id
+        redis.set(personal_cache_erasure_fence_key(user_id), '1')
+        return {'private_founder_summary': 'must not be republished'}
+
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        'generate_executive_summary',
+        generate_after_erasure_started,
+    )
+
+    response = client.get(
+        '/api/dashboard/executive-summary',
+        headers=_headers(registration),
+    )
+
+    _assert_dashboard_data_blocked(response, 'must not be republished')
+    assert dashboard_summary_cache_key(owner_id) not in redis.values
+    assert redis.values[personal_cache_erasure_fence_key(owner_id)] == '1'
+
+
+def test_dashboard_configured_cache_failure_blocks_generation(
+    client,
+    monkeypatch,
+):
+    registration = _register(client, 'privacy_dashboard_cache_unavailable')
+    monkeypatch.setenv('REDIS_URL', 'redis://configured-but-unavailable.test/0')
+    monkeypatch.setattr(dashboard_routes, 'get_redis_client', lambda: None)
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        'generate_executive_summary',
+        lambda _user_id: pytest.fail(
+            'configured Redis failure must block founder-data generation'
+        ),
+    )
+
+    response = client.get(
+        '/api/dashboard/executive-summary',
+        headers=_headers(registration),
+    )
+
+    _assert_dashboard_data_blocked(response, 'private-founder-data')
+
+
+def test_dashboard_unconfigured_cache_keeps_deterministic_local_fallback(
+    client,
+    monkeypatch,
+):
+    registration = _register(client, 'privacy_dashboard_no_cache')
+    monkeypatch.delenv('REDIS_URL', raising=False)
+    monkeypatch.setattr(dashboard_routes, 'get_redis_client', lambda: None)
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        'generate_executive_summary',
+        lambda _user_id: {'local_rule_summary': 'available without Redis'},
+    )
+
+    response = client.get(
+        '/api/dashboard/executive-summary',
+        headers=_headers(registration),
+    )
+
+    assert response.status_code == 200
+    assert response.json['success'] is True
+    assert response.json['data'] == {
+        'local_rule_summary': 'available without Redis',
+    }
+
+
+def test_dashboard_unconfigured_cache_blocks_tombstone_after_generation(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client, 'privacy_dashboard_no_cache_erasure')
+    owner_id = registration['user']['id']
+    private_marker = 'must not escape after erasure'
+    monkeypatch.delenv('REDIS_URL', raising=False)
+    monkeypatch.setattr(dashboard_routes, 'get_redis_client', lambda: None)
+
+    def generate_then_tombstone(user_id):
+        assert user_id == owner_id
+        owner = dashboard_routes.db.session.get(dashboard_routes.User, user_id)
+        owner.password_hash = 'DELETED'
+        dashboard_routes.db.session.commit()
+        return {'private_founder_summary': private_marker}
+
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        'generate_executive_summary',
+        generate_then_tombstone,
+    )
+
+    response = client.get(
+        '/api/dashboard/executive-summary',
+        headers=_headers(registration),
+    )
+
+    _assert_dashboard_data_blocked(response, private_marker)
+    with app.app_context():
+        owner = dashboard_routes.db.session.get(dashboard_routes.User, owner_id)
+        assert owner.password_hash == 'DELETED'
+
+
+@pytest.mark.parametrize('initial_mode', ('fenced', 'unavailable'))
+def test_dashboard_initial_privacy_boundary_failure_blocks_generation(
+    client,
+    monkeypatch,
+    initial_mode,
+):
+    registration = _register(client, f'privacy_dashboard_initial_{initial_mode}')
+
+    class InitialProbeRedis:
+        def eval(self, script, numkeys, *_args):
+            assert numkeys == 2
+            assert 'GET' in script
+            if initial_mode == 'fenced':
+                return [0, None]
+            raise RuntimeError('cache unavailable during initial probe')
+
+    monkeypatch.setattr(
+        dashboard_routes,
+        'get_redis_client',
+        lambda: InitialProbeRedis(),
+    )
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        'generate_executive_summary',
+        lambda _user_id: pytest.fail(
+            'an unverified cache boundary must block founder-data generation'
+        ),
+    )
+
+    response = client.get(
+        '/api/dashboard/executive-summary',
+        headers=_headers(registration),
+    )
+
+    _assert_dashboard_data_blocked(response, 'private-founder-data')
+
+
+@pytest.mark.parametrize('cache_hit', (True, False))
+def test_dashboard_operational_cache_boundary_allows_verified_response(
+    client,
+    monkeypatch,
+    cache_hit,
+):
+    registration = _register(client, f'privacy_dashboard_ok_{cache_hit}')
+    private_marker = f'verified-dashboard-{cache_hit}'
+    boundary_events = []
+
+    class WorkingRedis:
+        def __init__(self):
+            self.values = {}
+            self.reads = 0
+            if cache_hit:
+                self.values[dashboard_summary_cache_key(
+                    registration['user']['id']
+                )] = json.dumps({'summary': private_marker})
+
+        def eval(self, script, numkeys, *args):
+            assert numkeys == 2
+            _fence_key, cache_key = args[:2]
+            if 'GET' in script:
+                self.reads += 1
+                boundary_events.append(f'redis-read-{self.reads}')
+                return [1, self.values.get(cache_key)]
+            if 'SETEX' in script:
+                boundary_events.append('redis-write')
+                _ttl, value = args[2:]
+                self.values[cache_key] = value
+                return 1
+            raise AssertionError('unexpected Lua script')
+
+    redis = WorkingRedis()
+    generation_calls = []
+    monkeypatch.setattr(dashboard_routes, 'get_redis_client', lambda: redis)
+    monkeypatch.setattr(
+        dashboard_routes,
+        'lock_user_erasure_fences',
+        lambda user_ids: boundary_events.append(('advisory', tuple(user_ids))),
+    )
+    monkeypatch.setattr(
+        dashboard_routes,
+        'lock_user_rows_for_update',
+        lambda user_ids: (
+            boundary_events.append(('owner', tuple(user_ids)))
+            or [SimpleNamespace(id=registration['user']['id'], password_hash='hashed')]
+        ),
+    )
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        'generate_executive_summary',
+        lambda user_id: generation_calls.append(user_id) or {
+            'summary': private_marker,
+        },
+    )
+
+    response = client.get(
+        '/api/dashboard/executive-summary',
+        headers=_headers(registration),
+    )
+
+    assert response.status_code == 200
+    assert response.json['data'] == {'summary': private_marker}
+    assert response.json.get('from_cache', False) is cache_hit
+    assert redis.reads == 2
+    assert len(generation_calls) == int(not cache_hit)
+    final_read_index = boundary_events.index('redis-read-2')
+    assert boundary_events[final_read_index - 2:final_read_index] == [
+        ('advisory', (registration['user']['id'],)),
+        ('owner', (registration['user']['id'],)),
+    ]
+
+
+@pytest.mark.parametrize('final_mode', ('fenced', 'unavailable'))
+def test_dashboard_cache_hit_requires_a_final_privacy_boundary_probe(
+    client,
+    monkeypatch,
+    final_mode,
+):
+    registration = _register(client, f'privacy_dashboard_hit_{final_mode}')
+    private_marker = f'private-cache-hit-{final_mode}'
+
+    class FinalProbeRedis:
+        def __init__(self):
+            self.reads = 0
+
+        def eval(self, script, numkeys, *args):
+            assert numkeys == 2
+            assert 'GET' in script
+            self.reads += 1
+            if self.reads == 1:
+                return [1, json.dumps({'summary': private_marker})]
+            if final_mode == 'fenced':
+                return [0, None]
+            raise RuntimeError('cache unavailable during final probe')
+
+    redis = FinalProbeRedis()
+    monkeypatch.setattr(dashboard_routes, 'get_redis_client', lambda: redis)
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        'generate_executive_summary',
+        lambda _user_id: pytest.fail('a cache hit must not regenerate'),
+    )
+
+    response = client.get(
+        '/api/dashboard/executive-summary',
+        headers=_headers(registration),
+    )
+
+    _assert_dashboard_data_blocked(response, private_marker)
+    assert redis.reads == 2
+
+
+@pytest.mark.parametrize('final_mode', ('fenced', 'unavailable'))
+def test_dashboard_generated_summary_requires_a_final_privacy_boundary_probe(
+    client,
+    monkeypatch,
+    final_mode,
+):
+    registration = _register(client, f'privacy_dashboard_write_{final_mode}')
+    private_marker = f'private-generated-{final_mode}'
+
+    class FinalProbeRedis:
+        def __init__(self):
+            self.values = {}
+            self.reads = 0
+
+        def eval(self, script, numkeys, *args):
+            assert numkeys == 2
+            _fence_key, cache_key = args[:2]
+            if 'GET' in script:
+                self.reads += 1
+                if self.reads == 1:
+                    return [1, None]
+                if final_mode == 'fenced':
+                    return [0, None]
+                raise RuntimeError('cache unavailable during final probe')
+            if 'SETEX' in script:
+                _ttl, value = args[2:]
+                self.values[cache_key] = value
+                return 1
+            raise AssertionError('unexpected Lua script')
+
+    redis = FinalProbeRedis()
+    monkeypatch.setattr(dashboard_routes, 'get_redis_client', lambda: redis)
+    monkeypatch.setattr(
+        dashboard_routes.dashboard_service,
+        'generate_executive_summary',
+        lambda _user_id: {'summary': private_marker},
+    )
+
+    response = client.get(
+        '/api/dashboard/executive-summary',
+        headers=_headers(registration),
+    )
+
+    _assert_dashboard_data_blocked(response, private_marker)
+    assert redis.reads == 2
 
 
 def test_privacy_delete_evicts_every_cached_session(app, client, monkeypatch):
@@ -559,32 +1046,56 @@ def test_privacy_delete_rolls_back_when_configured_session_cache_is_unavailable(
     client,
     monkeypatch,
 ):
+    personal_cache = _ErasureRedis()
     monkeypatch.setenv('REDIS_URL', 'redis://configured-but-unavailable.test/0')
     monkeypatch.setattr(redis_client, 'get_redis', lambda: None)
     monkeypatch.setattr(
         InsightsReportService,
-        'invalidate_cache',
-        lambda *_: True,
+        '_get_redis',
+        lambda _service: personal_cache,
     )
     registration = _register(client, 'privacy_session_cache_failure')
     user_id = registration['user']['id']
+    operation_id = str(uuid4())
 
     response = client.post(
         '/api/v1/privacy/delete-account',
         headers=_headers(registration),
-        json=_deletion_payload(),
+        json=_deletion_payload(operation_id),
     )
 
     assert response.status_code == 500
     assert response.json['is_complete'] is False
     assert response.json['receipt_id'] is None
-    assert response.json['code'] == 'session_cache_eviction_failed'
+    assert response.json['code'] == 'deletion_incomplete_cache_fenced'
+    assert response.json['failure_code'] == 'session_cache_eviction_failed'
+    assert response.json['cache_state'] == 'fenced_and_purged'
+    assert response.json['session_cache_state'] == 'unknown_or_partially_evicted'
+    assert response.json['retry_with_same_operation_id'] is True
+    assert personal_cache.get(
+        personal_cache_erasure_fence_key(user_id)
+    ) == '1'
     with app.app_context():
         assert db.session.get(User, user_id).password_hash != 'DELETED'
         from src.models.account_erasure_receipt import AccountErasureReceipt
         assert AccountErasureReceipt.query.filter_by(
             anonymized_user_id=user_id,
         ).count() == 0
+
+    monkeypatch.setattr(redis_client, 'get_redis', lambda: personal_cache)
+    retried = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=_headers(registration),
+        json=_deletion_payload(operation_id),
+    )
+
+    assert retried.status_code == 200
+    assert retried.json['is_complete'] is True
+    with app.app_context():
+        from src.models.account_erasure_receipt import AccountErasureReceipt
+        assert AccountErasureReceipt.query.filter_by(
+            anonymized_user_id=user_id,
+        ).count() == 1
 
 
 def test_privacy_delete_fails_closed_when_insights_cache_cannot_be_fenced(
@@ -612,19 +1123,19 @@ def test_privacy_delete_fails_closed_when_insights_cache_cannot_be_fenced(
     )
 
     assert response.status_code == 500
-    assert response.json == {
-        'receipt_id': None,
-        'is_complete': False,
-        'error': (
-            'Deletion could not safely clear cached AI insights; '
-            'no account data was changed.'
-        ),
-        'errors': [{
-            'resource': 'insights_report_cache',
-            'code': 'delete_failed',
-        }],
-        'success': False,
-    }
+    assert response.json['receipt_id'] is None
+    assert response.json['is_complete'] is False
+    assert response.json['code'] == 'deletion_cache_boundary_unconfirmed'
+    assert response.json['failure_code'] == (
+        'personal_cache_fence_or_purge_failed'
+    )
+    assert response.json['cache_state'] == 'unknown_or_partially_fenced'
+    assert response.json['retry_with_same_operation_id'] is True
+    assert 'no account data was changed' not in response.json['error'].lower()
+    assert response.json['errors'] == [{
+        'resource': 'founder_data_cache',
+        'code': 'fence_or_purge_failed',
+    }]
     with app.app_context():
         user = db.session.get(User, owner_id)
         assert user.email == 'privacy_cache_failure@example.test'
@@ -751,9 +1262,17 @@ def test_deleted_account_can_remove_lingering_owner_rows(app):
 def test_privacy_delete_rolls_back_when_a_purge_step_fails(app, client, monkeypatch):
     registration = _register(client, 'privacy_rollback_owner')
     headers = _headers(registration)
+    user_id = registration['user']['id']
+    operation_id = str(uuid4())
+    personal_cache = _ErasureRedis()
+    monkeypatch.setattr(
+        InsightsReportService,
+        '_get_redis',
+        lambda _service: personal_cache,
+    )
     with app.app_context():
         db.session.add(UserAction(
-            user_id=registration['user']['id'],
+            user_id=user_id,
             action_type='DRAFT_DOCUMENT',
             action_data={'title': 'rollback test'},
         ))
@@ -780,17 +1299,30 @@ def test_privacy_delete_rolls_back_when_a_purge_step_fails(app, client, monkeypa
     response = client.post(
         '/api/v1/privacy/delete-account',
         headers=headers,
-        json=_deletion_payload(),
+        json=_deletion_payload(operation_id),
     )
 
     assert response.status_code == 500
     assert response.json['is_complete'] is False
+    assert response.json['code'] == 'deletion_incomplete_cache_fenced'
+    assert response.json['failure_code'] == 'user_owned_record_purge_failed'
+    assert response.json['cache_state'] == 'fenced_and_purged'
+    assert response.json['retry_with_same_operation_id'] is True
+    assert personal_cache.get(personal_cache_erasure_fence_key(user_id)) == '1'
     with app.app_context():
-        user = db.session.get(User, registration['user']['id'])
+        user = db.session.get(User, user_id)
         assert user.email == 'privacy_rollback_owner@example.test'
         assert EvidenceLedgerEntry.query.filter_by(user_id=user.id).count() == 1
     monkeypatch.undo()
     assert client.get('/api/v1/privacy/export', headers=headers).status_code == 200
+
+    retried = client.post(
+        '/api/v1/privacy/delete-account',
+        headers=headers,
+        json=_deletion_payload(operation_id),
+    )
+    assert retried.status_code == 200
+    assert retried.json['is_complete'] is True
 
 
 def test_privacy_delete_purges_every_mapped_user_owned_model_and_child_rows(app, client):

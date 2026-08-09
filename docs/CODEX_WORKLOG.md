@@ -4,6 +4,12 @@
 > environment limitations, and numeric test totals are point-in-time facts, not
 > the current completion verdict. Current status lives in
 > `GOAL_COMPLETION_MATRIX.md` and the Phase-116 verification ledger.
+>
+> Current boundary: `c73e7dd99cbc637279903b442c6bc0fcfbefaad2` and its CI are
+> historical. The final section records the current `0.1.0-rc.2` pre-freeze
+> status; PR #77 remains draft and unmerged. Exact SHA, final whole-candidate
+> reviews, clean-clone verification, exact-head CI, Oracle, and exact
+> containing-commit Graphify evidence must be recorded after freeze and push.
 
 ## 2026-07-10
 
@@ -158,7 +164,7 @@
   vocabulary, code-fence balance, and documentation diff whitespace were
   checked. No `.env` file was read.
 
-## 2026-08-06 — API usage provenance closeout review
+## 2026-08-06 — Historical API Usage Provenance Closeout Review
 
 - Resumed from PR #77 remote head
   `81c2ec9b9b556c3b1360732f45d146ed7a5cb01d` in a detached owner-review
@@ -214,7 +220,7 @@
   for final merge review. The user explicitly authorized committing and pushing
   this candidate; the PR remains draft and must not be merged by Codex.
 
-## 2026-08-08 — Final Exact-Head And Oracle Closeout
+## 2026-08-08 — Historical Exact-Head And Oracle Preparation Review
 
 - Committed the reviewed API-provenance hardening as `0e18888`
   (`fix(api-audit): harden control-flow provenance`) and pushed it to PR #77.
@@ -224,18 +230,213 @@
   CVE-2026-71870; `3b09d49` upgraded to `pypdf 6.15.0` and updated the bounded
   text-extraction shim for its RTL helper contract. Local focused verification
   passed `184/184` frontend tests and `16/16` resume/PDF tests.
-- Immutable implementation head
+- Historical immutable repository-preparation head
   `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b` passed all eight required jobs:
   CI run `31232727902`, License/SBOM run `31232727899`, and MVP infrastructure
   run `31232727903`. The backend job also passed strict locked `pip-audit`,
   PostgreSQL migration/concurrency/retention/backup-restore gates, and the full
   pytest suite.
-- The mandatory shared Oracle review completed in session
+- The historical shared Oracle review completed in session
   `agent-codexpr77p-2608080439-fbf291` with verified GPT-5.6 Pro selection and
   `VERDICT: PASS`. It found no substantiated non-excluded repository-controlled
-  gap and explicitly approved reconciling phases 095, 096, 097, and 115 to
-  `Implemented`.
-- Final repository-controlled classification is 115 Implemented, 0 Partial, 0
-  Missing, 0 non-excluded Blocked, and 1 Not applicable. The four approved
-  real-world exclusions remain unclaimed. This reconciliation is evidence-only;
-  PR #77 remains draft and unmerged for owner merge review.
+  gap in the repository-controlled preparation for phases 095, 096, 097, and
+  the repository-controlled portion associated with Phase 115. It did not
+  perform or accept Phase 115's composite external/operator exit.
+- A contemporaneous draft classification treated that external exit as
+  complete; it is not authoritative. At this historical checkpoint, the matrix
+  was **114 Implemented, 0 Partial, 0 Missing, 2 Blocked, and 0 Not
+  applicable**. The 2026-08-09 final-gate reconciliation below supersedes that
+  classification. The `3b09d49` Oracle result remains historical only.
+
+## 2026-08-08 — Accumulated `0.1.0-rc.2` Pre-Freeze Evidence
+
+- Resumed from historical pushed baseline
+  `c73e7dd99cbc637279903b442c6bc0fcfbefaad2`. The evidence below was observed
+  for the accumulated pre-freeze release candidate rather than inherited from
+  that baseline. Exact-candidate evidence must be recorded out-of-band after
+  freeze and push.
+- Added a credential-safe provider-readiness path and production validation for
+  placeholder provider credentials, endpoints, and model identifiers. The
+  diagnostic performs no network request, reports only variable names and
+  readiness booleans, and keeps real account/model/quota verification open.
+- Changed AI insight prompt construction to fail closed when canonical venture
+  governance context cannot be built. The typed failure maps to retryable
+  `AI_CONTEXT_UNAVAILABLE` with `credits_charged: false`; regression coverage
+  proves cache, billing, and provider dispatch remain untouched.
+- Added a Playwright sanitizer regression for hostile AI output, including
+  scripts, event handlers, unsafe URLs/elements, style/data attributes, and
+  unapproved class combinations. Only the established safe markup should
+  survive. Its repository/container module-path resolution was fixed; the
+  browser case passed inside the historical pre-late-race Chromium CI `83/83`.
+- Corrected the browser CI selection gap: all nine CF-A/B/C/C0/D/E/F/G/H suites
+  now carry `@critical`, and both `run-e2e.ps1 -Suite ci` and `npm run test:ci`
+  select the tag. Static contracts pass and Playwright collection finds 38
+  critical tests including action, Value Zone, and export gates. CF-H4/H5 now assert unexpected access/proposal failures
+  instead of silently returning. Historical pre-late-race runtime passes Chromium CI `83/83`,
+  compatibility `4/4`, full `668 passed / 2 conditional skips / 0 failed`, and
+  visual suite `11/11`. Manual responsive QA found one 375px Export-action
+  clipping issue. The fix passes frontend `197/197` tests and lint with `0`
+  findings. The focused post-fix responsive run passed `5/5` at 375, 390, 768,
+  1366, and 1920px with no overflow, clipping, browser errors, failed requests,
+  or HTTP error responses.
+- Added release/governance metadata: `VERSION`, synchronized frontend package
+  version and changelog heading, a standard-library metadata checker, a
+  fail-closed `Repository CI gate`, a declared branch-protection policy, and a
+  read-only GitHub/offline-snapshot verifier. Live branch settings and the new
+  aggregate job still require exact-head external verification.
+- Added the Stripe purchase-reversal migration and financial-event model. The
+  candidate reconciles semantic refund and dispute events idempotently, keeps
+  partial refund/dispute overlap separate, treats `charge.refunded` as an
+  aggregate signal rather than invented debit detail, and permits a negative
+  credit liability when already-spent purchased credits are reversed.
+- Hardened the reversal downgrade to fail before DDL whenever active- or
+  erased-owner Stripe identity, webhook, refund/dispute, reconciliation,
+  adjustment, or reversal evidence exists. The focused migration unit selection
+  passed `3` cases; the live PostgreSQL migration/runtime selections and
+  hardened backend aggregate are green.
+- Added a provider-free legacy Stripe identity release gate plus an explicitly
+  confirmed backfill command. The repair validates the stored checkout against
+  expanded payment-intent/charge/mode data before atomic persistence; a mismatch
+  leaves the purchase unresolved and release-blocking.
+- Added external-readiness runbooks and sanitized evidence templates for the
+  provider, deployed environment, Stripe, and independent non-technical user.
+  Templates remain `NOT_PERFORMED`; completed records must satisfy exact
+  per-kind contracts and cannot contain secrets or placeholder assertions.
+- Reframed the disposable PostgreSQL recovery drill as
+  `backup_kind: live_logical_stream` evidence only. The implementation
+  binds cleanup to database name/OID/random-token digest, reverifies before any
+  drop or quarantine, reports sanitized bounded outcomes, never treats an
+  ambiguous target as mutable, and leaves retained-artifact/ACL proof plus
+  abrupt-loss TTL cleanup to external controls.
+- Updated the operator guidance and ran the remediated live PG16 drill. It
+  passed with `backup_kind=live_logical_stream`, same-disposable-test-cluster
+  isolation, `cleanup_status=dropped`, revision/count/fingerprint/sentinel
+  verification, and independent random-target count `0`. Retained artifact and
+  restored ownership/ACL evidence remain external.
+- Ran the focused recovery/runbook/deployment/CI contract selection on
+  the pinned Python 3.12 environment with third-party pytest plugin autoload disabled:
+  `37 passed in 0.32s`. A historical patch-scoped high-risk review found no
+  code-level finding in the PostgreSQL drill patch; it was not a final
+  whole-candidate review. The default Hermes Python lacks pytest;
+  that failed launch was an environment limitation, not a test failure.
+- Accumulated pre-freeze verification includes Python 3.12 backend `2,259 passed
+  / 70 skipped / 0 failed` in `599.97s`; the latest focused
+  AI/auth/retention/credit selection reports `168 passed`; `pip check` and strict
+  dependency audit;
+  frontend `197/197`, lint `0`, clean production audit; two byte-identical host
+  builds of `103` files / `9,362,809` bytes with only the existing `508.97 kB`
+  warning; Compose config `9` and the four-service build; release `rc.2`,
+  workflow parse `6`, Node monitor `12`, historical pre-late-race browser `668/2/0`, and responsive
+  `5/5`.
+- Historical pre-freeze staged-index Graphify 0.9.5 evidence records `815`
+  manifest entries, `791` files selected for re-extraction, `8,752` nodes,
+  `17,332` post-build undirected links, and `538` raw communities. The raw JSON
+  has `0` absolute source paths, `0` missing/blank/dangling endpoints, and `0`
+  exact duplicate links, plus resolver self-loops `input-otp` and `sonner`.
+  Generated-report community and knowledge-gap summaries are excluded because
+  they are internally inconsistent. Raw producer-edge collapse is not
+  assessable from the persisted simple graph; exact containing-commit Graphify
+  remains out-of-band after freeze and push.
+- The independent 18-phase read-only re-audit and cross-stack,
+  security/privacy/billing, normal whole-diff, and high-risk reviews recorded at
+  this point are historical, point-in-time evidence. They do not establish the
+  final whole-candidate reviews required after freeze.
+- The latest Stripe fixes preserve a compatible ambiguous Checkout retry as the same
+  durable obligation and Stripe idempotency key; reject incompatible, open,
+  duplicate, and reconciliation-required obligations with sanitized HTTP `409`
+  before provider contact; revalidate owner/intent state under a second lock;
+  and reject padded Stripe configuration. Focused Stripe/owner-audit coverage
+  passes `75`; production/readiness coverage passes `58`; and `5`
+  disposable-PostgreSQL billing boundaries pass.
+- The AI-provider review found that three registered consensus aliases could
+  still reach configured Groq/Gemini/Mistral clients without the metered-credit
+  boundary. They are now authenticated HTTP `410` retirement tombstones that
+  direct callers to `POST /api/ai/insights-report` and cross no assessment,
+  provider, or credit boundary. The latest focused
+  AI/auth/retention/credit selection reports `168 passed` with dotenv loading
+  disabled.
+- External-evidence sanitization rejects GitHub `gh[pousr]_` and `github_pat_`
+  bodies from 36 through 255 characters, Slack `xox*` and `xapp-*`, compact
+  JWTs, PEM private keys, strings nested directly in lists, credential-bearing
+  URLs, and modern provider-key patterns. The focused selection passes `94`.
+- The live governance verifier exits `2` because branch protection could not be
+  proven with available external access; configuration state is not inferred.
+  The point-in-time classification that treated Phases 081 and 115 as Blocked
+  is superseded by the final-gate reconciliation below.
+- Ran the current live PostgreSQL 16 migration path against a fresh separate
+  tmpfs database: `3 passed in 103.71s`, covering static CI contracts and the
+  representative prior-schema upgrade/downgrade/re-upgrade path. JUnit is under
+  ignored `graphify-out/phase116-final-verification/postgres-migration.xml`;
+  retained-backup proof remains separately external.
+- Ran the current PostgreSQL 16 runtime/concurrency boundaries on a fresh tmpfs
+  runtime database: main sequential group `49 passed` in `18.65s`, owner-audit
+  group `15 passed` in `3.54s`, total `64 passed`. JUnit files are under ignored
+  `graphify-out/phase116-final-verification/`; retention and recovery remain
+  separate.
+- Ran the live PostgreSQL retention apply/legal-hold gate: `1 passed, 1 warning
+  in 6.14s`; JUnit is under ignored
+  `graphify-out/phase116-final-verification/postgres-retention.xml`.
+- Verified the disposable PostgreSQL runtime/migration URL and CI contracts:
+  `29 passed in 0.17s`. Exact confirmation flags and delimited test-database
+  tokens are required; query/fragment routing overrides are rejected without
+  credential disclosure. This is guard/static evidence; the separately run live
+  recovery drill passed, while retained-backup and production-cluster proof stay
+  external.
+- The latest focused review cycle closed the remaining provider-selection,
+  governance-shape, `CREATING` refund-audit, Playwright retry/precondition, and
+  canonical onboarding-export defects. Python 3.12 now passes `2,259/70/0` in
+  `599.97s`;
+  the historical pre-late-race local browser CI-profile passes `83/83` plus compatibility
+  `4/4`; focused
+  production/readiness `58`, Stripe/owner-audit `75`, governance `45`, and
+  onboarding export `25` all pass. This point-in-time cycle does not establish
+  final normal/high-risk review of an exact whole candidate after freeze.
+- Exact containing SHA, final whole-candidate normal/high-risk reviews,
+  clean-clone verification, exact-head CI, Oracle, and exact containing-commit
+  Graphify evidence remain out-of-band after freeze and push.
+- No `.env` file was read.
+
+## 2026-08-09 — Browser Fixture Isolation Closeout
+
+- Identified full-suite state contamination: mutable action-lifecycle cases used
+  the shared `draft_phase3` account and created `BEHAVIORAL` evidence before the
+  later strict ecosystem source-of-truth assertions.
+- Added a dedicated `action_lifecycle` seed account and authentication token.
+  E2E Compose now seeds all three deterministic accounts, lifecycle tests use
+  only the mutable account, and the immutable draft token cannot be reused.
+  Production-image and Compose/static contracts pass in the focused backend
+  configuration/dependency selection: `37 passed`.
+- Historical pre-late-race full Playwright passes `670` total / `668` passed / `2` intentional
+  conditional skips / `0` failures, including lifecycle evidence mutations
+  before the strict draft-state checks. Standalone visual passes `11/11` and
+  standalone compatibility passes `4/4`.
+- Scoped Chrome DevTools Hercules QA records `21` tested / `0` product failures.
+  The immutable draft account remained at zero direct/behavioral evidence and
+  rendered `MAPPED_UNVALIDATED` with score `72`; responsive, filter, refresh,
+  navigation/focus, sign-out, console, and network checks also passed. Exact-run
+  screenshot files could not be persisted through the DevTools filesystem
+  boundary, although screenshots were inspected inline and Playwright artifacts
+  persist separately.
+- At this point-in-time browser checkpoint, the matrix still read **114
+  Implemented, 0 Partial, 0 Missing, 2 Blocked, and 0 Not applicable**. The
+  final-gate reconciliation below supersedes that classification. No `.env`
+  file was read.
+
+## 2026-08-09 — Pre-Freeze Final-Gate Reconciliation
+
+- The current classification is **110 Implemented, 5 Partial, 0 Missing, 0
+  Blocked, and 1 N/A**.
+- Phase 074 is Partial pending a corrected green exact-head API-usage audit.
+  Phases 095, 096, 097, and 115 are Partial pending an accepted verdict from
+  the mandatory final Oracle review. Phase 081 is N/A solely for the excluded
+  genuinely independent non-technical-human result.
+- Phases 012 and 100 remain Implemented. Their excluded real-provider proof is
+  explicitly unclaimed and is not converted into a completion claim.
+- Exactly four mandatory exclusions remain unclaimed: real metered provider,
+  real deployed external environment (including retained-backup proof),
+  independent non-technical user, and real Stripe event. Repository governance
+  and authority to merge, tag, release, or deploy remain separate workflow
+  controls rather than additional exclusions.
+- PR #77 remains draft and unmerged. The `c73e7dd` CI and `3b09d49` Oracle PASS
+  are historical only. No frozen candidate SHA, corrected exact-head result, or
+  final Oracle verdict is claimed in this pre-freeze entry.

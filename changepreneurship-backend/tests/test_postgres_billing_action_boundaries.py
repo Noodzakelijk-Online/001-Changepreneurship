@@ -11,7 +11,7 @@ from sqlalchemy import delete, select, text
 
 from src.models.account_erasure_receipt import AccountErasureReceipt
 from src.models.assessment import User, db
-from src.models.credits import CreditCheckoutIntent
+from src.models.credits import CHECKOUT_STATUS_OPEN, CreditCheckoutIntent
 from src.models.sandbox_execution_log import SandboxExecutionLog
 from src.models.sandbox_receipt import SandboxReceipt
 from src.models.user_action import UserAction
@@ -19,6 +19,7 @@ from src.routes.sandbox import sandbox_bp
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.sandbox_webhook_executor import SandboxWebhookExecutor
 from src.services.stripe_checkout_service import (
+    StripeCheckoutConflictError,
     StripeCheckoutError,
     StripeCheckoutService,
 )
@@ -242,14 +243,23 @@ def test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure(
     )
     monkeypatch.delenv("OPERATOR_SAFETY_STOP", raising=False)
     provider_calls = []
-    fake_stripe = SimpleNamespace(
-        api_key=None,
-        checkout=SimpleNamespace(
-            Session=SimpleNamespace(
-                create=lambda **kwargs: provider_calls.append(kwargs)
-            ),
-        ),
-    )
+
+    class FakeStripeClient:
+        def __init__(self, _api_key):
+            def create(params=None, options=None):
+                provider_calls.append((params, options))
+                return {
+                    "id": "cs_should_not_be_created",
+                    "url": "https://checkout.stripe.test/should-not-be-created",
+                }
+
+            self.v1 = SimpleNamespace(
+                checkout=SimpleNamespace(
+                    sessions=SimpleNamespace(create=create),
+                ),
+            )
+
+    fake_stripe = SimpleNamespace(StripeClient=FakeStripeClient)
     monkeypatch.setattr(
         StripeCheckoutService,
         "_stripe",
@@ -303,6 +313,93 @@ def test_postgres_deletion_wins_before_checkout_reservation_or_email_disclosure(
     with app.app_context():
         assert db.session.get(User, user_id).password_hash == "DELETED"
         assert CreditCheckoutIntent.query.filter_by(user_id=user_id).count() == 0
+
+
+def test_postgres_concurrent_checkout_requests_create_one_active_obligation(
+    postgres_billing_action_app,
+    monkeypatch,
+):
+    app, tracked_user_ids = postgres_billing_action_app
+    user_id, _email = _seed_user(app, tracked_user_ids)
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_valid")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_valid")
+    monkeypatch.setenv(
+        "PUBLIC_BASE_URL",
+        "https://changepreneurship.example",
+    )
+    monkeypatch.delenv("OPERATOR_SAFETY_STOP", raising=False)
+    provider_entered = Event()
+    release_provider = Event()
+    provider_calls = []
+
+    class FakeStripeClient:
+        def __init__(self, _api_key):
+            def create(params=None, options=None):
+                provider_calls.append((params, options))
+                provider_entered.set()
+                assert release_provider.wait(timeout=10)
+                return {
+                    "id": "cs_single_concurrent_checkout",
+                    "url": (
+                        "https://checkout.stripe.test/"
+                        "single-concurrent-checkout"
+                    ),
+                }
+
+            self.v1 = SimpleNamespace(
+                checkout=SimpleNamespace(
+                    sessions=SimpleNamespace(create=create),
+                ),
+            )
+
+    fake_stripe = SimpleNamespace(StripeClient=FakeStripeClient)
+    monkeypatch.setattr(
+        StripeCheckoutService,
+        "_stripe",
+        staticmethod(lambda: fake_stripe),
+    )
+    second_name = f"phase116-second-checkout-{uuid4().hex}"
+
+    def create_checkout(credits, application_name=None):
+        with app.app_context():
+            try:
+                if application_name:
+                    _set_application_name(application_name)
+                try:
+                    checkout = StripeCheckoutService.create_session(
+                        user_id,
+                        credits,
+                    )
+                except StripeCheckoutConflictError as exc:
+                    return "conflict", str(exc)
+                return "created", checkout["id"]
+            finally:
+                db.session.remove()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(create_checkout, 50)
+        assert provider_entered.wait(timeout=10)
+        second = executor.submit(create_checkout, 50, second_name)
+        try:
+            _assert_database_lock_wait(app, second_name)
+        finally:
+            release_provider.set()
+
+        assert first.result(timeout=20) == (
+            "created",
+            "cs_single_concurrent_checkout",
+        )
+        assert second.result(timeout=20) == (
+            "conflict",
+            "A credit checkout is already in progress",
+        )
+
+    assert len(provider_calls) == 1
+    with app.app_context():
+        intent = CreditCheckoutIntent.query.filter_by(user_id=user_id).one()
+        assert intent.credits == 50
+        assert intent.status == CHECKOUT_STATUS_OPEN
+        assert intent.provider_session_id == "cs_single_concurrent_checkout"
 
 
 def test_postgres_sandbox_contact_holds_owner_fence_against_deletion(

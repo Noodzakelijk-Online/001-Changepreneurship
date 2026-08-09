@@ -432,11 +432,14 @@ class ResumeAnalysisService:
             header_offset = data[:1024].find(b'%PDF-')
             if header_offset < 0:
                 raise ResumeExtractionError('Uploaded file is not a valid PDF')
-            # Keep the original bytes: valid PDFs may include a bounded
-            # preamble, and their xref/startxref offsets include that prefix.
-            # PdfReader validates/repairs the bounded stream after the header
-            # check; stripping the prefix would shift those offsets.
-            pdf_data = data
+            # Normalize the already-bounded preamble before handing the stream
+            # to pypdf.  pypdf 6.15 tightened header validation, while the
+            # application contract deliberately accepts a PDF header within the
+            # first 1024 bytes.  Removing only the bytes before the validated
+            # %PDF marker preserves that contract and also restores the common
+            # producer case where xref/startxref offsets were written relative
+            # to the PDF body before a transport preamble was added.
+            pdf_data = data[header_offset:]
             try:
                 # Content streams contain drawing operators as well as text,
                 # so allow a bounded overhead over the extracted-text budget.

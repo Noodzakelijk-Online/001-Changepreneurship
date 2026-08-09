@@ -23,6 +23,7 @@ MIGRATIONS = (
     "20260801_02_notification_reminder_integrity.py",
     "20260801_03_assumption_provenance_truth.py",
     "20260801_04_assumption_provenance_forward.py",
+    "20260808_01_credit_purchase_reversals.py",
 )
 
 
@@ -141,7 +142,7 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert get_head_revision() == "assumption_provenance_forward"
+        assert get_head_revision() == "credit_purchase_reversals"
         assert "workspace_id" in {
             column["name"] for column in inspector.get_columns("user_action")
         }
@@ -158,8 +159,30 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             "workspace_invitation",
             "workspace_audit_event",
             "credit_checkout_intent",
+            "credit_purchase_adjustment",
             "owner_audit_event",
+            "stripe_webhook_event",
         }.issubset(inspector.get_table_names())
+        checkout_columns = {
+            column["name"]: column
+            for column in inspector.get_columns("credit_checkout_intent")
+        }
+        assert checkout_columns["user_id"]["nullable"] is True
+        assert {
+            "provider_payment_intent_id",
+            "provider_charge_id",
+            "provider_livemode",
+            "reversed_amount_cents",
+            "reversed_credits",
+            "reconciliation_required",
+        }.issubset(checkout_columns)
+        assert {
+            "reversed_amount_cents",
+            "reversed_credits",
+        }.issubset({
+            column["name"]
+            for column in inspector.get_columns("credit_ledger_entry")
+        })
         assert {
             "ix_credit_ledger_entry_user_created_id",
         }.issubset(
@@ -252,7 +275,9 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             "workspace_invitation",
             "workspace_audit_event",
             "credit_checkout_intent",
+            "credit_purchase_adjustment",
             "owner_audit_event",
+            "stripe_webhook_event",
         }.isdisjoint(inspector.get_table_names())
         assert "uq_founder_readiness_profile_user_version" not in {
             index["name"]

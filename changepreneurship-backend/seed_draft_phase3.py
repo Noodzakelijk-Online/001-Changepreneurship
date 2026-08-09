@@ -82,22 +82,27 @@ def _clear_validation_artifacts(user_id):
     venture.invalidated_reason = None
 
 
-def seed_draft_phase3():
+def seed_draft_fixture(*, username=USERNAME, email=EMAIL, password=PASSWORD):
+    """Create or reset one deterministic draft-shaped E2E founder."""
     require_non_production_test_helpers()
     with app.app_context():
         user_id = CompleteUserGenerator().create_complete_user(
-            username=USERNAME,
-            email=EMAIL,
-            password=PASSWORD,
+            username=username,
+            email=email,
+            password=password,
         )
         if user_id is None:
-            raise RuntimeError('Could not seed draft_phase3 fixture')
+            raise RuntimeError(f'Could not seed {username} fixture')
         user = db.session.get(User, user_id)
-        user.email = EMAIL
-        user.password_hash = generate_password_hash(PASSWORD)
+        user.email = email
+        user.password_hash = generate_password_hash(password)
         _clear_validation_artifacts(user_id)
         db.session.commit()
-        print(f'Seeded draft_phase3 fixture (user_id={user_id})')
+        print(f'Seeded {username} fixture (user_id={user_id})')
+
+
+def seed_draft_phase3():
+    seed_draft_fixture()
 
 
 if __name__ == '__main__':

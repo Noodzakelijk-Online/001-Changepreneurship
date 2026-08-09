@@ -9,15 +9,19 @@ import {
   clearDeletionOperationId,
   clearDeletionReceipt,
   clearOwnerScopedUiStorage,
+  consumeDeletionOperationRetryClassification,
   createDeletionSessionBinding,
   createDeletionOperationId,
   readDeletionOperationId,
+  readDeletionOperationState,
   readDeletionReceipt,
   readDeletionSessionGeneration,
   rotateDeletionSessionGeneration,
   sanitizeDeletionOperationId,
   sanitizeCompletedDeletionReceipt,
   storeDeletionOperationId,
+  storeDeletionOperationRetryClassification,
+  storeDeletionRecoveryRetryDeadline,
   storeDeletionReceipt,
 } from './accountDeletionState.js'
 
@@ -57,7 +61,7 @@ const sessionGenerationA = '11111111-1111-4111-8111-111111111111'
 const sessionGenerationB = '22222222-2222-4222-8222-222222222222'
 const cryptoFor = value => ({ randomUUID: () => value })
 
-test('a completed receipt is validated, canonicalized, and stripped to non-identifying fields', () => {
+test('a completed receipt is validated and stripped to minimal pseudonymized proof fields', () => {
   assert.deepEqual(sanitizeCompletedDeletionReceipt(serverReceipt), {
     receipt_id: `del_${'a'.repeat(32)}`,
     deleted_at: '2026-08-01T10:30:00.000Z',
@@ -125,14 +129,26 @@ test('deletion recovery keeps only one canonical high-entropy operation UUID', (
   )
   assert.deepEqual(
     Object.keys(storedEnvelope).sort(),
-    ['expires_at', 'operation_id', 'owner_id', 'session_generation', 'version'],
+    [
+      'expires_at',
+      'operation_id',
+      'owner_id',
+      'recovery_retry_not_before',
+      'retry_classification',
+      'retry_not_before',
+      'session_generation',
+      'version',
+    ],
   )
   assert.deepEqual(storedEnvelope, {
     expires_at: 1_000 + ACCOUNT_DELETION_RECEIPT_TTL_MS,
     operation_id: operationId,
     owner_id: '17',
+    recovery_retry_not_before: null,
+    retry_classification: null,
+    retry_not_before: null,
     session_generation: sessionGenerationA,
-    version: 2,
+    version: 5,
   })
   assert.equal(
     storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY)
@@ -320,6 +336,181 @@ test('the owner binding survives reload while the API generation restarts', () =
     readDeletionOperationId(reloadedSession, storage, 1_001),
     operationId,
   )
+})
+
+test('owner-bound retry classification survives reload in the same session generation', () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerSession = createDeletionSessionBinding(17, {
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  storeDeletionOperationId(operationId, ownerSession, storage, 1_000)
+
+  assert.equal(
+    storeDeletionOperationRetryClassification(
+      'deletion_incomplete_cache_fenced',
+      ownerSession,
+      { storage, now: 1_001 },
+    ),
+    'deletion_incomplete_cache_fenced',
+  )
+
+  const reloadedOwner = createDeletionSessionBinding(17, {
+    token: 'owner-a-session',
+  }, storage)
+  assert.deepEqual(readDeletionOperationState(reloadedOwner, storage, 1_002), {
+    operationId,
+    recoveryRetryNotBefore: null,
+    retryClassification: 'deletion_incomplete_cache_fenced',
+    retryNotBefore: null,
+  })
+})
+
+test('retry authorization is consumed before a protected deletion retry', () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerSession = createDeletionSessionBinding(17, {
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  storeDeletionOperationId(operationId, ownerSession, storage, 1_000)
+  storeDeletionOperationRetryClassification(
+    'deletion_incomplete_cache_fenced',
+    ownerSession,
+    { storage, now: 1_001 },
+  )
+
+  assert.equal(
+    consumeDeletionOperationRetryClassification(
+      'deletion_incomplete_cache_fenced',
+      ownerSession,
+      { storage, now: 1_002 },
+    ),
+    operationId,
+  )
+  assert.deepEqual(readDeletionOperationState(ownerSession, storage, 1_003), {
+    operationId,
+    recoveryRetryNotBefore: null,
+    retryClassification: null,
+    retryNotBefore: null,
+  })
+  assert.equal(
+    consumeDeletionOperationRetryClassification(
+      'deletion_incomplete_cache_fenced',
+      ownerSession,
+      { storage, now: 1_004 },
+    ),
+    null,
+  )
+})
+
+test('rate-limited retry authorization cannot be consumed before its deadline', () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerSession = createDeletionSessionBinding(17, {
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  storeDeletionOperationId(operationId, ownerSession, storage, 1_000)
+  storeDeletionOperationRetryClassification(
+    'deletion_rate_limited',
+    ownerSession,
+    { storage, now: 1_001, retryNotBefore: 38_000 },
+  )
+
+  assert.deepEqual(readDeletionOperationState(ownerSession, storage, 1_002), {
+    operationId,
+    recoveryRetryNotBefore: null,
+    retryClassification: 'deletion_rate_limited',
+    retryNotBefore: 38_000,
+  })
+  assert.equal(
+    consumeDeletionOperationRetryClassification(
+      'deletion_rate_limited',
+      ownerSession,
+      { storage, now: 37_999 },
+    ),
+    null,
+  )
+  assert.equal(
+    consumeDeletionOperationRetryClassification(
+      'deletion_rate_limited',
+      ownerSession,
+      { storage, now: 38_000 },
+    ),
+    operationId,
+  )
+})
+
+test('receipt-recovery cooldown is owner-bound and never authorizes deletion retry', () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerSession = createDeletionSessionBinding(17, {
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  storeDeletionOperationId(operationId, ownerSession, storage, 1_000)
+
+  assert.equal(
+    storeDeletionRecoveryRetryDeadline(
+      61_000,
+      ownerSession,
+      { storage, now: 1_001 },
+    ),
+    61_000,
+  )
+  assert.deepEqual(readDeletionOperationState(ownerSession, storage, 1_002), {
+    operationId,
+    recoveryRetryNotBefore: 61_000,
+    retryClassification: null,
+    retryNotBefore: null,
+  })
+  assert.equal(
+    consumeDeletionOperationRetryClassification(
+      'deletion_rate_limited',
+      ownerSession,
+      { storage, now: 61_000 },
+    ),
+    null,
+  )
+})
+
+test('another owner cannot claim persisted deletion retry authorization', () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerA = createDeletionSessionBinding(17, {
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  storeDeletionOperationId(operationId, ownerA, storage, 1_000)
+  storeDeletionOperationRetryClassification(
+    'deletion_rate_limited',
+    ownerA,
+    { storage, now: 1_001, retryNotBefore: 38_000 },
+  )
+
+  const ownerB = Object.freeze({
+    hasActiveSession: true,
+    ownerId: '29',
+    sessionGeneration: sessionGenerationA,
+  })
+  assert.equal(readDeletionOperationState(ownerB, storage, 1_002), null)
+  assert.equal(storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY), null)
+})
+
+test('invalid retry classification fails closed and removes the operation envelope', () => {
+  const storage = new MemoryStorage()
+  const operationId = '123e4567-e89b-42d3-a456-426614174000'
+  const ownerSession = createDeletionSessionBinding(17, {
+    token: 'owner-a-session',
+  }, storage, cryptoFor(sessionGenerationA))
+  storeDeletionOperationId(operationId, ownerSession, storage, 1_000)
+
+  assert.equal(
+    storeDeletionOperationRetryClassification(
+      'ambiguous_network',
+      ownerSession,
+      { storage, now: 1_001 },
+    ),
+    null,
+  )
+  assert.equal(storage.getItem(ACCOUNT_DELETION_OPERATION_STORAGE_KEY), null)
 })
 
 test('account deletion clears owner-scoped browser state without deleting locale or receipt proof', () => {

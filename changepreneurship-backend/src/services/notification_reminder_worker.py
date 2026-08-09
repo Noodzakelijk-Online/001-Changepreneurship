@@ -18,6 +18,7 @@ from src.models.assessment import db, lock_user_rows_for_update
 from src.models.notification import NotificationReminder
 from src.services.owner_audit_service import record_owner_event
 from src.services.notification_service import NotificationService
+from src.utils.redis_client import get_redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,10 @@ CLAIM_LEASE = timedelta(minutes=5)
 MAX_DELIVERY_ATTEMPTS = 3
 MAX_CLAIM_CONTENTION_RETRIES = 8
 RETRY_DELAYS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
+REMINDER_WORKER_HEARTBEAT_KEY = (
+    "changepreneurship:notification_reminder_worker_heartbeat"
+)
+REMINDER_WORKER_HEARTBEAT_TTL_SECONDS = 30
 
 
 def _rollback_after_error() -> None:
@@ -39,6 +44,30 @@ def _rollback_after_error() -> None:
 
 class NotificationReminderWorker:
     """Deliver one due reminder at a time with a lease and bounded retry."""
+
+    def __init__(self, redis_client=None):
+        self._redis = redis_client
+
+    def _publish_heartbeat(self) -> bool:
+        """Publish an expiring liveness marker without exposing connection data."""
+        try:
+            if self._redis is None:
+                self._redis = get_redis_client()
+            if self._redis is None:
+                return False
+            return bool(
+                self._redis.set(
+                    REMINDER_WORKER_HEARTBEAT_KEY,
+                    str(int(time.time())),
+                    ex=REMINDER_WORKER_HEARTBEAT_TTL_SECONDS,
+                )
+            )
+        except Exception as exc:
+            logger.warning(
+                "Notification reminder heartbeat failed (error_type=%s)",
+                type(exc).__name__,
+            )
+            return False
 
     def run_once(self, *, now: datetime | None = None) -> str:
         now = now or datetime.utcnow()
@@ -245,6 +274,7 @@ class NotificationReminderWorker:
 
     def run_forever(self, *, poll_seconds: float = 5.0) -> None:
         while True:
+            self._publish_heartbeat()
             if self.run_once() in {"idle", "claim_failed", "persistence_failed"}:
                 time.sleep(poll_seconds)
 

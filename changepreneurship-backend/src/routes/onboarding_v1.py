@@ -37,6 +37,16 @@ MAX_ONBOARDING_REQUEST_BYTES = 64 * 1024
 MAX_ONBOARDING_ANSWERS = 50
 MAX_ONBOARDING_ANSWER_KEY_LENGTH = 100
 MAX_ONBOARDING_ANSWER_LENGTH = 10_000
+MAX_EXPORT_BLOCKER_LENGTH = 320
+MAX_EXPORT_BLOCKER_DETAILS_PER_FIELD = 10
+EXPORT_PHASE_GATE_STATUSES = frozenset({
+    'VALIDATED_COMPLETE',
+    'DRAFT_COMPLETE',
+    'IN_PROGRESS',
+    'NOT_STARTED',
+    'BLOCKED',
+    'STALE',
+})
 
 # ── Starting point → recommended phase (1-7) ─────────────────────────────────
 _STARTING_POINT_PHASE = {
@@ -118,6 +128,113 @@ def _reconcile_onboarding_risks(
 def _html_text(value) -> str:
     """Escape a dynamic value for an HTML text node."""
     return escape(str(value), quote=True)
+
+
+def _bounded_export_text(value, *, max_length=MAX_EXPORT_BLOCKER_LENGTH):
+    """Return one normalized, bounded founder-facing export string."""
+    if not isinstance(value, str):
+        return None
+    text = ' '.join(value.split())
+    if not text:
+        return None
+    if len(text) > max_length:
+        text = f'{text[:max_length - 1].rstrip()}…'
+    return text
+
+
+def _export_phase_label(gate_key, gate):
+    """Build a bounded phase label without serializing malformed objects."""
+    order = gate.get('order')
+    if type(order) is int and 1 <= order <= 99:
+        return f'Phase {order}'
+
+    phase_id = gate.get('phase_id')
+    if type(phase_id) is int and 1 <= phase_id <= 99:
+        return f'Phase {phase_id}'
+
+    key = _bounded_export_text(gate_key, max_length=60)
+    if key:
+        key = ' '.join(key.replace('_', ' ').replace('-', ' ').split())
+        return f'Phase {key}'
+    return 'Blocked phase'
+
+
+def _export_detail_values(value):
+    """Yield only string details from a canonical value or legacy list."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return list(value[:MAX_EXPORT_BLOCKER_DETAILS_PER_FIELD])
+    return []
+
+
+def _derive_export_blockers(phase_gates):
+    """Return founder-safe blockers and whether readiness must be withheld.
+
+    Canonical VentureState gates expose ``lock_reason``,
+    ``unlock_conditions``, and ``validation_missing``. Older callers may still
+    supply a ``blockers`` list. A BLOCKED gate always produces at least one
+    message, even when all detail fields are absent or malformed.
+    """
+    if not isinstance(phase_gates, dict):
+        return ([
+            'Venture phase status could not be verified. Refresh your venture '
+            'state before sharing externally.'
+        ], True)
+
+    blockers = []
+    prevents_external_ready = False
+    detail_fields = (
+        ('blockers', ''),
+        ('lock_reason', ''),
+        ('unlock_conditions', 'Unlock requirement: '),
+        ('validation_missing', 'Validation still needed: '),
+    )
+
+    for gate_key, gate in phase_gates.items():
+        if (
+            not isinstance(gate, dict)
+            or gate.get('status') not in EXPORT_PHASE_GATE_STATUSES
+        ):
+            prevents_external_ready = True
+            phase_label = _export_phase_label(
+                gate_key,
+                gate if isinstance(gate, dict) else {},
+            )
+            blockers.append(_bounded_export_text(
+                f'{phase_label} — Phase status could not be verified. '
+                'Refresh your venture state before sharing externally.',
+            ))
+            continue
+
+        if gate.get('status') != 'BLOCKED':
+            continue
+
+        prevents_external_ready = True
+        phase_label = _export_phase_label(gate_key, gate)
+        gate_has_message = False
+        seen_details = set()
+
+        for field_name, prefix in detail_fields:
+            for raw_detail in _export_detail_values(gate.get(field_name)):
+                detail = _bounded_export_text(raw_detail)
+                if not detail or detail in seen_details:
+                    continue
+                seen_details.add(detail)
+                message = _bounded_export_text(
+                    f'{phase_label} — {prefix}{detail}',
+                )
+                if message:
+                    blockers.append(message)
+                    gate_has_message = True
+
+        if not gate_has_message:
+            blockers.append(_bounded_export_text(
+                f'{phase_label} — This phase is blocked. Review its '
+                'requirements before sharing externally.',
+            ))
+
+    return blockers, prevents_external_ready
 
 
 def _json_object():
@@ -560,14 +677,11 @@ def export_onboarding_snapshot():
     # Pull VentureState for blockers/evidence context
     from src.services.venture_state_service import VentureStateService
     state = VentureStateService().get_or_compute(user.id)
-    phase_gates = state.get('phase_gates', {})
+    raw_phase_gates = state.get('phase_gates', {})
+    phase_gates = raw_phase_gates if isinstance(raw_phase_gates, dict) else {}
     evidence_summary = state.get('evidence_summary', {})
 
-    blockers = []
-    for gate_key, gate in phase_gates.items():
-        if gate.get('status') == 'BLOCKED':
-            for b in (gate.get('blockers') or []):
-                blockers.append(f'Phase {gate.get("phase_id", "?")} — {b}')
+    blockers, prevents_external_ready = _derive_export_blockers(raw_phase_gates)
 
     evidence_count = evidence_summary.get('total', 0)
     validated_count = evidence_summary.get('validated', 0)
@@ -578,8 +692,14 @@ def export_onboarding_snapshot():
     #   1. No blockers exist
     #   2. Phase 1 (self_discovery) is at least DRAFT_COMPLETE OR direct/behavioral evidence exists
     gate_1 = phase_gates.get('self_discovery', {})
+    if not isinstance(gate_1, dict):
+        gate_1 = {}
     phase_1_done = gate_1.get('status') in ('DRAFT_COMPLETE', 'VALIDATED_COMPLETE')
-    external_ready = len(blockers) == 0 and (phase_1_done or direct_behavioral >= 1)
+    external_ready = (
+        not prevents_external_ready
+        and len(blockers) == 0
+        and (phase_1_done or direct_behavioral >= 1)
+    )
 
     # Build RiskRecord list from DB
     risk_items = []

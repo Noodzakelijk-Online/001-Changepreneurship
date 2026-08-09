@@ -9,19 +9,25 @@ import {
   clearDeletionOperationId,
   clearDeletionReceipt,
   createDeletionSessionBinding,
-  readDeletionOperationId,
+  readDeletionOperationState,
   readDeletionReceipt,
   sanitizeDeletionReceipt,
+  storeDeletionRecoveryRetryDeadline,
   storeDeletionReceipt,
 } from '../lib/accountDeletionState.js'
+import { useRetryCooldown } from '../hooks/useRetryCooldown.js'
 import apiService from '../services/api.js'
+import {
+  createRetryDeadline,
+  secondsUntilRetry,
+} from '../utils/retryCooldown.js'
 import {
   buildDeletionRecovery,
   requestDeletionReceiptRecovery,
 } from './privacyDeletionRecovery.js'
 
 const RETAINED_RECEIPT_NOTE =
-  'This random receipt ID and deletion time are non-identifying proof that the deletion completed.'
+  'A minimal pseudonymized deletion receipt remains as erasure proof and, when relevant, detached Stripe lifecycle rows remain for financial reconciliation. The service can link these retained rows, so they are not anonymous. This page stores only the browser copy shown above.'
 
 export default function AccountDeletionConfirmationPage() {
   const location = useLocation()
@@ -43,25 +49,50 @@ export default function AccountDeletionConfirmationPage() {
   const [recovery, setRecovery] = useState(null)
   const recoverySequence = useRef(0)
   const automaticRecoveryStarted = useRef(false)
+  const recoveryRetryCooldownSeconds = useRetryCooldown(
+    recovery?.recoveryRetryNotBefore,
+  )
 
-  const getDeletionOperation = useCallback((expectedOperationId = null) => {
-    const ownerSession = createDeletionSessionBinding(
+  const getDeletionOwnerSession = useCallback(() => (
+    createDeletionSessionBinding(
       apiService.getCurrentUser()?.id ?? user?.id,
       apiService.captureSession(),
     )
-    const operationId = readDeletionOperationId(ownerSession)
-    return expectedOperationId && operationId !== expectedOperationId
+  ), [user?.id])
+
+  const getDeletionOperationState = useCallback((expectedOperationId = null) => {
+    const state = readDeletionOperationState(getDeletionOwnerSession())
+    return expectedOperationId && state?.operationId !== expectedOperationId
       ? null
-      : operationId
-  }, [user?.id])
+      : state
+  }, [getDeletionOwnerSession])
 
   const recoverDeletion = useCallback(async () => {
     const sequence = recoverySequence.current + 1
     recoverySequence.current = sequence
     setChecking(true)
     setRecovery(null)
-    const operationId = getDeletionOperation()
+    const operationState = getDeletionOperationState()
+    const operationId = operationState?.operationId
     if (!operationId) {
+      setChecking(false)
+      return
+    }
+    const lookupStartedAt = Date.now()
+    if (
+      operationState.recoveryRetryNotBefore
+      && operationState.recoveryRetryNotBefore > lookupStartedAt
+    ) {
+      setRecovery(buildDeletionRecovery({
+        success: false,
+        error: 'Deletion status checks are temporarily rate limited.',
+        recoveryRetryNotBefore: operationState.recoveryRetryNotBefore,
+        retryAfterSeconds: secondsUntilRetry(
+          operationState.recoveryRetryNotBefore,
+          lookupStartedAt,
+        ),
+        status: 429,
+      }))
       setChecking(false)
       return
     }
@@ -70,7 +101,7 @@ export default function AccountDeletionConfirmationPage() {
       apiBaseUrl: apiService.getApiBaseUrl(),
     })
     if (sequence !== recoverySequence.current) return
-    if (getDeletionOperation(operationId) !== operationId) {
+    if (getDeletionOperationState(operationId)?.operationId !== operationId) {
       setChecking(false)
       return
     }
@@ -85,11 +116,30 @@ export default function AccountDeletionConfirmationPage() {
       return
     }
 
-    setRecovery(buildDeletionRecovery(
-      recovered.result.status === 429 ? recovered.result : null,
-    ))
+    let recoveryResult = recovered.result.status === 429
+      ? recovered.result
+      : null
+    if (recovered.result.status === 429) {
+      const retryNotBefore = createRetryDeadline(
+        recovered.result.retryAfterSeconds || 60,
+      )
+      const persistedRetryNotBefore = storeDeletionRecoveryRetryDeadline(
+        retryNotBefore,
+        getDeletionOwnerSession(),
+      )
+      recoveryResult = persistedRetryNotBefore
+        ? {
+            ...recovered.result,
+            recoveryRetryNotBefore: persistedRetryNotBefore,
+          }
+        : {
+            ...recovered.result,
+            recoveryStatePersistenceFailed: true,
+          }
+    }
+    setRecovery(buildDeletionRecovery(recoveryResult))
     setChecking(false)
-  }, [clearOwnerState, getDeletionOperation])
+  }, [clearOwnerState, getDeletionOperationState, getDeletionOwnerSession])
 
   useEffect(() => {
     if (initialReceipt || isLoading || automaticRecoveryStarted.current) return
@@ -117,7 +167,7 @@ export default function AccountDeletionConfirmationPage() {
               Account deleted
             </h1>
             <p className="mt-3 text-sm leading-6 text-slate-300">
-              Your session has ended and personal account data is no longer available in this browser.
+              Your session has ended. Direct identifying founder data was removed or anonymized.
             </p>
             <dl
               className="mt-6 space-y-4 rounded-xl border border-white/10 bg-black/20 p-4 text-sm"
@@ -140,7 +190,7 @@ export default function AccountDeletionConfirmationPage() {
               onClick={finish}
               className="mt-7 min-h-11 w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
             >
-              Finish and clear this receipt
+              Clear browser copy
             </button>
           </>
         ) : checking ? (
@@ -177,10 +227,13 @@ export default function AccountDeletionConfirmationPage() {
                 <button
                   type="button"
                   onClick={recoverDeletion}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+                  disabled={recoveryRetryCooldownSeconds > 0}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <RefreshCw aria-hidden="true" className="h-4 w-4" />
-                  Check deletion status again
+                  {recoveryRetryCooldownSeconds > 0
+                    ? `Check again in ${recoveryRetryCooldownSeconds}s`
+                    : 'Check deletion status again'}
                 </button>
               )}
               <button

@@ -23,6 +23,8 @@ IGNORED_PATH_PARTS = frozenset({
     ".planning",
     "graphify-out",
     "node_modules",
+    "playwright-report",
+    "test-results",
 })
 
 

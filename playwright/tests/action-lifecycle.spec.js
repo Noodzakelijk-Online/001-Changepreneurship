@@ -18,18 +18,18 @@
  *   - Canonical outcome_type validation
  *   - Execute guard: only APPROVED actions can be executed
  *
- * Auth: draft_phase3 token (user has phases 1-3 done, phase 4 in progress).
+ * Auth: isolated action_lifecycle token (draft-shaped founder owned by this file).
  * Run:
  *   pwsh ./run-e2e.ps1 -Suite all
  *
- * The Compose fixture-seed service creates demo_full and draft_phase3 first.
+ * The Compose fixture-seed service creates action_lifecycle before Playwright.
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
 
 // ─── Token loading ─────────────────────────────────────────────────────────────
-let _draftToken = null
-try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').trim() } catch (_) {}
+let _actionToken = null
+try { _actionToken = readFileSync('/tmp/playwright-action-token.txt', 'utf-8').trim() } catch (_) {}
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -38,8 +38,8 @@ try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').tri
  * API tests must use this instead of reading from page.evaluate/sessionStorage.
  */
 function headersFor(token = null) {
-  const t = token || _draftToken
-  if (!t) throw new Error('No draft token — run through Compose so fixture-seed and global setup run')
+  const t = token || _actionToken
+  if (!t) throw new Error('No action lifecycle token — run through Compose so fixture-seed and global setup run')
   return { Authorization: `Bearer ${t}` }
 }
 
@@ -54,7 +54,7 @@ function authHeaders(_pageIgnored = null) {
 }
 
 async function withToken(page, token) {
-  if (!token) throw new Error('No draft session token — run through Compose so fixture-seed runs')
+  if (!token) throw new Error('No action lifecycle session token — run through Compose so fixture-seed runs')
   await page.addInitScript((t) => {
     sessionStorage.setItem('changepreneurship_session_token', t)
   }, token)
@@ -100,7 +100,7 @@ async function waitForWorkerExecution(page, actionId) {
 async function setup(page) {
   // N0-1: API calls use headersFor() directly — no page navigation needed for auth.
   // withToken is still injected for any test that later calls page.goto().
-  await withToken(page, _draftToken)
+  await withToken(page, _actionToken)
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -592,7 +592,7 @@ test.describe('Suite 6 — P0-4: confirm-manual-execution must reject APPROVED (
 // ---------------------------------------------------------------------------
 // P2-1: Execution policy — connection check in execute response
 // ---------------------------------------------------------------------------
-test.describe('P2-1: execution_policy in execute response', () => {
+test.describe('@critical P2-1: execution_policy in execute response', () => {
 
   test('execute response includes execution_policy with execution_mode (P2-1)', async ({ page }) => {
     const seed = await seedLifecycleFixture(page)
@@ -644,7 +644,7 @@ test.describe('P2-1: execution_policy in execute response', () => {
   test('execute response execution_policy.blocked_reason is a string when not live (P2-1)', async ({ page }) => {
     const seed = await seedLifecycleFixture(page)
     const actionId = seed.proposed_action_id
-    if (!actionId) { test.skip(); return }
+    expect(actionId, 'required lifecycle fixture must provide an action id').toBeTruthy()
 
     await page.request.post(`/api/v1/actions/${actionId}/approve`, {
       headers: headersFor(),
@@ -655,11 +655,14 @@ test.describe('P2-1: execution_policy in execute response', () => {
       headers: headersFor(),
       data: { acknowledged_content_hash: seed.proposed_action?.content_hash },
     })
-    if (!execRes.ok()) { test.skip(); return }
+    expect(
+      execRes.ok(),
+      `execute must return its policy contract, got ${execRes.status()}`,
+    ).toBe(true)
 
     const body = await execRes.json()
     const policy = body.execution_policy
-    if (!policy) { test.skip(); return }
+    expect(policy, 'execute response must include execution_policy').toBeTruthy()
 
     // When execution is not live, blocked_reason must be a non-empty string
     if (policy.execution_mode !== 'LIVE_EXTERNAL_SEND') {
