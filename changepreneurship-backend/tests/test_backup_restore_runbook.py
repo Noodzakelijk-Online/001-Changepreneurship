@@ -384,20 +384,33 @@ def test_restore_drill_uses_a_deterministic_non_sensitive_sentinel():
     assert f'CREATE SCHEMA {drill.SENTINEL_SCHEMA}' in contents
 
 
-def test_postgres_tool_paths_are_resolved_once_to_absolute_paths(monkeypatch):
+def test_postgres_tool_paths_preserve_dispatching_symlinks(monkeypatch):
     drill = _load_drill_module()
     lookups = []
+    expected_paths = {
+        tool: os.path.abspath(os.path.join(str(ROOT), 'tools', tool))
+        for tool in drill.POSTGRES_TOOL_NAMES
+    }
+    common_wrapper = os.path.abspath(
+        os.path.join(str(ROOT), 'tools', 'pg_wrapper')
+    )
 
     def fake_which(tool):
         lookups.append(tool)
-        return os.path.join(str(ROOT), 'tools', tool)
+        return expected_paths[tool]
 
     monkeypatch.setattr(drill.shutil, 'which', fake_which)
+    monkeypatch.setattr(
+        drill.os.path,
+        'realpath',
+        lambda _path: common_wrapper,
+    )
 
     paths = drill._resolve_tool_paths()
 
     assert lookups == list(drill.POSTGRES_TOOL_NAMES)
-    assert set(paths) == set(drill.POSTGRES_TOOL_NAMES)
+    assert paths == expected_paths
+    assert common_wrapper not in paths.values()
     assert all(Path(path).is_absolute() for path in paths.values())
 
 

@@ -334,7 +334,9 @@ def _resolve_tool_paths() -> dict[str, str]:
             raise DrillError(
                 f"required PostgreSQL client tool {tool} is unavailable"
             )
-        paths[tool] = os.path.realpath(os.path.abspath(resolved))
+        # Ubuntu's PostgreSQL clients are dispatching symlinks to pg_wrapper;
+        # preserve each client basename so the wrapper selects the right tool.
+        paths[tool] = os.path.abspath(resolved)
     return paths
 
 

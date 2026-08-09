@@ -211,7 +211,7 @@ test('@phase116 completed deletion signs out and retains only minimal tab-scoped
   await expect.poll(() => page.evaluate(
     () => sessionStorage.getItem('changepreneurship_session_token'),
   )).toBeNull()
-  await page.getByRole('button', { name: 'Finish and clear this receipt' }).click()
+  await page.getByRole('button', { name: 'Clear browser copy' }).click()
   await expect(page).toHaveURL(/\/$/)
   await expect.poll(() => page.evaluate(
     storageKey => sessionStorage.getItem(storageKey),

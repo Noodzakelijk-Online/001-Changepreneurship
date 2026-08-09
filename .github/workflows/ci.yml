@@ -201,8 +201,9 @@ jobs:
               --set ON_ERROR_STOP=1 \
               --set target_database="$target_database" \
               --tuples-only \
-              --no-align \
-              --command "SELECT count(*) FROM pg_catalog.pg_database WHERE datname = :'target_database';"
+              --no-align <<'SQL'
+          SELECT count(*) FROM pg_catalog.pg_database WHERE datname = :'target_database';
+          SQL
           )"
           printf 'backup_restore_target_remaining=%s\n' "$remaining_targets" \
             | tee -a ../graphify-out/ci-postgres/backup-restore.log

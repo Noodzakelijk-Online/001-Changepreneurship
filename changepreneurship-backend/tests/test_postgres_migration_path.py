@@ -610,12 +610,14 @@ def test_ci_orders_postgres_integrity_and_uploads_cleanup_evidence():
         '              --set ON_ERROR_STOP=1 \\\n'
         '              --set target_database="$target_database" \\\n'
         '              --tuples-only \\\n'
-        '              --no-align \\\n'
-        '              --command "SELECT count(*) FROM pg_catalog.pg_database '
-        "WHERE datname = :'target_database';\"\n"
+        "              --no-align <<'SQL'\n"
+        "          SELECT count(*) FROM pg_catalog.pg_database WHERE datname = "
+        ":'target_database';\n"
+        '          SQL\n'
         '          )"'
     )
     assert drill_step.count(cleanup_probe) == 1
+    assert '--command "SELECT count(*) FROM pg_catalog.pg_database' not in drill_step
 
     upload_step = workflow.split(
         '      - name: Upload PostgreSQL verification evidence',
