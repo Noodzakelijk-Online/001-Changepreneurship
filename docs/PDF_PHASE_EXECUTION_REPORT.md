@@ -51,8 +51,8 @@ The previously open repository-controlled work now includes:
   `599.97s`, with the latest focused AI/auth/retention/credit selection at
   `168 passed` and with `pip check` and strict `pip-audit` passing;
 - frontend `197/197`, lint `0`, and a clean production dependency audit;
-- two path/hash/byte-identical host production builds (`103` files, `9,362,809` bytes each),
-  with only the existing `508.97 kB` chunk-size warning;
+- two path/hash/byte-identical host production builds (`103` files, `9,362,755` bytes each),
+  with only the existing `508.95 kB` chunk-size warning;
 - a `9`-service Compose configuration and successful four-service application
   image build;
 - release metadata `rc.2`, a parsed `6`-job workflow, and Node monitor `12`;

@@ -324,7 +324,7 @@
   AI/auth/retention/credit selection reports `168 passed`; `pip check` and strict
   dependency audit;
   frontend `197/197`, lint `0`, clean production audit; two byte-identical host
-  builds of `103` files / `9,362,809` bytes with only the existing `508.97 kB`
+  builds of `103` files / `9,362,755` bytes with only the existing `508.95 kB`
   warning; Compose config `9` and the four-service build; release `rc.2`,
   workflow parse `6`, Node monitor `12`, historical pre-late-race browser `668/2/0`, and responsive
   `5/5`.

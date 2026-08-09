@@ -245,7 +245,7 @@ claimed.
 | Latest focused backend selection | AI/auth/retention/credit: `168 passed` |
 | Python dependencies | `pip check` and strict dependency audit pass |
 | Frontend | `197/197` tests; lint `0`; production dependency audit clean |
-| Tracked frontend artifacts | Tracked `dist` contains `103` files / `9,362,809` bytes and matched an independent Vite build path-for-path, SHA-256-for-SHA-256, and byte-for-byte; only the existing non-blocking `508.97 kB` chunk warning remains |
+| Tracked frontend artifacts | Tracked `dist` contains `103` files / `9,362,755` bytes and matched an independent Vite build path-for-path, SHA-256-for-SHA-256, and byte-for-byte; only the existing non-blocking `508.95 kB` chunk warning remains |
 | Compose | Configuration resolves `9` services; four-service application build passes |
 | Release/workflow/monitor | Release metadata `0.1.0-rc.2`; workflow parse `6` jobs; Node CI-monitor `12` tests |
 | Live governance query | Verifier exit `2`: branch protection could not be proven with available external access; configuration state is not inferred |

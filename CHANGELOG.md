@@ -128,8 +128,8 @@ freeze, tag, and release evidence remains out-of-band._
   the latest focused AI/auth/retention/credit selection passed `168`, and
   `pip check` plus the strict dependency audit pass.
 - Frontend: `197/197` tests, `0` lint findings, clean production audit, and two
-  byte-identical host builds of `103` files / `9,362,809` bytes. The existing
-  `508.97 kB` chunk-size warning remains non-blocking.
+  byte-identical host builds of `103` files / `9,362,755` bytes. The existing
+  `508.95 kB` chunk-size warning remains non-blocking.
 - Runtime/release: Compose resolves `9` services and the four-service build
   passes; release metadata is `0.1.0-rc.2`; workflow parsing finds `6` jobs; the
   Node CI-monitor suite passes `12` tests. The live governance verifier exits

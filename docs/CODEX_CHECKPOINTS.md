@@ -285,8 +285,8 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
   AI/auth/retention/credit selection reports `168 passed`; `pip check` and the strict
   dependency audit pass.
 - Frontend passes `197/197`, lint `0`, and a clean production audit. Two host
-  builds are byte-identical at `103` files / `9,362,809` bytes; only the
-  existing non-blocking `508.97 kB` chunk warning remains.
+  builds are byte-identical at `103` files / `9,362,755` bytes; only the
+  existing non-blocking `508.95 kB` chunk warning remains.
 - Compose resolves `9` services and the four-service application build passes.
   Release metadata is `0.1.0-rc.2`, workflow parsing finds `6` jobs, and the
   Node CI-monitor suite passes `12` tests. The live governance verifier exits

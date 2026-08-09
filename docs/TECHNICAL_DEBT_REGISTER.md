@@ -29,8 +29,8 @@ external phase exits are not hidden here as long-term technical debt.
   audit; historical pre-late-race browser reports `668 passed / 2 conditional skips / 0 failed` plus
   responsive `5/5`.
 - Artifact and release plumbing is **PASS**: tracked `dist` contains `103` files
-  / `9,362,809` bytes and matched an independent Vite build path-for-path,
-  SHA-256-for-SHA-256, and byte-for-byte, with the existing `508.97 kB` warning. Compose resolves `9` services and
+  / `9,362,755` bytes and matched an independent Vite build path-for-path,
+  SHA-256-for-SHA-256, and byte-for-byte, with the existing `508.95 kB` warning. Compose resolves `9` services and
   the four-service build passes; release metadata `rc.2`, workflow parse `6`
   jobs, and Node monitor `12` pass.
 - The current external-evidence focused selection passes `94/94`.

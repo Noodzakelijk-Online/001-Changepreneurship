@@ -11,8 +11,8 @@ focused account-deletion race file passes `5/5`. Backend/frontend aggregates are
 include Python 3.12 `2,259 passed / 70 skipped / 0 failed` in `599.97s` and a
 latest focused AI/auth/retention/credit selection of `168 passed`. Frontend
 passes `197/197`, lint `0`, and a clean
-production audit; two host builds are byte-identical (`103` files / `9,362,809`
-bytes) with only the existing `508.97 kB` warning. Compose resolves `9` services
+production audit; two host builds are byte-identical (`103` files / `9,362,755`
+bytes) with only the existing `508.95 kB` warning. Compose resolves `9` services
 and the four-service build passes. Release metadata `rc.2`, workflow parse `6`
 jobs, Node monitor `12`, dependency checks, historical full Playwright `670` total / `668`
 passed / `2` intentional conditional skips / `0` failures, standalone visual

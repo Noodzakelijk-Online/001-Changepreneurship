@@ -135,7 +135,7 @@ Sanitized evidence must be stored outside source control and validated with
 | Backend aggregate | **PASS** on Python 3.12: `2,259 passed / 70 skipped / 0 failed` in `599.97s`; latest focused AI/auth/retention/credit selection: `168 passed` |
 | Python dependencies | **PASS**: `pip check` and strict `pip-audit` |
 | Frontend | **PASS**: `197/197` tests, lint `0`, production audit clean |
-| Deterministic host builds | **PASS**: two identical builds, `103` files and `9,362,809` bytes each; the existing `508.97 kB` chunk-size warning remains non-blocking |
+| Deterministic host builds | **PASS**: two identical builds, `103` files and `9,362,755` bytes each; the existing `508.95 kB` chunk-size warning remains non-blocking |
 | Compose | **PASS**: configuration resolves `9` services and the four-service application build completes |
 | Release/workflow/runtime checks | **PASS**: release metadata `rc.2`, workflow parse `6` jobs, Node monitor `12` |
 | Browser fixture isolation | **PASS**: focused backend configuration/dependency selection `37 passed`; immutable `draft_phase3` and mutable `action_lifecycle` use separate seeded accounts and tokens |
