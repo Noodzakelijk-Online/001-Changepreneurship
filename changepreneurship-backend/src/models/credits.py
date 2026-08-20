@@ -14,6 +14,7 @@ Pricing constants (CEO §8.1, worked examples 19883-19908):
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal, DecimalException, ROUND_HALF_UP
 
 from src.models.assessment import db
 
@@ -38,15 +39,71 @@ STATUS_REFUNDED = 'REFUNDED'
 STATUS_FAILED = 'FAILED'
 STATUS_CREDITED = 'CREDITED'
 
+AI_INSIGHTS_ATTEMPT_PREFIX = 'ai-insights-attempt:v1:'
+AI_INSIGHTS_CREDIT_DESCRIPTION = 'AI Insights Report token usage'
+
+CHECKOUT_STATUS_CREATING = 'CREATING'
+CHECKOUT_STATUS_OPEN = 'OPEN'
+CHECKOUT_STATUS_CREDITED = 'CREDITED'
+CHECKOUT_STATUS_EXPIRED = 'EXPIRED'
+CHECKOUT_STATUS_FAILED = 'FAILED'
+CHECKOUT_STATUS_RECONCILIATION_REQUIRED = 'RECONCILIATION_REQUIRED'
+CHECKOUT_STATUS_PARTIALLY_REVERSED = 'PARTIALLY_REVERSED'
+CHECKOUT_STATUS_REVERSED = 'REVERSED'
+CHECKOUT_BLOCKING_STATUSES = (
+    CHECKOUT_STATUS_CREATING,
+    CHECKOUT_STATUS_OPEN,
+    CHECKOUT_STATUS_RECONCILIATION_REQUIRED,
+)
+
 # A one-time introduction lets a founder experience a transparent receipt. It
 # is not a recurring subscription allowance and never unlocks feature tiers.
 INTRODUCTORY_CREDITS = 50
 
 
+def public_credit_description(description: str | None) -> str | None:
+    """Hide internal attempt-fence keys from founder-facing receipts."""
+    if (
+        isinstance(description, str)
+        and description.startswith(AI_INSIGHTS_ATTEMPT_PREFIX)
+    ):
+        return AI_INSIGHTS_CREDIT_DESCRIPTION
+    return description
+
+
 def billed_credits_for(actual_cost_eur: float) -> int:
-    """actual cost (EUR) -> credits to charge, per the CEO markup formula."""
-    billed_eur = max(0.0, actual_cost_eur) * MARKUP_MULTIPLIER
-    return round(billed_eur / CREDIT_VALUE_EUR)
+    """Convert attributable EUR cost to credits with deterministic rounding.
+
+    Exact zero remains free.  Every positive finite provider cost consumes at
+    least one credit so small calls cannot silently bypass metering.  String
+    conversion avoids importing binary-float artifacts into the commercial
+    rounding boundary.
+    """
+    if isinstance(actual_cost_eur, bool):
+        raise ValueError('Actual usage cost must be finite and non-negative')
+    try:
+        cost = Decimal(str(actual_cost_eur))
+    except (DecimalException, TypeError, ValueError) as exc:
+        raise ValueError(
+            'Actual usage cost must be finite and non-negative'
+        ) from exc
+    if not cost.is_finite() or cost < 0:
+        raise ValueError('Actual usage cost must be finite and non-negative')
+    if cost == 0:
+        return 0
+    try:
+        raw_credits = (
+            cost * Decimal(str(MARKUP_MULTIPLIER))
+            / Decimal(str(CREDIT_VALUE_EUR))
+        )
+        rounded = int(
+            raw_credits.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+        )
+    except (DecimalException, OverflowError, ValueError) as exc:
+        raise ValueError(
+            'Actual usage cost must be finite and non-negative'
+        ) from exc
+    return max(1, rounded)
 
 
 class CreditAccount(db.Model):
@@ -71,12 +128,227 @@ class CreditAccount(db.Model):
         }
 
 
+class CreditCheckoutIntent(db.Model):
+    """Durable local counterpart of one Stripe-hosted credit Checkout Session."""
+    __tablename__ = 'credit_checkout_intent'
+    __table_args__ = (
+        db.UniqueConstraint(
+            'checkout_key',
+            name='uq_credit_checkout_intent_checkout_key',
+        ),
+        db.UniqueConstraint(
+            'provider_session_id',
+            name='uq_credit_checkout_intent_provider_session_id',
+        ),
+        db.CheckConstraint(
+            'credits > 0',
+            name='ck_credit_checkout_intent_positive_credits',
+        ),
+        db.CheckConstraint(
+            'amount_cents > 0',
+            name='ck_credit_checkout_intent_positive_amount',
+        ),
+        db.CheckConstraint(
+            'reversed_amount_cents >= 0 '
+            'AND reversed_amount_cents <= amount_cents',
+            name='ck_credit_checkout_intent_reversed_amount',
+        ),
+        db.CheckConstraint(
+            'reversed_credits >= 0 AND reversed_credits <= credits',
+            name='ck_credit_checkout_intent_reversed_credits',
+        ),
+        db.CheckConstraint(
+            "status IN ('CREATING', 'OPEN', 'CREDITED', 'EXPIRED', "
+            "'FAILED', 'RECONCILIATION_REQUIRED', "
+            "'PARTIALLY_REVERSED', 'REVERSED')",
+            name='ck_credit_checkout_intent_status',
+        ),
+        db.Index(
+            'ix_credit_checkout_intent_user_status',
+            'user_id',
+            'status',
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    checkout_key = db.Column(db.String(64), nullable=False)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            'user.id',
+            name='fk_credit_checkout_intent_user_id',
+            ondelete='SET NULL',
+        ),
+        nullable=True,
+    )
+    credits = db.Column(db.Integer, nullable=False)
+    amount_cents = db.Column(db.Integer, nullable=False)
+    currency = db.Column(db.String(3), nullable=False, default='eur')
+    status = db.Column(
+        db.String(32),
+        nullable=False,
+        default=CHECKOUT_STATUS_CREATING,
+    )
+    provider_session_id = db.Column(db.String(255), nullable=True)
+    provider_payment_intent_id = db.Column(
+        db.String(255),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
+    provider_charge_id = db.Column(
+        db.String(255),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
+    provider_livemode = db.Column(db.Boolean, nullable=True)
+    reversed_amount_cents = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0,
+    )
+    reversed_credits = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0,
+    )
+    reconciliation_required = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+    )
+    expires_at = db.Column(db.DateTime, nullable=False)
+    resolved_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+    )
+
+
+class CreditPurchaseAdjustment(db.Model):
+    """Minimal semantic Refund/Dispute state for one credit purchase.
+
+    Provider payloads are never retained.  The direct owner link exists only
+    while the account is active and is nulled during erasure; the opaque
+    checkout link remains for late financial reconciliation.
+    """
+    __tablename__ = 'credit_purchase_adjustment'
+    __table_args__ = (
+        db.UniqueConstraint(
+            'provider_object_id',
+            name='uq_credit_purchase_adjustment_provider_object_id',
+        ),
+        db.CheckConstraint(
+            "kind IN ('REFUND', 'DISPUTE')",
+            name='ck_credit_purchase_adjustment_kind',
+        ),
+        db.CheckConstraint(
+            'amount_cents > 0',
+            name='ck_credit_purchase_adjustment_positive_amount',
+        ),
+        db.CheckConstraint(
+            'effective_amount_cents >= 0 '
+            'AND effective_amount_cents <= amount_cents',
+            name='ck_credit_purchase_adjustment_effective_amount',
+        ),
+        db.Index(
+            'ix_credit_purchase_adjustment_intent_kind',
+            'checkout_intent_id',
+            'kind',
+        ),
+        db.Index(
+            'ix_credit_purchase_adjustment_user_created',
+            'user_id',
+            'created_at',
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    checkout_intent_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            'credit_checkout_intent.id',
+            name='fk_credit_purchase_adjustment_checkout_intent_id',
+            ondelete='RESTRICT',
+        ),
+        nullable=False,
+    )
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            'user.id',
+            name='fk_credit_purchase_adjustment_user_id',
+            ondelete='SET NULL',
+        ),
+        nullable=True,
+    )
+    provider_object_id = db.Column(db.String(255), nullable=False)
+    provider_charge_id = db.Column(db.String(255), nullable=True, index=True)
+    kind = db.Column(db.String(16), nullable=False)
+    status = db.Column(db.String(64), nullable=False)
+    amount_cents = db.Column(db.Integer, nullable=False)
+    effective_amount_cents = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0,
+    )
+    is_active = db.Column(db.Boolean, nullable=False, default=False)
+    provider_event_id = db.Column(db.String(255), nullable=False)
+    last_event_created = db.Column(db.BigInteger, nullable=False, default=0)
+    last_financial_event_created = db.Column(
+        db.BigInteger,
+        nullable=False,
+        default=0,
+    )
+    last_financial_event_type = db.Column(db.String(64), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+    )
+
+
+class StripeWebhookEvent(db.Model):
+    """Transactional inbox entry for one verified Stripe Event delivery."""
+    __tablename__ = 'stripe_webhook_event'
+
+    event_id = db.Column(db.String(255), primary_key=True)
+    event_type = db.Column(db.String(128), nullable=False)
+    livemode = db.Column(db.Boolean, nullable=False)
+    event_created = db.Column(db.BigInteger, nullable=False, default=0)
+    result = db.Column(db.JSON, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    processed_at = db.Column(db.DateTime, nullable=True)
+
+
 class CreditLedgerEntry(db.Model):
     """
     Immutable usage record — CEO §8.1 "usage ledger / receipt schema" (19736-19754).
     One row per metered action, whether it succeeded, failed, or was refunded.
     """
     __tablename__ = 'credit_ledger_entry'
+    __table_args__ = (
+        db.Index(
+            'ix_credit_ledger_entry_user_created_id',
+            'user_id',
+            'created_at',
+            'id',
+        ),
+        db.CheckConstraint(
+            'reversed_credits >= 0',
+            name='ck_credit_ledger_entry_reversed_credits',
+        ),
+        db.CheckConstraint(
+            'reversed_amount_cents >= 0',
+            name='ck_credit_ledger_entry_reversed_amount',
+        ),
+    )
 
     id               = db.Column(db.Integer, primary_key=True)
     user_id          = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
@@ -92,17 +364,31 @@ class CreditLedgerEntry(db.Model):
     payment_provider = db.Column(db.String(40), nullable=True)
     provider_reference = db.Column(db.String(255), nullable=True, unique=True, index=True)
     billed_credits   = db.Column(db.Integer, nullable=False, default=0)
+    reversed_credits = db.Column(db.Integer, nullable=False, default=0)
+    reversed_amount_cents = db.Column(db.Integer, nullable=False, default=0)
     balance_after    = db.Column(db.Integer, nullable=False)
     status           = db.Column(db.String(20), nullable=False, default=STATUS_CHARGED)
     created_at       = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
     refunded_at      = db.Column(db.DateTime, nullable=True)
 
     def to_dict(self) -> dict:
+        purchased_credits = (
+            abs(self.billed_credits)
+            if self.payment_provider and self.status == STATUS_CREDITED
+            else None
+        )
+        reversal_status = None
+        if purchased_credits is not None and self.reversed_credits:
+            reversal_status = (
+                CHECKOUT_STATUS_REVERSED
+                if self.reversed_credits >= purchased_credits
+                else CHECKOUT_STATUS_PARTIALLY_REVERSED
+            )
         return {
             'id': self.id,
             'action_type': self.action_type,
             'category': self.category,
-            'description': self.description,
+            'description': public_credit_description(self.description),
             'actual_cost_eur': self.actual_cost_eur,
             'input_tokens': self.input_tokens,
             'output_tokens': self.output_tokens,
@@ -111,6 +397,14 @@ class CreditLedgerEntry(db.Model):
             'payment_provider': self.payment_provider,
             'provider_reference': self.provider_reference,
             'billed_credits': self.billed_credits,
+            'reversed_credits': self.reversed_credits,
+            'reversed_amount_eur': self.reversed_amount_cents / 100,
+            'net_credited_credits': (
+                purchased_credits - self.reversed_credits
+                if purchased_credits is not None
+                else None
+            ),
+            'reversal_status': reversal_status,
             'balance_after': self.balance_after,
             'status': self.status,
             'created_at': self.created_at.isoformat() if self.created_at else None,

@@ -67,3 +67,38 @@ def test_credit_reconciliation_adds_paid_credit_grants(app):
     with app.app_context():
         account = credit_service.get_or_create_account(user_id)
         assert account.balance == 150
+
+
+def test_credit_reconciliation_restores_only_net_unreversed_purchase_credits(app):
+    with app.app_context():
+        user = User(
+            username='reconcile-reversal-owner',
+            email='reconcile-reversal@example.com',
+            password_hash='hashed',
+        )
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+        credit_service.grant_paid_credits(
+            user_id,
+            credits=100,
+            amount_eur=10.0,
+            provider='stripe',
+            provider_reference='reconcile-reversed-reference',
+        )
+        entry = CreditLedgerEntry.query.filter_by(
+            provider_reference='reconcile-reversed-reference'
+        ).one()
+        entry.reversed_credits = 40
+        entry.reversed_amount_cents = 400
+        account = credit_service.get_or_create_account(user_id)
+        account.balance = 0
+        db.session.commit()
+
+    repair = app.test_cli_runner().invoke(
+        args=['reconcile-credits', '--apply', '--confirm', 'RECONCILE_CREDITS']
+    )
+
+    assert repair.exit_code == 0
+    with app.app_context():
+        assert credit_service.get_or_create_account(user_id).balance == 110

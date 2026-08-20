@@ -1,0 +1,3323 @@
+{
+  "schema_version": 1,
+  "contracts": [
+    {
+      "method": "POST",
+      "path": "/api/ai-adoption/assess-readiness",
+      "endpoint": "ai_adoption.assess_readiness",
+      "usage_class": "acceptance_only",
+      "owner": "ai_adoption",
+      "consumer": "Legacy session-based AI-adoption tools that score a founder's business profile before opportunity selection.",
+      "retention_reason": "This step computes data, technical-infrastructure, team-capability, financial-readiness, and strategic-alignment scores, then stores the result as the owner-bound ai_readiness session artifact.",
+      "retirement_condition": "Remove it with AIAdoptionRoadmap once the session-based AI-adoption flow and its security regression suite are decommissioned.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai-adoption/assess-readiness",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai-adoption/complete-analysis",
+      "endpoint": "ai_adoption.get_complete_analysis",
+      "usage_class": "acceptance_only",
+      "owner": "ai_adoption",
+      "consumer": "Legacy AI-adoption report clients that assemble the current session's readiness, opportunity, and implementation-roadmap results.",
+      "retention_reason": "The response is the only compatibility view that joins all three AI-adoption session artifacts with an analysis timestamp.",
+      "retirement_condition": "Remove it after callers stop using the session aggregate and AIAdoptionRoadmap no longer writes ai_readiness, ai_opportunities, or ai_roadmap session keys.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai-adoption/complete-analysis",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-adoption/create-roadmap",
+      "endpoint": "ai_adoption.create_roadmap",
+      "usage_class": "acceptance_only",
+      "owner": "ai_adoption",
+      "consumer": "Legacy AI-adoption planners that turn selected opportunities and business constraints into an implementation sequence.",
+      "retention_reason": "The handler preserves constraint-aware initiatives, investment estimates, risks, and success factors for the session report.",
+      "retirement_condition": "Remove it when AIAdoptionRoadmap planning is withdrawn and no supported integration reads the ai_roadmap session artifact.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai-adoption/create-roadmap",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-adoption/identify-opportunities",
+      "endpoint": "ai_adoption.identify_opportunities",
+      "usage_class": "acceptance_only",
+      "owner": "ai_adoption",
+      "consumer": "Legacy AI-adoption tools that rank industry-specific automation and intelligence opportunities for a submitted business profile.",
+      "retention_reason": "The route keeps the opportunity-identification step available before a client chooses initiatives for roadmap generation.",
+      "retirement_condition": "Remove it when the session-based opportunity selector is retired and no supported client submits profiles to AIAdoptionRoadmap.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai-adoption/identify-opportunities",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/consensus",
+      "endpoint": "ai.get_consensus",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated legacy consensus callers receive an HTTP 410 tombstone directing them to POST /api/ai/insights-report; no live provider or credit path remains.",
+      "retention_reason": "Retain GET /api/ai/consensus only as an authenticated retirement tombstone so legacy callers fail closed without unmetered provider spend.",
+      "retirement_condition": "Remove the consensus tombstone after all consensus callers use POST /api/ai/insights-report and its deprecation window closes.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_external_error_privacy.py::test_legacy_consensus_routes_cannot_dispatch_or_bypass_credits",
+        "concrete_path": "/api/ai/consensus",
+        "expected_statuses": [
+          401
+        ],
+        "authenticated_expected_status": 410
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/context",
+      "endpoint": "ai.get_ai_context",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated transparency and support tools that show a founder the canonical venture context supplied to AI generation.",
+      "retention_reason": "The route exposes the owner-scoped context, prompt rendering, and governance metadata needed to explain downstream AI output.",
+      "retirement_condition": "Remove it only after metered AI responses expose equivalent context provenance and all debugging workflows use that replacement.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/context",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/dashboard/executive-summary",
+      "endpoint": "ai.get_dashboard_executive_summary",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated legacy dashboard executive-summary callers receive an HTTP 410 tombstone directing them to POST /api/ai/insights-report; no live provider or credit path remains.",
+      "retention_reason": "Retain GET /api/ai/dashboard/executive-summary only as an authenticated retirement tombstone so legacy callers fail closed without unmetered provider spend.",
+      "retirement_condition": "Remove the dashboard executive-summary tombstone after its callers use POST /api/ai/insights-report and its deprecation window closes.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_external_error_privacy.py::test_legacy_consensus_routes_cannot_dispatch_or_bypass_credits",
+        "concrete_path": "/api/ai/dashboard/executive-summary",
+        "expected_statuses": [
+          401
+        ],
+        "authenticated_expected_status": 410
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/executive-summary",
+      "endpoint": "ai.get_executive_summary",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Authenticated legacy direct executive-summary callers receive an HTTP 410 tombstone directing them to POST /api/ai/insights-report; no live provider or credit path remains.",
+      "retention_reason": "Retain GET /api/ai/executive-summary only as an authenticated retirement tombstone so legacy callers fail closed without unmetered provider spend.",
+      "retirement_condition": "Remove the direct executive-summary tombstone after its callers use POST /api/ai/insights-report and its deprecation window closes.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_external_error_privacy.py::test_legacy_consensus_routes_cannot_dispatch_or_bypass_credits",
+        "concrete_path": "/api/ai/executive-summary",
+        "expected_statuses": [
+          401
+        ],
+        "authenticated_expected_status": 410
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/insights-report",
+      "endpoint": "ai.get_insights_report",
+      "usage_class": "acceptance_only",
+      "owner": "ai",
+      "consumer": "Legacy report callers that still issue GET and need a deterministic 405 response directing generation to the metered POST method.",
+      "retention_reason": "Keeping the method guard prevents report generation through a read request while preserving an explicit migration signal.",
+      "retirement_condition": "Remove GET from the route after published clients use POST /api/ai/insights-report exclusively and the GET-method regression test is retired.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/insights-report",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/recommendations/<int:user_id>",
+      "endpoint": "ai_recommendations.get_recommendations",
+      "usage_class": "acceptance_only",
+      "owner": "ai_recommendations",
+      "consumer": "Authenticated founder-guidance clients that request the current user's deterministic recommendations from saved assessment data.",
+      "retention_reason": "The route supplies local recommendations without dispatching an AI provider or charging credits, while enforcing self-only access.",
+      "retirement_condition": "Remove it after recommendation consumers use GET /api/v1/actions/recommended and parity for assessment-derived priorities is verified.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/recommendations/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/recommendations/action-plan/<int:user_id>",
+      "endpoint": "ai_recommendations.get_action_plan",
+      "usage_class": "acceptance_only",
+      "owner": "ai_recommendations",
+      "consumer": "Authenticated action-planning clients that convert the current user's assessment-derived recommendations into ordered next steps.",
+      "retention_reason": "This compatibility view provides a local action plan without provider calls or credit spend and rejects cross-user identifiers.",
+      "retirement_condition": "Remove it after action-plan consumers move to the canonical Action Center recommendation and proposal workflow.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/ai/recommendations/action-plan/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/analytics/dashboard/entrepreneur-profile",
+      "endpoint": "analytics.get_entrepreneur_profile",
+      "usage_class": "acceptance_only",
+      "owner": "analytics",
+      "consumer": "The dashboardDataLoader profile source, which composes the configured API base with this path before calling its injected fetch transport.",
+      "retention_reason": "The dashboard needs the authenticated founder's profile completeness, experience, goals, strengths, and risk summary independently of the other dashboard sources.",
+      "retirement_condition": "Remove it only after dashboardDataLoader stops requesting the profile source and an owner-scoped replacement supplies the same profile analytics.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/analytics/dashboard/entrepreneur-profile",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/analytics/dashboard/overview",
+      "endpoint": "analytics.get_dashboard_overview",
+      "usage_class": "acceptance_only",
+      "owner": "analytics",
+      "consumer": "The dashboardDataLoader metrics source, which composes the configured API base with this path before calling its injected fetch transport.",
+      "retention_reason": "The dashboard overview provides the authenticated founder's aggregate phase progress, recent activity, completion percentage, and generated insights.",
+      "retirement_condition": "Remove it only after dashboardDataLoader stops requesting the metrics source and a canonical dashboard endpoint has verified field parity.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/analytics/dashboard/overview",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/analytics/dashboard/progress-history",
+      "endpoint": "analytics.get_progress_history",
+      "usage_class": "acceptance_only",
+      "owner": "analytics",
+      "consumer": "The dashboardDataLoader progressHistory source, which composes the configured API base with this path before calling its injected fetch transport.",
+      "retention_reason": "The dashboard uses this bounded daily series to render response activity and completed-phase history separately from the current overview.",
+      "retirement_condition": "Remove it only after dashboardDataLoader drops the progressHistory source and its replacement preserves bounded owner-scoped history.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/analytics/dashboard/progress-history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment/<phase_id>/questions",
+      "endpoint": "assessment.get_phase_questions",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Legacy phase-questionnaire clients that probe whether a phase is supported and how many frontend-owned questions it contains.",
+      "retention_reason": "The contract preserves phase availability metadata while making clear that question text remains owned by the frontend.",
+      "retirement_condition": "Remove it after every questionnaire reads phase support from the canonical phase schema and no client probes this metadata route.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/placeholder/questions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/assessment/<phase_id>/submit",
+      "endpoint": "assessment.submit_phase_assessment",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Legacy Phase 2-7 questionnaire clients that submit keyed responses and require assessment-to-canonical-artifact bridging.",
+      "retention_reason": "The handler validates the active question set, persists responses, records owner events, and runs the canonical bridge on completion.",
+      "retirement_condition": "Remove it after all callers use POST /api/v1/phase2/submit through POST /api/v1/phase7/submit and the generic questionnaire bridge has no callers.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/placeholder/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/assessment/profile/update",
+      "endpoint": "assessment.update_profile",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "ProfileSettings submits edited founder profile fields through the AuthContext-provided ApiService instance.",
+      "retention_reason": "The profile settings workflow needs this authenticated owner-scoped write to persist identity, experience, goals, strengths, and support preferences.",
+      "retirement_condition": "Remove it only after ProfileSettings uses a replacement profile-write contract and persisted field parity plus owner authorization are verified.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/profile/update",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment/responses",
+      "endpoint": "assessment.get_current_user_responses",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Legacy assessment-history clients that read a bounded page of the authenticated founder's raw response values.",
+      "retention_reason": "This self-scoped compatibility view preserves response-level history for clients that do not hold individual assessment identifiers.",
+      "retirement_condition": "Remove it after response-history consumers use per-assessment response reads or canonical phase-history endpoints exclusively.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/responses",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment/responses/user/<int:user_id>",
+      "endpoint": "assessment.get_user_responses",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Legacy self-service assessment clients that request the authenticated user's responses grouped by phase through an explicit user ID.",
+      "retention_reason": "The route preserves the detailed question, response type, timestamps, and phase grouping while forbidding cross-user reads.",
+      "retirement_condition": "Remove it after explicit-user callers migrate to GET /api/assessment/responses and the user-ID alias has no supported integrations.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/responses/user/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/assessment/sync-all",
+      "endpoint": "assessment.sync_all_assessments",
+      "usage_class": "acceptance_only",
+      "owner": "assessment",
+      "consumer": "Legacy dashboard and restore clients that need a bounded, frontend-shaped snapshot of all assessments for the signed-in founder.",
+      "retention_reason": "The response preserves aggregate completion counts and assessment records used to reconcile older client-side assessment state.",
+      "retirement_condition": "Remove it after restore flows use /api/assessment/phases plus canonical venture state and no longer consume the sync-all shape.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/assessment/sync-all",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/dashboard/complete-user/create",
+      "endpoint": "dashboard.create_complete_user",
+      "usage_class": "acceptance_only",
+      "owner": "dashboard",
+      "consumer": "Authenticated non-production fixture operators that create one fully populated founder for dashboard and export verification.",
+      "retention_reason": "The route retains the complete-user generator behind the explicit test-helper guard so production cannot fabricate founder success.",
+      "retirement_condition": "Remove it when complete-founder fixtures are created solely through isolated test factories and CompleteUserGenerator is deleted.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/complete-user/create",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/dashboard/executive-summary",
+      "endpoint": "dashboard.get_executive_summary",
+      "usage_class": "acceptance_only",
+      "owner": "dashboard",
+      "consumer": "Legacy dashboard clients that render the authenticated founder's cached assessment, profile, readiness, and recommendation summary.",
+      "retention_reason": "The contract preserves the dashboard-specific executive-summary shape and its Redis-backed fallback behavior.",
+      "retirement_condition": "Remove it after dashboard consumers use GET /api/v1/venture/cockpit and required executive-summary fields have verified parity.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/executive-summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/dashboard/health",
+      "endpoint": "dashboard.dashboard_health_check",
+      "usage_class": "external_boundary",
+      "owner": "dashboard",
+      "consumer": "Deployment and service-monitoring probes that verify the dashboard service can reach its database-backed data path.",
+      "retention_reason": "This public boundary verifies database connectivity and exercises dashboard fallback-data generation without requiring a founder session.",
+      "retirement_condition": "Remove it after all dashboard probes target /api/readiness and that probe covers the dashboard dependency signal used by operators.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/health",
+        "expected_statuses": [
+          200
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/dashboard/test-data/cleanup",
+      "endpoint": "dashboard.cleanup_test_data",
+      "usage_class": "acceptance_only",
+      "owner": "dashboard",
+      "consumer": "Authenticated non-production fixture operators that purge dashboard records produced by the test-data generator.",
+      "retention_reason": "The guarded cleanup contract lets integration suites reverse deterministic dashboard fixtures without exposing production deletion.",
+      "retirement_condition": "Remove it when dashboard fixtures are isolated per test and TestDataGenerator cleanup is no longer part of any non-production runbook.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/test-data/cleanup",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/dashboard/test-data/create",
+      "endpoint": "dashboard.create_test_data",
+      "usage_class": "acceptance_only",
+      "owner": "dashboard",
+      "consumer": "Authenticated non-production fixture operators that seed comprehensive dashboard scenarios for integration checks.",
+      "retention_reason": "The handler retains deterministic dashboard data setup behind the environment test-helper gate.",
+      "retirement_condition": "Remove it when all dashboard integration tests build fixtures directly and the guarded TestDataGenerator entry point is unused.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/dashboard/test-data/create",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/data/import/resume",
+      "endpoint": "data_import.upload_resume",
+      "usage_class": "acceptance_only",
+      "owner": "data_import",
+      "consumer": "ProfileSettings sends the founder-selected resume through the AuthContext-provided ApiService uploadResume method.",
+      "retention_reason": "The profile workflow needs this authenticated multipart boundary for validated resume parsing and owner-scoped suggested-profile updates.",
+      "retirement_condition": "Remove it only after ProfileSettings removes resume import or migrates to a replacement upload contract with equivalent validation, privacy, and recovery behavior.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/data/import/resume",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/enhanced-assessment/complete-phase",
+      "endpoint": "enhanced_assessment.complete_phase",
+      "usage_class": "acceptance_only",
+      "owner": "enhanced_assessment",
+      "consumer": "Legacy enhanced-assessment wizards that score one session phase and advance the in-session current-phase pointer.",
+      "retention_reason": "The route preserves phase scoring, insights, recommendations, and session accumulation for the older multi-phase engine.",
+      "retirement_condition": "Remove it with EnhancedAssessmentEngine after supported clients use POST /api/v1/phase2/submit through POST /api/v1/phase7/submit.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/enhanced-assessment/complete-phase",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/enhanced-assessment/final-results",
+      "endpoint": "enhanced_assessment.get_final_results",
+      "usage_class": "acceptance_only",
+      "owner": "enhanced_assessment",
+      "consumer": "Legacy enhanced-assessment wizards that aggregate the session's phase results into an overall completion result.",
+      "retention_reason": "This endpoint finalizes the in-session assessment with overall scores, recommendations, and a completion timestamp.",
+      "retirement_condition": "Remove it once the enhanced session workflow is decommissioned and final assessment output comes only from canonical phase reports.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/enhanced-assessment/final-results",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/enhanced-assessment/start",
+      "endpoint": "enhanced_assessment.start_assessment",
+      "usage_class": "acceptance_only",
+      "owner": "enhanced_assessment",
+      "consumer": "Legacy enhanced-assessment wizards that initialize a session-owned assessment for the authenticated founder.",
+      "retention_reason": "The start contract enforces user ownership before creating the older comprehensive assessment state.",
+      "retirement_condition": "Remove it after no supported client initializes EnhancedAssessmentEngine and all assessment starts use canonical phase endpoints.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/enhanced-assessment/start",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/enhanced-assessment/status",
+      "endpoint": "enhanced_assessment.get_assessment_status",
+      "usage_class": "acceptance_only",
+      "owner": "enhanced_assessment",
+      "consumer": "Legacy enhanced-assessment wizards that restore the authenticated founder's current in-session phase and accumulated results.",
+      "retention_reason": "The status read keeps the older wizard resumable without exposing another founder's session state.",
+      "retirement_condition": "Remove it together with the enhanced_assessment session key once the legacy wizard and its route-security tests are retired.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/enhanced-assessment/status",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "endpoint": "health",
+      "usage_class": "external_boundary",
+      "owner": "platform_operations",
+      "consumer": "Compose health checks, deployment smoke tests, and external availability monitors that verify the API process without authentication.",
+      "retention_reason": "Operators require a side-effect-free liveness boundary that distinguishes a running Flask process from database-backed readiness.",
+      "retirement_condition": "Remove it only after every health check and monitor moves to a named replacement liveness endpoint and deployment configuration is updated atomically.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/health",
+        "expected_statuses": [
+          200
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/create",
+      "endpoint": "mind_mapping.create_mind_map",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Legacy editable-mind-map clients that initialize a session-owned business-strategy graph from a founder's idea.",
+      "retention_reason": "The route preserves manual map creation, node initialization, and completion tracking not offered by the computed v1 graph.",
+      "retirement_condition": "Remove it after legacy editable maps are withdrawn and all map views use GET /api/v1/mind-map.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/create",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/create-connection",
+      "endpoint": "mind_mapping.create_connection",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Legacy editable-mind-map clients that add a weighted relationship between two nodes in the founder's owned map.",
+      "retention_reason": "This contract preserves ownership-checked manual connections and recalculates their relationship strength.",
+      "retirement_condition": "Remove it when manual graph editing is discontinued and the canonical /api/v1/mind-map graph is the only supported representation.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/create-connection",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/create-scenario",
+      "endpoint": "mind_mapping.create_scenario",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Legacy strategy-scenario clients that clone an owned mind map into a named projection with risks and opportunities.",
+      "retention_reason": "The route retains scenario modeling on top of the session-owned editable graph.",
+      "retirement_condition": "Remove it when editable-map scenario modeling is explicitly retired and no supported client reads its scenario artifacts.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/create-scenario",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/export-business-plan",
+      "endpoint": "mind_mapping.export_business_plan",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Legacy mind-map clients that transform an owned editable graph into the older structured business-plan payload.",
+      "retention_reason": "This endpoint preserves the graph-to-plan export sections for clients that have not adopted canonical deliverables.",
+      "retirement_condition": "Remove it after export consumers use /api/v1/export/venture-snapshot or phase deliverables and the legacy plan shape is no longer published.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/export-business-plan",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/generate",
+      "endpoint": "mind_mapping.create_mind_map",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Legacy mind-mapping clients that use the generate alias to create the same session-owned editable graph as /create.",
+      "retention_reason": "The alias preserves the historical generation path while sharing the ownership-safe map creation handler.",
+      "retirement_condition": "Remove it after callers use GET /api/v1/mind-map or the remaining legacy clients standardize on /api/mind-mapping/create.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/generate",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mind-mapping/update-node",
+      "endpoint": "mind_mapping.update_node",
+      "usage_class": "acceptance_only",
+      "owner": "mind_mapping",
+      "consumer": "Legacy editable-mind-map clients that change a node and receive recalculated suggestions, related nodes, and completion impact.",
+      "retention_reason": "The route retains ownership-checked node editing for the older mutable graph workflow.",
+      "retirement_condition": "Remove it when mutable legacy graphs are decommissioned and canonical map refresh replaces manual node updates.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mind-mapping/update-node",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/actions",
+      "endpoint": "mvp_infrastructure.propose_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP action clients that create an owner-scoped proposed action from a venture, readiness profile, or phase gate.",
+      "retention_reason": "The prototype contract preserves ActionEngine proposal creation and its audit-ready serialized action result.",
+      "retirement_condition": "Remove it after all proposal clients use POST /api/v1/actions/propose and open MVP action records have been migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/actions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/actions/<int:action_id>",
+      "endpoint": "mvp_infrastructure.get_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP action-detail clients that retrieve one action only when it belongs to the authenticated founder.",
+      "retention_reason": "The route retains a direct owner-scoped read for prototype action identifiers.",
+      "retirement_condition": "Remove it after action-detail consumers use the canonical pending or history collections and no MVP action links target this path.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/actions/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/actions/<int:action_id>/edit",
+      "endpoint": "mvp_infrastructure.edit_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP approval clients that revise the content of an owner-scoped proposed action before execution.",
+      "retention_reason": "This contract preserves the ActionEngine edit transition and returns deterministic state-conflict errors.",
+      "retirement_condition": "Remove it after the canonical action API provides an equivalent owner-scoped edit transition, or product edit support is withdrawn, and all open MVP actions are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/actions/1/edit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/bootstrap-from-assessment",
+      "endpoint": "mvp_infrastructure.bootstrap_from_assessment",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Migration and prototype clients that seed MVP venture, readiness, gate, and action state from an authenticated founder's assessments.",
+      "retention_reason": "The route retains the one-shot bridge from legacy assessment records into the MVP journey model.",
+      "retirement_condition": "Remove it after assessment completion invokes POST /api/v1/venture/state/sync automatically and no bootstrap runbook remains.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/bootstrap-from-assessment",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/consent",
+      "endpoint": "mvp_infrastructure.list_consent",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP consent-audit clients that page through the authenticated founder's canonical grant and revoke records.",
+      "retention_reason": "The read contract preserves newest-first access to consent history in the prototype namespace.",
+      "retirement_condition": "Remove it after all consent history consumers use GET /api/v1/consent/log and pagination parity is verified.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/consent",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/consent",
+      "endpoint": "mvp_infrastructure.record_consent",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP privacy clients that append a validated grant or revoke event for the signed-in founder.",
+      "retention_reason": "The endpoint retains canonical consent recording rather than mutating an untracked boolean.",
+      "retirement_condition": "Remove it after grants and revocations use /api/v1/consent/grant or /api/v1/consent/revoke exclusively.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/consent",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/decide-next-step",
+      "endpoint": "mvp_infrastructure.decide_next_step",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP journey clients that choose the next phase or action from the founder's current assessment-backed state.",
+      "retention_reason": "The route preserves PathDecisionEngine decisions and any resulting proposed action in one owner-scoped response.",
+      "retirement_condition": "Remove it after next-step guidance comes only from GET /api/v1/progress/next-action and canonical Action Center proposals.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/decide-next-step",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/external-connections",
+      "endpoint": "mvp_infrastructure.list_external_connections",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP integration clients that list the signed-in founder's external connection records.",
+      "retention_reason": "This prototype read preserves owner-scoped, newest-first connection inventory.",
+      "retirement_condition": "Remove it after connection views use GET /api/v1/connections and no client reads the MVP connection shape.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/external-connections",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/external-connections/stub",
+      "endpoint": "mvp_infrastructure.create_external_connection_stub",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Non-production MVP integration tests that create an owner-scoped simulated external connection when mock features are enabled.",
+      "retention_reason": "The route retains a fail-closed connection fixture without pretending that an OAuth exchange succeeded.",
+      "retirement_condition": "Remove it when connection tests seed records through dedicated test fixtures and the mock-feature stub is deleted.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/external-connections/stub",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/journey-state",
+      "endpoint": "mvp_infrastructure.get_journey_state",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP journey clients that restore the founder's computed venture, readiness, phase-gate, and next-action state.",
+      "retention_reason": "The response preserves the MVPJourneyOrchestrator view over assessment-backed owner data.",
+      "retirement_condition": "Remove it after all journey-state consumers use GET /api/v1/venture/state and the MVP orchestrator shape is no longer published.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/journey-state",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/actions/<int:action_id>/can-execute",
+      "endpoint": "mvp_logic.can_execute_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy action-policy clients that preflight a specific owner-scoped operation before attempting execution.",
+      "retention_reason": "The route exposes PermissionPolicyService's operation-level allow or block decision without changing action state.",
+      "retirement_condition": "Remove it after POST /api/v1/actions/<action_id>/execute is the sole policy boundary and no client performs a separate preflight.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/actions/1/can-execute",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/actions/<int:action_id>/outcome",
+      "endpoint": "mvp_logic.record_action_outcome",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy MVP action clients that record an outcome summary, status, recommendation, and optional follow-up for an owned action.",
+      "retention_reason": "This contract preserves OutcomeService persistence for prototype action records.",
+      "retirement_condition": "Remove it after all outcomes use POST /api/v1/actions/<action_id>/outcome and existing MVP outcomes remain visible in canonical history.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/actions/1/outcome",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/actions/<int:action_id>/outcomes",
+      "endpoint": "mvp_logic.list_action_outcomes",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy MVP action-detail clients that page through the authenticated founder's outcomes for one owned action.",
+      "retention_reason": "The route retains ordered outcome history rather than exposing unscoped ActionOutcome rows.",
+      "retirement_condition": "Remove it after canonical action history includes equivalent outcome chronology and no MVP detail view calls this collection.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/actions/1/outcomes",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/actions/<int:action_id>/permission-policy",
+      "endpoint": "mvp_logic.create_action_permission",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy action-governance clients that attach a preparation or execution policy to an owned proposed action.",
+      "retention_reason": "The endpoint preserves validated permission scope, execution mode, and allowed operations for prototype actions.",
+      "retirement_condition": "Remove it after canonical approval creates permission policy automatically and all open actions have an equivalent policy.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/actions/1/permission-policy",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/ai-boundary/evaluate-action",
+      "endpoint": "mvp_logic.evaluate_ai_action",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "AI-action integration tests and legacy generators that validate an owner-scoped generated action before proposal.",
+      "retention_reason": "The route retains an explicit AIBoundaryPolicy check so generated content cannot silently cross action-safety limits.",
+      "retirement_condition": "Remove it after every production generator invokes AIBoundaryPolicy inside the canonical proposal service and route-level callers are gone.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/ai-boundary/evaluate-action",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/assumptions",
+      "endpoint": "mvp_logic.list_assumptions",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy MVP validation clients that page through assumptions belonging to the signed-in founder and selected venture.",
+      "retention_reason": "The prototype read preserves owner and venture scoping for AssumptionRecord history.",
+      "retirement_condition": "Remove it after assumption views use GET /api/v1/vos/assumptions and record identifiers have been reconciled.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/assumptions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/assumptions",
+      "endpoint": "mvp_logic.create_assumption",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy MVP validation clients that create a categorized, risk-rated hypothesis for an owned venture.",
+      "retention_reason": "The route preserves AssumptionPolicy provenance and the venture-record linkage used by the prototype.",
+      "retirement_condition": "Remove it after new hypotheses use POST /api/v1/vos/assumptions exclusively and prototype records are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/assumptions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/benchmark-events",
+      "endpoint": "mvp_logic.list_benchmark_events",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy MVP diagnostics that inspect the authenticated founder's recorded benchmark events in chronological pages.",
+      "retention_reason": "The contract retains owner-scoped raw benchmark history behind aggregate progress metrics.",
+      "retirement_condition": "Remove it after GET /api/v1/metrics/activity exposes all required benchmark evidence and BenchmarkEvent detail is no longer supported.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/benchmark-events",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/connection-mode",
+      "endpoint": "mvp_logic.get_connection_mode",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy integration settings clients that read the current manual or connected operating mode for an owned venture.",
+      "retention_reason": "This endpoint preserves the latest ConnectionModeService decision and its explanation.",
+      "retirement_condition": "Remove it after connection mode is represented in /api/v1/connections and all existing mode records are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/connection-mode",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/connection-mode",
+      "endpoint": "mvp_logic.set_connection_mode",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy integration settings clients that choose and explain a venture's connection operating mode.",
+      "retention_reason": "The route retains validated, owner-scoped mode changes through ConnectionModeService.",
+      "retirement_condition": "Remove it after mode changes are performed through canonical connection settings and no workflow writes ConnectionMode records directly.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/connection-mode",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/cost-estimates",
+      "endpoint": "mvp_logic.list_cost_estimates",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy action-budget clients that page through the founder's recorded direct-cost estimates.",
+      "retention_reason": "The read contract preserves audit access to owner-scoped CostEstimate records.",
+      "retirement_condition": "Remove it after canonical action history includes cost-estimate provenance and all CostEstimate rows are migrated or archived.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/cost-estimates",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/cost-estimates",
+      "endpoint": "mvp_logic.create_cost_estimate",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy action-budget clients that attach a currency-denominated direct-cost estimate to an owned venture and action.",
+      "retention_reason": "The route retains ownership validation and CostEstimateService normalization before an action is evaluated.",
+      "retirement_condition": "Remove it after canonical action proposal owns cost estimation and no client creates standalone CostEstimate records.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/cost-estimates",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/evidence",
+      "endpoint": "mvp_logic.list_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy MVP evidence clients that page through prototype evidence records for an authenticated founder and venture.",
+      "retention_reason": "This compatibility read preserves the EvidencePolicy record shape used by early claim guards.",
+      "retirement_condition": "Remove it after evidence views use GET /api/v1/evidence/ledger and all prototype EvidenceRecord data is migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/evidence",
+      "endpoint": "mvp_logic.create_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy MVP evidence clients that create an owner-scoped claim with source, strength, confidence, and metadata.",
+      "retention_reason": "The route preserves EvidencePolicy validation for the prototype evidence store.",
+      "retirement_condition": "Remove it after evidence creation uses POST /api/v1/evidence and no new EvidenceRecord rows are written.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/evidence/guard-claim",
+      "endpoint": "mvp_logic.guard_claim",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy claim-publishing clients that test whether an owned venture has evidence at the requested minimum strength.",
+      "retention_reason": "The endpoint keeps explicit evidence gating available before a client presents an unsupported claim.",
+      "retirement_condition": "Remove it after canonical deliverable and action services enforce the same minimum-strength check internally for every external-ready claim.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/evidence/guard-claim",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/founder-type",
+      "endpoint": "mvp_logic.classify_founder_type",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy readiness clients that classify the authenticated founder from an owned FounderReadinessProfile.",
+      "retention_reason": "The route preserves rule-based founder-type classification and persists the returned founder_type on the owned readiness profile.",
+      "retirement_condition": "Remove it after user-type classification runs through POST /api/v1/venture/detect-user-type and profiles no longer store the legacy founder_type field.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/founder-type",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/professional-review/check",
+      "endpoint": "mvp_logic.check_professional_review",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy action-policy clients that ask whether required professional review is satisfied for a venture and action type.",
+      "retention_reason": "This endpoint preserves the fail-closed review-satisfaction check before regulated actions proceed.",
+      "retirement_condition": "Remove it after canonical action execution performs the same check internally and no caller needs a separate review preflight.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/professional-review/check",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/professional-review/detect",
+      "endpoint": "mvp_logic.detect_professional_review",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy action-policy clients that detect regulated text and create owner-scoped professional-review requirements.",
+      "retention_reason": "The route retains persisted review requirements for prototype actions rather than returning an untracked warning.",
+      "retirement_condition": "Remove it after POST /api/v1/professional-review/check supplies detection and canonical action services persist every required review.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/professional-review/detect",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/spending-caps",
+      "endpoint": "mvp_logic.create_spending_cap",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy venture-budget clients that set an owner-scoped currency cap for per-action spending.",
+      "retention_reason": "The endpoint preserves validated SpendingCap records used by prototype cost policy.",
+      "retirement_condition": "Remove it after a canonical billing-settings contract owns cap changes and all active SpendingCap records are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/spending-caps",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/spending-caps/check",
+      "endpoint": "mvp_logic.check_spending_cap",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy execution clients that compare a proposed billed price with the founder's per-action venture cap.",
+      "retention_reason": "The route retains a deterministic fail-closed cap decision before prototype spending occurs.",
+      "retirement_condition": "Remove it after every billable action checks the migrated cap inside canonical execution and no client performs this standalone check.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/spending-caps/check",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/logic/user-fit",
+      "endpoint": "mvp_logic.list_user_fit",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy onboarding diagnostics that page through the authenticated founder's prior user-fit classifications.",
+      "retention_reason": "The contract preserves chronological UserFitAssessment history for the prototype classifier.",
+      "retirement_condition": "Remove it after onboarding snapshot or founder-matrix history provides equivalent provenance and prototype assessments are archived.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/user-fit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/logic/user-fit",
+      "endpoint": "mvp_logic.classify_user_fit",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_logic",
+      "consumer": "Legacy onboarding clients that classify submitted founder text against an owned venture.",
+      "retention_reason": "The endpoint preserves UserFitClassifier output as an owner-scoped assessment record.",
+      "retirement_condition": "Remove it after onboarding intake performs canonical user-fit classification and no client submits text to the MVP classifier.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/logic/user-fit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/phase-gates",
+      "endpoint": "mvp_infrastructure.list_phase_gates",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP journey clients that page through phase-gate decisions for the authenticated founder.",
+      "retention_reason": "The route retains direct access to stored gate records used by the prototype readiness flow.",
+      "retirement_condition": "Remove it after gate consumers read phase_gates from GET /api/v1/venture/state and stored pagination is no longer required.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/phase-gates",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/phase-gates",
+      "endpoint": "mvp_infrastructure.create_phase_gate",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP orchestration clients that persist an owner-scoped gate decision for a venture and readiness profile.",
+      "retention_reason": "The contract preserves explicit gate creation for the prototype journey engine.",
+      "retirement_condition": "Remove it after every phase service evaluates and stores gates internally and no external client may create PhaseGate rows.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/phase-gates",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/readiness-profile",
+      "endpoint": "mvp_infrastructure.get_readiness_profile",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP readiness clients that retrieve the authenticated founder's latest readiness dimensions.",
+      "retention_reason": "This endpoint preserves the prototype's direct FounderReadinessProfile representation.",
+      "retirement_condition": "Remove it after readiness consumers use canonical onboarding snapshots or venture state and no MVP profile shape remains.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/readiness-profile",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/readiness-profile",
+      "endpoint": "mvp_infrastructure.upsert_readiness_profile",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP readiness editors that write validated readiness dimensions for the authenticated founder.",
+      "retention_reason": "The route retains controlled dimension updates while enforcing ownership of referenced venture state.",
+      "retirement_condition": "Remove it after assessment-to-canonical sync is the sole writer of FounderReadinessProfile and manual MVP edits are disabled.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/readiness-profile",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/mvp/ventures",
+      "endpoint": "mvp_infrastructure.list_ventures",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP venture selectors that page through ventures owned by the authenticated founder.",
+      "retention_reason": "The prototype contract preserves owner-scoped venture selection for journey and readiness operations.",
+      "retirement_condition": "Remove it after every selector uses GET /api/v1/ventures and the MVP venture representation has been retired.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/ventures",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/mvp/ventures",
+      "endpoint": "mvp_infrastructure.create_venture",
+      "usage_class": "acceptance_only",
+      "owner": "mvp_infrastructure",
+      "consumer": "Legacy MVP onboarding clients that create an owner-scoped venture record before starting the prototype journey.",
+      "retention_reason": "The route retains the MVP venture bootstrap shape and normalizes its initial state.",
+      "retirement_condition": "Remove it after venture creation uses POST /api/v1/ventures exclusively and existing MVP-created records are compatible.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/mvp/ventures",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/purpose-discovery/summary",
+      "endpoint": "purpose_discovery.get_purpose_summary",
+      "usage_class": "acceptance_only",
+      "owner": "purpose_discovery",
+      "consumer": "Legacy Purpose Discovery clients that assemble the current session's Five Whys, legacy statement, and impact visualization.",
+      "retention_reason": "The route preserves the only combined read of the three session-backed purpose exercises.",
+      "retirement_condition": "Remove it after Purpose Discovery persists results in canonical onboarding or Phase 1 records and no client reads the session summary.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/purpose-discovery/summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/readiness",
+      "endpoint": "readiness",
+      "usage_class": "external_boundary",
+      "owner": "readiness",
+      "consumer": "Docker Compose, hosted-platform, release-canary, and operator readiness checks that decide whether this instance can receive traffic.",
+      "retention_reason": "The boundary checks the database in every mode, production Redis and upload-scanner dependencies, and operator safety-stop state, which process liveness does not cover.",
+      "retirement_condition": "Remove it only after every deployment and runbook points to a replacement with the same database, production Redis, upload-scanner, and safety-stop checks.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/readiness",
+        "expected_statuses": [
+          200
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/user/runway",
+      "endpoint": "user.get_runway",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Legacy dashboard clients that read the founder's financial-readiness score, runway months, timestamp, and staleness flag.",
+      "retention_reason": "The alias preserves the owner-scoped runway snapshot stored on the latest FounderReadinessProfile.",
+      "retirement_condition": "Remove it after all dashboard callers use GET /api/v1/user/runway and unversioned runway links are absent from supported clients.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/user/runway",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/user/runway",
+      "endpoint": "user.update_runway",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Legacy runway editors that recalculate the founder's financial readiness from savings, monthly expenses, and income stability.",
+      "retention_reason": "The alias preserves validated runway updates and readiness-level recomputation for older clients.",
+      "retirement_condition": "Remove it after every editor uses PATCH /api/v1/user/runway or POST /api/v1/phase1/runway-update and unversioned writes cease.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/user/runway",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/users",
+      "endpoint": "user.get_users",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Legacy account clients that expect a collection response containing only the authenticated user's own record.",
+      "retention_reason": "The route preserves the old list shape without exposing a platform-wide user directory.",
+      "retirement_condition": "Remove it after account readers use GET /api/auth/profile and no supported client requires a one-element user array.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/users",
+      "endpoint": "user.create_user",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Legacy account-creation callers that must receive an authenticated 410 directing them to POST /api/auth/register.",
+      "retention_reason": "The tombstone prevents ordinary authenticated users from bypassing the validated public registration flow.",
+      "retirement_condition": "Remove it after all account creation uses /api/auth/register and the legacy users-create deprecation window has closed.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/users/<int:user_id>",
+      "endpoint": "user.delete_user",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Legacy deletion callers that must receive an owner-checked 410 directing them to the complete privacy erasure workflow.",
+      "retention_reason": "The tombstone blocks partial user deletion that would leave founder-owned records behind.",
+      "retirement_condition": "Remove it after all deletion clients use POST /api/v1/privacy/delete-account and the legacy DELETE contract is no longer published.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/users/<int:user_id>",
+      "endpoint": "user.get_user",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Legacy profile clients that read one user record only when the path ID matches the authenticated founder.",
+      "retention_reason": "The route preserves the explicit-ID read while enforcing self-only access.",
+      "retirement_condition": "Remove it after profile readers use GET /api/auth/profile and no supported link contains a user identifier.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/users/<int:user_id>",
+      "endpoint": "user.update_user",
+      "usage_class": "acceptance_only",
+      "owner": "user",
+      "consumer": "Legacy account-update callers that must receive an owner-checked 410 directing them to PATCH /api/v1/users/me.",
+      "retention_reason": "The tombstone prevents arbitrary-ID profile updates outside the validated self-service field contract.",
+      "retirement_condition": "Remove it after all account edits use /api/v1/users/me and the legacy PUT deprecation window has closed.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/actions/<int:action_id>/cancel",
+      "endpoint": "actions.cancel_action",
+      "usage_class": "acceptance_only",
+      "owner": "actions",
+      "consumer": "Action Center clients that let a founder cancel their own proposed or approved action before execution.",
+      "retention_reason": "The route preserves the audited CANCELLED state transition and rejects actions that have already progressed too far.",
+      "retirement_condition": "Remove it only if action cancellation is removed from the product or a replacement state-transition endpoint migrates every open action.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/actions/1/cancel",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/actions/mentors",
+      "endpoint": "actions.search_mentors",
+      "usage_class": "acceptance_only",
+      "owner": "actions",
+      "consumer": "Founder mentor-discovery clients that search MicroMentor by expertise tags without sending any outreach.",
+      "retention_reason": "The read-only integration records an auto-approved search action while returning structured mentor matches for review.",
+      "retirement_condition": "Remove it after mentor discovery is withdrawn or all searches move to a replacement provider and historical search actions remain intelligible.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/actions/mentors",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/actions/outreach/draft",
+      "endpoint": "actions.draft_outreach",
+      "usage_class": "acceptance_only",
+      "owner": "actions",
+      "consumer": "Founder outreach composers that generate a mentor message draft for manual review and sending.",
+      "retention_reason": "The contract deliberately returns draft content only, preserving the no-automatic-send boundary.",
+      "retirement_condition": "Remove it after mentor outreach drafting is discontinued or a replacement composer preserves manual review and the same action audit trail.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/actions/outreach/draft",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/actions/propose",
+      "endpoint": "actions.propose_action",
+      "usage_class": "acceptance_only",
+      "owner": "actions",
+      "consumer": "Action Center and guided-workflow clients that create an owner-scoped proposed action for later approval.",
+      "retention_reason": "The endpoint preserves idempotent proposal creation, approval classification, and Venture Operating Record audit events.",
+      "retirement_condition": "Remove it only after a replacement proposal contract migrates open actions, retry keys, and lifecycle notifications.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/actions/propose",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/billing/stripe/webhook",
+      "endpoint": "billing.stripe_webhook",
+      "usage_class": "external_boundary",
+      "owner": "billing",
+      "consumer": "Stripe's signed Checkout webhook delivery service.",
+      "retention_reason": "This public boundary verifies Stripe signatures before idempotently reconciling prepaid credit purchases and reversals.",
+      "retirement_condition": "Remove it after Stripe webhook delivery is disabled for the deployment, all pending events are reconciled, and another billing provider owns credit settlement.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/billing/stripe/webhook",
+        "expected_statuses": [
+          400
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/billing/subscription",
+      "endpoint": "billing.legacy_subscription_endpoint",
+      "usage_class": "acceptance_only",
+      "owner": "billing",
+      "consumer": "Legacy billing clients that still request subscription data but now receive the founder's prepaid-credit usage payload.",
+      "retention_reason": "The alias prevents a false subscription-tier contract while preserving balance, history, pricing, and replenishment details.",
+      "retirement_condition": "Remove it after all billing clients use GET /api/v1/billing/usage and no published integration expects the subscription path.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/billing/subscription",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/connections",
+      "endpoint": "safety.list_connections",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Connected Accounts views that page through the authenticated founder's newest external connections.",
+      "retention_reason": "The route preserves owner-scoped provider, status, consent, and connection metadata.",
+      "retirement_condition": "Remove it only after Connected Accounts is retired or a replacement connection inventory migrates every active and revoked record.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/connections",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/connections",
+      "endpoint": "safety.create_connection",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Connected Accounts setup clients that register an external account after the founder grants the required consent.",
+      "retention_reason": "The handler enforces consent before activating a connection and records the integration in the Venture Operating Record.",
+      "retirement_condition": "Remove it after all providers use a replacement signed callback flow and direct connection registration is no longer supported.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/connections",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/connections/<int:connection_id>",
+      "endpoint": "safety.delete_connection",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Connected Accounts cleanup clients that permanently remove one of the founder's already-revoked connection records.",
+      "retention_reason": "The two-step revoke-then-delete contract prevents an active integration from being erased without first disabling access.",
+      "retirement_condition": "Remove it if revoked records become immutable audit evidence or a replacement erasure workflow migrates deletion requests.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/connections/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/connections/<int:connection_id>",
+      "endpoint": "safety.get_connection",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Connected Accounts detail views that inspect one external connection owned by the authenticated founder.",
+      "retention_reason": "The route preserves owner-scoped connection status and consent details without exposing another user's integration.",
+      "retirement_condition": "Remove it after connection detail is embedded in the canonical collection and no supported deep link targets an individual record.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/connections/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/consent/log",
+      "endpoint": "safety.get_consent_log",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Privacy and Consent views that show the founder a bounded, newest-first history of grants and revocations.",
+      "retention_reason": "The contract exposes the immutable consent audit trail rather than only the current effective setting.",
+      "retirement_condition": "Remove it only after a replacement privacy export or audit view preserves every consent event and its pagination.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/consent/log",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/consent/revoke",
+      "endpoint": "safety.revoke_consent",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Privacy and Consent controls that revoke one or more data-processing categories for the authenticated founder.",
+      "retention_reason": "The route appends immutable revocation events; downstream execution policies re-check effective consent before using dependent integrations.",
+      "retirement_condition": "Remove it only after an equivalent consent-control endpoint migrates active grants and connected-account revocation behavior.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/consent/revoke",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/credits/history",
+      "endpoint": "credits.get_history",
+      "usage_class": "acceptance_only",
+      "owner": "credits",
+      "consumer": "Founder billing and support views that inspect the authenticated account's prepaid-credit ledger.",
+      "retention_reason": "The contract preserves owner-scoped charge, grant, refund, and reversal history needed to explain the displayed balance.",
+      "retirement_condition": "Remove it after GET /api/v1/billing/usage is the sole supported history surface and returns equivalent ledger provenance.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/credits/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/deliverables",
+      "endpoint": "deliverables.list_deliverables",
+      "usage_class": "acceptance_only",
+      "owner": "deliverables",
+      "consumer": "Deliverables and venture-review views that list the authenticated founder's canonical outputs across all seven phases.",
+      "retention_reason": "The registry unifies phase status, approval, freshness, and export metadata without requiring clients to query seven services.",
+      "retirement_condition": "Remove it only after a replacement registry migrates every phase deliverable and preserves approval and staleness semantics.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/deliverables",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/evidence/gaps",
+      "endpoint": "evidence.get_evidence_gaps",
+      "usage_class": "acceptance_only",
+      "owner": "evidence",
+      "consumer": "Phase-gate and founder-guidance clients that identify the missing evidence blocking venture progress.",
+      "retention_reason": "The route turns ledger strength and dimension coverage into concrete gap and next-evidence recommendations.",
+      "retirement_condition": "Remove it after venture state or guidance responses expose equivalent gap codes, strengths, and unblock instructions.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/evidence/gaps",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/evidence/ledger",
+      "endpoint": "evidence.list_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "evidence",
+      "consumer": "Evidence Ledger views and reviewer tools that filter and page through the authenticated founder's evidence records.",
+      "retention_reason": "The contract preserves source, strength, freshness, phase, and affected-dimension provenance for each item.",
+      "retirement_condition": "Remove it only after a replacement ledger migrates evidence identifiers and preserves filtering, pagination, and owner scoping.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/evidence/ledger",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/export/<phase_key>",
+      "endpoint": "deliverables.export_deliverable",
+      "usage_class": "acceptance_only",
+      "owner": "deliverables",
+      "consumer": "Founders and reviewers who open a selected phase deliverable as print-ready HTML for browser-to-PDF export.",
+      "retention_reason": "The route preserves owner-scoped, phase-keyed export with a stable downloadable document contract.",
+      "retirement_condition": "Remove it after a replacement export service supports every published phase key and all saved export links are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/export/placeholder",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/export/venture-snapshot",
+      "endpoint": "deliverables.venture_snapshot_export",
+      "usage_class": "acceptance_only",
+      "owner": "deliverables",
+      "consumer": "Founders, mentors, and reviewers who need a machine-readable Initial Venture Orientation Snapshot.",
+      "retention_reason": "The export preserves known facts, assumptions, blockers, readiness, evidence, and next actions in one portable artifact.",
+      "retirement_condition": "Remove it after a versioned replacement snapshot contains the same canonical sections and downstream exports accept the new format.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/export/venture-snapshot",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/activity",
+      "endpoint": "metrics.get_activity_metrics",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "Founder progress dashboards that show meaningful-action timing, approval, execution, outcome, evidence, and completion rates.",
+      "retention_reason": "The endpoint derives personal activity metrics from owner events and canonical action data rather than fabricated analytics.",
+      "retirement_condition": "Remove it after a replacement progress contract exposes the same metric definitions and historical event counts.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/metrics/activity",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/benchmark",
+      "endpoint": "metrics.get_benchmark_metrics",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "Founder benchmark views that compare activity only when the privacy-preserving minimum sample size is met.",
+      "retention_reason": "The route preserves aggregate benchmarks without exposing individual founder records or false precision.",
+      "retirement_condition": "Remove it after benchmarking is discontinued or a replacement enforces the same minimum-sample and aggregation rules.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/metrics/benchmark",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/platform-kpis",
+      "endpoint": "metrics.get_platform_kpis",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "Legacy platform-diagnostics callers that must receive a 403 until a real administrator role and authorization policy exist.",
+      "retention_reason": "The guarded endpoint prevents ordinary founders from reading platform-wide KPIs while keeping the denied contract explicit.",
+      "retirement_condition": "Remove it when an RBAC-protected administrator KPI endpoint replaces it or all diagnostics callers stop requesting this path.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/metrics/platform-kpis",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mind-map",
+      "endpoint": "mind_map_v1.get_mind_map",
+      "usage_class": "acceptance_only",
+      "owner": "mind_map_v1",
+      "consumer": "The Mind Mapping page and venture-dependency clients that render the authenticated founder's canonical computed graph.",
+      "retention_reason": "This read replaces mutable legacy session maps with nodes and edges derived from canonical venture artifacts.",
+      "retirement_condition": "Remove it only after the Mind Mapping page and every graph integration migrate to a versioned replacement representation.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/mind-map",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mind-map/refresh",
+      "endpoint": "mind_map_v1.refresh_mind_map",
+      "usage_class": "acceptance_only",
+      "owner": "mind_map_v1",
+      "consumer": "The Mind Mapping page and support tools that force a fresh canonical dependency graph after venture data changes.",
+      "retention_reason": "The route bypasses cached graph state while preserving the same owner-scoped response shape as GET /api/v1/mind-map.",
+      "retirement_condition": "Remove it after graph recomputation is event-driven and clients can prove they no longer require manual refresh.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/mind-map/refresh",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/<int:notification_id>/dismiss",
+      "endpoint": "notifications.dismiss_notification",
+      "usage_class": "acceptance_only",
+      "owner": "notifications",
+      "consumer": "Notification Center clients that hide one notification owned by the authenticated founder.",
+      "retention_reason": "The route preserves a distinct dismissed state while rejecting cross-user notification identifiers.",
+      "retirement_condition": "Remove it after the notification product drops dismissal or a bulk-state endpoint migrates all per-item controls.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/notifications/1/dismiss",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/<int:notification_id>/read",
+      "endpoint": "notifications.mark_notification_read",
+      "usage_class": "acceptance_only",
+      "owner": "notifications",
+      "consumer": "Notification Center clients that mark one owner-scoped notification as read.",
+      "retention_reason": "The contract preserves read timestamps and unread-count behavior for individual notifications.",
+      "retirement_condition": "Remove it after read state is handled by a replacement batch contract and no client issues per-notification updates.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/notifications/1/read",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/onboarding/export",
+      "endpoint": "onboarding_v1.export_onboarding_snapshot",
+      "usage_class": "acceptance_only",
+      "owner": "onboarding_v1",
+      "consumer": "Founders and advisors who print or save the completed Initial Venture Orientation Snapshot.",
+      "retention_reason": "The endpoint renders the canonical onboarding snapshot as owner-scoped print-ready HTML.",
+      "retirement_condition": "Remove it after venture-snapshot export fully replaces the onboarding document and all saved onboarding export links migrate.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/onboarding/export",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/onboarding/snapshot",
+      "endpoint": "onboarding_v1.get_onboarding_snapshot",
+      "usage_class": "acceptance_only",
+      "owner": "onboarding_v1",
+      "consumer": "Onboarding completion, dashboard, and review clients that need the founder's full classified first snapshot.",
+      "retention_reason": "The route preserves readiness dimensions, user type, regulatory flags, and the canonical onboarding answers.",
+      "retirement_condition": "Remove it after those clients read the same versioned fields from venture state or the venture snapshot export.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/onboarding/snapshot",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/onboarding/state",
+      "endpoint": "onboarding_v1.onboarding_state",
+      "usage_class": "acceptance_only",
+      "owner": "onboarding_v1",
+      "consumer": "Navigation and onboarding-resume clients that check whether the authenticated founder completed intake and has a snapshot.",
+      "retention_reason": "This lightweight contract preserves completion gating without forcing clients to load the full export document.",
+      "retirement_condition": "Remove it after session verification or venture state exposes authoritative onboarding completion and snapshot identity.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/onboarding/state",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase1/history",
+      "endpoint": "phase1.get_phase1_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase1",
+      "consumer": "Phase 1 review and comparison views that page through the founder's historical readiness profiles.",
+      "retention_reason": "The route preserves owner-scoped profile versions needed to explain how financial, psychological, and skill readiness changed.",
+      "retirement_condition": "Remove it only after a replacement history view migrates every FounderReadinessProfile version and its timestamps.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase1/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase2/evidence",
+      "endpoint": "phase2.submit_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "phase2",
+      "consumer": "Phase 2 idea-clarity clients that add supporting evidence to the authoritative Evidence Ledger.",
+      "retention_reason": "The route preserves phase-specific evidence submission while writing the shared ledger used by later gates.",
+      "retirement_condition": "Remove it after Phase 2 clients post to /api/v1/evidence and retain the same phase attribution and owner checks.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase2/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase2/history",
+      "endpoint": "phase2.get_phase2_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase2",
+      "consumer": "Phase 2 review clients that compare versions of the authenticated founder's clarified venture.",
+      "retention_reason": "The endpoint retains the venture history behind idea-clarity changes instead of returning only the active record.",
+      "retirement_condition": "Remove it after a replacement venture-version timeline migrates all Phase 2 records and preserves their ordering.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase2/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase2/submit",
+      "endpoint": "phase2.submit_phase2",
+      "usage_class": "acceptance_only",
+      "owner": "phase2",
+      "consumer": "Phase 2 questionnaire clients that evaluate idea clarity, generate the Core Venture Concept, and create or update the active venture.",
+      "retention_reason": "This submission is the canonical transition from founder readiness into an owner-scoped VentureRecord.",
+      "retirement_condition": "Remove it only if Phase 2 is replaced and every active venture plus Core Venture Concept artifact is migrated to the successor workflow.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase2/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase3/competitors",
+      "endpoint": "phase3.list_competitors",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Phase 3 market-validation clients that list the active venture's recorded competitors.",
+      "retention_reason": "The route preserves owner-scoped competitor research used by market validity scoring.",
+      "retirement_condition": "Remove it after a replacement market-research model migrates competitor records and Phase 3 no longer reads this collection.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/competitors",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase3/competitors",
+      "endpoint": "phase3.add_competitor",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Phase 3 market-validation clients that add a competitor and its positioning data to the founder's active venture.",
+      "retention_reason": "The contract retains structured competitor evidence rather than leaving comparison data only in client state.",
+      "retirement_condition": "Remove it after competitor capture moves to a replacement market-research contract and existing records are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/competitors",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase3/evidence",
+      "endpoint": "phase3.list_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Legacy Phase 3 evidence panels that page through evidence for the authenticated founder's active venture.",
+      "retention_reason": "The alias preserves the market-validation evidence shape while reading owner-scoped ledger records.",
+      "retirement_condition": "Remove it after Phase 3 panels use GET /api/v1/evidence/ledger with a Phase 3 filter and response parity is verified.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase3/evidence",
+      "endpoint": "phase3.add_evidence",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Legacy Phase 3 evidence forms that submit market-validation proof with strength, source, date, and affected dimensions.",
+      "retention_reason": "The route preserves phase-aware evidence creation in the authoritative ledger.",
+      "retirement_condition": "Remove it after every Phase 3 form uses POST /api/v1/evidence and all validation fields map without loss.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/evidence",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase3/history",
+      "endpoint": "phase3.get_phase3_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Phase 3 review clients that page through Market Validity Report versions for the active venture.",
+      "retention_reason": "The contract retains historical report decisions and scores rather than exposing only the latest validation.",
+      "retirement_condition": "Remove it after a replacement report timeline migrates every Market Validity Report version and its evidence linkage.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase3/market-data",
+      "endpoint": "phase3.get_market_data",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Phase 3 market-context forms that restore the founder's saved segment, pain, willingness-to-pay, and demand inputs.",
+      "retention_reason": "The route preserves owner-scoped draft market research between editing sessions.",
+      "retirement_condition": "Remove it after market context is edited through a replacement contract and all saved MarketContext rows are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/market-data",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase3/market-data",
+      "endpoint": "phase3.update_market_data",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Phase 3 market-context forms that save partial updates to pain intensity, willingness to pay, target segment, and related inputs.",
+      "retention_reason": "The endpoint retains incremental MarketContext persistence used before final market-validity submission.",
+      "retirement_condition": "Remove it after the replacement Phase 3 editor supports partial saves and existing market-context drafts are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/market-data",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase3/submit",
+      "endpoint": "phase3.submit_phase3",
+      "usage_class": "acceptance_only",
+      "owner": "phase3",
+      "consumer": "Phase 3 validation clients that evaluate evidence, generate the Market Validity Report, and update venture validation state.",
+      "retention_reason": "This submission preserves the evidence-backed gate into Business Pillars and records a versioned report.",
+      "retirement_condition": "Remove it only if Phase 3 is replaced and every Market Validity Report, venture status, gate, and follow-on action is migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase3/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase4/blueprint",
+      "endpoint": "phase4.get_blueprint",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Phase 4 strategy clients that retrieve the latest Business Pillars Blueprint, generating it from saved pillars when needed.",
+      "retention_reason": "The route preserves the owner-scoped deliverable view used after pillar coherence assessment.",
+      "retirement_condition": "Remove it after a replacement deliverable registry supplies the complete blueprint and auto-generation behavior is retired.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/blueprint",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase4/history",
+      "endpoint": "phase4.get_phase4_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Phase 4 review clients that page through Business Pillars Blueprint versions for the active venture.",
+      "retention_reason": "The endpoint retains historical coherence decisions and blueprint changes.",
+      "retirement_condition": "Remove it after a replacement deliverable timeline migrates every Phase 4 blueprint version and its creation metadata.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase4/pillars",
+      "endpoint": "phase4.get_pillars",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Phase 4 strategy forms that restore the authenticated founder's current ten Business Pillars fields.",
+      "retention_reason": "The route preserves owner-scoped draft pillars before coherence submission.",
+      "retirement_condition": "Remove it after all pillar editing moves to a replacement venture-architecture contract and existing drafts are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/pillars",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase4/pillars",
+      "endpoint": "phase4.update_pillars",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Phase 4 strategy forms that incrementally save any subset of the ten Business Pillars.",
+      "retention_reason": "The contract retains validated partial updates and frontend section aliases without overwriting untouched pillar data.",
+      "retirement_condition": "Remove it after the replacement editor supports equivalent partial saves and all BusinessPillars records are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/pillars",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase4/submit",
+      "endpoint": "phase4.submit_phase4",
+      "usage_class": "acceptance_only",
+      "owner": "phase4",
+      "consumer": "Phase 4 strategy clients that assess pillar coherence and save a Business Pillars Blueprint after Phase 3 validation.",
+      "retention_reason": "This submission preserves phase gating, versioned blueprint generation, and the follow-on action loop.",
+      "retirement_condition": "Remove it only if Phase 4 is replaced and blueprint versions, gate outcomes, and generated actions are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase4/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase5/concept-tests",
+      "endpoint": "phase5.get_concept_tests",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Phase 5 concept-testing forms that restore the founder's saved responses, completion flag, and completion percentage.",
+      "retention_reason": "The route preserves owner-scoped draft product-concept data across sessions.",
+      "retirement_condition": "Remove it after a replacement concept-test editor migrates all ConceptTestData drafts and completion semantics.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/concept-tests",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase5/concept-tests",
+      "endpoint": "phase5.upsert_concept_tests",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Phase 5 concept-testing forms that merge partial response updates before final submission.",
+      "retention_reason": "The endpoint retains incremental saves and recalculates progress across the seventeen active concept-test questions.",
+      "retirement_condition": "Remove it after the successor editor supports lossless partial saves and every ConceptTestData row is migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/concept-tests",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase5/history",
+      "endpoint": "phase5.get_phase5_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Phase 5 review clients that page through concept-test result versions for the active venture.",
+      "retention_reason": "The route preserves historical adoption signals, decisions, and readiness outcomes.",
+      "retirement_condition": "Remove it after a replacement deliverable timeline migrates every ConceptTestResult version and its generation timestamp.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase5/result",
+      "endpoint": "phase5.get_result",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Phase 5 result views that load the latest concept-test decision or generate it from saved responses when no result exists.",
+      "retention_reason": "The contract preserves deterministic recovery of the Concept Test Result from owner-scoped draft or assessment data.",
+      "retirement_condition": "Remove it after the deliverable registry supplies the same latest result and no client relies on lazy result generation.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/result",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase5/submit",
+      "endpoint": "phase5.submit_concept_test",
+      "usage_class": "acceptance_only",
+      "owner": "phase5",
+      "consumer": "Phase 5 concept-testing clients that validate completed responses and create a versioned adoption decision.",
+      "retention_reason": "Submission persists the ConceptTestResult, evaluates phase gates, marks the draft complete, and proposes a follow-on action.",
+      "retirement_condition": "Remove it only if Phase 5 is replaced and all drafts, result versions, gate outcomes, and generated actions are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase5/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase6/business-dev",
+      "endpoint": "phase6.get_business_dev",
+      "usage_class": "acceptance_only",
+      "owner": "phase6",
+      "consumer": "Phase 6 business-development forms that restore saved operational responses and completion progress.",
+      "retention_reason": "The route preserves owner-scoped draft BusinessDevData across editing sessions.",
+      "retirement_condition": "Remove it after a replacement business-development editor migrates all drafts and their completion state.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase6/business-dev",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase6/business-dev",
+      "endpoint": "phase6.upsert_business_dev",
+      "usage_class": "acceptance_only",
+      "owner": "phase6",
+      "consumer": "Phase 6 business-development forms that merge partial answers across the twenty-one active questions.",
+      "retention_reason": "The endpoint retains incremental owner-scoped saves and recalculates completion percentage.",
+      "retirement_condition": "Remove it after the successor editor supports equivalent partial saves and every BusinessDevData row is migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase6/business-dev",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase6/history",
+      "endpoint": "phase6.get_phase6_history",
+      "usage_class": "acceptance_only",
+      "owner": "phase6",
+      "consumer": "Phase 6 review clients that page through Venture Environment versions for the active venture.",
+      "retention_reason": "The route preserves historical readiness scores, operational-ready decisions, and timestamps.",
+      "retirement_condition": "Remove it after a replacement deliverable timeline migrates every VentureEnvironment version and decision.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase6/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase6/submit",
+      "endpoint": "phase6.submit_business_dev",
+      "usage_class": "acceptance_only",
+      "owner": "phase6",
+      "consumer": "Phase 6 business-development clients that validate saved responses and generate the Venture Environment decision.",
+      "retention_reason": "Submission persists operational readiness, marks the draft complete, and creates the Phase 6 follow-on action.",
+      "retirement_condition": "Remove it only if Phase 6 is replaced and BusinessDevData, VentureEnvironment versions, and generated actions are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase6/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/phase7/prototype-test",
+      "endpoint": "phase7.get_prototype_test",
+      "usage_class": "acceptance_only",
+      "owner": "phase7",
+      "consumer": "Phase 7 prototype-testing forms that restore the founder's saved responses and scale-readiness completion progress.",
+      "retention_reason": "The route preserves owner-scoped PrototypeTestData drafts across sessions.",
+      "retirement_condition": "Remove it after a replacement prototype editor migrates every draft and its completion state.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase7/prototype-test",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/phase7/prototype-test",
+      "endpoint": "phase7.upsert_prototype_test",
+      "usage_class": "acceptance_only",
+      "owner": "phase7",
+      "consumer": "Phase 7 prototype-testing forms that merge partial test responses before scale-readiness submission.",
+      "retention_reason": "The endpoint retains incremental owner-scoped saves without discarding previously answered fields.",
+      "retirement_condition": "Remove it after the successor prototype editor supports lossless partial saves and all PrototypeTestData rows are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase7/prototype-test",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/phase7/submit",
+      "endpoint": "phase7.submit_prototype_test",
+      "usage_class": "acceptance_only",
+      "owner": "phase7",
+      "consumer": "Phase 7 prototype-testing clients that validate evidence, calculate scale readiness, and generate the final prototype report.",
+      "retention_reason": "Submission persists the PrototypeTestResult, marks the draft complete, and creates the post-test follow-on action.",
+      "retirement_condition": "Remove it only if Phase 7 is replaced and prototype drafts, result versions, decisions, and generated actions are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/phase7/submit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/post-journey/modes",
+      "endpoint": "post_journey.get_post_journey_modes",
+      "usage_class": "acceptance_only",
+      "owner": "post_journey",
+      "consumer": "Graduated-founder navigation and decision clients that present the supported post-journey operating modes.",
+      "retention_reason": "The route preserves the canonical mode keys, labels, descriptions, and eligibility guidance used after Phase 7.",
+      "retirement_condition": "Remove it after operating-mode selection is withdrawn or a versioned post-journey decision contract embeds the complete mode catalogue.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/post-journey/modes",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/privacy/connected-accounts",
+      "endpoint": "privacy.get_connected_accounts",
+      "usage_class": "acceptance_only",
+      "owner": "privacy",
+      "consumer": "Privacy controls and data-export previews that list minimal provider and connection-time metadata for the authenticated founder.",
+      "retention_reason": "The privacy-specific view limits fields while retaining bounded owner-scoped connected-account disclosure.",
+      "retirement_condition": "Remove it after GET /api/v1/connections offers an explicitly privacy-safe projection and all privacy views migrate.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/privacy/connected-accounts",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/privacy/delete-account/recover",
+      "endpoint": "privacy.recover_account_deletion",
+      "usage_class": "acceptance_only",
+      "owner": "privacy",
+      "consumer": "Former account holders who possess a deletion-operation bearer and need the minimal erasure receipt after their session was destroyed.",
+      "retention_reason": "The recovery contract proves completed deletion without restoring erased identity or revealing whether an invalid bearer ever existed.",
+      "retirement_condition": "Remove it only after account deletion returns a durable offline receipt and policy no longer requires server-side receipt recovery.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/privacy/delete-account/recover",
+        "expected_statuses": [
+          404
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/professional-review",
+      "endpoint": "professional_review.get_professional_review",
+      "usage_class": "acceptance_only",
+      "owner": "professional_review",
+      "consumer": "Venture and external-ready-output clients that check the founder's canonical idea for regulated-domain review requirements.",
+      "retention_reason": "The deterministic response supplies review tasks, prohibited claims, compliance notes, and the external-ready block.",
+      "retirement_condition": "Remove it only after venture state embeds equivalent regulated-domain findings and every external-ready path enforces them.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/professional-review",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/professional-review/check",
+      "endpoint": "professional_review.check_text_for_review",
+      "usage_class": "acceptance_only",
+      "owner": "professional_review",
+      "consumer": "Idea editors and action composers that screen submitted text for regulated domains before saving or publishing it.",
+      "retention_reason": "The route provides a bounded deterministic check and the same external-ready block contract used by canonical venture review.",
+      "retirement_condition": "Remove it after every text-entry workflow invokes equivalent screening inside its write service and no standalone preflight remains.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/professional-review/check",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/progress/phases",
+      "endpoint": "progress.get_phases",
+      "usage_class": "acceptance_only",
+      "owner": "progress",
+      "consumer": "Legacy progress navigation clients that require a sorted seven-phase list with completion, draft, lock, and percentage fields.",
+      "retention_reason": "The adapter reshapes canonical venture-state phase gates without creating a second source of completion truth.",
+      "retirement_condition": "Remove it after all progress clients read phase_gates from GET /api/v1/venture/state and no longer require the legacy array shape.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/progress/phases",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sandbox/receipts",
+      "endpoint": "sandbox.sandbox_receipts",
+      "usage_class": "test_only",
+      "owner": "sandbox",
+      "consumer": "Non-production sandbox executor tests that verify recorded deliveries, idempotency, and receipt ordering.",
+      "retention_reason": "The endpoint exposes a bounded owner-scoped receipt ledger for assertions without treating simulated delivery as production success.",
+      "retirement_condition": "Remove it when sandbox callback and idempotency suites use direct fixture inspection and no E2E assertion reads HTTP receipts.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/sandbox/receipts",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sandbox/receive",
+      "endpoint": "sandbox.sandbox_receive",
+      "usage_class": "test_only",
+      "owner": "sandbox",
+      "consumer": "The HMAC-signed SandboxWebhookExecutor loopback, when sandbox execution is explicitly enabled, records a validated simulated delivery and receives its receipt identifier.",
+      "retention_reason": "The route preserves an idempotent test boundary for delivery payloads without contacting a real external provider.",
+      "retirement_condition": "Remove it when sandbox execution tests replace HTTP delivery with an isolated adapter and all pending receipt fixtures are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/sandbox/receive",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/test/post-journey-scenario",
+      "endpoint": "test_helpers.post_journey_scenario",
+      "usage_class": "test_only",
+      "owner": "test_helpers",
+      "consumer": "Post-journey E2E setup that builds deterministic graduate, continue, pause, pivot, or stop decision scenarios.",
+      "retention_reason": "The helper supplies canonical-shaped venture state without writing production founder data.",
+      "retirement_condition": "Remove it when post-journey E2E tests construct these five scenarios through isolated factories and no browser setup calls the helper.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/test/post-journey-scenario",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/test/seed-action-lifecycle",
+      "endpoint": "test_helpers.seed_action_lifecycle",
+      "usage_class": "test_only",
+      "owner": "test_helpers",
+      "consumer": "Action-lifecycle E2E setup that cancels prior open fixtures and seeds deterministic proposed, approved, and executed actions.",
+      "retention_reason": "The guarded helper creates stable action-state coverage for browser tests without exposing fixture creation in production.",
+      "retirement_condition": "Remove it when action lifecycle E2E tests seed equivalent owner-scoped records through their test harness.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/test/seed-action-lifecycle",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/test/seed-sandbox-lifecycle",
+      "endpoint": "test_helpers.seed_sandbox_lifecycle",
+      "usage_class": "test_only",
+      "owner": "test_helpers",
+      "consumer": "Sandbox executor E2E setup that creates a deterministic SANDBOX_OUTREACH action in PROPOSED state.",
+      "retention_reason": "The helper gives sandbox approval and receipt tests a stable action identifier behind the non-production gate.",
+      "retirement_condition": "Remove it when sandbox lifecycle tests build the proposed action through isolated fixtures and no browser setup calls this route.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/test/seed-sandbox-lifecycle",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users",
+      "endpoint": "user_v1.get_users",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Legacy v1 account clients that expect a collection containing only the authenticated founder's own user record.",
+      "retention_reason": "The route preserves the old array response while explicitly preventing a platform-wide user directory.",
+      "retirement_condition": "Remove it after account readers use GET /api/auth/profile and no supported v1 client requires a one-element collection.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/users",
+      "endpoint": "user_v1.create_user",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Legacy v1 account-creation callers that must receive an authenticated 410 directing them to POST /api/auth/register.",
+      "retention_reason": "The tombstone blocks account creation that would bypass public registration validation and the absent administrator role.",
+      "retirement_condition": "Remove it after all account creation uses /api/auth/register and the v1 users-create deprecation window has closed.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/users/<int:user_id>",
+      "endpoint": "user_v1.delete_user",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Legacy v1 deletion callers that must receive an owner-checked 410 directing them to complete privacy erasure.",
+      "retention_reason": "The tombstone prevents partial deletion of a user row while founder-owned personal data remains.",
+      "retirement_condition": "Remove it after all deletion clients use POST /api/v1/privacy/delete-account and the DELETE alias is no longer published.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users/<int:user_id>",
+      "endpoint": "user_v1.get_user",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Legacy v1 profile clients that read a user record only when the path ID matches the authenticated founder.",
+      "retention_reason": "The route preserves explicit-ID profile reads while enforcing the self-only authorization boundary.",
+      "retirement_condition": "Remove it after profile readers use GET /api/auth/profile and supported links no longer include user IDs.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/users/<int:user_id>",
+      "endpoint": "user_v1.update_user",
+      "usage_class": "acceptance_only",
+      "owner": "user_v1",
+      "consumer": "Legacy v1 account-update callers that must receive an owner-checked 410 directing them to PATCH /api/v1/users/me.",
+      "retention_reason": "The tombstone blocks arbitrary-ID and arbitrary-field updates outside the canonical self-service contract.",
+      "retirement_condition": "Remove it after every account edit uses /api/v1/users/me and the PUT deprecation window has closed.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/users/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/value-zone",
+      "endpoint": "value_zone_v1.get_value_zone",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone_v1",
+      "consumer": "The Value Zone page and venture-alignment clients that display the founder's canonical passion, skill, and market fit result.",
+      "retention_reason": "The route computes the owner-scoped Value Zone from canonical artifacts and replaces legacy session analysis.",
+      "retirement_condition": "Remove it only after the Value Zone page and every integration migrate to a versioned replacement with the same status and dimension fields.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/value-zone",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/value-zone/refresh",
+      "endpoint": "value_zone_v1.refresh_value_zone",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone_v1",
+      "consumer": "The Value Zone page and support tools that force recomputation after assessment or venture data changes.",
+      "retention_reason": "The refresh contract bypasses cached analysis while returning the same canonical owner-scoped shape as the GET route.",
+      "retirement_condition": "Remove it after Value Zone recomputation is event-driven and tests prove clients no longer need a manual refresh action.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/value-zone/refresh",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/venture-builder/components/<component_id>",
+      "endpoint": "venture_builder.update_component",
+      "usage_class": "acceptance_only",
+      "owner": "venture_builder",
+      "consumer": "Venture Builder editors that save validated maturity, applicability, dates, and section data for one owner-scoped component.",
+      "retention_reason": "The route preserves component-level updates through VentureArchitectureService and records canonical architecture changes.",
+      "retirement_condition": "Remove it only after a replacement builder migrates every component ID and supports the same validated partial-update fields.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture-builder/components/placeholder",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/changes",
+      "endpoint": "venture_changes.get_venture_changes",
+      "usage_class": "acceptance_only",
+      "owner": "venture_changes",
+      "consumer": "Venture Cockpit and founder-review clients that show what changed across evidence, actions, blockers, and assumptions.",
+      "retention_reason": "The feed merges recent canonical events into one owner-scoped, newest-first change timeline.",
+      "retirement_condition": "Remove it after a canonical event stream exposes the same four source types, look-back controls, and ordering.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/changes",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/cockpit",
+      "endpoint": "venture_cockpit.get_venture_cockpit",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "The Venture Cockpit dashboard that gives the founder a thirty-second view of phase, blockers, evidence, actions, and deliverables.",
+      "retention_reason": "The contract assembles canonical venture state into a single CEO-oriented situational-awareness response.",
+      "retirement_condition": "Remove it only after the cockpit UI migrates to a versioned replacement with parity for blockers, next action, freshness, and safety warnings.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/cockpit",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/venture/detect-user-type",
+      "endpoint": "graduation.detect_user_type",
+      "usage_class": "acceptance_only",
+      "owner": "graduation",
+      "consumer": "Onboarding and Phase 1 classification clients that infer and persist the founder's operating type from submitted text.",
+      "retention_reason": "The route preserves deterministic user-type detection used to tailor later guidance.",
+      "retirement_condition": "Remove it after onboarding intake owns classification end to end and every existing user_type value is compatible with the replacement taxonomy.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/detect-user-type",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/founder-matrix",
+      "endpoint": "venture_cockpit.get_founder_matrix",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Venture Cockpit guidance clients that display the founder's primary overlay, modifiers, strengths, risks, and operating recommendations.",
+      "retention_reason": "The matrix preserves a deterministic overlay of founder classification on current venture state.",
+      "retirement_condition": "Remove it after the cockpit replacement embeds the same classification provenance and guidance modifiers.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/founder-matrix",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/low-score-messages",
+      "endpoint": "venture_cockpit.get_low_score_messages",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Venture Cockpit and assessment clients that explain every low or blocked readiness dimension in a consistent six-part message.",
+      "retention_reason": "The route preserves status label, plain-language meaning, evidence, next step, support, and unlock criteria without AI fabrication.",
+      "retirement_condition": "Remove it after each score-producing response includes the same six fields and the cockpit no longer calls this aggregate.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/low-score-messages",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/progress-summary",
+      "endpoint": "venture_cockpit.get_progress_summary",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Venture Cockpit clients that show real actions taken, waiting items, responses, outcomes, follow-up, blocker, and latest learning.",
+      "retention_reason": "The summary derives the CEO loop from UserAction and canonical venture state without fake benchmark precision.",
+      "retirement_condition": "Remove it after the cockpit replacement exposes the same counts and benchmark-status thresholds from the same sources.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/progress-summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/safety",
+      "endpoint": "metrics.get_venture_safety",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "Venture Cockpit and action-guidance clients that display deterministic do-not-do-yet warnings for the signed-in founder.",
+      "retention_reason": "The route computes non-AI safety blocks from venture state, evidence, gates, and action history.",
+      "retirement_condition": "Remove it only after the canonical cockpit embeds identical warning codes, severities, reasons, and unlock conditions.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/safety",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/venture/score-freshness",
+      "endpoint": "venture_cockpit.get_score_freshness",
+      "usage_class": "acceptance_only",
+      "owner": "venture_cockpit",
+      "consumer": "Venture Cockpit clients that identify stale, fresh, or blocked readiness dimensions and their confidence.",
+      "retention_reason": "The endpoint preserves dimension-level freshness derived from canonical score timestamps and evidence.",
+      "retirement_condition": "Remove it after every score response carries equivalent freshness status and the cockpit no longer needs an aggregate check.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/score-freshness",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/venture/state/sync",
+      "endpoint": "venture_state.sync_canonical_artifacts",
+      "usage_class": "acceptance_only",
+      "owner": "venture_state",
+      "consumer": "Assessment completion, migration, and support workflows that resynchronize all owner responses into canonical venture artifacts.",
+      "retention_reason": "The route preserves an explicit idempotent repair path for readiness profiles, ventures, gates, and derived state.",
+      "retirement_condition": "Remove it after canonical artifacts are transactionally updated on every assessment write and the repair runbook proves sync is unnecessary.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/venture/state/sync",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ventures",
+      "endpoint": "safety.list_ventures",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Venture selectors and settings clients that list every venture owned by the authenticated founder.",
+      "retention_reason": "The contract preserves owner-scoped ordering and the primary or active state needed by downstream workflows.",
+      "retirement_condition": "Remove it only after a replacement venture registry migrates every record and all selectors use the new representation.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/ventures",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ventures",
+      "endpoint": "safety.create_venture",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Venture onboarding and settings clients that create an owner-scoped venture while enforcing one primary active venture.",
+      "retention_reason": "The route preserves validated venture creation and primary-state invariants.",
+      "retirement_condition": "Remove it only after a replacement creation workflow migrates active ventures and enforces the same primary uniqueness rule.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/ventures",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ventures/<int:venture_id>",
+      "endpoint": "safety.get_venture",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Venture detail and settings clients that load one venture only when it belongs to the authenticated founder.",
+      "retention_reason": "The route preserves a direct owner-scoped venture read for saved links and editors.",
+      "retirement_condition": "Remove it after venture detail is supplied by a replacement registry and every stored venture link is migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/ventures/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/ventures/<int:venture_id>",
+      "endpoint": "safety.update_venture",
+      "usage_class": "acceptance_only",
+      "owner": "safety",
+      "consumer": "Venture settings clients that update the name, description, or type of an owner-scoped venture.",
+      "retention_reason": "The endpoint limits edits to supported identity fields while preserving ownership and active-venture invariants.",
+      "retirement_condition": "Remove it after the replacement venture editor migrates all records and accepts the same validated fields.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/ventures/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/approvals",
+      "endpoint": "vos.list_approvals",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System approval panels that page through the founder's venture-scoped ApprovalRecord history.",
+      "retention_reason": "The route preserves ordered approval provenance for governed operating actions.",
+      "retirement_condition": "Remove it after approval history is available from canonical action records and all ApprovalRecord rows are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/approvals",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/contacts",
+      "endpoint": "vos.list_contacts",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System relationship panels that list contacts associated with the founder's active venture.",
+      "retention_reason": "The contract preserves owner and venture scoping plus newest-updated pagination for ContactRecord data.",
+      "retirement_condition": "Remove it after a replacement relationship registry migrates every contact and the VOS contacts panel uses it.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/contacts",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/decisions",
+      "endpoint": "vos.list_decisions",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System decision-log panels that page through the active venture's decisions.",
+      "retention_reason": "The route preserves owner-scoped decision text, rationale, type, status, and update ordering.",
+      "retirement_condition": "Remove it after a replacement decision log migrates all DecisionRecord entries and their statuses.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/decisions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/vos/decisions",
+      "endpoint": "vos.create_decision",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Founders using the Venture Operating System to record a manual venture decision and rationale.",
+      "retention_reason": "The endpoint persists an owner-scoped open DecisionRecord instead of leaving the decision only in notes or client state.",
+      "retirement_condition": "Remove it after decision capture moves to a replacement log and all existing decision identifiers are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/decisions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/documents",
+      "endpoint": "vos.list_documents",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System document panels that page through documents associated with the active venture.",
+      "retention_reason": "The read contract preserves owner and venture scoping for DocumentRecord metadata.",
+      "retirement_condition": "Remove it after the canonical deliverable registry absorbs VOS documents and every DocumentRecord reference is migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/documents",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/integrations",
+      "endpoint": "vos.list_integrations",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System integration panels that list the active venture's recorded integration state.",
+      "retention_reason": "The route preserves owner-scoped IntegrationRecord status and update chronology.",
+      "retirement_condition": "Remove it after /api/v1/connections becomes the sole integration inventory and all VOS IntegrationRecord data is reconciled.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/integrations",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/metrics",
+      "endpoint": "vos.list_metrics",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System metric panels that page through measurements recorded for the active venture.",
+      "retention_reason": "The contract preserves owner-scoped MetricRecord values ordered by measurement time.",
+      "retirement_condition": "Remove it after a replacement venture-metrics store migrates every measurement and the VOS metrics panel uses it.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/metrics",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/outreach",
+      "endpoint": "vos.list_outreach",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System outreach panels that track the founder's venture-scoped contact attempts and follow-ups.",
+      "retention_reason": "The route preserves owner-scoped OutreachRecord status and newest-update ordering.",
+      "retirement_condition": "Remove it after canonical action history includes equivalent outreach provenance and all OutreachRecord entries are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/outreach",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/relationships",
+      "endpoint": "vos.list_relationships",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System relationship panels that page through partner, mentor, customer, and stakeholder links.",
+      "retention_reason": "The contract preserves owner and venture scoping for RelationshipRecord history.",
+      "retirement_condition": "Remove it after a replacement relationship model migrates every record and the VOS panel no longer reads this shape.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/relationships",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/risks",
+      "endpoint": "vos.list_risks",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System risk-register panels that list the active venture's highest-severity and most recently updated risks.",
+      "retention_reason": "The route preserves owner-scoped risk text, type, severity, phase, and status ordering.",
+      "retirement_condition": "Remove it after a replacement risk register migrates every RiskRecord and preserves severity-first ordering.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/risks",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/vos/risks",
+      "endpoint": "vos.create_risk",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Founders using the Venture Operating System to record a manual risk with type, severity, and optional phase.",
+      "retention_reason": "The endpoint validates severity and persists an owner-scoped open RiskRecord for later tracking.",
+      "retirement_condition": "Remove it after risk capture moves to a replacement register and all existing risk identifiers are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/risks",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/summary",
+      "endpoint": "vos.vos_summary",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "The Venture Operating System home view that needs a compact snapshot of assumptions, contacts, outreach, risks, decisions, and recent changes.",
+      "retention_reason": "The summary joins canonical owner-scoped operating records without requiring six separate initial requests.",
+      "retirement_condition": "Remove it after the Venture Cockpit or a versioned VOS home response embeds the same counts, highlights, and recent-change data.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/summary",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/tasks",
+      "endpoint": "vos.list_tasks",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System task panels that page through the active venture's prioritized operating tasks.",
+      "retention_reason": "The route preserves owner-scoped TaskRecord priority and update ordering.",
+      "retirement_condition": "Remove it after canonical actions absorb VOS tasks and every TaskRecord status and reference is migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/tasks",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/vos/versions",
+      "endpoint": "vos.list_versions",
+      "usage_class": "acceptance_only",
+      "owner": "vos",
+      "consumer": "Venture Operating System audit panels that page through version records for the active venture.",
+      "retention_reason": "The contract preserves owner-scoped VersionRecord chronology for operating-record changes.",
+      "retirement_condition": "Remove it after canonical owner events provide equivalent version provenance and all VOS version references are migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/vos/versions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workspaces/<int:workspace_id>",
+      "endpoint": "workspaces.get_workspace",
+      "usage_class": "acceptance_only",
+      "owner": "workspaces",
+      "consumer": "Active workspace members who load the workspace identity and their effective role.",
+      "retention_reason": "The route preserves membership-scoped workspace access and returns role-aware metadata used by collaboration views.",
+      "retirement_condition": "Remove it only after a replacement workspace API migrates every membership and all stored workspace links.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/workspaces/1",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workspaces/<int:workspace_id>/audit-events",
+      "endpoint": "workspaces.list_audit_events",
+      "usage_class": "acceptance_only",
+      "owner": "workspaces",
+      "consumer": "Workspace owners and administrators who review membership and governance events for their workspace.",
+      "retention_reason": "The endpoint preserves manager-only, newest-first audit history with bounded pagination.",
+      "retirement_condition": "Remove it after a replacement audit log migrates all WorkspaceAuditEvent records and retains the owner or admin authorization rule.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/workspaces/1/audit-events",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workspaces/<int:workspace_id>/review-actions/<int:action_id>/history",
+      "endpoint": "review_queue.review_history",
+      "usage_class": "acceptance_only",
+      "owner": "review_queue",
+      "consumer": "Authorized workspace reviewers who inspect the decision history for a reviewable member action.",
+      "retention_reason": "The route preserves workspace membership checks, active action-owner scoping, and ordered approval decisions.",
+      "retirement_condition": "Remove it after review history is embedded in the canonical action detail and every workspace review decision is migrated.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/v1/workspaces/1/review-actions/1/history",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/value-zone/analyze-market",
+      "endpoint": "value_zone.analyze_market",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Legacy session-based Value Zone clients that score demand for submitted ideas and target markets before finding intersections.",
+      "retention_reason": "The deprecated route preserves the market_analysis session artifact while explicitly directing clients to /api/v1/value-zone.",
+      "retirement_condition": "Remove it after all Value Zone clients use /api/v1/value-zone and no supported session contains market_analysis for this workflow.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/analyze-market",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/value-zone/analyze-passions",
+      "endpoint": "value_zone.analyze_passions",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Legacy session-based Value Zone clients that analyze passion responses as the first step of the old intersection workflow.",
+      "retention_reason": "The deprecated route preserves the passion_analysis session artifact and migration message to the canonical v1 result.",
+      "retirement_condition": "Remove it after all clients use /api/v1/value-zone and the legacy passion_analysis session key is no longer read.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/analyze-passions",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/value-zone/analyze-skills",
+      "endpoint": "value_zone.analyze_skills",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Legacy session-based Value Zone clients that score skills and experience before combining them with passion and market data.",
+      "retention_reason": "The deprecated route preserves the skill_analysis session artifact and explicit /api/v1/value-zone replacement notice.",
+      "retirement_condition": "Remove it after all clients use /api/v1/value-zone and the legacy skill_analysis session key is no longer read.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/analyze-skills",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/value-zone/complete-analysis",
+      "endpoint": "value_zone.get_complete_analysis",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Legacy Value Zone report clients that assemble passion, skill, market, and intersection artifacts from the current session.",
+      "retention_reason": "The deprecated response preserves the old combined analysis shape while directing readers to the canonical v1 computation.",
+      "retirement_condition": "Remove it after all report consumers use GET /api/v1/value-zone and no session-backed Value Zone artifacts remain supported.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/complete-analysis",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/value-zone/find-zones",
+      "endpoint": "value_zone.find_value_zones",
+      "usage_class": "acceptance_only",
+      "owner": "value_zone",
+      "consumer": "Legacy Value Zone clients that intersect the session's passion, skill, and market analyses into ranked zones.",
+      "retention_reason": "The deprecated route preserves the final value_zones session artifact and fails when any prerequisite analysis is missing.",
+      "retirement_condition": "Remove it after every client uses /api/v1/value-zone and the staged legacy intersection workflow is decommissioned.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_api_retention_manifest.py::test_retained_api_contract_is_executable",
+        "concrete_path": "/api/value-zone/find-zones",
+        "expected_statuses": [
+          401
+        ]
+      }
+    }
+  ]
+}

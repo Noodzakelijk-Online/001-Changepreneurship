@@ -7,7 +7,8 @@ behavioral evidence / professional opinion / verified fact / user belief /
 projection / speculation
 
 Rules:
-  - AI-generated assumptions always typed AI_RESEARCH (not VERIFIED_FACT)
+  - Template/system-generated starter claims are HYPOTHESIS records
+  - AI_RESEARCH is reserved for a proven live-provider origin
   - User must explicitly mark assumption as Tested after validation
   - Dashboard shows: % tested vs assumed
 """
@@ -19,6 +20,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 # Assumption types (confidence tier)
+ASSUMPTION_TYPE_HYPOTHESIS = 'HYPOTHESIS'
 ASSUMPTION_TYPE_USER_BELIEF = 'USER_BELIEF'
 ASSUMPTION_TYPE_AI_RESEARCH = 'AI_RESEARCH'
 ASSUMPTION_TYPE_DESK_RESEARCH = 'DESK_RESEARCH'
@@ -29,8 +31,54 @@ ASSUMPTION_TYPE_STRONG_VALIDATION = 'STRONG_VALIDATION'
 ASSUMPTION_TYPE_BEHAVIORAL_EVIDENCE = 'BEHAVIORAL_EVIDENCE'
 ASSUMPTION_TYPE_VERIFIED_FACT = 'VERIFIED_FACT'
 
+ASSUMPTION_TYPES = {
+    ASSUMPTION_TYPE_HYPOTHESIS,
+    ASSUMPTION_TYPE_USER_BELIEF,
+    ASSUMPTION_TYPE_AI_RESEARCH,
+    ASSUMPTION_TYPE_DESK_RESEARCH,
+    ASSUMPTION_TYPE_PROFESSIONAL_OPINION,
+    ASSUMPTION_TYPE_WEAK_SIGNAL,
+    ASSUMPTION_TYPE_PARTIAL_VALIDATION,
+    ASSUMPTION_TYPE_STRONG_VALIDATION,
+    ASSUMPTION_TYPE_BEHAVIORAL_EVIDENCE,
+    ASSUMPTION_TYPE_VERIFIED_FACT,
+}
+
+PROVENANCE_USER = 'USER'
+PROVENANCE_TEMPLATE = 'TEMPLATE'
+PROVENANCE_SYSTEM_RULE = 'SYSTEM_RULE'
+PROVENANCE_ACTION_OUTCOME = 'ACTION_OUTCOME'
+PROVENANCE_EVIDENCE = 'EVIDENCE'
+PROVENANCE_AI_PROVIDER = 'AI_PROVIDER'
+PROVENANCE_LEGACY_UNKNOWN = 'LEGACY_UNKNOWN'
+ASSUMPTION_PROVENANCES = {
+    PROVENANCE_USER,
+    PROVENANCE_TEMPLATE,
+    PROVENANCE_SYSTEM_RULE,
+    PROVENANCE_ACTION_OUTCOME,
+    PROVENANCE_EVIDENCE,
+    PROVENANCE_AI_PROVIDER,
+    PROVENANCE_LEGACY_UNKNOWN,
+}
+
+USER_CREATABLE_ASSUMPTION_TYPES = {
+    ASSUMPTION_TYPE_HYPOTHESIS,
+    ASSUMPTION_TYPE_USER_BELIEF,
+}
+
+EVIDENCE_DERIVED_ASSUMPTION_TYPES = {
+    ASSUMPTION_TYPE_DESK_RESEARCH,
+    ASSUMPTION_TYPE_PROFESSIONAL_OPINION,
+    ASSUMPTION_TYPE_WEAK_SIGNAL,
+    ASSUMPTION_TYPE_PARTIAL_VALIDATION,
+    ASSUMPTION_TYPE_STRONG_VALIDATION,
+    ASSUMPTION_TYPE_BEHAVIORAL_EVIDENCE,
+    ASSUMPTION_TYPE_VERIFIED_FACT,
+}
+
 # Confidence tier order (higher index = stronger)
 ASSUMPTION_CONFIDENCE_ORDER = [
+    ASSUMPTION_TYPE_HYPOTHESIS,         # 0
     ASSUMPTION_TYPE_USER_BELIEF,        # 0
     ASSUMPTION_TYPE_AI_RESEARCH,        # 1 ΓÇö CEO: AI outputs are never VERIFIED
     ASSUMPTION_TYPE_DESK_RESEARCH,      # 2
@@ -42,8 +90,136 @@ ASSUMPTION_CONFIDENCE_ORDER = [
     ASSUMPTION_TYPE_VERIFIED_FACT,      # 8
 ]
 
-# AI outputs max at this tier (CEO invariant)
-AI_ASSUMPTION_MAX_TIER = ASSUMPTION_TYPE_AI_RESEARCH
+def normalize_assumption_dict(
+    raw_assumption: dict,
+    *,
+    default_provenance: str = PROVENANCE_LEGACY_UNKNOWN,
+) -> dict:
+    """Return the canonical JSON shape without preserving false AI origin."""
+    if not isinstance(raw_assumption, dict):
+        return {
+            'claim': str(raw_assumption or '').strip(),
+            'assumption_type': ASSUMPTION_TYPE_HYPOTHESIS,
+            'provenance': default_provenance,
+            'tested': False,
+        }
+
+    normalized = dict(raw_assumption)
+    legacy_type = normalized.pop('type', None)
+    assumption_type = str(
+        normalized.get('assumption_type') or legacy_type or ''
+    ).strip().upper()
+    if assumption_type == 'BELIEF':
+        assumption_type = ASSUMPTION_TYPE_USER_BELIEF
+    if assumption_type not in ASSUMPTION_TYPES:
+        assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
+
+    provenance = str(
+        normalized.get('provenance') or default_provenance
+    ).strip().upper()
+    if provenance not in ASSUMPTION_PROVENANCES:
+        provenance = default_provenance
+
+    # No legacy record contains durable proof of a real provider invocation.
+    if (
+        assumption_type == ASSUMPTION_TYPE_AI_RESEARCH
+        and provenance != PROVENANCE_AI_PROVIDER
+    ):
+        assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
+    raw_evidence_ids = normalized.get('evidence_ids')
+    evidence_ids = []
+    if isinstance(raw_evidence_ids, list):
+        for evidence_id in raw_evidence_ids:
+            if (
+                isinstance(evidence_id, int)
+                and not isinstance(evidence_id, bool)
+                and evidence_id > 0
+                and evidence_id not in evidence_ids
+            ):
+                evidence_ids.append(evidence_id)
+    if raw_evidence_ids is not None:
+        normalized['evidence_ids'] = evidence_ids
+
+    # JSON projections cannot claim evidence-derived confidence after their
+    # links normalize to nothing. Ownership is enforced at every write route;
+    # the successor database migration enforces it for relational records.
+    if (
+        assumption_type in EVIDENCE_DERIVED_ASSUMPTION_TYPES
+        and not evidence_ids
+    ):
+        assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
+    if provenance == PROVENANCE_EVIDENCE and not evidence_ids:
+        provenance = (
+            default_provenance
+            if default_provenance != PROVENANCE_EVIDENCE
+            else PROVENANCE_LEGACY_UNKNOWN
+        )
+
+    status = str(normalized.get('status') or '').strip().upper()
+    if status == 'VALIDATED' and not evidence_ids:
+        normalized['status'] = (
+            'TESTED' if normalized.get('tested') else 'UNTESTED'
+        )
+
+    normalized['assumption_type'] = assumption_type
+    normalized['provenance'] = provenance
+    normalized['tested'] = bool(normalized.get('tested', False))
+    return normalized
+
+
+def normalize_assumption_list(
+    assumptions: Optional[List[dict]],
+    *,
+    default_provenance: str = PROVENANCE_LEGACY_UNKNOWN,
+) -> List[dict]:
+    return [
+        normalize_assumption_dict(
+            assumption,
+            default_provenance=default_provenance,
+        )
+        for assumption in (assumptions or [])
+        if isinstance(assumption, (dict, str))
+    ]
+
+
+def strongest_assumption_type_from_evidence(evidence_entries) -> str:
+    """Derive confidence only from durable evidence, never request payloads."""
+    fresh_entries = [
+        entry for entry in evidence_entries
+        if not getattr(entry, 'is_stale', False)
+    ]
+    if not fresh_entries:
+        return ASSUMPTION_TYPE_HYPOTHESIS
+    strength_map = {
+        'BEHAVIORAL': ASSUMPTION_TYPE_BEHAVIORAL_EVIDENCE,
+        'DIRECT': ASSUMPTION_TYPE_STRONG_VALIDATION,
+        'INDIRECT': ASSUMPTION_TYPE_PARTIAL_VALIDATION,
+        'DESK_RESEARCH': ASSUMPTION_TYPE_DESK_RESEARCH,
+        'OPINION': ASSUMPTION_TYPE_WEAK_SIGNAL,
+        'BELIEF': ASSUMPTION_TYPE_HYPOTHESIS,
+        # AI_RESEARCH without a durable provider receipt is only a hypothesis.
+        'AI_RESEARCH': ASSUMPTION_TYPE_HYPOTHESIS,
+    }
+    return max(
+        (
+            strength_map.get(
+                str(getattr(entry, 'strength', '') or '').upper(),
+                ASSUMPTION_TYPE_HYPOTHESIS,
+            )
+            for entry in fresh_entries
+        ),
+        key=lambda value: ASSUMPTION_CONFIDENCE_ORDER.index(value),
+        default=ASSUMPTION_TYPE_HYPOTHESIS,
+    )
+
+
+def evidence_supports_validation(evidence_entries) -> bool:
+    """A validated claim needs fresh direct or behavioral evidence."""
+    return any(
+        not getattr(entry, 'is_stale', False)
+        and getattr(entry, 'evidence_status', 'WEAK') == 'VALIDATING'
+        for entry in evidence_entries
+    )
 
 
 @dataclass
@@ -84,6 +260,7 @@ class Assumption:
 
     def _confidence_label(self):
         labels = {
+            ASSUMPTION_TYPE_HYPOTHESIS: 'Hypothesis — not yet supported by evidence',
             ASSUMPTION_TYPE_USER_BELIEF: 'User Belief ΓÇö no external validation',
             ASSUMPTION_TYPE_AI_RESEARCH: 'AI Research ΓÇö not independently verified',
             ASSUMPTION_TYPE_DESK_RESEARCH: 'Desk Research ΓÇö secondary sources only',
@@ -120,18 +297,27 @@ class AssumptionTracker:
         venture_id: Optional[int],
         claim: str,
         assumption_type: str,
-        source: str = 'user',
+        source: str = PROVENANCE_USER,
     ) -> Assumption:
         """
-        Create a new assumption.
-        AI-generated assumptions are capped at AI_RESEARCH tier (CEO invariant).
+        Create a new assumption with explicit provenance.
+
+        AI_RESEARCH is accepted only for a caller that supplies the durable
+        AI_PROVIDER provenance. Template/local generation remains HYPOTHESIS.
         """
-        # CEO invariant: AI cannot produce VERIFIED_FACT
-        if source == 'ai' and ASSUMPTION_CONFIDENCE_ORDER.index(assumption_type) > ASSUMPTION_CONFIDENCE_ORDER.index(AI_ASSUMPTION_MAX_TIER):
-            assumption_type = AI_ASSUMPTION_MAX_TIER
+        source = str(source or PROVENANCE_LEGACY_UNKNOWN).strip().upper()
+        if source not in ASSUMPTION_PROVENANCES:
+            source = PROVENANCE_LEGACY_UNKNOWN
+        if assumption_type not in ASSUMPTION_TYPES:
+            assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
+        if (
+            assumption_type == ASSUMPTION_TYPE_AI_RESEARCH
+            and source != PROVENANCE_AI_PROVIDER
+        ):
+            assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
             logger.warning(
-                "AI assumption type capped to %s (CEO invariant: AI cannot produce verified facts)",
-                AI_ASSUMPTION_MAX_TIER,
+                "Unproven AI assumption origin downgraded to %s",
+                ASSUMPTION_TYPE_HYPOTHESIS,
             )
 
         assumption_id = f"a_{venture_id or 0}_{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}"
@@ -179,6 +365,7 @@ class AssumptionTracker:
 
     def compute_summary(self, assumptions: List[dict], venture_id=None) -> AssumptionSummary:
         """Compute summary statistics for an assumption list."""
+        assumptions = normalize_assumption_list(assumptions)
         total = len(assumptions)
         tested = sum(1 for a in assumptions if a.get('tested', False))
         untested = total - tested
@@ -191,10 +378,11 @@ class AssumptionTracker:
 
         pending = [a for a in assumptions if not a.get('tested', False)]
 
-        # High-risk: AI/belief assumptions that are untested
+        # High-risk: any unsupported/AI/belief assumption that is untested.
         high_risk = [
             a for a in pending
             if a.get('assumption_type') in (
+                ASSUMPTION_TYPE_HYPOTHESIS,
                 ASSUMPTION_TYPE_USER_BELIEF,
                 ASSUMPTION_TYPE_AI_RESEARCH,
             )
@@ -227,7 +415,8 @@ class AssumptionTracker:
             'DIRECT': ASSUMPTION_TYPE_STRONG_VALIDATION,
             'INDIRECT': ASSUMPTION_TYPE_PARTIAL_VALIDATION,
             'DESK_RESEARCH': ASSUMPTION_TYPE_DESK_RESEARCH,
-            'AI_RESEARCH': ASSUMPTION_TYPE_AI_RESEARCH,
+            # Provider-free "AI research" cannot establish provenance or confidence.
+            'AI_RESEARCH': ASSUMPTION_TYPE_HYPOTHESIS,
             'OPINION': ASSUMPTION_TYPE_PROFESSIONAL_OPINION,
             'BELIEF': ASSUMPTION_TYPE_USER_BELIEF,
         }

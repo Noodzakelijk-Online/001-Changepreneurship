@@ -72,7 +72,7 @@ PHASE_NEXT_STEP = {
     'self_discovery':       'Complete the Self Discovery Assessment to unlock your founder profile',
     'idea_discovery':       'Submit your idea description to get a Clarified Venture Concept',
     'market_research':      'Conduct your first 5 customer discovery interviews',
-    'business_pillars':     'Review your AI-generated Business Pillars Blueprint and approve each pillar',
+    'business_pillars':     'Review the Business Pillars Blueprint generated from your Phase 4 responses and approve each pillar',
     'product_concept_testing':    'Define your product concept and test it with at least 3 real users',
     'business_development':        'Complete your business development plan and identify 3 key partners',
     'business_prototype_testing':  'Build a prototype and collect structured feedback from 10 users',

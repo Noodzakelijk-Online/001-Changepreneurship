@@ -3,7 +3,7 @@ Meaningful Activity Metrics API — P7-1
 Venture Safety Guidance API — P7-2
 =======================================
 GET /api/v1/metrics/activity     — user's meaningful event metrics
-GET /api/v1/metrics/benchmark    — platform aggregate benchmark (privacy-safe)
+GET /api/v1/metrics/benchmark    — privacy-safe platform benchmark summary
 GET /api/v1/venture/safety       — "what not to do yet" deterministic warnings
 """
 import logging
@@ -81,23 +81,16 @@ def get_activity_metrics():
 @metrics_bp.route('/metrics/benchmark', methods=['GET'])
 @limiter.limit('30 per hour')
 def get_benchmark_metrics():
-    """
-    P7-1: Return platform benchmark aggregates — privacy-safe.
-
-    Only returns data when ≥5 users contribute.
-    Never exposes individual user_ids.
-
-    Returns:
-      { available, contributing_users, platform_action_approval_rate,
-        platform_action_execution_rate, min_sample, privacy_note, computed_at }
-    """
-    user, session, error, code = verify_session_token()
+    """Return minimum-sample aggregates without exposing individual users."""
+    _user, _session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
 
     from src.services.meaningful_activity_service import meaningful_activity_service
-    benchmark = meaningful_activity_service.get_benchmark_summary()
-    return jsonify({'benchmark': benchmark}), 200
+
+    return jsonify({
+        'benchmark': meaningful_activity_service.get_benchmark_summary(),
+    }), 200
 
 
 @metrics_bp.route('/venture/safety', methods=['GET'])
@@ -232,5 +225,8 @@ def get_user_progress():
             'computed_at':               datetime.utcnow().isoformat(),
         }), 200
     except Exception as exc:
-        logger.warning("User progress metrics failed: %s", exc)
+        logger.warning(
+            "User progress metrics failed error_type=%s",
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Could not compute progress metrics'}), 500

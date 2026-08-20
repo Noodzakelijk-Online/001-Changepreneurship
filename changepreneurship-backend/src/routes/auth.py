@@ -5,7 +5,7 @@ from flask import Blueprint, request, jsonify, current_app, make_response
 from src.models.assessment import User, EntrepreneurProfile, db
 from src.services.auth_service import AuthService
 from src.utils.redis_client import get_session_user
-from src.utils.auth import verify_session_token
+from src.utils.auth import get_session_token, verify_session_token
 from src.utils.limiter import limiter
 from src.utils.production_config import is_production_environment
 
@@ -44,12 +44,10 @@ def register():
     if not all([username, email, password]):
         return jsonify({'error': 'Username, email, and password are required'}), 400
 
-    user, error = auth_service.create_user(username, email, password)
+    user, session, error = auth_service.register(username, email, password)
     if error:
         status = 409 if 'already' in error else 400
         return jsonify({'error': error}), status
-
-    session = auth_service.create_session(user.id)
 
     response = make_response(jsonify({
         'message': 'User registered successfully',
@@ -75,11 +73,11 @@ def login():
     if not username_or_email or not password:
         return jsonify({'error': 'Username/email and password are required'}), 400
 
-    user = auth_service.authenticate(username_or_email, password)
-    if not user:
+    authenticated = auth_service.authenticate(username_or_email, password)
+    if not authenticated:
         return jsonify({'error': 'Invalid credentials'}), 401
 
-    session = auth_service.create_session(user.id)
+    user, session = authenticated
 
     response = make_response(jsonify({
         'message': 'Login successful',
@@ -110,31 +108,20 @@ def logout():
 @limiter.limit("1000 per hour")
 def verify_session():
     """Verify session token validity"""
-    # Try cache first
-    auth_header = request.headers.get('Authorization', '')
-    if auth_header.startswith('Bearer '):
-        token = auth_header.split(' ', 1)[1].strip()
-        cached_user_id = get_session_user(token)
-        if cached_user_id:
-            user = db.session.get(User, cached_user_id)
-            if user and user.password_hash == 'DELETED':
-                return jsonify({'error': 'Account has been deleted'}), 401
-            if user:
-                return jsonify({
-                    'valid': True,
-                    'user': user.to_dict(),
-                    'session': {'from_cache': True}
-                })
-
-    # Fallback to DB
     user, session, error, status = verify_session_token()
     if error:
         return jsonify(error), status
 
+    # Redis is a response hint only. SQL remains authoritative for the exact
+    # token's active state, expiry, and owner.
+    cached_user_id = get_session_user(get_session_token())
+    session_data = session.to_dict()
+    session_data.pop('session_token', None)
+    session_data['from_cache'] = cached_user_id == user.id
     return jsonify({
         'valid': True,
         'user': user.to_dict(),
-        'session': session.to_dict()
+        'session': session_data
     })
 
 

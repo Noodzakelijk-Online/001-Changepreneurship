@@ -9,6 +9,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
+import { phase1SubmissionOptions } from './phase1-fixture.js'
 
 const CREDS = { username: 'demo_full', password: 'DemoFull2024!' }
 
@@ -495,33 +496,16 @@ test('@e2e-flow [transition] AI_RESEARCH then DIRECT evidence drives VZ transiti
     return { status: res.status(), body: await res.json() }
   }
 
-  // ── Step 2: Submit Phase 1 (minimal safe responses — all have defaults) ──
-  const p1 = await api('POST', '/v1/phase1/submit', {
-    financial_runway_months: 12,
-    income_stable: true,
-    debt_pressure_level: 0,
-    weekly_available_hours: 20,
-    schedule_flexibility: 3,
-    stress_level: 1,
-    burnout_signals: [],
-    life_chaos_signals: [],
-    motivation_type: 'MISSION',
-    mission_clarity: 3,
-    urgency_type: 'NORMAL',
-    domain_skill_level: 3,
-    relevant_experience_years: 2,
-    execution_history: true,
-    problem_defined: true,
-    target_user_specific: true,
-    value_prop_clear: true,
-    idea_is_just_features: false,
-    user_customer_payer_same: true,
-    risk_tolerance: 2,
-    venture_risk_level: 2,
-    lifestyle_fit: 3,
-    values_alignment: 3,
-    energy_level: 3,
-  })
+  // ── Step 2: Submit the exact current Phase 1 contract ────────────────
+  const phase1Response = await page.request.post(
+    '/api/v1/phase1/submit',
+    phase1SubmissionOptions(
+      authHeader,
+      { financial_runway_months: 12, stress_level: 1, energy_level: 3 },
+      `phase1-value-zone-${ts}`,
+    ),
+  )
+  const p1 = { status: phase1Response.status(), body: await phase1Response.json() }
   expect(p1.status, `Phase1 submit must succeed, got ${p1.status}`).toBeLessThan(300)
 
   // ── Step 3: Submit Phase 2 ────────────────────────────────────────────
@@ -716,7 +700,7 @@ test('@valuezone legacy /api/value-zone routes include _deprecated flag', async 
 // Evidence nodes must use canonical vocabulary, not always 'VALIDATED'
 // =============================================================================
 
-test('@mindmap-sot evidence nodes must have canonical evidence_status vocabulary (not always VALIDATED)', async ({ page }) => {
+test('@mindmap-sot evidence nodes must have canonical evidence_status vocabulary', async ({ page }) => {
   await login(page)
   await page.goto('/dashboard')
 
@@ -724,7 +708,7 @@ test('@mindmap-sot evidence nodes must have canonical evidence_status vocabulary
   // mind-map may return {success: true, data: {...}} or flat {...}
   const mapData = json.data ?? json
   const evidenceNodes = (mapData?.nodes ?? []).filter(n => n.type === 'EVIDENCE')
-  const validStatuses = ['VALIDATED', 'VALIDATING', 'SUPPORTING', 'INFORMING', 'WEAK', 'STALE']
+  const validStatuses = ['VALIDATING', 'SUPPORTING', 'INFORMING', 'WEAK', 'STALE']
 
   for (const node of evidenceNodes) {
     expect(
@@ -747,7 +731,7 @@ test('@mindmap-sot BELIEF evidence nodes must not have VALIDATED status in mind 
 
   const beliefIds = new Set(
     (evidData?.entries ?? [])
-      .filter(e => e.strength === 'BELIEF' && !e.externally_validated && !e.is_stale)
+      .filter(e => e.strength === 'BELIEF' && !e.is_stale)
       .map(e => e.id)
   )
   const evidenceNodes = (mapData?.nodes ?? []).filter(n => n.type === 'EVIDENCE')

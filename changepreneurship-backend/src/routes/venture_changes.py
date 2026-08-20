@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.pagination import page_args, paginate_query
 
 logger = logging.getLogger(__name__)
 
@@ -245,16 +246,18 @@ def get_pending_impacts():
         return jsonify({'error': error}), status_code
 
     from src.models.vos_records import DecisionRecord
-    impacts = (
+    page, per_page = page_args(request.args, default_per_page=10)
+    impacts, pagination = paginate_query(
         DecisionRecord.query
         .filter_by(user_id=user.id, decision_type='CHANGE_IMPACT', status='OPEN')
-        .order_by(DecisionRecord.created_at.desc())
-        .limit(10)
-        .all()
+        .order_by(DecisionRecord.created_at.desc(), DecisionRecord.id.desc()),
+        page=page,
+        per_page=per_page,
     )
     return jsonify({
         'impacts': [i.to_dict() for i in impacts],
         'count': len(impacts),
+        'pagination': pagination,
     }), 200
 
 
@@ -280,4 +283,3 @@ def acknowledge_impact(impact_id):
     impact.decided_at = datetime.utcnow()
     db.session.commit()
     return jsonify({'impact': impact.to_dict()}), 200
-

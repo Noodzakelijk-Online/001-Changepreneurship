@@ -33,10 +33,10 @@ def get_dashboard_overview():
         total_phases = 7  # 7-part framework
         # Surface form completion for dashboard progress, while keeping
         # evidence-backed validated completion explicit and separate.
-        form_completed_phases = len([a for a in assessments if a.is_completed])
+        completed_forms = len([a for a in assessments if a.is_completed])
         validated_completed_phases = phase_summary.get('validated_complete_count', 0)
-        completed_phases = form_completed_phases
-        overall_progress = (completed_phases / total_phases) * 100 if total_phases > 0 else 0
+        completed_phases = validated_completed_phases
+        overall_progress = (completed_forms / total_phases) * 100 if total_phases > 0 else 0
 
         # Calculate total time spent (estimate based on form progress — display only)
         total_time = sum([a.progress_percentage * 0.6 for a in assessments])  # Rough estimate
@@ -89,6 +89,7 @@ def get_dashboard_overview():
         dashboard_data = {
             'overall_progress': round(overall_progress, 1),
             'completed_phases': completed_phases,
+            'form_completed_phases': completed_forms,
             'validated_completed_phases': validated_completed_phases,
             'total_phases': total_phases,
             'current_phase': current_phase,
@@ -112,8 +113,11 @@ def get_dashboard_overview():
             'data': dashboard_data
         })
         
-    except Exception as e:
-        current_app.logger.error(f"Dashboard overview error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Dashboard overview failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Internal server error'}), 500
 
 @analytics_bp.route('/dashboard/progress-history', methods=['GET'])
@@ -125,55 +129,78 @@ def get_progress_history():
     user_id = user.id
     
     days = request.args.get('days', 30, type=int)
+    days = 30 if days is None else days
+    days = min(max(days, 1), 365)
     
     try:
-        # Get assessment responses updated in the last N days
+        # Aggregate response activity and phase completion separately. A phase
+        # completes once at completed_at; later response edits must not count it
+        # again on every activity date.
         start_date = datetime.utcnow() - timedelta(days=days)
-        responses = db.session.query(AssessmentResponse)\
-            .join(Assessment)\
-            .filter(Assessment.user_id == user_id)\
-            .filter(AssessmentResponse.updated_at >= start_date)\
-            .order_by(AssessmentResponse.updated_at).all()
-        
-        # Group by date and calculate daily progress
-        daily_progress = {}
-        assessments = Assessment.query.filter_by(user_id=user_id).all()
-        assessment_dict = {a.id: a for a in assessments}
-        
-        for response in responses:
-            date_key = response.updated_at.date().isoformat()
-            if date_key not in daily_progress:
-                daily_progress[date_key] = {
-                    'date': date_key,
+        response_date = func.date(AssessmentResponse.updated_at)
+        response_rows = (
+            db.session.query(
+                response_date.label('date'),
+                func.count(AssessmentResponse.id).label('responses_count'),
+                func.count(func.distinct(AssessmentResponse.assessment_id)).label(
+                    'assessments_updated'
+                ),
+            )
+            .join(Assessment)
+            .filter(Assessment.user_id == user_id)
+            .filter(AssessmentResponse.updated_at >= start_date)
+            .group_by(response_date)
+            .all()
+        )
+        completion_date = func.date(Assessment.completed_at)
+        completion_rows = (
+            db.session.query(
+                completion_date.label('date'),
+                func.count(Assessment.id).label('phases_completed'),
+            )
+            .filter(Assessment.user_id == user_id)
+            .filter(Assessment.is_completed.is_(True))
+            .filter(Assessment.completed_at >= start_date)
+            .group_by(completion_date)
+            .all()
+        )
+
+        daily = {
+            value: {
+                'responses_count': int(responses_count),
+                'assessments_updated': int(assessments_updated),
+                'phases_completed': 0,
+            }
+            for value, responses_count, assessments_updated in response_rows
+        }
+        for value, phases_completed in completion_rows:
+            daily.setdefault(
+                value,
+                {
                     'responses_count': 0,
-                    'assessments_updated': set(),
-                    'phases_completed': 0
-                }
-            
-            daily_progress[date_key]['responses_count'] += 1
-            if response.assessment_id in assessment_dict:
-                daily_progress[date_key]['assessments_updated'].add(response.assessment_id)
-                assessment = assessment_dict[response.assessment_id]
-                if assessment.is_completed:
-                    daily_progress[date_key]['phases_completed'] += 1
-        
-        # Convert to list and calculate metrics
-        history_data = []
-        for date_data in daily_progress.values():
-            history_data.append({
-                'date': date_data['date'],
-                'responses_count': date_data['responses_count'],
-                'assessments_updated': len(date_data['assessments_updated']),
-                'phases_completed': date_data['phases_completed']
-            })
+                    'assessments_updated': 0,
+                    'phases_completed': 0,
+                },
+            )['phases_completed'] = int(phases_completed)
+
+        history_data = [
+            {
+                'date': value.isoformat() if hasattr(value, 'isoformat') else str(value),
+                **daily[value],
+            }
+            for value in sorted(daily)
+        ]
         
         return jsonify({
             'success': True,
-            'data': sorted(history_data, key=lambda x: x['date'])
+            'data': history_data
         })
         
-    except Exception as e:
-        current_app.logger.error(f"Progress history error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Progress history failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Internal server error'}), 500
 
 @analytics_bp.route('/dashboard/entrepreneur-profile', methods=['GET'])
@@ -218,11 +245,13 @@ def get_entrepreneur_profile():
             'data': profile_data
         })
         
-    except Exception as e:
-        current_app.logger.error(f"Entrepreneur profile error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Entrepreneur profile retrieval failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Internal server error'}), 500
 
-@analytics_bp.route('/dashboard/recommendations', methods=['GET'])
 def get_personalized_recommendations():
     """Get AI-powered personalized recommendations"""
     user, session, error, status_code = verify_session_token()
@@ -243,76 +272,11 @@ def get_personalized_recommendations():
             'data': recommendations
         })
         
-    except Exception as e:
-        current_app.logger.error(f"Recommendations error: {str(e)}")
-        return jsonify({'error': 'Internal server error'}), 500
-
-@analytics_bp.route('/dashboard/assessment-stats', methods=['GET'])
-def get_assessment_statistics():
-    """Get detailed assessment statistics"""
-    user, session, error, status_code = verify_session_token()
-    if error:
-        return jsonify(error), status_code
-    user_id = user.id
-    
-    try:
-        # Get all user assessments and responses
-        assessments = Assessment.query.filter_by(user_id=user_id).all()
-        total_responses = db.session.query(AssessmentResponse)\
-            .join(Assessment)\
-            .filter(Assessment.user_id == user_id)\
-            .count()
-        
-        # Calculate statistics
-        stats = {
-            'total_assessments': len(assessments),
-            'completed_assessments': len([a for a in assessments if a.is_completed]),
-            'total_responses': total_responses,
-            'average_progress': sum([a.progress_percentage for a in assessments]) / len(assessments) if assessments else 0,
-            'assessment_breakdown': {},
-            'response_types': {},
-            'completion_timeline': []
-        }
-        
-        # Assessment breakdown by phase
-        for assessment in assessments:
-            phase_name = assessment.phase_name or assessment.phase_id
-            stats['assessment_breakdown'][phase_name] = {
-                'progress': assessment.progress_percentage,
-                'is_completed': assessment.is_completed,
-                'started_at': assessment.started_at.isoformat() if assessment.started_at else None,
-                'completed_at': assessment.completed_at.isoformat() if assessment.completed_at else None
-            }
-        
-        # Response types breakdown
-        response_types = db.session.query(
-            AssessmentResponse.response_type,
-            func.count(AssessmentResponse.id).label('count')
-        ).join(Assessment)\
-         .filter(Assessment.user_id == user_id)\
-         .group_by(AssessmentResponse.response_type).all()
-        
-        for response_type, count in response_types:
-            stats['response_types'][response_type] = count
-        
-        # Completion timeline
-        completed_assessments = [a for a in assessments if a.is_completed and a.completed_at]
-        stats['completion_timeline'] = [
-            {
-                'phase_name': a.phase_name,
-                'completed_at': a.completed_at.isoformat(),
-                'duration_days': (a.completed_at - a.started_at).days if a.started_at else 0
-            }
-            for a in sorted(completed_assessments, key=lambda x: x.completed_at)
-        ]
-        
-        return jsonify({
-            'success': True,
-            'data': stats
-        })
-        
-    except Exception as e:
-        current_app.logger.error(f"Assessment statistics error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Recommendation retrieval failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Internal server error'}), 500
 
 def generate_user_insights(assessments, overall_progress):

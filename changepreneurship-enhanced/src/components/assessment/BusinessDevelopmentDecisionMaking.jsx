@@ -119,7 +119,7 @@ const EnvironmentResultPanel = ({ status, deliverable, error, retry }) => {
 const BusinessDevelopmentDecisionMaking = () => {
   const { assessmentData, updateResponse, completePhase, updatePhase,
     getUserProfileType, getProfileConfidence, isProfileDetected,
-    getSkippedQuestions, processQuestionsWithAdaptiveLogic } = useAssessment();
+    getSkippedQuestions, processQuestionsWithAdaptiveLogic, saveStates, retryFailedSaves } = useAssessment();
   const [currentSection, setCurrentSection] = useState('venture-summary');
   const [sectionProgress, setSectionProgress] = useState({});
   const responses = useMemo(
@@ -154,12 +154,24 @@ const BusinessDevelopmentDecisionMaking = () => {
     : 0;
   const isComplete = overallProgress >= 100;
 
-  const { deliverable, status, error, syncResponse, retry } = usePhaseDeliverable({
+  const {
+    canAdvance,
+    deliverable,
+    status,
+    error,
+    syncResponse,
+    retry,
+    flush: flushDedicatedSave,
+    saveState,
+    retrySave,
+  } = usePhaseDeliverable({
     dataEndpoint: '/v1/phase6/business-dev',
     submitEndpoint: '/v1/phase6/submit',
     resultEndpoint: '/v1/phase6/environment',
     resultKey: 'environment',
     isComplete,
+    baseSaveState: saveStates.business_development,
+    retryBaseSave: () => retryFailedSaves('business_development'),
   });
 
   const handleResponse = (sectionId, questionId, answer) => {
@@ -181,8 +193,17 @@ const BusinessDevelopmentDecisionMaking = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
+      saveState={saveState}
+      onRetrySave={retrySave}
       sectionProgress={sectionProgress}
-      onNext={() => completePhase('business_development', () => updatePhase('business_prototype_testing'))}
+      onNext={async () => {
+        if (!canAdvance) return
+        const result = await flushDedicatedSave()
+        if (result.success) {
+          await completePhase('business_development', () => updatePhase('business_prototype_testing'))
+        }
+      }}
+      canAdvance={canAdvance}
       nextLabel="Next Phase: Business Prototype Testing"
       skippedQuestions={getSkippedQuestions(sections.flatMap(s => s.questions || [])).map(q => q.id)}
       processedSections={

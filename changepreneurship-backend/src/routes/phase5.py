@@ -29,6 +29,38 @@ phase5_bp = Blueprint('phase5', __name__)
 _svc = Phase5ConceptService()
 
 
+def _paginate_history(query, *order_by):
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    per_page_arg = request.args.get('per_page')
+    if per_page_arg is None:
+        per_page_arg = request.args.get('limit', 100)
+    try:
+        per_page = min(max(int(per_page_arg), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 100
+
+    total = query.count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    rows = (
+        query.order_by(*order_by)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    return rows, {
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+    }
+
+
 def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
     """TASK-22: Non-blocking gate evaluation. Returns warn-only summary for phase response."""
     try:
@@ -40,8 +72,18 @@ def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
             'required_gates': [{'reason': r, 'met': False} for r in required],
             'all_required_met': len(required) == 0,
         }
-    except Exception:
-        return {'required_gates': [], 'all_required_met': True}
+    except Exception as exc:
+        logger.error(
+            'Phase gate response unavailable user_id=%s phase=%s error_type=%s',
+            user_id,
+            phase_num,
+            type(exc).__name__,
+        )
+        return {
+            'required_gates': [],
+            'all_required_met': False,
+            'evaluation_status': 'UNAVAILABLE',
+        }
 
 
 def _active_venture(user_id: int) -> VentureRecord | None:
@@ -127,8 +169,6 @@ def upsert_concept_tests():
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase5/adoption-signal ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase5_bp.route('/phase5/adoption-signal', methods=['GET'])
-@limiter.limit('60 per hour')
 def adoption_signal():
     user, _s, error, code = verify_session_token()
     if error:
@@ -189,7 +229,11 @@ def submit_concept_test():
             db=db,
         )
     except Exception as exc:
-        logger.warning("Phase 5 action loop failed for user %s: %s \u2014 skipping", user.id, exc)
+        logger.warning(
+            "Phase 5 action loop failed user_id=%s error_type=%s \u2014 skipping",
+            user.id,
+            type(exc).__name__,
+        )
 
     # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
     gates_summary = _evaluate_phase_gates(user.id, venture.id if venture else None, phase_num=5)
@@ -261,7 +305,11 @@ def get_result():
         payload['result'] = result_row.result_data or {}
         return jsonify(payload), 200
     except Exception as exc:
-        logger.warning("Phase 5 result auto-gen failed for user %s: %s", user.id, exc)
+        logger.warning(
+            "Phase 5 result auto-gen failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'result': None}), 200
 
 
@@ -269,30 +317,37 @@ def get_result():
 @phase5_bp.route('/phase5/history', methods=['GET'])
 @limiter.limit('60 per hour')
 def get_phase5_history():
-    """Return version history of ConceptTestResult for the authenticated user."""
+    """Return bounded result history for the authenticated user's active venture."""
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
 
-    from src.models.concept_testing import ConceptTestResult
-    results = (
-        ConceptTestResult.query
-        .filter_by(user_id=user.id)
-        .order_by(ConceptTestResult.generated_at.desc())
-        .all()
+    venture = _active_venture(user.id)
+    query = ConceptTestResult.query.filter(False)
+    if venture:
+        query = ConceptTestResult.query.filter_by(
+            user_id=user.id,
+            venture_id=venture.id,
+        )
+    results, pagination = _paginate_history(
+        query,
+        ConceptTestResult.generated_at.desc(),
+        ConceptTestResult.id.desc(),
     )
+    first_offset = (pagination['page'] - 1) * pagination['per_page']
     return jsonify({
         'phase': 5,
         'phase_label': 'Concept Testing',
         'deliverable': 'Concept Test Result',
         'versions': [
             {
-                'version':    i + 1,
-                'is_latest':  i == 0,
+                'version':    first_offset + i + 1,
+                'is_latest':  first_offset + i == 0,
                 'decision':   r.decision,
                 'ready_for_business_dev': r.ready_for_business_dev,
                 'created_at': r.generated_at.isoformat() if r.generated_at else None,
             }
             for i, r in enumerate(results)
         ],
+        **pagination,
     }), 200

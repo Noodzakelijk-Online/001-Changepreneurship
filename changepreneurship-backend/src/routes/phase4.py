@@ -10,17 +10,22 @@ Endpoints:
   GET  /api/v1/phase4/blueprint        ΓÇö latest blueprint
   GET  /api/v1/phase4/coherence        ΓÇö coherence assessment (no submit)
 """
+import json
 import logging
 from datetime import datetime
 
 from flask import Blueprint, request, jsonify
 
-from src.models.assessment import db
+from src.models.assessment import db, lock_user_rows_for_update
 from src.models.business_pillars import (
     BusinessPillarsData, BusinessPillarsBlueprint,
 )
 from src.models.market_research import MarketContext, MarketValidityReport
 from src.models.venture_record import VentureRecord
+from src.services.assumption_tracker import (
+    ASSUMPTION_TYPE_HYPOTHESIS,
+    PROVENANCE_SYSTEM_RULE,
+)
 from src.services.phase4_pillars_service import Phase4PillarsService, PILLAR_KEYS
 from src.utils.auth import verify_session_token
 from src.utils.phase_access import require_phase_unlocked
@@ -30,6 +35,86 @@ logger = logging.getLogger(__name__)
 
 phase4_bp = Blueprint('phase4', __name__)
 _svc = Phase4PillarsService()
+
+_PILLAR_RESPONSE_QUESTIONS = {
+    'value_proposition': ('value-proposition-canvas',),
+    'customer_structure': ('target-segments', 'segment-priority'),
+    'revenue_model': ('revenue-model',),
+    'cost_structure': ('financial-projections', 'funding-strategy'),
+    'delivery_model': ('customer-acquisition', 'marketing-channels'),
+    'market_positioning': ('unique-selling-proposition',),
+    'operations': ('key-resources', 'key-partnerships', 'business-model-canvas'),
+    'success_metrics': ('launch-timeline',),
+}
+
+
+def _flatten_assessment_responses(responses: dict) -> dict:
+    """Flatten either section-grouped or question-keyed assessment answers."""
+    flattened = {}
+    known_question_ids = {
+        question_id
+        for question_ids in _PILLAR_RESPONSE_QUESTIONS.values()
+        for question_id in question_ids
+    }
+    for key, value in responses.items():
+        if key in known_question_ids or not isinstance(value, dict):
+            flattened[key] = value
+        else:
+            flattened.update(_flatten_assessment_responses(value))
+    return flattened
+
+
+def _response_text(value) -> str:
+    if value is None:
+        return ''
+    if isinstance(value, str):
+        return value.strip()
+    return json.dumps(value, ensure_ascii=False, sort_keys=True).strip()
+
+
+def _derive_pillars_from_assessment_responses(responses: dict) -> dict:
+    """Translate the Phase 4 questionnaire contract into canonical pillars."""
+    flattened = _flatten_assessment_responses(responses)
+    pillars = {}
+    for pillar_key, question_ids in _PILLAR_RESPONSE_QUESTIONS.items():
+        for question_id in question_ids:
+            value = _response_text(flattened.get(question_id))
+            if value:
+                pillars[pillar_key] = value
+                break
+    return pillars
+
+
+def _paginate_history(query, *order_by):
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    per_page_arg = request.args.get('per_page')
+    if per_page_arg is None:
+        per_page_arg = request.args.get('limit', 100)
+    try:
+        per_page = min(max(int(per_page_arg), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 100
+
+    total = query.count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    rows = (
+        query.order_by(*order_by)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    return rows, {
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+    }
 
 
 def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
@@ -43,8 +128,18 @@ def _evaluate_phase_gates(user_id: int, venture_id, phase_num: int) -> dict:
             'required_gates': [{'reason': r, 'met': False} for r in required],
             'all_required_met': len(required) == 0,
         }
-    except Exception:
-        return {'required_gates': [], 'all_required_met': True}
+    except Exception as exc:
+        logger.error(
+            'Phase gate response unavailable user_id=%s phase=%s error_type=%s',
+            user_id,
+            phase_num,
+            type(exc).__name__,
+        )
+        return {
+            'required_gates': [],
+            'all_required_met': False,
+            'evaluation_status': 'UNAVAILABLE',
+        }
 
 
 def _active_venture(user_id: int) -> VentureRecord | None:
@@ -120,10 +215,20 @@ def update_pillars():
     errors = []
 
     for key, value in data.items():
-        if key == 'section_responses':
-            # Accept the full section-response blob from the frontend assessment
-            if isinstance(value, dict):
-                current_pillars['_section_responses'] = value
+        if key in {'responses', 'section_responses'}:
+            # The assessment UI saves the complete answer set so the canonical
+            # blueprint can be generated before generic phase completion.
+            if not isinstance(value, dict):
+                errors.append(f'{key} must be an object')
+                continue
+            derived_pillars = _derive_pillars_from_assessment_responses(value)
+            for pillar_key, pillar_value in derived_pillars.items():
+                ok, msg = _svc.validate_pillar_update(pillar_key, pillar_value)
+                if not ok:
+                    errors.append(msg)
+                    continue
+                current_pillars[pillar_key] = pillar_value
+            current_pillars['_section_responses'] = value
             continue
 
         ok, msg = _svc.validate_pillar_update(key, str(value) if value is not None else '')
@@ -156,8 +261,6 @@ def update_pillars():
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase4/coherence ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-@phase4_bp.route('/phase4/coherence', methods=['GET'])
-@limiter.limit('60 per hour')
 def get_coherence():
     """Return coherence assessment of current pillars without saving anything."""
     user, _s, error, code = verify_session_token()
@@ -227,6 +330,13 @@ def submit_phase4():
     )
 
     # Persist blueprint (upsert)
+    lock_user_rows_for_update({user.id})
+    (
+        VentureRecord.query
+        .filter_by(id=venture.id, user_id=user.id)
+        .with_for_update()
+        .one()
+    )
     existing = BusinessPillarsBlueprint.query.filter_by(
         user_id=user.id, venture_id=venture.id
     ).first()
@@ -265,9 +375,13 @@ def submit_phase4():
             db=db,
         )
     except Exception as exc:
-        logger.warning("Phase 4 action loop failed for user %s: %s — skipping", user.id, exc)
+        logger.warning(
+            "Phase 4 action loop failed user_id=%s error_type=%s — skipping",
+            user.id,
+            type(exc).__name__,
+        )
 
-    # --- TASK-03: Auto-persist blueprint risks/gaps as AI_RESEARCH assumptions ---
+    # --- TASK-03: Persist deterministic blueprint gaps as system hypotheses ---
     try:
         from src.models.vos_records import AssumptionRecord
         assumption_texts = []
@@ -283,23 +397,42 @@ def submit_phase4():
         risks_note = blueprint_data.get('major_risks') or ''
         if len(risks_note.strip()) >= 15:
             assumption_texts.append(risks_note.strip())
+        source_version = 'phase4_blueprint_gap_rule_v1'
+        lock_user_rows_for_update({user.id})
+        (
+            VentureRecord.query
+            .filter_by(id=venture.id, user_id=user.id)
+            .with_for_update()
+            .one()
+        )
         for text in assumption_texts[:5]:
             text = text[:500]
-            existing = AssumptionRecord.query.filter_by(user_id=user.id, assumption_text=text).first()
+            existing = AssumptionRecord.query.filter_by(
+                user_id=user.id,
+                venture_id=venture.id,
+                phase=4,
+                assumption_text=text,
+                source_version=source_version,
+            ).first()
             if not existing:
                 db.session.add(AssumptionRecord(
                     user_id=user.id,
                     venture_id=venture.id,
                     phase=4,
                     assumption_text=text,
-                    assumption_type='AI_RESEARCH',
+                    assumption_type=ASSUMPTION_TYPE_HYPOTHESIS,
                     status='UNTESTED',
-                    source_version='AI_GENERATED',
+                    provenance=PROVENANCE_SYSTEM_RULE,
+                    source_version=source_version,
                 ))
         db.session.commit()
     except Exception as exc:
         db.session.rollback()
-        logger.warning("Phase 4 assumption auto-create failed for user %s: %s", user.id, exc)
+        logger.warning(
+            "Phase 4 assumption auto-create failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
 
     # TASK-22: Phase gate evaluation — warn-only, never block (CEO §3.3)
     gates_summary = _evaluate_phase_gates(user.id, venture.id, phase_num=4)
@@ -357,28 +490,11 @@ def get_blueprint():
             .first()
         )
         if assessment:
-            Q_TO_PILLAR = {
-                'value-proposition-canvas':  'value_proposition',
-                'unique-selling-proposition': 'market_positioning',
-                'target-segments':           'customer_structure',
-                'segment-priority':          'customer_structure',
-                'business-model-canvas':     'operations',
-                'revenue-model':             'revenue_model',
-                'financial-projections':     'cost_structure',
-                'funding-strategy':          'cost_structure',
-                'key-resources':             'operations',
-                'key-partnerships':          'operations',
-                'customer-acquisition':      'delivery_model',
-                'marketing-channels':        'delivery_model',
-                'launch-timeline':           'success_metrics',
-            }
             responses = AssessmentResponse.query.filter_by(assessment_id=assessment.id).all()
-            for r in responses:
-                pkey = Q_TO_PILLAR.get(r.question_id)
-                if pkey and pkey not in pillars:
-                    val = r.get_response_value()
-                    if val:
-                        pillars[pkey] = str(val)
+            pillars = _derive_pillars_from_assessment_responses({
+                response.question_id: response.get_response_value()
+                for response in responses
+            })
 
     if not pillars:
         return jsonify({'blueprint': None}), 200
@@ -409,7 +525,11 @@ def get_blueprint():
             'generated_at': new_bp.generated_at.isoformat(),
         }), 200
     except Exception as exc:
-        logger.warning("Phase 4 blueprint auto-gen failed for user %s: %s", user.id, exc)
+        logger.warning(
+            "Phase 4 blueprint auto-gen failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'blueprint': None}), 200
 
 
@@ -417,30 +537,37 @@ def get_blueprint():
 @phase4_bp.route('/phase4/history', methods=['GET'])
 @limiter.limit('60 per hour')
 def get_phase4_history():
-    """Return version history of BusinessPillarsBlueprint for the authenticated user."""
+    """Return bounded blueprint history for the authenticated user's active venture."""
     user, _s, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
 
-    from src.models.business_pillars import BusinessPillarsBlueprint
-    blueprints = (
-        BusinessPillarsBlueprint.query
-        .filter_by(user_id=user.id)
-        .order_by(BusinessPillarsBlueprint.generated_at.desc())
-        .all()
+    venture = _active_venture(user.id)
+    query = BusinessPillarsBlueprint.query.filter(False)
+    if venture:
+        query = BusinessPillarsBlueprint.query.filter_by(
+            user_id=user.id,
+            venture_id=venture.id,
+        )
+    blueprints, pagination = _paginate_history(
+        query,
+        BusinessPillarsBlueprint.generated_at.desc(),
+        BusinessPillarsBlueprint.id.desc(),
     )
+    first_offset = (pagination['page'] - 1) * pagination['per_page']
     return jsonify({
         'phase': 4,
         'phase_label': 'Business Pillars',
         'deliverable': 'Business Pillars Blueprint',
         'versions': [
             {
-                'version':                i + 1,
-                'is_latest':              i == 0,
+                'version':                first_offset + i + 1,
+                'is_latest':              first_offset + i == 0,
                 'coherence_score':        b.coherence_score,
                 'ready_for_concept_testing': b.ready_for_concept_testing,
                 'created_at':             b.generated_at.isoformat() if b.generated_at else None,
             }
             for i, b in enumerate(blueprints)
         ],
+        **pagination,
     }), 200

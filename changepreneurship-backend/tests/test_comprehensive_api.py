@@ -7,6 +7,12 @@ import json
 from datetime import datetime
 import time
 
+from tests.assessment_test_data import (
+    authoritative_phase1_payload,
+    complete_phase_responses,
+    phase1_headers,
+)
+
 
 class TestHealthAndStatus:
     """Test system health and status endpoints"""
@@ -91,13 +97,13 @@ class TestAuthentication:
         
     def test_protected_route_without_token(self, client):
         """Should reject access without token"""
-        response = client.get('/api/user/profile')
+        response = client.get('/api/auth/profile')
         assert response.status_code == 401
         
     def test_protected_route_with_invalid_token(self, client):
         """Should reject invalid token"""
         headers = {'Authorization': 'Bearer invalid_token_here'}
-        response = client.get('/api/user/profile', headers=headers)
+        response = client.get('/api/auth/profile', headers=headers)
         assert response.status_code == 401
         
     def test_protected_route_with_valid_token(self, client):
@@ -117,7 +123,7 @@ class TestAuthentication:
         
         # Access protected route
         headers = {'Authorization': f'Bearer {token}'}
-        response = client.get('/api/user/profile', headers=headers)
+        response = client.get('/api/auth/profile', headers=headers)
         assert response.status_code in [200, 404]  # 404 if no profile yet
         
     def test_logout(self, client):
@@ -168,35 +174,42 @@ class TestAssessmentPhases:
     def test_submit_self_discovery_response(self, client, auth_token):
         """Should submit self discovery responses"""
         headers = {'Authorization': f'Bearer {auth_token}'}
-        response = client.post('/api/assessment/self_discovery/submit', 
-            headers=headers,
-            json={
-                'responses': {
-                    'personality': {'q1': 4, 'q2': 5},
-                    'values': {'q3': 'innovation'}
-                }
-            })
-        assert response.status_code in [200, 201]
+        response = client.post('/api/v1/phase1/submit',
+            headers=phase1_headers(auth_token),
+            json=authoritative_phase1_payload())
+        assert response.status_code == 200
         
     def test_idea_discovery_submission(self, client, auth_token):
         """Should submit idea discovery"""
         headers = {'Authorization': f'Bearer {auth_token}'}
+        phase1 = client.post('/api/v1/phase1/submit',
+            headers=phase1_headers(auth_token),
+            json=authoritative_phase1_payload())
         response = client.post('/api/assessment/idea_discovery/submit',
             headers=headers,
-            json={
-                'opportunities': [
-                    {'idea': 'AI Platform', 'score': 85}
-                ]
-            })
-        assert response.status_code in [200, 201]
+            json={'responses': complete_phase_responses('idea_discovery')})
+        assert phase1.status_code == 200
+        assert response.status_code == 201
         
     def test_get_user_responses(self, client, auth_token):
         """Should retrieve user's responses"""
         headers = {'Authorization': f'Bearer {auth_token}'}
-        # First submit some responses
-        client.post('/api/assessment/self_discovery/submit',
+        started = client.post(
+            '/api/assessment/start/self_discovery',
             headers=headers,
-            json={'responses': {'test': 'data'}})
+        )
+        saved = client.post(
+            f"/api/assessment/{started.json['assessment']['id']}/response",
+            headers=headers,
+            json={
+                'section_id': 'general',
+                'question_id': 'test',
+                'question_text': 'Test response',
+                'response_type': 'text',
+                'response_value': 'data',
+            },
+        )
+        assert saved.status_code == 200
         
         # Then retrieve
         response = client.get('/api/assessment/responses', headers=headers)
@@ -301,11 +314,22 @@ class TestDataIntegrity:
         token = response.json['session_token']
         headers = {'Authorization': f'Bearer {token}'}
         
-        # Submit response
-        test_data = {'responses': {'question_1': 5, 'question_2': 4}}
-        client.post('/api/assessment/self_discovery/submit',
+        started = client.post(
+            '/api/assessment/start/self_discovery',
             headers=headers,
-            json=test_data)
+        )
+        saved = client.post(
+            f"/api/assessment/{started.json['assessment']['id']}/response",
+            headers=headers,
+            json={
+                'section_id': 'general',
+                'question_id': 'question_1',
+                'question_text': 'Question 1',
+                'response_type': 'number',
+                'response_value': 5,
+            },
+        )
+        assert saved.status_code == 200
         
         # Retrieve and verify
         get_response = client.get('/api/assessment/responses', headers=headers)
@@ -333,9 +357,10 @@ class TestDataIntegrity:
         assert initial.json['data']['overall_progress'] == 0
         
         # Submit to one phase
-        client.post('/api/assessment/self_discovery/submit',
-            headers=headers,
-            json={'responses': {'complete': True}})
+        submitted = client.post('/api/v1/phase1/submit',
+            headers=phase1_headers(token),
+            json=authoritative_phase1_payload())
+        assert submitted.status_code == 200
         
         # Check progress updated
         updated = client.get('/api/analytics/dashboard/overview', headers=headers)

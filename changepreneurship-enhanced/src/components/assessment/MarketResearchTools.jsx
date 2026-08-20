@@ -37,6 +37,8 @@ const MarketResearchTools = () => {
     isProfileDetected,
     getSkippedQuestions,
     processQuestionsWithAdaptiveLogic,
+    saveStates,
+    retryFailedSaves,
   } = useAssessment()
 
   const profileType = getUserProfileType()
@@ -46,7 +48,6 @@ const MarketResearchTools = () => {
   const [currentSection, setCurrentSection] = useState('competitive-analysis')
   const [sectionProgress, setSectionProgress] = useState({})
   
-  const marketResearchCompleted = assessmentData.market_research?.completed ?? false
   const responses = useMemo(
     () => assessmentData.market_research?.responses || {},
     [assessmentData.market_research?.responses],
@@ -120,11 +121,7 @@ const MarketResearchTools = () => {
     const completedSections = Object.values(newProgress).filter(progress => progress >= 100).length
     const overallProgress = Math.round((completedSections / totalSections) * 100)
     updateProgress('market_research', overallProgress)
-    
-    if (overallProgress >= 100 && !marketResearchCompleted) {
-      completePhase('market_research')
-    }
-  }, [responses, sections, marketResearchCompleted, updateProgress, completePhase])
+  }, [responses, sections, updateProgress])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('market_research', questionId, answer, sectionId)
@@ -144,9 +141,12 @@ const MarketResearchTools = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
+      saveState={saveStates.market_research}
+      onRetrySave={() => retryFailedSaves('market_research')}
       sectionProgress={sectionProgress}
       onNext={() => completePhase('market_research', () => updatePhase('business_pillars'))}
       nextLabel="Next Phase: Business Pillars"
+      requireCompleteResponses
       skippedQuestions={getSkippedQuestions(
         sections.flatMap(s => s.questions || [])
       ).map(q => q.id)}

@@ -14,9 +14,11 @@ def test_production_rejects_enabled_test_helpers():
         [sys.executable, "-c", "import src.main"],
         cwd=os.path.abspath(os.path.join(os.path.dirname(__file__), "..")),
         env=env,
+        stdin=subprocess.DEVNULL,
         text=True,
         capture_output=True,
         timeout=30,
+        check=False,
     )
 
     assert result.returncode != 0

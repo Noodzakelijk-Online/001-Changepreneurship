@@ -20,8 +20,7 @@ from unittest.mock import MagicMock, patch, PropertyMock
 
 def _make_ledger_entry(
     id=1, user_id=1, strength='DIRECT', evidence_type='customer_interview',
-    phase=3, description='Test evidence', externally_validated=False,
-    is_stale=False,
+    phase=3, description='Test evidence', is_stale=False,
 ):
     e = MagicMock()
     e.id = id
@@ -30,8 +29,23 @@ def _make_ledger_entry(
     e.evidence_type = evidence_type
     e.phase = phase
     e.description = description
-    e.externally_validated = externally_validated
     e.is_stale = is_stale
+    e.counts_for_direct_gate = (
+        strength in {'DIRECT', 'BEHAVIORAL'} and not is_stale
+    )
+    e.evidence_status = (
+        'STALE'
+        if is_stale
+        else {
+            'DIRECT': 'VALIDATING',
+            'BEHAVIORAL': 'VALIDATING',
+            'INDIRECT': 'SUPPORTING',
+            'DESK_RESEARCH': 'INFORMING',
+            'AI_RESEARCH': 'INFORMING',
+            'OPINION': 'WEAK',
+            'BELIEF': 'WEAK',
+        }.get(strength, 'WEAK')
+    )
     return e
 
 
@@ -100,6 +114,30 @@ class TestStrengthDistributionStructure:
         assert dist['by_strength']['BEHAVIORAL'] == 1
         assert dist['by_strength']['BELIEF'] == 1
 
+    def test_stale_direct_evidence_stays_visible_but_does_not_unlock(self, app):
+        from src.services.evidence_analysis_service import EvidenceAnalysisService
+        from src.services.venture_state_service import VentureStateService
+
+        stale = _make_ledger_entry(strength='DIRECT', is_stale=True)
+        stale.counts_for_direct_gate = False
+
+        with app.app_context():
+            with patch(
+                'src.services.evidence_analysis_service.EvidenceLedgerEntry'
+            ) as analysis_entry:
+                analysis_entry.query.filter_by.return_value.all.return_value = [stale]
+                dist = EvidenceAnalysisService().strength_distribution(user_id=1)
+            with patch(
+                'src.services.venture_state_service.EvidenceLedgerEntry'
+            ) as state_entry:
+                state_entry.query.filter_by.return_value.all.return_value = [stale]
+                has_direct = VentureStateService()._has_direct_or_behavioral_evidence(1, 1)
+
+        assert dist['by_strength']['DIRECT'] == 1
+        assert dist['direct_count'] == 0
+        assert dist['has_direct'] is False
+        assert has_direct is False
+
 
 # ---------------------------------------------------------------------------
 # EvidenceAnalysisService — Phase 4 gap logic
@@ -111,17 +149,11 @@ class TestPhase4DirectCountGlobal:
         from src.services.evidence_analysis_service import EvidenceAnalysisService
 
         with app.app_context():
-            with patch('src.services.evidence_analysis_service.EvidenceLedgerEntry') as MockEntry:
-                # Simulate: 1 DIRECT evidence tagged phase=3 (typical market validation)
-                mock_q = MagicMock()
-                mock_q.count.return_value = 1
-
-                def filter_side_effect(*args, **kwargs):
-                    return mock_q
-
-                MockEntry.query.filter.return_value = mock_q
-                svc = EvidenceAnalysisService()
-                count = svc._direct_count_for_phase(user_id=1, venture_id=1, phase_num=4)
+            count = EvidenceAnalysisService()._direct_count_for_phase(
+                user_id=1,
+                phase_num=4,
+                entries=[_make_ledger_entry(strength='DIRECT', phase=3)],
+            )
 
         # Should find the phase=3 evidence (no phase filter for phase=4)
         assert count == 1, "Phase 4 direct count should find evidence from any phase"
@@ -131,12 +163,15 @@ class TestPhase4DirectCountGlobal:
         from src.services.evidence_analysis_service import EvidenceAnalysisService
 
         with app.app_context():
-            with patch('src.services.evidence_analysis_service.EvidenceLedgerEntry') as MockEntry:
-                mock_q = MagicMock()
-                mock_q.count.return_value = 2
-                MockEntry.query.filter.return_value = mock_q
-                svc = EvidenceAnalysisService()
-                count = svc._direct_count_for_phase(user_id=1, venture_id=1, phase_num=3)
+            count = EvidenceAnalysisService()._direct_count_for_phase(
+                user_id=1,
+                phase_num=3,
+                entries=[
+                    _make_ledger_entry(id=1, strength='DIRECT', phase=3),
+                    _make_ledger_entry(id=2, strength='BEHAVIORAL', phase=3),
+                    _make_ledger_entry(id=3, strength='DIRECT', phase=4),
+                ],
+            )
 
         assert count == 2
 
@@ -298,6 +333,31 @@ class TestValueZoneStatusDerivation:
         ve = result['validating_evidence']
         assert len(ve) == 2, f"validating_evidence must have only DIRECT+BEHAVIORAL; got {len(ve)}"
         assert {e['strength'] for e in ve} == {'DIRECT', 'BEHAVIORAL'}
+
+    def test_stale_direct_evidence_is_not_validating(self, app):
+        venture = _make_venture()
+        stale_direct = _make_ledger_entry(
+            id=1,
+            strength='DIRECT',
+            phase=3,
+            is_stale=True,
+        )
+        state = _make_state_with_gates(
+            p3_status='VALIDATED_COMPLETE',
+            has_direct=False,
+            stale_evidence=[{'id': stale_direct.id}],
+        )
+
+        result = self._run_build(
+            app,
+            state,
+            venture,
+            evidence_items=[stale_direct],
+        )
+
+        assert result['evidence_basis_details'][0]['stale'] is True
+        assert result['evidence_basis_details'][0]['can_validate'] is False
+        assert result['validating_evidence'] == []
 
     def test_informing_evidence_contains_ai_research(self, app):
         """T2: informing_evidence must contain AI_RESEARCH items."""

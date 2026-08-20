@@ -4,16 +4,25 @@
  * Dark-themed multi-step form that:
  *  1. Collects venture context + founder readiness data
  *  2. POSTs to /api/v1/phase1/submit → creates FounderReadinessProfile
- *  3. Calls completePhase('self_discovery') to mark assessment done
+ *  3. Receives the atomically completed assessment/profile result
  *  4. Shows the resulting route recommendation + readiness summary
  */
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import { CheckCircle, ArrowRight, ChevronRight, AlertTriangle, ShieldAlert, Zap, ClipboardList, Users, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router'
-import { useAssessment } from '../../contexts/AssessmentContext'
 import apiService from '../../services/api'
+import {
+  BURNOUT_SIGNAL_OPTIONS,
+  LIFE_CHAOS_SIGNAL_OPTIONS,
+  buildPhase1Payload,
+  buildPhase1RoutingResponses,
+  isPhase1StepAnswered,
+  markNoSignals,
+  resolvePhase1SubmissionAttempt,
+  updateSignalSelection,
+} from './phase1FormContract'
 
 // ─── Step definitions ──────────────────────────────────────────────────────────
 
@@ -51,6 +60,7 @@ const STEPS = [
     min: 0,
     max: 80,
     step: 1,
+    defaultValue: 10,
     suffix: 'h',
     hint: null,
   },
@@ -63,10 +73,19 @@ const STEPS = [
     min: 0,
     max: 36,
     step: 1,
+    defaultValue: 6,
     suffix: 'mo',
     hint: "We ask this to give you honest guidance. Low runway does not stop you — it shapes which path is safest.",
     additionalFields: [
-      { field: 'income_stable', label: "I have a stable income source right now", type: 'checkbox' },
+      {
+        field: 'income_stable',
+        label: 'Do you have a stable income source right now?',
+        type: 'boolean-radio',
+        options: [
+          { value: true, label: 'Yes — my income is currently stable' },
+          { value: false, label: 'No — my income is not currently stable' },
+        ],
+      },
     ],
   },
   {
@@ -83,17 +102,28 @@ const STEPS = [
     ],
   },
   {
+    id: 'customers',
+    title: 'Do you currently have any paying customers?',
+    description: 'Answer for this venture or the work that directly became this venture.',
+    field: 'paying_customers_exist',
+    type: 'boolean-radio',
+    options: [
+      { value: true, label: 'Yes — at least one customer is paying now' },
+      { value: false, label: 'No — nobody is paying yet' },
+    ],
+  },
+  {
     id: 'legal',
     title: "Any legal or employment restrictions?",
     description: "These questions help us give you accurate guidance — not to disqualify you.",
-    field: 'legal_acknowledgement',
+    field: 'legal_restrictions',
     type: 'checklist',
     hint: "Honest answers let us guide you correctly. None of these are automatic disqualifiers, but some require legal advice first.",
     options: [
-      { field: 'has_non_compete', label: 'I have a non-compete agreement with a current or former employer' },
-      { field: 'employer_ip_risk', label: "I am building this using my employer's tools, time, or data" },
-      { field: 'immigration_restriction', label: 'My visa or immigration status may restrict self-employment' },
-      { field: 'illegal_venture', label: 'The venture involves activities that may be illegal in my country' },
+      { value: 'has_non_compete', label: 'I have a non-compete agreement with a current or former employer' },
+      { value: 'employer_ip_risk', label: "I am building this using my employer's tools, time, or data" },
+      { value: 'immigration_restriction', label: 'My visa or immigration status may restrict self-employment' },
+      { value: 'illegal_venture', label: 'The venture involves activities that may be illegal in my country' },
     ],
   },
   {
@@ -104,26 +134,19 @@ const STEPS = [
     type: 'textarea',
     placeholder: "E.g. Running out of money / Embarrassing myself / Not being taken seriously...",
   },
+  {
+    id: 'wellbeing',
+    title: 'How is your capacity right now?',
+    description: 'Use today and the last two weeks as your reference point. These answers shape the safest pace for your next steps.',
+    type: 'wellbeing',
+  },
+  {
+    id: 'stability',
+    title: 'Are any of these affecting you right now?',
+    description: 'Choose every item that applies, or explicitly choose “None apply” for each group.',
+    type: 'signal-groups',
+  },
 ]
-
-// ─── Inference helpers ─────────────────────────────────────────────────────────
-
-function inferMotivationType(raw) {
-  if (!raw) return 'MIXED'
-  const lower = raw.toLowerCase()
-  if (lower.includes('lost') || lower.includes('fired') || lower.includes('laid off')) return 'ESCAPIST'
-  if (lower.includes('money') || lower.includes('income') || lower.includes('rich')) return 'FINANCIAL_ONLY'
-  if (lower.includes('impact') || lower.includes('help people') || lower.includes('social')) return 'IMPACT'
-  if (lower.includes('passionate') || lower.includes('love')) return 'PASSION'
-  if (lower.includes('believe') || lower.includes('mission')) return 'MISSION'
-  return 'MIXED'
-}
-
-function inferTargetUserSpecific(desc) {
-  if (!desc) return false
-  const broad = ['everyone', 'anyone', 'all people', 'everybody', 'any person', 'all businesses']
-  return !broad.some(p => desc.toLowerCase().includes(p)) && desc.trim().length > 15
-}
 
 // ─── Route colours ─────────────────────────────────────────────────────────────
 
@@ -132,6 +155,81 @@ const ROUTE_STYLE = {
   PAUSE:    { bar: 'bg-yellow-500',  badge: 'bg-yellow-500/15  text-yellow-300  border-yellow-500/30'  },
   STOP:     { bar: 'bg-red-500',     badge: 'bg-red-500/15     text-red-300     border-red-500/30'     },
   PIVOT:    { bar: 'bg-orange-500',  badge: 'bg-orange-500/15  text-orange-300  border-orange-500/30'  },
+}
+
+const WELLBEING_RATINGS = [0, 1, 2, 3, 4, 5]
+
+function RatingGroup({ id, legend, description, value, onChange }) {
+  const descriptionId = `${id}-description`
+  return (
+    <fieldset className="space-y-3" aria-describedby={descriptionId}>
+      <legend className="text-sm font-semibold text-gray-200">{legend}</legend>
+      <p id={descriptionId} className="text-xs leading-relaxed text-gray-400">{description}</p>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        {WELLBEING_RATINGS.map(rating => (
+          <label
+            key={rating}
+            className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+              value === rating
+                ? 'border-cyan-500/60 bg-cyan-500/10 text-white'
+                : 'border-white/10 bg-black/20 text-gray-300 hover:border-white/20'
+            }`}
+          >
+            <input
+              type="radio"
+              name={id}
+              value={rating}
+              checked={value === rating}
+              onChange={() => onChange(rating)}
+              className="h-6 w-6 shrink-0 accent-cyan-500"
+            />
+            <span className="font-semibold tabular-nums">{rating}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function SignalCheckboxGroup({ id, legend, description, options, value, onChange }) {
+  const descriptionId = `${id}-description`
+  const answered = Array.isArray(value)
+  return (
+    <fieldset className="space-y-3" aria-describedby={descriptionId}>
+      <legend className="text-sm font-semibold text-gray-200">{legend}</legend>
+      <p id={descriptionId} className="text-xs leading-relaxed text-gray-400">{description}</p>
+      <div className="space-y-2">
+        {options.map(option => (
+          <label
+            key={option.value}
+            className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-gray-300 transition-colors hover:border-white/20"
+          >
+            <input
+              type="checkbox"
+              name={id}
+              value={option.value}
+              checked={answered && value.includes(option.value)}
+              onChange={event => onChange(
+                updateSignalSelection(value, option.value, event.target.checked),
+              )}
+              className="h-6 w-6 shrink-0 accent-cyan-500"
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-cyan-500/30 bg-cyan-500/5 px-3 py-2 text-sm font-medium text-cyan-200 transition-colors hover:border-cyan-500/50">
+          <input
+            type="checkbox"
+            name={`${id}-none`}
+            checked={answered && value.length === 0}
+            onChange={event => onChange(markNoSignals(event.target.checked))}
+            className="h-6 w-6 shrink-0 accent-cyan-500"
+          />
+          <span>None apply</span>
+        </label>
+      </div>
+    </fieldset>
+  )
 }
 
 // ─── Result screen ─────────────────────────────────────────────────────────────
@@ -169,7 +267,7 @@ function ResultScreen({ result, onContinue }) {
 
   // Support both nested (founder_matrix.dimensions) and flat (result.dimensions) formats
   const dimEntries = Object.entries(dims).filter(([, v]) => {
-    if (typeof v === 'object' && v !== null) return v.status_label || v.level !== undefined
+    if (typeof v === 'object' && v !== null) return Number.isFinite(v.level)
     return false
   })
 
@@ -375,21 +473,13 @@ function RoutingDecisionCard({ decision, onDismiss }) {
 
 export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
   const navigate = useNavigate()
-  const { completePhase } = useAssessment()
 
   const [step, setStep] = useState(0)
-  const [formData, setFormData] = useState({
-    weekly_available_hours: 10,
-    financial_runway_months: 6,
-    income_stable: false,
-    has_non_compete: false,
-    employer_ip_risk: false,
-    immigration_restriction: false,
-    illegal_venture: false,
-  })
+  const [formData, setFormData] = useState({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
+  const submissionAttemptRef = useRef(null)
 
   // TASK-15: PathDecisionEngine routing state
   const [routingDecision, setRoutingDecision] = useState(null)
@@ -405,10 +495,7 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
       const res = await apiService.request('/v1/routing/evaluate', {
         method: 'POST',
         body: JSON.stringify({
-          responses: {
-            ...currentFormData,
-            financial_runway_months: Number(currentFormData.financial_runway_months),
-          },
+          responses: buildPhase1RoutingResponses(currentFormData),
           current_phase: 1,
         }),
       })
@@ -438,47 +525,32 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
   const current = STEPS[step]
   const totalSteps = STEPS.length
   const progressPct = Math.round(((step + 1) / totalSteps) * 100)
+  const stepTitleId = `phase1-step-${current.id}-title`
+  const stepDescriptionId = `phase1-step-${current.id}-description`
+  const stepOwnsLegend = current.type === 'radio' || current.type === 'boolean-radio'
 
   function handleChange(field, value) {
     setFormData(prev => ({ ...prev, [field]: value }))
   }
 
   function canProceed() {
-    if (current.type === 'textarea') {
-      return (formData[current.field] || '').trim().length >= 5
-    }
-    if (current.type === 'radio') {
-      return Boolean(formData[current.field])
-    }
-    return true
+    return isPhase1StepAnswered(current, formData)
   }
 
   async function handleSubmit() {
     setLoading(true)
     setError(null)
 
-    const payload = {
-      ...formData,
-      motivation_type: inferMotivationType(formData.motivation_raw),
-      target_user_specific: inferTargetUserSpecific(formData.target_user_description),
-      problem_defined: Boolean(formData.idea_description && formData.idea_description.trim().length > 20),
-      weekly_available_hours: Number(formData.weekly_available_hours),
-      financial_runway_months: Number(formData.financial_runway_months),
-      income_stable: Boolean(formData.income_stable),
-      has_non_compete: Boolean(formData.has_non_compete),
-      employer_ip_risk: Boolean(formData.employer_ip_risk),
-      immigration_restriction: Boolean(formData.immigration_restriction),
-      illegal_venture: Boolean(formData.illegal_venture),
-      paying_customers_exist: false,
-      stress_level: 2,
-      burnout_signals: [],
-      life_chaos_signals: [],
-      energy_level: 4,
-    }
-
     try {
+      const payload = buildPhase1Payload(formData)
+      const submissionAttempt = resolvePhase1SubmissionAttempt(
+        submissionAttemptRef.current,
+        payload,
+      )
+      submissionAttemptRef.current = submissionAttempt
       const res = await apiService.request('/v1/phase1/submit', {
         method: 'POST',
+        headers: { 'Idempotency-Key': submissionAttempt.idempotencyKey },
         body: JSON.stringify(payload),
       })
 
@@ -492,16 +564,10 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
       }
 
       const data = res.data
+      submissionAttemptRef.current = null
 
-      // Mark assessment complete in AssessmentContext (updates sidebar + progress)
-      try {
-        await completePhase('self_discovery')
-      } catch (_e) {
-        // Non-blocking — FRP was created, assessment marking is secondary
-      }
-      // Phase 1 submit creates the canonical FounderReadinessProfile. Force the
-      // VentureState provider to refetch gates even when AssessmentContext did
-      // not yet know the assessment_id and completePhase() only updated locally.
+      // Phase 1 submit atomically creates the canonical profile and completes
+      // the assessment. Notify state providers only after that request succeeds.
       window.dispatchEvent(new CustomEvent('cp:phase-complete', {
         detail: { phase: 'self_discovery' },
       }))
@@ -535,7 +601,7 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
 
   // ── Form ───────────────────────────────────────────────────────────────────
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
+    <div className="max-w-2xl mx-auto px-4 py-8 space-y-6" aria-busy={loading || routingLoading}>
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-white mb-1">Entrepreneur Discovery</h1>
@@ -550,7 +616,14 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
           <span>{current.title.split(' ').slice(0, 4).join(' ')}…</span>
           <span>{progressPct}%</span>
         </div>
-        <div className="w-full bg-white/5 rounded-full h-1.5">
+        <div
+          className="w-full bg-white/5 rounded-full h-1.5"
+          role="progressbar"
+          aria-label="Assessment progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressPct}
+        >
           <div
             className="bg-cyan-500 h-1.5 rounded-full transition-all duration-300"
             style={{ width: `${progressPct}%` }}
@@ -560,10 +633,12 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
 
       {/* Step card */}
       <div className="bg-white/3 border border-white/8 rounded-2xl p-6 space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold text-white mb-1">{current.title}</h2>
-          <p className="text-gray-400 text-sm">{current.description}</p>
-        </div>
+        {!stepOwnsLegend && (
+          <div>
+            <h2 id={stepTitleId} className="text-lg font-semibold text-white mb-1">{current.title}</h2>
+            <p id={stepDescriptionId} className="text-gray-400 text-sm">{current.description}</p>
+          </div>
+        )}
 
         {/* Hint box */}
         {current.hint && (
@@ -576,7 +651,11 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
         {/* ── Textarea ── */}
         {current.type === 'textarea' && (
           <textarea
+            id={`phase1-${current.field}`}
             rows={4}
+            maxLength={4000}
+            aria-labelledby={stepTitleId}
+            aria-describedby={stepDescriptionId}
             className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-colors"
             placeholder={current.placeholder}
             value={formData[current.field] || ''}
@@ -587,87 +666,171 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
         {/* ── Slider ── */}
         {current.type === 'slider' && (
           <div className="space-y-3">
+            {(() => {
+              const answered = Number.isInteger(formData[current.field])
+              const displayedValue = answered
+                ? formData[current.field]
+                : current.defaultValue
+              return (
+                <>
             <div className="flex items-center gap-4">
               <input
+                id={`phase1-${current.field}`}
                 type="range"
                 min={current.min}
                 max={current.max}
                 step={current.step}
-                value={formData[current.field] ?? current.min}
+                value={displayedValue}
                 onChange={e => handleChange(current.field, Number(e.target.value))}
+                aria-labelledby={stepTitleId}
+                aria-describedby={stepDescriptionId}
                 className="flex-1 accent-cyan-500"
               />
               <span className="text-2xl font-bold text-cyan-400 w-16 text-right tabular-nums">
-                {formData[current.field] ?? current.min}
+                {displayedValue}
                 <span className="text-sm font-normal text-gray-500 ml-0.5">{current.suffix}</span>
               </span>
             </div>
+            {!answered && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2">
+                <p className="text-xs text-cyan-100/80">
+                  Move the slider or confirm the displayed value to record your answer.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleChange(current.field, displayedValue)}
+                  className="min-h-11 rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-200 hover:border-cyan-400"
+                >
+                  Use {displayedValue}{current.suffix}
+                </button>
+              </div>
+            )}
+                </>
+              )
+            })()}
             {current.additionalFields?.map(af => (
-              <label key={af.field} className="flex items-center gap-3 cursor-pointer mt-1 select-none">
-                <input
-                  type="checkbox"
-                  checked={Boolean(formData[af.field])}
-                  onChange={e => handleChange(af.field, e.target.checked)}
-                  className="w-4 h-4 accent-cyan-500 rounded"
-                />
-                <span className="text-sm text-gray-300">{af.label}</span>
-              </label>
+              <fieldset key={af.field} className="space-y-2 border-t border-white/10 pt-4">
+                <legend className="text-sm font-semibold text-gray-200">{af.label}</legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {af.options.map(option => (
+                    <label
+                      key={String(option.value)}
+                      className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-gray-300 hover:border-white/20"
+                    >
+                      <input
+                        type="radio"
+                        name={`phase1-${af.field}`}
+                        value={String(option.value)}
+                        checked={formData[af.field] === option.value}
+                        onChange={() => handleChange(af.field, option.value)}
+                        className="h-6 w-6 shrink-0 accent-cyan-500"
+                      />
+                      <span>{option.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
             ))}
           </div>
         )}
 
         {/* ── Radio ── */}
-        {current.type === 'radio' && (
-          <div className="space-y-2">
+        {(current.type === 'radio' || current.type === 'boolean-radio') && (
+          <fieldset className="space-y-3" aria-describedby={stepDescriptionId}>
+            <legend id={stepTitleId} className="text-lg font-semibold text-white">
+              {current.title}
+            </legend>
+            <p id={stepDescriptionId} className="text-sm text-gray-400">{current.description}</p>
+            <div className="space-y-2">
             {current.options.map(opt => {
               const selected = formData[current.field] === opt.value
               return (
-                <button
+                <label
                   key={opt.value}
-                  type="button"
-                  onClick={() => handleChange(current.field, opt.value)}
-                  className={`w-full flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all duration-150 text-sm ${
+                  className={`w-full min-h-12 flex cursor-pointer items-center gap-3 p-3 rounded-xl border text-left transition-all duration-150 text-sm ${
                     selected
                       ? 'border-cyan-500/50 bg-cyan-500/8 text-white'
                       : 'border-white/8 bg-black/20 text-gray-400 hover:border-white/15 hover:text-gray-300'
                   }`}
                 >
-                  <div className={`w-4 h-4 rounded-full shrink-0 border-2 flex items-center justify-center ${
-                    selected ? 'border-cyan-500 bg-cyan-500' : 'border-gray-600'
-                  }`}>
-                    {selected && <div className="w-1.5 h-1.5 rounded-full bg-black" />}
-                  </div>
-                  {opt.label}
-                </button>
+                  <input
+                    type="radio"
+                    name={`phase1-${current.field}`}
+                    value={String(opt.value)}
+                    checked={selected}
+                    onChange={() => handleChange(current.field, opt.value)}
+                    className="h-6 w-6 shrink-0 accent-cyan-500"
+                  />
+                  <span>{opt.label}</span>
+                </label>
               )
             })}
-          </div>
+            </div>
+          </fieldset>
         )}
 
         {/* ── Checklist ── */}
         {current.type === 'checklist' && (
-          <div className="space-y-2">
-            {current.options.map(opt => (
-              <label
-                key={opt.field}
-                className="flex items-start gap-3 cursor-pointer p-3.5 rounded-xl border border-white/8 bg-black/20 hover:border-white/15 transition-colors select-none"
-              >
-                <input
-                  type="checkbox"
-                  checked={Boolean(formData[opt.field])}
-                  onChange={e => handleChange(opt.field, e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-cyan-500 rounded shrink-0"
-                />
-                <span className="text-sm text-gray-300">{opt.label}</span>
-              </label>
-            ))}
+          <SignalCheckboxGroup
+            id="phase1-legal-restrictions"
+            legend="Select every restriction that applies"
+            description="If none apply, explicitly choose None apply."
+            options={current.options}
+            value={formData[current.field]}
+            onChange={value => handleChange(current.field, value)}
+          />
+        )}
+
+        {/* ── Required wellbeing ratings ── */}
+        {current.type === 'wellbeing' && (
+          <div className="space-y-6" aria-labelledby={stepTitleId}>
+            <RatingGroup
+              id="phase1-stress-level"
+              legend="Current stress level"
+              description="0 means minimal stress. 5 means the highest stress you can manage right now."
+              value={formData.stress_level}
+              onChange={value => handleChange('stress_level', value)}
+            />
+            <div className="border-t border-white/10 pt-6">
+              <RatingGroup
+                id="phase1-energy-level"
+                legend="Current energy level"
+                description="0 means no usable energy. 5 means consistently strong energy."
+                value={formData.energy_level}
+                onChange={value => handleChange('energy_level', value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* ── Required stability signals ── */}
+        {current.type === 'signal-groups' && (
+          <div className="space-y-6" aria-labelledby={stepTitleId}>
+            <SignalCheckboxGroup
+              id="phase1-burnout-signals"
+              legend="Burnout signals"
+              description="Select all signals you have noticed during the last two weeks."
+              options={BURNOUT_SIGNAL_OPTIONS}
+              value={formData.burnout_signals}
+              onChange={value => handleChange('burnout_signals', value)}
+            />
+            <div className="border-t border-white/10 pt-6">
+              <SignalCheckboxGroup
+                id="phase1-life-chaos-signals"
+                legend="Life disruptions"
+                description="Select current disruptions that could make venture work unsafe or unrealistic."
+                options={LIFE_CHAOS_SIGNAL_OPTIONS}
+                value={formData.life_chaos_signals}
+                onChange={value => handleChange('life_chaos_signals', value)}
+              />
+            </div>
           </div>
         )}
       </div>
 
       {/* Error */}
       {error && (
-        <div className="flex gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-sm text-red-300">
+        <div role="alert" className="flex gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-sm text-red-300">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>

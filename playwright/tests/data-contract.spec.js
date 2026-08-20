@@ -254,14 +254,14 @@ test('@contract [deliverables] completed demo user has concrete backend phase de
 
 test('@contract [integrations] mentor search fails closed when real MicroMentor is not configured', async ({ page }) => {
   await login(page)
-  const response = await page.request.get('/api/v1/actions/mentors?q=SaaS', {
+  const response = await page.request.post('/api/v1/actions/mentors', {
     headers: await authHeaders(page),
+    data: { q: 'SaaS' },
   })
   const payload = await response.json()
 
   if (payload.integration_available === false) {
-    // Sprint P3: mentor endpoint returns 200 (not 503) so frontend handles gracefully
-    expect(response.status()).toBe(200)
+    expect(response.status()).toBe(503)
     expect(payload.mentors).toEqual([])
     expect(typeof payload.error).toBe('string')
     return

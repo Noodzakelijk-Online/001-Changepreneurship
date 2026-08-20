@@ -6,7 +6,6 @@ import json
 import math
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any
-import os
 import logging
 from sqlalchemy.orm import Session
 from ..models.assessment import User, Assessment, AssessmentResponse, db
@@ -112,133 +111,13 @@ class DashboardDataGenerator:
                 'ai_insights': self._generate_ai_insights(user_data, overall_score)
             }
 
-            # Optional LLM-generated narrative summary (feature-flagged)
-            use_llm_flag = os.getenv("USE_LLM", "false").lower()
-            logger.info(f"[DEBUG] USE_LLM env value: '{use_llm_flag}' (equals 'true': {use_llm_flag == 'true'})")
-            if use_llm_flag == "true":
-                logger.info("[LLM] Starting LLM narrative generation...")
-                try:
-                    from .llm_client import LLMClient
-                    prompt = (
-                        "You are an analyst creating an executive summary for a startup founder.\n"
-                        f"Overall score: {overall_score}/100. Data completeness: {int(data_completeness*100)}%. Assessments: {assessment_count}.\n"
-                        "Summarize strengths, risks, and a short outlook in 6-8 bullets."
-                    )
-                    client = LLMClient()
-                    logger.info(f"[LLM] Client initialized, generating narrative...")
-                    narrative = client.generate(prompt=prompt, system="Executive summary generator")
-                    payload['ai_insights']['narrative'] = narrative
-                    logger.info(f"[LLM] Generated narrative: {len(narrative)} chars")
-                except Exception as e:
-                    # Fail silently to preserve rule-based output
-                    logger.error(f"[LLM] Error generating narrative: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    payload['ai_insights']['narrative'] = ""
-
-                # Optional consensus step
-                consensus_flag = os.getenv("LLM_CONSENSUS", "false").lower()
-                logger.info(f"LLM_CONSENSUS={consensus_flag}")
-                if consensus_flag == "true":
-                    logger.info("Starting LLM consensus generation...")
-                    try:
-                        from .llm_consensus import LLMConsensus
-                        configs = [
-                            {"provider": os.getenv("LLM_PROVIDER", "openai"), "model": os.getenv("LLM_MODEL", "gpt-4o-mini")},
-                            {"provider": os.getenv("LLM_PROVIDER_ALT", os.getenv("LLM_PROVIDER", "openai")), "model": os.getenv("LLM_MODEL_ALT", os.getenv("LLM_MODEL", "gpt-4o-mini"))},
-                        ]
-                        
-                        logger.info(f"Running LLM consensus with {len(configs)} models")
-                        
-                        # Enhanced prompt for structured insights
-                        consensus_prompt = (
-                            "You are a business consultant analyzing a startup founder's assessment.\n"
-                            f"Overall score: {overall_score}/100. Data completeness: {int(data_completeness*100)}%. "
-                            f"Assessments completed: {assessment_count}.\n\n"
-                            "Provide 4-6 key insights in the following format:\n"
-                            "- [STRENGTH] Description of a strength\n"
-                            "- [WARNING] Description of a risk or concern\n"
-                            "- [RECOMMENDATION] Actionable advice\n\n"
-                            "Be specific, actionable, and focus on business readiness."
-                        )
-                        
-                        consensus = LLMConsensus(configs=configs).run(
-                            prompt=consensus_prompt, 
-                            system="Business insights consensus generator"
-                        )
-                        bullets = consensus.get("majority", [])
-                        minority = consensus.get("minority_reviews", [])
-                        logger.debug(f"Consensus: {len(bullets)} majority, {len(minority)} minority reviews")
-                        
-                        # Transform bullets into key_insights structure
-                        llm_insights = []
-                        for bullet in bullets:
-                            # Parse type from bullet (e.g., "[STRENGTH] text")
-                            bullet_text = bullet.strip()
-                            insight_type = 'recommendation'  # default
-                            title = 'Business Insight'
-                            description = bullet_text
-                            
-                            if bullet_text.startswith('[STRENGTH]'):
-                                insight_type = 'strength'
-                                title = 'Strength Identified'
-                                description = bullet_text.replace('[STRENGTH]', '').strip()
-                            elif bullet_text.startswith('[WARNING]'):
-                                insight_type = 'warning'
-                                title = 'Area of Concern'
-                                description = bullet_text.replace('[WARNING]', '').strip()
-                            elif bullet_text.startswith('[RECOMMENDATION]'):
-                                insight_type = 'recommendation'
-                                title = 'Recommended Action'
-                                description = bullet_text.replace('[RECOMMENDATION]', '').strip()
-                            
-                            llm_insights.append({
-                                'type': insight_type,
-                                'title': title,
-                                'description': description,
-                                'source': 'llm_consensus'
-                            })
-                        
-                        # Add minority insights as niche recommendations
-                        for m in minority:
-                            label = m.get("label", "")
-                            claim = m.get("claim", "")
-                            if label == "niche_insight":
-                                llm_insights.append({
-                                    'type': 'recommendation',
-                                    'title': 'Niche Insight',
-                                    'description': claim,
-                                    'source': 'llm_minority'
-                                })
-                        
-                        # Merge LLM insights with rule-based insights
-                        # LLM insights take priority, add up to 6 total
-                        combined_insights = llm_insights[:4] + payload['ai_insights']['key_insights'][:2]
-                        payload['ai_insights']['key_insights'] = combined_insights[:6]
-                        
-                        # Update narrative with formatted text
-                        narrative_lines = [f"- {bullet}" for bullet in bullets]
-                        if minority:
-                            narrative_lines.append("")
-                            narrative_lines.append("Minority perspectives:")
-                            for m in minority:
-                                tag = "Niche Insight" if m.get("label") == "niche_insight" else "Alternative View"
-                                narrative_lines.append(f"- {tag}: {m.get('claim')}")
-                        
-                        payload['ai_insights']['narrative'] = "\n".join(narrative_lines)
-                        payload['ai_insights']['consensus'] = {
-                            "models": [{"provider": c.get("provider"), "model": c.get("model")} for c in configs],
-                            "confidence": len(bullets) / max(1, len(bullets) + len(minority)),
-                            "total_insights": len(llm_insights)
-                        }
-                        logger.info(f"Consensus confidence: {payload['ai_insights']['consensus']['confidence']:.2%}, insights: {len(llm_insights)}")
-                    except Exception as e:
-                        logger.error(f"LLM consensus error: {e}", exc_info=True)
-
             return payload
             
-        except Exception as e:
-            logger.error(f"Error generating dashboard data: {e}", exc_info=True)
+        except Exception as exc:
+            logger.error(
+                "Dashboard data generation failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return self._generate_fallback_data(user_id)
 
     def _get_user_assessment_data(self, user_id: str) -> Optional[Dict]:
@@ -246,21 +125,27 @@ class DashboardDataGenerator:
         Retrieve and analyze user's assessment responses
         """
         try:
-            logger.info(f"[_get_user_assessment_data] Fetching data for user_id: {user_id} (type: {type(user_id)})")
+            logger.debug(
+                "[_get_user_assessment_data] Fetching assessment data (id_type=%s)",
+                type(user_id).__name__,
+            )
             
             # Convert user_id to int if it's numeric
             if isinstance(user_id, str) and user_id.isdigit():
                 user_id = int(user_id)
-                logger.info(f"[_get_user_assessment_data] Converted to int: {user_id}")
+                logger.debug("[_get_user_assessment_data] Normalized numeric user ID")
             
             user = self.session.query(User).filter_by(id=user_id).first()
             if not user:
-                logger.warning(f"[_get_user_assessment_data] User not found: {user_id}")
+                logger.info("[_get_user_assessment_data] User not found")
                 return None
             
-            logger.info(f"[_get_user_assessment_data] Found user: {user.username}")
+            logger.debug("[_get_user_assessment_data] User found")
             assessments = self.session.query(Assessment).filter_by(user_id=user_id).all()
-            logger.info(f"[_get_user_assessment_data] Found {len(assessments)} assessments")
+            logger.debug(
+                "[_get_user_assessment_data] Found %d assessments",
+                len(assessments),
+            )
             
             user_data = {
                 'user_id': user_id,
@@ -273,7 +158,10 @@ class DashboardDataGenerator:
                 responses = self.session.query(AssessmentResponse).filter_by(
                     assessment_id=assessment.id
                 ).all()
-                logger.info(f"[_get_user_assessment_data] Assessment {assessment.phase_name}: {len(responses)} responses")
+                logger.debug(
+                    "[_get_user_assessment_data] Loaded assessment responses (count=%d)",
+                    len(responses),
+                )
                 
                 assessment_data = {
                     'id': assessment.id,
@@ -293,8 +181,11 @@ class DashboardDataGenerator:
             
             return user_data
             
-        except Exception as e:
-            logger.error(f"Error retrieving user data: {e}", exc_info=True)
+        except Exception as exc:
+            logger.error(
+                "Dashboard user-data retrieval failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return None
 
     def _calculate_overall_score(self, user_data: Dict) -> int:
@@ -1137,7 +1028,11 @@ class DashboardDataGenerator:
                 "Complete any remaining assessment phases",
                 "Focus on areas with lowest scores",
                 "Develop detailed implementation plans"
-            ]
+            ],
+            'governance': {
+                'label': 'RULE_BASED',
+                'models': [],
+            },
         }
 
     def _generate_fallback_data(self, user_id: str) -> Dict[str, Any]:
@@ -1204,42 +1099,13 @@ class DashboardDataGenerator:
                     "Begin with Self Discovery Assessment",
                     "Complete all seven assessment phases",
                     "Review AI-generated insights regularly",
-                ]
+                ],
+                'governance': {
+                    'label': 'RULE_BASED',
+                    'models': [],
+                },
             }
         }
-        
-        # TEST: Run LLM even with no data to verify infrastructure works
-        use_llm_flag = os.getenv("USE_LLM", "false").lower()
-        logger.info(f"[FALLBACK] USE_LLM={use_llm_flag}")
-        if use_llm_flag == "true":
-            logger.info("[LLM FALLBACK] Testing LLM with empty data profile...")
-            try:
-                from .llm_client import LLMClient
-                prompt = "You are reviewing a startup founder who hasn't completed assessments yet. In 4 bullets, suggest what they should do first."
-                client = LLMClient()
-                logger.info("[LLM FALLBACK] Client created, generating...")
-                narrative = client.generate(prompt=prompt, system="Executive summary generator")
-                payload['ai_insights']['narrative'] = narrative
-                logger.info(f"[LLM FALLBACK] Generated: {len(narrative)} chars")
-                
-                # Test consensus too
-                if os.getenv("LLM_CONSENSUS", "false").lower() == "true":
-                    logger.info("[LLM FALLBACK] Testing consensus...")
-                    from .llm_consensus import LLMConsensus
-                    configs = [
-                        {"provider": os.getenv("LLM_PROVIDER", "openai"), "model": os.getenv("LLM_MODEL", "gpt-4.1-mini")},
-                        {"provider": os.getenv("LLM_PROVIDER_ALT", os.getenv("LLM_PROVIDER", "openai")), "model": os.getenv("LLM_MODEL_ALT", os.getenv("LLM_MODEL", "gpt-4.1-mini"))},
-                    ]
-                    consensus = LLMConsensus(configs=configs).run(prompt=prompt, system="Executive summary peer generation")
-                    payload['ai_insights']['consensus'] = {
-                        "models": [{"provider": c.get("provider"), "model": c.get("model")} for c in configs],
-                        "confidence": len(consensus.get("majority", [])) / max(1, len(consensus.get("majority", [])) + len(consensus.get("minority_reviews", [])))
-                    }
-                    logger.info(f"[LLM FALLBACK] Consensus complete")
-            except Exception as e:
-                logger.error(f"[LLM FALLBACK] Error: {e}")
-                import traceback
-                traceback.print_exc()
         
         return payload
 

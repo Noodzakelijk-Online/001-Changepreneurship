@@ -20,13 +20,22 @@ def test_insights_report_is_limited_per_authenticated_user(app, client):
     limiter.enabled = True
     limiter.reset()
     try:
-        responses = [client.get('/api/ai/insights-report', headers=headers) for _ in range(11)]
+        responses = [
+            client.post('/api/ai/insights-report', headers=headers, json={})
+            for _ in range(11)
+        ]
     finally:
         limiter.reset()
         limiter.enabled = previous_enabled
 
     assert [response.status_code for response in responses[:10]] == [403] * 10
-    assert responses[10].status_code == 429
+    limited = responses[10]
+    assert limited.status_code == 429
+    assert limited.json['success'] is False
+    assert limited.json['code'] == 'RATE_LIMITED'
+    retry_after_seconds = limited.json['retry_after_seconds']
+    assert 1 <= retry_after_seconds <= 3_600
+    assert limited.headers['Retry-After'] == str(retry_after_seconds)
 
 
 def test_authenticated_user_rate_key_does_not_expose_the_session_token(app, client):
@@ -39,3 +48,17 @@ def test_authenticated_user_rate_key_does_not_expose_the_session_token(app, clie
 
     assert key == f'user:{session.user_id}'
     assert token not in key
+
+
+def test_insights_report_get_cannot_start_generation(client, monkeypatch):
+    registration = _register(client)
+    monkeypatch.setattr(
+        'src.routes.ai_routes.InsightsReportService',
+        lambda: (_ for _ in ()).throw(AssertionError('provider path was called')),
+    )
+    response = client.get('/api/ai/insights-report', headers={
+        'Authorization': f"Bearer {registration['session_token']}",
+    })
+
+    assert response.status_code == 405
+    assert response.headers['Allow'] == 'POST'

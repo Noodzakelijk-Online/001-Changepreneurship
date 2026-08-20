@@ -2,11 +2,45 @@ import os
 import time
 import logging
 from typing import Optional, Dict, Any, List
+from urllib.parse import urlsplit
+
 from src.utils.llm_audit_logger import LLMAuditLogger
 from src.utils.llm_cache import LLMCache
+from src.utils.operator_safety_stop import AI_PROVIDER, require_capability_enabled
 from src.utils.production_config import is_production_environment
 
 logger = logging.getLogger(__name__)
+
+
+def _ollama_generate_url(base_url: str) -> str:
+    """Return the Ollama generate endpoint for an explicit HTTP(S) base URL."""
+    if (
+        not isinstance(base_url, str)
+        or not base_url
+        or base_url != base_url.strip()
+        or "\\" in base_url
+        or any(ord(char) < 0x20 for char in base_url)
+    ):
+        raise RuntimeError("OLLAMA_URL must be an HTTP(S) URL with a hostname")
+
+    try:
+        parsed = urlsplit(base_url)
+        parsed.port
+    except ValueError as exc:
+        raise RuntimeError("OLLAMA_URL must be an HTTP(S) URL with a hostname") from exc
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError(
+            "OLLAMA_URL must use HTTP(S) without credentials, query, or fragment"
+        )
+    return f"{base_url.rstrip('/')}/api/generate"
 
 
 class LLMClient:
@@ -93,7 +127,7 @@ class LLMClient:
         )
 
         start_time = time.time()
-        last_error: Optional[Exception] = None
+        last_error_type: Optional[str] = None
         response = ""
 
         # Try each provider in chain
@@ -119,14 +153,25 @@ class LLMClient:
                         error=None
                     )
                     return response
-            except Exception as e:
-                last_error = e
-                logger.warning(f"[LLM] Provider '{provider}' failed: {e}. Trying next.")
+            except Exception as exc:
+                last_error_type = type(exc).__name__
+                logger.warning(
+                    "[LLM] Provider '%s' failed error_type=%s; trying next",
+                    provider,
+                    last_error_type,
+                )
                 continue
 
         # All providers failed
-        error_msg = str(last_error) if last_error else "All LLM providers failed"
-        logger.error(f"[LLM] All providers exhausted. Last error: {error_msg}")
+        error_msg = (
+            f"All LLM providers failed ({last_error_type})"
+            if last_error_type
+            else "All LLM providers failed"
+        )
+        logger.error(
+            "[LLM] All providers exhausted last_error_type=%s",
+            last_error_type or "unknown",
+        )
         latency_ms = int((time.time() - start_time) * 1000)
         self.audit_logger.log_response(
             request_id=request_id,
@@ -137,6 +182,8 @@ class LLMClient:
         return ""
 
     def _try_provider(self, provider: str, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
+        if provider != "mock":
+            require_capability_enabled(AI_PROVIDER)
         if provider == "mock":        return self._generate_mock(prompt, system, options)
         if provider == "groq":        return self._generate_groq(prompt, system, options)
         if provider == "gemini":      return self._generate_gemini(prompt, system, options)
@@ -286,7 +333,6 @@ class LLMClient:
         import json
         import urllib.request
 
-        ollama_url = self.ollama_url
         payload = {
             "model": self.model,
             "prompt": (system + "\n\n" if system else "") + prompt,
@@ -296,12 +342,13 @@ class LLMClient:
             "stream": False,
         }
         req = urllib.request.Request(
-            url=f"{ollama_url}/api/generate",
+            url=_ollama_generate_url(self.ollama_url),
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+        # The URL is constrained above to an explicit HTTP(S) origin.
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # nosec B310
             data = json.loads(resp.read().decode("utf-8"))
             return (data.get("response") or "").strip()
 

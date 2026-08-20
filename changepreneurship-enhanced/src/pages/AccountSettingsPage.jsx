@@ -2,13 +2,15 @@
  * AccountSettingsPage — Change username and password
  */
 import React, { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useAuth } from '../contexts/AuthContext'
-import { useI18n } from '../contexts/I18nContext'
+import { useI18n } from '../contexts/I18nContext.jsx'
 import apiService from '../services/api'
 import { KeyRound, CheckCircle2, Loader2 } from 'lucide-react'
 
 export default function AccountSettingsPage() {
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
   const { locale, setLocale, t } = useI18n()
   const [username, setUsername]     = useState(user?.username || '')
   const [current, setCurrent]       = useState('')
@@ -33,15 +35,27 @@ export default function AccountSettingsPage() {
   async function changePassword(e) {
     e.preventDefault()
     if (newPw !== confirmPw) { setErr(t('settings.passwordMismatch')); return }
-    if (newPw.length < 8)   { setErr(t('settings.passwordTooShort')); return }
+    if (newPw.length < 12)  { setErr(t('settings.passwordTooShort')); return }
     setSaving(true); setMsg(''); setErr('')
     const res = await apiService.request('/v1/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ current_password: current, new_password: newPw }),
     })
     setSaving(false)
-    if (res.success) { setMsg(t('settings.passwordChanged')); setCurrent(''); setNewPw(''); setConfirmPw('') }
-    else setErr(res.data?.error || t('settings.passwordFailed'))
+    if (!res.success) {
+      setErr(res.data?.error || t('settings.passwordFailed'))
+      return
+    }
+    setCurrent(''); setNewPw(''); setConfirmPw('')
+    if (res.data?.reauthentication_required) {
+      await logout()
+      navigate('/login', {
+        replace: true,
+        state: { notice: t('settings.passwordChangedReauth') },
+      })
+      return
+    }
+    setMsg(t('settings.passwordChanged'))
   }
 
   return (
@@ -62,7 +76,13 @@ export default function AccountSettingsPage() {
 
         <form onSubmit={saveUsername} className="space-y-4 rounded-xl border border-white/8 bg-white/[0.03] p-5">
           <h2 className="text-sm font-semibold text-white">{t('settings.username')}</h2>
+          <label htmlFor="account-username" className="text-xs text-slate-500">
+            {t('settings.username')}
+          </label>
           <input
+            id="account-username"
+            name="username"
+            autoComplete="username"
             value={username}
             onChange={e => setUsername(e.target.value)}
             className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 focus:outline-none focus:border-indigo-500/40"
@@ -75,13 +95,13 @@ export default function AccountSettingsPage() {
         <form onSubmit={changePassword} className="space-y-4 rounded-xl border border-white/8 bg-white/[0.03] p-5">
           <h2 className="text-sm font-semibold text-white">{t('settings.password')}</h2>
           {[
-            { label: t('settings.currentPassword'), val: current, set: setCurrent },
-            { label: t('settings.newPassword'), val: newPw, set: setNewPw },
-            { label: t('settings.confirmPassword'), val: confirmPw, set: setConfirmPw },
-          ].map(({ label, val, set }) => (
-            <div key={label}>
-              <label className="text-xs text-slate-500 mb-1 block">{label}</label>
-              <input type="password" value={val} onChange={e => set(e.target.value)}
+            { id: 'current-password', name: 'current_password', autoComplete: 'current-password', label: t('settings.currentPassword'), val: current, set: setCurrent },
+            { id: 'new-password', name: 'new_password', autoComplete: 'new-password', label: t('settings.newPassword'), val: newPw, set: setNewPw },
+            { id: 'confirm-password', name: 'confirm_password', autoComplete: 'new-password', label: t('settings.confirmPassword'), val: confirmPw, set: setConfirmPw },
+          ].map(({ id, name, autoComplete, label, val, set }) => (
+            <div key={id}>
+              <label htmlFor={id} className="text-xs text-slate-500 mb-1 block">{label}</label>
+              <input id={id} name={name} autoComplete={autoComplete} type="password" value={val} onChange={e => set(e.target.value)}
                 className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 focus:outline-none focus:border-indigo-500/40" />
             </div>
           ))}

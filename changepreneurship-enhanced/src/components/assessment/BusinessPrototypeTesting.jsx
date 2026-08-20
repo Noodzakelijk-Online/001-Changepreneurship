@@ -118,7 +118,7 @@ const ReportResultPanel = ({ status, deliverable, error, retry }) => {
 const BusinessPrototypeTesting = () => {
   const { assessmentData, updateResponse, completePhase,
     getUserProfileType, getProfileConfidence, isProfileDetected,
-    getSkippedQuestions, processQuestionsWithAdaptiveLogic } = useAssessment();
+    getSkippedQuestions, processQuestionsWithAdaptiveLogic, saveStates, retryFailedSaves } = useAssessment();
   const navigate = useNavigate();
   const [currentSection, setCurrentSection] = useState('traction');
   const [sectionProgress, setSectionProgress] = useState({});
@@ -154,12 +154,24 @@ const BusinessPrototypeTesting = () => {
     : 0;
   const isComplete = overallProgress >= 100;
 
-  const { deliverable, status, error, syncResponse, retry } = usePhaseDeliverable({
+  const {
+    canAdvance,
+    deliverable,
+    status,
+    error,
+    syncResponse,
+    retry,
+    flush: flushDedicatedSave,
+    saveState,
+    retrySave,
+  } = usePhaseDeliverable({
     dataEndpoint: '/v1/phase7/prototype-test',
     submitEndpoint: '/v1/phase7/submit',
     resultEndpoint: '/v1/phase7/report',
     resultKey: 'report',
     isComplete,
+    baseSaveState: saveStates.business_prototype_testing,
+    retryBaseSave: () => retryFailedSaves('business_prototype_testing'),
   });
 
   const handleResponse = (sectionId, questionId, answer) => {
@@ -181,8 +193,17 @@ const BusinessPrototypeTesting = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
+      saveState={saveState}
+      onRetrySave={retrySave}
       sectionProgress={sectionProgress}
-      onNext={() => completePhase('business_prototype_testing', () => navigate('/dashboard'))}
+      onNext={async () => {
+        if (!canAdvance) return
+        const result = await flushDedicatedSave()
+        if (result.success) {
+          await completePhase('business_prototype_testing', () => navigate('/dashboard'))
+        }
+      }}
+      canAdvance={canAdvance}
       nextLabel="Complete Assessment"
       skippedQuestions={getSkippedQuestions(sections.flatMap(s => s.questions || [])).map(q => q.id)}
       processedSections={

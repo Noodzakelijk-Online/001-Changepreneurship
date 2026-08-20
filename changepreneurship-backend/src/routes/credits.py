@@ -17,8 +17,6 @@ from src.utils.limiter import limiter
 credits_bp = Blueprint('credits', __name__)
 
 
-@credits_bp.route('/credits/balance', methods=['GET'])
-@limiter.limit('120 per hour')
 def get_balance():
     user, _s, error, code = verify_session_token()
     if error:
@@ -34,5 +32,6 @@ def get_history():
     if error:
         return jsonify(error), code
 
-    limit = min(request.args.get('limit', default=50, type=int) or 50, 200)
+    requested_limit = request.args.get('limit', default=50, type=int)
+    limit = min(max(requested_limit or 50, 1), 200)
     return jsonify({'entries': credit_service.get_history(user.id, limit=limit)}), 200

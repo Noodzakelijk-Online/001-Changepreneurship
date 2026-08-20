@@ -7,9 +7,15 @@
 - Production refuses to start without a valid Fernet `ENCRYPTION_KEY` for external-account tokens.
 - Production refuses to start without explicit CORS origins.
 - Production rejects enabled test helpers.
+- Every registered API method outside the explicit authentication,
+  health/readiness, preflight, and signed callback/webhook allowlist rejects
+  both missing and invalid credentials before route logic.
 - Security headers are set for frame, MIME sniffing, referrer policy, restrictive API CSP, disabled browser hardware permissions, and HSTS in production.
 - Privacy export/delete endpoints require authentication and deletion confirmation text.
 - Runtime logs and local database artifacts are ignored.
+- Live external actions are queue-only and recheck ownership, approval,
+  connection policy, operator stop, claim fencing, idempotency, and receipt
+  state before a side effect.
 
 ## Operational Requirements
 
@@ -27,5 +33,7 @@
 
 - CI workflows exist; their remote execution and deployment-level validation
   remain required release evidence.
-- Full dependency vulnerability and license review is still required.
+- Automated vulnerability and application-dependency license/compliance gates
+  exist; their final frozen-manifest result and container/OS SBOM remain
+  release evidence.
 - A formal code/configuration threat model is complete; independent penetration testing and deployed-environment verification remain required.

@@ -6,7 +6,7 @@ Endpoints:
     GET  /api/v1/consent/status          ΓÇö all categories, current state
     POST /api/v1/consent/grant           ΓÇö grant consent for category
     POST /api/v1/consent/revoke          ΓÇö revoke consent for category
-    GET  /api/v1/consent/log             ΓÇö audit trail (last 50 records)
+    GET  /api/v1/consent/log             ΓÇö paginated audit trail
 
   External Connections:
     GET  /api/v1/connections             ΓÇö list user's connections
@@ -24,32 +24,41 @@ Endpoints:
 """
 from datetime import datetime
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, jsonify, request
+from sqlalchemy import or_
 
 from src.models.assessment import db
 from src.models.data_consent_log import (
-    DataConsentLog,
     ALL_CATEGORIES,
+    CATEGORY_ACCOUNT_CONN,
     CATEGORY_DESCRIPTIONS,
-    REQUIRES_EXPLICIT_CONSENT,
-    REQUIRED_FOR_SERVICE,
     LEGAL_BASIS_CONSENT,
     LEGAL_BASIS_CONTRACT,
+    REQUIRED_FOR_SERVICE,
+    REQUIRES_EXPLICIT_CONSENT,
+    DataConsentLog,
     get_user_consent_status,
     has_consent,
+    lock_user_consent_state,
     record_consent,
 )
 from src.models.external_connection import (
-    ExternalConnection,
     ALL_PLATFORMS,
-    STATUS_PENDING,
-    STATUS_ACTIVE,
-    STATUS_REVOKED,
     PERM_DRAFT,
+    PLATFORM_EMAIL,
+    STATUS_ACTIVE,
+    STATUS_PENDING,
+    STATUS_REVOKED,
+    ExternalConnection,
 )
-from src.models.venture import Venture, STATUS_ACTIVE as VENTURE_ACTIVE
+from src.models.venture import STATUS_ACTIVE as VENTURE_ACTIVE
+from src.models.venture import Venture
+from src.services.email_smtp_executor import (
+    validate_smtp_destination_with_deadline,
+    validate_smtp_mailbox,
+)
 from src.utils.auth import verify_session_token
-
+from src.utils.pagination import page_args, paginate_query
 
 safety_bp = Blueprint('safety', __name__)
 
@@ -165,19 +174,22 @@ def revoke_consent():
 
 @safety_bp.route('/consent/log', methods=['GET'])
 def get_consent_log():
-    """Return consent audit log for this user (last 50 records)."""
+    """Return one newest-first page of this user's immutable consent log."""
     user, _session, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
-    user_id = user.id
-    records = (
+    page, per_page = page_args(request.args, default_per_page=50)
+    records, pagination = paginate_query(
         DataConsentLog.query
-        .filter_by(user_id=user_id)
-        .order_by(DataConsentLog.id.desc())
-        .limit(50)
-        .all()
+        .filter_by(user_id=user.id)
+        .order_by(DataConsentLog.id.desc()),
+        page=page,
+        per_page=per_page,
     )
-    return jsonify({'log': [r.to_dict() for r in records]}), 200
+    return jsonify({
+        'log': [r.to_dict() for r in records],
+        'pagination': pagination,
+    }), 200
 
 
 # =============================================================================
@@ -186,13 +198,34 @@ def get_consent_log():
 
 @safety_bp.route('/connections', methods=['GET'])
 def list_connections():
-    """List all external account connections for the current user."""
+    """List one bounded, newest-first page of the user's connections."""
     user, _session, error, code = verify_session_token()
     if error:
         return jsonify({'error': error}), code
-    user_id = user.id
-    connections = ExternalConnection.query.filter_by(user_id=user_id).all()
-    return jsonify({'connections': [c.to_dict() for c in connections]}), 200
+
+    query = ExternalConnection.query.filter_by(user_id=user.id)
+    if request.args.get('active_only', '').strip().lower() == 'true':
+        query = query.filter(
+            ExternalConnection.connection_status == STATUS_ACTIVE,
+            or_(
+                ExternalConnection.expires_at.is_(None),
+                ExternalConnection.expires_at > datetime.utcnow(),
+            ),
+        )
+
+    page, per_page = page_args(request.args, default_per_page=50)
+    connections, pagination = paginate_query(
+        query.order_by(
+            ExternalConnection.created_at.desc(),
+            ExternalConnection.id.desc(),
+        ),
+        page=page,
+        per_page=per_page,
+    )
+    return jsonify({
+        'connections': [c.to_dict() for c in connections],
+        'pagination': pagination,
+    }), 200
 
 
 @safety_bp.route('/connections', methods=['POST'])
@@ -217,26 +250,58 @@ def create_connection():
         return jsonify({'error': f'Unknown platform. Valid: {sorted(ALL_PLATFORMS)}'}), 400
 
     # Check consent for ACCOUNT_CONNECTION category
-    if not has_consent(user_id, 'ACCOUNT_CONNECTION'):
+    if not has_consent(user_id, CATEGORY_ACCOUNT_CONN):
         return jsonify({
             'error': 'ACCOUNT_CONNECTION consent is required before connecting an external account',
             'consent_required': ['ACCOUNT_CONNECTION'],
         }), 403
 
     permission_level = data.get('permission_level', PERM_DRAFT)
+    smtp_host = data.get('smtp_host')
+    smtp_port = data.get('smtp_port')
+    external_account_email = data.get('external_account_email')
+    if smtp_host is not None or smtp_port is not None:
+        if platform != PLATFORM_EMAIL or not smtp_host:
+            return jsonify({
+                'error': 'SMTP settings require an EMAIL connection and smtp_host'
+            }), 400
+        try:
+            smtp_host, smtp_port = validate_smtp_destination_with_deadline(
+                smtp_host,
+                smtp_port,
+            )
+        except (TypeError, ValueError):
+            return jsonify({
+                'error': (
+                    'SMTP destination must be a public hostname or IP address '
+                    'using port 465 or 587'
+                )
+            }), 400
+        try:
+            external_account_email = validate_smtp_mailbox(
+                external_account_email,
+                'sender address',
+            )
+        except ValueError:
+            return jsonify({
+                'error': (
+                    'SMTP connections require external_account_email as one '
+                    'exact ASCII sender mailbox'
+                )
+            }), 400
 
     conn = ExternalConnection(
         user_id=user_id,
         platform=platform,
         connection_status=STATUS_PENDING,
         permission_level=permission_level,
-        external_account_email=data.get('external_account_email'),
+        external_account_email=external_account_email,
         external_display_name=data.get('external_display_name'),
         scope=data.get('scope'),
         # SMTP "send via my own account" mode (platform=EMAIL). The password
         # goes through activate() below into the encrypted access_token column.
-        smtp_host=data.get('smtp_host'),
-        smtp_port=data.get('smtp_port'),
+        smtp_host=smtp_host,
+        smtp_port=smtp_port,
         smtp_username=data.get('smtp_username'),
     )
 
@@ -255,13 +320,23 @@ def create_connection():
             scope=data.get('scope'),
         )
 
+    # Final consent check and connection insertion share the stable owner lock.
+    # Every connection mutation uses the same User -> ExternalConnection order
+    # as live dispatch, preventing revoke/send deadlocks and consent races.
+    consent = get_user_consent_status(user_id, for_update=True)
+    if not consent[CATEGORY_ACCOUNT_CONN]:
+        return jsonify({
+            'error': 'ACCOUNT_CONNECTION consent is required before connecting an external account',
+            'consent_required': ['ACCOUNT_CONNECTION'],
+        }), 403
+
     db.session.add(conn)
     db.session.commit()
 
     # P1-2: Record IntegrationRecord (non-blocking)
     try:
-        from src.services.vos_record_service import VentureOperatingRecordService
         from src.models.venture_record import VentureRecord
+        from src.services.vos_record_service import VentureOperatingRecordService
         _vos = VentureOperatingRecordService()
         _v = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
         _vos.record_integration_connected(
@@ -302,9 +377,10 @@ def revoke_connection(connection_id):
     if error:
         return jsonify({'error': error}), code
     user_id = user.id
+    lock_user_consent_state(user_id)
     conn = ExternalConnection.query.filter_by(
         id=connection_id, user_id=user_id
-    ).first_or_404()
+    ).with_for_update().first_or_404()
 
     if conn.connection_status == STATUS_REVOKED:
         return jsonify({'message': 'Connection already revoked'}), 200
@@ -316,8 +392,8 @@ def revoke_connection(connection_id):
 
     # P1-2: Record IntegrationRecord revoked (non-blocking)
     try:
-        from src.services.vos_record_service import VentureOperatingRecordService
         from src.models.venture_record import VentureRecord
+        from src.services.vos_record_service import VentureOperatingRecordService
         _vos = VentureOperatingRecordService()
         _v = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
         _vos.record_integration_revoked(
@@ -341,9 +417,10 @@ def delete_connection(connection_id):
     if error:
         return jsonify({'error': error}), code
     user_id = user.id
+    lock_user_consent_state(user_id)
     conn = ExternalConnection.query.filter_by(
         id=connection_id, user_id=user_id
-    ).first_or_404()
+    ).with_for_update().first_or_404()
 
     if conn.connection_status == STATUS_ACTIVE:
         return jsonify({
@@ -357,8 +434,8 @@ def delete_connection(connection_id):
 
     # P1-2: Record IntegrationRecord deleted (non-blocking)
     try:
-        from src.services.vos_record_service import VentureOperatingRecordService
         from src.models.venture_record import VentureRecord
+        from src.services.vos_record_service import VentureOperatingRecordService
         _vos = VentureOperatingRecordService()
         _v = VentureRecord.query.filter_by(user_id=user_id).order_by(VentureRecord.id.desc()).first()
         _vos.record_integration_revoked(
@@ -468,7 +545,6 @@ def update_venture(venture_id):
     return jsonify({'venture': venture.to_dict()}), 200
 
 
-@safety_bp.route('/ventures/<int:venture_id>/archive', methods=['POST'])
 def archive_venture(venture_id):
     """Archive a venture (soft delete)."""
     user, _session, error, code = verify_session_token()

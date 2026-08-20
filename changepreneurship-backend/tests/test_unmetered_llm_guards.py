@@ -42,18 +42,15 @@ def test_mock_llm_client_treats_mixed_case_production_as_production(monkeypatch)
 
 
 def test_phase_summary_is_local_even_when_a_provider_key_exists(monkeypatch):
+    monkeypatch.setenv('GROQ_API_KEY', 'configured')
     service = PhaseSummaryService()
-    service.groq_key = 'configured'
-    monkeypatch.setattr(
-        service,
-        '_call_groq',
-        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('provider must not be called')),
-    )
 
     result = service.generate_summary('self_discovery', 'Self Discovery', [object()], user_id=1)
 
     assert result['governance_label'] == 'RULE_BASED'
     assert result['phase_id'] == 'self_discovery'
+    assert not hasattr(service, 'groq_key')
+    assert not hasattr(service, '_call_groq')
 
 
 def test_phase_summary_route_does_not_require_external_ai_consent(app, client, monkeypatch):
@@ -110,9 +107,10 @@ def test_live_insights_report_still_requires_external_ai_consent(app, client, mo
         db.session.commit()
 
     monkeypatch.setattr(ai_routes, 'has_consent', lambda *_args: False)
-    response = client.get(
+    response = client.post(
         '/api/ai/insights-report',
         headers={'Authorization': 'Bearer live-insights-token'},
+        json={},
     )
 
     assert response.status_code == 403

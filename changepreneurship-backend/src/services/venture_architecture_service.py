@@ -6,7 +6,16 @@ from typing import Any, Dict, Iterable, List
 
 from src.models.assessment import db
 from src.models.mvp_logic import VentureComponentRecord
+from src.models.venture import Venture
 from src.data.venture_knowledge_catalog import VentureKnowledgeCatalog
+
+
+class VentureNotFoundError(ValueError):
+    pass
+
+
+class InvalidVentureIdError(ValueError):
+    pass
 
 
 class VentureArchitectureService:
@@ -112,6 +121,7 @@ class VentureArchitectureService:
 
     @classmethod
     def catalogue(cls, user_id: int, venture_id: int | None = None) -> Dict[str, Any]:
+        venture_id = cls._resolve_owned_venture(user_id, venture_id)
         records = cls._ensure_records(user_id, venture_id)
         # A catalogue visit initializes the living venture architecture.  This
         # must survive the request teardown even before a founder composes the
@@ -124,6 +134,7 @@ class VentureArchitectureService:
 
     @classmethod
     def compose(cls, user_id: int, component_id: str, values: Dict[str, Any], venture_id: int | None = None) -> Dict[str, Any]:
+        venture_id = cls._resolve_owned_venture(user_id, venture_id)
         spec = cls._spec(component_id)
         record = cls._record_for(user_id, venture_id, component_id)
         if record is None:
@@ -142,6 +153,7 @@ class VentureArchitectureService:
 
     @classmethod
     def update(cls, user_id: int, component_id: str, values: Dict[str, Any], venture_id: int | None = None) -> Dict[str, Any]:
+        venture_id = cls._resolve_owned_venture(user_id, venture_id)
         spec = cls._spec(component_id)
         cls._ensure_records(user_id, venture_id)
         record = cls._record_for(user_id, venture_id, component_id)
@@ -174,6 +186,31 @@ class VentureArchitectureService:
         cls._record_history(record, "component_record_updated")
         db.session.commit()
         return {"component": cls._component_public(spec, record), "record": record.to_dict()}
+
+    @staticmethod
+    def _resolve_owned_venture(
+        user_id: int,
+        venture_id: int | str | None,
+    ) -> int | None:
+        if venture_id is None:
+            return None
+        if type(venture_id) is int:
+            normalized_id = venture_id
+        elif (
+            isinstance(venture_id, str)
+            and venture_id.isascii()
+            and venture_id.isdigit()
+            and len(venture_id) <= 10
+            and (venture_id == "0" or not venture_id.startswith("0"))
+        ):
+            normalized_id = int(venture_id)
+        else:
+            raise InvalidVentureIdError("Invalid venture ID")
+        if not 1 <= normalized_id <= 2_147_483_647:
+            raise InvalidVentureIdError("Invalid venture ID")
+        if Venture.query.filter_by(id=normalized_id, user_id=user_id).first() is None:
+            raise VentureNotFoundError("Venture not found")
+        return normalized_id
 
     @classmethod
     def _ensure_records(cls, user_id: int, venture_id: int | None) -> List[VentureComponentRecord]:

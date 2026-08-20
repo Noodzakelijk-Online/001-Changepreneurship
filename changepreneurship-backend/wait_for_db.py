@@ -34,11 +34,21 @@ def main():
                     cur.execute('SELECT 1')
                 print('[wait_for_db] Database ready')
                 return
-        except Exception as e:
-            print(f'[wait_for_db] Attempt {attempt}/{max_attempts} failed: {e}')
+        except Exception as exc:
+            print(
+                f'[wait_for_db] Attempt {attempt}/{max_attempts} failed '
+                f'({type(exc).__name__})'
+            )
             time.sleep(2)
     print('[wait_for_db] Giving up after max attempts')
     sys.exit(1)
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as exc:
+        print(
+            f'[wait_for_db] Unexpected failure ({type(exc).__name__})',
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from None

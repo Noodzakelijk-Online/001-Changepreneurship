@@ -10,15 +10,23 @@ to lock in the connection-health gating added in Sprint 3.
 from datetime import datetime, timedelta
 
 from src.models.assessment import db, User
+from src.models.data_consent_log import (
+    CATEGORY_ACCOUNT_CONN,
+    CATEGORY_OUTREACH,
+    record_consent,
+)
 from src.models.user_action import UserAction
 from src.models.external_connection import ExternalConnection, STATUS_ACTIVE, STATUS_REVOKED, PERM_SEND, PERM_DRAFT
 from src.services.action_execution_policy import ActionExecutionPolicyService
 
 
-def _make_user(email="policyuser@example.com"):
+def _make_user(email="policyuser@example.com", *, outreach_consent=True):
     user = User(username=email.split("@")[0], email=email, password_hash="hashed")
     db.session.add(user)
     db.session.flush()
+    record_consent(user.id, CATEGORY_ACCOUNT_CONN, True)
+    if outreach_consent:
+        record_consent(user.id, CATEGORY_OUTREACH, True)
     return user
 
 
@@ -66,6 +74,62 @@ def test_active_connection_with_send_permission_allows_live_execution(app, monke
         assert result["execution_mode"] == "LIVE_EXTERNAL_SEND"
         assert result["blocked_reason"] is None
         assert result["connection_id"] == conn.id
+
+
+def test_missing_outreach_consent_blocks_live_execution(app, monkeypatch):
+    import src.models.user_action as user_action_module
+    monkeypatch.setattr(
+        user_action_module,
+        "LIVE_EXECUTABLE_TYPES",
+        {"SEND_VALIDATION_OUTREACH"},
+    )
+
+    with app.app_context():
+        user = _make_user(outreach_consent=False)
+        conn = ExternalConnection(
+            user_id=user.id,
+            platform="EMAIL",
+            connection_status=STATUS_ACTIVE,
+            permission_level=PERM_SEND,
+        )
+        db.session.add(conn)
+        action = _make_action(user.id)
+        db.session.commit()
+
+        result = ActionExecutionPolicyService().evaluate(action, user.id)
+
+        assert result["can_execute_live"] is False
+        assert result["execution_mode"] == "DRAFT_ONLY"
+        assert result["blocked_reason"] == "missing_outreach_consent"
+        assert result["consent_required"] == ["EXTERNAL_OUTREACH"]
+        assert result["retryable"] is False
+
+
+def test_revoked_outreach_consent_blocks_live_execution(app, monkeypatch):
+    import src.models.user_action as user_action_module
+    monkeypatch.setattr(
+        user_action_module,
+        "LIVE_EXECUTABLE_TYPES",
+        {"SEND_VALIDATION_OUTREACH"},
+    )
+
+    with app.app_context():
+        user = _make_user(email="revoked-consent@example.com")
+        conn = ExternalConnection(
+            user_id=user.id,
+            platform="EMAIL",
+            connection_status=STATUS_ACTIVE,
+            permission_level=PERM_SEND,
+        )
+        db.session.add(conn)
+        action = _make_action(user.id)
+        record_consent(user.id, CATEGORY_OUTREACH, False)
+        db.session.commit()
+
+        result = ActionExecutionPolicyService().evaluate(action, user.id)
+
+        assert result["can_execute_live"] is False
+        assert result["blocked_reason"] == "missing_outreach_consent"
 
 
 def test_connection_with_draft_only_permission_is_blocked(app):

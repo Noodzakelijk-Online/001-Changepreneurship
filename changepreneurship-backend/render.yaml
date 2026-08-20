@@ -1,11 +1,105 @@
+# Render ignores `sync: false` inside environment groups. Keep only fixed,
+# non-secret values in the shared group and prompt for protected or
+# environment-specific values on every service. Existing Blueprint services
+# must set newly added `sync: false` values manually in the Dashboard. Shared
+# connection, secret, origin, scanner, and safety-stop values must match across
+# the web service and both workers.
+envVarGroups:
+  - name: changepreneurship-production
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.12"
+      - key: FLASK_ENV
+        value: production
+      - key: ENABLE_TEST_HELPERS
+        value: "false"
+      - key: SANDBOX_EXECUTOR_ENABLED
+        value: "false"
+      - key: RATELIMIT_ENABLED
+        value: "true"
+      - key: UPLOAD_MALWARE_SCANNER
+        value: clamav
+      - key: UPLOAD_MALWARE_SCANNER_PORT
+        value: "3310"
+      - key: UPLOAD_MALWARE_SCANNER_TIMEOUT_SECONDS
+        value: "5"
+
 services:
   - type: web
     name: changepreneurship-backend
-    env: python
-    plan: free
+    runtime: python
+    plan: starter
     rootDir: changepreneurship-backend
-    buildCommand: "pip install -r requirements.txt"
+    autoDeployTrigger: checksPass
+    buildCommand: "python -m pip install --upgrade pip==26.1.2 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
+    preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
     startCommand: "gunicorn src.main:app"
+    healthCheckPath: /api/readiness
     envVars:
-      - key: FLASK_ENV
-        value: production
+      - fromGroup: changepreneurship-production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: UPLOAD_MALWARE_SCANNER_HOST
+        sync: false
+      - key: OPERATOR_SAFETY_STOP
+        sync: false
+
+  - type: worker
+    name: changepreneurship-action-worker
+    runtime: python
+    plan: starter
+    rootDir: changepreneurship-backend
+    autoDeployTrigger: checksPass
+    buildCommand: "python -m pip install --upgrade pip==26.1.2 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
+    preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
+    startCommand: "python -m src.services.action_queue_worker"
+    envVars:
+      - fromGroup: changepreneurship-production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: UPLOAD_MALWARE_SCANNER_HOST
+        sync: false
+      - key: OPERATOR_SAFETY_STOP
+        sync: false
+
+  - type: worker
+    name: changepreneurship-notification-reminder-worker
+    runtime: python
+    plan: starter
+    rootDir: changepreneurship-backend
+    autoDeployTrigger: checksPass
+    buildCommand: "python -m pip install --upgrade pip==26.1.2 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
+    preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
+    startCommand: "python -m src.services.notification_reminder_worker"
+    envVars:
+      - fromGroup: changepreneurship-production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: UPLOAD_MALWARE_SCANNER_HOST
+        sync: false
+      - key: OPERATOR_SAFETY_STOP
+        sync: false

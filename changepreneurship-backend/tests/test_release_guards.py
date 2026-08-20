@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from src.models.assessment import User, db
 from migrate_upgrade import get_head_revision
+from src.models.assessment import User, db
 
 
 def _register(client, username: str):
@@ -35,8 +35,34 @@ def test_legacy_user_delete_is_retired_without_deleting_account(app, client):
         assert db.session.get(User, user_id) is not None
 
 
+def test_legacy_user_update_is_retired_without_mutating_account(app, client):
+    registration = _register(client, 'retired_update_route')
+    user_id = registration['user']['id']
+    headers = {'Authorization': f"Bearer {registration['session_token']}"}
+
+    response = client.put(
+        f'/api/users/{user_id}',
+        headers=headers,
+        json={
+            'username': 'legacy_mutated_username',
+            'email': 'legacy-mutated-email@example.test',
+        },
+    )
+
+    assert response.status_code == 410
+    assert response.json == {
+        'detail': 'Use PATCH /api/v1/users/me for account updates.',
+        'error': 'This endpoint is retired',
+        'success': False,
+    }
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        assert user.username == 'retired_update_route'
+        assert user.email == 'retired_update_route@example.test'
+
+
 def test_migration_bootstrap_targets_the_current_migration_head():
-    assert get_head_revision() == 'workspace_action_review_queue'
+    assert get_head_revision() == 'credit_purchase_reversals'
 
 
 def test_legacy_dashboard_test_data_routes_are_hidden_without_explicit_test_helpers(client, monkeypatch):
@@ -50,7 +76,10 @@ def test_legacy_dashboard_test_data_routes_are_hidden_without_explicit_test_help
     ):
         response = getattr(client, method)(path)
         assert response.status_code == 404
-        assert response.json == {'error': 'Endpoint not found'}
+        assert response.json == {
+            'error': 'Endpoint not found',
+            'success': False,
+        }
 
 
 def test_legacy_main_v2_entrypoint_is_retired():

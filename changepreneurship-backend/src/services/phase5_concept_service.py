@@ -131,7 +131,10 @@ class Phase5ConceptService:
 
         # Conversion bonus (0-20)
         contacts   = self._to_int(responses.get('pct-s2-2'))
-        conversions = self._to_int(responses.get('pct-s3-5'))
+        # Conversion count is optional. Treat an unanswered count as zero so a
+        # valid required-only submission produces a truthful no-conversion
+        # result instead of failing during rate calculation.
+        conversions = self._to_int(responses.get('pct-s3-5')) or 0
         conv_rate = None
         conv_bonus = 0
         if contacts and contacts > 0:

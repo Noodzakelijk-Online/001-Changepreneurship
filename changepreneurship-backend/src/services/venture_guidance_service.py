@@ -64,10 +64,15 @@ class VentureGuidanceService:
         try:
             return self._build(user_id)
         except Exception as exc:
-            logger.exception('[VentureGuidanceService] build failed for user_id=%d', user_id)
+            logger.error(
+                '[VentureGuidanceService] build failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'error': 'guidance_build_failed',
-                'message': str(exc),
+                'message': 'Guidance is temporarily unavailable',
                 'computed_at': datetime.now(timezone.utc).isoformat(),
             }
 
@@ -103,7 +108,7 @@ class VentureGuidanceService:
 
         # ── Safety warnings (do_not_do_yet) ───────────────────────────
         # QF: Venture State owns do-not-do truth. Guidance only renders it.
-        do_not_do_yet = state.get('not_ready_for', [])
+        do_not_do_yet = state.get('not_ready_for', [])[:3]
 
         # ── Pending approvals ─────────────────────────────────────────
         pending_approvals_raw = UserAction.query.filter(

@@ -40,6 +40,23 @@ MIN_EVIDENCE_FOR_REPORT = 2
 MAX_COMPETITORS = 10
 
 
+def _is_stale_evidence(item) -> bool:
+    """Return canonical freshness for model instances and serialized evidence."""
+    if isinstance(item, dict):
+        return bool(
+            item.get('is_stale')
+            or item.get('stale')
+            or item.get('evidence_status') == 'STALE'
+        )
+
+    is_stale = getattr(item, 'is_stale', False)
+    return is_stale if isinstance(is_stale, bool) else False
+
+
+def _fresh_evidence(evidence_items: list) -> list:
+    return [item for item in evidence_items if not _is_stale_evidence(item)]
+
+
 class Phase3MarketService:
     """Core Phase 3 logic ΓÇö stateless, all data via arguments."""
 
@@ -53,7 +70,8 @@ class Phase3MarketService:
         Score is weighted: higher-strength items count more.
         CEO: BEHAVIORAL > DIRECT > INDIRECT (must be the dominant type).
         """
-        if not evidence_items:
+        fresh_evidence_items = _fresh_evidence(evidence_items)
+        if not fresh_evidence_items:
             return {
                 'score': 0,
                 'recommendation': 'NO_EVIDENCE',
@@ -65,9 +83,9 @@ class Phase3MarketService:
 
         breakdown: dict[str, int] = {s: 0 for s in EVIDENCE_STRENGTH_ORDER}
         total_weight = 0
-        max_possible = len(evidence_items) * 6  # max strength index = 6 (BEHAVIORAL)
+        max_possible = len(fresh_evidence_items) * 6  # max strength index = 6 (BEHAVIORAL)
 
-        for item in evidence_items:
+        for item in fresh_evidence_items:
             strength = item.get('strength') if isinstance(item, dict) else item.strength
             idx = EVIDENCE_STRENGTH_ORDER.index(strength) if strength in EVIDENCE_STRENGTH_ORDER else 0
             breakdown[strength] = breakdown.get(strength, 0) + 1
@@ -85,7 +103,7 @@ class Phase3MarketService:
 
         # Penalty for evidence that's all BELIEF / OPINION
         belief_count = breakdown.get('BELIEF', 0) + breakdown.get('OPINION', 0)
-        if belief_count == len(evidence_items):
+        if belief_count == len(fresh_evidence_items):
             raw_score = min(raw_score, 15)
 
         # Recommendation
@@ -102,7 +120,7 @@ class Phase3MarketService:
             'score': raw_score,
             'recommendation': recommendation,
             'breakdown': breakdown,
-            'evidence_count': len(evidence_items),
+            'evidence_count': len(fresh_evidence_items),
             'has_behavioral': behavioral_count > 0,
             'has_direct': direct_count > 0,
         }
@@ -117,10 +135,11 @@ class Phase3MarketService:
           CONFIRMED / REJECTED / PARTIALLY / UNTESTED
         based on the submitted evidence items.
         """
+        fresh_evidence_items = _fresh_evidence(evidence_items)
         results = []
         evidence_descriptions = [
             (e.get('description', '') if isinstance(e, dict) else e.description).lower()
-            for e in evidence_items
+            for e in fresh_evidence_items
         ]
 
         for assumption in assumptions:
@@ -184,7 +203,7 @@ class Phase3MarketService:
 
         market_data keys expected:
           - target_segment: str
-          - pain_intensity: LOW | MEDIUM | HIGH | CRITICAL
+          - pain_intensity: UNKNOWN | LOW | MEDIUM | HIGH | CRITICAL
           - willingness_to_pay: bool
           - estimated_price_range: str (optional)
           - market_timing: str (optional)

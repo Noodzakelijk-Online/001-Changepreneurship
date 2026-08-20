@@ -36,6 +36,8 @@ const IdeaDiscoveryAssessment = () => {
     isProfileDetected,
     getSkippedQuestions,
     processQuestionsWithAdaptiveLogic,
+    saveStates,
+    retryFailedSaves,
   } = useAssessment()
 
   const profileType = getUserProfileType()
@@ -45,7 +47,6 @@ const IdeaDiscoveryAssessment = () => {
   const [currentSection, setCurrentSection] = useState('core-alignment')
   const [sectionProgress, setSectionProgress] = useState({})
   
-  const ideaDiscoveryCompleted = assessmentData.idea_discovery?.completed ?? false
   const responses = useMemo(
     () => assessmentData.idea_discovery?.responses || {},
     [assessmentData.idea_discovery?.responses],
@@ -119,11 +120,7 @@ const IdeaDiscoveryAssessment = () => {
     const completedSections = Object.values(newProgress).filter(progress => progress >= 100).length
     const overallProgress = Math.round((completedSections / totalSections) * 100)
     updateProgress('idea_discovery', overallProgress)
-    
-    if (overallProgress >= 100 && !ideaDiscoveryCompleted) {
-      completePhase('idea_discovery')
-    }
-  }, [responses, sections, ideaDiscoveryCompleted, updateProgress, completePhase])
+  }, [responses, sections, updateProgress])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('idea_discovery', questionId, answer, sectionId)
@@ -143,9 +140,12 @@ const IdeaDiscoveryAssessment = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
+      saveState={saveStates.idea_discovery}
+      onRetrySave={() => retryFailedSaves('idea_discovery')}
       sectionProgress={sectionProgress}
       onNext={() => completePhase('idea_discovery', () => updatePhase('market_research'))}
       nextLabel="Next Phase: Market Research"
+      requireCompleteResponses
       skippedQuestions={getSkippedQuestions(
         sections.flatMap(s => s.questions || [])
       ).map(q => q.id)}

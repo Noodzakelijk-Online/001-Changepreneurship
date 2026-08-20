@@ -5,7 +5,7 @@ Handles GDPR-compliant data export and account deletion.
 
 CEO §12: Users must be able to:
   - Export all their personal data
-  - Delete their account and all identifiable data
+  - Delete their account and direct identifying founder data
   - Revoke connected account tokens
   - Anonymize benchmark contributions
   - Receive a deletion receipt
@@ -19,19 +19,32 @@ Deletion removes:
   - Connected account tokens
   - Identifiable MetricRecord entries (but aggregate benchmark stats are retained)
 
+Deletion retains one narrow exception:
+  - Stripe lifecycle identifiers needed for financial reconciliation are
+    detached from the account. They remain pseudonymized personal data because
+    the controller can re-associate them through its Stripe account.
+
 Must NOT happen:
   - Fake anonymization by just replacing name with ID
+  - Calling retained pseudonymized financial identifiers anonymous
   - Silently failing to delete rows
 """
 from __future__ import annotations
 
 import logging
 import importlib
+import hmac
+import os
 import pkgutil
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
+
+from sqlalchemy import case, select, text
+from sqlalchemy.orm import Session
+
+from src.models.credits import public_credit_description
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +56,99 @@ class DataPrivacyService:
 
     _SENSITIVE_EXPORT_COLUMN_NAMES = frozenset({
         'password', 'password_hash', 'token', 'session_token', 'access_token',
+        'claim_token',
         'refresh_token', 'auth_token', 'secret', 'client_secret', 'api_key',
         'credential', 'credentials',
+        'checkout_key', 'checkout_intent_id', 'provider_charge_id',
+        'provider_event_id', 'provider_object_id',
+        'provider_payment_intent_id', 'provider_reference',
+        'provider_session_id',
     })
     _SENSITIVE_EXPORT_COLUMN_PREFIXES = ('encrypted_',)
-    _REDACTED_COLLABORATION_TABLES = frozenset({'workspace', 'workspace_membership'})
+    _REDACTED_COLLABORATION_TABLES = frozenset({
+        'workspace', 'workspace_membership', 'workspace_invitation', 'workspace_audit_event',
+    })
     _ID_CHUNK_SIZE = 500
+    _ERASURE_RETAINED_NOTE = (
+        'Irreversible aggregate benchmark statistics (no identifiers) may be retained '
+        'as required by platform integrity. Minimal Stripe payment lifecycle identifiers '
+        'are detached from the account and retained as pseudonymized financial-reconciliation '
+        'data to prevent duplicate credits, lost paid value, or missed reversals. These '
+        'identifiers are not anonymous: the data controller can re-associate them through '
+        'its Stripe account. Direct account identifiers and founder-provided content have '
+        'been removed or anonymized. The controller must document the applicable lawful '
+        'basis and approve a retention duration for these financial records; this receipt '
+        'does not claim that policy approval. An immutable random receipt ID, deletion '
+        'time, and bounded record counts remain as minimal pseudonymized proof of '
+        'erasure that the controller can link to the anonymized account record.'
+    )
+    _ERASURE_RETRY_INSTRUCTION = (
+        'Resolve the reported failure and retry account deletion with the same '
+        'deletion operation ID. Do not remove the founder-data cache fence manually.'
+    )
+
+    @classmethod
+    def _receipt_response(cls, receipt) -> dict[str, Any]:
+        return {
+            **receipt.to_dict(),
+            'errors': None,
+            'is_complete': True,
+            'retained_note': cls._ERASURE_RETAINED_NOTE,
+        }
+
+    @classmethod
+    def _cache_boundary_failure(cls) -> dict[str, Any]:
+        """Describe an initial cache-erasure failure without claiming rollback."""
+        return {
+            'receipt_id': None,
+            'is_complete': False,
+            'error': (
+                'Deletion could not confirm the founder-data cache boundary. '
+                'Cache changes may be partial; retry with the same deletion '
+                'operation ID after the cache failure is resolved.'
+            ),
+            'code': 'deletion_cache_boundary_unconfirmed',
+            'failure_code': 'personal_cache_fence_or_purge_failed',
+            'cache_state': 'unknown_or_partially_fenced',
+            'retry_with_same_operation_id': True,
+            'operator_instruction': cls._ERASURE_RETRY_INSTRUCTION,
+            'errors': [{
+                'resource': 'founder_data_cache',
+                'code': 'fence_or_purge_failed',
+            }],
+        }
+
+    @classmethod
+    def _post_fence_failure(
+        cls,
+        *,
+        failure_code: str,
+        error: str | None = None,
+        errors: list[dict[str, str]] | None = None,
+        status_unknown: bool = False,
+    ) -> dict[str, Any]:
+        """Describe SQL failure truthfully after irreversible cache erasure."""
+        result = {
+            'receipt_id': None,
+            'is_complete': False,
+            'error': error or (
+                'Deletion did not complete. Account data changes were rolled '
+                'back, but founder-data caches remain fenced and purged. Retry '
+                'with the same deletion operation ID after the failure is resolved.'
+            ),
+            'code': (
+                'deletion_status_unknown'
+                if status_unknown
+                else 'deletion_incomplete_cache_fenced'
+            ),
+            'failure_code': failure_code,
+            'cache_state': 'fenced_and_purged',
+            'retry_with_same_operation_id': True,
+            'operator_instruction': cls._ERASURE_RETRY_INSTRUCTION,
+        }
+        if errors:
+            result['errors'] = errors
+        return result
 
     @classmethod
     def _is_sensitive_export_column(cls, column_name: str) -> bool:
@@ -65,15 +165,24 @@ class DataPrivacyService:
         """
         try:
             return self._collect_export(user_id)
-        except Exception:
-            logger.exception('[DataPrivacyService] export_user_data failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[DataPrivacyService] export_user_data failed for user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {'error': 'Export failed — please try again'}
 
-    def delete_account(self, user_id: int) -> dict[str, Any]:
+    def delete_account(
+        self,
+        user_id: int,
+        deletion_operation_id: str,
+    ) -> dict[str, Any]:
         """
         Permanently delete all identifiable user data.
         Returns a deletion receipt with counts of deleted records.
-        Retains only irreversible aggregate benchmark stats.
+        Retains aggregate benchmark statistics plus the documented minimal
+        pseudonymized reconciliation and erasure-proof records.
 
         Returns:
           {
@@ -81,15 +190,57 @@ class DataPrivacyService:
             retained_note, is_complete
           }
         """
+        from src.models.account_erasure_receipt import AccountErasureReceipt
+
         try:
-            return self._execute_deletion(user_id)
-        except Exception:
-            logger.exception('[DataPrivacyService] delete_account failed for user_id=%d', user_id)
+            operation_hash = AccountErasureReceipt.operation_hash(
+                deletion_operation_id
+            )
+        except ValueError:
+            return {
+                'receipt_id': None,
+                'is_complete': False,
+                'error': 'A valid deletion operation ID is required.',
+                'code': 'invalid_deletion_operation',
+            }
+        try:
+            return self._execute_deletion(user_id, operation_hash)
+        except Exception as exc:
+            logger.error(
+                '[DataPrivacyService] delete_account failed for user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'receipt_id': None,
                 'is_complete': False,
                 'error': 'Deletion failed — please contact support',
             }
+
+    def recover_deletion(self, deletion_operation_id: str) -> dict | None:
+        """Recover only minimal receipt proof using its high-entropy bearer."""
+        from src.models.account_erasure_receipt import AccountErasureReceipt
+        from src.models.assessment import db
+
+        try:
+            operation_hash = AccountErasureReceipt.operation_hash(
+                deletion_operation_id
+            )
+        except ValueError:
+            return None
+        receipt = AccountErasureReceipt.query.filter_by(
+            operation_token_hash=operation_hash,
+        ).first()
+        if receipt is None:
+            db.session.rollback()
+            return None
+        response = {
+            'receipt_id': receipt.receipt_id,
+            'deleted_at': receipt.to_dict()['deleted_at'],
+            'is_complete': True,
+        }
+        db.session.rollback()
+        return response
 
     # ------------------------------------------------------------------
 
@@ -134,7 +285,12 @@ class DataPrivacyService:
         # Workspaces are owned through ``owner_id``, not ``user_id``.  Include
         # every membership beneath an owned workspace: deleting the workspace
         # must not leave collaborators attached to an anonymized account.
-        from src.models.workspace import Workspace, WorkspaceMembership
+        from src.models.workspace import (
+            Workspace,
+            WorkspaceInvitation,
+            WorkspaceMembership,
+            invitation_email_digest,
+        )
 
         workspace_ids = {
             row[0]
@@ -152,6 +308,19 @@ class DataPrivacyService:
                     .all()
                 }
                 owned_ids.setdefault(WorkspaceMembership, set()).update(membership_ids)
+
+        # An invite is addressed to an email before a user record exists.  If
+        # that person later deletes their account, remove that retained email
+        # even when they do not own the workspace.
+        user_email = db.session.scalar(select(User.email).where(User.id == user_id))
+        if user_email:
+            email_digest = invitation_email_digest(user_email)
+            owned_ids[WorkspaceInvitation] = {
+                row[0]
+                for row in db.session.query(WorkspaceInvitation.id)
+                .filter(WorkspaceInvitation.email_digest == email_digest)
+                .all()
+            }
 
         # Follow child-only tables such as assessment answers and MVP metrics.
         changed = True
@@ -225,7 +394,13 @@ class DataPrivacyService:
                         if self._is_sensitive_export_column(column.key):
                             redacted_fields.append(column.key)
                             continue
-                        record[column.key] = self._serialize_export_value(getattr(row, column.key))
+                        value = getattr(row, column.key)
+                        if (
+                            model.__tablename__ == 'credit_ledger_entry'
+                            and column.key == 'description'
+                        ):
+                            value = public_credit_description(value)
+                        record[column.key] = self._serialize_export_value(value)
                     if redacted_fields:
                         record['_redacted_fields'] = sorted(redacted_fields)
                     exported_rows.append(record)
@@ -296,7 +471,7 @@ class DataPrivacyService:
         ]
 
     def _collect_export(self, user_id: int) -> dict[str, Any]:
-        from src.models.assessment import User, UserSession, db, Assessment, AssessmentResponse
+        from src.models.assessment import User, db, Assessment, AssessmentResponse
         from src.models.founder_profile import FounderReadinessProfile
         from src.models.user_action import UserAction
         from src.models.external_connection import ExternalConnection
@@ -306,12 +481,17 @@ class DataPrivacyService:
             return {'error': 'User not found'}
 
         # Basic profile
-        profile_data = {
-            'id': user.id,
-            'email': user.email,
-            'username': user.username,
-            'created_at': user.created_at.isoformat() if hasattr(user, 'created_at') and user.created_at else None,
-        }
+        profile_data = {}
+        redacted_profile_fields = []
+        for column in User.__table__.columns:
+            if self._is_sensitive_export_column(column.key):
+                redacted_profile_fields.append(column.key)
+                continue
+            profile_data[column.key] = self._serialize_export_value(
+                getattr(user, column.key)
+            )
+        if redacted_profile_fields:
+            profile_data['_redacted_fields'] = sorted(redacted_profile_fields)
 
         # Assessments
         assessments = Assessment.query.filter_by(user_id=user_id).all()
@@ -393,11 +573,34 @@ class DataPrivacyService:
             ),
         }
 
-    def _execute_deletion(self, user_id: int) -> dict[str, Any]:
-        from src.models.assessment import User, db
+    def _execute_deletion(
+        self,
+        user_id: int,
+        operation_hash: str,
+    ) -> dict[str, Any]:
+        from src.models.account_erasure_receipt import AccountErasureReceipt
+        from src.models.assessment import (
+            User,
+            UserSession,
+            db,
+            lock_user_erasure_fences,
+        )
+        from src.models.credits import (
+            CHECKOUT_BLOCKING_STATUSES,
+            CHECKOUT_STATUS_CREATING,
+            CHECKOUT_STATUS_EXPIRED,
+            CHECKOUT_STATUS_OPEN,
+            CreditCheckoutIntent,
+            CreditPurchaseAdjustment,
+        )
         from src.models.subscription import UserSubscription
         from src.models.user_action import UserAction
-        from src.models.workspace import Workspace
+        from src.models.workspace import (
+            Workspace,
+            WorkspaceAuditEvent,
+            WorkspaceInvitation,
+            WorkspaceMembership,
+        )
 
         counts: dict[str, int] = {}
         errors: list[dict[str, str]] = []
@@ -442,18 +645,24 @@ class DataPrivacyService:
                     count += rows.count()
                     rows.delete(synchronize_session=False)
                 return count
-            except Exception:
-                logger.exception(
-                    '[DataPrivacyService] purge failed for model=%s',
+            except Exception as exc:
+                logger.error(
+                    '[DataPrivacyService] purge failed for model=%s error_type=%s',
                     model.__tablename__,
+                    type(exc).__name__,
                 )
                 errors.append({'resource': model.__tablename__, 'code': 'delete_failed'})
                 return 0
 
-        # Serialize account deletion with owner writes.  PostgreSQL's foreign-key
-        # checks take a KEY SHARE lock on the referenced user row, so holding this
-        # FOR UPDATE lock until the purge commits prevents a concurrent request
-        # from inserting a new user-owned row between discovery and deletion.
+        # Take the erasure/provider-contact fence before the owner row. Sandbox
+        # dispatch uses the same PostgreSQL advisory key while its loopback
+        # receiver writes a receipt. This ordering lets the receiver take the
+        # normal User -> dependent-row locks without deadlocking deletion.
+        lock_user_erasure_fences([user_id])
+        # PostgreSQL's foreign-key checks take a KEY SHARE lock on the
+        # referenced user row, so holding this FOR UPDATE lock until the purge
+        # commits prevents a concurrent request from inserting new owner data
+        # between discovery and deletion.
         user = User.query.filter_by(id=user_id).with_for_update().first()
         if not user:
             return {
@@ -462,6 +671,37 @@ class DataPrivacyService:
                 'error': 'User not found',
                 'code': 'user_not_found',
             }
+
+        existing_receipt = AccountErasureReceipt.query.filter_by(
+            anonymized_user_id=user_id,
+        ).first()
+        if existing_receipt is not None:
+            if not AccountErasureReceipt.is_fully_anonymized_identity(user):
+                raise RuntimeError(
+                    'Account-erasure receipt is linked to an active account'
+                )
+            if not hmac.compare_digest(
+                existing_receipt.operation_token_hash,
+                operation_hash,
+            ):
+                db.session.rollback()
+                return {
+                    'receipt_id': None,
+                    'is_complete': False,
+                    'error': 'This account deletion used a different operation ID.',
+                    'code': 'deletion_operation_conflict',
+                }
+            response = self._receipt_response(existing_receipt)
+            db.session.rollback()
+            return response
+
+        session_tokens = list(
+            db.session.scalars(
+                select(UserSession.session_token).where(
+                    UserSession.user_id == user_id
+                )
+            ).all()
+        )
 
         subscription = UserSubscription.query.filter_by(user_id=user_id).first()
         if subscription and subscription.stripe_subscription_id and subscription.is_active():
@@ -472,9 +712,230 @@ class DataPrivacyService:
                 'code': 'active_subscription',
             }
 
+        checkout_cutoff = datetime.utcnow()
+        expired_checkouts = (
+            CreditCheckoutIntent.query
+            .filter(
+                CreditCheckoutIntent.user_id == user_id,
+                CreditCheckoutIntent.status.in_((
+                    CHECKOUT_STATUS_CREATING,
+                    CHECKOUT_STATUS_OPEN,
+                )),
+                CreditCheckoutIntent.reconciliation_required.is_(False),
+                CreditCheckoutIntent.expires_at <= checkout_cutoff,
+            )
+            .with_for_update()
+            .all()
+        )
+        for checkout in expired_checkouts:
+            # The exact timestamp was sent to Stripe when the hosted Session
+            # was created. Keep the row for a delayed paid event, which will
+            # become a durable reconciliation liability after anonymization.
+            checkout.status = CHECKOUT_STATUS_EXPIRED
+            checkout.resolved_at = checkout_cutoff
+
+        pending_checkout = (
+            CreditCheckoutIntent.query
+            .filter(
+                CreditCheckoutIntent.user_id == user_id,
+                CreditCheckoutIntent.status.in_(CHECKOUT_BLOCKING_STATUSES),
+            )
+            .with_for_update()
+            .first()
+        )
+        if pending_checkout:
+            return {
+                'receipt_id': None,
+                'is_complete': False,
+                'error': (
+                    'A credit checkout is still payable or awaiting payment '
+                    'reconciliation. Wait for it to complete or expire before '
+                    'deleting this account.'
+                ),
+                'code': 'pending_credit_checkout',
+            }
+
+        # Fence the user in Redis while the stable User row lock is held.
+        # The persistent fence is intentionally privacy-safe on a later SQL
+        # rollback: cache availability may degrade, but a pre-erasure provider
+        # result can neither survive nor be republished by an in-flight request.
+        try:
+            from src.services.insights_report_service import InsightsReportService
+
+            cache_invalidated = InsightsReportService().invalidate_cache(user_id)
+        except Exception as exc:
+            cache_invalidated = False
+            logger.error(
+                '[DataPrivacyService] insights cache erasure failed error_type=%s',
+                type(exc).__name__,
+            )
+        if not cache_invalidated:
+            db.session.rollback()
+            return self._cache_boundary_failure()
+        counts['insights_report_cache_invalidated'] = 1
+
+        try:
+            if db.session.get_bind().dialect.name == 'postgresql':
+                # PostgreSQL enforces both append-only ledgers. Their only
+                # deletion exception is this account-erasure transaction,
+                # scoped to the already locked owner and reset automatically
+                # on commit/rollback.
+                db.session.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.data_consent_erasure_user_id', :user_id, true)"
+                    ),
+                    {'user_id': str(user_id)},
+                )
+                db.session.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.owner_audit_erasure_user_id', :user_id, true)"
+                    ),
+                    {'user_id': str(user_id)},
+                )
+        except Exception as exc:
+            logger.error(
+                '[DataPrivacyService] erasure transaction configuration failed '
+                'error_type=%s',
+                type(exc).__name__,
+            )
+            db.session.rollback()
+            return self._post_fence_failure(
+                failure_code='erasure_transaction_configuration_failed',
+            )
+
         try:
             models_by_table, owned_ids = self._owned_model_ids(user_id)
+            # Keep the minimal pseudonymized payment lifecycle row after
+            # erasure so
+            # delayed and duplicate signed Stripe events can never mint twice
+            # or silently lose a paid value. Its owner row is anonymized below.
+            retained_checkout_ids = owned_ids.pop(
+                CreditCheckoutIntent,
+                set(),
+            )
+            retained_adjustment_ids = owned_ids.pop(
+                CreditPurchaseAdjustment,
+                set(),
+            )
+            for checkout_id_chunk in self._id_chunks(
+                sorted(retained_checkout_ids)
+            ):
+                for retained_checkout in (
+                    CreditCheckoutIntent.query
+                    .filter(CreditCheckoutIntent.id.in_(checkout_id_chunk))
+                    .with_for_update()
+                    .all()
+                ):
+                    retained_checkout.user_id = None
+            for adjustment_id_chunk in self._id_chunks(
+                sorted(retained_adjustment_ids)
+            ):
+                for retained_adjustment in (
+                    CreditPurchaseAdjustment.query
+                    .filter(
+                        CreditPurchaseAdjustment.id.in_(adjustment_id_chunk)
+                    )
+                    .with_for_update()
+                    .all()
+                ):
+                    retained_adjustment.user_id = None
+            counts['credit_checkout_intents_retained'] = len(
+                retained_checkout_ids
+            )
+            # The retained-note defines this table count as detached financial
+            # reconciliation evidence, not as owner data left behind.
+            counts['credit_purchase_adjustment'] = len(
+                retained_adjustment_ids
+            )
             workspace_ids = owned_ids.get(Workspace, set())
+            # Reviewer decisions belong to the action owner and survive a
+            # reviewer's account erasure. Remove only the deleted reviewer's
+            # identifier from targeted, row-locked JSON histories.
+            redacted_action_trails = 0
+            deleted_actor = f'user:{user_id}'
+            review_workspace_ids = set(workspace_ids)
+            review_workspace_ids.update(
+                db.session.scalars(
+                    select(WorkspaceMembership.workspace_id).where(
+                        WorkspaceMembership.user_id == user_id
+                    )
+                ).all()
+            )
+            candidate_action_ids = set()
+            # Audit events provide a bounded index-backed path to actions that
+            # may no longer be linked to their original review workspace.
+            review_events = db.session.execute(
+                select(
+                    WorkspaceAuditEvent.workspace_id,
+                    WorkspaceAuditEvent.payload,
+                ).where(
+                    (WorkspaceAuditEvent.actor_user_id == user_id)
+                    | (WorkspaceAuditEvent.subject_user_id == user_id)
+                )
+            ).all()
+            for event_workspace_id, payload in review_events:
+                review_workspace_ids.add(event_workspace_id)
+                if isinstance(payload, dict):
+                    action_id = payload.get('action_id')
+                    if type(action_id) is int and action_id > 0:
+                        candidate_action_ids.add(action_id)
+            for workspace_chunk in self._id_chunks(sorted(review_workspace_ids)):
+                candidate_action_ids.update(
+                    db.session.scalars(
+                        select(UserAction.id).where(
+                            UserAction.user_id != user_id,
+                            UserAction.workspace_id.in_(workspace_chunk),
+                        )
+                    ).all()
+                )
+            for action_chunk in self._id_chunks(sorted(candidate_action_ids)):
+                # Select only scalar values. Assigning to a foreign founder's
+                # ORM object would make the deleted-account flush guard request
+                # that founder's User lock after this UserAction lock, reversing
+                # the normal User -> UserAction order. A Core UPDATE is the
+                # intentional privacy-redaction exception and does not create
+                # or reassign owner data.
+                actions = db.session.execute(
+                    select(UserAction.id, UserAction.audit_trail)
+                    .where(UserAction.id.in_(action_chunk))
+                    .order_by(UserAction.id)
+                    .with_for_update()
+                ).all()
+                for action_id, audit_trail in actions:
+                    changed = False
+                    trail = []
+                    for entry in audit_trail or []:
+                        if not isinstance(entry, dict):
+                            trail.append(entry)
+                            continue
+                        redacted = dict(entry)
+                        if redacted.get('by') == deleted_actor:
+                            redacted['by'] = 'deleted_user'
+                            changed = True
+                        data = redacted.get('data')
+                        if isinstance(data, dict):
+                            data = dict(data)
+                            for key in (
+                                'actor_user_id',
+                                'subject_user_id',
+                                'reviewer_user_id',
+                                'reviewer_id',
+                            ):
+                                if data.get(key) == user_id:
+                                    data[key] = None
+                                    changed = True
+                            redacted['data'] = data
+                        trail.append(redacted)
+                    if changed:
+                        db.session.execute(
+                            UserAction.__table__.update()
+                            .where(UserAction.id == action_id)
+                            .values(audit_trail=trail)
+                        )
+                        redacted_action_trails += 1
+            counts['user_action_audit_trails_redacted'] = redacted_action_trails
             if workspace_ids:
                 cleared_links = 0
                 for workspace_chunk in self._id_chunks(sorted(workspace_ids)):
@@ -482,57 +943,227 @@ class DataPrivacyService:
                         UserAction.workspace_id.in_(workspace_chunk)
                     ).update({UserAction.workspace_id: None}, synchronize_session=False)
                 counts['workspace_action_links_cleared'] = cleared_links
+
+            redacted_invitations = WorkspaceInvitation.query.filter(
+                (WorkspaceInvitation.invited_by_user_id == user_id)
+                | (WorkspaceInvitation.accepted_by_user_id == user_id)
+            ).update(
+                {
+                    WorkspaceInvitation.invited_by_user_id: case(
+                        (WorkspaceInvitation.invited_by_user_id == user_id, None),
+                        else_=WorkspaceInvitation.invited_by_user_id,
+                    ),
+                    WorkspaceInvitation.accepted_by_user_id: case(
+                        (WorkspaceInvitation.accepted_by_user_id == user_id, None),
+                        else_=WorkspaceInvitation.accepted_by_user_id,
+                    ),
+                },
+                synchronize_session=False,
+            )
+            counts['workspace_invitations_redacted'] = redacted_invitations
+            # Audit events remain append-only in normal operation. Account
+            # erasure is the deliberate privacy exception: preserve the event
+            # while removing the deleted person's identifier.
+            redacted_audit_events = WorkspaceAuditEvent.query.filter(
+                (WorkspaceAuditEvent.actor_user_id == user_id)
+                | (WorkspaceAuditEvent.subject_user_id == user_id)
+            ).update(
+                {
+                    WorkspaceAuditEvent.actor_user_id: case(
+                        (WorkspaceAuditEvent.actor_user_id == user_id, None),
+                        else_=WorkspaceAuditEvent.actor_user_id,
+                    ),
+                    WorkspaceAuditEvent.subject_user_id: case(
+                        (WorkspaceAuditEvent.subject_user_id == user_id, None),
+                        else_=WorkspaceAuditEvent.subject_user_id,
+                    ),
+                },
+                synchronize_session=False,
+            )
+            counts['workspace_audit_events_redacted'] = redacted_audit_events
             for model in deletion_order(models_by_table, owned_ids):
                 ids = owned_ids[model]
                 counts[model.__tablename__] = safe_delete(model, ids)
-        except Exception:
-            logger.exception('[DataPrivacyService] owned-record discovery/purge failed')
+        except Exception as exc:
+            logger.error(
+                '[DataPrivacyService] owned-record discovery/purge failed error_type=%s',
+                type(exc).__name__,
+            )
             errors.append({'resource': 'user_owned_records', 'code': 'delete_failed'})
 
         if errors:
             db.session.rollback()
-            return {
-                'receipt_id': None,
-                'is_complete': False,
-                'error': 'Deletion was not completed; no account data was changed.',
-                'errors': errors,
-            }
+            return self._post_fence_failure(
+                failure_code='user_owned_record_purge_failed',
+                errors=errors,
+            )
 
-        # Anonymize user account (do not fully delete to preserve session flow)
-        # Real anonymization: overwrite PII fields, do not just replace with user_id
-        anon_token = uuid.uuid4().hex
-        user.email = f'deleted_{anon_token}@anonymized.invalid'
-        user.username = f'deleted_{anon_token}'
-        user.password_hash = 'DELETED'
-        if hasattr(user, 'first_name'):
-            user.first_name = None
-        if hasattr(user, 'last_name'):
-            user.last_name = None
-        if hasattr(user, 'display_name'):
-            user.display_name = None
-        counts['user_anonymized'] = 1
+        try:
+            # Anonymize user account (do not fully delete to preserve session
+            # flow). Real anonymization overwrites PII fields rather than
+            # replacing them with the stable user ID.
+            anon_token = uuid.uuid4().hex
+            user.email = f'deleted_{anon_token}@anonymized.invalid'
+            user.username = f'deleted_{anon_token}'
+            user.password_hash = 'DELETED'
+            user.created_at = None
+            user.last_login = None
+            user.user_type = None
+            user.user_type_detected_at = None
+            user.user_type_confirmed = False
+            if hasattr(user, 'first_name'):
+                user.first_name = None
+            if hasattr(user, 'last_name'):
+                user.last_name = None
+            if hasattr(user, 'display_name'):
+                user.display_name = None
+            counts['user_anonymized'] = 1
+
+            deleted_at = datetime.now(timezone.utc)
+            receipt = AccountErasureReceipt(
+                receipt_id=f'del_{uuid.uuid4().hex}',
+                anonymized_user_id=user_id,
+                deleted_at=deleted_at,
+                operation_token_hash=operation_hash,
+                counts=AccountErasureReceipt.bounded_counts(counts),
+            )
+
+            # Flush the anonymization before the receipt insert so both ORM and
+            # PostgreSQL can verify that its sole link is an anonymized account.
+            # The following commit still makes the purge, anonymization, and
+            # receipt one atomic transaction.
+            db.session.flush()
+            # The global deleted-owner write fence correctly rejects all ORM
+            # children of a tombstoned user. This one minimal post-erasure row
+            # is the deliberate exception, inserted through Core only after
+            # its strict payload validation and the user anonymization flush.
+            db.session.execute(
+                AccountErasureReceipt.__table__.insert().values(
+                    receipt_id=receipt.receipt_id,
+                    anonymized_user_id=receipt.anonymized_user_id,
+                    deleted_at=receipt.deleted_at,
+                    operation_token_hash=receipt.operation_token_hash,
+                    counts=receipt.counts,
+                )
+            )
+
+            # A configured cache is part of the session-erasure boundary.
+            # Evict before SQL commit so an unavailable configured Redis rolls
+            # the account purge and receipt back instead of returning partial
+            # success. No Redis configuration remains a supported no-cache
+            # deployment and therefore needs no eviction.
+            from src.utils.redis_client import get_redis
+
+            session_cache_error = None
+            try:
+                session_cache = get_redis()
+                if session_cache is None and os.environ.get('REDIS_URL'):
+                    session_cache_error = 'Unavailable'
+                elif session_cache is not None:
+                    for token in session_tokens:
+                        session_cache.delete(f'session:{token}')
+            except Exception as exc:
+                session_cache_error = type(exc).__name__
+            if session_cache_error is not None:
+                logger.error(
+                    '[DataPrivacyService] configured session cache erasure '
+                    'failed error_type=%s',
+                    session_cache_error,
+                )
+                db.session.rollback()
+                result = self._post_fence_failure(
+                    failure_code='session_cache_eviction_failed',
+                    error=(
+                        'Deletion did not complete because session invalidation '
+                        'failed. Account data changes were rolled back, but '
+                        'founder-data caches remain fenced and purged. Retry '
+                        'with the same deletion operation ID after the cache '
+                        'failure is resolved.'
+                    ),
+                )
+                result['session_cache_state'] = 'unknown_or_partially_evicted'
+                return result
+        except Exception as exc:
+            logger.error(
+                '[DataPrivacyService] account erasure finalization failed '
+                'before commit for user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
+            db.session.rollback()
+            return self._post_fence_failure(
+                failure_code='account_erasure_finalization_failed',
+            )
 
         try:
             db.session.commit()
-        except Exception:
-            logger.exception('[DataPrivacyService] account anonymization commit failed for user_id=%d', user_id)
-            db.session.rollback()
-            return {
-                'receipt_id': None,
-                'is_complete': False,
-                'error': 'Deletion failed while finalizing the account; no account data was changed.',
-                'code': 'commit_failed',
-            }
+        except Exception as exc:
+            # A dropped commit acknowledgement does not prove rollback. Query
+            # the immutable receipt in a fresh transaction before reporting a
+            # failure; it is the authoritative commit marker.
+            logger.error(
+                '[DataPrivacyService] account erasure commit acknowledgement '
+                'failed for user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
+            rollback_succeeded = False
+            try:
+                db.session.rollback()
+                rollback_succeeded = True
+            except Exception as rollback_exc:
+                logger.error(
+                    '[DataPrivacyService] account erasure rollback acknowledgement '
+                    'failed error_type=%s',
+                    type(rollback_exc).__name__,
+                )
 
-        receipt_id = f'del_{uuid.uuid4().hex[:12]}'
-        return {
-            'receipt_id': receipt_id,
-            'deleted_at': datetime.now(timezone.utc).isoformat(),
-            'counts': counts,
-            'errors': None,
-            'is_complete': True,
-            'retained_note': (
-                'Irreversible aggregate benchmark statistics (no identifiers) may be retained '
-                'as required by platform integrity. All personal data has been removed or anonymized.'
-            ),
-        }
+            try:
+                # The scoped session may be damaged or still have an uncertain
+                # transaction state. Recovery therefore uses an independent
+                # SQLAlchemy Session bound directly to the application engine.
+                with Session(bind=db.engine, expire_on_commit=False) as recovery_session:
+                    recovered_receipt = recovery_session.execute(
+                        select(AccountErasureReceipt).where(
+                            AccountErasureReceipt.anonymized_user_id == user_id,
+                            AccountErasureReceipt.operation_token_hash == operation_hash,
+                        )
+                    ).scalar_one_or_none()
+                    if recovered_receipt is not None:
+                        return self._receipt_response(recovered_receipt)
+            except Exception as recovery_exc:
+                logger.error(
+                    '[DataPrivacyService] account erasure receipt recovery '
+                    'failed error_type=%s',
+                    type(recovery_exc).__name__,
+                )
+                return self._post_fence_failure(
+                    failure_code=(
+                        'commit_acknowledgement_and_receipt_recovery_failed'
+                    ),
+                    error=(
+                        'Deletion completion could not be confirmed. '
+                        'Founder-data caches remain fenced and purged. Retry '
+                        'with the same deletion operation ID to recover the '
+                        'durable receipt.'
+                    ),
+                    status_unknown=True,
+                )
+            if not rollback_succeeded:
+                return self._post_fence_failure(
+                    failure_code=(
+                        'commit_acknowledgement_and_rollback_failed'
+                    ),
+                    error=(
+                        'Deletion completion could not be confirmed. '
+                        'Founder-data caches remain fenced and purged. Retry '
+                        'with the same deletion operation ID to recover the '
+                        'durable receipt.'
+                    ),
+                    status_unknown=True,
+                )
+            return self._post_fence_failure(
+                failure_code='database_commit_failed',
+            )
+
+        return self._receipt_response(receipt)

@@ -33,6 +33,9 @@ def verify_session_token():
             return None, None, {'error': 'Account has been deleted'}, 401
 
         return user, session, None, None
-    except Exception as e:
-        current_app.logger.error(f"Session verification error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Session verification failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return None, None, {'error': 'Internal server error'}, 500

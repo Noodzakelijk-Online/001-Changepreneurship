@@ -25,7 +25,8 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      ...reactHooks.configs.recommended.rules,
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
       'no-unused-vars': ['warn', {
         // JSX component variables conventionally use PascalCase. Core ESLint
         // does not count a JSX tag as a variable read without eslint-plugin-react.
@@ -39,6 +40,47 @@ export default [
         'warn',
         { allowConstantExport: true },
       ],
+    },
+  },
+  {
+    files: ['src/components/ui/{badge,button,form,navigation-menu,sidebar,toggle}.jsx'],
+    rules: {
+      'react-refresh/only-export-components': ['warn', {
+        allowConstantExport: true,
+        allowExportNames: [
+          'badgeVariants',
+          'buttonVariants',
+          'navigationMenuTriggerStyle',
+          'toggleVariants',
+          'useFormField',
+          'useSidebar',
+        ],
+      }],
+    },
+  },
+  {
+    files: ['src/contexts/{Assessment,Auth,I18n,Navigation,VentureState}Context.jsx'],
+    rules: {
+      'react-refresh/only-export-components': ['warn', {
+        allowConstantExport: true,
+        allowExportNames: [
+          'ENTREPRENEUR_ARCHETYPES',
+          'useAssessment',
+          'useAuth',
+          'useI18n',
+          'useNavigation',
+          'useVentureState',
+        ],
+      }],
+    },
+  },
+  {
+    files: ['src/pages/OnboardingPage.jsx'],
+    rules: {
+      'react-refresh/only-export-components': ['warn', {
+        allowConstantExport: true,
+        allowExportNames: ['isOnboardingDone', 'markOnboardingDone'],
+      }],
     },
   },
 ]

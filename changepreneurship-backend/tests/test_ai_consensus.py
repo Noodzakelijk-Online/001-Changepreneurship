@@ -10,6 +10,7 @@ Locks in two things fixed during the LLMClient consolidation:
      §7.2 explicitly forbids (fabricating analysis that never happened).
 """
 from src.services.ai_consensus import AIConsensusService
+from src.services import ai_consensus as ai_consensus_module
 
 
 def _clear_provider_keys(monkeypatch):
@@ -86,3 +87,62 @@ def test_local_consensus_fallback_is_truthfully_labelled(monkeypatch):
     result = service.generate_consensus(user_responses={}, phase_data={}, user_id=0)
 
     assert result["governance"]["label"] == "RULE_BASED"
+
+
+def test_whitespace_and_non_string_responses_do_not_claim_ai_provenance(
+    monkeypatch,
+):
+    service = AIConsensusService()
+    service._available = [
+        ('groq', 'Groq Llama'),
+        ('gemini', 'Google Gemini'),
+    ]
+    outcomes = iter(['   \n', {'invalid': 'response'}])
+    monkeypatch.setattr(service, '_query', lambda *_args: next(outcomes))
+
+    result = service.generate_consensus(
+        user_responses={
+            'self_discovery': [{
+                'question_id': 'problem',
+                'response_value': (
+                    'Founders need a reliable way to reconcile invoices.'
+                ),
+            }],
+        },
+        phase_data={},
+        user_id=0,
+    )
+
+    assert result['llm_responses'] == []
+    assert result['consensus']['models_consulted'] == 0
+    assert result['governance']['label'] == 'RULE_BASED'
+
+
+def test_provider_exception_preserves_rule_based_fallback(monkeypatch):
+    class FailedClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def generate(self, **_kwargs):
+            raise RuntimeError('provider unavailable')
+
+    monkeypatch.setattr(ai_consensus_module, 'LLMClient', FailedClient)
+    service = AIConsensusService()
+    service._available = [('groq', 'Groq Llama')]
+
+    result = service.generate_consensus(
+        user_responses={
+            'self_discovery': [{
+                'question_id': 'problem',
+                'response_value': (
+                    'Founders need a reliable way to reconcile invoices.'
+                ),
+            }],
+        },
+        phase_data={},
+        user_id=0,
+    )
+
+    assert result['llm_responses'] == []
+    assert result['consensus']['models_consulted'] == 0
+    assert result['governance']['label'] == 'RULE_BASED'

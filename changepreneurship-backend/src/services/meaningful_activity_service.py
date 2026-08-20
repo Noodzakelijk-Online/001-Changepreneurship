@@ -97,8 +97,14 @@ class MeaningfulActivityService:
             db.session.add(record)
             db.session.commit()
             logger.debug('[MeaningfulActivity] recorded event=%s user_id=%d', event_type, user_id)
-        except Exception:
-            logger.exception('[MeaningfulActivity] failed to record event=%s user_id=%d', event_type, user_id)
+        except Exception as exc:
+            logger.error(
+                '[MeaningfulActivity] failed to record event=%s '
+                'user_id=%d error_type=%s',
+                event_type,
+                user_id,
+                type(exc).__name__,
+            )
 
     # ------------------------------------------------------------------
     # Compute user-level metrics
@@ -178,8 +184,13 @@ class MeaningfulActivityService:
                 'events_summary': event_counts,
                 'computed_at': datetime.now(timezone.utc).isoformat(),
             }
-        except Exception:
-            logger.exception('[MeaningfulActivity] get_user_metrics failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[MeaningfulActivity] get_user_metrics failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'user_id': user_id,
                 'error': 'metrics computation failed',
@@ -235,8 +246,12 @@ class MeaningfulActivityService:
                 'privacy_note': 'Individual user_ids are never included in benchmark output',
                 'computed_at': datetime.now(timezone.utc).isoformat(),
             }
-        except Exception:
-            logger.exception('[MeaningfulActivity] get_benchmark_summary failed')
+        except Exception as exc:
+            logger.error(
+                '[MeaningfulActivity] get_benchmark_summary failed '
+                'error_type=%s',
+                type(exc).__name__,
+            )
             return {
                 'available': False,
                 'error': 'benchmark computation failed',

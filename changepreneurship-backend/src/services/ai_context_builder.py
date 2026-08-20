@@ -284,16 +284,55 @@ class AIContextBuilder:
 
     def _get_vos_summary(self, user_id: int) -> dict:
         try:
+            from src.models.ecosystem import EvidenceLedgerEntry
             from src.models.vos_records import (
                 AssumptionRecord, RiskRecord, DecisionRecord
             )
+            from src.services.assumption_tracker import (
+                evidence_supports_validation,
+            )
             assumptions = AssumptionRecord.query.filter_by(user_id=user_id).all()
+            linked_ids = {
+                evidence_id
+                for assumption in assumptions
+                for evidence_id in (assumption.evidence_ids or [])
+                if isinstance(evidence_id, int)
+                and not isinstance(evidence_id, bool)
+                and evidence_id > 0
+            }
+            evidence_by_id = {}
+            if linked_ids:
+                evidence_by_id = {
+                    entry.id: entry
+                    for entry in EvidenceLedgerEntry.query.filter(
+                        EvidenceLedgerEntry.user_id == user_id,
+                        EvidenceLedgerEntry.id.in_(linked_ids),
+                    ).all()
+                }
+
+            def has_validating_evidence(assumption) -> bool:
+                if assumption.status != 'VALIDATED':
+                    return False
+                entries = [
+                    evidence_by_id[evidence_id]
+                    for evidence_id in (assumption.evidence_ids or [])
+                    if evidence_id in evidence_by_id
+                    and evidence_by_id[evidence_id].venture_id in (
+                        None,
+                        assumption.venture_id,
+                    )
+                ]
+                return evidence_supports_validation(entries)
+
             risks       = RiskRecord.query.filter_by(user_id=user_id, status='OPEN').all()
             decisions   = DecisionRecord.query.filter_by(user_id=user_id, status='OPEN').all()
             return {
                 'assumptions_total':     len(assumptions),
                 'assumptions_untested':  sum(1 for a in assumptions if a.status == 'UNTESTED'),
-                'assumptions_validated': sum(1 for a in assumptions if a.status == 'VALIDATED'),
+                'assumptions_validated': sum(
+                    1 for assumption in assumptions
+                    if has_validating_evidence(assumption)
+                ),
                 'assumptions_invalidated': sum(1 for a in assumptions if a.status == 'INVALIDATED'),
                 'risks_open':            len(risks),
                 'risks_open_critical':   sum(1 for r in risks if r.severity >= 4),

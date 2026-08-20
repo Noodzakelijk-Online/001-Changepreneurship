@@ -191,8 +191,12 @@ def _check_criterion(criterion_id: str, user) -> tuple:
             return score >= 40, f'Validity score: {score}/100'
 
     except Exception as exc:
-        logger.exception('[P5] Criterion check error: %s', criterion_id)
-        return False, f'Could not evaluate: {exc}'
+        logger.error(
+            '[P5] Criterion check error criterion_id=%s error_type=%s',
+            criterion_id,
+            type(exc).__name__,
+        )
+        return False, 'Could not evaluate'
 
     return False, 'Unknown criterion'
 

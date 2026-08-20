@@ -25,6 +25,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
+import { phase1SubmissionOptions } from './phase1-fixture.js'
 
 // ─── Token loading (written by global-setup.js) ───────────────────────────────
 let _demoToken = null
@@ -579,7 +580,7 @@ test.describe('Suite 5 — S5-1: Mind Map canonical contract (no hardcoded story
 // ═════════════════════════════════════════════════════════════════════════════
 // Suite 6 — S5-2: Value Zone canonical contract (cannot contradict VentureState)
 // ═════════════════════════════════════════════════════════════════════════════
-test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
+test.describe('@critical Suite 6 — S5-2: Value Zone canonical contract', () => {
 
   const VALID_VZ_STATUSES = [
     'NOT_MAPPED', 'PARTIALLY_MAPPED', 'MAPPED_UNVALIDATED',
@@ -625,27 +626,32 @@ test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
 
   test('Value Zone cannot claim ACTIVE_VALIDATED without direct evidence', async ({ page }) => {
     // S5-2: DRAFT phases do not activate validated value claims.
-    // If the user has NO direct/behavioral evidence, status must be <= MAPPED_UNVALIDATED
-    if (!_draftToken) return test.skip()
+    // draft_phase3 deterministically has no direct/behavioral evidence.
+    expect(_draftToken, 'required draft_phase3 fixture token must be available').toBeTruthy()
     await withToken(page, _draftToken)
     await goDashboard(page)
 
-    // Check if this user has direct evidence
     const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
-    const hasDirect = stateBody.venture_state?.evidence_summary?.has_direct_evidence ?? false
+    const state = stateBody.venture_state
+    expect(state, 'draft_phase3 fixture must expose venture_state').toBeTruthy()
+    expect(
+      state.evidence_summary?.has_direct_evidence,
+      'draft_phase3 fixture must have no direct evidence',
+    ).toBe(false)
 
-    if (!hasDirect) {
-      // No direct evidence → Value Zone MUST NOT be ACTIVE_VALIDATED
-      const res = await page.request.get('/api/v1/value-zone', { headers: await authHeaders(page, _draftToken) })
-      if (res.ok()) {
-        const { data } = await res.json()
-        expect(
-          data.status,
-          'Without direct evidence, Value Zone must not be ACTIVE_VALIDATED — DRAFT phases do not count'
-        ).not.toBe('ACTIVE_VALIDATED')
-      }
-    }
-    // If user has direct evidence, test skips to avoid false negatives
+    const res = await page.request.get('/api/v1/value-zone', {
+      headers: await authHeaders(page, _draftToken),
+    })
+    expect(
+      res.ok(),
+      `value-zone must be available to draft_phase3, got ${res.status()}`,
+    ).toBe(true)
+    const { data } = await res.json()
+    expect(data, 'value-zone response must contain data').toBeTruthy()
+    expect(
+      data.status,
+      'Without direct evidence, Value Zone must not be ACTIVE_VALIDATED — DRAFT phases do not count'
+    ).not.toBe('ACTIVE_VALIDATED')
   })
 
   test('do_not_claim is present (AI interpretation disclaimer)', async ({ page }) => {
@@ -660,38 +666,34 @@ test.describe('Suite 6 — S5-2: Value Zone canonical contract', () => {
   })
 
   test('Value Zone does not contradict VentureState phase statuses', async ({ page }) => {
-    await withToken(page, _demoToken)
+    expect(_draftToken, 'required draft_phase3 fixture token must be available').toBeTruthy()
+    await withToken(page, _draftToken)
     await goDashboard(page)
 
     const [vzRes, stateBody] = await Promise.all([
-      page.request.get('/api/v1/value-zone', { headers: await authHeaders(page) }),
-      apiGet(page, '/v1/venture/state'),
+      page.request.get('/api/v1/value-zone', { headers: await authHeaders(page, _draftToken) }),
+      apiGet(page, '/v1/venture/state', _draftToken),
     ])
 
-    if (!vzRes.ok()) return
+    expect(
+      vzRes.ok(),
+      `value-zone must be available to draft_phase3, got ${vzRes.status()}`,
+    ).toBe(true)
     const { data: vz } = await vzRes.json()
     const state = stateBody.venture_state
+    expect(vz, 'value-zone response must contain data').toBeTruthy()
+    expect(state, 'draft_phase3 fixture must expose venture_state').toBeTruthy()
 
     // S5-2: If VentureState has a hard blocker (blocked_count > 0), VZ must not be ACTIVE_VALIDATED
     const blockedCount = state?.phase_summary?.blocked_count ?? 0
-    if (blockedCount > 0) {
-      expect(
-        vz.status,
-        'VentureState has blocked phases — Value Zone must not report ACTIVE_VALIDATED'
-      ).not.toBe('ACTIVE_VALIDATED')
-    }
-
-    // S5-2: If VentureState phase_gates shows all phases < VALIDATED, VZ must not be ACTIVE_VALIDATED
-    // (unless the user has direct evidence — then ACTIVE_VALIDATED is valid from evidence alone)
-    const hasDirect = state?.evidence_summary?.has_direct_evidence ?? false
-    const validatedCount = state?.phase_summary?.validated_complete_count ?? 0
-
-    if (!hasDirect && validatedCount === 0) {
-      expect(
-        ['NOT_MAPPED', 'PARTIALLY_MAPPED'],
-        `With no phases validated and no direct evidence, VZ status must be low`
-      ).toContain(vz.status)
-    }
+    expect(
+      blockedCount,
+      'draft_phase3 fixture must contain blocked downstream phases',
+    ).toBeGreaterThan(0)
+    expect(
+      vz.status,
+      'VentureState has blocked phases — Value Zone must not report ACTIVE_VALIDATED'
+    ).not.toBe('ACTIVE_VALIDATED')
   })
 
   test('Value Zone page loads without JS errors and calls /api/v1/value-zone', async ({ page }) => {
@@ -889,12 +891,15 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
 
   test('DRAFT_COMPLETE phase deliverables cannot be external_ready', async ({ page }) => {
     // S6-1: DRAFT_COMPLETE phase output cannot be EXTERNAL_READY
-    if (!_draftToken) return test.skip()
+    expect(_draftToken, 'required draft fixture token must be available').toBeTruthy()
     await withToken(page, _draftToken)
     await goDashboard(page)
 
     const res = await page.request.get('/api/v1/deliverables', { headers: await authHeaders(page, _draftToken) })
-    if (!res.ok()) return
+    expect(
+      res.ok(),
+      `deliverables must be available to the seeded draft founder, got ${res.status()}`,
+    ).toBe(true)
 
     const { deliverables } = await res.json()
     const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
@@ -934,7 +939,10 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
       apiGet(page, '/v1/venture/state'),
     ])
 
-    if (!dlvRes.ok()) return
+    expect(
+      dlvRes.ok(),
+      `deliverables must be available to the seeded full founder, got ${dlvRes.status()}`,
+    ).toBe(true)
     const { deliverables } = await dlvRes.json()
     const stateDlvs = stateBody.venture_state?.deliverables || {}
 
@@ -962,7 +970,10 @@ test.describe('Suite 8 — S6-1: Unified deliverable registry', () => {
       apiGet(page, '/v1/venture/state'),
     ])
 
-    if (!dlvRes.ok()) return
+    expect(
+      dlvRes.ok(),
+      `deliverables must expose source-version state, got ${dlvRes.status()}`,
+    ).toBe(true)
     const body = await dlvRes.json()
     const stateHash = stateBody.venture_state?.source_version?.inputs_hash
 
@@ -1067,18 +1078,30 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
         action_type: 'VALIDATION_OUTREACH',
         rationale:   'S4-3 E2E test: will people pay for this?',
         phase_id:    3,
+        action_data: {
+          recipient_email: 's4-3-validation@example.test',
+          subject: 'S4-3 validation interview',
+          message_body: 'Would you be available for a validation interview?',
+        },
       },
     })
-    if (!proposeRes.ok()) return
+    expect(
+      proposeRes.ok(),
+      `seeded founder must be able to propose the validation action, got ${proposeRes.status()}`,
+    ).toBe(true)
     const action = (await proposeRes.json()).action
 
     // Approve + execute → MANUAL_SEND_REQUIRED (P0-2: no live executor)
     await page.request.post(`/api/v1/actions/${action.id}/approve`, {
       headers: await authHeaders(page),
+      data: { acknowledged_content_hash: action.content_hash },
     })
-    await page.request.post(`/api/v1/actions/${action.id}/execute`, {
+    const executeRes = await page.request.post(`/api/v1/actions/${action.id}/execute`, {
       headers: await authHeaders(page),
+      data: { acknowledged_content_hash: action.content_hash },
     })
+    expect(executeRes.status(), 'manual execution handoff must complete in the request').toBe(200)
+    expect((await executeRes.json()).action?.approval_status).toBe('MANUAL_SEND_REQUIRED')
     // P0-2: VALIDATION_OUTREACH requires manual confirmation → confirm before recording outcome
     await page.request.post(`/api/v1/actions/${action.id}/confirm-manual-execution`, {
       headers: await authHeaders(page),
@@ -1129,13 +1152,36 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     // Propose + approve + execute + SENT outcome
     const proposeRes = await page.request.post('/api/v1/actions/propose', {
       headers: await authHeaders(page),
-      data: { action_type: 'VALIDATION_OUTREACH', rationale: 'S4-3 E2E outreach', phase_id: 3 },
+      data: {
+        action_type: 'VALIDATION_OUTREACH',
+        rationale: 'S4-3 E2E outreach',
+        phase_id: 3,
+        action_data: {
+          recipient_email: 's4-3-outreach@example.test',
+          subject: 'S4-3 outreach',
+          message_body: 'Would you be available for a validation interview?',
+        },
+      },
     })
-    if (!proposeRes.ok()) return
+    expect(
+      proposeRes.ok(),
+      `seeded founder must be able to propose the outreach action, got ${proposeRes.status()}`,
+    ).toBe(true)
     const action = (await proposeRes.json()).action
 
-    await page.request.post(`/api/v1/actions/${action.id}/approve`, { headers: await authHeaders(page) })
-    await page.request.post(`/api/v1/actions/${action.id}/execute`, { headers: await authHeaders(page) })
+    await page.request.post(`/api/v1/actions/${action.id}/approve`, {
+      headers: await authHeaders(page),
+      data: { acknowledged_content_hash: action.content_hash },
+    })
+    const executeRes = await page.request.post(
+      `/api/v1/actions/${action.id}/execute`,
+      {
+        headers: await authHeaders(page),
+        data: { acknowledged_content_hash: action.content_hash },
+      },
+    )
+    expect(executeRes.status(), 'manual execution handoff must complete in the request').toBe(200)
+    expect((await executeRes.json()).action?.approval_status).toBe('MANUAL_SEND_REQUIRED')
     // P0-2: confirm manual execution before recording outcome
     await page.request.post(`/api/v1/actions/${action.id}/confirm-manual-execution`, {
       headers: await authHeaders(page),
@@ -1156,7 +1202,7 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
   })
 
   // S6-2 ──────────────────────────────────────────────────────────────────
-  test('GET /api/v1/onboarding/export?format=json returns export-ready deliverable', async ({ page }) => {
+  test('@critical GET /api/v1/onboarding/export?format=json returns export-ready deliverable', async ({ page }) => {
     await withToken(page, _demoToken)
     await goDashboard(page)
 
@@ -1175,20 +1221,56 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     expect(body.evidence_summary?.total >= 0).toBe(true)
   })
 
-  test('Export blockers cannot be external_ready (S6-2 rule)', async ({ page }) => {
-    // This test validates the rule: if blockers exist, external_ready must be false
-    await withToken(page, _demoToken)
+  test('@critical Export blockers cannot be external_ready (S6-2 rule)', async ({ page }) => {
+    expect(_draftToken, 'required draft_phase3 fixture token must be available').toBeTruthy()
+    await withToken(page, _draftToken)
     await goDashboard(page)
 
-    const res = await page.request.get('/api/v1/onboarding/export?format=json', {
-      headers: await authHeaders(page),
+    const intakeRes = await page.request.post('/api/v1/onboarding/intake', {
+      headers: await authHeaders(page, _draftToken),
+      data: {
+        starting_point: 'clear_idea',
+        answers: {
+          q_problem: 'Distributed product teams lose time to hidden coordination gaps.',
+          q_who: 'Product leaders at distributed SaaS companies.',
+          q_evidence: 'No direct or behavioral evidence has been collected yet.',
+          q_runway: '12',
+          q_time: '20',
+        },
+      },
     })
-    if (!res.ok()) return
+    expect(
+      intakeRes.ok(),
+      `draft onboarding fixture must be created, got ${intakeRes.status()}`,
+    ).toBe(true)
+    const intakeBody = await intakeRes.json()
+    expect(
+      intakeBody.snapshot?.completed,
+      'draft onboarding fixture must be completed before export',
+    ).toBe(true)
+
+    const stateBody = await apiGet(page, '/v1/venture/state', _draftToken)
+    const blockedCount = stateBody.venture_state?.phase_summary?.blocked_count ?? 0
+    expect(
+      blockedCount,
+      'draft_phase3 fixture must contain blocked downstream phases',
+    ).toBeGreaterThan(0)
+
+    const res = await page.request.get('/api/v1/onboarding/export?format=json', {
+      headers: await authHeaders(page, _draftToken),
+    })
+    expect(
+      res.ok(),
+      `onboarding export must be available for blocker validation, got ${res.status()}`,
+    ).toBe(true)
     const body = await res.json()
 
-    if (body.blockers.length > 0) {
-      expect(body.external_ready, 'must NOT be external_ready when blockers exist').toBe(false)
-    }
+    expect(Array.isArray(body.blockers), 'export blockers must be an array').toBe(true)
+    expect(
+      body.blockers.length,
+      'blocked draft_phase3 state must be surfaced in the export blockers',
+    ).toBeGreaterThan(0)
+    expect(body.external_ready, 'must NOT be external_ready when blockers exist').toBe(false)
   })
 
   // S7-1 ──────────────────────────────────────────────────────────────────
@@ -1224,7 +1306,10 @@ test.describe('Suite 9 — S4-2/S4-3/S6-2/S7-1: VOS, Export, AI Contract', () =>
     await goDashboard(page)
 
     const res = await page.request.get('/api/ai/context', { headers: await authHeaders(page) })
-    if (!res.ok()) return
+    expect(
+      res.ok(),
+      `AI context must be available for governance validation, got ${res.status()}`,
+    ).toBe(true)
     const body = await res.json()
 
     const rules = body.governance?.rules || []
@@ -1308,58 +1393,15 @@ test.describe('Suite 10 — N1-2: Fresh-user Phase 1 → Phase 2 unlock', () => 
       'Phase 2 must start blocked for a fresh user (Phase 1 not yet complete)'
     ).toBe(true)
 
-    // 3. Submit Phase 1 with valid founder readiness answers (all healthy defaults)
-    const p1Res = await page.request.post('/api/v1/phase1/submit', {
-      headers: h,
-      data: {
-        // Financial
-        financial_runway_months: 12,
-        income_stable: true,
-        debt_pressure_level: 0,
-        has_dependants: false,
-        high_debt: false,
-        // Time
-        weekly_available_hours: 20,
-        schedule_flexibility: 4,
-        paying_customers_exist: false,
-        // Stability
-        stress_level: 1,
-        burnout_signals: [],
-        life_chaos_signals: [],
-        acute_personal_crisis: false,
-        // Motivation
-        motivation_type: 'MISSION',
-        mission_clarity: 4,
-        urgency_type: 'NORMAL',
-        // Skills
-        domain_skill_level: 4,
-        relevant_experience_years: 3,
-        execution_history: true,
-        has_technical_cofounder: false,
-        using_nocode_tools: false,
-        // Idea
-        problem_defined: true,
-        target_user_specific: true,
-        value_prop_clear: true,
-        idea_is_just_features: false,
-        user_customer_payer_same: true,
-        // Fit
-        risk_tolerance: 3,
-        venture_risk_level: 2,
-        lifestyle_fit: 4,
-        values_alignment: 4,
-        // Legal
-        has_non_compete: false,
-        non_compete_in_same_area: false,
-        employer_ip_risk: false,
-        immigration_restriction: false,
-        illegal_venture: false,
-        // Health
-        energy_level: 4,
-        affects_work_capacity: false,
-        active_intensive_treatment: false,
-      },
-    })
+    // 3. Submit the exact current Phase 1 founder-readiness contract.
+    const p1Res = await page.request.post(
+      '/api/v1/phase1/submit',
+      phase1SubmissionOptions(
+        h,
+        { financial_runway_months: 12, stress_level: 1 },
+        `phase1-sequential-unlock-${ts}`,
+      ),
+    )
     expect(
       p1Res.status(),
       `phase1/submit must return 200, got ${p1Res.status()}: ${await p1Res.text()}`
@@ -1436,26 +1478,59 @@ test.describe('Suite 10 — N1-2: Fresh-user Phase 1 → Phase 2 unlock', () => 
  */
 test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
 
+  const completeIdeaDiscoveryResponses = {
+    'passion-work-matrix': Object.fromEntries(
+      ['creative-work', 'analytical-work', 'technical-work', 'people-work', 'operational-work']
+        .map(row => [row, { passion: 4, skill: 4, potential: 4 }]),
+    ),
+    'cause-alignment': [
+      { value: 'technology-innovation', label: 'Technology Innovation', rank: 1 },
+    ],
+    'current-skills': Object.fromEntries(
+      [
+        'leadership', 'sales-marketing', 'financial-management', 'product-development',
+        'operations', 'strategic-thinking', 'communication', 'problem-solving',
+      ].map(row => [row, { current: 4, importance: 4, willingness: 4 }]),
+    ),
+    'problem-experiences': 'N6-2 test: Founders waste time on manual administration.',
+    'problem-observation': 'Founder interviews repeatedly confirm the same coordination burden.',
+    'value-proposition': 'Save ten hours per week by automating founder administration.',
+    'target-customer': 'Early-stage B2B SaaS founders with one to ten employees.',
+    'opportunity-criteria': 8,
+  }
+
+  const completeMarketResearchResponses = {
+    'competitor-identification': [
+      { title: 'Manual spreadsheets', description: 'Founders coordinate work in disconnected spreadsheets.' },
+    ],
+    'competitive-advantage': 'A focused workflow joins evidence, decisions, and execution.',
+    'market-positioning': 'niche',
+    'primary-persona': 'A founder leading a small distributed B2B SaaS team.',
+    'customer-journey': 'Discover, validate the workflow, trial it, and adopt it weekly.',
+    'customer-validation': 'interviews',
+    'stakeholder-ecosystem': {
+      customers: 'Early-stage B2B SaaS founders.',
+      suppliers: 'Cloud software and data providers.',
+      regulators: 'Privacy and commercial regulators.',
+      community: 'Founder and operator communities.',
+      investors: 'Seed-stage software investors.',
+    },
+    'problem-type': 'adaptive',
+    'problem-urgency': 8,
+    'problem-frequency': 'weekly',
+    'validation-methods': 'Structured interviews and observed workflow trials.',
+    'success-metrics': 'Saved time, repeated weekly use, and willingness to pay.',
+    'validation-timeline': '3-months',
+  }
+
   /** Shared helper: complete Phases 1 and 2 for a fresh user. */
   async function _completePhasesOneAndTwo(page, headers) {
     // Phase 1: submit the founder readiness assessment
-    const p1r = await page.request.post('/api/v1/phase1/submit', {
+    const phase1Request = phase1SubmissionOptions(
       headers,
-      data: {
-        financial_runway_months: 12,
-        income_stable: true,
-        debt_pressure_level: 0,
-        weekly_available_hours: 20,
-        schedule_flexibility: 4,
-        problem_defined: true,
-        target_user_specific: true,
-        value_prop_clear: true,
-        motivation_type: 'MISSION',
-        mission_clarity: 4,
-        risk_tolerance: 3,
-        energy_level: 4,
-      },
-    })
+      { financial_runway_months: 12 },
+    )
+    const p1r = await page.request.post('/api/v1/phase1/submit', phase1Request)
     expect(p1r.status(), `phase1/submit failed: ${p1r.status()}`).toBe(200)
 
     // Phase 2: submit via assessment compatibility route (stores responses + marks complete)
@@ -1464,11 +1539,7 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
     const p2r = await page.request.post('/api/assessment/idea_discovery/submit', {
       headers,
       data: {
-        responses: {
-          'problem-experiences': 'N6-2 test: Founders waste time on manual admin tasks',
-          'target-customer': 'Early-stage B2B SaaS founders with 1-10 employees',
-          'value-proposition': 'Save 10 hours per week by automating founder admin workflows',
-        },
+        responses: completeIdeaDiscoveryResponses,
       },
     })
     expect(
@@ -1500,7 +1571,7 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
     // Mark Phase 3 assessment as form-complete (no evidence, no competitor, no market segment)
     const p3Form = await page.request.post('/api/assessment/market_research/submit', {
       headers: h,
-      data: { responses: {} },
+      data: { responses: completeMarketResearchResponses },
     })
     expect(
       [200, 201],
@@ -1558,6 +1629,7 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
     expect(regRes.status(), `register failed: ${regRes.status()}`).toBe(201)
     const { session_token: tok } = await regRes.json()
     const h = { Authorization: `Bearer ${tok}` }
+    const collectedAt = new Date().toISOString().slice(0, 10)
 
     // Complete Phases 1 and 2
     await _completePhasesOneAndTwo(page, h)
@@ -1592,7 +1664,7 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
         strength: 'DIRECT',
         description: 'N6-2b: Interviewed 5 founders who confirmed willing to pay for automation',
         phase: 3,
-        collected_at: '2026-01-15',
+        collected_at: collectedAt,
       },
     })
     await page.request.post('/api/v1/evidence', {
@@ -1602,14 +1674,14 @@ test.describe('Suite 11 — N6-2: Phase 3 → Phase 4 evidence unlock', () => {
         strength: 'DIRECT',
         description: 'N6-2b: Interviewed 3 more founders confirming pain point and WTP',
         phase: 3,
-        collected_at: '2026-01-20',
+        collected_at: collectedAt,
       },
     })
 
     // Mark Phase 3 assessment form as complete
     const p3Form = await page.request.post('/api/assessment/market_research/submit', {
       headers: h,
-      data: { responses: {} },
+      data: { responses: completeMarketResearchResponses },
     })
     expect(
       [200, 201],
@@ -1975,9 +2047,10 @@ test.describe('Suite 16 -- P5-1: AI Governance Runtime Proof', () => {
     expect(body.governance.cannot_override.length > 0, 'must have at least one cannot_override').toBe(true)
   })
 
-  test('GET /api/ai/insights-report response includes governance label (P5-1)', async ({ page }) => {
-    const res = await page.request.get('/api/ai/insights-report', {
+  test('POST /api/ai/insights-report response includes governance label (P5-1)', async ({ page }) => {
+    const res = await page.request.post('/api/ai/insights-report', {
       headers: headersFor(_demoToken),
+      data: {},
     })
     // Report may fail without GROQ_API_KEY in test env -- just check governance if 200
     if (!res.ok()) { test.skip(); return }
@@ -2813,46 +2886,13 @@ test.describe('Suite 25 -- P7-1: FounderOperatingMatrixService', () => {
   test('P7-1: high Phase 1 confidence with low evidence triggers overconfident-under-validated', async ({ page }) => {
     const token = await createUser(page, 'p7_overconf')
     const h = headersFor(token)
-    const p1 = await page.request.post('/api/v1/phase1/submit', {
-      headers: h,
-      data: {
-        financial_runway_months: 12,
-        income_stable: true,
-        debt_pressure_level: 0,
-        has_dependants: false,
-        high_debt: false,
-        weekly_available_hours: 25,
-        schedule_flexibility: 5,
-        paying_customers_exist: false,
-        stress_level: 1,
-        burnout_signals: [],
-        life_chaos_signals: [],
-        acute_personal_crisis: false,
-        motivation_type: 'MISSION',
-        mission_clarity: 5,
-        domain_skill_level: 5,
-        relevant_experience_years: 8,
-        execution_history: true,
-        has_technical_cofounder: true,
-        using_nocode_tools: true,
-        problem_defined: true,
-        target_user_specific: true,
-        value_prop_clear: true,
-        idea_is_just_features: false,
-        user_customer_payer_same: true,
-        risk_tolerance: 4,
-        venture_risk_level: 2,
-        lifestyle_fit: 5,
-        values_alignment: 5,
-        has_non_compete: false,
-        employer_ip_risk: false,
-        immigration_restriction: false,
-        illegal_venture: false,
-        energy_level: 5,
-        affects_work_capacity: false,
-        active_intensive_treatment: false,
-      },
+    const phase1Request = phase1SubmissionOptions(h, {
+      financial_runway_months: 12,
+      weekly_available_hours: 25,
+      stress_level: 0,
+      energy_level: 5,
     })
+    const p1 = await page.request.post('/api/v1/phase1/submit', phase1Request)
     expect(p1.status(), `phase1/submit must return 200, got ${p1.status()}: ${await p1.text()}`).toBe(200)
     await page.request.post('/api/v1/venture/state/refresh', { headers: h })
 
@@ -2909,7 +2949,7 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
     await page.waitForLoadState('networkidle')
 
     // Dashboard renders "{count}/7" next to the validated-complete label.
-    const phasesCard = page.locator('div').filter({ hasText: /validated complete/i }).last()
+    const phasesCard = page.getByTestId('validated-phase-count')
     await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
     await expect(phasesCard).toContainText(`${validatedCount}/7`)
 
@@ -3100,7 +3140,7 @@ test.describe('Suite 26 -- QF: Source-of-Truth DoD', () => {
     await page.waitForLoadState('networkidle')
 
     // Dashboard renders "{count}/7" — must match the canonical validated_complete_count.
-    const phasesCard = page.locator('div').filter({ hasText: /validated complete/i }).last()
+    const phasesCard = page.getByTestId('validated-phase-count')
     await expect(phasesCard, 'phases card must be visible on dashboard').toBeVisible()
     await expect(phasesCard).toContainText(`${validatedCount}/7`)
   })

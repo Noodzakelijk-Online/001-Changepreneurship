@@ -41,8 +41,12 @@ def get_post_journey_decision():
         from src.services.post_journey_decision_service import PostJourneyDecisionService
         decision = PostJourneyDecisionService().compute(user.id)
         return jsonify(decision), 200
-    except Exception:
-        logger.exception('[PostJourney] decision failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[PostJourney] decision failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'post_journey_decision_failed'}), 500
 
 
@@ -93,8 +97,12 @@ def get_post_journey_roadmap():
             },
             'roadmap': roadmap,
         }), 200
-    except Exception:
-        logger.exception('[PostJourney] roadmap failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[PostJourney] roadmap failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'post_journey_roadmap_failed'}), 500
 
 
@@ -223,8 +231,12 @@ def get_export_package():
             'source_version': state.get('source_version'),
         }), 200
 
-    except Exception:
-        logger.exception('[PostJourney] export-package failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[PostJourney] export-package failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'export_package_failed'}), 500
 
 
@@ -266,8 +278,12 @@ def get_closure_plan():
             'next_30_days': next_30_days,
         }), 200
 
-    except Exception:
-        logger.exception('[PostJourney] closure-plan failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[PostJourney] closure-plan failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'closure_plan_failed'}), 500
 
 

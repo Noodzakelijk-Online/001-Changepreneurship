@@ -170,5 +170,8 @@ class UserTypeDetectionService:
                     user.user_type_detected_at = datetime.now(timezone.utc)
                 db.session.commit()
                 logger.info('[P4] user_type updated user=%d %s→%s', user.id, current, new_type)
-        except Exception:
-            logger.exception('[P4] Failed to update user_type')
+        except Exception as exc:
+            logger.error(
+                '[P4] Failed to update user_type error_type=%s',
+                type(exc).__name__,
+            )

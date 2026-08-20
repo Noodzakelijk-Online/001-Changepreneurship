@@ -1,10 +1,13 @@
 """Seed the deterministic fully validated fixture used by Playwright."""
+from uuid import uuid4
+
 from src.main import app
 from src.models.assessment import db, User
 from src.models.business_development import VentureEnvironment
 from src.models.business_pillars import BusinessPillarsBlueprint
 from src.models.concept_testing import ConceptTestResult
 from src.models.ecosystem import EvidenceLedgerEntry
+from src.models.founder_profile import FounderReadinessProfile
 from src.models.market_research import CompetitorEntry, MarketContext, MarketValidityReport
 from src.models.prototype_testing import PrototypeTestResult
 from src.models.venture_record import VentureRecord
@@ -35,18 +38,12 @@ def _reset_existing_fixture_user():
     if existing is None:
         return
 
-    result = DataPrivacyService().delete_account(existing.id)
+    result = DataPrivacyService().delete_account(existing.id, str(uuid4()))
     if not result.get('is_complete'):
         raise RuntimeError(f'Could not reset demo_full fixture: {result.get("error", "unknown error")}')
 
-    # DataPrivacyService intentionally retains an anonymized account. Restore
-    # the stable fixture identity so the next generator call reuses this user
-    # while all assessments, evidence, actions, and history start empty.
-    existing = db.session.get(User, existing.id)
-    existing.username = USERNAME
-    existing.email = EMAIL
-    existing.password_hash = generate_password_hash(PASSWORD)
-    db.session.commit()
+    # The immutable erasure receipt keeps this tombstone deleted. The generator
+    # creates a fresh fixture account under the now-available stable username.
 
 
 def seed_demo_full():
@@ -64,6 +61,50 @@ def seed_demo_full():
         user = db.session.get(User, user_id)
         user.email = EMAIL
         user.password_hash = generate_password_hash(PASSWORD)
+        profile = FounderReadinessProfile.query.filter_by(
+            user_id=user_id,
+            is_latest=True,
+        ).first()
+        if profile is None:
+            profile = FounderReadinessProfile(user_id=user_id)
+            db.session.add(profile)
+        _update(
+            profile,
+            financial_readiness_score=85,
+            financial_readiness_level=0,
+            time_capacity_score=85,
+            time_capacity_level=0,
+            personal_stability_score=85,
+            personal_stability_level=0,
+            motivation_quality_score=85,
+            motivation_quality_level=0,
+            skills_experience_score=85,
+            skills_experience_level=0,
+            founder_idea_fit_score=85,
+            founder_idea_fit_level=0,
+            founder_market_fit_score=85,
+            founder_market_fit_level=0,
+            idea_clarity_score=85,
+            idea_clarity_level=0,
+            market_validity_score=85,
+            market_validity_level=0,
+            business_model_score=85,
+            business_model_level=0,
+            legal_employment_score=85,
+            legal_employment_level=0,
+            health_energy_score=85,
+            health_energy_level=0,
+            network_mentorship_score=85,
+            network_mentorship_level=0,
+            overall_readiness_level=0,
+            recommended_route='CONTINUE',
+            founder_type='A1',
+            active_blockers=[],
+            compensation_rules_applied=[],
+            deliverable_status='APPROVED',
+            confidence_score=85,
+            evidence_count_at_generation=2,
+        )
         venture = VentureRecord.query.filter_by(user_id=user_id, is_active=True).first()
         if venture is None:
             venture = VentureRecord(user_id=user_id, version=1, is_active=True)

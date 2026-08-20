@@ -3,21 +3,21 @@ VOS (Venture Operating System) API — Sprint S4-2 + P1-1
 =========================================================
 Endpoints:
   GET  /api/v1/vos/summary             — compact operating record summary
-  GET  /api/v1/vos/assumptions         — all assumption records
-  GET  /api/v1/vos/contacts            — all contact records
-  GET  /api/v1/vos/outreach            — all outreach records
-  GET  /api/v1/vos/risks               — all risk records
-  GET  /api/v1/vos/decisions           — all decision records
+  GET  /api/v1/vos/assumptions         — paged assumption records
+  GET  /api/v1/vos/contacts            — paged contact records
+  GET  /api/v1/vos/outreach            — paged outreach records
+  GET  /api/v1/vos/risks               — paged risk records
+  GET  /api/v1/vos/decisions           — paged decision records
   POST /api/v1/vos/assumptions         — create assumption record manually
   POST /api/v1/vos/risks               — create risk record manually
   POST /api/v1/vos/decisions           — create decision record manually
-  GET  /api/v1/vos/relationships       — all relationship records
-  GET  /api/v1/vos/tasks               — all task records
-  GET  /api/v1/vos/documents           — all document records
-  GET  /api/v1/vos/metrics             — all metric records
-  GET  /api/v1/vos/integrations        — all integration records
-  GET  /api/v1/vos/approvals           — all approval records
-  GET  /api/v1/vos/versions            — all version records
+  GET  /api/v1/vos/relationships       — paged relationship records
+  GET  /api/v1/vos/tasks               — paged task records
+  GET  /api/v1/vos/documents           — paged document records
+  GET  /api/v1/vos/metrics             — paged metric records
+  GET  /api/v1/vos/integrations        — paged integration records
+  GET  /api/v1/vos/approvals           — paged approval records
+  GET  /api/v1/vos/versions            — paged version records
 """
 import logging
 from datetime import datetime
@@ -25,6 +25,19 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify
 
 from src.models.assessment import db
+from src.models.ecosystem import EvidenceLedgerEntry
+from src.services.assumption_tracker import (
+    ASSUMPTION_TYPE_HYPOTHESIS,
+    ASSUMPTION_TYPE_AI_RESEARCH,
+    ASSUMPTION_TYPE_USER_BELIEF,
+    PROVENANCE_AI_PROVIDER,
+    PROVENANCE_EVIDENCE,
+    PROVENANCE_LEGACY_UNKNOWN,
+    PROVENANCE_USER,
+    USER_CREATABLE_ASSUMPTION_TYPES,
+    evidence_supports_validation,
+    strongest_assumption_type_from_evidence,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 from src.services.vos_record_service import VentureOperatingRecordService
@@ -46,6 +59,69 @@ def _get_venture_id(user_id: int) -> int | None:
         return v.id if v else None
     except Exception:
         return None
+
+
+def _paginate_collection(query, collection_key, *order_by, extra=None):
+    """Return a deterministic bounded page while preserving VOS response keys."""
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        per_page = min(max(int(request.args.get('per_page', 20)), 1), 100)
+    except (TypeError, ValueError):
+        per_page = 20
+
+    total = query.count()
+    pages = (total + per_page - 1) // per_page
+    page = min(page, pages) if pages else 1
+    records = (
+        query.order_by(*order_by)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    payload = {
+        collection_key: [record.to_dict() for record in records],
+        'count': total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pages,
+        'has_next': page < pages,
+        'has_previous': page > 1,
+    }
+    if extra:
+        payload.update(extra)
+    return payload
+
+
+def _normalize_evidence_ids(raw_ids):
+    """Validate a bounded evidence-link payload without accepting bools."""
+    if not isinstance(raw_ids, list) or len(raw_ids) > 100:
+        return None, 'evidence_ids must be an array of at most 100 IDs'
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value <= 0
+        for value in raw_ids
+    ):
+        return None, 'evidence_ids must contain positive integer IDs'
+    return list(dict.fromkeys(raw_ids)), None
+
+
+def _load_owned_evidence(user_id: int, venture_id, evidence_ids):
+    """Resolve evidence only from the authenticated owner's venture scope."""
+    if not evidence_ids:
+        return [], None
+    entries = EvidenceLedgerEntry.query.filter(
+        EvidenceLedgerEntry.id.in_(evidence_ids),
+        EvidenceLedgerEntry.user_id == user_id,
+    ).all()
+    if {entry.id for entry in entries} != set(evidence_ids):
+        return None, 'One or more evidence IDs were not found'
+    if any(entry.venture_id not in (None, venture_id) for entry in entries):
+        return None, 'Evidence belongs to another venture'
+    return entries, None
 
 
 # ---------------------------------------------------------------------------
@@ -81,8 +157,12 @@ def vos_summary():
     # P1-1: per-family operational status audit
     try:
         record_operational_status = _vos_service.compute_operational_status(user.id, venture_id)
-    except Exception:
-        logger.exception('[VOS] operational status computation failed user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[VOS] operational status computation failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         record_operational_status = []
     summary['record_operational_status'] = record_operational_status
 
@@ -153,33 +233,18 @@ def list_assumptions():
     }
     if sort not in orderings:
         sort = 'newest'
-    try:
-        page = max(int(request.args.get('page', 1)), 1)
-    except (TypeError, ValueError):
-        page = 1
-    try:
-        per_page = min(max(int(request.args.get('per_page', 20)), 1), 100)
-    except (TypeError, ValueError):
-        per_page = 20
-
-    total = q.count()
     tested_count = q.filter(AssumptionRecord.status != 'UNTESTED').count()
     ai_count = q.filter(AssumptionRecord.assumption_type == 'AI_RESEARCH').count()
-    pages = (total + per_page - 1) // per_page
-    page = min(page, pages) if pages else 1
-    recs = q.order_by(*orderings[sort]).offset((page - 1) * per_page).limit(per_page).all()
-    return jsonify({
-        'assumptions': [r.to_dict() for r in recs],
-        'count': total,
-        'tested_count': tested_count,
-        'ai_count': ai_count,
-        'page': page,
-        'per_page': per_page,
-        'pages': pages,
-        'has_next': page < pages,
-        'has_previous': page > 1,
-        'sort': sort,
-    }), 200
+    return jsonify(_paginate_collection(
+        q,
+        'assumptions',
+        *orderings[sort],
+        extra={
+            'tested_count': tested_count,
+            'ai_count': ai_count,
+            'sort': sort,
+        },
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -193,10 +258,41 @@ def create_assumption():
     if error:
         return jsonify(error), code
 
-    data = request.get_json(silent=True) or {}
-    text = (data.get('assumption_text') or '').strip()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+    unsupported = set(data) - {'assumption_text', 'assumption_type', 'phase'}
+    if unsupported:
+        return jsonify({
+            'error': 'Unsupported assumption fields',
+            'fields': sorted(unsupported),
+        }), 400
+
+    raw_text = data.get('assumption_text')
+    if not isinstance(raw_text, str):
+        return jsonify({'error': 'assumption_text must be a string'}), 400
+    text = raw_text.strip()
     if not text:
         return jsonify({'error': 'assumption_text is required'}), 400
+    if len(text) > 500:
+        return jsonify({'error': 'assumption_text must be 500 characters or fewer'}), 400
+
+    raw_type = data.get('assumption_type', ASSUMPTION_TYPE_HYPOTHESIS)
+    if not isinstance(raw_type, str):
+        return jsonify({'error': 'assumption_type must be a string'}), 400
+    assumption_type = raw_type.strip().upper()
+    if assumption_type not in USER_CREATABLE_ASSUMPTION_TYPES:
+        return jsonify({
+            'error': 'Manual assumptions may only be HYPOTHESIS or USER_BELIEF',
+        }), 400
+
+    phase = data.get('phase')
+    if phase is not None and (
+        isinstance(phase, bool)
+        or not isinstance(phase, int)
+        or phase not in range(1, 8)
+    ):
+        return jsonify({'error': 'phase must be an integer from 1 to 7'}), 400
 
     from src.models.vos_records import AssumptionRecord
     venture_id = _get_venture_id(user.id)
@@ -204,10 +300,11 @@ def create_assumption():
     rec = AssumptionRecord(
         user_id=user.id,
         venture_id=venture_id,
-        phase=data.get('phase'),
-        assumption_text=text[:500],
-        assumption_type=data.get('assumption_type', 'HYPOTHESIS').upper(),
+        phase=phase,
+        assumption_text=text,
+        assumption_type=assumption_type,
         status='UNTESTED',
+        provenance=PROVENANCE_USER,
     )
     db.session.add(rec)
     db.session.commit()
@@ -222,8 +319,7 @@ def create_assumption():
 @limiter.limit('120 per hour')
 def update_assumption(assumption_id):
     """
-    Update an assumption: status (TESTED/VALIDATED/INVALIDATED),
-    assumption_type (upgrade confidence tier), or link evidence_ids.
+    Update status or evidence links. Confidence is always evidence-derived.
     """
     user, session, error, code = verify_session_token()
     if error:
@@ -234,23 +330,84 @@ def update_assumption(assumption_id):
     if not rec:
         return jsonify({'error': 'Assumption not found'}), 404
 
-    data = request.get_json(silent=True) or {}
-    allowed_statuses = {'UNTESTED', 'TESTED', 'VALIDATED', 'INVALIDATED'}
-    allowed_types = {
-        'USER_BELIEF', 'AI_RESEARCH', 'DESK_RESEARCH', 'PROFESSIONAL_OPINION',
-        'WEAK_SIGNAL', 'PARTIAL_VALIDATION', 'STRONG_VALIDATION',
-        'BEHAVIORAL_EVIDENCE', 'VERIFIED_FACT', 'HYPOTHESIS',
-    }
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+    if 'assumption_type' in data:
+        return jsonify({
+            'error': 'assumption_type is derived from linked evidence and cannot be supplied',
+        }), 400
+    unsupported = set(data) - {'status', 'evidence_ids'}
+    if unsupported:
+        return jsonify({
+            'error': 'Unsupported assumption fields',
+            'fields': sorted(unsupported),
+        }), 400
+    if not data:
+        return jsonify({'error': 'No supported changes were supplied'}), 400
 
-    if 'status' in data and data['status'].upper() in allowed_statuses:
-        rec.status = data['status'].upper()
-    if 'assumption_type' in data and data['assumption_type'].upper() in allowed_types:
-        # CEO invariant: user can only set AI_RESEARCH max if source is 'ai'
-        rec.assumption_type = data['assumption_type'].upper()
-    if 'evidence_ids' in data and isinstance(data['evidence_ids'], list):
-        existing = rec.evidence_ids or []
-        new_ids = [i for i in data['evidence_ids'] if isinstance(i, int)]
-        rec.evidence_ids = list(set(existing + new_ids))
+    allowed_statuses = {'UNTESTED', 'TESTED', 'VALIDATED', 'INVALIDATED'}
+
+    requested_status = None
+    if 'status' in data:
+        if not isinstance(data['status'], str):
+            return jsonify({'error': 'status must be a string'}), 400
+        requested_status = data['status'].strip().upper()
+        if requested_status not in allowed_statuses:
+            return jsonify({'error': 'Invalid assumption status'}), 400
+
+    if 'evidence_ids' in data:
+        evidence_ids, evidence_error = _normalize_evidence_ids(
+            data['evidence_ids']
+        )
+        if evidence_error:
+            return jsonify({'error': evidence_error}), 400
+    else:
+        evidence_ids, evidence_error = _normalize_evidence_ids(
+            rec.evidence_ids or []
+        )
+        if evidence_error:
+            return jsonify({'error': 'Stored evidence links are invalid'}), 409
+
+    evidence_entries, evidence_error = _load_owned_evidence(
+        user.id,
+        rec.venture_id,
+        evidence_ids,
+    )
+    if evidence_error:
+        return jsonify({'error': evidence_error}), 400
+
+    supports_validation = evidence_supports_validation(evidence_entries)
+    if requested_status == 'VALIDATED' and not supports_validation:
+        return jsonify({
+            'error': 'VALIDATED requires fresh direct or behavioral evidence',
+        }), 400
+
+    if 'evidence_ids' in data:
+        rec.evidence_ids = evidence_ids
+
+    if evidence_entries:
+        rec.assumption_type = strongest_assumption_type_from_evidence(
+            evidence_entries
+        )
+        rec.provenance = PROVENANCE_EVIDENCE
+    elif not (
+        rec.assumption_type == ASSUMPTION_TYPE_AI_RESEARCH
+        and rec.provenance == PROVENANCE_AI_PROVIDER
+    ):
+        if rec.assumption_type not in {
+            ASSUMPTION_TYPE_HYPOTHESIS,
+            ASSUMPTION_TYPE_USER_BELIEF,
+        }:
+            rec.assumption_type = ASSUMPTION_TYPE_HYPOTHESIS
+        if 'evidence_ids' in data and rec.provenance == PROVENANCE_EVIDENCE:
+            rec.provenance = PROVENANCE_LEGACY_UNKNOWN
+
+    if requested_status is not None:
+        rec.status = requested_status
+    elif rec.status == 'VALIDATED' and not supports_validation:
+        # Removing or weakening the backing evidence revokes validation.
+        rec.status = 'TESTED'
 
     rec.updated_at = datetime.utcnow()
     db.session.commit()
@@ -292,8 +449,12 @@ def list_contacts():
     q = ContactRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(ContactRecord.updated_at.desc()).all()
-    return jsonify({'contacts': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'contacts',
+        ContactRecord.updated_at.desc(),
+        ContactRecord.id.desc(),
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -311,8 +472,12 @@ def list_outreach():
     q = OutreachRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(OutreachRecord.updated_at.desc()).all()
-    return jsonify({'outreach': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'outreach',
+        OutreachRecord.updated_at.desc(),
+        OutreachRecord.id.desc(),
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -330,8 +495,13 @@ def list_risks():
     q = RiskRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(RiskRecord.severity.desc(), RiskRecord.updated_at.desc()).all()
-    return jsonify({'risks': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'risks',
+        RiskRecord.severity.desc(),
+        RiskRecord.updated_at.desc(),
+        RiskRecord.id.desc(),
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -350,8 +520,8 @@ def create_risk():
     if not text:
         return jsonify({'error': 'risk_text is required'}), 400
 
-    severity = int(data.get('severity', 3))
-    if not 1 <= severity <= 5:
+    severity = data.get('severity', 3)
+    if type(severity) is not int or not 1 <= severity <= 5:
         return jsonify({'error': 'severity must be 1–5'}), 400
 
     from src.models.vos_records import RiskRecord
@@ -387,8 +557,12 @@ def list_decisions():
     q = DecisionRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(DecisionRecord.updated_at.desc()).all()
-    return jsonify({'decisions': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'decisions',
+        DecisionRecord.updated_at.desc(),
+        DecisionRecord.id.desc(),
+    )), 200
 
 
 # ---------------------------------------------------------------------------
@@ -441,8 +615,12 @@ def list_relationships():
     q = RelationshipRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(RelationshipRecord.updated_at.desc()).all()
-    return jsonify({'relationships': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'relationships',
+        RelationshipRecord.updated_at.desc(),
+        RelationshipRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/tasks', methods=['GET'])
@@ -457,8 +635,13 @@ def list_tasks():
     q = TaskRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(TaskRecord.priority.desc(), TaskRecord.updated_at.desc()).all()
-    return jsonify({'tasks': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'tasks',
+        TaskRecord.priority.desc(),
+        TaskRecord.updated_at.desc(),
+        TaskRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/documents', methods=['GET'])
@@ -473,8 +656,12 @@ def list_documents():
     q = DocumentRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(DocumentRecord.updated_at.desc()).all()
-    return jsonify({'documents': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'documents',
+        DocumentRecord.updated_at.desc(),
+        DocumentRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/metrics', methods=['GET'])
@@ -489,8 +676,12 @@ def list_metrics():
     q = MetricRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(MetricRecord.recorded_at.desc()).all()
-    return jsonify({'metrics': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'metrics',
+        MetricRecord.recorded_at.desc(),
+        MetricRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/integrations', methods=['GET'])
@@ -505,8 +696,12 @@ def list_integrations():
     q = IntegrationRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(IntegrationRecord.updated_at.desc()).all()
-    return jsonify({'integrations': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'integrations',
+        IntegrationRecord.updated_at.desc(),
+        IntegrationRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/approvals', methods=['GET'])
@@ -521,8 +716,12 @@ def list_approvals():
     q = ApprovalRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(ApprovalRecord.updated_at.desc()).all()
-    return jsonify({'approvals': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'approvals',
+        ApprovalRecord.updated_at.desc(),
+        ApprovalRecord.id.desc(),
+    )), 200
 
 
 @vos_bp.route('/vos/versions', methods=['GET'])
@@ -537,5 +736,9 @@ def list_versions():
     q = VersionRecord.query.filter_by(user_id=user.id)
     if venture_id:
         q = q.filter_by(venture_id=venture_id)
-    recs = q.order_by(VersionRecord.created_at.desc()).all()
-    return jsonify({'versions': [r.to_dict() for r in recs], 'count': len(recs)}), 200
+    return jsonify(_paginate_collection(
+        q,
+        'versions',
+        VersionRecord.created_at.desc(),
+        VersionRecord.id.desc(),
+    )), 200

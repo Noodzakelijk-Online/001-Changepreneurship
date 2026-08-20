@@ -1,0 +1,34 @@
+{
+  "commit_sha": "REQUIRED_AFTER_REAL_ACTION",
+  "deployment_identifier": "REQUIRED_AFTER_REAL_ACTION",
+  "environment_identifier": "REQUIRED_AFTER_REAL_ACTION",
+  "timestamp_utc": "REQUIRED_AFTER_REAL_ACTION",
+  "service_image_versions": {
+    "postgres": "PENDING_EXTERNAL_ACTION",
+    "redis": "PENDING_EXTERNAL_ACTION",
+    "clamav": "PENDING_EXTERNAL_ACTION",
+    "backend": "PENDING_EXTERNAL_ACTION",
+    "action-worker": "PENDING_EXTERNAL_ACTION",
+    "notification-reminder-worker": "PENDING_EXTERNAL_ACTION",
+    "frontend": "PENDING_EXTERNAL_ACTION",
+    "caddy": "PENDING_EXTERNAL_ACTION"
+  },
+  "migration_revision": "REQUIRED_AFTER_REAL_ACTION",
+  "stripe_identity_gate_result": "NOT_PERFORMED",
+  "health_readiness_results": {
+    "liveness": "NOT_PERFORMED",
+    "readiness": "NOT_PERFORMED"
+  },
+  "critical_path_result": "NOT_PERFORMED",
+  "backup_restore_result": "NOT_PERFORMED",
+  "security_header_result": "NOT_PERFORMED",
+  "worker_status": {
+    "action_worker": "NOT_PERFORMED",
+    "notification_reminder_worker": "NOT_PERFORMED",
+    "malware_scanner": "NOT_PERFORMED"
+  },
+  "known_warnings": [],
+  "rollback_readiness": "NOT_PERFORMED",
+  "operator_identifier": "REQUIRED_AFTER_REAL_ACTION",
+  "external_proof_performed": false
+}

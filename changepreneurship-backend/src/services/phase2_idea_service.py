@@ -65,7 +65,7 @@ class Phase2Result:
     clarity_score: int          # 0-100
     venture_type_hint: Optional[str]
     missing_elements: List[str]
-    # Set by AI after generation:
+    # Set by the selected generation mode (currently deterministic template):
     cvc_generated: bool = False
     problem_statement: Optional[str] = None
     target_user_hypothesis: Optional[str] = None
@@ -233,9 +233,11 @@ class Phase2IdeaService:
 
     def generate_cvc_from_responses(self, responses: dict, result: Phase2Result) -> Phase2Result:
         """
-        Generates a Clarified Venture Concept using templates when AI unavailable.
+        Generate a Clarified Venture Concept with deterministic templates.
         Called after evaluate_idea_clarity() confirms can_generate_cvc=True.
-        In production, this triggers Phase1NarrativeService equivalent for Phase 2.
+
+        This method performs no provider or external-research call. Its starter
+        claims are therefore HYPOTHESIS records with TEMPLATE provenance.
         """
         if not result.can_generate_cvc:
             return result
@@ -268,26 +270,33 @@ class Phase2IdeaService:
             else f'Unlike existing solutions, this helps {target} achieve [outcome] by [approach].'
         )
 
-        # Generate initial assumptions (Layer 3 placeholder)
+        # Deterministic starter hypotheses. These are prompts for validation,
+        # not AI research and not evidence that any claim is true.
         assumptions = [
             {
                 'id': 'a1',
                 'claim': f'The target user ({target or "undefined"}) experiences this problem regularly.',
-                'type': 'AI_RESEARCH',
+                'assumption_type': 'HYPOTHESIS',
+                'provenance': 'TEMPLATE',
+                'source': 'phase2_cvc_template_v1',
                 'tested': False,
                 'strength': 'BELIEF',
             },
             {
                 'id': 'a2',
                 'claim': 'Current solutions are insufficient for this use case.',
-                'type': 'AI_RESEARCH',
+                'assumption_type': 'HYPOTHESIS',
+                'provenance': 'TEMPLATE',
+                'source': 'phase2_cvc_template_v1',
                 'tested': False,
                 'strength': 'BELIEF',
             },
             {
                 'id': 'a3',
                 'claim': 'The target user is willing to pay for a better solution.',
-                'type': 'AI_RESEARCH',
+                'assumption_type': 'HYPOTHESIS',
+                'provenance': 'TEMPLATE',
+                'source': 'phase2_cvc_template_v1',
                 'tested': False,
                 'strength': 'BELIEF',
             },

@@ -5,6 +5,8 @@ import logging
 logger = logging.getLogger(__name__)
 
 _redis_client = None
+REDIS_CONNECT_TIMEOUT_SECONDS = 3
+REDIS_SOCKET_TIMEOUT_SECONDS = 6
 
 def get_redis():
     """Legacy function name for backwards compatibility."""
@@ -20,15 +22,20 @@ def get_redis_client():
             return None
         try:
             import redis
-            _redis_client = redis.Redis.from_url(url, decode_responses=True)
+            _redis_client = redis.Redis.from_url(
+                url,
+                decode_responses=True,
+                socket_connect_timeout=REDIS_CONNECT_TIMEOUT_SECONDS,
+                socket_timeout=REDIS_SOCKET_TIMEOUT_SECONDS,
+            )
             # simple ping test
             _redis_client.ping()
-            logger.info(f"[Redis] Connected to {url}")
+            logger.info("[Redis] Connected")
         except ImportError:
             logger.warning("[Redis] redis package not installed (pip install redis)")
             _redis_client = None
-        except Exception as e:
-            logger.warning(f"[Redis] Connection failed: {e}")
+        except Exception as exc:
+            logger.warning("[Redis] Connection failed: %s", type(exc).__name__)
             _redis_client = None
     return _redis_client
 
@@ -39,8 +46,11 @@ def cache_session(token: str, user_id: int, ttl_seconds: int = 60 * 60 * 24 * 30
     try:
         client.set(f"session:{token}", user_id, ex=ttl_seconds)
         return True
-    except Exception as e:
-        logger.warning(f"[Redis] cache_session failed: {e}")
+    except Exception as exc:
+        logger.warning(
+            "[Redis] cache_session failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return False
 
 def get_session_user(token: str):
@@ -52,9 +62,27 @@ def get_session_user(token: str):
         if val is None:
             return None
         return int(val)
-    except Exception as e:
-        logger.warning(f"[Redis] get_session_user failed: {e}")
+    except Exception as exc:
+        logger.warning(
+            "[Redis] get_session_user failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return None
+
+def delete_session_cache(token: str) -> bool:
+    """Best-effort removal of a cached session mapping."""
+    client = get_redis()
+    if not client:
+        return False
+    try:
+        client.delete(f"session:{token}")
+        return True
+    except Exception as exc:
+        logger.warning(
+            "[Redis] delete_session_cache failed (error_type=%s)",
+            type(exc).__name__,
+        )
+        return False
 
 # -------------------- Generic JSON/object caching helpers --------------------
 

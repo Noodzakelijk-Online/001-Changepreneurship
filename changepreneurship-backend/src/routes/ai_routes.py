@@ -2,95 +2,733 @@
 AI Consensus API Routes
 Multi-LLM business insights endpoints
 """
-from flask import Blueprint, jsonify, request
+from contextlib import contextmanager
+from enum import Enum
+import hashlib
+import json
+import time
+from threading import Event, Thread
+
+from flask import Blueprint, current_app, jsonify, request
+from werkzeug.exceptions import BadRequest
 from src.services.ai_consensus import AIConsensusService
-from src.services.insights_report_service import InsightsReportService, SYSTEM_PROMPT
+from src.services.insights_report_service import (
+    InsightsContextUnavailableError,
+    InsightsReportService,
+)
+from src.services.personal_cache_service import PersonalCacheState
+from src.services.ai_confidence_service import AIConfidenceService
 from src.services.phase_summary_service import PhaseSummaryService
-from src.models.assessment import Assessment, AssessmentResponse, db
+from src.models.assessment import (
+    Assessment,
+    AssessmentResponse,
+    User,
+    db,
+    lock_user_erasure_fences,
+    lock_user_rows_for_update,
+)
 from src.utils.auth import verify_session_token
 from src.utils.assessment_collector import collect_assessment_data
 from src.services import credit_service
-from src.models.credits import CATEGORY_AI_REASONING
+from src.models.credits import (
+    AI_INSIGHTS_ATTEMPT_PREFIX,
+    AI_INSIGHTS_CREDIT_DESCRIPTION,
+    CATEGORY_AI_REASONING,
+    CreditLedgerEntry,
+    STATUS_REFUNDED,
+)
 from src.services.token_pricing import configured as token_pricing_configured, cost_eur, quote
-from src.models.data_consent_log import has_consent, CATEGORY_AI_PROCESSING
+from src.models.data_consent_log import (
+    CATEGORY_AI_PROCESSING,
+    get_user_consent_status,
+    has_consent,
+)
 from src.utils.limiter import limiter, authenticated_user_or_ip
+from src.utils.operator_safety_stop import AI_PROVIDER, is_capability_stopped
 import logging
 
 logger = logging.getLogger(__name__)
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 
-INSIGHTS_REPORT_MAX_OUTPUT_TOKENS = 8192
+INSIGHTS_REPORT_MAX_OUTPUT_TOKENS = InsightsReportService.MAX_OUTPUT_TOKENS
+INSIGHTS_REPORT_GENERATION_LOCK_TTL = InsightsReportService.GENERATION_LOCK_TTL
+# The request has exactly two chat messages. This bound covers Groq/Llama role
+# headers, separators, and assistant priming beyond the UTF-8 content bound.
+INSIGHTS_REPORT_CHAT_FRAMING_TOKEN_BOUND = 256
+INSIGHTS_ATTEMPT_PUBLICATION_LEASE_MAX_SECONDS = 600
+
+
+@contextmanager
+def _insights_generation_boundary(service, user_id, prompt):
+    """Serialize an exact provider request across workers before charging."""
+    lock_factory = getattr(service, 'generation_lock', None)
+    if not callable(lock_factory):
+        # Compatibility for narrow test doubles; the production service always
+        # provides the distributed boundary.
+        yield lambda: True
+        return
+
+    lock = lock_factory(user_id, prompt)
+    if lock is None:
+        yield None
+        return
+
+    try:
+        acquired = lock.acquire(blocking=True)
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] generation lock acquisition failed error_type=%s",
+            type(exc).__name__,
+        )
+        yield None
+        return
+
+    if not acquired:
+        yield None
+        return
+
+    extend = getattr(lock, 'extend', None)
+    if not callable(extend):
+        try:
+            lock.release()
+        except Exception:
+            pass
+        yield None
+        return
+
+    renewal_stop = Event()
+    renewal_failed = Event()
+    renewal_interval = max(
+        0.05,
+        min(float(service.GENERATION_LOCK_TTL) / 3, 30.0),
+    )
+
+    def renew_ownership():
+        if renewal_failed.is_set():
+            return False
+        try:
+            renewed = extend(
+                service.GENERATION_LOCK_TTL,
+                replace_ttl=True,
+            )
+        except Exception as exc:
+            renewal_failed.set()
+            logger.error(
+                "[InsightsReport] generation lock renewal failed "
+                "error_type=%s",
+                type(exc).__name__,
+            )
+            return False
+        if not renewed:
+            renewal_failed.set()
+            logger.error("[InsightsReport] generation lock renewal failed")
+            return False
+        return True
+
+    def renew_lock():
+        while not renewal_stop.wait(renewal_interval):
+            if not renew_ownership():
+                return
+
+    renewal_thread = Thread(
+        target=renew_lock,
+        name='insights-generation-lock-renewal',
+        daemon=True,
+    )
+    renewal_thread.start()
+
+    try:
+        yield renew_ownership
+    finally:
+        renewal_stop.set()
+        renewal_thread.join(timeout=1)
+        try:
+            lock.release()
+        except Exception as exc:
+            logger.error(
+                "[InsightsReport] generation lock release failed error_type=%s",
+                type(exc).__name__,
+            )
+
+
+def _insights_publication_lease_seconds(service) -> int:
+    try:
+        configured_ttl = int(float(getattr(
+            service,
+            'GENERATION_LOCK_TTL',
+            INSIGHTS_REPORT_GENERATION_LOCK_TTL,
+        )))
+    except (TypeError, ValueError, OverflowError):
+        configured_ttl = int(INSIGHTS_REPORT_GENERATION_LOCK_TTL)
+    return max(
+        2,
+        min(
+            INSIGHTS_ATTEMPT_PUBLICATION_LEASE_MAX_SECONDS,
+            configured_ttl,
+        ),
+    )
+
+
+class _InsightsPublicationLeaseHeartbeat:
+    """Keep a settled marker live while its result is being published."""
+
+    def __init__(
+        self,
+        entry_id: int,
+        user_id: int,
+        attempt_key: str,
+        result_digest: str,
+        lease_seconds: int,
+    ):
+        self._app = current_app._get_current_object()
+        self._entry_id = entry_id
+        self._user_id = user_id
+        self._attempt_key = attempt_key
+        self._result_digest = result_digest
+        self._lease_seconds = lease_seconds
+        self._renewal_interval = max(
+            0.25,
+            min(float(lease_seconds) / 3, 30.0),
+        )
+        self._stop_event = Event()
+        self._failed_event = Event()
+        self._thread = Thread(
+            target=self._run,
+            name='insights-publication-lease-renewal',
+            daemon=True,
+        )
+        self._started = False
+        self._stop_result = None
+
+    def _renew(self) -> bool:
+        if self._failed_event.is_set():
+            return False
+        try:
+            with self._app.app_context():
+                try:
+                    renewed = (
+                        credit_service.renew_attempt_publication_lease(
+                            self._entry_id,
+                            self._user_id,
+                            self._attempt_key,
+                            self._result_digest,
+                            self._lease_seconds,
+                        )
+                    )
+                finally:
+                    db.session.remove()
+        except Exception as exc:
+            renewed = False
+            logger.error(
+                "[InsightsReport] publication lease renewal failed "
+                "error_type=%s",
+                type(exc).__name__,
+            )
+        if not renewed:
+            self._failed_event.set()
+            return False
+        return True
+
+    def _run(self) -> None:
+        while not self._stop_event.wait(self._renewal_interval):
+            if not self._renew():
+                return
+
+    def start(self):
+        self._started = True
+        self._thread.start()
+        return self
+
+    def __enter__(self):
+        return self.start()
+
+    def stop(self) -> bool:
+        if self._stop_result is not None:
+            return self._stop_result
+        self._stop_event.set()
+        if self._started:
+            self._thread.join(timeout=1)
+            if self._thread.is_alive():
+                self._failed_event.set()
+                logger.error(
+                    "[InsightsReport] publication lease renewal did not stop"
+                )
+        self._stop_result = not self._failed_event.is_set()
+        return self._stop_result
+
+    def __exit__(self, _exc_type, _exc_value, _traceback):
+        self.stop()
+
+
+def _probe_insights_cache(service, user_id, prompt):
+    """Return ``(available, report)`` without conflating Redis errors and misses."""
+    cache_probe = getattr(service, 'probe_cached_report', None)
+    if callable(cache_probe):
+        return cache_probe(user_id, prompt)
+
+    cache_reader = getattr(service, 'get_cached_report', None)
+    if callable(cache_reader):
+        return True, cache_reader(user_id, prompt)
+
+    return True, None
+
+
+def _insights_attempt_key(service, user_id, prompt) -> str:
+    """Fingerprint the exact request for the durable credit-ledger fence."""
+    cache_key_factory = getattr(service, '_cache_key', None)
+    if callable(cache_key_factory):
+        identity = cache_key_factory(user_id, prompt)
+    else:
+        # Compatibility for narrow provider doubles. The production service's
+        # cache key includes the complete provider request and context identity.
+        identity = '\0'.join((
+            str(user_id),
+            str(getattr(service, 'groq_model', '')),
+            str(getattr(prompt, 'quote_text', prompt)),
+        ))
+    fingerprint = hashlib.sha256(identity.encode('utf-8')).hexdigest()
+    return f'{AI_INSIGHTS_ATTEMPT_PREFIX}{fingerprint}'
+
+
+def _insights_report_digest(report: dict) -> str:
+    """Fingerprint exactly the provider report that may be cached for reuse."""
+    if not isinstance(report, dict):
+        raise ValueError('Insights report must be a JSON object')
+    cache_report = {
+        key: value
+        for key, value in report.items()
+        if key not in {
+            '_metering',
+            '_usage_unverifiable',
+            '_from_cache',
+        }
+    }
+    encoded = json.dumps(
+        cache_report,
+        ensure_ascii=False,
+        separators=(',', ':'),
+        sort_keys=True,
+        allow_nan=False,
+    )
+    return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
+
+
+def _generate_insights_report(
+    service,
+    user_id,
+    assessment_data,
+    *,
+    prompt,
+    allow_provider_dispatch,
+    bypass_cache=False,
+):
+    kwargs = {
+        'prompt': prompt,
+        'allow_provider_dispatch': allow_provider_dispatch,
+    }
+    if hasattr(service, 'get_cached_report'):
+        kwargs['bypass_cache'] = bypass_cache
+    return service.generate_report(user_id, assessment_data, **kwargs)
+
+
+def _refund_reserved_charge(entry_id: int, user_id: int) -> bool:
+    return (
+        credit_service.refund(entry_id, user_id)
+        or credit_service.is_refund_confirmed(entry_id, user_id)
+    )
+
+
+def _lock_metered_ai_dispatch(user_id: int) -> str | None:
+    """Lock and recheck the owner immediately before a live provider call.
+
+    Consent writes and account deletion take the same stable User row lock.
+    The caller keeps this transaction open through provider dispatch and the
+    final credit settlement/refund.
+    """
+    lock_user_erasure_fences([user_id])
+    consent = get_user_consent_status(user_id, for_update=True)
+    locked_user = db.session.get(User, user_id, populate_existing=True)
+    if locked_user is None or locked_user.password_hash == 'DELETED':
+        return 'ACCOUNT_UNAVAILABLE'
+    if not consent.get(CATEGORY_AI_PROCESSING, False):
+        return 'AI_PROCESSING_CONSENT_REQUIRED'
+    return None
+
+
+def _refund_after_dispatch_failure(entry_id: int, user_id: int) -> bool:
+    """Refund while retaining, or after safely reacquiring, the owner lock."""
+    try:
+        return _refund_reserved_charge(entry_id, user_id)
+    except Exception:
+        # A failed database statement can invalidate the transaction. Reacquire
+        # the stable owner boundary before trying the refund in a fresh one.
+        db.session.rollback()
+        _lock_metered_ai_dispatch(user_id)
+        return _refund_reserved_charge(entry_id, user_id)
+
+
+class _SettledCompensationOutcome(str, Enum):
+    """Durable disposition of a settled result that cannot be disclosed."""
+
+    REFUNDED = 'refunded'
+    ERASED = 'erased'
+    UNRESOLVED = 'unresolved'
+
+
+def _locked_settled_compensation_state(
+    entry_id: int,
+    user_id: int,
+) -> _SettledCompensationOutcome | None:
+    """Inspect one settled charge under the canonical erasure lock order."""
+    lock_user_erasure_fences([user_id])
+    locked_owners = lock_user_rows_for_update([user_id])
+    locked_owner = locked_owners[0] if locked_owners else None
+    entry = (
+        CreditLedgerEntry.query
+        .filter_by(id=entry_id, user_id=user_id)
+        .first()
+    )
+    if locked_owner is not None and locked_owner.password_hash == 'DELETED':
+        if entry is None:
+            return _SettledCompensationOutcome.ERASED
+        return _SettledCompensationOutcome.UNRESOLVED
+    if entry is not None and entry.status == STATUS_REFUNDED:
+        return _SettledCompensationOutcome.REFUNDED
+    if (
+        locked_owner is not None
+        and locked_owner.password_hash != 'DELETED'
+        and entry is not None
+    ):
+        return None
+    return _SettledCompensationOutcome.UNRESOLVED
+
+
+def _compensate_settled_attempt(
+    entry_id: int,
+    user_id: int,
+) -> _SettledCompensationOutcome:
+    """Refund a hidden settlement or prove erasure already discharged it."""
+    user_id = int(user_id)
+    try:
+        # Repair an aborted transaction and release any earlier row locks before
+        # acquiring the advisory fence. The only safe order is advisory -> User
+        # -> account/ledger rows, matching account deletion.
+        db.session.rollback()
+        initial_state = _locked_settled_compensation_state(entry_id, user_id)
+        if initial_state is not None:
+            return initial_state
+        if _refund_after_dispatch_failure(entry_id, user_id):
+            return _SettledCompensationOutcome.REFUNDED
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] settled-attempt compensation raised "
+            "error_type=%s",
+            type(exc).__name__,
+        )
+
+    try:
+        # A deletion may win while the refund waits or recovers from a failed
+        # statement. Re-establish one clean, advisory-first snapshot before a
+        # manual billing alarm is allowed.
+        db.session.rollback()
+        final_state = _locked_settled_compensation_state(entry_id, user_id)
+        return final_state or _SettledCompensationOutcome.UNRESOLVED
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] final privacy compensation check failed "
+            "error_type=%s",
+            type(exc).__name__,
+        )
+        return _SettledCompensationOutcome.UNRESOLVED
+
+
+def _relinquish_settled_attempt(
+    entry_id: int,
+    user_id: int,
+    attempt_key: str,
+    result_digest: str,
+) -> bool:
+    """Release a stopped publisher's lease after compensation could not run."""
+    try:
+        return credit_service.relinquish_attempt_publication_lease(
+            entry_id,
+            user_id,
+            attempt_key,
+            result_digest,
+        )
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] publication lease relinquish failed "
+            "error_type=%s",
+            type(exc).__name__,
+        )
+        db.session.rollback()
+        return False
+
+
+def _refunded_usage_receipt(entry_id: int, user_id: int) -> dict | None:
+    entry = (
+        CreditLedgerEntry.query
+        .filter_by(id=entry_id, user_id=user_id)
+        .first()
+    )
+    if entry is None:
+        return None
+    db.session.refresh(entry)
+    receipt = entry.to_dict()
+    receipt['description'] = AI_INSIGHTS_CREDIT_DESCRIPTION
+    receipt.pop('reconciliation_result_digest', None)
+    receipt.pop('reconciliation_publication_lease_expires_at', None)
+    return receipt
+
+
+def _billing_integrity_failure(*, retryable: bool = False):
+    return jsonify({
+        'success': False,
+        'error': 'The reserved credit refund could not be verified.',
+        'error_code': 'BILLING_RECONCILIATION_REQUIRED',
+        'retryable': retryable,
+        'reconciliation_required': True,
+    }), 503
+
+
+def _manual_billing_reconciliation_failure():
+    return jsonify({
+        'success': False,
+        'error': 'An earlier AI credit reservation requires reconciliation.',
+        'error_code': 'BILLING_RECONCILIATION_REQUIRED',
+        'retryable': False,
+        'reconciliation_required': True,
+    }), 503
+
+
+def _insights_deduplication_failure():
+    return jsonify({
+        'success': False,
+        'error': 'AI request deduplication is temporarily unavailable.',
+        'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+        'retryable': True,
+        'credits_charged': False,
+    }), 503
+
+
+def _rollback_failed_reconciliation_lookup() -> None:
+    try:
+        db.session.rollback()
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] reconciliation lookup rollback failed "
+            "error_type=%s",
+            type(exc).__name__,
+        )
+
+
+def _reconcile_insights_attempts_before_reuse(
+    user_id: int,
+    attempt_key: str,
+):
+    try:
+        blocked_attempt = credit_service.reconcile_attempts_before_reuse(
+            user_id,
+            'ai_insights_report',
+            attempt_key,
+        )
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] account-wide reconciliation failed "
+            "error_type=%s",
+            type(exc).__name__,
+        )
+        _rollback_failed_reconciliation_lookup()
+        return _insights_deduplication_failure()
+    if blocked_attempt is None:
+        return None
+    if blocked_attempt.get('error') == (
+        'ACTION_MANUAL_RECONCILIATION_REQUIRED'
+    ):
+        return _manual_billing_reconciliation_failure()
+    if blocked_attempt.get('error') != 'ACTION_RECONCILIATION_REQUIRED':
+        return _insights_deduplication_failure()
+    return None
+
+
+def _metering_is_verifiable(metering) -> bool:
+    if not isinstance(metering, dict):
+        return False
+    return all(
+        isinstance(metering.get(key), int)
+        and not isinstance(metering.get(key), bool)
+        and metering[key] > 0
+        for key in ('input_tokens', 'output_tokens')
+    )
+
+
+def _insights_confidence(assessment_data: dict) -> dict:
+    """Label a provider report from the amount of real assessment context used."""
+    phases = assessment_data.get('phases') or []
+    responses = [
+        response for items in (assessment_data.get('responses') or {}).values()
+        for response in (items or [])
+    ]
+    answer_count = len(responses)
+    completed_count = sum(1 for phase in phases if phase.get('completed'))
+    problem = next(
+        (
+            str(response.get('response_value') or '')
+            for response in responses
+            if 'problem' in str(response.get('question_id') or response.get('question_text') or '').lower()
+        ),
+        '',
+    )
+    assessment = AIConfidenceService().assess_confidence(
+        'INSIGHTS_REPORT',
+        {
+            'assessment_responses': f'{answer_count} assessment responses' if answer_count else '',
+            'completed_phases': f'{completed_count} completed phases' if completed_count else '',
+            'problem': problem,
+        },
+        output='AI insights report',
+        context_richness=min(10, completed_count + min(answer_count, 7)),
+    )
+    return assessment.to_dict()
+
+
+def _insights_governance_metadata(prepared_prompt) -> dict:
+    governance_meta = {'label': 'AI_INTERPRETATION'}
+    context_metadata = getattr(prepared_prompt, 'context', None)
+    if context_metadata is None:
+        return governance_meta
+    return {
+        'label': 'AI_INTERPRETATION',
+        'source_version': context_metadata.source_version,
+        'evidence_count': context_metadata.evidence_count,
+        'blockers_remain': context_metadata.blockers_remain,
+        'cannot_override': list(context_metadata.cannot_override),
+    }
+
+
+def _insights_success_response(
+    report,
+    *,
+    governance,
+    ai_confidence,
+    usage_receipt,
+    from_cache,
+):
+    """Serialize the complete success response before publishing fresh cache."""
+    return jsonify({
+        'success': True,
+        'report': report,
+        'governance': governance,
+        'ai_confidence': ai_confidence,
+        'usage_receipt': usage_receipt,
+        'from_cache': from_cache,
+    })
+
+
+def _final_insights_privacy_boundary_available(service, user_id: int) -> bool:
+    """Serialize a final founder-data disclosure with account erasure."""
+    user_id = int(user_id)
+    try:
+        # All success data is already materialized. Start a clean transaction so
+        # no earlier read/row lock can invert the canonical advisory -> User
+        # order, then retain both locks through response teardown.
+        db.session.rollback()
+        lock_user_erasure_fences([user_id])
+        locked_owners = lock_user_rows_for_update([user_id])
+        owner = locked_owners[0] if locked_owners else None
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] final founder owner probe failed error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+    if owner is None or owner.password_hash == 'DELETED':
+        logger.warning(
+            "[InsightsReport] success disclosure blocked because founder "
+            "account is unavailable"
+        )
+        return False
+    probe = getattr(service, 'probe_personal_cache_state', None)
+    if not callable(probe):
+        logger.error(
+            "[InsightsReport] final founder-data boundary probe is missing"
+        )
+        return False
+    try:
+        state = probe(user_id)
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] final founder-data boundary probe failed "
+            "error_type=%s",
+            type(exc).__name__,
+        )
+        state = PersonalCacheState.UNAVAILABLE
+    if state is PersonalCacheState.AVAILABLE:
+        return True
+    logger.warning(
+        "[InsightsReport] success disclosure blocked by final founder-data "
+        "boundary state=%s",
+        getattr(state, 'value', 'unavailable'),
+    )
+    return False
+
+
+def _insights_personal_data_unavailable():
+    """Return one public response for either erasure fencing or cache failure."""
+    return jsonify({
+        'success': False,
+        'error': 'AI insights are temporarily unavailable.',
+        'error_code': 'AI_INSIGHTS_UNAVAILABLE',
+        'retryable': True,
+        'credits_charged': False,
+    }), 503
+
+
+def _guard_insights_success(service, user_id: int, response):
+    if not _final_insights_privacy_boundary_available(service, user_id):
+        return _insights_personal_data_unavailable()
+    return response, 200
 
 
 @ai_bp.route('/consensus', methods=['GET'])
 def get_consensus():
+    """Retire the unmetered legacy provider-consensus endpoint.
+
+    Live AI generation is available only through ``POST /insights-report``,
+    where consent, provider pricing, credit reservation, settlement, and
+    refund behavior are enforced as one boundary.
     """
-    Generate AI consensus insights for current user
-    
-    Returns:
-        JSON with multi-LLM consensus analysis
-    """
-    # Verify authentication
-    user, session, error, status_code = verify_session_token()
+    _user, _session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
 
-    # CEO §12.3: sending assessment data to an external AI provider requires
-    # explicit AI_PROCESSING consent — this was modeled in DataConsentLog but
-    # never actually enforced at the call site.
-    if not has_consent(user.id, CATEGORY_AI_PROCESSING):
-        return jsonify({
-            'success': False,
-            'error': 'AI_PROCESSING consent is required before generating AI insights',
-            'consent_required': [CATEGORY_AI_PROCESSING],
-        }), 403
-
-    try:
-        assessment_data = collect_assessment_data(user.id)
-
-        if not assessment_data['phases']:
-            return jsonify({
-                'success': False,
-                'error': 'No assessments found',
-                'message': 'Complete at least one assessment phase to get insights'
-            }), 404
-
-        phase_meta = {
-            'total_phases': len(assessment_data['phases']),
-            'completed_phases': sum(1 for p in assessment_data['phases'] if p.get('completed')),
-            'phases': assessment_data['phases'],
-        }
-
-        consensus_service = AIConsensusService()
-        result = consensus_service.generate_consensus(assessment_data['responses'], phase_meta, user_id=user.id)
-
-        return jsonify(result), 200
-
-    except Exception as e:
-        logger.error(f"Consensus generation error: {e}")
-        return jsonify({
-            'success': False,
-            'error': str(e)
-        }), 500
+    return jsonify({
+        'success': False,
+        'error': 'This endpoint is retired',
+        'error_code': 'AI_CONSENSUS_ENDPOINT_RETIRED',
+        'detail': (
+            'Use POST /api/ai/insights-report for consented, metered AI '
+            'insights.'
+        ),
+        'replacement': '/api/ai/insights-report',
+        'retryable': False,
+        'credits_charged': False,
+    }), 410
 
 
 @ai_bp.route('/executive-summary', methods=['GET'])
 def get_executive_summary():
-    """
-    Get executive summary (alias for consensus endpoint for compatibility)
-    """
+    """Retired alias for the unmetered consensus endpoint."""
     return get_consensus()
 
 @ai_bp.route('/dashboard/executive-summary', methods=['GET'])
 def get_dashboard_executive_summary():
-    """
-    Dashboard executive summary endpoint (for compatibility with frontend)
-    """
+    """Retired dashboard alias for the unmetered consensus endpoint."""
     return get_consensus()
 
 
-@ai_bp.route('/health', methods=['GET'])
 def health_check():
     """Check AI service health and available LLMs"""
     service = AIConsensusService()
@@ -112,7 +750,7 @@ def health_check():
 # Full AI Insights Report (Entrepreneur + Venture + Alignment)
 # ---------------------------------------------------------------------------
 
-@ai_bp.route('/insights-report', methods=['GET'])
+@ai_bp.route('/insights-report', methods=['GET', 'POST'])
 @limiter.limit('10 per hour', key_func=authenticated_user_or_ip)
 def get_insights_report():
     """
@@ -122,8 +760,8 @@ def get_insights_report():
     (llama-3.3-70b-versatile) with a structured JSON prompt, so every score,
     insight, sweet-spot and risk-zone is AI-reasoned — not deterministic.
 
-    Query params:
-        refresh=1  — bypass Redis cache and regenerate
+    JSON body:
+        {"refresh": true}  — bypass Redis cache and regenerate
 
     Returns:
         {
@@ -135,6 +773,14 @@ def get_insights_report():
     if error:
         return jsonify(error), status_code
 
+    if request.method == 'GET':
+        response = jsonify({
+            'success': False,
+            'error': 'Use POST to generate AI insights',
+        })
+        response.headers['Allow'] = 'POST'
+        return response, 405
+
     # CEO §12.3: explicit AI_PROCESSING consent required before sending
     # assessment data to the LLM provider.
     if not has_consent(user.id, CATEGORY_AI_PROCESSING):
@@ -145,119 +791,921 @@ def get_insights_report():
         }), 403
 
     charge_entry_id = None
+    settled_entry_id = None
+    settled_result_digest = None
+    attempt_key = None
+    publication_lease_heartbeat = None
     try:
-        force_refresh = request.args.get('refresh', '0') == '1'
+        raw_body = request.get_data(cache=True)
+        if not raw_body:
+            data = {}
+        elif not request.is_json:
+            return jsonify({
+                'success': False,
+                'error': 'Content-Type must be application/json',
+            }), 415
+        else:
+            try:
+                data = request.get_json(silent=False)
+            except BadRequest:
+                return jsonify({
+                    'success': False,
+                    'error': 'Request body contains invalid JSON',
+                }), 400
+        if not isinstance(data, dict):
+            return jsonify({
+                'success': False,
+                'error': 'Request body must be a JSON object',
+            }), 400
+        force_refresh = data.get('refresh', False)
+        if not isinstance(force_refresh, bool):
+            return jsonify({
+                'success': False,
+                'error': 'refresh must be a boolean',
+            }), 400
         service = InsightsReportService()
-
-        # Bust cache if requested
-        if force_refresh:
-            service.invalidate_cache(user.id)
-
         assessment_data = collect_assessment_data(user.id)
-
-        # Reserve a conservative token quote only for a live provider call,
-        # then settle the receipt to its provider-reported actual usage.
-        usage_quote = None
-        will_call_llm = (force_refresh or not service.will_hit_cache(user.id, assessment_data)) and bool(service.groq_key)
-        if will_call_llm:
-            if not token_pricing_configured():
-                return jsonify({
-                    'success': False,
-                    'error': 'Token pricing must be configured before live provider usage is enabled.',
-                }), 503
-            usage_quote = quote(
-                SYSTEM_PROMPT + service._build_user_prompt(assessment_data),
-                INSIGHTS_REPORT_MAX_OUTPUT_TOKENS,
+        ai_confidence = _insights_confidence(assessment_data)
+        prepared_prompt = None
+        cached_before = None
+        cache_available = True
+        cache_hit = False
+        cache_reader = getattr(service, 'get_cached_report', None)
+        cache_probe = getattr(service, 'probe_cached_report', None)
+        if callable(cache_reader) or callable(cache_probe):
+            prepared_prompt = service.build_prompt(user.id, assessment_data)
+            cache_available, cached_before = _probe_insights_cache(
+                service,
+                user.id,
+                prepared_prompt,
             )
-            allowed, info = credit_service.charge(
-                user_id=user.id,
-                action_type='ai_insights_report',
-                category=CATEGORY_AI_REASONING,
-                actual_cost_eur=usage_quote['actual_cost_eur'],
-                description='AI Insights Report token usage',
-                input_tokens=usage_quote['input_tokens'],
-                output_tokens=usage_quote['output_tokens'],
-                provider='groq',
-                model=service.groq_model,
+            cache_hit = cached_before is not None
+        else:
+            cache_hit = service.will_hit_cache(
+                user.id,
+                assessment_data,
             )
-            if not allowed:
-                return jsonify({
-                    'success': False,
-                    'error': info.get('error', 'INSUFFICIENT_CREDITS'),
-                    'balance': info.get('balance'),
-                    'required_credits': info.get('required'),
-                }), 402
-            charge_entry_id = info.get('entry', {}).get('id')
-
-        report = service.generate_report(user.id, assessment_data)
-
-        # Fallbacks have no attributable provider cost.  Successful live calls
-        # settle down to their exact provider usage and return unused credits.
         usage_receipt = None
-        metering = report.pop('_metering', None)
-        if charge_entry_id and (report.get('_fallback') or not metering):
-            credit_service.refund(charge_entry_id, user.id)
-        elif charge_entry_id:
-            actual_cost = cost_eur(metering['input_tokens'], metering['output_tokens'])
-            usage_receipt = credit_service.settle_quote(
-                charge_entry_id, user.id, actual_cost,
-                metering['input_tokens'], metering['output_tokens'],
-                metering.get('provider'), metering.get('model'),
+        from_cache = False
+        governance_meta = _insights_governance_metadata(prepared_prompt)
+        reconciliation_hint = None
+        if prepared_prompt is None:
+            prompt_builder = getattr(service, 'build_prompt', None)
+            if callable(prompt_builder):
+                prepared_prompt = prompt_builder(
+                    user.id,
+                    assessment_data,
+                )
+                governance_meta = _insights_governance_metadata(
+                    prepared_prompt,
+                )
+        attempt_key = _insights_attempt_key(
+            service,
+            user.id,
+            prepared_prompt,
+        )
+        reconciliation_failure = _reconcile_insights_attempts_before_reuse(
+            user.id,
+            attempt_key,
+        )
+        if reconciliation_failure is not None:
+            return reconciliation_failure
+        try:
+            reconciliation_hint = credit_service.get_reconciliation_attempt(
+                user.id,
+                'ai_insights_report',
+                attempt_key,
             )
+        except Exception as exc:
+            logger.error(
+                "[InsightsReport] attempt reconciliation lookup failed "
+                "error_type=%s",
+                type(exc).__name__,
+            )
+            _rollback_failed_reconciliation_lookup()
+            return _insights_deduplication_failure()
 
-        # P5-1: Wrap with governance envelope so every AI response is labeled
-        governance_meta = {'label': 'AI_INTERPRETATION'}
-        generation = None
+        if (
+            cache_hit
+            and not force_refresh
+            and cached_before is not None
+            and reconciliation_hint is None
+        ):
+            report = dict(cached_before)
+            report['_from_cache'] = True
+        elif (
+            cache_hit
+            and not force_refresh
+            and reconciliation_hint is None
+        ):
+            report = _generate_insights_report(
+                service,
+                user.id,
+                assessment_data,
+                prompt=prepared_prompt,
+                allow_provider_dispatch=False,
+            )
+        elif (
+            (
+                not bool(service.groq_key)
+                or is_capability_stopped(AI_PROVIDER)
+            )
+            and reconciliation_hint is None
+        ):
+            report = _generate_insights_report(
+                service,
+                user.id,
+                assessment_data,
+                prompt=prepared_prompt,
+                allow_provider_dispatch=False,
+                bypass_cache=force_refresh,
+            )
+        else:
+            if prepared_prompt is None:
+                prepared_prompt = service.build_prompt(
+                    user.id,
+                    assessment_data,
+                )
+                governance_meta = _insights_governance_metadata(
+                    prepared_prompt,
+                )
+            if attempt_key is None:
+                attempt_key = _insights_attempt_key(
+                    service,
+                    user.id,
+                    prepared_prompt,
+                )
+
+            if not cache_available:
+                return jsonify({
+                    'success': False,
+                    'error': 'AI request deduplication is temporarily unavailable.',
+                    'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+                    'retryable': True,
+                    'credits_charged': False,
+                }), 503
+
+            baseline_revision = None
+            cache_revision = getattr(service, 'cache_revision', None)
+            if callable(cache_revision):
+                baseline_revision = cache_revision(cached_before)
+
+            with _insights_generation_boundary(
+                service,
+                user.id,
+                prepared_prompt,
+            ) as renew_generation_boundary:
+                if not callable(renew_generation_boundary):
+                    return jsonify({
+                        'success': False,
+                        'error': 'AI request deduplication is temporarily unavailable.',
+                        'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+                        'retryable': True,
+                        'credits_charged': False,
+                    }), 503
+
+                (
+                    current_cache_available,
+                    current_cached,
+                ) = _probe_insights_cache(
+                    service,
+                    user.id,
+                    prepared_prompt,
+                )
+                if not current_cache_available:
+                    return jsonify({
+                        'success': False,
+                        'error': 'AI request deduplication is temporarily unavailable.',
+                        'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+                        'retryable': True,
+                        'credits_charged': False,
+                    }), 503
+                current_revision = (
+                    cache_revision(current_cached)
+                    if callable(cache_revision)
+                    else None
+                )
+                use_current_cache = (
+                    current_cached is not None
+                    and (
+                        not force_refresh
+                        or current_revision != baseline_revision
+                    )
+                )
+                rejected_reconciliation_cache_visible = False
+                rejected_reconciliation_cache_digest = None
+
+                reconciliation_failure = (
+                    _reconcile_insights_attempts_before_reuse(
+                        user.id,
+                        attempt_key,
+                    )
+                )
+                if reconciliation_failure is not None:
+                    return reconciliation_failure
+
+                try:
+                    reconciliation_attempt = (
+                        credit_service.get_reconciliation_attempt(
+                            user.id,
+                            'ai_insights_report',
+                            attempt_key,
+                        )
+                    )
+                except Exception as exc:
+                    logger.error(
+                        "[InsightsReport] locked reconciliation lookup failed "
+                        "error_type=%s",
+                        type(exc).__name__,
+                    )
+                    _rollback_failed_reconciliation_lookup()
+                    return _insights_deduplication_failure()
+                if reconciliation_attempt is not None:
+                    reconciliation_entry_id = reconciliation_attempt.get('id')
+                    reconciliation_result_digest = reconciliation_attempt.get(
+                        'reconciliation_result_digest',
+                    )
+                    if (
+                        not reconciliation_entry_id
+                        or not reconciliation_result_digest
+                        or not renew_generation_boundary()
+                    ):
+                        return jsonify({
+                            'success': False,
+                            'error': 'AI request deduplication is temporarily unavailable.',
+                            'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+                            'retryable': True,
+                            'credits_charged': False,
+                        }), 503
+
+                    reconciliation_cache_matches = False
+                    current_cache_digest = None
+                    if current_cached is not None:
+                        try:
+                            current_cache_digest = _insights_report_digest(
+                                current_cached,
+                            )
+                            reconciliation_cache_matches = (
+                                current_cache_digest
+                                == reconciliation_result_digest
+                            )
+                        except (TypeError, ValueError) as exc:
+                            logger.error(
+                                "[InsightsReport] reconciliation cache "
+                                "fingerprint failed error_type=%s",
+                                type(exc).__name__,
+                            )
+
+                    if reconciliation_cache_matches:
+                        cached_response = dict(current_cached)
+                        recovery_receipt = dict(reconciliation_attempt)
+                        recovery_receipt.pop(
+                            'reconciliation_result_digest',
+                            None,
+                        )
+                        recovery_receipt.pop(
+                            'reconciliation_publication_lease_expires_at',
+                            None,
+                        )
+                        recovery_receipt['description'] = (
+                            AI_INSIGHTS_CREDIT_DESCRIPTION
+                        )
+                        success_response = _insights_success_response(
+                            cached_response,
+                            governance=governance_meta,
+                            ai_confidence=ai_confidence,
+                            usage_receipt=recovery_receipt,
+                            from_cache=True,
+                        )
+                        try:
+                            reconciled = credit_service.resolve_attempt(
+                                reconciliation_entry_id,
+                                user.id,
+                                attempt_key,
+                                AI_INSIGHTS_CREDIT_DESCRIPTION,
+                                reconciliation_result_digest,
+                            )
+                        except Exception as exc:
+                            reconciled = False
+                            logger.error(
+                                "[InsightsReport] retry reconciliation "
+                                "resolution raised error_type=%s",
+                                type(exc).__name__,
+                            )
+
+                        if not reconciled:
+                            compensation = _compensate_settled_attempt(
+                                reconciliation_entry_id,
+                                user.id,
+                            )
+                            if (
+                                compensation
+                                is _SettledCompensationOutcome.UNRESOLVED
+                            ):
+                                return _billing_integrity_failure(
+                                    retryable=True,
+                                )
+                            if compensation is _SettledCompensationOutcome.ERASED:
+                                return _insights_personal_data_unavailable()
+                            logger.warning(
+                                "[InsightsReport] exact cached settlement was "
+                                "refunded because durable fence release could "
+                                "not be confirmed"
+                            )
+                            return _insights_deduplication_failure()
+
+                        if not _final_insights_privacy_boundary_available(
+                            service,
+                            user.id,
+                        ):
+                            compensation = _compensate_settled_attempt(
+                                reconciliation_entry_id,
+                                user.id,
+                            )
+                            if (
+                                compensation
+                                is _SettledCompensationOutcome.UNRESOLVED
+                            ):
+                                return _billing_integrity_failure(
+                                    retryable=True,
+                                )
+                            return _insights_personal_data_unavailable()
+                        return success_response, 200
+
+                    compensation = _compensate_settled_attempt(
+                        reconciliation_entry_id,
+                        user.id,
+                    )
+                    if compensation is _SettledCompensationOutcome.UNRESOLVED:
+                        return _billing_integrity_failure(retryable=True)
+                    if compensation is _SettledCompensationOutcome.ERASED:
+                        return _insights_personal_data_unavailable()
+                    # A visible cache entry with a different digest predates
+                    # this settled provider result. Treat it as a miss so its
+                    # stale content can never justify retaining the charge.
+                    rejected_reconciliation_cache_visible = (
+                        current_cached is not None
+                    )
+                    rejected_reconciliation_cache_digest = (
+                        current_cache_digest
+                    )
+                    use_current_cache = False
+
+                if use_current_cache:
+                    report = dict(current_cached)
+                    report['_from_cache'] = True
+                else:
+                    if (
+                        not bool(service.groq_key)
+                        or is_capability_stopped(AI_PROVIDER)
+                    ):
+                        return jsonify({
+                            'success': False,
+                            'error': 'No usable AI result is currently available.',
+                            'error_code': 'PROVIDER_UNAVAILABLE',
+                            'retryable': True,
+                            'credits_charged': False,
+                        }), 503
+                    if not token_pricing_configured():
+                        return jsonify({
+                            'success': False,
+                            'error': 'Token pricing must be configured before live provider usage is enabled.',
+                        }), 503
+                    usage_quote = quote(
+                        prepared_prompt.quote_text,
+                        INSIGHTS_REPORT_MAX_OUTPUT_TOKENS,
+                        framing_tokens=INSIGHTS_REPORT_CHAT_FRAMING_TOKEN_BOUND,
+                    )
+                    charge_request = {
+                        'user_id': user.id,
+                        'action_type': 'ai_insights_report',
+                        'category': CATEGORY_AI_REASONING,
+                        'actual_cost_eur': usage_quote['actual_cost_eur'],
+                        'description': AI_INSIGHTS_CREDIT_DESCRIPTION,
+                        'input_tokens': usage_quote['input_tokens'],
+                        'output_tokens': usage_quote['output_tokens'],
+                        'provider': 'groq',
+                        'model': service.groq_model,
+                        'attempt_key': attempt_key,
+                    }
+                    allowed, info = credit_service.charge(**charge_request)
+                    if (
+                        not allowed
+                        and info.get('error')
+                        == 'ACTION_RECONCILIATION_REQUIRED'
+                    ):
+                        reconciliation_entry_id = info.get(
+                            'pending_entry_id',
+                        )
+                        if not reconciliation_entry_id:
+                            return _billing_integrity_failure(retryable=True)
+                        compensation = _compensate_settled_attempt(
+                            reconciliation_entry_id,
+                            user.id,
+                        )
+                        if (
+                            compensation
+                            is _SettledCompensationOutcome.UNRESOLVED
+                        ):
+                            return _billing_integrity_failure(retryable=True)
+                        if compensation is _SettledCompensationOutcome.ERASED:
+                            return _insights_personal_data_unavailable()
+                        allowed, info = credit_service.charge(**charge_request)
+                    if not allowed:
+                        if info.get('error') == 'ACTION_IN_PROGRESS':
+                            return jsonify({
+                                'success': False,
+                                'error': 'AI request deduplication is temporarily unavailable.',
+                                'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+                                'retryable': True,
+                                'credits_charged': False,
+                            }), 503
+                        if (
+                            info.get('error')
+                            == 'ACTION_MANUAL_RECONCILIATION_REQUIRED'
+                        ):
+                            return _manual_billing_reconciliation_failure()
+                        return jsonify({
+                            'success': False,
+                            'error': info.get('error', 'INSUFFICIENT_CREDITS'),
+                            'balance': info.get('balance'),
+                            'required_credits': info.get('required'),
+                        }), 402
+                    charge_entry_id = info.get('entry', {}).get('id')
+                    attempt_fenced = info.get('attempt_key') == attempt_key
+                    if not charge_entry_id:
+                        raise RuntimeError(
+                            "Reserved credit entry was not confirmed"
+                        )
+
+                    dispatch_block = _lock_metered_ai_dispatch(user.id)
+                    if dispatch_block:
+                        charge_still_exists = (
+                            CreditLedgerEntry.query
+                            .filter_by(
+                                id=charge_entry_id,
+                                user_id=user.id,
+                            )
+                            .first()
+                            is not None
+                        )
+                        # Account deletion purges the owner's ledger and balance
+                        # before committing its tombstone. An absent reservation
+                        # is already discharged only on this locked path.
+                        if (
+                            charge_still_exists
+                            and not _refund_reserved_charge(
+                                charge_entry_id,
+                                user.id,
+                            )
+                        ):
+                            return _billing_integrity_failure()
+                        if (
+                            not charge_still_exists
+                            and dispatch_block != 'ACCOUNT_UNAVAILABLE'
+                        ):
+                            return _billing_integrity_failure()
+                        if dispatch_block == 'ACCOUNT_UNAVAILABLE':
+                            return jsonify({
+                                'success': False,
+                                'error': 'The account is no longer available.',
+                                'error_code': dispatch_block,
+                                'retryable': False,
+                                'credits_charged': False,
+                            }), 401
+                        return jsonify({
+                            'success': False,
+                            'error': 'AI_PROCESSING consent is required before generating AI insights',
+                            'error_code': dispatch_block,
+                            'consent_required': [CATEGORY_AI_PROCESSING],
+                            'retryable': False,
+                            'credits_charged': False,
+                        }), 403
+
+                    if not renew_generation_boundary():
+                        if not _refund_reserved_charge(
+                            charge_entry_id,
+                            user.id,
+                        ):
+                            return _billing_integrity_failure()
+                        charge_entry_id = None
+                        return jsonify({
+                            'success': False,
+                            'error': 'AI request deduplication is temporarily unavailable.',
+                            'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+                            'retryable': True,
+                            'credits_charged': False,
+                        }), 503
+
+                    (
+                        final_cache_available,
+                        final_cached,
+                    ) = _probe_insights_cache(
+                        service,
+                        user.id,
+                        prepared_prompt,
+                    )
+                    if not final_cache_available:
+                        if not _refund_reserved_charge(
+                            charge_entry_id,
+                            user.id,
+                        ):
+                            return _billing_integrity_failure()
+                        charge_entry_id = None
+                        return jsonify({
+                            'success': False,
+                            'error': 'AI request deduplication is temporarily unavailable.',
+                            'error_code': 'AI_DEDUPLICATION_UNAVAILABLE',
+                            'retryable': True,
+                            'credits_charged': False,
+                        }), 503
+
+                    final_revision = (
+                        cache_revision(final_cached)
+                        if callable(cache_revision)
+                        else None
+                    )
+                    if rejected_reconciliation_cache_visible:
+                        try:
+                            final_cache_digest = _insights_report_digest(
+                                final_cached,
+                            )
+                        except (TypeError, ValueError):
+                            final_cache_digest = None
+                        use_final_cache = bool(
+                            final_cached is not None
+                            and rejected_reconciliation_cache_digest is not None
+                            and final_cache_digest
+                            != rejected_reconciliation_cache_digest
+                        )
+                    else:
+                        use_final_cache = (
+                            final_cached is not None
+                            and (
+                                not force_refresh
+                                or final_revision != baseline_revision
+                            )
+                        )
+                    if use_final_cache:
+                        if not _refund_reserved_charge(
+                            charge_entry_id,
+                            user.id,
+                        ):
+                            return _billing_integrity_failure()
+                        charge_entry_id = None
+                        cached_response = dict(final_cached)
+                        success_response = _insights_success_response(
+                            cached_response,
+                            governance=governance_meta,
+                            ai_confidence=ai_confidence,
+                            usage_receipt=None,
+                            from_cache=True,
+                        )
+                        return _guard_insights_success(
+                            service,
+                            user.id,
+                            success_response,
+                        )
+
+                    if is_capability_stopped(AI_PROVIDER):
+                        if not _refund_reserved_charge(
+                            charge_entry_id,
+                            user.id,
+                        ):
+                            return _billing_integrity_failure()
+                        charge_entry_id = None
+                        return jsonify({
+                            'success': False,
+                            'error': 'No usable AI result is currently available.',
+                            'error_code': 'PROVIDER_UNAVAILABLE',
+                            'retryable': True,
+                            'credits_charged': False,
+                        }), 503
+
+                    report = _generate_insights_report(
+                        service,
+                        user.id,
+                        assessment_data,
+                        prompt=prepared_prompt,
+                        allow_provider_dispatch=True,
+                        bypass_cache=True,
+                    )
+
+                    usage_unverifiable = bool(
+                        report.pop('_usage_unverifiable', False)
+                    )
+                    metering = report.pop('_metering', None)
+                    if (
+                        not report.get('_fallback')
+                        and not _metering_is_verifiable(metering)
+                    ):
+                        usage_unverifiable = True
+                        metering = None
+
+                    if report.get('_fallback') or usage_unverifiable:
+                        if not _refund_reserved_charge(
+                            charge_entry_id,
+                            user.id,
+                        ):
+                            return _billing_integrity_failure()
+                        charge_entry_id = None
+                    else:
+                        actual_cost = cost_eur(
+                            metering['input_tokens'],
+                            metering['output_tokens'],
+                        )
+                        settled_result_digest = _insights_report_digest(report)
+                        publication_lease_seconds = (
+                            _insights_publication_lease_seconds(service)
+                        )
+                        publication_lease_expires_at = (
+                            int(time.time()) + publication_lease_seconds
+                        )
+                        usage_receipt = credit_service.settle_quote(
+                            charge_entry_id,
+                            user.id,
+                            actual_cost,
+                            metering['input_tokens'],
+                            metering['output_tokens'],
+                            metering.get('provider'),
+                            metering.get('model'),
+                            reconciliation_attempt_key=attempt_key,
+                            reconciliation_result_digest=(
+                                settled_result_digest
+                            ),
+                            reconciliation_publication_lease_expires_at=(
+                                publication_lease_expires_at
+                            ),
+                        )
+                        if not usage_receipt:
+                            raise RuntimeError(
+                                "Reserved credit settlement was not confirmed"
+                            )
+                        settled_entry_id = charge_entry_id
+                        # The provider usage is now durably settled. Keep its
+                        # output-bound marker and id available for recovery
+                        # until response serialization, cache durability, and
+                        # fence release have all completed.
+                        charge_entry_id = None
+                        if attempt_fenced:
+                            publication_lease_heartbeat = (
+                                _InsightsPublicationLeaseHeartbeat(
+                                    settled_entry_id,
+                                    user.id,
+                                    attempt_key,
+                                    settled_result_digest,
+                                    publication_lease_seconds,
+                                ).start()
+                            )
+                        if attempt_fenced:
+                            usage_receipt = dict(usage_receipt)
+                            usage_receipt['description'] = (
+                                AI_INSIGHTS_CREDIT_DESCRIPTION
+                            )
+                        success_response = _insights_success_response(
+                            report,
+                            governance=governance_meta,
+                            ai_confidence=ai_confidence,
+                            usage_receipt=usage_receipt,
+                            from_cache=False,
+                        )
+
+                        cache_publisher = getattr(
+                            service,
+                            'publish_cached_report',
+                            None,
+                        )
+                        publication_confirmed = False
+                        if callable(cache_publisher):
+                            try:
+                                publication_confirmed = bool(
+                                    cache_publisher(
+                                        user.id,
+                                        prepared_prompt,
+                                        report,
+                                    )
+                                )
+                            except Exception as exc:
+                                logger.error(
+                                    "[InsightsReport] cache publication "
+                                    "raised after settlement error_type=%s",
+                                    type(exc).__name__,
+                                )
+                            if not publication_confirmed:
+                                logger.warning(
+                                    "[InsightsReport] settled result cache "
+                                    "publication was not confirmed"
+                                )
+
+                        if not publication_confirmed and attempt_fenced:
+                            try:
+                                (
+                                    verification_available,
+                                    cached_after_publication,
+                                ) = _probe_insights_cache(
+                                    service,
+                                    user.id,
+                                    prepared_prompt,
+                                )
+                            except Exception as exc:
+                                verification_available = False
+                                cached_after_publication = None
+                                logger.error(
+                                    "[InsightsReport] cache publication "
+                                    "verification raised error_type=%s",
+                                    type(exc).__name__,
+                                )
+                            publication_confirmed = bool(
+                                verification_available
+                                and cached_after_publication == report
+                            )
+                            if publication_confirmed:
+                                logger.info(
+                                    "[InsightsReport] settled result cache "
+                                    "visibility confirmed after publication "
+                                    "failure"
+                                )
+
+                        publication_lease_healthy = True
+                        if publication_lease_heartbeat is not None:
+                            publication_lease_healthy = (
+                                publication_lease_heartbeat.stop()
+                            )
+                            publication_lease_heartbeat = None
+                        if not publication_lease_healthy:
+                            publication_confirmed = False
+
+                        resolved = not attempt_fenced
+                        if publication_confirmed and attempt_fenced:
+                            try:
+                                resolved = credit_service.resolve_attempt(
+                                    settled_entry_id,
+                                    user.id,
+                                    attempt_key,
+                                    AI_INSIGHTS_CREDIT_DESCRIPTION,
+                                    settled_result_digest,
+                                )
+                            except Exception as exc:
+                                resolved = False
+                                logger.error(
+                                    "[InsightsReport] durable attempt fence "
+                                    "resolution raised error_type=%s",
+                                    type(exc).__name__,
+                                )
+                            if not resolved:
+                                logger.error(
+                                    "[InsightsReport] durable attempt fence "
+                                    "remains after cache publication"
+                                )
+
+                        if attempt_fenced and (
+                            not publication_confirmed or not resolved
+                        ):
+                            compensation = _compensate_settled_attempt(
+                                settled_entry_id,
+                                user.id,
+                            )
+                            if (
+                                compensation
+                                is _SettledCompensationOutcome.UNRESOLVED
+                            ):
+                                _relinquish_settled_attempt(
+                                    settled_entry_id,
+                                    user.id,
+                                    attempt_key,
+                                    settled_result_digest,
+                                )
+                                return _billing_integrity_failure(
+                                    retryable=True,
+                                )
+                            if compensation is _SettledCompensationOutcome.ERASED:
+                                settled_entry_id = None
+                                return _insights_personal_data_unavailable()
+
+                            logger.warning(
+                                "[InsightsReport] settled attempt was refunded "
+                                "because durable reuse or fence release could "
+                                "not be confirmed"
+                            )
+                            settled_entry_id = None
+                            return _insights_deduplication_failure()
+                        if not _final_insights_privacy_boundary_available(
+                            service,
+                            user.id,
+                        ):
+                            compensation = _compensate_settled_attempt(
+                                settled_entry_id,
+                                user.id,
+                            )
+                            if (
+                                compensation
+                                is _SettledCompensationOutcome.UNRESOLVED
+                            ):
+                                return _billing_integrity_failure(
+                                    retryable=True,
+                                )
+                            settled_entry_id = None
+                            return _insights_personal_data_unavailable()
+                        settled_entry_id = None
+                        return success_response, 200
+
+                    if usage_unverifiable:
+                        return jsonify({
+                            'success': False,
+                            'error': 'The AI provider returned unverifiable usage. No AI result was accepted.',
+                            'error_code': 'PROVIDER_USAGE_UNVERIFIABLE',
+                            'retryable': True,
+                            'credits_charged': False,
+                        }), 502
+
+                    if report.get('_fallback'):
+                        return jsonify({
+                            'success': False,
+                            'error': 'No usable AI result is currently available.',
+                            'error_code': 'PROVIDER_UNAVAILABLE',
+                            'retryable': True,
+                            'credits_charged': False,
+                        }), 503
+
+        from_cache = bool(report.pop('_from_cache', False))
+
         if report.get('_fallback'):
-            governance_meta = {
-                'label': 'NO_AI_RESULT',
-                'reason': 'PROVIDER_UNAVAILABLE',
-            }
-            generation = {
-                'mode': 'fallback',
+            return jsonify({
+                'success': False,
+                'error': 'No usable AI result is currently available.',
+                'error_code': 'PROVIDER_UNAVAILABLE',
                 'retryable': True,
                 'credits_charged': False,
-                'message': 'The AI provider did not return a usable result. No AI analysis was generated, and any reserved credits were refunded. Please retry later.',
-            }
-        try:
-            if not generation:
-                from src.services.ai_context_builder import ai_context_builder
-                ctx = ai_context_builder.build_venture_context(user.id)
-                governance_meta = {
-                    'label': 'AI_INTERPRETATION',
-                    'source_version': ctx.get('source_version'),
-                    'evidence_count': ctx.get('evidence', {}).get('total', 0),
-                    'blockers_remain': bool(ctx.get('venture_state', {}).get('blockers')),
-                    'cannot_override': ctx.get('governance', {}).get('cannot_override', []),
-                }
-        except Exception:
-            pass
+            }), 503
 
-        return jsonify({
-            'success': True,
-            'report': report,
-            'governance': governance_meta,
-            'generation': generation,
-            'usage_receipt': usage_receipt,
-        }), 200
+        success_response = _insights_success_response(
+            report,
+            governance=governance_meta,
+            ai_confidence=ai_confidence,
+            usage_receipt=usage_receipt,
+            from_cache=from_cache,
+        )
+        return _guard_insights_success(
+            service,
+            user.id,
+            success_response,
+        )
 
-    except Exception as e:
-        logger.error(f"[InsightsReport] Error for user {user.id}: {e}", exc_info=True)
-        if charge_entry_id:
-            try:
-                # A failed commit can leave the session unusable until rollback.
-                db.session.rollback()
-                credit_service.refund(charge_entry_id, user.id)
-            except Exception:
-                logger.error(
-                    "[InsightsReport] Failed to refund reserved charge %s for user %s",
-                    charge_entry_id,
-                    user.id,
-                    exc_info=True,
-                )
+    except InsightsContextUnavailableError as exc:
+        logger.error(
+            "[InsightsReport] request blocked before dispatch because "
+            "canonical context is unavailable error_type=%s",
+            type(exc.__cause__).__name__ if exc.__cause__ else type(exc).__name__,
+        )
         return jsonify({
             'success': False,
-            'error': str(e),
+            'error': (
+                'Canonical venture context is temporarily unavailable. '
+                'No AI request was sent.'
+            ),
+            'error_code': 'AI_CONTEXT_UNAVAILABLE',
+            'retryable': True,
+            'credits_charged': False,
+        }), 503
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] request failed error_type=%s",
+            type(exc).__name__,
+        )
+        if publication_lease_heartbeat is not None:
+            publication_lease_heartbeat.stop()
+            publication_lease_heartbeat = None
+        if settled_entry_id:
+            compensation = _compensate_settled_attempt(
+                settled_entry_id,
+                user.id,
+            )
+            if compensation is _SettledCompensationOutcome.UNRESOLVED:
+                if attempt_key and settled_result_digest:
+                    _relinquish_settled_attempt(
+                        settled_entry_id,
+                        user.id,
+                        attempt_key,
+                        settled_result_digest,
+                    )
+                return _billing_integrity_failure(retryable=True)
+            if compensation is _SettledCompensationOutcome.ERASED:
+                settled_entry_id = None
+                return _insights_personal_data_unavailable()
+            settled_entry_id = None
+        elif charge_entry_id:
+            try:
+                if not _refund_after_dispatch_failure(charge_entry_id, user.id):
+                    return _billing_integrity_failure()
+            except Exception as refund_exc:
+                logger.error(
+                    "[InsightsReport] reserved-charge refund failed error_type=%s",
+                    type(refund_exc).__name__,
+                )
+                return _billing_integrity_failure()
+        return jsonify({
+            'success': False,
+            'error': 'Unable to generate AI insights',
         }), 500
 
 

@@ -3,6 +3,8 @@
  * Handles all backend communication with proper session token management
  */
 
+import { normalizeRetryAfterSeconds } from '../utils/retryCooldown.js';
+
 const RAW_BASE =
   typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
     ? import.meta.env.VITE_API_BASE_URL.trim()
@@ -19,10 +21,29 @@ const SESSION_TOKEN_KEY =
 const USER_DATA_KEY =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_USER_STORAGE_KEY) ||
   'changepreneurship_user_data';
+export const SESSION_INVALIDATED_EVENT = 'cp:session-invalidated';
 
 // Use sessionStorage for the auth token (cleared on tab close; not readable
 // across origins). userData is kept in memory only — never written to storage.
 const _storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+
+function mergeRequestHeaders(defaultHeaders, callerHeaders) {
+  const merged = { ...defaultHeaders };
+  if (!callerHeaders) return merged;
+  const entries = typeof callerHeaders.entries === 'function'
+    ? callerHeaders.entries()
+    : Array.isArray(callerHeaders)
+      ? callerHeaders
+      : Object.entries(callerHeaders);
+  for (const [name, value] of entries) {
+    const existingName = Object.keys(merged).find(
+      current => current.toLowerCase() === String(name).toLowerCase(),
+    );
+    if (existingName) delete merged[existingName];
+    merged[name] = value;
+  }
+  return merged;
+}
 
 class ApiService {
   constructor() {
@@ -37,18 +58,35 @@ class ApiService {
     } else {
       this.sessionToken = null;
     }
+    this.sessionGeneration = 0;
     this.userData = null; // kept in memory only
   }
 
-  getHeaders() {
+  captureSession() {
     this.syncSessionFromStorage();
+    return {
+      token: this.sessionToken,
+      generation: this.sessionGeneration,
+    };
+  }
+
+  isSessionCurrent(session) {
+    if (!session) return false;
+    this.syncSessionFromStorage();
+    return (
+      session.token === this.sessionToken
+      && session.generation === this.sessionGeneration
+    );
+  }
+
+  getHeaders(session = this.captureSession()) {
     const headers = { "Content-Type": "application/json" };
-    if (this.sessionToken)
-      headers["Authorization"] = `Bearer ${this.sessionToken}`;
+    if (session?.token)
+      headers["Authorization"] = `Bearer ${session.token}`;
     return headers;
   }
 
-  async handleResponse(response) {
+  async handleResponse(response, requestSession = this.captureSession()) {
     let data = null;
     try {
       data = await response.json();
@@ -62,16 +100,57 @@ class ApiService {
         ? data.data
         : data;
 
+    if (!this.isSessionCurrent(requestSession)) {
+      return {
+        success: false,
+        stale: true,
+        status: response.status,
+      };
+    }
+
     if (!response.ok) {
-      const error =
-        (data && (data.error || data.message)) ||
-        `HTTP ${response.status}: ${response.statusText}`;
+      const rawError = data && typeof data === "object"
+        ? (data.error ?? data.message)
+        : null;
+      const nestedError = rawError && typeof rawError === "object"
+        ? (rawError.error ?? rawError.message)
+        : null;
+      const error = typeof rawError === "string" && rawError.trim()
+        ? rawError.trim()
+        : typeof nestedError === "string" && nestedError.trim()
+          ? nestedError.trim()
+          : `HTTP ${response.status}: ${response.statusText}`;
+      if (response.status === 401) {
+        this.invalidateSession(error, requestSession);
+      }
+      const failure = {
+        success: false,
+        error,
+        data: resultData,
+        status: response.status,
+      };
+      if (response.status === 429) {
+        const bodyRetryAfter = data && typeof data === 'object'
+          ? data.retry_after_seconds
+          : undefined;
+        const nestedRetryAfter = resultData && typeof resultData === 'object'
+          ? resultData.retry_after_seconds
+          : undefined;
+        const headerRetryAfter = response.headers?.get?.('Retry-After');
+        return {
+          ...failure,
+          code: data?.code || 'RATE_LIMITED',
+          retryAfterSeconds: normalizeRetryAfterSeconds(
+            bodyRetryAfter ?? nestedRetryAfter ?? headerRetryAfter,
+            60,
+          ),
+        };
+      }
       // Metered work is blocked before cost is incurred when the usage balance
       // is insufficient; this is not a subscription upgrade path.
       if (response.status === 402) {
         return {
-          success: false,
-          error,
+          ...failure,
           requiresCredits: true,
           billingUrl: '/billing',
         };
@@ -80,30 +159,37 @@ class ApiService {
       // can offer to grant consent instead of a dead-end generic error.
       if (response.status === 403 && data && data.consent_required) {
         return {
-          success: false,
-          error,
+          ...failure,
           consentRequired: data.consent_required,
         };
       }
-      return { success: false, error };
+      return failure;
     }
     return { success: true, data: resultData };
   }
 
   async request(endpoint, options = {}) {
+    const requestSession = this.captureSession();
+    const { headers: callerHeaders, ...requestOptions } = options;
     try {
       const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        headers: this.getHeaders(),
         credentials: 'include',
-        ...options,
+        ...requestOptions,
+        headers: mergeRequestHeaders(
+          this.getHeaders(requestSession),
+          callerHeaders,
+        ),
       });
-      return await this.handleResponse(response);
+      return await this.handleResponse(response, requestSession);
     } catch (error) {
       return { success: false, error: error.message };
     }
   }
 
   setSession(sessionToken, userData, expiresAt) {
+    if (sessionToken !== this.sessionToken) {
+      this.sessionGeneration += 1;
+    }
     this.sessionToken = sessionToken;
     this.userData = userData ? { ...userData, expiresAt } : null;
     if (_storage) {
@@ -116,6 +202,10 @@ class ApiService {
   }
 
   clearSession() {
+    const storedToken = _storage ? _storage.getItem(SESSION_TOKEN_KEY) : null;
+    if (this.sessionToken !== null || storedToken !== null) {
+      this.sessionGeneration += 1;
+    }
     this.sessionToken = null;
     this.userData = null;
     if (_storage) {
@@ -123,11 +213,34 @@ class ApiService {
     }
   }
 
+  invalidateSession(
+    reason = 'Session is no longer valid',
+    requestSession = this.captureSession(),
+  ) {
+    if (!this.isSessionCurrent(requestSession)) return false;
+    const hadSession = Boolean(this.sessionToken);
+    this.clearSession();
+    if (
+      hadSession
+      && typeof window !== 'undefined'
+      && typeof window.dispatchEvent === 'function'
+    ) {
+      const detail = { reason, status: 401 };
+      const event = typeof CustomEvent === 'function'
+        ? new CustomEvent(SESSION_INVALIDATED_EVENT, { detail })
+        : { type: SESSION_INVALIDATED_EVENT, detail };
+      window.dispatchEvent(event);
+    }
+    return hadSession;
+  }
+
   syncSessionFromStorage() {
     if (!_storage) return this.sessionToken;
     const storedToken = _storage.getItem(SESSION_TOKEN_KEY);
-    if (storedToken && storedToken !== this.sessionToken) {
+    if (storedToken !== this.sessionToken) {
       this.sessionToken = storedToken;
+      this.userData = null;
+      this.sessionGeneration += 1;
     }
     return this.sessionToken;
   }
@@ -189,32 +302,35 @@ class ApiService {
   async verifySession() {
     this.syncSessionFromStorage();
     if (!this.sessionToken)
-      return { success: false, error: "No authentication token" };
+      return { success: false, error: "No authentication token", status: 401 };
     if (this.isSessionExpired()) {
-      this.clearSession();
-      return { success: false, error: "Session expired" };
+      this.invalidateSession("Session expired");
+      return { success: false, error: "Session expired", status: 401 };
     }
     const result = await this.request('/auth/verify');
     if (result.success && result.data?.user)
       this.setSession(
         this.sessionToken,
         result.data.user,
-        this.userData?.expiresAt
+        result.data?.session?.expires_at
+          || result.data?.session?.expiresAt
+          || this.userData?.expiresAt
       );
     return result;
   }
 
   async getProfile() {
+    const requestSession = this.captureSession();
     const res = await fetch(`${API_BASE_URL}/auth/profile`, {
       method: "GET",
-      headers: this.getHeaders(),
+      headers: this.getHeaders(requestSession),
     });
 
     if (res.status === 404) {
       return { success: true, data: { user: null, profile: null } };
     }
 
-    return this.handleResponse(res);
+    return this.handleResponse(res, requestSession);
   }
 
   // ==================== ASSESSMENT METHODS ====================
@@ -282,51 +398,6 @@ class ApiService {
     return this.request('/analytics/dashboard/entrepreneur-profile');
   }
 
-  /**
-   * Get personalized principle recommendations
-   * @param {Object} data - Recommendation parameters
-   */
-  async getRecommendations(data) {
-    return this.request('/principles/recommendations', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  /**
-   * Fetch entrepreneurship principles
-   * @param {Object} params - Filter options
-   * @param {string} [params.category] - Principle category
-   * @param {string} [params.stage] - Business stage
-   * @param {number} [params.limit] - Max number of results
-   * @returns {Promise<Array>} List of principles
-   */
-  async getPrinciples(params = {}) {
-    const query = new URLSearchParams(params).toString();
-    const endpoint = query ? `/principles?${query}` : `/principles`;
-    return this.request(endpoint);
-  }
-
-  /**
-   * Get assessment statistics
-   * @returns {Promise<Object>} Assessment statistics
-   */
-  async getAssessmentStatistics() {
-    return this.request('/analytics/dashboard/assessment-stats');
-  }
-
-  async searchPrinciples(query, limit = 5) {
-    return this.getPrinciples({ search: query, limit });
-  }
-
-  async getCategories() {
-    return this.request('/principles/categories');
-  }
-
-  async getStages() {
-    return this.request('/principles/stages');
-  }
-
   // ==================== DATA IMPORT METHODS ====================
 
   /**
@@ -338,15 +409,16 @@ class ApiService {
     try {
       const formData = new FormData();
       if (file) formData.append('file', file);
-      const headers = this.sessionToken
-        ? { Authorization: `Bearer ${this.sessionToken}` }
+      const requestSession = this.captureSession();
+      const headers = requestSession.token
+        ? { Authorization: `Bearer ${requestSession.token}` }
         : {};
       const res = await fetch(`${API_BASE_URL}/data/import/resume`, {
         method: 'POST',
         headers,
         body: formData,
       });
-      return this.handleResponse(res);
+      return this.handleResponse(res, requestSession);
     } catch (error) {
       return { success: false, error: error.message };
     }
@@ -367,7 +439,7 @@ class ApiService {
    * @returns {string|null} Current session token
    */
   getSessionToken() {
-    return this.sessionToken;
+    return this.captureSession().token;
   }
 
   /**
@@ -389,12 +461,13 @@ class ApiService {
    * @returns {Promise<{success: boolean, report: Object}>}
    */
   async getInsightsReport(refresh = false) {
-    const qs = refresh ? '?refresh=1' : '';
-    const res = await fetch(`${API_BASE_URL}/ai/insights-report${qs}`, {
-      method: 'GET',
-      headers: this.getHeaders(),
+    const requestSession = this.captureSession();
+    const res = await fetch(`${API_BASE_URL}/ai/insights-report`, {
+      method: 'POST',
+      headers: this.getHeaders(requestSession),
+      body: JSON.stringify({ refresh }),
     });
-    return this.handleResponse(res);
+    return this.handleResponse(res, requestSession);
   }
 
   /**
@@ -402,15 +475,16 @@ class ApiService {
    * Called immediately after phase completion.
    *
    * @param {string} phaseId - e.g. 'self_discovery'
-   * @returns {Promise<{success: boolean, summary: Object}>}
+   * @returns {Promise<{success: boolean, data: {success: boolean, summary: Object}}>}
    */
   async getPhaseAISummary(phaseId) {
+    const requestSession = this.captureSession();
     const res = await fetch(`${API_BASE_URL}/ai/phase-summary`, {
       method: 'POST',
-      headers: this.getHeaders(),
+      headers: this.getHeaders(requestSession),
       body: JSON.stringify({ phase_id: phaseId }),
     });
-    return this.handleResponse(res);
+    return this.handleResponse(res, requestSession);
   }
 
   /**
@@ -446,16 +520,24 @@ class ApiService {
   }
 
   // ── Shorthand HTTP helpers ──────────────────────────────────────────────────
-  async get(endpoint) {
-    return this.request(endpoint, { method: 'GET' });
+  async get(endpoint, options = {}) {
+    return this.request(endpoint, { ...options, method: 'GET' });
   }
 
-  async post(endpoint, body) {
-    return this.request(endpoint, { method: 'POST', body: JSON.stringify(body) });
+  async post(endpoint, body, options = {}) {
+    return this.request(endpoint, {
+      ...options,
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   }
 
-  async patch(endpoint, body) {
-    return this.request(endpoint, { method: 'PATCH', body: JSON.stringify(body) });
+  async patch(endpoint, body, options = {}) {
+    return this.request(endpoint, {
+      ...options,
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
   }
 
   async put(endpoint, body) {
@@ -469,12 +551,5 @@ class ApiService {
 
 // Create and export a singleton instance
 const apiService = new ApiService();
-
-// Auto-verify session on initialization if token exists
-if (apiService.isAuthenticated()) {
-  apiService.verifySession().then((res) => {
-    if (!res.success) apiService.clearSession();
-  });
-}
 
 export default apiService;

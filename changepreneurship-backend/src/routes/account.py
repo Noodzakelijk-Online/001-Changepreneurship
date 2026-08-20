@@ -1,11 +1,14 @@
 """Account management routes ΓÇö change password, update username."""
 from flask import Blueprint, request, jsonify, current_app
+from sqlalchemy import select
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from src.models.assessment import User, db
+from src.models.assessment import User, UserSession, db
 from src.services.auth_service import AuthService
+from src.services.owner_audit_service import record_owner_event
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.redis_client import delete_session_cache
 
 account_bp = Blueprint('account', __name__)
 auth_service = AuthService()
@@ -40,13 +43,57 @@ def change_password():
         return jsonify({'error': 'New password must differ from the current password'}), 422
 
     try:
-        user.password_hash = generate_password_hash(new_password)
+        locked_user = db.session.scalar(
+            select(User)
+            .where(User.id == user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            not locked_user
+            or locked_user.password_hash == 'DELETED'
+            or not check_password_hash(
+                locked_user.password_hash,
+                current_password,
+            )
+        ):
+            db.session.rollback()
+            return jsonify({'error': 'Current password is incorrect'}), 401
+
+        sessions = UserSession.query.filter_by(user_id=user.id).all()
+        session_tokens = [session.session_token for session in sessions]
+        revoked_session_count = 0
+        for session in sessions:
+            if session.is_active:
+                session.is_active = False
+                revoked_session_count += 1
+        locked_user.password_hash = generate_password_hash(new_password)
+        record_owner_event(
+            user_id=locked_user.id,
+            event_type='account.password_changed',
+            resource_type='user',
+            resource_id=locked_user.id,
+            metadata={
+                'changed_fields': ['password_hash'],
+                'revoked_session_count': revoked_session_count,
+            },
+        )
         db.session.commit()
+        for token in session_tokens:
+            delete_session_cache(token)
         current_app.logger.info('[Account] Password changed for user %s', user.id)
-        return jsonify({'success': True, 'message': 'Password changed successfully'})
-    except Exception:
+        return jsonify({
+            'success': True,
+            'message': 'Password changed successfully. Sign in again.',
+            'reauthentication_required': True,
+        })
+    except Exception as exc:
         db.session.rollback()
-        current_app.logger.exception('[Account] change_password error user_id=%d', user.id)
+        current_app.logger.error(
+            '[Account] change_password error user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to update password'}), 500
 
 
@@ -72,15 +119,29 @@ def update_me():
     if len(new_username) > 64:
         return jsonify({'error': 'Username must be 64 characters or fewer'}), 422
 
+    if new_username == user.username:
+        return jsonify({'success': True, 'user': user.to_dict()})
+
     conflict = User.query.filter(User.username == new_username, User.id != user.id).first()
     if conflict:
         return jsonify({'error': 'Username is already taken'}), 409
 
     try:
         user.username = new_username
+        record_owner_event(
+            user_id=user.id,
+            event_type='account.profile_updated',
+            resource_type='user',
+            resource_id=user.id,
+            metadata={'changed_fields': ['username']},
+        )
         db.session.commit()
         return jsonify({'success': True, 'user': user.to_dict()})
-    except Exception:
+    except Exception as exc:
         db.session.rollback()
-        current_app.logger.exception('[Account] update_me error user_id=%d', user.id)
+        current_app.logger.error(
+            '[Account] update_me error user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to update profile'}), 500

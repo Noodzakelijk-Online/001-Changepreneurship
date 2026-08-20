@@ -11,12 +11,25 @@ from flask import Blueprint, jsonify, request
 
 from src.models.credits import CREDIT_VALUE_EUR, MARKUP_MULTIPLIER
 from src.services import credit_service
-from src.services.stripe_checkout_service import StripeCheckoutError, StripeCheckoutService
+from src.services.stripe_checkout_service import (
+    StripeCheckoutConflictError,
+    StripeCheckoutError,
+    StripeCheckoutReconciliationError,
+    StripeCheckoutService,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.public_error import public_error_message
 
 logger = logging.getLogger(__name__)
 billing_bp = Blueprint("billing", __name__)
+_CREDIT_VALIDATION_ERRORS = frozenset({
+    (
+        "credits must be an integer between "
+        f"{StripeCheckoutService.MIN_CREDITS} and "
+        f"{StripeCheckoutService.MAX_CREDITS}"
+    ),
+})
 
 
 def _usage_payload(user_id: int) -> dict:
@@ -46,9 +59,16 @@ def get_usage():
         return jsonify(error), code
     try:
         return jsonify(_usage_payload(user.id)), 200
-    except Exception:
-        logger.exception("[billing] get_usage failed for user_id=%d", user.id)
-        return jsonify({"error": "Failed to load usage information"}), 500
+    except Exception as exc:
+        logger.error(
+            "[billing] get_usage failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            "error": "Failed to load usage information",
+            "error_code": "BILLING_USAGE_UNAVAILABLE",
+        }), 500
 
 
 @billing_bp.route("/billing/subscription", methods=["GET"])
@@ -68,14 +88,46 @@ def create_credit_checkout():
     body = request.get_json(silent=True) or {}
     credits = body.get("credits")
     try:
-        checkout = StripeCheckoutService.create_session(user.id, getattr(user, "email", None), credits)
+        checkout = StripeCheckoutService.create_session(user.id, credits)
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
+        return jsonify({
+            "error": public_error_message(
+                exc,
+                _CREDIT_VALIDATION_ERRORS,
+                "Invalid credit checkout request",
+            ),
+            "error_code": "INVALID_CREDIT_AMOUNT",
+        }), 400
+    except StripeCheckoutConflictError as exc:
+        logger.info(
+            "[billing] Stripe checkout conflict user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            "error": "A credit checkout is already in progress",
+            "error_code": "CREDIT_CHECKOUT_CONFLICT",
+        }), 409
     except StripeCheckoutError as exc:
-        return jsonify({"error": str(exc)}), 503
-    except Exception:
-        logger.exception("[billing] Stripe checkout creation failed for user_id=%d", user.id)
-        return jsonify({"error": "Could not create secure checkout"}), 502
+        logger.warning(
+            "[billing] Stripe checkout unavailable user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            "error": "Credit checkout is temporarily unavailable",
+            "error_code": "CREDIT_CHECKOUT_UNAVAILABLE",
+        }), 503
+    except Exception as exc:
+        logger.error(
+            "[billing] Stripe checkout creation failed user_id=%s error_type=%s",
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            "error": "Could not create secure checkout",
+            "error_code": "CREDIT_CHECKOUT_FAILED",
+        }), 502
     return jsonify({"checkout": checkout}), 201
 
 
@@ -86,33 +138,33 @@ def stripe_webhook():
     try:
         event = StripeCheckoutService.construct_event(request.get_data(), request.headers.get("Stripe-Signature"))
     except (ValueError, StripeCheckoutError) as exc:
-        return jsonify({"error": str(exc)}), 400
-    except Exception:
-        logger.warning("[billing] Stripe webhook signature verification failed")
-        return jsonify({"error": "Invalid Stripe webhook"}), 400
-
-    if event.get("type") != "checkout.session.completed":
-        return jsonify({"received": True}), 200
-    session = event.get("data", {}).get("object", {})
-    metadata = session.get("metadata") or {}
-    try:
-        if session.get("payment_status") != "paid" or session.get("mode") != "payment":
-            raise ValueError("Checkout payment is not complete")
-        if metadata.get("kind") != "venture_credit_replenishment":
-            raise ValueError("Unexpected checkout type")
-        user_id = int(metadata["user_id"])
-        credits = int(metadata["credits"])
-        expected_cents = StripeCheckoutService.price_cents(credits)
-        if session.get("currency") != "eur" or int(session.get("amount_total") or 0) != expected_cents:
-            raise ValueError("Checkout amount does not match requested credits")
-        _entry, created = credit_service.grant_paid_credits(
-            user_id=user_id,
-            credits=credits,
-            amount_eur=expected_cents / 100,
-            provider="stripe",
-            provider_reference=session["id"],
+        logger.warning(
+            "[billing] Stripe webhook rejected error_type=%s",
+            type(exc).__name__,
         )
-    except (KeyError, TypeError, ValueError) as exc:
-        logger.warning("[billing] rejected Stripe completion: %s", exc)
-        return jsonify({"error": "Invalid completed checkout"}), 400
-    return jsonify({"received": True, "credited": created}), 200
+        return jsonify({
+            "error": "Invalid Stripe webhook",
+            "error_code": "INVALID_STRIPE_WEBHOOK",
+        }), 400
+    except Exception as exc:
+        logger.warning(
+            "[billing] Stripe webhook signature verification failed error_type=%s",
+            type(exc).__name__,
+        )
+        return jsonify({
+            "error": "Invalid Stripe webhook",
+            "error_code": "INVALID_STRIPE_WEBHOOK",
+        }), 400
+
+    try:
+        result = StripeCheckoutService.reconcile_event(event)
+    except StripeCheckoutReconciliationError as exc:
+        logger.error(
+            "[billing] Stripe webhook reconciliation deferred error_type=%s",
+            type(exc).__name__,
+        )
+        return jsonify({
+            "error": "Stripe checkout reconciliation is pending",
+            "error_code": "STRIPE_RECONCILIATION_PENDING",
+        }), 500
+    return jsonify(result), 200

@@ -26,7 +26,12 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.models.assessment import db, Assessment, AssessmentResponse
+from src.models.assessment import (
+    db,
+    Assessment,
+    AssessmentResponse,
+    lock_user_rows_for_update,
+)
 from src.models.user_action import UserAction, BlockerEvent
 from src.models.venture_record import VentureRecord, EVIDENCE_STRENGTH_ORDER
 from src.models.ecosystem import VentureStateSnapshot, EvidenceLedgerEntry
@@ -94,13 +99,52 @@ class VentureStateService:
           - after every evidence add (via route hooks)
         """
         try:
+            # Refreshes are derived from mutable owner state. Serialize the
+            # build and snapshot write on the stable owner row so a slower
+            # refresh cannot overwrite a newer submission's state.
+            lock_user_rows_for_update({user_id})
             state = self._build_state(user_id)
             self._persist_snapshot(user_id, state)
             state['_cache_hit'] = False
             return state
-        except Exception:
-            logger.exception('[VentureState] compute failed for user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VentureState] compute failed user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return self._empty_state(user_id)
+
+    def compute_phase_gates_for_authorization(
+        self,
+        user_id: int,
+    ) -> Dict[str, Any]:
+        """Compute current gates without syncing artifacts or committing.
+
+        Write authorization calls this while holding the user's owner-row lock.
+        Keeping the read in the caller's transaction makes the gate verdict and
+        the subsequent owner mutation one serializable critical section.
+        """
+        try:
+            phase_gates, _venture_id = self._compute_phase_gates(
+                user_id,
+                sync_canonical_artifacts=False,
+                raise_on_evaluator_error=True,
+                enforce_current_blocks=True,
+                validate_evaluator_contract=True,
+            )
+            return {'phase_gates': phase_gates}
+        except Exception as exc:
+            logger.error(
+                '[VentureState] authorization gate computation failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
+            return {
+                'phase_gates': {},
+                '_error': 'Authorization gate computation failed',
+            }
 
     # ------------------------------------------------------------------
     # Internal: state assembly
@@ -284,7 +328,13 @@ class VentureStateService:
     # ------------------------------------------------------------------
 
     def _compute_phase_gates(
-        self, user_id: int
+        self,
+        user_id: int,
+        *,
+        sync_canonical_artifacts: bool = True,
+        raise_on_evaluator_error: bool = False,
+        enforce_current_blocks: bool = False,
+        validate_evaluator_contract: bool = False,
     ) -> Tuple[Dict[str, Any], Optional[int]]:
         """
         Returns (phase_gates_dict, active_venture_id).
@@ -308,11 +358,17 @@ class VentureStateService:
         # Older frontend flows could mark Phase 1 as 100% complete without
         # creating the canonical FounderReadinessProfile. Without this sync,
         # Phase 1 remains DRAFT_COMPLETE and Phase 2 stays locked forever.
-        try:
-            from src.services.assessment_to_canonical_artifact_sync import AssessmentToCanonicalArtifactSyncService
-            AssessmentToCanonicalArtifactSyncService().sync_all(user_id)
-        except Exception:
-            logger.warning('[VentureState] canonical artifact sync failed before gate evaluation')
+        if sync_canonical_artifacts:
+            try:
+                from src.services.assessment_to_canonical_artifact_sync import (
+                    AssessmentToCanonicalArtifactSyncService,
+                )
+                AssessmentToCanonicalArtifactSyncService().sync_all(user_id)
+            except Exception:
+                logger.warning(
+                    '[VentureState] canonical artifact sync failed before '
+                    'gate evaluation'
+                )
 
         assessments = Assessment.query.filter_by(user_id=user_id).all()
         assessment_map = {a.phase_id: a for a in assessments}
@@ -331,7 +387,48 @@ class VentureStateService:
             gate_verdicts = PhaseGateEvaluator().evaluate_all(user_id, venture_id)
         except Exception:
             logger.warning('[VentureState] PhaseGateEvaluator failed, using empty verdicts')
+            if raise_on_evaluator_error:
+                raise
             gate_verdicts = {}
+
+        if validate_evaluator_contract:
+            if not isinstance(gate_verdicts, dict):
+                raise ValueError('Gate evaluator returned a non-object result')
+            for phase_order in range(1, 8):
+                if phase_order not in gate_verdicts:
+                    raise ValueError(
+                        f'Gate evaluator omitted phase {phase_order}'
+                    )
+                phase_verdict = gate_verdicts[phase_order]
+                if not isinstance(phase_verdict, dict):
+                    raise ValueError(
+                        f'Gate evaluator returned an invalid phase '
+                        f'{phase_order} verdict'
+                    )
+                if type(phase_verdict.get('blocked')) is not bool:
+                    raise ValueError(
+                        f'Gate evaluator returned invalid blocked state for '
+                        f'phase {phase_order}'
+                    )
+                if (
+                    'validated' not in phase_verdict
+                    or (
+                        phase_verdict['validated'] is not None
+                        and type(phase_verdict['validated']) is not bool
+                    )
+                ):
+                    raise ValueError(
+                        f'Gate evaluator returned invalid validated state for '
+                        f'phase {phase_order}'
+                    )
+                if (
+                    'evaluation_error' in phase_verdict
+                    and type(phase_verdict['evaluation_error']) is not bool
+                ):
+                    raise ValueError(
+                        f'Gate evaluator returned invalid evaluation error '
+                        f'state for phase {phase_order}'
+                    )
 
         gates: Dict[str, Any] = {}
         prev_completed = True  # Phase 1 is always unlocked
@@ -371,7 +468,11 @@ class VentureStateService:
                     'Gate evaluation error — contact support or retry'
                 ])
 
-            elif verdict.get('blocked') and not locked and not form_complete:
+            elif (
+                verdict.get('blocked')
+                and not locked
+                and (enforce_current_blocks or not form_complete)
+            ):
                 locked = True
                 lock_reason = verdict.get('reason')
                 unlock_conditions = verdict.get('unlock_conditions', [])
@@ -444,16 +545,12 @@ class VentureStateService:
         self, user_id: int, venture_id: Optional[int]
     ) -> bool:
         """
-        Returns True if user has ≥1 EvidenceLedgerEntry with DIRECT or BEHAVIORAL strength.
+        Returns True if user has fresh DIRECT or BEHAVIORAL evidence.
         CEO rule: AI research (strength=AI_RESEARCH) does NOT count for Phase 4 gate.
         S1-3 fix: query by user_id only (same as evidence API route and EvidenceAnalysisService).
         """
         for item in EvidenceLedgerEntry.query.filter_by(user_id=user_id).all():
-            try:
-                idx = EVIDENCE_STRENGTH_ORDER.index(item.strength)
-            except ValueError:
-                idx = 0
-            if idx >= PHASE4_MIN_EVIDENCE_STRENGTH:
+            if item.counts_for_direct_gate:
                 return True
         return False
 
@@ -545,6 +642,7 @@ class VentureStateService:
         items = EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
 
         by_strength = {s: 0 for s in EVIDENCE_STRENGTH_ORDER}
+        fresh_by_strength = {s: 0 for s in EVIDENCE_STRENGTH_ORDER}
         stale_count = 0
         now = datetime.utcnow()
         for item in items:
@@ -553,10 +651,12 @@ class VentureStateService:
             stale_at = getattr(item, 'stale_at', None)
             if stale_at and stale_at <= now:
                 stale_count += 1
+            elif item.strength in fresh_by_strength:
+                fresh_by_strength[item.strength] += 1
 
         total = len(items)
         strong = sum(
-            by_strength.get(s, 0)
+            fresh_by_strength.get(s, 0)
             for s in ('DIRECT', 'BEHAVIORAL')
         )
         return {
@@ -565,8 +665,8 @@ class VentureStateService:
             'by_strength': by_strength,
             'has_direct_evidence': strong > 0,
             # T3: explicit named fields for canonical summary
-            'direct_count': by_strength.get('DIRECT', 0),
-            'behavioral_count': by_strength.get('BEHAVIORAL', 0),
+            'direct_count': fresh_by_strength.get('DIRECT', 0),
+            'behavioral_count': fresh_by_strength.get('BEHAVIORAL', 0),
             'ai_research_count': by_strength.get('AI_RESEARCH', 0),
             'stale_count': stale_count,
             # T3-fix: populated in _build_state after missing_evidence is computed
@@ -852,7 +952,12 @@ class VentureStateService:
             from src.services.founder_operating_matrix_service import FounderOperatingMatrixService
             return FounderOperatingMatrixService().compute(user_id)
         except Exception as exc:
-            logger.exception('[VentureState] founder matrix failed user_id=%d', user_id)
+            logger.error(
+                '[VentureState] founder matrix failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {
                 'version': 'v1',
                 'primary_overlay': 'unknown_hybrid',
@@ -1112,7 +1217,10 @@ class VentureStateService:
             """Build canonical next-responsible-action object."""
             import hashlib, json as _json
             stable_key = f"{type_}:{extra.get('phase_id') or extra.get('phase', '')}"
-            nra_id = hashlib.md5(stable_key.encode()).hexdigest()[:12]
+            nra_id = hashlib.md5(
+                stable_key.encode(),
+                usedforsecurity=False,
+            ).hexdigest()[:12]
             return {
                 'id': nra_id,
                 'type': type_,
@@ -1263,10 +1371,12 @@ class VentureStateService:
                     readiness=pj.get('readiness', {}),
                     source='POST_JOURNEY_DECISION_ENGINE',
                 )
-            except Exception:
-                logger.exception(
+            except Exception as exc:
+                logger.error(
                     '[VentureState] PostJourneyDecisionService failed for user_id=%d, '
-                    'falling back to POST_JOURNEY_REVIEW_REQUIRED', user_id
+                    'error_type=%s; falling back to POST_JOURNEY_REVIEW_REQUIRED',
+                    user_id,
+                    type(exc).__name__,
                 )
                 return _nra(
                     'POST_JOURNEY_REVIEW_REQUIRED',
@@ -1413,8 +1523,13 @@ class VentureStateService:
             snapshot.computed_at = datetime.utcnow()
 
             db.session.commit()
-        except Exception:
-            logger.exception('[VentureState] Failed to persist snapshot user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[VentureState] Failed to persist snapshot '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             db.session.rollback()
 
     def _is_fresh(self, snapshot: VentureStateSnapshot) -> bool:

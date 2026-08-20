@@ -1,0 +1,22 @@
+# Exact historical false positives reviewed during Phase 116. Keep these
+# fingerprints narrow so later findings in the same files and rules still fail.
+04ca100c802253be594f020a3c84de1e5d14ab2d:changepreneurship-backend/src/services/mentor_source_router.py:generic-api-key:330
+23eaab94f23b74a6178525c4f03f4a9aac692ec2:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:103
+23eaab94f23b74a6178525c4f03f4a9aac692ec2:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:112
+23eaab94f23b74a6178525c4f03f4a9aac692ec2:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:52
+23eaab94f23b74a6178525c4f03f4a9aac692ec2:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:61
+23eaab94f23b74a6178525c4f03f4a9aac692ec2:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:83
+23eaab94f23b74a6178525c4f03f4a9aac692ec2:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:94
+5970e50ba265e7fcc216d703e8c0577dfac68f66:changepreneurship-backend/src/services/mentor_source_router.py:generic-api-key:330
+7027d75218da0fa1895b42ee6a303acacd8940e6:changepreneurship-backend/create_realistic_user.py:generic-api-key:557
+99ff46e6822382209305920691e1c4fda757e782:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:103
+99ff46e6822382209305920691e1c4fda757e782:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:112
+99ff46e6822382209305920691e1c4fda757e782:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:52
+99ff46e6822382209305920691e1c4fda757e782:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:61
+99ff46e6822382209305920691e1c4fda757e782:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:83
+99ff46e6822382209305920691e1c4fda757e782:changepreneurship-backend/MVP_INFRASTRUCTURE_TESTING.md:curl-auth-header:94
+ae5340f7c35ec8bf855ce6b61c9e01ffab1b450f:changepreneurship-backend/create_realistic_user.py:generic-api-key:557
+cd4e50602ca599f167bf0d6299b3521a86d8e456:.github/workflows/ci.yml:generic-api-key:60
+cd4e50602ca599f167bf0d6299b3521a86d8e456:.github/workflows/ci.yml:generic-api-key:76
+cd4e50602ca599f167bf0d6299b3521a86d8e456:changepreneurship-backend/tests/test_deployment_config.py:generic-api-key:59
+cd4e50602ca599f167bf0d6299b3521a86d8e456:changepreneurship-backend/tests/test_production_config.py:generic-api-key:11

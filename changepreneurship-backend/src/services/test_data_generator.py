@@ -2,10 +2,13 @@
 Test Data Creation for Executive Summary Dashboard
 Creates sample assessment data to demonstrate AI functionality
 """
-import json
+import logging
 from datetime import datetime, timedelta
 from ..models.assessment import db, User, Assessment, AssessmentResponse
 from ..utils.test_fixtures import require_non_production_test_helpers
+
+logger = logging.getLogger(__name__)
+
 
 class TestDataGenerator:
     """
@@ -24,7 +27,7 @@ class TestDataGenerator:
             # Check if user already exists
             existing_user = self.session.query(User).filter_by(username=username).first()
             if existing_user:
-                print(f"Test user {username} already exists, updating data...")
+                logger.info("Dashboard test fixture already exists")
                 return existing_user
             
             # Create new test user (let DB assign auto-increment ID)
@@ -37,11 +40,14 @@ class TestDataGenerator:
             self.session.add(test_user)
             self.session.commit()
             
-            print(f"Created test user: {username} (ID: {test_user.id})")
+            logger.info("Dashboard test fixture user created")
             return test_user
             
-        except Exception as e:
-            print(f"Error creating test user: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Dashboard test fixture user creation failed (error_type=%s)",
+                type(exc).__name__,
+            )
             self.session.rollback()
             return None
     
@@ -123,12 +129,15 @@ class TestDataGenerator:
                 )
                 
                 created_assessments.append(assessment)
-                print(f"Created/updated assessment: {phase_data['phase_name']}")
+                logger.info("Dashboard assessment fixture created or updated")
             
             return created_assessments
             
-        except Exception as e:
-            print(f"Error creating assessments: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Dashboard assessment fixture creation failed (error_type=%s)",
+                type(exc).__name__,
+            )
             self.session.rollback()
             return []
     
@@ -162,10 +171,16 @@ class TestDataGenerator:
                 self.session.add(response)
             
             self.session.commit()
-            print(f"Created {response_count} responses for {phase_name}")
+            logger.info(
+                "Dashboard response fixtures created (count=%d)",
+                response_count,
+            )
             
-        except Exception as e:
-            print(f"Error creating responses: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Dashboard response fixture creation failed (error_type=%s)",
+                type(exc).__name__,
+            )
             self.session.rollback()
     
     def _get_response_templates(self, phase_name):
@@ -286,7 +301,7 @@ class TestDataGenerator:
         Create complete test scenario with user and assessments
         """
         try:
-            print("Creating comprehensive test data for Executive Summary Dashboard...")
+            logger.info("Creating dashboard test fixture")
             
             # Create test user
             test_user = self.create_test_user('executive_test_user')
@@ -298,16 +313,18 @@ class TestDataGenerator:
             if not assessments:
                 return False
             
-            print(f"✅ Successfully created test scenario:")
-            print(f"   - User: {test_user.username} (ID: {test_user.id})")
-            print(f"   - Assessments: {len(assessments)}")
-            print(f"   - Total responses: {sum(len(a.responses) for a in assessments) if hasattr(assessments[0], 'responses') else 'N/A'}")
-            print(f"   - Average completion: {sum(a.progress_percentage for a in assessments) / len(assessments):.1f}%")
+            logger.info(
+                "Dashboard test fixture created (assessments=%d)",
+                len(assessments),
+            )
             
             return test_user.id  # Return user ID for dashboard testing
             
-        except Exception as e:
-            print(f"Error creating complete test scenario: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Dashboard test fixture creation failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return False
     
     def cleanup_test_data(self, username='executive_test_user'):
@@ -321,13 +338,16 @@ class TestDataGenerator:
             if test_user:
                 self.session.delete(test_user)
                 self.session.commit()
-                print(f"✅ Cleaned up test data for user: {username}")
+                logger.info("Dashboard test fixture removed")
                 return True
             else:
-                print(f"No test user found: {username}")
+                logger.info("Dashboard test fixture cleanup skipped: user not found")
                 return False
                 
-        except Exception as e:
-            print(f"Error cleaning up test data: {str(e)}")
+        except Exception as exc:
+            logger.warning(
+                "Dashboard test fixture cleanup failed (error_type=%s)",
+                type(exc).__name__,
+            )
             self.session.rollback()
             return False

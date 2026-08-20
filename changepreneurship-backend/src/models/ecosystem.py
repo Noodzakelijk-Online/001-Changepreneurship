@@ -113,7 +113,6 @@ class EvidenceLedgerEntry(db.Model):
 
     EvidenceItem (in venture_record.py) is a lightweight note attached to a VentureRecord.
     EvidenceLedgerEntry is the authoritative record for Sprint E3 Evidence Ledger:
-    - tracks external validation (who, when)
     - tracks decision impact (does this change the recommendation?)
     - tracks freshness (stale_at computed from collected_at + type-specific expiry)
     - associates with a specific phase
@@ -124,7 +123,18 @@ class EvidenceLedgerEntry(db.Model):
     """
     __tablename__ = 'evidence_ledger_entry'
     __table_args__ = (
+        db.CheckConstraint(
+            'externally_validated = false AND validated_by IS NULL',
+            name='ck_evidence_ledger_no_self_validation',
+        ),
         db.Index('ix_evidence_ledger_entry_user_created_at', 'user_id', 'created_at'),
+        db.Index(
+            'ix_evidence_ledger_entry_user_venture_created_id',
+            'user_id',
+            'venture_id',
+            'created_at',
+            'id',
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -147,9 +157,10 @@ class EvidenceLedgerEntry(db.Model):
     source_url = db.Column(db.Text, nullable=True)
     collected_at = db.Column(db.Date, nullable=True)
 
-    # External validation
+    # Legacy columns kept inert until a complete authenticated reviewer workflow
+    # replaces them. Founder-entered names must never become trusted provenance.
     externally_validated = db.Column(db.Boolean, nullable=False, default=False)
-    validated_by = db.Column(db.String(200), nullable=True)  # e.g. "Mentor: John Doe"
+    validated_by = db.Column(db.String(200), nullable=True)
 
     # Decision impact
     changes_decision = db.Column(db.Boolean, nullable=True)   # NULL = not yet evaluated
@@ -203,7 +214,6 @@ class EvidenceLedgerEntry(db.Model):
     def evidence_status(self) -> str:
         """
         Canonical evidence status per canonical_state_contract.md §Evidence Status.
-        VALIDATED   — externally_validated=True (regardless of strength)
         VALIDATING  — DIRECT or BEHAVIORAL (counts for direct evidence gate)
         SUPPORTING  — INDIRECT
         INFORMING   — DESK_RESEARCH or AI_RESEARCH
@@ -212,14 +222,12 @@ class EvidenceLedgerEntry(db.Model):
         """
         if self.is_stale:
             return 'STALE'
-        if self.externally_validated:
-            return 'VALIDATED'
         return self._EVIDENCE_STATUS_MAP.get(self.strength or 'BELIEF', 'WEAK')
 
     @property
     def counts_for_direct_gate(self) -> bool:
         """True if this evidence counts toward the DIRECT evidence gate."""
-        return self.evidence_status in ('VALIDATING', 'VALIDATED')
+        return self.evidence_status == 'VALIDATING'
 
     def to_dict(self):
         return {
@@ -236,8 +244,6 @@ class EvidenceLedgerEntry(db.Model):
             'description': self.description,
             'source_url': self.source_url,
             'collected_at': self.collected_at.isoformat() if self.collected_at else None,
-            'externally_validated': self.externally_validated,
-            'validated_by': self.validated_by,
             'changes_decision': self.changes_decision,
             'decision_impact_note': self.decision_impact_note,
             'stale_at': self.stale_at.isoformat() if self.stale_at else None,

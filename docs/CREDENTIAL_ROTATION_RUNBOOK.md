@@ -26,7 +26,9 @@ After verification and the rollback window, revoke the old credential at its pro
 
 ## Credential-specific notes
 
-- Rotate `SECRET_KEY`, database, Redis, and Caddy credentials through the deployment secret store; restart the affected service after each change.
+- Workspace invitation email lookups are domain-separated HMACs derived from the stable `ENCRYPTION_KEY`, not `SECRET_KEY`. Before the first `SECRET_KEY` rotation on an older deployment, run the owner-lifecycle migration while the previous `SECRET_KEY` and the intended stable `ENCRYPTION_KEY` are still loaded; it re-keys invitations that match retained users and expires/redacts unmatched legacy invitations. Verify invitation create/accept/revoke plus account erasure, then rotate `SECRET_KEY` without changing `ENCRYPTION_KEY` in the same release.
+- Rotate `SECRET_KEY`, database, Redis, and Caddy credentials through the deployment secret store; restart the affected service after each change. Rotating `SECRET_KEY` no longer invalidates current invitation recipient lookups after the migration above.
+- Treat `ENCRYPTION_KEY` replacement as a separately planned data migration, not an ordinary restart: changing it without migrating data makes retained external-account tokens unreadable and changes invitation lookup HMACs. Keep it stable, recoverable, and separate from routine `SECRET_KEY` rotation.
 - Rotate LLM/provider keys one provider at a time. Keep configured price inputs current before enabling any live provider key.
 - Rotate `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` together with a signed test event; never fulfil credits from a browser redirect.
 - Rotate external connection OAuth tokens through the provider connection flow; revoke the old token once the replacement is verified.

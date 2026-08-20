@@ -35,10 +35,48 @@ function canonicalState(body) {
   return body?.venture_state || body || {}
 }
 
+async function waitForWorkerExecution(page, actionId) {
+  await expect.poll(async () => {
+    const response = await page.request.post(`/api/v1/actions/${actionId}/execute`, {
+      headers: headersFor(),
+      data: JSON.stringify({}),
+    })
+    if (!response.ok()) return `HTTP_${response.status()}`
+    return (await response.json()).action?.approval_status
+  }, {
+    message: `leased worker must finish action ${actionId}`,
+    timeout: 20_000,
+    intervals: [250, 500, 1_000],
+  }).toBe('EXECUTED')
+}
+
+async function createLedgerEntry(page, summary) {
+  const response = await page.request.post('/api/v1/evidence/ledger', {
+    headers: headersFor(),
+    data: JSON.stringify({
+      entry_type: 'CUSTOMER_INTERVIEW',
+      summary,
+      confidence_level: 'MEDIUM',
+      source_url: null,
+    }),
+  })
+  expect(
+    [200, 201],
+    `POST evidence/ledger got unexpected status ${response.status()}`,
+  ).toContain(response.status())
+
+  const body = await response.json()
+  expect(body.id, 'created ledger fixture must have an id').toBeTruthy()
+  expect(body.entry_type, 'created ledger fixture must keep its entry type').toBe(
+    'CUSTOMER_INTERVIEW',
+  )
+  return body
+}
+
 // =============================================================================
 // Suite CF-A — Onboarding intake
 // =============================================================================
-test.describe('Suite CF-A — Onboarding intake', () => {
+test.describe('@critical Suite CF-A — Onboarding intake', () => {
 
   test('CF-A1: POST /onboarding/intake returns 200 with snapshot', async ({ page }) => {
     const res = await page.request.post('/api/v1/onboarding/intake', {
@@ -87,7 +125,7 @@ test.describe('Suite CF-A — Onboarding intake', () => {
 // =============================================================================
 // Suite CF-B — Routing evaluate
 // =============================================================================
-test.describe('Suite CF-B — Routing evaluate (PathDecisionEngine Layer 1)', () => {
+test.describe('@critical Suite CF-B — Routing evaluate (PathDecisionEngine Layer 1)', () => {
 
   test('CF-B1: POST /routing/evaluate returns valid routing decision', async ({ page }) => {
     const res = await page.request.post('/api/v1/routing/evaluate', {
@@ -134,7 +172,7 @@ test.describe('Suite CF-B — Routing evaluate (PathDecisionEngine Layer 1)', ()
 // =============================================================================
 // Suite CF-C — Venture state + gate verdicts
 // =============================================================================
-test.describe('Suite CF-C — Venture state gate verdicts', () => {
+test.describe('@critical Suite CF-C — Venture state gate verdicts', () => {
 
   test('CF-C1: GET /venture/state returns phase_gates', async ({ page }) => {
     const res = await page.request.get('/api/v1/venture/state', {
@@ -183,7 +221,7 @@ test.describe('Suite CF-C — Venture state gate verdicts', () => {
 // =============================================================================
 // Suite CF-C0 — Runtime endpoint contract (S0 from next_sprint_steps.md)
 // =============================================================================
-test.describe('Suite CF-C0 — Runtime endpoint contract', () => {
+test.describe('@critical Suite CF-C0 — Runtime endpoint contract', () => {
 
   test('CF-C0-1: founder dashboard runtime endpoints return 2xx', async ({ page }) => {
     const endpoints = [
@@ -202,10 +240,10 @@ test.describe('Suite CF-C0 — Runtime endpoint contract', () => {
     expect(res.ok(), `phase1 report must return 2xx, got ${res.status()}`).toBe(true)
 
     const body = await res.json()
-    if (body.report === null) {
-      expect(body.message, 'empty phase1 report must explain missing profile').toBeTruthy()
-      return
-    }
+    expect(
+      body.report === null,
+      'deterministic demo_full fixture must include a concrete phase1 profile',
+    ).toBe(false)
 
     expect(body, 'phase1 report must expose recommended_route').toHaveProperty('recommended_route')
     expect(body, 'phase1 report must expose overall_readiness_level').toHaveProperty('overall_readiness_level')
@@ -225,7 +263,8 @@ test.describe('Suite CF-C0 — Runtime endpoint contract', () => {
 // =============================================================================
 // Suite CF-D — Action lifecycle
 // =============================================================================
-test.describe('Suite CF-D — Full action lifecycle', () => {
+test.describe('@critical @queue Suite CF-D — Full action lifecycle', () => {
+  test.describe.configure({ mode: 'serial' })
 
   let proposedActionId = null
 
@@ -233,8 +272,8 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
     const res = await page.request.post('/api/v1/actions/propose', {
       headers: headersFor(),
       data: JSON.stringify({
-        action_type: 'CUSTOMER_INTERVIEW',
-        title: 'CF-D test — customer interview',
+        action_type: 'SANDBOX_OUTREACH',
+        title: 'CF-D test — sandbox customer interview',
         rationale: 'Validate assumptions about target users',
         expected_outcome: 'Confirmation of pain point',
         effort_days: 3,
@@ -244,7 +283,7 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
     expect(res.ok(), `propose must return 2xx, got ${res.status()}`).toBe(true)
 
     const body = await res.json()
-    expect(body, 'must have id').toHaveProperty('id')
+    expect(body.id, 'must have a concrete action id').toBeTruthy()
     expect(body, 'must have approval_status').toHaveProperty('approval_status')
     expect(body.approval_status, 'new action must be PROPOSED').toBe('PROPOSED')
 
@@ -252,7 +291,7 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
   })
 
   test('CF-D2: GET /actions/pending lists the proposed action', async ({ page }) => {
-    test.skip(!proposedActionId, 'CF-D1 must pass first')
+    expect(proposedActionId, 'CF-D1 must provide an action id').toBeTruthy()
 
     const res = await page.request.get('/api/v1/actions/pending', {
       headers: headersFor(),
@@ -266,7 +305,7 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
   })
 
   test('CF-D3: POST /actions/:id/approve transitions to APPROVED', async ({ page }) => {
-    test.skip(!proposedActionId, 'CF-D1 must pass first')
+    expect(proposedActionId, 'CF-D1 must provide an action id').toBeTruthy()
 
     const res = await page.request.post(`/api/v1/actions/${proposedActionId}/approve`, {
       headers: headersFor(),
@@ -278,37 +317,50 @@ test.describe('Suite CF-D — Full action lifecycle', () => {
     expect(body.approval_status, 'must transition to APPROVED').toBe('APPROVED')
   })
 
-  test('CF-D4: POST /actions/:id/execute transitions to IN_PROGRESS or EXECUTED', async ({ page }) => {
-    test.skip(!proposedActionId, 'CF-D1 must pass first')
+  test('CF-D4: POST /actions/:id/execute returns 202 before worker execution', async ({ page }) => {
+    expect(proposedActionId, 'CF-D1 must provide an action id').toBeTruthy()
 
     const res = await page.request.post(`/api/v1/actions/${proposedActionId}/execute`, {
       headers: headersFor(),
       data: JSON.stringify({}),
     })
-    // execute may return 200 or 409 if already executed
-    expect([200, 201, 409], `execute got unexpected status ${res.status()}`).toContain(res.status())
+    expect(res.status(), 'live execute must return HTTP 202 Accepted').toBe(202)
+    const body = await res.json()
+    expect(['APPROVED', 'EXECUTING']).toContain(body.action?.approval_status)
+    expect(body.artifact?.execution_pending).toBe(true)
+    expect(body.artifact?.provider_contacted).toBe(false)
+
+    // The later terminal state belongs to the separately leased worker.
+    await waitForWorkerExecution(page, proposedActionId)
   })
 
   test('CF-D5: POST /actions/:id/outcome records result', async ({ page }) => {
-    test.skip(!proposedActionId, 'CF-D1 must pass first')
+    expect(proposedActionId, 'CF-D1 must provide an action id').toBeTruthy()
 
     const res = await page.request.post(`/api/v1/actions/${proposedActionId}/outcome`, {
       headers: headersFor(),
       data: JSON.stringify({
         outcome: 'VALIDATED',
-        summary: 'Confirmed pain point with 5 customers',
+        outcome_type: 'VALIDATED_ASSUMPTION',
+        outcome_summary: 'Confirmed pain point with 5 customers',
         confidence_delta: 0.2,
       }),
     })
-    // outcome may return 200 or 422 depending on action state
-    expect([200, 201, 422], `outcome got unexpected status ${res.status()}`).toContain(res.status())
+    expect(res.status(), 'recording an executed action outcome must return HTTP 200').toBe(200)
+    const body = await res.json()
+    expect(body.action?.approval_status).toBe('OUTCOME_RECORDED')
+    expect(body.action_id).toBe(proposedActionId)
+    expect(body.outcome_type).toBe('VALIDATED_ASSUMPTION')
+    expect(body.recorded_at).toBeTruthy()
+    expect(body.evidence_created?.source_action_id).toBe(proposedActionId)
+    expect(body.venture_state_refreshed).toBe(true)
   })
 })
 
 // =============================================================================
 // Suite CF-E — Phase gate evaluation in submit responses
 // =============================================================================
-test.describe('Suite CF-E — Phase gate evaluation in submit responses', () => {
+test.describe('@critical Suite CF-E — Phase gate evaluation in submit responses', () => {
 
   test('CF-E1: GET /venture/state phase_gates includes validation_missing when applicable', async ({ page }) => {
     const res = await page.request.get('/api/v1/venture/state', {
@@ -340,7 +392,7 @@ test.describe('Suite CF-E — Phase gate evaluation in submit responses', () => 
 // =============================================================================
 // Suite CF-F — Professional referral routing (TASK-21)
 // =============================================================================
-test.describe('Suite CF-F — Professional referral routing', () => {
+test.describe('@critical Suite CF-F — Professional referral routing', () => {
 
   test('CF-F1: POST /actions/request-referral returns referral details', async ({ page }) => {
     const res = await page.request.post('/api/v1/actions/request-referral', {
@@ -387,30 +439,20 @@ test.describe('Suite CF-F — Professional referral routing', () => {
 // =============================================================================
 // Suite CF-G — Evidence ledger round-trip
 // =============================================================================
-test.describe('Suite CF-G — Evidence ledger', () => {
-
-  let ledgerEntryId = null
+test.describe('@critical Suite CF-G — Evidence ledger', () => {
 
   test('CF-G1: POST /evidence/ledger creates a new evidence entry', async ({ page }) => {
-    const res = await page.request.post('/api/v1/evidence/ledger', {
-      headers: headersFor(),
-      data: JSON.stringify({
-        entry_type: 'CUSTOMER_INTERVIEW',
-        summary: 'CF-G test — spoke with 3 potential customers',
-        confidence_level: 'MEDIUM',
-        source_url: null,
-      }),
-    })
-    expect([200, 201], `POST evidence/ledger got unexpected status ${res.status()}`).toContain(res.status())
-
-    const body = await res.json()
-    expect(body, 'must have id').toHaveProperty('id')
-    expect(body, 'must have entry_type').toHaveProperty('entry_type')
-    ledgerEntryId = body.id
+    await createLedgerEntry(
+      page,
+      `CF-G1 test — spoke with 3 potential customers (${Date.now()})`,
+    )
   })
 
   test('CF-G2: GET /evidence/ledger lists the created entry', async ({ page }) => {
-    test.skip(!ledgerEntryId, 'CF-G1 must pass first')
+    const created = await createLedgerEntry(
+      page,
+      `CF-G2 independent round-trip fixture (${Date.now()})`,
+    )
 
     const res = await page.request.get('/api/v1/evidence/ledger', {
       headers: headersFor(),
@@ -419,15 +461,16 @@ test.describe('Suite CF-G — Evidence ledger', () => {
 
     const body = await res.json()
     const entries = Array.isArray(body) ? body : (body.entries || body.ledger || [])
-    const found = entries.some(e => e.id === ledgerEntryId)
-    expect(found, `ledger must include newly created entry ${ledgerEntryId}`).toBe(true)
+    expect(Array.isArray(entries), 'evidence ledger response must contain an entries array').toBe(true)
+    const found = entries.some(e => e.id === created.id)
+    expect(found, `ledger must include newly created entry ${created.id}`).toBe(true)
   })
 })
 
 // =============================================================================
 // Suite CF-H — S1-1: Cross-page venture state consistency
 // =============================================================================
-test.describe('Suite CF-H — Cross-page venture state consistency (S1-1)', () => {
+test.describe('@critical Suite CF-H — Cross-page venture state consistency (S1-1)', () => {
 
   test('CF-H1: /venture/state returns canonical NRA with required S1-2 fields', async ({ page }) => {
     const res = await page.request.get('/api/v1/venture/state', {
@@ -478,10 +521,10 @@ test.describe('Suite CF-H — Cross-page venture state consistency (S1-1)', () =
     const res = await page.request.get('/api/v1/post-journey/roadmap', {
       headers: headersFor(),
     })
-    // If 404 or 403 (no post-journey access), skip
-    if (res.status() === 403 || res.status() === 404) return
-
-    expect(res.ok(), `post-journey/roadmap got ${res.status()}`).toBe(true)
+    expect(
+      res.ok(),
+      `seeded full-journey founder must access post-journey/roadmap, got ${res.status()}`,
+    ).toBe(true)
     const body = await res.json()
     const roadmap = body?.roadmap || body
     // S5-1: must have workstreams list
@@ -497,20 +540,33 @@ test.describe('Suite CF-H — Cross-page venture state consistency (S1-1)', () =
         action_type: 'SEND_VALIDATION_OUTREACH',
         title: 'CF-H5 test outreach',
         rationale: 'Testing approval visible result',
+        action_data: {
+          recipient_email: 'cf-h5@example.test',
+          subject: 'CF-H5 validation outreach',
+          message_body: 'Would you be available for a validation interview?',
+        },
         expected_outcome: 'User sees post-approval state',
         effort_days: 1,
         confidence_score: 0.5,
       }),
     })
-    if (!proposeRes.ok()) return // skip if propose fails (e.g. auth)
+    expect(
+      proposeRes.ok(),
+      `authenticated seeded founder must be able to propose the reviewed action, got ${proposeRes.status()}`,
+    ).toBe(true)
 
     const proposeBody = await proposeRes.json()
     const actionId = proposeBody.id
     expect(actionId, 'proposed action must have id').toBeTruthy()
+    const contentHash = proposeBody.action?.content_hash
+    expect(contentHash, 'proposed external action must expose its review hash').toBeTruthy()
 
     const approveRes = await page.request.post(`/api/v1/actions/${actionId}/approve`, {
       headers: headersFor(),
-      data: JSON.stringify({ rationale: 'Testing S3-1 approval state' }),
+      data: JSON.stringify({
+        rationale: 'Testing S3-1 approval state',
+        acknowledged_content_hash: contentHash,
+      }),
     })
     expect(approveRes.ok(), `approve must return 2xx, got ${approveRes.status()}`).toBe(true)
 

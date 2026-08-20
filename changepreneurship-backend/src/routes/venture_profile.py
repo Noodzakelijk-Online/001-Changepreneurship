@@ -13,7 +13,12 @@ import logging
 
 from flask import Blueprint, jsonify
 
-from src.models.assessment import db, Assessment, AssessmentResponse
+from src.models.assessment import (
+    Assessment,
+    AssessmentResponse,
+    db,
+    lock_user_rows_for_update,
+)
 from src.models.business_development import BusinessDevData, VentureEnvironment
 from src.models.business_pillars import BusinessPillarsData, BusinessPillarsBlueprint
 from src.models.concept_testing import ConceptTestData, ConceptTestResult
@@ -394,7 +399,11 @@ def get_venture_profile():
                 db.session.add(bpb)
                 db.session.commit()
             except Exception as _exc:
-                logger.warning('[venture_profile] Phase 4 auto-gen failed uid=%d: %s', uid, _exc)
+                logger.warning(
+                    '[venture_profile] Phase 4 auto-gen failed uid=%d error_type=%s',
+                    uid,
+                    type(_exc).__name__,
+                )
                 bpb = None
 
     phase4 = None
@@ -442,7 +451,11 @@ def get_venture_profile():
                 db.session.add(ctr)
                 db.session.commit()
             except Exception as _exc:
-                logger.warning('[venture_profile] Phase 5 auto-gen failed uid=%d: %s', uid, _exc)
+                logger.warning(
+                    '[venture_profile] Phase 5 auto-gen failed uid=%d error_type=%s',
+                    uid,
+                    type(_exc).__name__,
+                )
                 ctr = None
 
     phase5 = None
@@ -491,7 +504,11 @@ def get_venture_profile():
                 db.session.add(ve)
                 db.session.commit()
             except Exception as _exc:
-                logger.warning('[venture_profile] Phase 6 auto-gen failed uid=%d: %s', uid, _exc)
+                logger.warning(
+                    '[venture_profile] Phase 6 auto-gen failed uid=%d error_type=%s',
+                    uid,
+                    type(_exc).__name__,
+                )
                 ve = None
 
     phase6 = None
@@ -543,7 +560,11 @@ def get_venture_profile():
                 db.session.add(ptr)
                 db.session.commit()
             except Exception as _exc:
-                logger.warning('[venture_profile] Phase 7 auto-gen failed uid=%d: %s', uid, _exc)
+                logger.warning(
+                    '[venture_profile] Phase 7 auto-gen failed uid=%d error_type=%s',
+                    uid,
+                    type(_exc).__name__,
+                )
                 ptr = None
 
     phase7 = None
@@ -616,6 +637,11 @@ def start_new_venture():
     """
     Archive the current active venture and create a new draft.
     Founder profile (FounderReadinessProfile) is preserved and reused.
+
+    Assessment rows are currently unique per user and phase, so a completed
+    venture-scoped assessment cannot be archived without versioned assessment
+    history. Fail closed before mutating the active venture rather than erase
+    or overwrite a founder's prior journey.
     """
     from flask import request as _req
     user, _s, error, code = verify_session_token()
@@ -625,25 +651,47 @@ def start_new_venture():
     data = _req.get_json(silent=True) or {}
     initial_idea = data.get('idea_raw', '').strip()
 
+    # Serialize venture rotation with phase authorization and every other
+    # owner-scoped gate-input mutation before locking VentureRecord rows.
+    lock_user_rows_for_update({user.id})
+
+    venture_assessment = (
+        Assessment.query
+        .filter(
+            Assessment.user_id == user.id,
+            Assessment.phase_id != 'self_discovery',
+        )
+        .with_entities(Assessment.id)
+        .first()
+    )
+    if venture_assessment is not None:
+        return jsonify({
+            'success': False,
+            'code': 'assessment_history_required',
+            'error': (
+                'New Venture Mode cannot start safely until your existing '
+                'assessment journey can be preserved as history.'
+            ),
+        }), 409
+
     # Archive current active venture
-    existing = VentureRecord.query.filter_by(user_id=user.id, is_active=True).first()
+    existing = (
+        VentureRecord.query
+        .filter_by(user_id=user.id, is_active=True)
+        .with_for_update()
+        .first()
+    )
     if existing:
         existing.is_active = False
         existing.status = VENTURE_STATUS_ARCHIVED
 
     # Create new draft venture
-    new_venture = VentureRecord(
-        user_id=user.id,
+    new_venture, _created = VentureRecord.get_or_create_active(
+        user.id,
         version=(existing.version + 1) if existing else 1,
-        is_active=True,
         status=VENTURE_STATUS_DRAFT,
         idea_raw=initial_idea or None,
     )
-    db.session.add(new_venture)
-
-    # Archive old phase assessments so new journey starts clean
-    from src.models.assessment import Assessment
-    Assessment.query.filter_by(user_id=user.id).update({'is_active': False})
 
     db.session.commit()
 

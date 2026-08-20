@@ -91,8 +91,12 @@ class MindMapService:
     def compute(self, user_id: int) -> Dict[str, Any]:
         try:
             return self._build(user_id)
-        except Exception:
-            logger.exception('[MindMap] compute failed user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[MindMap] compute failed user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return self._empty(user_id)
 
     # ------------------------------------------------------------------
@@ -111,7 +115,6 @@ class MindMapService:
         phase_gates = state.get('phase_gates', {})
         blockers = state.get('blockers', [])
         evidence_summary = state.get('evidence_summary', {})
-        stale_evidence = state.get('stale_evidence', [])
         venture_id = state.get('venture_id')
 
         venture = (
@@ -151,7 +154,9 @@ class MindMapService:
 
         nodes: List[Dict[str, Any]] = []
         edges: List[Dict[str, Any]] = []
-        stale_ids = {s['id'] for s in stale_evidence}
+        # EvidenceLedgerEntry.is_stale is the live canonical freshness source.
+        # Cached state can lag the clock-based stale_at transition.
+        stale_ids = {e.id for e in evidence_items if e.is_stale}
 
         # ── 1. Founder Profile ────────────────────────────────────────────
         p1_gate = phase_gates.get('self_discovery', {})
@@ -245,7 +250,7 @@ class MindMapService:
 
         # ── 4. Target Customer ────────────────────────────────────────────
         customer_val = venture.target_user_hypothesis if venture else None
-        direct_evidence = [e for e in evidence_items if e.strength in ('DIRECT', 'BEHAVIORAL')]
+        direct_evidence = [e for e in evidence_items if e.counts_for_direct_gate]
         customer_status = (
             'VALIDATED' if direct_evidence
             else ('ASSUMED' if customer_val else 'MISSING')
@@ -324,20 +329,20 @@ class MindMapService:
 
         # ── 6. Evidence items ─────────────────────────────────────────────
         # T-SOT-8: Use canonical evidence_status from the model, not a hardcoded 'VALIDATED'.
-        # ev.evidence_status respects: STALE > externally_validated > strength mapping.
+        # ev.evidence_status respects freshness before the observed strength.
         for ev in evidence_items:
             nodes.append({
                 'id': f'evidence_{ev.id}',
                 'type': 'EVIDENCE',
                 'label': f'{ev.strength} — {ev.evidence_type}',
                 'value': (ev.description[:120] if ev.description else None),
-                'status': ev.evidence_status,  # canonical: STALE/VALIDATED/VALIDATING/SUPPORTING/INFORMING/WEAK
+                'status': ev.evidence_status,  # canonical: STALE/VALIDATING/SUPPORTING/INFORMING/WEAK
                 'phase': ev.phase,
                 'source': {'kind': 'EvidenceLedgerEntry', 'id': ev.id},
                 'confidence': _evidence_confidence(ev.strength),
                 'evidence_ids': [],
                 'missing': [],
-                'stale': ev.id in stale_ids,
+                'stale': ev.is_stale,
                 'cta': None,
             })
 
@@ -418,7 +423,7 @@ class MindMapService:
                 else None
             ),
         })
-        for ev in evidence_items:
+        for ev in direct_evidence:
             edges.append({
                 'id': f'market_verdict__validated_by__e{ev.id}',
                 'from': 'market_verdict',
@@ -619,7 +624,7 @@ class MindMapService:
         # Fresh evidence refreshes a stale/draft market verdict
         if mv_status in ('DRAFT', 'STALE', 'MISSING') and evidence_items:
             recent_non_stale = next(
-                (e for e in evidence_items if e.id not in stale_ids), None
+                (e for e in evidence_items if not e.is_stale), None
             )
             if recent_non_stale:
                 edges.append({
@@ -642,7 +647,7 @@ class MindMapService:
         # ── 16. Operating Graph Edges (P8-1) ─────────────────────────────
         # SUPPORTS: strong DIRECT/BEHAVIORAL evidence supports the market verdict
         for ev in evidence_items:
-            if ev.strength in ('DIRECT', 'BEHAVIORAL'):
+            if ev.counts_for_direct_gate:
                 edges.append({
                     'id': f'evidence_{ev.id}__supports__market_verdict',
                     'from': f'evidence_{ev.id}',

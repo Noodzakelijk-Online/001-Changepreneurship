@@ -15,8 +15,14 @@
   an assumption.
 - **Assumption Tracker** helps you follow what still needs validation.
 - **Action Center** explains a recommended action before you approve it. Read
-  the rationale and details. Most actions produce a manual handoff; only
-  confirm completion after you performed the work yourself.
+  the rationale and details. Live-capable actions enter a pending queue after
+  approval; queue acceptance is not delivery. Manual actions should be marked
+  complete only after you performed the work yourself.
+- **Workspace & Team** lets owners invite collaborators with a private link or
+  code and assign roles. Actions that require peer review cannot be approved by
+  their owner.
+- **Notifications** contains durable in-app updates and reminders. It does not
+  imply an email was sent.
 
 ## AI Insights And Credits
 
@@ -58,5 +64,7 @@ that professional advice.
   actions and contact the deployment operator/support channel for your
   environment.
 
-This guide describes the current English-only product. Browser walkthroughs
-remain a release-verification task because no live stack was started here.
+Use Account Settings to choose English or Dutch for catalogue-backed surfaces.
+Some literal/imported/third-party content may remain English; the exact scope is
+documented in `LANGUAGE_SUPPORT.md`. Final release-candidate browser and
+accessibility evidence remains tracked in the Phase-116 verification ledger.

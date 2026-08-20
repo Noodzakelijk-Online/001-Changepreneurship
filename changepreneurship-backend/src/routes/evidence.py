@@ -3,7 +3,6 @@ Evidence Ledger API — Sprint E3
 ================================
 POST   /api/v1/evidence                  — add evidence item to ledger
 GET    /api/v1/evidence                  — list evidence (filterable by phase, strength, type, fresh)
-POST   /api/v1/evidence/<id>/validate    — mark externally validated
 GET    /api/v1/evidence/gaps             — gap analysis: what's missing per phase
 
 Uses EvidenceLedgerEntry (Sprint E1 table) as the authoritative evidence store.
@@ -63,8 +62,7 @@ def add_evidence():
       "description": "30-min call with Maria, confirmed pain point",
       "source_url": "https://calendly.com/...",   // optional
       "collected_at": "2026-05-01",                // optional, ISO date
-      "phase": 3,                                   // optional, 1-7
-      "externally_validated": false                 // optional
+      "phase": 3                                    // optional, 1-7
     }
 
     Response:
@@ -113,6 +111,13 @@ def add_evidence():
         return jsonify({'error': 'description is required'}), 400
     if len(description) > 2000:
         return jsonify({'error': 'description must be ≤ 2000 characters'}), 400
+    if 'externally_validated' in data or 'validated_by' in data:
+        return jsonify({
+            'error': (
+                'Evidence cannot be self-validated. Record its observed '
+                'strength as Direct or Behavioral when the source supports it.'
+            )
+        }), 400
 
     # --- Optional fields ---
     source_url = (data.get('source_url') or '').strip() or None
@@ -135,14 +140,17 @@ def add_evidence():
             collected_at = date.fromisoformat(str(raw_date))
         except (ValueError, TypeError):
             return jsonify({'error': 'collected_at must be ISO date (YYYY-MM-DD)'}), 400
-
-    externally_validated = bool(data.get('externally_validated', False))
+        if collected_at > datetime.utcnow().date():
+            return jsonify({'error': 'collected_at cannot be in the future'}), 400
 
     # --- Resolve active venture ---
     venture_id = _active_venture_id(user.id)
 
     # --- Compute stale_at ---
-    stale_at = _analysis_svc.compute_stale_at(evidence_type, collected_at)
+    try:
+        stale_at = _analysis_svc.compute_stale_at(evidence_type, collected_at)
+    except (OverflowError, ValueError):
+        return jsonify({'error': 'collected_at is outside the supported date range'}), 400
 
     # --- Create entry ---
     entry = EvidenceLedgerEntry(
@@ -154,7 +162,6 @@ def add_evidence():
         description=description,
         source_url=source_url,
         collected_at=collected_at,
-        externally_validated=externally_validated,
         stale_at=stale_at,
     )
     db.session.add(entry)
@@ -250,63 +257,78 @@ def list_evidence():
     if error:
         return jsonify(error), code
 
-    q = EvidenceLedgerEntry.query.filter_by(user_id=user.id)
+    # Load the owner's ledger once, then derive the filtered page, summary, and
+    # gap guidance from that immutable request snapshot. This prevents a
+    # concurrent validation/addition from producing contradictory rows and
+    # counts under PostgreSQL READ COMMITTED.
+    owner_entries = EvidenceLedgerEntry.query.filter_by(user_id=user.id).all()
+    filtered_entries = list(owner_entries)
 
     # Filters
     phase_filter = request.args.get('phase')
     if phase_filter:
         try:
-            q = q.filter_by(phase=int(phase_filter))
+            phase_value = int(phase_filter)
+            filtered_entries = [entry for entry in filtered_entries if entry.phase == phase_value]
         except ValueError:
             pass
 
     strength_filter = (request.args.get('strength') or '').upper()
     if strength_filter and strength_filter in VALID_STRENGTHS:
-        q = q.filter_by(strength=strength_filter)
+        filtered_entries = [
+            entry for entry in filtered_entries if entry.strength == strength_filter
+        ]
 
     type_filter = (request.args.get('type') or '').lower()
     if type_filter and type_filter in VALID_EVIDENCE_TYPES:
-        q = q.filter_by(evidence_type=type_filter)
+        filtered_entries = [
+            entry for entry in filtered_entries if entry.evidence_type == type_filter
+        ]
 
     now = datetime.utcnow()
     fresh_filter = request.args.get('fresh', '').lower()
     stale_filter = request.args.get('stale', '').lower()
     if fresh_filter in ('1', 'true'):
-        q = q.filter(
-            (EvidenceLedgerEntry.stale_at.is_(None)) |
-            (EvidenceLedgerEntry.stale_at > now)
-        )
+        filtered_entries = [
+            entry for entry in filtered_entries
+            if entry.stale_at is None or entry.stale_at > now
+        ]
     elif stale_filter in ('1', 'true'):
-        q = q.filter(
-            EvidenceLedgerEntry.stale_at.isnot(None),
-            EvidenceLedgerEntry.stale_at <= now,
-        )
+        filtered_entries = [
+            entry for entry in filtered_entries
+            if entry.stale_at is not None and entry.stale_at <= now
+        ]
 
     search = (request.args.get('search') or '').strip()
     if search:
-        pattern = f'%{search[:200]}%'
-        q = q.filter(
-            (EvidenceLedgerEntry.description.ilike(pattern)) |
-            (EvidenceLedgerEntry.evidence_type.ilike(pattern))
-        )
+        needle = search[:200].casefold()
+        filtered_entries = [
+            entry for entry in filtered_entries
+            if needle in (entry.description or '').casefold()
+            or needle in (entry.evidence_type or '').casefold()
+        ]
 
     sort = request.args.get('sort', 'newest')
-    orderings = {
-        'newest': (EvidenceLedgerEntry.created_at.desc(), EvidenceLedgerEntry.id.desc()),
-        'oldest': (EvidenceLedgerEntry.created_at.asc(), EvidenceLedgerEntry.id.asc()),
-        'type': (
-            EvidenceLedgerEntry.evidence_type.asc(),
-            EvidenceLedgerEntry.created_at.desc(),
-            EvidenceLedgerEntry.id.desc(),
-        ),
-        'phase': (
-            EvidenceLedgerEntry.phase.asc(),
-            EvidenceLedgerEntry.created_at.desc(),
-            EvidenceLedgerEntry.id.desc(),
-        ),
-    }
-    if sort not in orderings:
+    if sort not in {'newest', 'oldest', 'type', 'phase'}:
         sort = 'newest'
+
+    if sort == 'oldest':
+        filtered_entries.sort(key=lambda entry: (entry.created_at, entry.id))
+    else:
+        # Stable secondary ordering: newest first within type/phase groups.
+        filtered_entries.sort(
+            key=lambda entry: (entry.created_at, entry.id),
+            reverse=True,
+        )
+        if sort == 'type':
+            filtered_entries.sort(key=lambda entry: entry.evidence_type or '')
+        elif sort == 'phase':
+            filtered_entries.sort(
+                key=lambda entry: (
+                    entry.phase is None,
+                    entry.phase if entry.phase is not None else 0,
+                )
+            )
 
     try:
         page = max(int(request.args.get('page', 1)), 1)
@@ -317,22 +339,33 @@ def list_evidence():
     except (TypeError, ValueError):
         per_page = 25
 
-    total = q.count()
-    matching_direct_count = q.filter(
-        EvidenceLedgerEntry.strength.in_(['DIRECT', 'BEHAVIORAL'])
-    ).count()
+    total = len(filtered_entries)
+    matching_direct_count = sum(
+        entry.strength in DIRECT_STRENGTHS and not entry.is_stale
+        for entry in filtered_entries
+    )
     pages = (total + per_page - 1) // per_page
     # A record can disappear between page requests (for example after
     # validation/deletion). Return the nearest canonical page instead of an
     # empty out-of-range page that hides earlier matching evidence.
     page = min(page, pages) if pages else 1
-    entries = (
-        q.order_by(*orderings[sort])
-        .offset((page - 1) * per_page)
-        .limit(per_page)
-        .all()
-    )
-    dist = _analysis_svc.strength_distribution(user.id)
+    offset = (page - 1) * per_page
+    entries = filtered_entries[offset:offset + per_page]
+    dist = _analysis_svc.strength_distribution(user.id, entries=owner_entries)
+    summary = {
+        'total': dist['ledger_count'],
+        'direct_count': dist['direct_count'],
+        'stale_count': sum(
+            entry.stale_at is not None and entry.stale_at <= now
+            for entry in owner_entries
+        ),
+        'fresh_count': sum(
+            entry.stale_at is None or entry.stale_at > now
+            for entry in owner_entries
+        ),
+        'strength_distribution': dist,
+    }
+    gaps = _analysis_svc.get_gaps(user.id, entries=owner_entries)
 
     return jsonify({
         'entries': [e.to_dict() for e in entries],
@@ -345,60 +378,9 @@ def list_evidence():
         'sort': sort,
         'matching_direct_count': matching_direct_count,
         'strength_distribution': dist,
+        'summary': summary,
+        'gaps': gaps,
         'has_direct': dist['has_direct'],
-    }), 200
-
-
-# ---------------------------------------------------------------------------
-# POST /api/v1/evidence/<id>/validate
-# ---------------------------------------------------------------------------
-@evidence_bp.route('/evidence/<int:entry_id>/validate', methods=['POST'])
-@limiter.limit('60 per hour')
-def validate_evidence(entry_id: int):
-    """
-    Mark an evidence item as externally validated.
-
-    Request body:
-    {
-      "validated_by": "Mentor: John Doe",   // required
-      "note": "Confirmed our market sizing"  // optional
-    }
-    """
-    user, session, error, code = verify_session_token()
-    if error:
-        return jsonify(error), code
-
-    entry = EvidenceLedgerEntry.query.filter_by(
-        id=entry_id, user_id=user.id
-    ).first()
-    if not entry:
-        return jsonify({'error': 'Evidence entry not found'}), 404
-
-    data = request.get_json(silent=True) or {}
-    validated_by = (data.get('validated_by') or '').strip()
-    if not validated_by:
-        return jsonify({'error': 'validated_by is required'}), 400
-    if len(validated_by) > 200:
-        return jsonify({'error': 'validated_by must be ≤ 200 characters'}), 400
-
-    note = (data.get('note') or '').strip() or None
-
-    entry.externally_validated = True
-    entry.validated_by = validated_by
-    if note:
-        entry.decision_impact_note = note
-    db.session.commit()
-
-    # Refresh state (non-blocking)
-    try:
-        from src.routes.venture_state import trigger_state_refresh
-        trigger_state_refresh(user.id)
-    except Exception:
-        pass
-
-    return jsonify({
-        'entry': entry.to_dict(),
-        'message': f'Evidence validated by {validated_by}',
     }), 200
 
 
@@ -440,8 +422,12 @@ def get_evidence_gaps():
     try:
         gaps = _analysis_svc.get_gaps(user.id)
         return jsonify(gaps), 200
-    except Exception:
-        logger.exception('[Evidence] gaps failed user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Evidence] gaps failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Failed to compute evidence gaps'}), 500
 
 

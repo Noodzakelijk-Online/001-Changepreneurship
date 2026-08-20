@@ -9,6 +9,8 @@
   and explicit limits on what AI can claim.
 - Optional one-time credit replenishment using hosted Stripe Checkout.
 - Privacy export/deletion and consent controls.
+- Workspace roles, private invitations, peer-review decisions, durable
+  in-app notifications/reminders, and queue-backed external-action recovery.
 
 ## Truthfulness Boundaries
 
@@ -18,12 +20,16 @@
   assertion, not delivery proof.
 - AI fallback is labelled as no AI result rather than fabricated analysis.
 - Credits are attributable provider usage, not a subscription entitlement.
-- The product is English-only and has no verified live provider/Stripe/Docker
-  rollout in this pass.
+- English and Dutch are available on catalogue-backed surfaces; complete Dutch
+  localization is not claimed.
+- No real provider connection, real Stripe event, real deployed external
+  rollout, or independent non-technical-user result is claimed; those four
+  proofs are explicit scope exceptions.
 
 ## Decision
 
 The value proposition is credible when presented as a guided founder operating
 system, not an autonomous business executor or professional-advice substitute.
-Live browser/founder validation is the remaining evidence needed to assess
-clarity, motivation, and real-world usability.
+The frozen-candidate browser/visual/CI/Oracle gates still determine repository
+closeout. Independent founder validation remains an excluded proof, not a
+fabricated success claim.

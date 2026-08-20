@@ -14,10 +14,12 @@
  */
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'fs'
+import { phase1IdempotencyHeaders } from './phase1-fixture.js'
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000'
 
-// Use draft_phase3 token (Phase 1 done, Phases 2-7 locked)
+// Use draft_phase3 token (Phases 1-2 validated, Phase 3 draft-complete,
+// Phases 4-7 locked).
 let _draftToken = null
 try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').trim() } catch (_) {}
 
@@ -27,7 +29,8 @@ try { _fullToken = readFileSync('/tmp/playwright-token.txt', 'utf-8').trim() } c
 
 /**
  * Inject a session token BEFORE the React app boots (draft_phase3 user).
- * draft_phase3: Phase 1 complete, Phases 2-7 locked by VentureState gates.
+ * draft_phase3: Phases 1-2 validated, Phase 3 remains editable while it is
+ * draft-complete, and Phases 4-7 are locked by VentureState gates.
  */
 async function loginAsDraft(page) {
   if (!_draftToken) {
@@ -77,10 +80,9 @@ async function expectLockScreen(page, phaseLabel) {
 // ─── Suite 1: Phase card click locking ──────────────────────────────────────
 
 test.describe('Phase card click locking (draft user)', () => {
-  // Note: draft_phase3 has idea_discovery as DRAFT_COMPLETE (accessible, not locked).
-  // Only phases 3-7 are BLOCKED for this user.
+  // Phase 3 remains accessible so the founder can add the evidence required
+  // for validation. Only downstream phases 4-7 are BLOCKED.
   const LOCKED_SLUGS = [
-    { phase: 'Market Research',           slug: 'market-research',             num: 3 },
     { phase: 'Business Pillars',          slug: 'business-pillars-planning',   num: 4 },
     { phase: 'Product Concept Testing',   slug: 'product-concept-testing',     num: 5 },
     { phase: 'Business Development',      slug: 'business-development',        num: 6 },
@@ -105,8 +107,8 @@ test.describe('Phase card click locking (draft user)', () => {
 
       // Verify cp_selected_phase was NOT written to the locked phase
       const stored = await page.evaluate(() => localStorage.getItem('cp_selected_phase'))
-      const lockedPhaseId = ['market_research','business_pillars',
-        'product_concept_testing','business_development','business_prototype_testing'][num - 3]
+      const lockedPhaseId = ['business_pillars', 'product_concept_testing',
+        'business_development', 'business_prototype_testing'][num - 4]
       if (stored !== null && lockedPhaseId) {
         expect(stored).not.toContain(lockedPhaseId)
       }
@@ -117,10 +119,9 @@ test.describe('Phase card click locking (draft user)', () => {
 // ─── Suite 2: URL slug locking ───────────────────────────────────────────────
 
 test.describe('URL slug locking (draft user)', () => {
-  // idea-discovery is DRAFT_COMPLETE = accessible for draft_phase3, not locked.
-  // Only phases 3-7 slugs are tested here.
+  // Market Research is DRAFT_COMPLETE and editable. Only downstream slugs are
+  // tested as locked.
   const LOCKED_SLUGS = [
-    { slug: 'market-research',            phase: 'Market Research' },
     { slug: 'business-pillars-planning',  phase: 'Business Pillars' },
     { slug: 'product-concept-testing',    phase: 'Product Concept Testing' },
     { slug: 'business-development',       phase: 'Business Development' },
@@ -140,9 +141,8 @@ test.describe('URL slug locking (draft user)', () => {
 // ─── Suite 3: Query param locking ───────────────────────────────────────────
 
 test.describe('Query param locking (draft user)', () => {
-  // phase=2 (idea_discovery) is DRAFT_COMPLETE = accessible for draft_phase3.
-  // Only phases 3-7 are BLOCKED.
-  for (let num = 3; num <= 7; num++) {
+  // Phase 3 is DRAFT_COMPLETE and editable; only phases 4-7 are BLOCKED.
+  for (let num = 4; num <= 7; num++) {
     test(`/assessment?phase=${num} shows lock screen for draft user`, async ({ page }) => {
       await loginAsDraft(page)
       await page.goto(`/assessment?phase=${num}`)
@@ -154,18 +154,17 @@ test.describe('Query param locking (draft user)', () => {
 
 // ─── Suite 4: localStorage restore locking ───────────────────────────────────
 
-test('localStorage forced to idea_discovery does not open Phase 2 for draft user', async ({ page }) => {
+test('localStorage forced to business_pillars does not open Phase 4 for draft user', async ({ page }) => {
   await loginAsDraft(page)
   // Inject the token AND pre-set localStorage BEFORE the app boots
   await page.addInitScript((t) => {
     sessionStorage.setItem('changepreneurship_session_token', t)
-    localStorage.setItem('cp_selected_phase', 'idea_discovery')
+    localStorage.setItem('cp_selected_phase', 'business_pillars')
   }, _draftToken || '')
   await page.goto('/assessment')
   await page.waitForTimeout(3_500)
 
-  // Should NOT be showing the Idea Discovery form directly;
-  // Either shows picker, or lock screen, but NOT the idea_discovery form questions
+  // Should not show the locked Business Pillars form directly.
   const lockedOrPicker = page.locator('text=/Locked|not yet accessible|Choose Your Stage|7-Stage Framework/i')
   await expect(lockedOrPicker.first()).toBeVisible({ timeout: 10_000 })
 })
@@ -198,10 +197,10 @@ test('Phase 1 card click opens the form for draft user', async ({ page }) => {
 // ─── Suite 6: Backend rejects locked phase submissions ───────────────────────
 
 test.describe('Backend rejects locked phase POST (draft user)', () => {
-  // Phase 2 (idea_discovery) is DRAFT_COMPLETE = accessible for draft_phase3, not locked.
-  // Backend guard is only for BLOCKED phases (3-7).
+  // Phase 3 is DRAFT_COMPLETE and editable. The backend guard applies only to
+  // downstream BLOCKED phases (4-7).
   const LOCKED_PHASES = [
-    { phase: 3, endpoint: '/api/v1/phase3/submit', body: {} },
+    { phase: 4, endpoint: '/api/v1/phase4/submit', body: {} },
     { phase: 7, endpoint: '/api/v1/phase7/submit', body: {} },
   ]
 
@@ -230,7 +229,10 @@ test('POST /api/v1/phase1/submit is NOT blocked for draft user', async ({ reques
   // Phase 1 must not return 403
   const resp = await request.post(`${BASE}/api/v1/phase1/submit`, {
     data: { responses: {} },
-    headers: { Authorization: `Bearer ${_draftToken}` },
+    headers: phase1IdempotencyHeaders(
+      { Authorization: `Bearer ${_draftToken}` },
+      'phase1-locking-draft-access',
+    ),
   })
   // Anything except 403 is acceptable (could be 400/422 for missing data, but NOT locked)
   expect(resp.status()).not.toBe(403)

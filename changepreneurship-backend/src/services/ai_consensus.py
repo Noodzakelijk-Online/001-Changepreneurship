@@ -65,8 +65,11 @@ class AIConsensusService:
                 'blockers_remain': bool(venture_ctx.get('venture_state', {}).get('blockers')),
                 'cannot_override': venture_ctx.get('governance', {}).get('cannot_override', []),
             }
-        except Exception:
-            logger.warning('[AIConsensus] venture context injection failed', exc_info=True)
+        except Exception as exc:
+            logger.warning(
+                '[AIConsensus] venture context injection failed (error_type=%s)',
+                type(exc).__name__,
+            )
 
         business_summary = self._prepare_business_summary(user_responses, phase_data)
         if venture_context_str:
@@ -79,8 +82,11 @@ class AIConsensusService:
             prompt = f"Analyze this business plan and provide 3 key insights:\n\n{business_summary}"
             for provider, label in self._available:
                 text = self._query(provider, prompt)
-                if text:
-                    llm_responses.append({'model': label, 'response': text})
+                if isinstance(text, str) and text.strip():
+                    llm_responses.append({
+                        'model': label,
+                        'response': text.strip(),
+                    })
 
         if llm_responses:
             consensus = self._extract_consensus(llm_responses)
@@ -105,9 +111,13 @@ class AIConsensusService:
         try:
             client = LLMClient(provider=provider)
             text = client.generate(prompt=prompt, system='You are a business analyst.')
-            return text or None
+            return text.strip() if isinstance(text, str) and text.strip() else None
         except Exception as exc:
-            logger.warning('[AIConsensus] provider %s failed: %s', provider, exc)
+            logger.warning(
+                '[AIConsensus] provider %s failed (error_type=%s)',
+                provider,
+                type(exc).__name__,
+            )
             return None
 
     def _prepare_business_summary(self, responses: Dict, phases: Dict) -> str:

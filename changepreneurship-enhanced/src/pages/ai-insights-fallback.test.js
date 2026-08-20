@@ -14,7 +14,10 @@ assert.match(
 );
 assert.ok(!reportDashboard.includes('generation?.mode === "fallback"'));
 
-assert.match(reportDashboard, /Combined Score/);
+assert.match(reportDashboard, /t\('insights\.combinedScore'\)/);
 assert.match(reportDashboard, /<canvas/);
-assert.match(reportDashboard, /Business Builder Readiness/);
-assert.match(reportDashboard, /AI Consensus/);
+assert.match(reportDashboard, /t\('insights\.builderReadiness'\)/);
+assert.match(reportDashboard, /t\('insights\.aiConsensus'\)/);
+assert.match(reportDashboard, /data-disclosure="AI Estimate"/);
+assert.match(reportDashboard, /t\('insights\.estimate'\)/);
+assert.match(reportDashboard, /t\('insights\.disclaimer'\)/);

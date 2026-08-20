@@ -6,6 +6,10 @@ from sqlalchemy import inspect
 
 os.environ.setdefault("ENABLE_TEST_HELPERS", "true")
 os.environ.setdefault("FLASK_ENV", "testing")
+os.environ.setdefault(
+    "SANDBOX_WEBHOOK_SECRET",
+    "deterministic-test-only-sandbox-signing-secret",
+)
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC_PATH = os.path.join(PROJECT_ROOT, "src")
@@ -27,6 +31,7 @@ def app():
         SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SECRET_KEY="test-secret-key",
+        INVITATION_LOOKUP_KEY="test-invitation-lookup-key",
         RATELIMIT_ENABLED=False,
     )
     limiter.enabled = False

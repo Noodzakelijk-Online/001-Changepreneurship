@@ -64,15 +64,13 @@ export default function PlatformIntelligencePanel() {
       ])
 
       let nextAct = null
-      let blkrs   = []
 
       if (naRes.status === 'fulfilled' && naRes.value.success) {
         nextAct = naRes.value.data?.next_action || null
         setNextAction(nextAct)
       }
       if (blRes.status === 'fulfilled' && blRes.value.success) {
-        blkrs = blRes.value.data?.blockers || []
-        setBlockers(blkrs)
+        setBlockers(blRes.value.data?.blockers || [])
       }
 
       // Benchmark — use current phase from next action

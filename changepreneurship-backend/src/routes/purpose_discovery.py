@@ -1,8 +1,38 @@
-from flask import Blueprint, request, jsonify, session
+from flask import Blueprint, current_app, jsonify, request, session
 from datetime import datetime
-import json
+from src.utils.auth import verify_session_token
 
 purpose_discovery_bp = Blueprint('purpose_discovery', __name__)
+_SESSION_OWNER_KEY = '_purpose_discovery_owner_id'
+_SESSION_KEYS = (
+    'five_whys_result',
+    'legacy_statement',
+    'impact_visualization',
+)
+
+
+@purpose_discovery_bp.before_request
+def require_purpose_discovery_authentication():
+    if request.method == 'OPTIONS':
+        return None
+
+    user, _user_session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    if session.get(_SESSION_OWNER_KEY) != user.id:
+        for key in _SESSION_KEYS:
+            session.pop(key, None)
+        session[_SESSION_OWNER_KEY] = user.id
+    return None
+
+
+def _internal_error(exc):
+    current_app.logger.error(
+        'Purpose discovery request failed (error_type=%s)',
+        type(exc).__name__,
+    )
+    return jsonify({'success': False, 'error': 'Internal server error'}), 500
 
 
 class PurposeDiscoveryModule:
@@ -305,7 +335,7 @@ class PurposeDiscoveryModule:
 def process_five_whys():
     """Process 5 Whys exercise"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         responses = data.get('responses', [])
 
         module = PurposeDiscoveryModule()
@@ -314,15 +344,15 @@ def process_five_whys():
         session['five_whys_result'] = result
 
         return jsonify({"success": True, "data": result})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @purpose_discovery_bp.route('/legacy-statement', methods=['POST'])
 def create_legacy_statement():
     """Create legacy statement"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         legacy_responses = data.get('legacy_responses', [])
         values = data.get('values', [])
         vision = data.get('vision', '')
@@ -333,15 +363,15 @@ def create_legacy_statement():
         session['legacy_statement'] = result
 
         return jsonify({"success": True, "data": result})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @purpose_discovery_bp.route('/impact-visualization', methods=['POST'])
 def create_impact_visualization():
     """Create impact visualization"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         impact_areas = data.get('impact_areas', [])
         scale = data.get('scale', {})
         timeline = data.get('timeline', {})
@@ -352,8 +382,8 @@ def create_impact_visualization():
         session['impact_visualization'] = result
 
         return jsonify({"success": True, "data": result})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @purpose_discovery_bp.route('/summary', methods=['GET'])
@@ -368,5 +398,5 @@ def get_purpose_summary():
         }
 
         return jsonify({"success": True, "data": summary})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)

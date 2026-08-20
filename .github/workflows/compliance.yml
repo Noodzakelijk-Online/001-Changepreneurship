@@ -1,0 +1,250 @@
+name: Dependency Licenses And SBOM
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compliance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-compliance:
+    name: License policy and SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_PLATFORM: linux/amd64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            changepreneurship-backend/requirements.txt
+            changepreneurship-backend/requirements-test.txt
+            changepreneurship-backend/constraints-py312.txt
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.4.1
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.22.0'
+          cache: pnpm
+          cache-dependency-path: changepreneurship-enhanced/pnpm-lock.yaml
+
+      - name: Install host audit environments
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/compliance-venv"
+          "$RUNNER_TEMP/compliance-venv/bin/python" -m pip install \
+            --disable-pip-version-check \
+            --only-binary=:all: \
+            -c changepreneurship-backend/constraints-py312.txt \
+            pip==26.1.2
+          "$RUNNER_TEMP/compliance-venv/bin/python" -m pip install \
+            --disable-pip-version-check \
+            --only-binary=:all: \
+            -r changepreneurship-backend/requirements.txt \
+            -c changepreneurship-backend/constraints-py312.txt
+          pnpm --dir changepreneurship-enhanced install \
+            --frozen-lockfile \
+            --prod \
+            --ignore-scripts
+
+      - name: Materialize canonical Alpine release inputs
+        shell: bash
+        env:
+          BACKEND_WHEELS_IMAGE: changepreneurship-backend-wheels:${{ github.sha }}
+          BACKEND_RUNTIME_IMAGE: changepreneurship-backend:${{ github.sha }}
+          FRONTEND_BUILD_IMAGE: changepreneurship-frontend-build:${{ github.sha }}
+          NODE_BASE_IMAGE: node:22.22.0-alpine@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34
+        run: |
+          set -euo pipefail
+          docker build --target wheels \
+            --platform "$RELEASE_PLATFORM" \
+            --tag "$BACKEND_WHEELS_IMAGE" \
+            changepreneurship-backend
+          docker build --target runtime \
+            --platform "$RELEASE_PLATFORM" \
+            --tag "$BACKEND_RUNTIME_IMAGE" \
+            changepreneurship-backend
+          docker build --target build \
+            --platform "$RELEASE_PLATFORM" \
+            --tag "$FRONTEND_BUILD_IMAGE" \
+            changepreneurship-enhanced
+
+          assert_image_platform() {
+            local reference="$1"
+            local image_os
+            local image_architecture
+            read -r image_os image_architecture < <(
+              docker image inspect "$reference" --format '{{.Os}} {{.Architecture}}'
+            )
+            if [[ "$image_os/$image_architecture" != "$RELEASE_PLATFORM" ]]; then
+              echo "Unexpected image platform for $reference: $image_os/$image_architecture" >&2
+              return 1
+            fi
+          }
+          assert_image_platform "$BACKEND_WHEELS_IMAGE"
+          assert_image_platform "$BACKEND_RUNTIME_IMAGE"
+          assert_image_platform "$FRONTEND_BUILD_IMAGE"
+
+          mkdir -p \
+            graphify-out/compliance-inputs/python-wheelhouse \
+            graphify-out/compliance-inputs/frontend
+          wheel_container="$(docker create --platform "$RELEASE_PLATFORM" "$BACKEND_WHEELS_IMAGE")"
+          trap 'docker rm --force "$wheel_container" >/dev/null 2>&1 || true' EXIT
+          docker cp "$wheel_container:/wheels/." \
+            graphify-out/compliance-inputs/python-wheelhouse
+          docker rm "$wheel_container"
+          trap - EXIT
+
+          mkdir -p graphify-out/compliance-inputs/frontend/node_modules
+          frontend_container="$(docker create --platform "$RELEASE_PLATFORM" "$FRONTEND_BUILD_IMAGE")"
+          trap 'docker rm --force "$frontend_container" >/dev/null 2>&1 || true' EXIT
+          docker cp "$frontend_container:/app/package.json" \
+            graphify-out/compliance-inputs/frontend/package.json
+          docker cp "$frontend_container:/app/pnpm-lock.yaml" \
+            graphify-out/compliance-inputs/frontend/pnpm-lock.yaml
+          docker cp "$frontend_container:/app/node_modules/." \
+            graphify-out/compliance-inputs/frontend/node_modules
+          docker rm "$frontend_container"
+          trap - EXIT
+
+          frontend_build_image_id="$(docker image inspect \
+            "$FRONTEND_BUILD_IMAGE" --format '{{.Id}}')"
+          docker run --rm \
+            --platform "$RELEASE_PLATFORM" \
+            --env NODE_BASE_IMAGE="$NODE_BASE_IMAGE" \
+            --env FRONTEND_BUILD_IMAGE="$FRONTEND_BUILD_IMAGE" \
+            --env FRONTEND_BUILD_IMAGE_ID="$frontend_build_image_id" \
+            --env RELEASE_PLATFORM="$RELEASE_PLATFORM" \
+            --volume "$PWD/graphify-out/compliance-inputs/frontend:/inventory/frontend" \
+            --workdir /inventory/frontend \
+            "$FRONTEND_BUILD_IMAGE" \
+            sh -ec '
+              set -eu
+              pnpm_store_dir="$(awk -F": " "/^storeDir: / { print \$2; exit }" node_modules/.modules.yaml)"
+              test -n "$pnpm_store_dir"
+              test -d "$pnpm_store_dir"
+              NPM_CONFIG_STORE_DIR="$pnpm_store_dir" \
+                pnpm licenses list --prod --json > pnpm-licenses.json
+              alpine_version="$(cat /etc/alpine-release)"
+              ldd_output="$(ldd --version 2>&1 || true)"
+              printf "%s" "$ldd_output" | grep -qi musl
+              musl_version="$(printf "%s\n" "$ldd_output" | awk "/^Version / { print \$2; exit }")"
+              test -n "$musl_version"
+              node -e '\''
+                const fs = require("fs");
+                const [output, alpine, musl, pnpm, baseImage, containerImage, containerImageId] = process.argv.slice(1);
+                const [releaseOs, releaseArchitecture] = process.env.RELEASE_PLATFORM.split("/");
+                fs.writeFileSync(output, JSON.stringify({
+                  schema_version: 1,
+                  platform: process.platform,
+                  architecture: process.arch,
+                  release_platform: {
+                    os: releaseOs,
+                    architecture: releaseArchitecture,
+                    platform: process.env.RELEASE_PLATFORM
+                  },
+                  libc: {name: "musl", version: musl},
+                  os_release: {id: "alpine", version_id: alpine},
+                  node_version: process.version,
+                  pnpm_version: pnpm,
+                  base_image: baseImage,
+                  container_image: containerImage,
+                  container_image_id: containerImageId
+                }, null, 2) + "\n");
+              '\'' node-runtime-provenance.json \
+                "$alpine_version" "$musl_version" "$(pnpm --version)" \
+                "$NODE_BASE_IMAGE" "$FRONTEND_BUILD_IMAGE" "$FRONTEND_BUILD_IMAGE_ID"
+            '
+
+      - name: Audit locked dependency graphs
+        shell: bash
+        run: |
+          python -m pip install \
+            --disable-pip-version-check \
+            --only-binary=:all: \
+            -c changepreneurship-backend/constraints-py312.txt \
+            pip-audit==2.10.1
+          "$RUNNER_TEMP/compliance-venv/bin/python" -m pip check
+          python -m pip_audit \
+            --strict \
+            --path "$RUNNER_TEMP/compliance-venv/lib/python3.12/site-packages"
+          pnpm --dir changepreneurship-enhanced audit --prod --audit-level low
+          pnpm --dir changepreneurship-enhanced audit --audit-level high
+          npm --prefix playwright audit --audit-level high
+
+      - name: Generate artifacts and enforce license policy
+        shell: bash
+        env:
+          BACKEND_RUNTIME_IMAGE: changepreneurship-backend:${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p graphify-out/compliance
+          source_date_epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          read -r runtime_image_id runtime_image_os runtime_image_architecture < <(
+            docker image inspect "$BACKEND_RUNTIME_IMAGE" \
+              --format '{{.Id}} {{.Os}} {{.Architecture}}'
+          )
+          if [[ "$runtime_image_os/$runtime_image_architecture" != "$RELEASE_PLATFORM" ]]; then
+            echo "Unexpected runtime platform: $runtime_image_os/$runtime_image_architecture" >&2
+            exit 1
+          fi
+          docker run --rm \
+            --platform "$RELEASE_PLATFORM" \
+            --user "$(id -u):$(id -g)" \
+            --volume "$PWD:/workspace:ro" \
+            --workdir /workspace \
+            "$BACKEND_RUNTIME_IMAGE" \
+            python scripts/generate_compliance_artifacts.py \
+              --self-test \
+              --release-platform "$RELEASE_PLATFORM"
+          docker run --rm \
+            --platform "$RELEASE_PLATFORM" \
+            --user "$(id -u):$(id -g)" \
+            --env COMPLIANCE_RUNTIME_IMAGE="$BACKEND_RUNTIME_IMAGE" \
+            --env COMPLIANCE_RUNTIME_IMAGE_ID="$runtime_image_id" \
+            --env SOURCE_DATE_EPOCH="$source_date_epoch" \
+            --volume "$PWD:/workspace:ro" \
+            --volume "$PWD/graphify-out/compliance-inputs:/inventory:ro" \
+            --volume "$PWD/graphify-out/compliance:/output" \
+            --workdir /workspace \
+            "$BACKEND_RUNTIME_IMAGE" \
+            python scripts/generate_compliance_artifacts.py \
+              --frontend /inventory/frontend \
+              --node-license-inventory /inventory/frontend/pnpm-licenses.json \
+              --node-runtime-provenance /inventory/frontend/node-runtime-provenance.json \
+              --python-wheelhouse /inventory/python-wheelhouse \
+              --require-alpine-runtime \
+              --release-tag "$GITHUB_SHA" \
+              --release-platform "$RELEASE_PLATFORM" \
+              --revision "$GITHUB_SHA" \
+              --output /output
+
+      - name: Upload compliance artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dependency-compliance-${{ github.sha }}
+          path: graphify-out/compliance
+          if-no-files-found: error
+          retention-days: 30

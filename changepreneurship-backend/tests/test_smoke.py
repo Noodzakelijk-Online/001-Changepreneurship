@@ -6,6 +6,8 @@ Run before deploying or after major changes
 import pytest
 import time
 
+from tests.assessment_test_data import authoritative_phase1_payload, phase1_headers
+
 
 SMOKE_PASSWORD = "Test1234567!"
 
@@ -95,10 +97,10 @@ class TestSmokeTests:
         token = login.json['session_token']
         headers = {'Authorization': f'Bearer {token}'}
         
-        response = client.post('/api/assessment/self_discovery/submit',
-            headers=headers,
-            json={'responses': {'test': 'data'}})
-        assert response.status_code in [200, 201]
+        response = client.post('/api/v1/phase1/submit',
+            headers=phase1_headers(token),
+            json=authoritative_phase1_payload())
+        assert response.status_code == 200
         print("✅ Assessment submission works")
         
     def test_response_times_acceptable(self, client):

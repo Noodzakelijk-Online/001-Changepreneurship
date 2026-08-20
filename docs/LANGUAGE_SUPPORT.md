@@ -1,12 +1,16 @@
 # Language Support
 
-The current founder-facing application is English-only. The document root is
-explicitly `lang="en"`, and version-history dates are formatted with the fixed
-English locale rather than silently following a browser language that would
-produce mixed-language screens.
+The application supports English (`en`) and Dutch (`nl`) on catalog-backed
+surfaces. Account Settings exposes the display-language selector, the choice is
+stored on the current device under `cp_locale`, and changing it immediately
+updates the document `lang` attribute. Catalog-backed dates use `en-GB` or
+`nl-NL` through `Intl.DateTimeFormat`.
 
-Dutch is not yet a supported product locale. Adding it safely requires a
-translation catalog for every founder-facing string, locale-aware date/number
-formats, a persisted language preference, translated transactional content,
-and a full language-specific accessibility and browser review. Until those
-requirements are met, the product must not advertise Dutch support.
+`src/i18n.test.js` checks preference persistence, locale resolution, document
+language, date formatting, and that every translation key used by frontend
+source has both English and Dutch entries. This is not evidence that every
+literal, imported questionnaire, transactional message, or third-party
+response is translated. The product may describe Dutch as an in-product
+display option, but must not claim complete Dutch localization until the final
+catalogue/literal-string audit and Dutch browser/accessibility review pass on
+the release candidate.

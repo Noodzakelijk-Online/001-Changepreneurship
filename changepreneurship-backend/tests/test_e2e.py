@@ -5,15 +5,107 @@ Tests complete user journeys from registration to completion
 import pytest
 import time
 
+from src.models.assessment import Assessment, AssessmentResponse, db
+from src.models.owner_audit_event import OwnerAuditEvent
+from src.models.venture_record import VentureRecord
+from tests.assessment_test_data import (
+    authoritative_phase1_payload,
+    complete_phase_responses,
+    phase1_headers,
+)
+
+
+def _submit_current_phase(client, headers, phase_id):
+    response = client.post(
+        f'/api/assessment/{phase_id}/submit',
+        headers=headers,
+        json={'responses': complete_phase_responses(phase_id)},
+    )
+    assert response.status_code == 201, response.json
+    return response
+
+
+def _save_and_generate_dedicated_phase(
+    client,
+    headers,
+    *,
+    save_endpoint,
+    submit_endpoint,
+    phase_id,
+    generated_status=201,
+):
+    responses = complete_phase_responses(phase_id)
+    saved = client.patch(
+        save_endpoint,
+        headers=headers,
+        json={'responses': responses},
+    )
+    assert saved.status_code == 200, saved.json
+    generated = client.post(submit_endpoint, headers=headers)
+    assert generated.status_code == generated_status, generated.json
+    return generated
+
+
+def _save_partial_assessment_response(client, headers, question_id, value):
+    started = client.post(
+        '/api/assessment/start/self_discovery',
+        headers=headers,
+    )
+    assert started.status_code == 200
+    return client.post(
+        f"/api/assessment/{started.json['assessment']['id']}/response",
+        headers=headers,
+        json={
+            'section_id': 'general',
+            'question_id': question_id,
+            'question_text': question_id,
+            'response_type': 'json',
+            'response_value': value,
+        },
+    )
+
+
+def _assert_successful_deterministic_recommendations(response, user_id):
+    assert response.status_code == 200, response.json
+    payload = response.json
+    assert payload['success'] is True
+
+    recommendation_data = payload['data']
+    assert recommendation_data['user_id'] == user_id
+    assert recommendation_data['generation'] == {
+        'mode': 'deterministic',
+        'external_processing': False,
+        'provider_insights_url': '/api/ai/insights-report',
+    }
+    assert recommendation_data['recommendations']
+    assert all(
+        isinstance(item.get('title'), str)
+        and item['title'].strip()
+        and isinstance(item.get('description'), str)
+        and item['description'].strip()
+        for item in recommendation_data['recommendations']
+    )
+    assert recommendation_data['next_steps']
+    assert all(
+        isinstance(item.get('action'), str)
+        and item['action'].strip()
+        and isinstance(item.get('description'), str)
+        and item['description'].strip()
+        for item in recommendation_data['next_steps']
+    )
+
 
 class TestFullUserJourney:
     """Test complete user journey from start to finish"""
     
     def test_new_user_complete_flow(self, client):
         """
-        Complete flow: Register → Login → Complete All Phases → View Dashboard
+        Complete the real Phase 1-7 gate chain and view the dashboard.
+
+        This journey deliberately uses the same evidence and deliverable
+        approval boundaries as production. It must never patch out phase
+        authorization.
         """
-        # Step 1: Register
         register_response = client.post('/api/auth/register', json={
             'username': 'journey_user',
             'email': 'journey@test.com',
@@ -23,187 +115,173 @@ class TestFullUserJourney:
         assert register_response.status_code == 201
         assert 'session_token' in register_response.json
         token = register_response.json['session_token']
+        user_id = register_response.json['user']['id']
         headers = {'Authorization': f'Bearer {token}'}
-        
-        # Step 2: Verify initial state (0% progress)
+
         dashboard = client.get('/api/analytics/dashboard/overview', headers=headers)
+        assert dashboard.status_code == 200
         assert dashboard.json['data']['overall_progress'] == 0
         assert dashboard.json['data']['completed_phases'] == 0
+
+        phase1 = client.post('/api/v1/phase1/submit',
+            headers=phase1_headers(token), json=authoritative_phase1_payload())
+        assert phase1.status_code == 200
+
+        phase2 = _submit_current_phase(client, headers, 'idea_discovery')
+        assert phase2.json['bridge']['bridged'] is True
+
+        phase3 = _submit_current_phase(client, headers, 'market_research')
+        assert phase3.json['bridge']['bridged'] is True
+
+        market_data = client.patch(
+            '/api/v1/phase3/market-data',
+            headers=headers,
+            json={
+                'target_segment': 'Founder-led service teams',
+                'pain_intensity': 'HIGH',
+                'willingness_to_pay': True,
+                'estimated_price_range': '$49-$89/month',
+                'market_timing': 'Teams are replacing manual workflows',
+                'market_size_note': 'A reachable founder-led segment',
+            },
+        )
+        assert market_data.status_code == 200, market_data.json
+        competitor = client.post(
+            '/api/v1/phase3/competitors',
+            headers=headers,
+            json={
+                'name': 'Manual spreadsheets',
+                'description': 'The incumbent workaround',
+                'strengths': 'Flexible and familiar',
+                'weaknesses': 'Error-prone and difficult to scale',
+                'positioning': 'Low-cost substitute',
+                'is_direct': False,
+            },
+        )
+        assert competitor.status_code == 201, competitor.json
+
+        for evidence in (
+            {
+                'evidence_type': 'INTERVIEW',
+                'strength': 'DIRECT',
+                'description': (
+                    'A founder interview confirmed the recurring workflow pain.'
+                ),
+            },
+            {
+                'evidence_type': 'SIGNUP',
+                'strength': 'BEHAVIORAL',
+                'description': (
+                    'A qualified founder joined the workflow pilot.'
+                ),
+            },
+        ):
+            added = client.post(
+                '/api/v1/phase3/evidence',
+                headers=headers,
+                json=evidence,
+            )
+            assert added.status_code == 201, added.json
+
+        authoritative_report = client.post(
+            '/api/v1/phase3/submit',
+            headers=headers,
+        )
+        assert authoritative_report.status_code == 200, authoritative_report.json
+        assert authoritative_report.json['report'] is not None
+
+        blueprint = _save_and_generate_dedicated_phase(
+            client,
+            headers,
+            save_endpoint='/api/v1/phase4/pillars',
+            submit_endpoint='/api/v1/phase4/submit',
+            phase_id='business_pillars',
+            generated_status=200,
+        )
+        assert blueprint.json['blueprint']['ready_for_concept_testing'] is True
+        _submit_current_phase(client, headers, 'business_pillars')
+        approved_blueprint = client.post(
+            '/api/v1/deliverables/phase_4/approve',
+            headers=headers,
+            json={'approval_confirmed': True},
+        )
+        assert approved_blueprint.status_code == 200, approved_blueprint.json
+
+        concept_result = _save_and_generate_dedicated_phase(
+            client,
+            headers,
+            save_endpoint='/api/v1/phase5/concept-tests',
+            submit_endpoint='/api/v1/phase5/submit',
+            phase_id='product_concept_testing',
+        )
+        assert concept_result.json['adoption_signal'] != 'NONE'
+        _submit_current_phase(client, headers, 'product_concept_testing')
+
+        environment = _save_and_generate_dedicated_phase(
+            client,
+            headers,
+            save_endpoint='/api/v1/phase6/business-dev',
+            submit_endpoint='/api/v1/phase6/submit',
+            phase_id='business_development',
+        )
+        assert environment.json['environment'] is not None
+        _submit_current_phase(client, headers, 'business_development')
+        approved_environment = client.post(
+            '/api/v1/deliverables/phase_6/approve',
+            headers=headers,
+            json={'approval_confirmed': True},
+        )
+        assert approved_environment.status_code == 200, approved_environment.json
+
+        prototype_report = _save_and_generate_dedicated_phase(
+            client,
+            headers,
+            save_endpoint='/api/v1/phase7/prototype-test',
+            submit_endpoint='/api/v1/phase7/submit',
+            phase_id='business_prototype_testing',
+        )
+        assert prototype_report.json['report'] is not None
+        _submit_current_phase(client, headers, 'business_prototype_testing')
         
-        # Step 3: Complete Self Discovery Phase
-        self_discovery_data = {
-            'responses': {
-                'personality': {
-                    'risk_tolerance': 4,
-                    'decision_making': 5,
-                    'leadership_style': 4
-                },
-                'values': {
-                    'top_value_1': 'innovation',
-                    'top_value_2': 'impact',
-                    'top_value_3': 'growth'
-                },
-                'strengths': {
-                    'technical': 5,
-                    'communication': 4,
-                    'strategic': 4
-                }
-            }
-        }
-        phase1 = client.post('/api/assessment/self_discovery/submit',
-            headers=headers, json=self_discovery_data)
-        assert phase1.status_code in [200, 201]
-        
-        # Step 4: Complete Idea Discovery Phase
-        idea_discovery_data = {
-            'opportunities': [
-                {'idea': 'AI-powered platform', 'score': 85, 'market': 'technology'},
-                {'idea': 'Green energy solution', 'score': 78, 'market': 'sustainability'}
-            ],
-            'selected_ideas': ['AI-powered platform']
-        }
-        phase2 = client.post('/api/assessment/idea_discovery/submit',
-            headers=headers, json=idea_discovery_data)
-        assert phase2.status_code in [200, 201]
-        
-        # Step 5: Complete Market Research Phase
-        market_research_data = {
-            'target_market': {
-                'segment': 'B2B SaaS',
-                'size': '500M',
-                'growth_rate': '25%'
-            },
-            'competitors': [
-                {'name': 'Competitor A', 'market_share': '30%'},
-                {'name': 'Competitor B', 'market_share': '20%'}
-            ],
-            'validation': {
-                'customer_interviews': 15,
-                'survey_responses': 120,
-                'interest_level': 'high'
-            }
-        }
-        phase3 = client.post('/api/assessment/market_research/submit',
-            headers=headers, json=market_research_data)
-        assert phase3.status_code in [200, 201]
-        
-        # Step 6: Complete Business Pillars Phase
-        business_pillars_data = {
-            'customer_segment': {
-                'primary': 'Mid-size tech companies',
-                'secondary': 'Startups'
-            },
-            'value_proposition': 'AI-driven automation that saves 40% time',
-            'revenue_model': {
-                'type': 'subscription',
-                'pricing': 'tiered'
-            },
-            'business_plan': {
-                'year_1_revenue': '500K',
-                'year_3_revenue': '5M'
-            }
-        }
-        phase4 = client.post('/api/assessment/business_pillars/submit',
-            headers=headers, json=business_pillars_data)
-        assert phase4.status_code in [200, 201]
-        
-        # Step 7: Complete Product Concept Testing
-        product_concept_data = {
-            'concept_tests': [
-                {'feature': 'AI automation', 'feedback_score': 4.5},
-                {'feature': 'Analytics dashboard', 'feedback_score': 4.2}
-            ],
-            'customer_feedback': {
-                'positive': 85,
-                'neutral': 10,
-                'negative': 5
-            },
-            'mvp_definition': 'Core AI automation with basic analytics'
-        }
-        phase5 = client.post('/api/assessment/product_concept_testing/submit',
-            headers=headers, json=product_concept_data)
-        assert phase5.status_code in [200, 201]
-        
-        # Step 8: Complete Business Development
-        business_dev_data = {
-            'strategic_decisions': {
-                'market_entry': 'direct sales',
-                'scaling_strategy': 'product-led growth'
-            },
-            'resource_allocation': {
-                'engineering': '40%',
-                'sales': '30%',
-                'marketing': '20%',
-                'operations': '10%'
-            },
-            'partnerships': [
-                {'partner': 'Cloud Provider', 'type': 'technology'},
-                {'partner': 'Industry Association', 'type': 'marketing'}
-            ]
-        }
-        phase6 = client.post('/api/assessment/business_development/submit',
-            headers=headers, json=business_dev_data)
-        assert phase6.status_code in [200, 201]
-        
-        # Step 9: Complete Business Prototype Testing (Final Phase)
-        prototype_testing_data = {
-            'prototype_results': {
-                'users_tested': 50,
-                'satisfaction_score': 4.3,
-                'retention_rate': '75%'
-            },
-            'market_testing': {
-                'pilot_customers': 10,
-                'conversion_rate': '60%'
-            },
-            'business_model_validation': {
-                'revenue_confirmed': True,
-                'unit_economics': 'positive'
-            },
-            'scaling_plan': {
-                'timeline': '12 months',
-                'target_customers': 500,
-                'funding_needed': '2M'
-            }
-        }
-        phase7 = client.post('/api/assessment/business_prototype_testing/submit',
-            headers=headers, json=prototype_testing_data)
-        assert phase7.status_code in [200, 201]
-        
-        # Step 10: Verify final state (100% progress)
         final_dashboard = client.get('/api/analytics/dashboard/overview', headers=headers)
         assert final_dashboard.status_code == 200
         final_data = final_dashboard.json['data']
-        assert final_data['completed_phases'] == 7
+        canonical_response = client.post(
+            '/api/v1/venture/state/refresh',
+            headers=headers,
+        )
+        assert canonical_response.status_code == 200, canonical_response.json
+        canonical_state = canonical_response.json['venture_state']
+        assert canonical_state['validated_complete_phases'] == list(range(1, 8)), (
+            canonical_state['phase_gates']
+        )
+        assert final_data['completed_phases'] == 7, canonical_state['phase_gates']
+        assert final_data['validated_completed_phases'] == 7
+        assert final_data['form_completed_phases'] == 7
         assert final_data['overall_progress'] == 100.0
         
-        # Step 11: Get entrepreneur profile
         profile = client.get('/api/analytics/dashboard/entrepreneur-profile', headers=headers)
         assert profile.status_code == 200
         
-        # Step 12: Get AI recommendations
-        recommendations = client.get('/api/ai-recommendations', headers=headers)
-        assert recommendations.status_code in [200, 404]
+        recommendations = client.get(
+            f'/api/ai/recommendations/{user_id}',
+            headers=headers,
+        )
+        _assert_successful_deterministic_recommendations(
+            recommendations,
+            user_id,
+        )
         
-        # Step 13: Get all user responses
         responses = client.get('/api/assessment/responses', headers=headers)
         assert responses.status_code == 200
         
-        # Step 14: Export personal data
         export = client.get('/api/v1/privacy/export', headers=headers)
         assert export.status_code == 200
-        assert export.json['profile']['id'] == register_response.json['user']['id']
+        assert export.json['profile']['id'] == user_id
 
-        # Step 15: Operator health check
         health = client.get('/api/health')
         assert health.status_code == 200
         assert health.json == {'status': 'ok'}
-        
-        print("\n✅ FULL USER JOURNEY COMPLETED SUCCESSFULLY")
-        print(f"   User: journey_user")
-        print(f"   Progress: {final_data['overall_progress']}%")
-        print(f"   Phases: {final_data['completed_phases']}/7")
-        print(f"   Time spent: {final_data.get('time_spent', 0)} minutes")
 
 
 class TestPartialJourney:
@@ -228,9 +306,10 @@ class TestPartialJourney:
         headers1 = {'Authorization': f'Bearer {token1}'}
         
         # Complete first phase
-        client.post('/api/assessment/self_discovery/submit',
-            headers=headers1,
-            json={'responses': {'test': 'data'}})
+        submitted = client.post('/api/v1/phase1/submit',
+            headers=phase1_headers(token1),
+            json=authoritative_phase1_payload())
+        assert submitted.status_code == 200
         
         # Check progress
         progress1 = client.get('/api/analytics/dashboard/overview', headers=headers1)
@@ -283,8 +362,13 @@ class TestDataConsistency:
                 'question_3': [1, 2, 3]
             }
         }
-        client.post('/api/assessment/self_discovery/submit',
-            headers=headers, json=test_data)
+        saved = _save_partial_assessment_response(
+            client,
+            headers,
+            'question_1',
+            test_data['responses'],
+        )
+        assert saved.status_code == 200
         
         # Retrieve multiple times
         get1 = client.get('/api/assessment/responses', headers=headers)
@@ -333,14 +417,22 @@ class TestConcurrentUsers:
         headers2 = {'Authorization': f'Bearer {token2}'}
         
         # User 1 submits data
-        client.post('/api/assessment/self_discovery/submit',
-            headers=headers1,
-            json={'responses': {'user': 'one', 'data': 1}})
+        first_saved = _save_partial_assessment_response(
+            client,
+            headers1,
+            'user-data',
+            {'user': 'one', 'data': 1},
+        )
         
         # User 2 submits different data
-        client.post('/api/assessment/self_discovery/submit',
-            headers=headers2,
-            json={'responses': {'user': 'two', 'data': 2}})
+        second_saved = _save_partial_assessment_response(
+            client,
+            headers2,
+            'user-data',
+            {'user': 'two', 'data': 2},
+        )
+        assert first_saved.status_code == 200
+        assert second_saved.status_code == 200
         
         # Verify isolation
         user1_data = client.get('/api/assessment/responses', headers=headers1)
@@ -355,38 +447,125 @@ class TestConcurrentUsers:
 class TestErrorRecovery:
     """Test system recovery from errors"""
     
-    def test_partial_submission_rollback(self, client):
-        """System should rollback on partial submission failure"""
-        client.post('/api/auth/register', json={
+    def test_phase2_bridge_failure_rolls_back_to_persisted_partial_state(
+        self,
+        app,
+        client,
+        monkeypatch,
+    ):
+        """A canonical Phase 2 bridge failure must rollback every new write."""
+        registered = client.post('/api/auth/register', json={
             'username': 'rollback_test',
             'email': 'rollback@test.com',
             'password': 'Pass1234567!',
             'password_confirmation': 'Pass1234567!'
         })
-        login = client.post('/api/auth/login', json={
-            'username': 'rollback_test',
-            'password': 'Pass1234567!'
-        })
-        token = login.json['session_token']
+        assert registered.status_code == 201
+        token = registered.json['session_token']
+        user_id = registered.json['user']['id']
         headers = {'Authorization': f'Bearer {token}'}
-        
-        # Try to submit invalid data
-        invalid_data = {
-            'responses': {
-                'valid_field': 'value',
-                'invalid_field': None  # This might cause validation error
+
+        phase1 = client.post(
+            '/api/v1/phase1/submit',
+            headers=phase1_headers(token),
+            json=authoritative_phase1_payload(),
+        )
+        assert phase1.status_code == 200
+
+        started = client.post(
+            '/api/assessment/start/idea_discovery',
+            headers=headers,
+        )
+        assert started.status_code == 200
+        assessment_id = started.json['assessment']['id']
+        original_answer = 'Original persisted founder problem'
+        saved = client.post(
+            f'/api/assessment/{assessment_id}/response',
+            headers=headers,
+            json={
+                'section_id': 'general',
+                'question_id': 'problem-experiences',
+                'question_text': 'problem-experiences',
+                'response_type': 'text',
+                'response_value': original_answer,
+            },
+        )
+        assert saved.status_code == 200
+
+        with app.app_context():
+            assessment = db.session.get(Assessment, assessment_id)
+            baseline_assessment_state = (
+                assessment.is_completed,
+                assessment.progress_percentage,
+                assessment.completed_at,
+                assessment.get_assessment_data(),
+            )
+            baseline_responses = {
+                row.question_id: row.get_response_value()
+                for row in AssessmentResponse.query.filter_by(
+                    assessment_id=assessment_id
+                ).all()
             }
-        }
-        response = client.post('/api/assessment/self_discovery/submit',
-            headers=headers, json=invalid_data)
-        
-        # If it fails, data should not be partially saved
-        if response.status_code >= 400:
-            get_response = client.get('/api/assessment/responses', headers=headers)
-            # Should have no responses or original state
-            print("\n✅ ROLLBACK TEST PASSED")
-        else:
-            print("\n⚠️  ROLLBACK TEST SKIPPED (no validation error)")
+            baseline_venture_ids = [
+                venture.id
+                for venture in VentureRecord.query.filter_by(
+                    user_id=user_id
+                ).all()
+            ]
+            baseline_event_count = OwnerAuditEvent.query.filter_by(
+                user_id=user_id
+            ).count()
+
+        def fail_phase2_bridge(*_args, **_kwargs):
+            raise RuntimeError('forced canonical Phase 2 bridge failure')
+
+        monkeypatch.setattr(
+            'src.services.phase2_artifact_service.'
+            'Phase2ArtifactService.persist',
+            fail_phase2_bridge,
+        )
+        failed = client.post(
+            '/api/assessment/idea_discovery/submit',
+            headers=headers,
+            json={
+                'responses': complete_phase_responses(
+                    'idea_discovery',
+                    **{
+                        'problem-experiences': (
+                            'This replacement must be rolled back'
+                        ),
+                    },
+                ),
+            },
+        )
+
+        assert failed.status_code == 500
+        with app.app_context():
+            db.session.expire_all()
+            assessment = db.session.get(Assessment, assessment_id)
+            assert (
+                assessment.is_completed,
+                assessment.progress_percentage,
+                assessment.completed_at,
+                assessment.get_assessment_data(),
+            ) == baseline_assessment_state
+            assert {
+                row.question_id: row.get_response_value()
+                for row in AssessmentResponse.query.filter_by(
+                    assessment_id=assessment_id
+                ).all()
+            } == baseline_responses == {
+                'problem-experiences': original_answer,
+            }
+            assert [
+                venture.id
+                for venture in VentureRecord.query.filter_by(
+                    user_id=user_id
+                ).all()
+            ] == baseline_venture_ids
+            assert OwnerAuditEvent.query.filter_by(
+                user_id=user_id
+            ).count() == baseline_event_count
 
 
 class TestFullStackIntegration:
@@ -395,12 +574,14 @@ class TestFullStackIntegration:
     def test_ai_pipeline(self, client):
         """Test AI recommendation pipeline"""
         # Setup completed user
-        client.post('/api/auth/register', json={
+        registration = client.post('/api/auth/register', json={
             'username': 'ai_pipeline',
             'email': 'ai@test.com',
             'password': 'Pass1234567!',
             'password_confirmation': 'Pass1234567!'
         })
+        assert registration.status_code == 201
+        user_id = registration.json['user']['id']
         login = client.post('/api/auth/login', json={
             'username': 'ai_pipeline',
             'password': 'Pass1234567!'
@@ -409,21 +590,18 @@ class TestFullStackIntegration:
         headers = {'Authorization': f'Bearer {token}'}
         
         # Submit minimal data to trigger AI
-        client.post('/api/assessment/self_discovery/submit',
-            headers=headers,
-            json={'responses': {'archetype': 'innovator'}})
+        phase1 = client.post('/api/v1/phase1/submit',
+            headers=phase1_headers(token),
+            json=authoritative_phase1_payload())
+        assert phase1.status_code == 200
         
         # Request AI recommendations
-        ai_response = client.get('/api/ai-recommendations', headers=headers)
-        
-        # Should return recommendations or graceful error
-        assert ai_response.status_code in [200, 404, 503]
-        
-        if ai_response.status_code == 200:
-            assert 'recommendations' in ai_response.json or 'insights' in ai_response.json
-            print("\n✅ AI PIPELINE TEST PASSED")
-        else:
-            print("\n⚠️  AI PIPELINE TEST SKIPPED (service unavailable)")
+        ai_response = client.get(
+            f'/api/ai/recommendations/{user_id}',
+            headers=headers,
+        )
+        _assert_successful_deterministic_recommendations(ai_response, user_id)
+        print("\n✅ AI PIPELINE TEST PASSED")
 
 
 if __name__ == '__main__':

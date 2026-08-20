@@ -168,6 +168,11 @@ class ActionRecommendationService:
             # No snapshot — compute fresh
             from src.services.venture_state_service import VentureStateService
             return VentureStateService().compute(user_id)
-        except Exception:
-            logger.exception('[ActionRecommendation] _load_snapshot failed user_id=%d', user_id)
+        except Exception as exc:
+            logger.error(
+                '[ActionRecommendation] _load_snapshot failed '
+                'user_id=%d error_type=%s',
+                user_id,
+                type(exc).__name__,
+            )
             return {}

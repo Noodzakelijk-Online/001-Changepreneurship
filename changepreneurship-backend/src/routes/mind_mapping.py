@@ -6,12 +6,57 @@ The canonical implementation is at /api/v1/mind-map (mind_map_v1.py).
 Canonical frontend pages (MindMappingPage.jsx, DashboardPage.jsx, etc.)
 must NOT call /api/mind-mapping/*.
 """
-from flask import Blueprint, request, jsonify, session
 from datetime import datetime
-import json
 import uuid
 
+from flask import Blueprint, current_app, g, jsonify, request, session
+
+from src.utils.auth import verify_session_token
+
 mind_mapping_bp = Blueprint('mind_mapping', __name__)
+_SESSION_OWNER_KEY = '_mind_mapping_owner_id'
+_SESSION_KEYS = ('current_mind_map',)
+
+
+@mind_mapping_bp.before_request
+def require_mind_mapping_authentication():
+    if request.method == 'OPTIONS':
+        return None
+
+    user, _user_session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    if session.get(_SESSION_OWNER_KEY) != user.id:
+        for key in _SESSION_KEYS:
+            session.pop(key, None)
+        session[_SESSION_OWNER_KEY] = user.id
+    g.authenticated_user = user
+    return None
+
+
+def _request_data():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _owned_mind_map(data):
+    mind_map = session.get('current_mind_map')
+    if not isinstance(mind_map, dict) or data.get('mind_map_id') != mind_map.get('id'):
+        return None
+    return mind_map
+
+
+def _mind_map_not_found():
+    return jsonify({'success': False, 'error': 'Mind map not found'}), 404
+
+
+def _internal_error(exc):
+    current_app.logger.error(
+        'Legacy mind-mapping request failed (error_type=%s)',
+        type(exc).__name__,
+    )
+    return jsonify({'success': False, 'error': 'Internal server error'}), 500
 
 
 class MindMappingTool:
@@ -464,12 +509,17 @@ class MindMappingTool:
 def create_mind_map():
     """Create a new mind map"""
     try:
-        data = request.get_json()
-        user_id = data.get('user_id')
+        data = _request_data()
+        requested_user_id = data.get('user_id')
+        if (
+            requested_user_id is not None
+            and str(requested_user_id) != str(g.authenticated_user.id)
+        ):
+            return jsonify({'success': False, 'error': 'Forbidden'}), 403
         business_idea = data.get('business_idea') or data.get('topic') or ''
 
         tool = MindMappingTool()
-        mind_map = tool.create_mind_map(user_id, business_idea)
+        mind_map = tool.create_mind_map(g.authenticated_user.id, business_idea)
 
         session['current_mind_map'] = mind_map
 
@@ -479,15 +529,17 @@ def create_mind_map():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @mind_mapping_bp.route('/update-node', methods=['POST'])
 def update_node():
     """Update a node in the mind map"""
     try:
-        data = request.get_json()
+        data = _request_data()
+        if _owned_mind_map(data) is None:
+            return _mind_map_not_found()
         mind_map_id = data.get('mind_map_id')
         node_id = data.get('node_id')
         node_data = data.get('node_data', {})
@@ -501,15 +553,17 @@ def update_node():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @mind_mapping_bp.route('/create-connection', methods=['POST'])
 def create_connection():
     """Create a connection between nodes"""
     try:
-        data = request.get_json()
+        data = _request_data()
+        if _owned_mind_map(data) is None:
+            return _mind_map_not_found()
         mind_map_id = data.get('mind_map_id')
         source_node = data.get('source_node')
         target_node = data.get('target_node')
@@ -527,15 +581,17 @@ def create_connection():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @mind_mapping_bp.route('/create-scenario', methods=['POST'])
 def create_scenario():
     """Create a business scenario"""
     try:
-        data = request.get_json()
+        data = _request_data()
+        if _owned_mind_map(data) is None:
+            return _mind_map_not_found()
         mind_map_id = data.get('mind_map_id')
         scenario_name = data.get('scenario_name')
         scenario_type = data.get('scenario_type', 'custom')
@@ -549,15 +605,17 @@ def create_scenario():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)
 
 
 @mind_mapping_bp.route('/export-business-plan', methods=['POST'])
 def export_business_plan():
     """Export mind map as business plan"""
     try:
-        data = request.get_json()
+        data = _request_data()
+        if _owned_mind_map(data) is None:
+            return _mind_map_not_found()
         mind_map_id = data.get('mind_map_id')
 
         tool = MindMappingTool()
@@ -569,5 +627,5 @@ def export_business_plan():
             "_deprecated": True,
             "_deprecation_message": "Use /api/v1/mind-map instead. This legacy route will be removed.",
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as exc:
+        return _internal_error(exc)

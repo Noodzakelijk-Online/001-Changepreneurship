@@ -1,18 +1,31 @@
 """Dashboard API - Executive summary and business insights"""
 import os
-import json
-from flask import Blueprint, request, jsonify, session, current_app
-from flask_cors import cross_origin
+import tempfile
 from datetime import datetime
+from io import BytesIO
+
+from flask import Blueprint, current_app, jsonify, send_file
+from flask_cors import cross_origin
 from sqlalchemy import text
 
-from ..models.assessment import db
-from ..services.dashboard_service import DashboardDataGenerator
-from ..services.test_data_generator import TestDataGenerator
+from ..models.assessment import (
+    User,
+    db,
+    lock_user_erasure_fences,
+    lock_user_rows_for_update,
+)
 from ..services.complete_user_generator import CompleteUserGenerator
+from ..services.dashboard_service import DashboardDataGenerator
+from ..services.personal_cache_service import (
+    PersonalCacheState,
+    dashboard_summary_cache_key,
+    read_fenced_json_cache,
+    write_fenced_json_cache,
+)
+from ..services.test_data_generator import TestDataGenerator
 from ..utils.auth import verify_session_token
-from ..utils.production_config import is_production_environment
 from ..utils.redis_client import get_redis_client
+from ..utils.test_fixtures import non_production_test_helpers_enabled
 
 dashboard_bp = Blueprint('dashboard', __name__)
 
@@ -24,15 +37,38 @@ complete_user_generator = CompleteUserGenerator()
 _DASHBOARD_CACHE_TTL = 300  # 5 minutes
 
 
-def _dashboard_cache_key(user_id):
-    return f"dashboard:executive_summary:{user_id}"
+def _dashboard_data_unavailable_response():
+    """Return one non-disclosing response for cache failure or erasure fence."""
+    return jsonify({
+        'success': False,
+        'error': 'Dashboard data is temporarily unavailable. Try again.',
+        'error_code': 'DASHBOARD_DATA_UNAVAILABLE',
+        'retryable': True,
+    }), 503
+
+
+def _lock_dashboard_disclosure_boundary(user_id: int) -> bool:
+    """Serialize the final dashboard disclosure with account erasure."""
+    user_id = int(user_id)
+    try:
+        # Dashboard generation is read-only and its payload is materialized.
+        # Reset the read transaction before taking the canonical advisory ->
+        # User order, then retain both locks through request teardown.
+        db.session.rollback()
+        lock_user_erasure_fences([user_id])
+        locked_owners = lock_user_rows_for_update([user_id])
+        owner = locked_owners[0] if locked_owners else None
+        return owner is not None and owner.password_hash != 'DELETED'
+    except Exception as exc:
+        current_app.logger.error(
+            "[Dashboard] final founder-data boundary failed error_type=%s",
+            type(exc).__name__,
+        )
+        return False
 
 
 def _test_helpers_available():
-    return (
-        not is_production_environment()
-        and os.getenv('ENABLE_TEST_HELPERS', 'false').lower() in ('1', 'true', 'yes')
-    )
+    return non_production_test_helpers_enabled()
 
 
 def _test_helpers_disabled_response():
@@ -48,33 +84,76 @@ def get_executive_summary():
     if error:
         return jsonify(error), status_code
 
-    current_app.logger.info(f"[Dashboard] Executive summary for user: {user.username} (ID: {user.id})")
+    user_id = int(user.id)
+    current_app.logger.info("[Dashboard] Executive summary requested (user_id=%s)", user_id)
 
     # Try Redis cache first
     redis = get_redis_client()
-    cache_key = _dashboard_cache_key(user.id)
-    if redis:
-        try:
-            cached = redis.get(cache_key)
-            if cached:
-                current_app.logger.info(f"[Dashboard] Cache HIT for user {user.id}")
-                return jsonify({
-                    'success': True,
-                    'data': json.loads(cached),
-                    'generated_at': datetime.utcnow().isoformat(),
-                    'from_cache': True
-                })
-        except Exception as e:
-            current_app.logger.warning(f"[Dashboard] Redis read error: {e}")
+    cache_key = dashboard_summary_cache_key(user_id)
+    if redis is None and os.environ.get('REDIS_URL'):
+        return _dashboard_data_unavailable_response()
 
-    dashboard_data = dashboard_service.generate_executive_summary(user.id)
+    if redis is not None:
+        cache_state, cached = read_fenced_json_cache(
+            redis,
+            user_id=user_id,
+            cache_key=cache_key,
+        )
+        if cache_state is not PersonalCacheState.AVAILABLE:
+            return _dashboard_data_unavailable_response()
+        if cached is not None:
+            if not _lock_dashboard_disclosure_boundary(user_id):
+                return _dashboard_data_unavailable_response()
+            final_state, final_cached = read_fenced_json_cache(
+                redis,
+                user_id=user_id,
+                cache_key=cache_key,
+            )
+            if (
+                final_state is not PersonalCacheState.AVAILABLE
+                or final_cached is None
+            ):
+                return _dashboard_data_unavailable_response()
+            current_app.logger.info(
+                "[Dashboard] Cache HIT (user_id=%s)",
+                user_id,
+            )
+            return jsonify({
+                'success': True,
+                'data': final_cached,
+                'generated_at': datetime.utcnow().isoformat(),
+                'from_cache': True
+            })
+
+    dashboard_data = dashboard_service.generate_executive_summary(user_id)
 
     # Store in cache
-    if redis:
-        try:
-            redis.set(cache_key, json.dumps(dashboard_data), ex=_DASHBOARD_CACHE_TTL)
-        except Exception as e:
-            current_app.logger.warning(f"[Dashboard] Redis write error: {e}")
+    if redis is not None:
+        publication_state = write_fenced_json_cache(
+            redis,
+            user_id=user_id,
+            cache_key=cache_key,
+            data=dashboard_data,
+            ttl_seconds=_DASHBOARD_CACHE_TTL,
+        )
+        if publication_state is not PersonalCacheState.AVAILABLE:
+            return _dashboard_data_unavailable_response()
+
+    if not _lock_dashboard_disclosure_boundary(user_id):
+        return _dashboard_data_unavailable_response()
+
+    if redis is not None:
+        final_state, final_cached = read_fenced_json_cache(
+            redis,
+            user_id=user_id,
+            cache_key=cache_key,
+        )
+        if (
+            final_state is not PersonalCacheState.AVAILABLE
+            or final_cached is None
+        ):
+            return _dashboard_data_unavailable_response()
+        dashboard_data = final_cached
 
     return jsonify({
         'success': True,
@@ -83,8 +162,6 @@ def get_executive_summary():
     })
 
 
-@dashboard_bp.route('/api/dashboard/executive-summary/refresh', methods=['POST'])
-@cross_origin()
 def refresh_executive_summary():
     """Refresh dashboard data for authenticated user"""
     user, user_session, error, status_code = verify_session_token()
@@ -95,11 +172,14 @@ def refresh_executive_summary():
     redis = get_redis_client()
     if redis:
         try:
-            redis.delete(_dashboard_cache_key(user.id))
-        except Exception as e:
-            current_app.logger.warning(f"[Dashboard] Cache invalidation error: {e}")
+            redis.delete(dashboard_summary_cache_key(user.id))
+        except Exception as exc:
+            current_app.logger.warning(
+                "[Dashboard] Cache invalidation failed (error_type=%s)",
+                type(exc).__name__,
+            )
 
-    current_app.logger.info(f"[Dashboard] Refreshing dashboard for user: {user.username} (ID: {user.id})")
+    current_app.logger.info("[Dashboard] Refresh requested (user_id=%s)", user.id)
     dashboard_data = dashboard_service.refresh_dashboard_data(user.id)
 
     return jsonify({
@@ -109,8 +189,6 @@ def refresh_executive_summary():
     })
 
 
-@dashboard_bp.route('/api/dashboard/sub-element/<element_key>', methods=['GET'])
-@cross_origin()
 def get_sub_element_details(element_key):
     """Get detailed data for specific business sub-element"""
     # Use proper session authentication
@@ -118,7 +196,11 @@ def get_sub_element_details(element_key):
     if error:
         return jsonify(error), status_code
     
-    current_app.logger.info(f"[Dashboard] Sub-element '{element_key}' for user: {user.username} (ID: {user.id})")
+    current_app.logger.info(
+        "[Dashboard] Sub-element requested (user_id=%s, element=%s)",
+        user.id,
+        element_key,
+    )
     
     sub_element_data = dashboard_service.get_sub_element_details(user.id, element_key)
     
@@ -132,15 +214,13 @@ def get_sub_element_details(element_key):
     })
 
 
-@dashboard_bp.route('/api/dashboard/metrics', methods=['GET'])
-@cross_origin()
 def get_dashboard_metrics():
     """Get aggregated dashboard metrics for the authenticated user."""
     user, user_session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
 
-    current_app.logger.info(f"[Dashboard] Metrics for user: {user.username} (ID: {user.id})")
+    current_app.logger.info("[Dashboard] Metrics requested (user_id=%s)", user.id)
     metrics = dashboard_service.get_dashboard_metrics(user.id)
 
     return jsonify({
@@ -162,7 +242,7 @@ def dashboard_health_check():
         db.session.execute(text('SELECT 1'))
         
         # Test dashboard service initialization
-        test_data = dashboard_service._generate_fallback_data('health-check')
+        dashboard_service._generate_fallback_data('health-check')
         
         return jsonify({
             'success': True,
@@ -171,25 +251,30 @@ def dashboard_health_check():
             'timestamp': datetime.utcnow().isoformat(),
             'components': {
                 'database': 'connected',
-                'ai_service': 'operational',
+                'rule_based_insights': 'operational',
                 'dashboard_generator': 'functional'
             }
         })
         
-    except Exception as e:
-        current_app.logger.error(f"Dashboard health check failed: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Dashboard health check failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
             'status': 'unhealthy',
-            'error': str(e)
+            'error': 'Dashboard health check failed'
         }), 500
 
-@dashboard_bp.route('/api/dashboard/sub-elements', methods=['GET'])
-@cross_origin()
 def get_all_sub_elements():
     """
     Get list of all available sub-elements with basic info
     """
+    _user, _session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
     try:
         sub_elements = dashboard_service.business_sub_elements
         
@@ -208,16 +293,16 @@ def get_all_sub_elements():
             }
         })
         
-    except Exception as e:
-        current_app.logger.error(f"Sub-elements list error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Sub-elements list retrieval failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
-            'error': 'Failed to retrieve sub-elements list',
-            'details': str(e)
+            'error': 'Failed to retrieve sub-elements list'
         }), 500
 
-@dashboard_bp.route('/api/dashboard/insights', methods=['GET'])
-@cross_origin()
 def get_ai_insights():
     """Get AI insights for the authenticated user."""
     user, user_session, error, status_code = verify_session_token()
@@ -225,7 +310,7 @@ def get_ai_insights():
         return jsonify(error), status_code
 
     try:
-        current_app.logger.info(f"[Dashboard] AI insights for user: {user.username} (ID: {user.id})")
+        current_app.logger.info("[Dashboard] AI insights requested (user_id=%s)", user.id)
 
         dashboard_data = dashboard_service.generate_executive_summary(user.id)
         ai_insights = dashboard_data.get('ai_insights', {})
@@ -237,8 +322,11 @@ def get_ai_insights():
             'data': ai_insights,
         })
 
-    except Exception as e:
-        current_app.logger.error(f"[Dashboard] AI insights error: {e}")
+    except Exception as exc:
+        current_app.logger.error(
+            "[Dashboard] AI insights retrieval failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
             'error': 'Failed to retrieve AI insights',
@@ -258,7 +346,7 @@ def create_test_data():
         return jsonify(error), status_code
 
     try:
-        current_app.logger.info(f"[Dashboard] Creating test data (requested by user {user.id})")
+        current_app.logger.info("[Dashboard] Creating test data (user_id=%s)", user.id)
 
         user_id = test_data_generator.create_complete_test_scenario()
         
@@ -279,12 +367,14 @@ def create_test_data():
                 'error': 'Failed to create test data'
             }), 500
             
-    except Exception as e:
-        current_app.logger.error(f"Test data creation error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Test data creation failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
-            'error': 'Failed to create test data',
-            'details': str(e)
+            'error': 'Failed to create test data'
         }), 500
 
 @dashboard_bp.route('/api/dashboard/test-data/cleanup', methods=['DELETE'])
@@ -299,7 +389,7 @@ def cleanup_test_data():
         return jsonify(error), status_code
 
     try:
-        current_app.logger.info(f"[Dashboard] Cleaning up test data (requested by user {user.id})")
+        current_app.logger.info("[Dashboard] Cleaning up test data (user_id=%s)", user.id)
         
         success = test_data_generator.cleanup_test_data('executive_test_user')
         
@@ -314,12 +404,14 @@ def cleanup_test_data():
                 'message': 'No test data found to clean up'
             })
             
-    except Exception as e:
-        current_app.logger.error(f"Test data cleanup error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Test data cleanup failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
-            'error': 'Failed to cleanup test data',
-            'details': str(e)
+            'error': 'Failed to cleanup test data'
         }), 500
 
 @dashboard_bp.route('/api/dashboard/complete-user/create', methods=['POST'])
@@ -334,7 +426,7 @@ def create_complete_user():
         return jsonify(error), status_code
 
     try:
-        current_app.logger.info(f"[Dashboard] Creating complete user (requested by user {user.id})")
+        current_app.logger.info("[Dashboard] Creating complete user (user_id=%s)", user.id)
         
         user_id = complete_user_generator.create_complete_user()
         
@@ -354,36 +446,58 @@ def create_complete_user():
                 'error': 'Failed to create complete user'
             }), 500
             
-    except Exception as e:
-        current_app.logger.error(f"Complete user creation error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Complete user creation failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
-            'error': 'Failed to create complete user',
-            'details': str(e)
+            'error': 'Failed to create complete user'
         }), 500
 
 @dashboard_bp.route('/api/dashboard/complete-user/export/<int:user_id>', methods=['GET'])
 @cross_origin()
 def export_complete_user(user_id):
     """
-    Export complete user data to JSON
+    Export the authenticated user's deterministic fixture data to JSON.
     """
     if not _test_helpers_available():
         return _test_helpers_disabled_response()
 
+    user, _user_session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    target_user = db.session.get(User, user_id)
+    if not target_user or target_user.id != user.id:
+        return jsonify({
+            'success': False,
+            'error': 'Failed to export user data'
+        }), 404
+
     try:
-        current_app.logger.info(f"Exporting user data for user_id: {user_id}")
-        
-        tmp_dir = tempfile.gettempdir()
-        filename = os.path.join(tmp_dir, f'user_{user_id}_export.json')
-        export_data = complete_user_generator.export_to_json(user_id, filename)
-        
+        current_app.logger.info(
+            "Exporting complete-user fixture (actor_user_id=%s, target_user_id=%s)",
+            user.id,
+            user_id,
+        )
+
+        with tempfile.TemporaryDirectory(
+            prefix='changepreneurship-fixture-export-',
+        ) as tmp_dir:
+            filename = os.path.join(tmp_dir, f'user_{user_id}_export.json')
+            export_data = complete_user_generator.export_to_json(user_id, filename)
+            if export_data:
+                with open(filename, 'rb') as export_file:
+                    export_payload = export_file.read()
+
         if export_data:
             return send_file(
-                filename,
+                BytesIO(export_payload),
                 mimetype='application/json',
                 as_attachment=True,
-                download_name=f'sarah_chen_complete_data.json'
+                download_name=f'user_{target_user.id}_complete_data.json',
             )
         else:
             return jsonify({
@@ -391,12 +505,14 @@ def export_complete_user(user_id):
                 'error': 'Failed to export user data'
             }), 404
             
-    except Exception as e:
-        current_app.logger.error(f"User export error: {str(e)}")
+    except Exception as exc:
+        current_app.logger.error(
+            "Complete-user fixture export failed (error_type=%s)",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
-            'error': 'Failed to export user data',
-            'details': str(e)
+            'error': 'Failed to export user data'
         }), 500
 
 # Error handlers

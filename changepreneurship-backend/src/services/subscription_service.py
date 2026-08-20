@@ -68,8 +68,14 @@ class SubscriptionService:
         try:
             effective_tier = self.get_effective_tier(user_id)
             return effective_tier in allowed_tiers
-        except Exception:
-            logger.exception('[SubscriptionService] can_access check failed for user_id=%d feature=%r', user_id, feature)
+        except Exception as exc:
+            logger.error(
+                '[SubscriptionService] can_access check failed '
+                'user_id=%d feature=%r error_type=%s',
+                user_id,
+                feature,
+                type(exc).__name__,
+            )
             # Fail-open: don't block users due to subscription lookup errors
             return True
 

@@ -11,19 +11,30 @@ Endpoints:
   POST /api/v1/actions/<id>/reject      ΓÇö user rejects an action
   POST /api/v1/actions/<id>/cancel      ΓÇö user cancels an action
   POST /api/v1/actions/<id>/outcome     ΓÇö record outcome of executed action
-  GET  /api/v1/actions/mentors          ΓÇö search mentors (MicroMentor)
+  POST /api/v1/actions/mentors          ΓÇö search mentors (MicroMentor)
   POST /api/v1/actions/outreach/draft   ΓÇö draft outreach message
 """
 import logging
 
 from flask import Blueprint, request, jsonify
+from werkzeug.exceptions import RequestEntityTooLarge
 
-from src.services.user_action_service import UserActionService
-from src.services.micromentor_integration import MicroMentorIntegration
-from src.services.action_queue_worker import ActionQueueWorker
-from src.utils.redis_client import get_redis_client
+from src.services.user_action_service import (
+    ActionPayloadAcknowledgementError,
+    UserActionService,
+)
+from src.services.micromentor_integration import (
+    MicroMentorIntegration,
+    MicroMentorUnavailable,
+)
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.operator_safety_stop import (
+    EXTERNAL_ACTIONS,
+    OperatorSafetyStopActive,
+    guidance_for,
+)
+from src.utils.public_error import public_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +42,258 @@ actions_bp = Blueprint('actions', __name__)
 
 _action_service = UserActionService()
 _mentor_integration = MicroMentorIntegration()
+_AMBIGUOUS_DELIVERY_ERRORS = frozenset({
+    "resolution must be DELIVERED or NOT_DELIVERED",
+    "note must be a string",
+    "Ambiguous delivery was already resolved with a different result",
+    "Action does not have an unresolved ambiguous delivery",
+})
+_MAX_EXPERTISE_TAGS = 10
+_MAX_EXPERTISE_TAG_LENGTH = 100
+_MAX_MENTOR_QUERY_LENGTH = 1_000
+_MAX_MENTOR_LOCATION_LENGTH = 100
+_MAX_MENTOR_ID_LENGTH = 200
+_MAX_MENTOR_NAME_LENGTH = 200
+_MAX_MENTOR_BIO_LENGTH = 5_000
+_MAX_MENTOR_AVAILABILITY_LENGTH = 200
+_MAX_FOUNDER_NAME_LENGTH = 200
+_MAX_FOUNDER_ASK_LENGTH = 2_000
+_MAX_VENTURE_SUMMARY_LENGTH = 5_000
+_MAX_REFERRAL_CONTEXT_LENGTH = 2_000
+_MAX_MANUAL_CONFIRMATION_REQUEST_BYTES = 16_384
+_MAX_MANUAL_RESULT_SUMMARY_LENGTH = 2_000
+_MAX_MANUAL_SENT_AT_LENGTH = 64
+_MAX_MANUAL_NOTES_LENGTH = 5_000
+_MAX_OUTCOME_SUMMARY_LENGTH = 5_000
+_MAX_OUTCOME_FOLLOW_UP_LENGTH = 64
+_USER_TYPE_MENTOR_TAGS = {
+    'SIDE_HUSTLER': ('small-business', 'customer-acquisition', 'growth'),
+    'CAREER_SWITCHER': (
+        'career-transition',
+        'financial-planning',
+        'entrepreneurship',
+    ),
+    'IMPACT_FOUNDER': ('social-impact', 'nonprofit', 'sustainability'),
+    'FAILED_FOUNDER': ('venture-recovery', 'strategy', 'validation'),
+    'LOCAL_SERVICE': ('local-business', 'operations', 'customer-acquisition'),
+    'DEEP_TECH': ('deep-tech', 'commercialization', 'intellectual-property'),
+    'STANDARD': ('entrepreneurship', 'business-strategy'),
+}
+_BLOCKER_MENTOR_TAGS = (
+    (('financial', 'runway', 'cash', 'debt'), 'finance'),
+    (('legal', 'regulatory', 'compliance', 'licen'), 'legal'),
+    (('market', 'customer', 'demand', 'evidence'), 'market-research'),
+    (('technology', 'technical', 'product', 'intellectual property'), 'technology'),
+    (('operations', 'feasibility', 'delivery'), 'operations'),
+    (('mentor', 'support'), 'mentoring'),
+)
+
+
+def _normalize_expertise_tags(value):
+    if value is None:
+        return [], None
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return None, 'expertise tags must be an array of strings'
+    if len(value) > _MAX_EXPERTISE_TAGS:
+        return None, f'expertise tags must contain at most {_MAX_EXPERTISE_TAGS} items'
+
+    normalized = []
+    seen = set()
+    for tag in value:
+        if not isinstance(tag, str):
+            return None, 'expertise tags must be an array of strings'
+        tag = ' '.join(tag.split())
+        if not tag:
+            return None, 'expertise tags must not contain empty strings'
+        if len(tag) > _MAX_EXPERTISE_TAG_LENGTH:
+            return (
+                None,
+                (
+                    'expertise tags must be at most '
+                    f'{_MAX_EXPERTISE_TAG_LENGTH} characters'
+                ),
+            )
+        key = tag.casefold()
+        if key not in seen:
+            seen.add(key)
+            normalized.append(tag)
+    return normalized, None
+
+
+def _normalize_bounded_text(
+    value,
+    *,
+    field_name,
+    max_length,
+    default='',
+    required=False,
+    single_line=False,
+):
+    if value is None:
+        value = default
+    if not isinstance(value, str):
+        return None, f'{field_name} must be a string'
+    value = ' '.join(value.split()) if single_line else value.strip()
+    if required and not value:
+        return None, f'{field_name} is required'
+    if len(value) > max_length:
+        return None, f'{field_name} must be at most {max_length} characters'
+    return value, None
+
+
+def _manual_confirmation_json_object():
+    request.max_content_length = _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES
+    if (
+        request.content_length is not None
+        and request.content_length > _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES
+    ):
+        return None, (jsonify({
+            'error': 'Manual confirmation request is too large',
+            'error_code': 'MANUAL_CONFIRMATION_REQUEST_TOO_LARGE',
+        }), 413)
+    try:
+        if not request.content_length:
+            request.max_content_length = _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES + 1
+            body = request.get_data(cache=True)
+            if len(body) > _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES:
+                return None, (jsonify({
+                    'error': 'Manual confirmation request is too large',
+                    'error_code': 'MANUAL_CONFIRMATION_REQUEST_TOO_LARGE',
+                }), 413)
+            request.max_content_length = _MAX_MANUAL_CONFIRMATION_REQUEST_BYTES
+        data = request.get_json(silent=True)
+    except RequestEntityTooLarge:
+        return None, (jsonify({
+            'error': 'Manual confirmation request is too large',
+            'error_code': 'MANUAL_CONFIRMATION_REQUEST_TOO_LARGE',
+        }), 413)
+    except RecursionError:
+        return None, (jsonify({'error': 'Request body is too deeply nested'}), 400)
+    if not isinstance(data, dict):
+        return None, (jsonify({'error': 'Request body must be a JSON object'}), 400)
+    return data, None
+
+
+def _normalized_mentor_draft_payload(data):
+    mentor_data = data.get('mentor')
+    if not isinstance(mentor_data, dict):
+        return None, None, 'mentor must be an object'
+    founder_context = data.get('founder_context', {})
+    if not isinstance(founder_context, dict):
+        return None, None, 'founder_context must be an object'
+
+    mentor_fields = {}
+    for field_name, max_length, default, required, single_line in (
+        ('id', _MAX_MENTOR_ID_LENGTH, '', True, True),
+        ('name', _MAX_MENTOR_NAME_LENGTH, '', True, True),
+        ('location', _MAX_MENTOR_LOCATION_LENGTH, '', False, True),
+        ('bio', _MAX_MENTOR_BIO_LENGTH, '', False, False),
+        (
+            'availability',
+            _MAX_MENTOR_AVAILABILITY_LENGTH,
+            '',
+            False,
+            True,
+        ),
+    ):
+        normalized, error = _normalize_bounded_text(
+            mentor_data.get(field_name),
+            field_name=f'mentor.{field_name}',
+            max_length=max_length,
+            default=default,
+            required=required,
+            single_line=single_line,
+        )
+        if error:
+            return None, None, error
+        mentor_fields[field_name] = normalized
+
+    expertise, error = _normalize_expertise_tags(
+        mentor_data.get('expertise', [])
+    )
+    if error:
+        return None, None, f'mentor.{error}'
+    mentor_fields['expertise'] = expertise
+
+    match_score = mentor_data.get('match_score', 0.0)
+    if (
+        isinstance(match_score, bool)
+        or not isinstance(match_score, (int, float))
+        or not 0 <= float(match_score) <= 1
+    ):
+        return None, None, 'mentor.match_score must be a number from 0 to 1'
+    mentor_fields['match_score'] = float(match_score)
+
+    context_fields = {}
+    for field_name, max_length, default, single_line in (
+        ('founder_name', _MAX_FOUNDER_NAME_LENGTH, 'Founder', True),
+        (
+            'specific_ask',
+            _MAX_FOUNDER_ASK_LENGTH,
+            'discuss my venture idea',
+            False,
+        ),
+        (
+            'venture_summary',
+            _MAX_VENTURE_SUMMARY_LENGTH,
+            'an early-stage venture',
+            False,
+        ),
+    ):
+        normalized, error = _normalize_bounded_text(
+            founder_context.get(field_name),
+            field_name=f'founder_context.{field_name}',
+            max_length=max_length,
+            default=default,
+            single_line=single_line,
+        )
+        if error:
+            return None, None, error
+        context_fields[field_name] = normalized
+
+    return mentor_fields, context_fields, None
+
+
+def _derived_mentor_tags(user, state):
+    state = state if isinstance(state, dict) else {}
+    user_type = state.get('user_type') or getattr(user, 'user_type', None)
+    if not isinstance(user_type, str):
+        user_type = 'STANDARD'
+    tags = list(
+        _USER_TYPE_MENTOR_TAGS.get(
+            user_type.strip().upper(),
+            _USER_TYPE_MENTOR_TAGS['STANDARD'],
+        )
+    )
+
+    blockers = state.get('blockers')
+    if not isinstance(blockers, list):
+        blockers = []
+    for blocker in blockers[:10]:
+        if isinstance(blocker, dict):
+            text = ' '.join(
+                str(blocker.get(field) or '')
+                for field in (
+                    'type',
+                    'dimension',
+                    'what_is_blocked',
+                    'unlock_condition',
+                )
+            ).casefold()
+        elif isinstance(blocker, str):
+            text = blocker.casefold()
+        else:
+            continue
+        for terms, tag in _BLOCKER_MENTOR_TAGS:
+            if any(term in text for term in terms):
+                tags.append(tag)
+
+    normalized, _error = _normalize_expertise_tags(tags[:_MAX_EXPERTISE_TAGS])
+    return normalized or ['entrepreneurship']
+
+
 def _action_payload(action, status_code: int = 200, **extra):
     """Return canonical action wrapper plus read-only legacy aliases."""
     action_dict = action.to_dict() if action else None
@@ -43,15 +306,6 @@ def _action_payload(action, status_code: int = 200, **extra):
             'action_type': action_dict.get('action_type'),
         })
     return jsonify(payload), status_code
-
-
-def _enqueue_live_action(action) -> bool:
-    """Acquire Redis only for an approved action with a real executor."""
-    from src.models.user_action import LIVE_EXECUTABLE_TYPES
-
-    if action.action_type not in LIVE_EXECUTABLE_TYPES:
-        return False
-    return ActionQueueWorker(get_redis_client()).enqueue(action.id)
 
 
 # ---------------------------------------------------------------------------
@@ -143,25 +397,18 @@ def propose_action():
     except ValueError as exc:
         # Idempotent duplicate: return the existing proposed action instead of
         # breaking repeated UI clicks or retrying E2E flows.
-        from src.models.user_action import UserAction
-        content_hash = UserAction.compute_content_hash(action_type, action_data)
-        action = (
-            UserAction.query
-            .filter_by(
-                user_id=user.id,
-                content_hash=content_hash,
-                approval_status='PROPOSED',
-            )
-            .order_by(UserAction.proposed_at.desc())
-            .first()
-        )
+        action = _action_service.find_retry_action(user.id, action_type, action_data)
         if not action:
-            return jsonify({'error': str(exc)}), 409
+            logger.warning(
+                'Action proposal conflict user_id=%s error_type=%s',
+                user.id,
+                type(exc).__name__,
+            )
+            return jsonify({
+                'error': 'Action could not be proposed',
+                'error_code': 'ACTION_PROPOSAL_CONFLICT',
+            }), 409
         created = False
-
-    # Auto-approved actions are queued only when their real executor is enabled.
-    if action.approval_status == 'APPROVED':
-        _enqueue_live_action(action)
 
     # P1-2: Record TaskRecord PROPOSED (non-blocking)
     try:
@@ -187,16 +434,38 @@ def approve_action(action_id):
     if error:
         return jsonify(error), status_code
 
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+
     try:
         action = _action_service.approve_action(
             action_id=action_id,
             user_id=user.id,
             actor=f'user:{user.id}',
+            acknowledged_content_hash=data.get('acknowledged_content_hash'),
         )
+    except ActionPayloadAcknowledgementError:
+        return jsonify({
+            'error': (
+                'Review the current email recipient, subject, and message '
+                'before approving'
+            ),
+            'error_code': 'ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED',
+        }), 409
     except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
-
-    _enqueue_live_action(action)
+        logger.warning(
+            'Action approval rejected user_id=%s action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Action cannot be approved in its current state',
+            'error_code': 'ACTION_APPROVAL_REJECTED',
+        }), 400
 
     # P1-2: Record TaskRecord APPROVED + ApprovalRecord + S5-2 operating plan records (non-blocking)
     _plan_records = None
@@ -219,11 +488,6 @@ def approve_action(action_id):
         logger.warning('[Actions] VOS approve wiring failed user_id=%d', user.id)
 
     # S3-1: Compute visible post-approval state so UI can show exactly what happened.
-    from src.models.user_action import REQUIRES_APPROVAL as _RA
-    _MANUAL_SEND_TYPES = {
-        'SEND_MESSAGE', 'SEND_OUTREACH', 'SEND_VALIDATION_OUTREACH',
-        'VALIDATION_OUTREACH', 'POST_CONTENT', 'SUBMIT_APPLICATION',
-    }
     _DRAFT_ARTIFACT_TYPES = {
         'DRAFT_DOCUMENT', 'GENERATE_MISSING_DELIVERABLE', 'DRAFT_OUTREACH',
         'DRAFT_FOLLOWUP', 'GENERATE_EXPORT_PACKAGE',
@@ -233,18 +497,7 @@ def approve_action(action_id):
         'REVIEW_FUNDING_READINESS', 'DOCUMENT_OPERATING_PROCEDURES',
     }
     atype = action.action_type
-    if atype in _MANUAL_SEND_TYPES:
-        post_state = {
-            'status': 'MANUAL_SEND_REQUIRED',
-            'label': 'Manual send required',
-            'description': (
-                'The action has been approved. You must now send this message manually '
-                'using your own account or preferred tool, then record the outcome here.'
-            ),
-            'next_step': 'Record outcome after sending',
-            'outcome_url': f'/action-center?action_id={action.id}&tab=outcome',
-        }
-    elif atype in _DRAFT_ARTIFACT_TYPES:
+    if atype in _DRAFT_ARTIFACT_TYPES:
         post_state = {
             'status': 'DRAFT_ARTIFACT_READY',
             'label': 'Draft artifact ready',
@@ -253,7 +506,7 @@ def approve_action(action_id):
                 'Review the artifact and approve or revise before using externally.'
             ),
             'next_step': 'Review and approve the generated draft',
-            'outcome_url': f'/deliverables',
+            'outcome_url': '/deliverables',
         }
     elif atype in _PLAN_APPROVAL_TYPES:
         post_state = {
@@ -312,7 +565,16 @@ def reject_action(action_id):
             actor=f'user:{user.id}',
         )
     except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+        logger.warning(
+            'Action rejection rejected user_id=%s action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Action cannot be rejected in its current state',
+            'error_code': 'ACTION_REJECTION_REJECTED',
+        }), 400
 
     return jsonify({'action': action.to_dict()}), 200
 
@@ -338,7 +600,16 @@ def cancel_action(action_id):
             reason=reason,
         )
     except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+        logger.warning(
+            'Action cancellation rejected user_id=%s action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Action cannot be cancelled in its current state',
+            'error_code': 'ACTION_CANCELLATION_REJECTED',
+        }), 400
 
     return jsonify({'action': action.to_dict()}), 200
 
@@ -369,10 +640,32 @@ def record_outcome(action_id):
     if error:
         return jsonify(error), status_code
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+
     outcome = data.get('outcome')
-    if not outcome:
+    if isinstance(outcome, str):
+        outcome = outcome.strip()
+    if not isinstance(outcome, (dict, str)) or not outcome:
         return jsonify({'error': 'outcome is required'}), 400
+
+    outcome_data = data.get('outcome_data')
+    if outcome_data is None:
+        outcome_data = {}
+    elif not isinstance(outcome_data, dict):
+        return jsonify({'error': 'outcome_data must be an object'}), 400
+    outcome_data = dict(outcome_data)
+
+    notes, validation_error = _normalize_bounded_text(
+        data.get('notes'),
+        field_name='notes',
+        max_length=_MAX_MANUAL_NOTES_LENGTH,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+    if notes and 'notes' not in outcome_data:
+        outcome_data = {**outcome_data, 'notes': notes}
 
     # S2-4 + P3-1: canonical outcome_type vocabulary (all types from CEO doc + legacy compat)
     CANONICAL_OUTCOME_TYPES = {
@@ -392,7 +685,10 @@ def record_outcome(action_id):
         'USER_ABANDONED',             # user stopped the action
         'UNSAFE_ACTION_AVOIDED',      # safety: AI suggested unsafe action, user stopped it
     }
-    outcome_type = data.get('outcome_type', '').upper().strip() or None
+    raw_outcome_type = data.get('outcome_type')
+    if raw_outcome_type is not None and not isinstance(raw_outcome_type, str):
+        return jsonify({'error': 'outcome_type must be a string'}), 400
+    outcome_type = (raw_outcome_type or '').upper().strip() or None
     if outcome_type and outcome_type not in CANONICAL_OUTCOME_TYPES:
         return jsonify({'error': f'Invalid outcome_type: {outcome_type}'}), 400
 
@@ -418,62 +714,122 @@ def record_outcome(action_id):
     outcome_evidence_cfg = _OUTCOME_EVIDENCE_MAP.get(outcome_type, (None, None, False))
     auto_strength, auto_evidence_type, should_create_evidence = outcome_evidence_cfg
 
-    # Verify ownership
+    caller_evidence_type, validation_error = _normalize_bounded_text(
+        data.get('evidence_type'),
+        field_name='evidence_type',
+        max_length=50,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+
+    raw_strength = data.get('evidence_strength')
+    if raw_strength is not None and not isinstance(raw_strength, str):
+        return jsonify({'error': 'evidence_strength must be a string'}), 400
+    caller_strength = (raw_strength or '').upper().strip()
+    valid_strengths = {
+        'BELIEF', 'OPINION', 'DESK_RESEARCH', 'AI_RESEARCH',
+        'INDIRECT', 'DIRECT', 'BEHAVIORAL',
+    }
+    if caller_strength and caller_strength not in valid_strengths:
+        return jsonify({'error': 'Invalid evidence_strength'}), 400
+
+    outcome_summary, validation_error = _normalize_bounded_text(
+        data.get('outcome_summary'),
+        field_name='outcome_summary',
+        max_length=_MAX_OUTCOME_SUMMARY_LENGTH,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+
+    nested_next_follow_up_at = outcome_data.pop('next_follow_up_at', None)
+    raw_next_follow_up_at = (
+        data['next_follow_up_at']
+        if 'next_follow_up_at' in data
+        else nested_next_follow_up_at
+    )
+    next_follow_up_at, validation_error = _normalize_bounded_text(
+        raw_next_follow_up_at,
+        field_name='next_follow_up_at',
+        max_length=_MAX_OUTCOME_FOLLOW_UP_LENGTH,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+    next_follow_up_at = next_follow_up_at or None
+    if next_follow_up_at:
+        outcome_data['next_follow_up_at'] = next_follow_up_at
+
+    # Lock the stable owner row before any dependent action row. Account
+    # erasure takes the same owner-first order; keeping the order here avoids
+    # a PostgreSQL deadlock between outcome recording and privacy deletion.
+    from src.models.assessment import db, lock_user_rows_for_update
+    lock_user_rows_for_update({user.id})
+
+    # Verify ownership and serialize competing outcome requests.
     from src.models.user_action import UserAction
-    action = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+    action = (
+        UserAction.query
+        .filter_by(id=action_id, user_id=user.id)
+        .with_for_update()
+        .first()
+    )
     if not action:
         return jsonify({'error': 'Action not found'}), 404
 
-    try:
-        action = _action_service.record_outcome(
-            action_id=action_id,
-            outcome=outcome,
-            outcome_data=data.get('outcome_data'),
+    if action.approval_status != 'EXECUTED':
+        current_status = action.approval_status
+        db.session.rollback()
+        logger.warning(
+            'Action outcome rejected user_id=%s action_id=%s status=%s',
+            user.id,
+            action_id,
+            current_status,
         )
-    except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+        return jsonify({
+            'error': 'Action outcome cannot be recorded in its current state',
+            'error_code': 'ACTION_OUTCOME_REJECTED',
+        }), 400
 
-    from src.models.assessment import db
-    # Persist canonical outcome_type on the action
-    if outcome_type:
-        action.outcome_type = outcome_type
-        db.session.commit()
-
-    # S2-4: Create EvidenceLedgerEntry automatically for semantic outcome types.
-    # Caller may override evidence_type and strength; auto values are the default.
     evidence_created = None
-    caller_evidence_type = data.get('evidence_type', '').strip()
-    caller_strength = data.get('evidence_strength', '').upper().strip()
-    outcome_summary = data.get('outcome_summary', '').strip()
-    # P3-1: optional next follow-up hint from caller (stored in outcome_data, not a hard DB column)
-    next_follow_up_at = data.get('next_follow_up_at') or None
-    if next_follow_up_at and isinstance(action.outcome_data, dict):
-        action.outcome_data = {**action.outcome_data, 'next_follow_up_at': next_follow_up_at}
-    elif next_follow_up_at:
-        action.outcome_data = {'next_follow_up_at': next_follow_up_at}
-    # outcome_notes / outcome_summary — persist if provided
-    if outcome_summary and not action.outcome_summary:
-        action.outcome_summary = outcome_summary
-        db.session.commit()
-
     final_evidence_type = caller_evidence_type or auto_evidence_type
     final_strength = caller_strength or auto_strength
 
-    if should_create_evidence and final_evidence_type:
-        try:
-            from src.models.ecosystem import EvidenceLedgerEntry
-            from datetime import date
+    try:
+        from datetime import date
 
-            # Build description from outcome_summary or fall back to action context
+        from src.models.ecosystem import EvidenceLedgerEntry
+        from src.models.venture_record import VentureRecord
+        from src.services.evidence_analysis_service import EvidenceAnalysisService
+        from src.services.vos_record_service import VentureOperatingRecordService
+
+        action = _action_service.record_outcome(
+            action_id=action_id,
+            outcome=outcome,
+            outcome_data=outcome_data,
+            commit=False,
+        )
+        action.outcome_type = outcome_type
+        if outcome_summary:
+            action.outcome_summary = outcome_summary
+
+        _vos = VentureOperatingRecordService()
+        _venture = VentureRecord.query.filter_by(user_id=user.id).order_by(
+            VentureRecord.id.desc()
+        ).first()
+        _venture_id = _venture.id if _venture else None
+        _ev_id = None
+        _src_ver = None  # source_version not critical here
+
+        if should_create_evidence and final_evidence_type:
             description = (
                 outcome_summary
                 or f'{outcome_type}: {action.action_type} — {action.rationale or "outcome recorded"}'
             )[:500]
-
-            # For INVALIDATED_ASSUMPTION, note that this is negative evidence
             decision_impact_note = None
             changes_decision = None
-            if outcome_type == 'INVALIDATED_ASSUMPTION':
+            if outcome_type in (
+                'INVALIDATED_ASSUMPTION',
+                'VALIDATION_SIGNAL_NEGATIVE',
+            ):
                 decision_impact_note = (
                     'Assumption was invalidated by real-world testing — '
                     'consider revising venture hypothesis.'
@@ -482,54 +838,56 @@ def record_outcome(action_id):
 
             entry = EvidenceLedgerEntry(
                 user_id=user.id,
+                venture_id=_venture_id,
                 evidence_type=final_evidence_type,
                 strength=final_strength,
                 description=description,
                 collected_at=date.today(),
-                # S2-4: link back to the action that created this evidence
+                stale_at=EvidenceAnalysisService.compute_stale_at(
+                    final_evidence_type,
+                    date.today(),
+                ),
                 source_action_id=action.id,
                 decision_impact_note=decision_impact_note,
                 changes_decision=changes_decision,
             )
             db.session.add(entry)
-            db.session.commit()
+            db.session.flush()
+            _ev_id = entry.id
             evidence_created = entry.to_dict()
-        except Exception:
-            logger.warning('[Actions] could not create evidence from outcome for user_id=%d', user.id)
-
-    # Trigger venture state refresh (non-blocking) after outcome recording
-    try:
-        from src.routes.venture_state import trigger_state_refresh
-        trigger_state_refresh(user.id)
-    except Exception:
-        pass
-
-    # S4-3: Update VOS records from action outcome (non-blocking)
-    try:
-        from src.services.vos_record_service import VentureOperatingRecordService
-        from src.models.venture_record import VentureRecord
-        _vos = VentureOperatingRecordService()
-        _venture = VentureRecord.query.filter_by(user_id=user.id).order_by(
-            VentureRecord.id.desc()
-        ).first()
-        _venture_id = _venture.id if _venture else None
-        _ev_id = evidence_created['id'] if evidence_created else None
-        _src_ver = None  # source_version not critical here
 
         if outcome_type in ('VALIDATED_ASSUMPTION', 'INVALIDATED_ASSUMPTION',
                             'VALIDATION_SIGNAL_POSITIVE', 'VALIDATION_SIGNAL_NEGATIVE'):
-            _vos.record_assumption_from_outcome(
-                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+            finalized_assumption = _vos.record_assumption_from_outcome(
+                user.id,
+                _venture_id,
+                action,
+                outcome_type,
+                _ev_id,
+                _src_ver,
+                commit=False,
             )
             _vos.record_decision_from_outcome(
-                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+                user.id,
+                _venture_id,
+                action,
+                outcome_type,
+                _ev_id,
+                _src_ver,
+                finalized_assumption=finalized_assumption,
+                commit=False,
             )
         if outcome_type in ('SENT', 'REPLIED_POSITIVE', 'REPLIED', 'REPLIED_NEGATIVE',
                             'NO_RESPONSE', 'MEETING_BOOKED', 'BOOKED_MEETING'):
             _vos.record_outreach_from_outcome(
-                user.id, _venture_id, action, outcome_type, _ev_id, _src_ver
+                user.id,
+                _venture_id,
+                action,
+                outcome_type,
+                _ev_id,
+                _src_ver,
+                commit=False,
             )
-        # P3-1: MetricRecord for any evidence-creating outcome
         if should_create_evidence:
             _vos.record_metric_event(
                 user.id, _venture_id,
@@ -539,8 +897,8 @@ def record_outcome(action_id):
                 source_action_id=action.id,
                 source_evidence_id=_ev_id,
                 phase=getattr(action, 'phase_id', None),
+                commit=False,
             )
-        # P3-1: MetricRecord for non-evidence outcomes that still matter
         if outcome_type == 'UNSAFE_ACTION_AVOIDED':
             _vos.record_metric_event(
                 user.id, _venture_id,
@@ -549,6 +907,7 @@ def record_outcome(action_id):
                 event_source=outcome_type,
                 source_action_id=action.id,
                 phase=getattr(action, 'phase_id', None),
+                commit=False,
             )
         if outcome_type in ('BLOCKED', 'USER_ABANDONED'):
             _vos.record_metric_event(
@@ -558,9 +917,39 @@ def record_outcome(action_id):
                 event_source=outcome_type,
                 source_action_id=action.id,
                 phase=getattr(action, 'phase_id', None),
+                commit=False,
             )
-    except Exception:
-        logger.warning('[Actions] VOS record update failed for user_id=%d', user.id)
+
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(
+            'Action outcome transaction failed user_id=%s action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Action outcome could not be saved',
+            'error_code': 'ACTION_OUTCOME_PERSISTENCE_FAILED',
+        }), 500
+
+    _action_service._emit_lifecycle_notification(
+        action,
+        'OUTCOME_RECORDED',
+        'Action outcome recorded',
+        'The outcome for {action} has been recorded.',
+    )
+
+    try:
+        from src.routes.venture_state import trigger_state_refresh
+        trigger_state_refresh(user.id)
+    except Exception as exc:
+        logger.warning(
+            'Action outcome state refresh could not start user_id=%s error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
 
     return jsonify({
         'action': action.to_dict(),
@@ -602,7 +991,7 @@ def sync_from_venture_state():
 
     try:
         from src.services.venture_state_service import VentureStateService
-        from src.models.user_action import UserAction, VALID_TRANSITIONS
+        from src.models.user_action import UserAction
         from src.models.assessment import db
 
         vs_svc = VentureStateService()
@@ -730,7 +1119,6 @@ def sync_from_venture_state():
                 created = True
 
         # Create the new canonical action
-        from src.models.user_action import REQUIRES_APPROVAL, AUTO_APPROVE
         action_data = {
             'phase_id': phase_id,
             'derived_from_venture_state': True,
@@ -778,9 +1166,16 @@ def sync_from_venture_state():
             'stale_replaced': stale_replaced,
         }), 201 if created else 200
 
-    except Exception:
-        logger.exception('[Actions] sync_from_venture_state failed for user_id=%d', user.id)
-        return jsonify({'error': 'Could not sync action from venture state'}), 500
+    except Exception as exc:
+        logger.error(
+            '[Actions] sync_from_venture_state failed user_id=%s error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Could not sync action from venture state',
+            'error_code': 'ACTION_SYNC_FAILED',
+        }), 500
 
 
 # ---------------------------------------------------------------------------
@@ -796,12 +1191,14 @@ def execute_action(action_id):
     service transitions to MANUAL_SEND_REQUIRED (NOT EXECUTED).
     EXECUTED is only possible via confirm-manual-execution or a real live integration.
 
-    Returns: { action: {...}, artifact: {...} }
+    Returns 202 for queued live execution, otherwise 200:
+    { action: {...}, artifact: {...} }
     """
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
 
+    from src.models.assessment import db
     from src.models.user_action import UserAction
 
     # Pre-check existence for a clean 404 before service call
@@ -809,8 +1206,18 @@ def execute_action(action_id):
     if not action:
         return jsonify({'error': 'Action not found'}), 404
 
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+
     try:
-        result = _action_service.prepare_execution(action_id=action_id, user_id=user.id)
+        result = _action_service.prepare_execution(
+            action_id=action_id,
+            user_id=user.id,
+            acknowledged_content_hash=data.get('acknowledged_content_hash'),
+        )
 
         # P1-2: Record TaskRecord IN_PROGRESS when execution transitions to MANUAL_SEND_REQUIRED
         action_after = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
@@ -824,21 +1231,52 @@ def execute_action(action_id):
             except Exception:
                 logger.warning('[Actions] VOS execute wiring failed user_id=%d', user.id)
 
-        return jsonify(result), 200
+        status_code = 202 if result.get('artifact', {}).get('execution_pending') else 200
+        return jsonify(result), status_code
+    except ActionPayloadAcknowledgementError:
+        return jsonify({
+            'error': (
+                'The email payload changed or was not acknowledged. '
+                'Review it again before execution.'
+            ),
+            'error_code': 'ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED',
+        }), 409
     except ValueError as exc:
-        msg = str(exc)
-        if 'stale' in msg.lower():
-            return jsonify({'error': msg}), 409
-        if 'must be APPROVED' in msg:
-            return jsonify({'error': msg}), 422
-        return jsonify({'error': msg}), 400
-    except Exception:
-        logger.exception('[Actions] execute_action failed action_id=%d', action_id)
-        # P0-1: delegate fail transition to service
-        action_obj = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
-        if action_obj:
-            _action_service.fail_action(action_obj, 'Execution service raised an exception')
-        return jsonify({'error': 'Execution failed'}), 500
+        logger.warning(
+            '[Actions] execute_action rejected user_id=%s action_id=%s '
+            'error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        if action.is_stale:
+            return jsonify({
+                'error': (
+                    'Cannot execute a stale action because venture state has changed'
+                ),
+                'error_code': 'ACTION_STALE',
+            }), 409
+        return jsonify({
+            'error': 'Action must be approved before execution',
+            'error_code': 'ACTION_NOT_EXECUTABLE',
+        }), 422
+    except Exception as exc:
+        # prepare_execution owns lifecycle mutation and may already have
+        # committed the durable EXECUTION_REQUESTED marker. A response,
+        # serialization, or observability failure must not terminally fail
+        # that authorized work or race a worker claim.
+        db.session.rollback()
+        logger.error(
+            '[Actions] execute_action failed user_id=%s action_id=%s '
+            'error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Execution failed',
+            'error_code': 'ACTION_EXECUTION_FAILED',
+        }), 500
 
 
 # ---------------------------------------------------------------------------
@@ -860,50 +1298,156 @@ def confirm_manual_execution(action_id):
     if error:
         return jsonify(error), status_code
 
-    data = request.get_json(silent=True) or {}
+    data, payload_error = _manual_confirmation_json_object()
+    if payload_error:
+        return payload_error
+
     confirmation = data.get('confirmation')
-    result_summary = data.get('result_summary', '').strip() or 'Manually executed by user.'
+    result_summary = data.get('result_summary', '')
+    if not isinstance(result_summary, str):
+        return jsonify({'error': 'result_summary must be a string'}), 400
+    if len(result_summary) > _MAX_MANUAL_RESULT_SUMMARY_LENGTH:
+        return jsonify({
+            'error': (
+                'result_summary must be at most '
+                f'{_MAX_MANUAL_RESULT_SUMMARY_LENGTH} characters'
+            ),
+        }), 400
+    result_summary = result_summary.strip() or 'Manually executed by user.'
     sent_at = data.get('sent_at')
     notes = data.get('notes', '')
+    if 'sent_at' in data and not isinstance(sent_at, str):
+        return jsonify({'error': 'sent_at must be a string'}), 400
+    if sent_at is not None and len(sent_at) > _MAX_MANUAL_SENT_AT_LENGTH:
+        return jsonify({
+            'error': f'sent_at must be at most {_MAX_MANUAL_SENT_AT_LENGTH} characters',
+        }), 400
+    if not isinstance(notes, str):
+        return jsonify({'error': 'notes must be a string'}), 400
+    if len(notes) > _MAX_MANUAL_NOTES_LENGTH:
+        return jsonify({
+            'error': f'notes must be at most {_MAX_MANUAL_NOTES_LENGTH} characters',
+        }), 400
 
-    # P0-2: Reject missing or falsy confirmation immediately in the route
-    if not confirmation:
+    # P0-2: Accept only the literal JSON boolean true.
+    if confirmation is not True:
         return jsonify({'error': 'confirmation must be true to confirm manual execution'}), 400
+
+    from src.models.user_action import UserAction
+    action_before = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
+    if not action_before:
+        return jsonify({'error': 'Action not found'}), 404
 
     try:
         result = _action_service.confirm_manual_execution(
             action_id=action_id,
             user_id=user.id,
-            confirmation=bool(confirmation),
+            confirmation=confirmation,
             result_summary=result_summary,
             sent_at=sent_at,
             notes=notes,
         )
 
-        # P1-2: Record TaskRecord COMPLETED + MetricRecord (non-blocking)
-        try:
-            from src.models.user_action import UserAction
-            from src.services.vos_record_service import VentureOperatingRecordService
-            from src.models.venture_record import VentureRecord
-            action_obj = UserAction.query.filter_by(id=action_id, user_id=user.id).first()
-            if action_obj:
-                _vos = VentureOperatingRecordService()
-                _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
-                _vos.record_manual_execution_confirmed(user.id, _v.id if _v else None, action_obj, result_summary)
-        except Exception:
-            logger.warning('[Actions] VOS confirm wiring failed user_id=%d', user.id)
-
         return jsonify(result), 200
     except ValueError as exc:
-        msg = str(exc)
-        if 'confirmation must be true' in msg:
-            return jsonify({'error': msg}), 400
-        if 'must be MANUAL_SEND_REQUIRED' in msg or 'not found' in msg.lower():
-            return jsonify({'error': msg}), 422
-        return jsonify({'error': msg}), 400
-    except Exception:
-        logger.exception('[Actions] confirm_manual_execution failed action_id=%d', action_id)
-        return jsonify({'error': 'Could not confirm manual execution'}), 500
+        logger.warning(
+            '[Actions] confirm_manual_execution rejected user_id=%s '
+            'action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Action must be awaiting manual confirmation',
+            'error_code': 'ACTION_NOT_AWAITING_MANUAL_CONFIRMATION',
+        }), 422
+    except Exception as exc:
+        logger.error(
+            '[Actions] confirm_manual_execution failed user_id=%s '
+            'action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Could not confirm manual execution',
+            'error_code': 'ACTION_CONFIRMATION_FAILED',
+        }), 500
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/actions/<id>/resolve-ambiguous-delivery
+# ---------------------------------------------------------------------------
+@actions_bp.route('/actions/<int:action_id>/resolve-ambiguous-delivery', methods=['POST'])
+@limiter.limit('30 per hour')
+def resolve_ambiguous_delivery(action_id):
+    """Let the owner record what they verified after an uncertain SMTP attempt."""
+    user, session, error, status_code = verify_session_token()
+    if error:
+        return jsonify(error), status_code
+
+    from src.models.user_action import UserAction
+    if not UserAction.query.filter_by(id=action_id, user_id=user.id).first():
+        return jsonify({'error': 'Action not found'}), 404
+
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({
+            'error': 'Request body must be a JSON object',
+            'error_code': 'INVALID_DELIVERY_RESOLUTION',
+        }), 400
+    try:
+        action, resolved = _action_service.resolve_ambiguous_delivery(
+            action_id,
+            user.id,
+            data.get('resolution', ''),
+            data.get('note', ''),
+        )
+    except ValueError as exc:
+        message = public_error_message(
+            exc,
+            _AMBIGUOUS_DELIVERY_ERRORS,
+            'Ambiguous delivery cannot be resolved in its current state',
+        )
+        logger.warning(
+            '[Actions] ambiguous delivery resolution rejected user_id=%s '
+            'action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        if message in {
+            'resolution must be DELIVERED or NOT_DELIVERED',
+            'note must be a string',
+        }:
+            return jsonify({
+                'error': message,
+                'error_code': 'INVALID_DELIVERY_RESOLUTION',
+            }), 400
+        return jsonify({
+            'error': message,
+            'error_code': 'DELIVERY_RESOLUTION_CONFLICT',
+        }), 409
+    except Exception as exc:
+        logger.error(
+            '[Actions] ambiguous delivery resolution failed user_id=%s '
+            'action_id=%s error_type=%s',
+            user.id,
+            action_id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Could not resolve ambiguous delivery',
+            'error_code': 'DELIVERY_RESOLUTION_FAILED',
+        }), 500
+
+    return _action_payload(
+        action,
+        manual_resolution=action.result_data.get('manual_resolution'),
+        duplicate=not resolved,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -920,58 +1464,131 @@ def get_recommended_actions():
     try:
         from src.services.action_recommendation_service import ActionRecommendationService
         recommendations = ActionRecommendationService().get_recommendations(user.id)
-    except Exception:
-        logger.exception('[Actions] get_recommended failed user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Actions] get_recommended failed user_id=%s error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         recommendations = []
 
     return jsonify({'recommendations': recommendations, 'count': len(recommendations)}), 200
 
 
 # ---------------------------------------------------------------------------
-# GET /api/v1/actions/mentors
+# POST /api/v1/actions/mentors
 # ---------------------------------------------------------------------------
-@actions_bp.route('/actions/mentors', methods=['GET'])
+@actions_bp.route('/actions/mentors', methods=['GET', 'POST'])
 @limiter.limit('20 per hour')
 def search_mentors():
-    """Search MicroMentor for matching mentors (AUTO_APPROVE, read-only)."""
+    """Search MicroMentor and record the auto-approved search action."""
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
 
-    # Parse expertise from either ?expertise= list or ?q= free-text query
-    expertise = request.args.getlist('expertise')
+    if request.method == 'GET':
+        response = jsonify({'error': 'Use POST to search for mentors'})
+        response.headers['Allow'] = 'POST'
+        return response, 405
+
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+
+    expertise, validation_error = _normalize_expertise_tags(
+        data.get('expertise')
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
     if not expertise:
-        q = request.args.get('q', '').strip()
+        q = data.get('q', '')
+        if not isinstance(q, str):
+            return jsonify({'error': 'q must be a string'}), 400
+        q = q.strip()
+        if len(q) > _MAX_MENTOR_QUERY_LENGTH:
+            return jsonify({
+                'error': (
+                    f'q must be at most {_MAX_MENTOR_QUERY_LENGTH} characters'
+                )
+            }), 400
         if q:
             # Split comma/semicolon-separated free-text into tags
             import re
-            expertise = [t.strip() for t in re.split(r'[,;]+', q) if t.strip()]
+            expertise, validation_error = _normalize_expertise_tags(
+                [tag for tag in re.split(r'[,;]+', q) if tag.strip()]
+            )
+            if validation_error:
+                return jsonify({'error': validation_error}), 400
     expertise = expertise or ['entrepreneurship']
-    location = request.args.get('location')
+    location = data.get('location')
+    if location is not None and not isinstance(location, str):
+        return jsonify({'error': 'location must be a string'}), 400
+    location = ' '.join(location.split()) if location else None
+    if location and len(location) > _MAX_MENTOR_LOCATION_LENGTH:
+        return jsonify({
+            'error': (
+                'location must be at most '
+                f'{_MAX_MENTOR_LOCATION_LENGTH} characters'
+            )
+        }), 400
 
     # Propose as AUTO_APPROVE action
+    action_data = {'expertise': expertise, 'location': location}
     action_created = False
     try:
-        _action_service.propose_action(
+        action = _action_service.propose_action(
             user_id=user.id,
             action_type='SEARCH_MENTORS',
-            action_data={'expertise': expertise, 'location': location},
+            action_data=action_data,
         )
         action_created = True
-    except ValueError:
-        pass  # Duplicate is fine ΓÇö search again anyway
+    except ValueError as exc:
+        action = _action_service.find_retry_action(user.id, 'SEARCH_MENTORS', action_data)
+        if not action:
+            logger.warning(
+                "Mentor search action conflict user_id=%s error_type=%s",
+                user.id,
+                type(exc).__name__,
+            )
+            return jsonify({'error': 'A conflicting mentor search action exists'}), 409
 
     try:
         mentors = _mentor_integration.search_mentors(expertise, location=location)
-    except RuntimeError as exc:
+    except OperatorSafetyStopActive:
         return jsonify({
             'mentors': [],
+            'action': action.to_dict(),
+            'action_id': action.id,
             'action_created': action_created,
+            'duplicate': not action_created,
             'expertise_searched': expertise,
             'integration_available': False,
-            'message': 'Mentor search is not available. MicroMentor integration is not configured.',
-            'error': str(exc),
-        }), 200  # 200 so frontend handles it gracefully (Sprint P3)
+            'error': guidance_for(EXTERNAL_ACTIONS),
+            'error_code': OperatorSafetyStopActive.code,
+            'retryable': True,
+        }), 503
+    except MicroMentorUnavailable as exc:
+        logger.warning(
+            "Mentor search unavailable user_id=%s failure_type=%s "
+            "http_status=%s",
+            user.id,
+            exc.failure_type,
+            exc.http_status,
+        )
+        return jsonify({
+            'mentors': [],
+            'action': action.to_dict(),
+            'action_id': action.id,
+            'action_created': action_created,
+            'duplicate': not action_created,
+            'expertise_searched': expertise,
+            'integration_available': False,
+            'error': 'Mentor search is temporarily unavailable.',
+            'error_code': 'MENTOR_SEARCH_UNAVAILABLE',
+            'retryable': exc.retryable,
+        }), 503
 
     return jsonify({
         'mentors': [
@@ -986,7 +1603,10 @@ def search_mentors():
             }
             for m in mentors
         ],
+        'action': action.to_dict(),
+        'action_id': action.id,
         'action_created': action_created,
+        'duplicate': not action_created,
         'expertise_searched': expertise,
         'integration_available': True,
     }), 200
@@ -1003,40 +1623,54 @@ def draft_outreach():
     if error:
         return jsonify(error), status_code
 
-    data = request.get_json(silent=True) or {}
-    mentor_data = data.get('mentor', {})
-    founder_context = data.get('founder_context', {})
-
-    if not mentor_data:
-        return jsonify({'error': 'mentor object required'}), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+    mentor_data, founder_context, validation_error = (
+        _normalized_mentor_draft_payload(data)
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
 
     from src.services.micromentor_integration import MentorProfile
     mentor = MentorProfile(
-        id=mentor_data.get('id', 'unknown'),
-        name=mentor_data.get('name', 'Mentor'),
-        expertise=mentor_data.get('expertise', []),
-        location=mentor_data.get('location', 'Remote'),
-        bio=mentor_data.get('bio', ''),
-        availability=mentor_data.get('availability', 'Available'),
-        match_score=mentor_data.get('match_score', 0.8),
+        id=mentor_data['id'],
+        name=mentor_data['name'],
+        expertise=mentor_data['expertise'],
+        location=mentor_data['location'],
+        bio=mentor_data['bio'],
+        availability=mentor_data['availability'],
+        match_score=mentor_data['match_score'],
     )
     draft = _mentor_integration.draft_outreach(mentor, founder_context)
 
     # Propose as draft action
+    action_data = {
+        'mentor_id': mentor.id,
+        'subject': draft.subject,
+        'body': draft.body,
+    }
+    created = False
     try:
         action = _action_service.propose_action(
             user_id=user.id,
             action_type='DRAFT_OUTREACH',
-            action_data={
-                'mentor_id': mentor.id,
-                'subject': draft.subject,
-                'body': draft.body,
-            },
+            action_data=action_data,
             external_platform='micromentor',
         )
+        created = True
     except ValueError as exc:
-        logger.warning("Draft outreach propose failed: %s", exc)
-        action = None
+        action = _action_service.find_retry_action(user.id, 'DRAFT_OUTREACH', action_data)
+        if not action:
+            logger.warning(
+                "Draft outreach proposal conflict user_id=%s error_type=%s",
+                user.id,
+                type(exc).__name__,
+            )
+            return jsonify({
+                'error': 'Draft outreach action could not be proposed',
+                'error_code': 'ACTION_PROPOSAL_CONFLICT',
+            }), 409
 
     return jsonify({
         'draft': {
@@ -1045,7 +1679,9 @@ def draft_outreach():
             'mentor_id': draft.mentor_id,
             'platform': draft.platform,
         },
-        'action_id': action.id if action else None,
+        'action': action.to_dict(),
+        'action_id': action.id,
+        'duplicate': not created,
         'requires_approval_to_send': True,
     }), 200
 
@@ -1061,81 +1697,68 @@ def request_mentor_match():
     """
     user, _s, error, code = verify_session_token()
     if error:
-        return jsonify({'error': error}), code
+        return jsonify(error), code
 
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if body is None:
+        body = {}
+    if not isinstance(body, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
 
     # Derive expertise tags from user type + venture state context
-    expertise_tags = list(body.get('expertise_tags', []))
+    expertise_tags, validation_error = _normalize_expertise_tags(
+        body.get('expertise_tags')
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+    auto_derived = not expertise_tags
     if not expertise_tags:
         try:
             from src.services.venture_state_service import VentureStateService
-            vs = VentureStateService().get_state(user.id)
-            user_type = getattr(user, 'user_type', None) or 'STANDARD'
-            # Map user type to relevant expertise
-            _TYPE_TAGS = {
-                'DEEP_TECH':       ['technology', 'deep-tech', 'innovation'],
-                'REGULATED':       ['legal', 'compliance', 'regulatory'],
-                'SOCIAL_IMPACT':   ['social-impact', 'nonprofit', 'sustainability'],
-                'LIFESTYLE':       ['lifestyle-business', 'small-business'],
-                'STANDARD':        ['entrepreneurship', 'startup', 'business-strategy'],
-            }
-            expertise_tags = _TYPE_TAGS.get(user_type, ['entrepreneurship'])
-            # Add blocker-based tags
-            blockers = (vs or {}).get('blockers', []) if isinstance(vs, dict) else []
-            for b in blockers[:3]:
-                code_val = b.get('code', '') if isinstance(b, dict) else str(b)
-                if 'financial' in code_val.lower():
-                    expertise_tags.append('finance')
-                if 'legal' in code_val.lower():
-                    expertise_tags.append('legal')
-                if 'market' in code_val.lower():
-                    expertise_tags.append('marketing')
-        except Exception:
+            state = VentureStateService().get_or_compute(user.id)
+            expertise_tags = _derived_mentor_tags(user, state)
+        except Exception as exc:
+            logger.warning(
+                'Mentor tag derivation failed user_id=%s error_type=%s',
+                user.id,
+                type(exc).__name__,
+            )
             expertise_tags = ['entrepreneurship']
 
-    # Deduplicate
-    expertise_tags = list(dict.fromkeys(expertise_tags))[:5]
-
+    action_data = {
+        'expertise': expertise_tags,
+        'auto_derived': auto_derived,
+        'source': 'mentor_match_request',
+    }
+    created = False
     try:
         action = _action_service.propose_action(
             user_id=user.id,
             action_type='SEARCH_MENTORS',
-            action_data={
-                'expertise': expertise_tags,
-                'auto_derived': True,
-                'source': 'mentor_match_request',
-            },
+            action_data=action_data,
         )
-    except ValueError:
-        # Duplicate — find existing
-        from src.models.user_action import UserAction
-        content_hash = UserAction.compute_content_hash(
-            'SEARCH_MENTORS',
-            {
-                'expertise': expertise_tags,
-                'auto_derived': True,
-                'source': 'mentor_match_request',
-            },
-        )
-        action = (
-            UserAction.query
-            .filter_by(
-                user_id=user.id,
-                action_type='SEARCH_MENTORS',
-                content_hash=content_hash,
-                approval_status='PROPOSED',
+        created = True
+    except ValueError as exc:
+        action = _action_service.find_retry_action(user.id, 'SEARCH_MENTORS', action_data)
+        if not action:
+            logger.warning(
+                "Mentor match proposal conflict user_id=%s error_type=%s",
+                user.id,
+                type(exc).__name__,
             )
-            .order_by(UserAction.proposed_at.desc())
-            .first()
-        )
+            return jsonify({
+                'error': 'Mentor match action could not be proposed',
+                'error_code': 'ACTION_PROPOSAL_CONFLICT',
+            }), 409
 
     return jsonify({
-        'action_id':      action.id if action else None,
-        'status':         action.approval_status if action else 'PROPOSED',
+        'action':         action.to_dict(),
+        'action_id':      action.id,
+        'status':         action.approval_status,
+        'duplicate':      not created,
         'expertise_tags': expertise_tags,
-        'message':        'Mentor match request created. Approve to proceed.',
-    }), 201
+        'message':        'Mentor match request is ready.',
+    }), 201 if created else 200
 
 
 # ── TASK-21: POST /api/v1/actions/request-referral ───────────────────────────
@@ -1148,11 +1771,29 @@ def request_referral():
     """
     user, _s, error, code = verify_session_token()
     if error:
-        return jsonify({'error': error}), code
+        return jsonify(error), code
 
-    body = request.get_json(silent=True) or {}
-    referral_type = (body.get('referral_type') or '').upper()
-    context = body.get('context', '')
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'error': 'Request body must be a JSON object'}), 400
+    referral_type, validation_error = _normalize_bounded_text(
+        body.get('referral_type'),
+        field_name='referral_type',
+        max_length=32,
+        required=True,
+        single_line=True,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
+    referral_type = referral_type.upper()
+    context, validation_error = _normalize_bounded_text(
+        body.get('context'),
+        field_name='context',
+        max_length=_MAX_REFERRAL_CONTEXT_LENGTH,
+        single_line=True,
+    )
+    if validation_error:
+        return jsonify({'error': validation_error}), 400
 
     VALID = {'LEGAL', 'FINANCIAL', 'REGULATORY', 'PSYCHOLOGICAL', 'TAX', 'HEALTHCARE'}
     if referral_type not in VALID:
@@ -1161,47 +1802,43 @@ def request_referral():
     search_instructions = _referral_search_instructions(referral_type, context)
     questions = _referral_questions(referral_type, context)
 
+    action_data = {
+        'referral_type': referral_type,
+        'context': context,
+        'search_instructions': search_instructions,
+        'questions_to_ask': questions,
+    }
+    created = False
     try:
         action = _action_service.propose_action(
             user_id=user.id,
             action_type='PROFESSIONAL_REFERRAL',
-            action_data={
-                'referral_type': referral_type,
-                'context': context,
-                'search_instructions': search_instructions,
-                'questions_to_ask': questions,
-            },
+            action_data=action_data,
         )
-    except ValueError:
-        from src.models.user_action import UserAction
-        content_hash = UserAction.compute_content_hash(
-            'PROFESSIONAL_REFERRAL',
-            {
-                'referral_type': referral_type,
-                'context': context,
-                'search_instructions': search_instructions,
-                'questions_to_ask': questions,
-            },
-        )
-        action = (
-            UserAction.query
-            .filter_by(
-                user_id=user.id,
-                action_type='PROFESSIONAL_REFERRAL',
-                content_hash=content_hash,
-                approval_status='PROPOSED',
+        created = True
+    except ValueError as exc:
+        action = _action_service.find_retry_action(user.id, 'PROFESSIONAL_REFERRAL', action_data)
+        if not action:
+            logger.warning(
+                "Professional referral proposal conflict user_id=%s "
+                "error_type=%s",
+                user.id,
+                type(exc).__name__,
             )
-            .order_by(UserAction.proposed_at.desc())
-            .first()
-        )
+            return jsonify({
+                'error': 'Professional referral action could not be proposed',
+                'error_code': 'ACTION_PROPOSAL_CONFLICT',
+            }), 409
 
     return jsonify({
-        'action_id':           action.id if action else None,
+        'action':              action.to_dict(),
+        'action_id':           action.id,
+        'duplicate':           not created,
         'referral_type':       referral_type,
         'search_instructions': search_instructions,
         'questions_to_ask':    questions,
-        'message':             f'Professional referral action created for {referral_type} type.',
-    }), 201
+        'message':             f'Professional referral action is ready for {referral_type} type.',
+    }), 201 if created else 200
 
 
 def _referral_search_instructions(referral_type: str, context: str = '') -> str:

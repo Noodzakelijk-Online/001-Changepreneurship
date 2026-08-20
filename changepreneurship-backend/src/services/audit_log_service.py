@@ -255,7 +255,10 @@ class AuditLogService:
                 action.audit_trail = trail
                 db.session.commit()
         except Exception as exc:
-            logger.warning("AuditLogService failed to append entry: %s", exc)
+            logger.warning(
+                "AuditLogService failed to append entry error_type=%s",
+                type(exc).__name__,
+            )
 
 
 def _hash(text: str) -> str:

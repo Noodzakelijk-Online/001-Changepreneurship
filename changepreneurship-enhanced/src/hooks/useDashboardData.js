@@ -1,6 +1,13 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import apiService from '../services/api'
+import { dashboardSourceCount, isCurrentDashboardRequest, loadDashboardData } from './dashboardDataLoader'
+import {
+  createDashboardState,
+  createEmptyDashboardData,
+  dashboardOwnerKey,
+  maskDashboardStateForOwner,
+} from './dashboardOwnerState.js'
 
 /**
  * Custom hook for fetching all dashboard data
@@ -8,61 +15,75 @@ import apiService from '../services/api'
  */
 export const useDashboardData = () => {
   const { user, isAuthenticated } = useAuth()
-  const [data, setData] = useState({
-    metrics: null,
-    profile: null,
-    responses: null,
-    insights: null,
-    progressHistory: null
+  const renderedSession = apiService.captureSession()
+  const sessionGeneration = renderedSession.generation
+  const sessionToken = renderedSession.token
+  const activeUserId = isAuthenticated ? user?.id ?? null : null
+  const activeOwnerKey = dashboardOwnerKey({
+    isAuthenticated,
+    sessionGeneration,
+    userId: activeUserId,
   })
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const [dashboardState, setDashboardState] = useState(
+    () => createDashboardState({ loading: Boolean(activeOwnerKey) }),
+  )
+  const requestGenerationRef = useRef(0)
+  const activeUserIdRef = useRef(activeUserId)
+  const activeOwnerKeyRef = useRef(activeOwnerKey)
+
+  useLayoutEffect(() => {
+    activeUserIdRef.current = activeUserId
+    activeOwnerKeyRef.current = activeOwnerKey
+    requestGenerationRef.current += 1
+  }, [activeOwnerKey, activeUserId])
 
   const fetchAllData = useCallback(async () => {
-    if (!isAuthenticated || !user?.id) {
-      setLoading(false)
+    requestGenerationRef.current += 1
+    const requestSession = {
+      token: sessionToken,
+      generation: sessionGeneration,
+    }
+    const request = {
+      generation: requestGenerationRef.current,
+      ownerKey: activeOwnerKey,
+      userId: activeUserId,
+    }
+    const requestIsCurrent = () => isCurrentDashboardRequest(
+      request,
+      requestGenerationRef.current,
+      activeUserIdRef.current,
+    ) && request.ownerKey === activeOwnerKeyRef.current
+      && apiService.isSessionCurrent(requestSession)
+
+    if (!activeOwnerKey) {
+      setDashboardState(createDashboardState())
+      return
+    }
+    if (!apiService.isSessionCurrent(requestSession)) {
       return
     }
 
+    setDashboardState(current => (
+      current.dataOwnerKey === request.ownerKey
+        ? { ...current, loading: true }
+        : current
+    ))
+
     try {
-      setLoading(true)
-      setError(null)
-
-      // Fetch all dashboard data in parallel
-      const [metricsRes, profileRes, responsesRes, insightsRes, historyRes] = await Promise.allSettled([
-        // Analytics dashboard overview
-        fetch('/api/analytics/dashboard/overview', {
-          headers: apiService.getHeaders()
-        }).then(r => r.ok ? r.json() : null),
-
-        // Entrepreneur profile
-        fetch('/api/analytics/dashboard/entrepreneur-profile', {
-          headers: apiService.getHeaders()
-        }).then(r => r.ok ? r.json() : null),
-
-        // User's assessment responses
-        fetch(`/api/assessment/responses/user/${user.id}`, {
-          headers: apiService.getHeaders()
-        }).then(r => r.ok ? r.json() : null),
-
-        // AI executive summary
-        fetch('/api/dashboard/executive-summary', {
-          headers: apiService.getHeaders()
-        }).then(r => r.ok ? r.json() : null),
-
-        // Progress history
-        fetch('/api/analytics/dashboard/progress-history', {
-          headers: apiService.getHeaders()
-        }).then(r => r.ok ? r.json() : null)
-      ])
-
-      const newData = {
-        metrics: metricsRes.status === 'fulfilled' ? metricsRes.value?.data : null,
-        profile: profileRes.status === 'fulfilled' ? profileRes.value?.data : null,
-        responses: responsesRes.status === 'fulfilled' ? responsesRes.value : null,
-        insights: insightsRes.status === 'fulfilled' ? insightsRes.value?.data : null,
-        progressHistory: historyRes.status === 'fulfilled' ? historyRes.value?.data : null
+      const result = await loadDashboardData({
+        apiBaseUrl: apiService.getApiBaseUrl(),
+        headers: apiService.getHeaders(requestSession),
+        userId: request.userId,
+      })
+      if (!requestIsCurrent()) return
+      if (result.hasUnauthorizedFailure) {
+        apiService.invalidateSession(
+          'Your dashboard session is no longer valid.',
+          requestSession,
+        )
+        return
       }
+      const newData = result.data
       
       // Normalize phase names from backend to frontend format
       // Backend uses "Self Discovery Assessment", frontend uses "self_discovery"
@@ -86,33 +107,74 @@ export const useDashboardData = () => {
           const frontendPhaseId = phaseNameToId[backendPhaseName] || backendPhaseName.toLowerCase().replace(/\s+/g, '_')
           normalizedByPhase[frontendPhaseId] = responses
         })
-        newData.responses.by_phase = normalizedByPhase
+        newData.responses = { ...newData.responses, by_phase: normalizedByPhase }
       }
 
-      setData(newData)
+      setDashboardState(createDashboardState({
+        data: newData,
+        dataOwnerKey: request.ownerKey,
+        error: result.failedSources.length
+          ? `${result.failedSources.length} of ${dashboardSourceCount} dashboard sources could not be loaded.`
+          : null,
+        failedSources: result.failedSources,
+        hasLoaded: true,
+        loading: false,
+        sourceStatus: result.sourceStatus,
+      }))
 
-    } catch (err) {
-      console.error('Dashboard data fetch error:', err)
-      setError(err.message)
-    } finally {
-      setLoading(false)
+    } catch {
+      if (!requestIsCurrent()) return
+      console.error('Dashboard data fetch failed unexpectedly.')
+      setDashboardState(createDashboardState({
+        data: createEmptyDashboardData(),
+        dataOwnerKey: request.ownerKey,
+        error: 'Dashboard data could not be loaded.',
+        failedSources: [{
+          key: 'dashboard',
+          label: 'Dashboard data',
+          kind: 'unexpected',
+          status: null,
+        }],
+        hasLoaded: true,
+        loading: false,
+      }))
     }
-  }, [isAuthenticated, user?.id])
+  }, [activeOwnerKey, activeUserId, sessionGeneration, sessionToken])
 
   const refresh = useCallback(() => {
-    fetchAllData()
+    return fetchAllData()
   }, [fetchAllData])
 
   useEffect(() => {
     fetchAllData()
+    return () => {
+      requestGenerationRef.current += 1
+    }
   }, [fetchAllData])
+
+  const visibleState = maskDashboardStateForOwner(dashboardState, activeOwnerKey)
+  const {
+    data,
+    error,
+    failedSources,
+    hasLoaded,
+    loading,
+    sourceStatus,
+  } = visibleState
+  const hasData = !!(data.metrics || data.profile || data.responses || data.insights)
+  const hasFailedSources = failedSources.length > 0
 
   return {
     ...data,
     loading,
     error,
+    failedSources,
+    sourceStatus,
+    hasFailedSources,
+    isPartial: hasFailedSources && hasData,
+    canExport: hasLoaded && !loading && !hasFailedSources,
     refresh,
-    hasData: !!(data.metrics || data.profile || data.responses || data.insights)
+    hasData
   }
 }
 

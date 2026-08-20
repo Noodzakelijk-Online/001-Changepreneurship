@@ -129,7 +129,6 @@ if not exist ".env" (
     echo   DATABASE_URL=postgresql://admin:admin@postgres:5432/changepreneurship
     echo   REDIS_URL=redis://:changepreneurship123@redis:6379/0
     echo   SECRET_KEY=changepreneurship-production-secret-key
-    echo   USE_LLM=true
     echo   LLM_PROVIDER=groq
     echo   LLM_MODEL=llama-3.3-70b-versatile
     echo   GROQ_API_KEY=^<key from project owner^>

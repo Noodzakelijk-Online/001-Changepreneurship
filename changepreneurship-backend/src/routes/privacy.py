@@ -9,10 +9,11 @@ CEO §12: Users must be able to control and delete their data.
 """
 import logging
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, make_response, request
 
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
+from src.utils.pagination import page_args, paginate_query
 from src.services.data_privacy_service import DataPrivacyService
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,8 @@ def delete_account():
     """
     S11-1: Permanently delete all identifiable user data.
 
-    Request body: { "confirm": "DELETE MY ACCOUNT" }
+    Request body:
+      { "confirm": "DELETE MY ACCOUNT", "deletion_operation_id": "<uuid>" }
 
     Returns a deletion receipt.
     Sessions are invalidated after deletion.
@@ -60,20 +62,47 @@ def delete_account():
             'detail': 'Send { "confirm": "DELETE MY ACCOUNT" } to confirm deletion',
         }), 422
 
-    receipt = _privacy_svc.delete_account(user.id)
+    receipt = _privacy_svc.delete_account(
+        user.id,
+        data.get('deletion_operation_id'),
+    )
 
     if not receipt.get('is_complete') and receipt.get('error'):
-        return jsonify(receipt), 409 if receipt.get('code') == 'active_subscription' else 500
+        conflict_codes = {
+            'active_subscription',
+            'deletion_operation_conflict',
+            'pending_credit_checkout',
+        }
+        code = receipt.get('code')
+        if code == 'invalid_deletion_operation':
+            return jsonify(receipt), 422
+        return jsonify(receipt), 409 if code in conflict_codes else 500
 
     # A success receipt is returned only after the complete purge commits.
-    return jsonify(receipt), 200
+    response = make_response(jsonify(receipt), 200)
+    response.delete_cookie('session_token', path='/')
+    return response
+
+
+@privacy_bp.route('/privacy/delete-account/recover', methods=['POST'])
+@limiter.limit('3 per minute; 10 per hour')
+def recover_account_deletion():
+    """Recover minimal erasure proof without requiring an erased session."""
+    data = request.get_json(silent=True) or {}
+    receipt = _privacy_svc.recover_deletion(data.get('deletion_operation_id'))
+    if receipt is None:
+        # Invalid and unknown bearers are intentionally indistinguishable.
+        return jsonify({'error': 'Deletion receipt not found'}), 404
+    response = make_response(jsonify(receipt), 200)
+    response.delete_cookie('session_token', path='/')
+    return response
 
 
 @privacy_bp.route('/privacy/connected-accounts', methods=['GET'])
 @limiter.limit('30 per hour')
 def get_connected_accounts():
     """
-    S11-1: List connected account metadata for the authenticated user.
+    S11-1: List one bounded page of connected account metadata.
     """
     user, _session, error, status_code = verify_session_token()
     if error:
@@ -81,7 +110,17 @@ def get_connected_accounts():
 
     try:
         from src.models.external_connection import ExternalConnection
-        connections = ExternalConnection.query.filter_by(user_id=user.id).all()
+        page, per_page = page_args(request.args, default_per_page=50)
+        connections, pagination = paginate_query(
+            ExternalConnection.query
+            .filter_by(user_id=user.id)
+            .order_by(
+                ExternalConnection.created_at.desc(),
+                ExternalConnection.id.desc(),
+            ),
+            page=page,
+            per_page=per_page,
+        )
         return jsonify({
             'connections': [
                 {
@@ -90,8 +129,13 @@ def get_connected_accounts():
                     'connected_at': c.connected_at.isoformat() if c.connected_at else None,
                 }
                 for c in connections
-            ]
+            ],
+            'pagination': pagination,
         }), 200
-    except Exception:
-        logger.exception('[Privacy] get_connected_accounts failed for user_id=%d', user.id)
+    except Exception as exc:
+        logger.error(
+            '[Privacy] get_connected_accounts failed user_id=%d error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
         return jsonify({'error': 'Connected accounts could not be loaded'}), 500

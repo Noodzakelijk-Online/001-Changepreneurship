@@ -2,6 +2,11 @@
 
 Date: 2026-07-10
 
+> Historical starting audit with dated incremental updates. Branch references,
+> gaps, and numeric test totals describe the date shown, not the Phase-116
+> candidate. Use `GOAL_COMPLETION_MATRIX.md` and the Phase-116 verification
+> ledger for the current verdict.
+
 Repository: `Noodzakelijk-Online/001-Changepreneurship`
 
 Starting commit: `adea1b0` (`main`, `origin/main`)

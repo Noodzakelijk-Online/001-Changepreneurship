@@ -44,18 +44,25 @@ def seed_database():
                 print(f"[Seed] ✓ Successfully created Sarah Chen")
                 print(f"[Seed]   Username: sarah_chen_founder")
                 print(f"[Seed]   Email: sarah.chen@techvision.io")
-                print(f"[Seed]   Password: test123")
                 print(f"[Seed]   User ID: {user_id}")
                 print("[Seed] Database seeding complete!")
             else:
                 print(f"[Seed] ✗ Failed to create user")
                 sys.exit(1)
                 
-        except Exception as e:
-            print(f"[Seed] ✗ Error during seeding: {e}")
-            import traceback
-            traceback.print_exc()
+        except Exception as exc:
+            print(
+                f"[Seed] ✗ Error during seeding ({type(exc).__name__})",
+                file=sys.stderr,
+            )
             sys.exit(1)
 
 if __name__ == '__main__':
-    seed_database()
+    try:
+        seed_database()
+    except Exception as exc:
+        print(
+            f"[Seed] ✗ Initialization failed ({type(exc).__name__})",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from None

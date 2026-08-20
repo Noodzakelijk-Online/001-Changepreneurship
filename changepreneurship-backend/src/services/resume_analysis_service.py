@@ -318,20 +318,15 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
             for raw_character in text_operands:
                 widths += font.space_width if raw_character == font.space_char else font.get_text_width(raw_character)
                 mapped = font.character_map.get(raw_character, raw_character)
-                codepoint = ord(mapped) if len(mapped) == 1 else 1
-                if (
-                    codepoint <= 0x2F
-                    or 0x3A <= codepoint <= 0x40
-                    or 0x2000 <= codepoint <= 0x206F
-                    or 0x20A0 <= codepoint <= 0x21FF
-                    or codepoint in _text_extraction.CUSTOM_RTL_SPECIAL_CHARS
+                if len(mapped) != 1 or _text_extraction.is_char_neutral(
+                    mapped,
+                    _text_extraction.CUSTOM_RTL_SPECIAL_CHARS,
                 ):
                     text = append_text(mapped, text, reverse=rtl_dir)
-                elif (
-                    0x0590 <= codepoint <= 0x08FF
-                    or 0xFB1D <= codepoint <= 0xFDFF
-                    or 0xFE70 <= codepoint <= 0xFEFF
-                    or _text_extraction.CUSTOM_RTL_MIN <= codepoint <= _text_extraction.CUSTOM_RTL_MAX
+                elif _text_extraction.is_char_rtl(
+                    mapped,
+                    _text_extraction.CUSTOM_RTL_MIN,
+                    _text_extraction.CUSTOM_RTL_MAX,
                 ):
                     if not rtl_dir:
                         rtl_dir = True
@@ -437,11 +432,14 @@ class ResumeAnalysisService:
             header_offset = data[:1024].find(b'%PDF-')
             if header_offset < 0:
                 raise ResumeExtractionError('Uploaded file is not a valid PDF')
-            # Keep the original bytes: valid PDFs may include a bounded
-            # preamble, and their xref/startxref offsets include that prefix.
-            # PdfReader validates/repairs the bounded stream after the header
-            # check; stripping the prefix would shift those offsets.
-            pdf_data = data
+            # Normalize the already-bounded preamble before handing the stream
+            # to pypdf.  pypdf 6.15 tightened header validation, while the
+            # application contract deliberately accepts a PDF header within the
+            # first 1024 bytes.  Removing only the bytes before the validated
+            # %PDF marker preserves that contract and also restores the common
+            # producer case where xref/startxref offsets were written relative
+            # to the PDF body before a transport preamble was added.
+            pdf_data = data[header_offset:]
             try:
                 # Content streams contain drawing operators as well as text,
                 # so allow a bounded overhead over the extracted-text budget.

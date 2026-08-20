@@ -1,0 +1,65 @@
+[
+  {
+    "id": "problem-exact-minimum",
+    "problem": "12345678901234567890",
+    "audience": "Independent product teams",
+    "expected_has_problem": true,
+    "expected_has_who": true
+  },
+  {
+    "id": "problem-below-minimum",
+    "problem": "1234567890123456789",
+    "audience": "Independent product teams",
+    "expected_has_problem": false,
+    "expected_has_who": true
+  },
+  {
+    "id": "problem-unicode-exact-minimum",
+    "problem": "🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀",
+    "audience": "Independent product teams",
+    "expected_has_problem": true,
+    "expected_has_who": true
+  },
+  {
+    "id": "audience-exact-minimum",
+    "problem": "A recurring workflow problem affecting product teams.",
+    "audience": "123456789012345",
+    "expected_has_problem": true,
+    "expected_has_who": true
+  },
+  {
+    "id": "audience-below-minimum",
+    "problem": "A recurring workflow problem affecting product teams.",
+    "audience": "12345678901234",
+    "expected_has_problem": true,
+    "expected_has_who": false
+  },
+  {
+    "id": "english-specific-contains-broad-substring",
+    "problem": "A recurring workflow problem affecting product teams.",
+    "audience": "Small businesses in Riyadh",
+    "expected_has_problem": true,
+    "expected_has_who": true
+  },
+  {
+    "id": "english-broad-token-phrase",
+    "problem": "A recurring workflow problem affecting product teams.",
+    "audience": "All businesses worldwide",
+    "expected_has_problem": true,
+    "expected_has_who": false
+  },
+  {
+    "id": "dutch-specific-contains-broad-substring",
+    "problem": "A recurring workflow problem affecting product teams.",
+    "audience": "Smalle bedrijven in Utrecht",
+    "expected_has_problem": true,
+    "expected_has_who": true
+  },
+  {
+    "id": "dutch-broad-token-phrase",
+    "problem": "A recurring workflow problem affecting product teams.",
+    "audience": "Alle bedrijven wereldwijd",
+    "expected_has_problem": true,
+    "expected_has_who": false
+  }
+]

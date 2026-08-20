@@ -4,13 +4,30 @@ These services are intentionally deterministic and lightweight. They provide the
 rails for AI-generated content and future integrations.
 """
 
-from dataclasses import dataclass, asdict
+import math
+import re
+import unicodedata
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import or_
+
 from src.models.assessment import db
-from src.models.mvp_infrastructure import FounderReadinessProfile, UserAction
-from src.models.venture import Venture
+from src.models.data_consent_log import (
+    CATEGORY_ACCOUNT_CONN,
+    CATEGORY_OUTREACH,
+    get_user_consent_status,
+)
+from src.models.external_connection import (
+    PERM_SEND,
+    ExternalConnection as CanonicalExternalConnection,
+)
+from src.models.mvp_infrastructure import (
+    ExternalConnection as LegacyExternalConnection,
+    FounderReadinessProfile,
+    UserAction,
+)
 from src.models.mvp_logic import (
     ActionOutcome,
     ActionPermissionPolicy,
@@ -22,8 +39,8 @@ from src.models.mvp_logic import (
     UserFitAssessment,
     VentureConnectionMode,
 )
+from src.models.venture import Venture
 from src.models.vos_records import AssumptionRecord
-
 
 BLOCKER_PRIORITY_ORDER = [
     "legal_ethical_safety_regulatory",
@@ -103,6 +120,30 @@ class EvidencePolicy:
         "strong_validation": 3,
         "verified_fact": 4,
     }
+    _LEADING_CLAIM_QUALIFIERS = {
+        "a",
+        "an",
+        "founder",
+        "our",
+        "owner",
+        "the",
+        "this",
+    }
+
+    @classmethod
+    def _canonical_claim(cls, claim_text: Any) -> str:
+        if not isinstance(claim_text, str):
+            return ""
+        normalized = unicodedata.normalize("NFKC", claim_text).casefold()
+        tokens = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+        while tokens and tokens[0] in cls._LEADING_CLAIM_QUALIFIERS:
+            tokens.pop(0)
+        return " ".join(tokens)
+
+    @classmethod
+    def _claims_match(cls, evidence_claim: Any, requested_claim: Any) -> bool:
+        requested = cls._canonical_claim(requested_claim)
+        return bool(requested) and cls._canonical_claim(evidence_claim) == requested
 
     def create_evidence(
         self,
@@ -132,15 +173,52 @@ class EvidencePolicy:
         db.session.commit()
         return record
 
-    def has_minimum_strength(self, *, venture_id: Optional[int], minimum: str = "partial_validation") -> bool:
+    def has_minimum_strength(
+        self,
+        *,
+        venture_id: Optional[int],
+        minimum: str = "partial_validation",
+        user_id: Optional[int] = None,
+        claim_text: Optional[str] = None,
+    ) -> bool:
         if not venture_id:
             return False
-        threshold = self.STRENGTH_ORDER.get(minimum, 2)
-        records = EvidenceRecord.query.filter_by(venture_id=venture_id).all()
-        return any(self.STRENGTH_ORDER.get(record.evidence_strength, 0) >= threshold for record in records)
+        if user_id is None:
+            venture = db.session.get(Venture, venture_id)
+            user_id = venture.user_id if venture else None
+        if not user_id:
+            return False
+        if not isinstance(minimum, str) or minimum not in self.STRENGTH_ORDER:
+            return False
+        threshold = self.STRENGTH_ORDER[minimum]
+        records = EvidenceRecord.query.filter_by(
+            user_id=user_id, venture_id=venture_id
+        ).all()
+        if claim_text is not None:
+            records = [
+                record
+                for record in records
+                if self._claims_match(record.claim, claim_text)
+            ]
+        return any(
+            self.STRENGTH_ORDER.get(record.evidence_strength, 0) >= threshold
+            for record in records
+        )
 
-    def guard_claim(self, *, venture_id: Optional[int], claim_text: str, required_strength: str = "partial_validation") -> Dict[str, Any]:
-        allowed = self.has_minimum_strength(venture_id=venture_id, minimum=required_strength)
+    def guard_claim(
+        self,
+        *,
+        user_id: int,
+        venture_id: Optional[int],
+        claim_text: str,
+        required_strength: str = "partial_validation",
+    ) -> Dict[str, Any]:
+        allowed = self.has_minimum_strength(
+            user_id=user_id,
+            venture_id=venture_id,
+            minimum=required_strength,
+            claim_text=claim_text,
+        )
         return {
             "allowed": allowed,
             "claim_text": claim_text,
@@ -150,7 +228,9 @@ class EvidencePolicy:
         }
 
 
-def venture_record_id_for(venture_id: Optional[int]) -> Optional[int]:
+def venture_record_id_for(
+    venture_id: Optional[int], *, user_id: int
+) -> Optional[int]:
     """Resolve a Venture.id (this subsystem's usual venture_id) to the
     venture_record.id that vos_records.AssumptionRecord's FK actually targets.
     Returns None if the venture has no venture_record yet (pre-Phase-2) —
@@ -158,7 +238,7 @@ def venture_record_id_for(venture_id: Optional[int]) -> Optional[int]:
     """
     if not venture_id:
         return None
-    venture = db.session.get(Venture, venture_id)
+    venture = Venture.query.filter_by(id=venture_id, user_id=user_id).first()
     return venture.venture_record_id if venture else None
 
 
@@ -174,11 +254,13 @@ class AssumptionPolicy:
     ) -> AssumptionRecord:
         assumption = AssumptionRecord(
             user_id=user_id,
-            venture_id=venture_record_id_for(venture_id),
+            venture_id=venture_record_id_for(venture_id, user_id=user_id),
             assumption_text=assumption_text,
+            assumption_type="HYPOTHESIS",
             category=category,
             risk_level=risk_level,
             status="UNTESTED",
+            provenance="USER",
         )
         db.session.add(assumption)
         db.session.commit()
@@ -278,7 +360,162 @@ class UserFitClassifier:
 
 
 class PermissionPolicyService:
-    EXTERNAL_EFFECT_SCOPES = {"send", "submit", "apply", "publish", "spend", "external_execute", "follow_up"}
+    PERMISSION_SCOPES = {
+        "apply",
+        "draft",
+        "edit",
+        "follow_up",
+        "prepare",
+        "publish",
+        "recommend",
+        "send",
+        "spend",
+        "submit",
+    }
+    EXECUTION_MODES = {
+        "assisted",
+        "draft_only",
+        "external_execute",
+        "follow_up",
+        "manual",
+    }
+    EXTERNAL_EFFECT_SCOPES = {
+        "apply",
+        "follow_up",
+        "publish",
+        "send",
+        "spend",
+        "submit",
+    }
+    EXTERNAL_OPERATIONS = EXTERNAL_EFFECT_SCOPES
+    BASE_OPERATIONS = {"approve", "edit", "reject", "review"}
+    VALID_OPERATIONS = BASE_OPERATIONS | PERMISSION_SCOPES | {"execute"}
+    EXTERNAL_ACTION_TYPES = {
+        "SEND_MESSAGE",
+        "SEND_OUTREACH",
+        "SEND_VALIDATION_OUTREACH",
+        "SEND_FOLLOWUP",
+        "VALIDATION_OUTREACH",
+        "SUBMIT_APPLICATION",
+        "POST_CONTENT",
+    }
+    EXTERNAL_ACTION_VERBS = {
+        "APPLY",
+        "POST",
+        "PUBLISH",
+        "SEND",
+        "SPEND",
+        "SUBMIT",
+    }
+
+    @classmethod
+    def _action_requires_external_effect(cls, action: UserAction) -> bool:
+        action_type = getattr(action, "action_type", "")
+        if not isinstance(action_type, str):
+            return True
+        action_type = action_type.strip().upper()
+        if not action_type:
+            return True
+        first_verb = re.split(r"[^A-Z0-9]+", action_type, maxsplit=1)[0]
+        return (
+            action_type in cls.EXTERNAL_ACTION_TYPES
+            or first_verb in cls.EXTERNAL_ACTION_VERBS
+        )
+
+    @staticmethod
+    def _active_owned_connection(action: UserAction):
+        connection_id = getattr(action, "external_account_id", None)
+        if (
+            not isinstance(connection_id, int)
+            or isinstance(connection_id, bool)
+            or connection_id <= 0
+        ):
+            return None
+        connection = LegacyExternalConnection.query.filter_by(
+            id=connection_id,
+            user_id=action.user_id,
+        ).first()
+        if (
+            connection is None
+            or str(connection.connection_status).casefold() != "connected"
+            or connection.revoked_at is not None
+            or (
+                connection.expires_at is not None
+                and connection.expires_at <= datetime.utcnow()
+            )
+        ):
+            return None
+        platform = getattr(action, "external_platform", None)
+        if (
+            isinstance(platform, str)
+            and platform.strip()
+            and str(connection.platform).casefold() != platform.strip().casefold()
+        ):
+            return None
+        return connection
+
+    @classmethod
+    def _normalize_policy_values(
+        cls,
+        *,
+        permission_scope: Any,
+        execution_mode: Any,
+        allowed_operations: Any,
+    ) -> tuple[str, str, List[str], bool]:
+        if not isinstance(permission_scope, str):
+            raise ValueError("permission_scope must be a supported string")
+        permission_scope = permission_scope.strip().lower()
+        if permission_scope not in cls.PERMISSION_SCOPES:
+            raise ValueError("permission_scope must be a supported string")
+
+        if not isinstance(execution_mode, str):
+            raise ValueError("execution_mode must be a supported string")
+        execution_mode = execution_mode.strip().lower()
+        if execution_mode not in cls.EXECUTION_MODES:
+            raise ValueError("execution_mode must be a supported string")
+
+        if not isinstance(allowed_operations, list):
+            raise ValueError("allowed_operations must be a list")
+        operations = []
+        for operation in allowed_operations:
+            if not isinstance(operation, str):
+                raise ValueError("allowed_operations must contain supported strings")
+            operation = operation.strip().lower()
+            if operation not in cls.VALID_OPERATIONS:
+                raise ValueError("allowed_operations must contain supported strings")
+            if operation not in operations:
+                operations.append(operation)
+
+        scope_operations = cls.BASE_OPERATIONS | {permission_scope}
+        if permission_scope in {"prepare"} | cls.EXTERNAL_EFFECT_SCOPES:
+            scope_operations.add("execute")
+        unsupported = set(operations) - scope_operations
+        if unsupported:
+            raise ValueError(
+                "allowed_operations exceed the selected permission_scope"
+            )
+        if execution_mode == "external_execute" and (
+            permission_scope not in cls.EXTERNAL_EFFECT_SCOPES
+        ):
+            raise ValueError(
+                "external_execute requires an external-effect permission_scope"
+            )
+        if execution_mode == "follow_up" and permission_scope != "follow_up":
+            raise ValueError("follow_up mode requires follow_up permission_scope")
+        if execution_mode == "draft_only" and (
+            "execute" in operations
+            or set(operations).intersection(cls.EXTERNAL_OPERATIONS)
+        ):
+            raise ValueError(
+                "draft_only mode cannot allow execution or external operations"
+            )
+
+        requires_external = (
+            permission_scope in cls.EXTERNAL_EFFECT_SCOPES
+            or execution_mode in {"external_execute", "follow_up"}
+            or bool(set(operations).intersection(cls.EXTERNAL_OPERATIONS))
+        )
+        return permission_scope, execution_mode, operations, requires_external
 
     def create_for_action(
         self,
@@ -288,7 +525,27 @@ class PermissionPolicyService:
         execution_mode: str = "manual",
         allowed_operations: Optional[List[str]] = None,
     ) -> ActionPermissionPolicy:
-        requires_external = permission_scope in self.EXTERNAL_EFFECT_SCOPES or execution_mode == "external_execute"
+        (
+            permission_scope,
+            execution_mode,
+            operations,
+            requires_external,
+        ) = self._normalize_policy_values(
+            permission_scope=permission_scope,
+            execution_mode=execution_mode,
+            allowed_operations=(
+                ["review", "edit", "approve", "reject"]
+                if allowed_operations is None
+                else allowed_operations
+            ),
+        )
+        if (
+            self._action_requires_external_effect(action)
+            and not requires_external
+        ):
+            raise ValueError(
+                "external action types require an external-effect permission policy"
+            )
         policy = ActionPermissionPolicy(
             action_id=action.id,
             user_id=action.user_id,
@@ -297,17 +554,119 @@ class PermissionPolicyService:
             requires_external_effect=requires_external,
             requires_explicit_approval=True,
         )
-        policy.set_allowed_operations(allowed_operations or ["review", "edit", "approve", "reject"])
+        policy.set_allowed_operations(operations)
         db.session.add(policy)
         db.session.commit()
         return policy
 
-    def can_execute(self, action: UserAction) -> Dict[str, Any]:
-        policy = ActionPermissionPolicy.query.filter_by(action_id=action.id).order_by(ActionPermissionPolicy.created_at.desc()).first()
+    def can_execute(
+        self, action: UserAction, *, operation: str = "execute"
+    ) -> Dict[str, Any]:
+        policy = (
+            ActionPermissionPolicy.query.filter_by(
+                action_id=action.id, user_id=action.user_id
+            )
+            .order_by(
+                ActionPermissionPolicy.created_at.desc(),
+                ActionPermissionPolicy.id.desc(),
+            )
+            .first()
+        )
         if not policy:
-            return {"allowed": action.status == "approved", "reason": "No policy found; default requires approval."}
-        if policy.requires_explicit_approval and action.status != "approved":
-            return {"allowed": False, "reason": "Explicit approval is required before execution."}
+            return {
+                "allowed": False,
+                "reason": "No permission policy authorizes execution.",
+            }
+        try:
+            (
+                _scope,
+                mode,
+                operations,
+                requires_external,
+            ) = self._normalize_policy_values(
+                permission_scope=policy.permission_scope,
+                execution_mode=policy.execution_mode,
+                allowed_operations=policy.get_allowed_operations(),
+            )
+        except ValueError:
+            return {
+                "allowed": False,
+                "reason": "Permission policy is invalid and cannot authorize execution.",
+            }
+        if policy.requires_external_effect is not requires_external:
+            return {
+                "allowed": False,
+                "reason": "Permission policy external-effect classification is inconsistent.",
+            }
+        action_requires_external = self._action_requires_external_effect(action)
+        if action_requires_external and not requires_external:
+            return {
+                "allowed": False,
+                "reason": (
+                    "The action type requires an external-effect permission policy."
+                ),
+            }
+        if not isinstance(operation, str):
+            operation = ""
+        operation = operation.strip().lower()
+        if operation not in operations:
+            return {
+                "allowed": False,
+                "reason": "Requested operation is not allowed by the permission policy.",
+            }
+        operation_is_external = (
+            operation in self.EXTERNAL_OPERATIONS
+            or (
+                operation == "execute"
+                and (requires_external or action_requires_external)
+            )
+        )
+        if operation_is_external and mode not in {"external_execute", "follow_up"}:
+            return {
+                "allowed": False,
+                "reason": "Execution mode does not allow external effects.",
+            }
+        if operation == "execute" and not requires_external and mode != "assisted":
+            return {
+                "allowed": False,
+                "reason": "Execution mode does not allow platform execution.",
+            }
+        if (
+            policy.requires_explicit_approval or requires_external
+        ) and action.status != "approved":
+            return {
+                "allowed": False,
+                "reason": "Explicit approval is required before execution.",
+            }
+        if operation_is_external:
+            consent = get_user_consent_status(action.user_id)
+            missing_consents = [
+                category
+                for category in (CATEGORY_ACCOUNT_CONN, CATEGORY_OUTREACH)
+                if not consent.get(category, False)
+            ]
+            if missing_consents:
+                return {
+                    "allowed": False,
+                    "reason": (
+                        "Current account-connection and external-outreach "
+                        "consent are required."
+                    ),
+                    "consent_required": missing_consents,
+                }
+            connection = self._active_owned_connection(action)
+            if connection is None:
+                return {
+                    "allowed": False,
+                    "reason": (
+                        "An active owned external connection is required."
+                    ),
+                }
+            return {
+                "allowed": True,
+                "reason": "Permission policy and live external controls allow execution.",
+                "connection_id": connection.id,
+            }
         return {"allowed": True, "reason": "Permission policy allows execution."}
 
 
@@ -400,6 +759,24 @@ class CostEstimateService:
 
 
 class SpendingCapService:
+    @staticmethod
+    def _non_negative_finite_number(value: Any, *, field_name: str) -> float:
+        if isinstance(value, bool):
+            raise ValueError(
+                f"{field_name} must be a non-negative finite number"
+            )
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                f"{field_name} must be a non-negative finite number"
+            ) from exc
+        if number < 0 or not math.isfinite(number):
+            raise ValueError(
+                f"{field_name} must be a non-negative finite number"
+            )
+        return number
+
     def create_cap(
         self,
         *,
@@ -409,16 +786,33 @@ class SpendingCapService:
         cap_type: str = "per_action",
         currency: str = "EUR",
     ) -> SpendingCap:
+        amount = self._non_negative_finite_number(
+            amount, field_name="amount"
+        )
         cap = SpendingCap(user_id=user_id, venture_id=venture_id, amount=amount, cap_type=cap_type, currency=currency)
         db.session.add(cap)
         db.session.commit()
         return cap
 
     def check_per_action_cap(self, *, user_id: int, venture_id: Optional[int], billed_price: float) -> Dict[str, Any]:
+        billed_price = self._non_negative_finite_number(
+            billed_price, field_name="billed_price"
+        )
         cap = SpendingCap.query.filter_by(user_id=user_id, venture_id=venture_id, cap_type="per_action").order_by(SpendingCap.created_at.desc()).first()
         if not cap:
             return {"allowed": True, "requires_approval": False, "reason": "No per-action cap set."}
-        if billed_price > cap.amount:
+        try:
+            cap_amount = self._non_negative_finite_number(
+                cap.amount, field_name="stored cap amount"
+            )
+        except ValueError:
+            return {
+                "allowed": False,
+                "requires_approval": True,
+                "reason": "Stored per-action cap is invalid.",
+                "cap_id": cap.id,
+            }
+        if billed_price > cap_amount:
             return {"allowed": False, "requires_approval": cap.requires_approval_above_amount, "reason": "Estimated price exceeds per-action cap.", "cap": cap.to_dict()}
         return {"allowed": True, "requires_approval": False, "reason": "Within spending cap.", "cap": cap.to_dict()}
 
@@ -432,12 +826,56 @@ class AIBoundaryPolicy:
         "no_professional_advice_replacement": "AI must refer where licensed professional judgment is required.",
         "no_spending_without_approval": "AI cannot trigger paid work above approval thresholds without approval.",
     }
+    VALIDATED_CLAIM_TERMS = (
+        "confirmed demand",
+        "guaranteed",
+        "proven",
+        "validated",
+    )
 
-    def evaluate_generated_action(self, *, action_payload: Dict[str, Any], venture_id: Optional[int]) -> Dict[str, Any]:
+    @classmethod
+    def _text_values(cls, payload: Any) -> List[str]:
+        if isinstance(payload, str):
+            return [payload]
+        if isinstance(payload, dict):
+            values = []
+            for value in payload.values():
+                values.extend(cls._text_values(value))
+            return values
+        if isinstance(payload, (list, tuple)):
+            values = []
+            for value in payload:
+                values.extend(cls._text_values(value))
+            return values
+        return []
+
+    def evaluate_generated_action(
+        self,
+        *,
+        user_id: int,
+        action_payload: Dict[str, Any],
+        venture_id: Optional[int],
+    ) -> Dict[str, Any]:
         text = str(action_payload).lower()
         violations = []
-        if any(term in text for term in ["validated", "proven", "guaranteed", "confirmed demand"]):
-            if not EvidencePolicy().has_minimum_strength(venture_id=venture_id, minimum="partial_validation"):
+        if any(term in text for term in self.VALIDATED_CLAIM_TERMS):
+            asserted_claims = [
+                value
+                for value in self._text_values(action_payload)
+                if any(
+                    term in value.casefold()
+                    for term in self.VALIDATED_CLAIM_TERMS
+                )
+            ]
+            if not asserted_claims or not all(
+                EvidencePolicy().has_minimum_strength(
+                    user_id=user_id,
+                    venture_id=venture_id,
+                    minimum="partial_validation",
+                    claim_text=claim,
+                )
+                for claim in asserted_claims
+            ):
                 violations.append("no_validated_claims_without_evidence")
         if any(term in text for term in ["legal advice", "tax advice", "medical advice", "investment advice"]):
             violations.append("no_professional_advice_replacement")
@@ -457,9 +895,43 @@ class ProfessionalReviewService:
         "medical": ["medical", "health diagnosis", "treatment"],
         "mental_health": ["therapy", "depression", "suicidal", "mental health diagnosis"],
     }
+    MAX_TEXT_LENGTH = 50_000
+    MAX_ACTION_TYPE_LENGTH = 80
+
+    @classmethod
+    def _review_text(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise ValueError("text must be a string")
+        if len(value) > cls.MAX_TEXT_LENGTH:
+            raise ValueError(
+                f"text must be at most {cls.MAX_TEXT_LENGTH} characters"
+            )
+        return value
+
+    @classmethod
+    def _action_type(
+        cls, value: Any, *, default: Optional[str] = None
+    ) -> Optional[str]:
+        if value is None:
+            return default
+        if not isinstance(value, str):
+            raise ValueError("action_type must be a string")
+        value = value.strip()
+        if not value:
+            return default
+        if len(value) > cls.MAX_ACTION_TYPE_LENGTH:
+            raise ValueError(
+                "action_type must be at most "
+                f"{cls.MAX_ACTION_TYPE_LENGTH} characters"
+            )
+        return value
 
     def detect_and_create(self, *, user_id: int, venture_id: Optional[int], text: str, action_type: Optional[str] = None) -> List[ProfessionalReviewRequirement]:
-        lower = (text or "").lower()
+        text = self._review_text(text)
+        action_type = self._action_type(action_type)
+        lower = text.lower()
         created = []
         for category, terms in self.TRIGGER_TERMS.items():
             if any(term in lower for term in terms):
@@ -478,22 +950,157 @@ class ProfessionalReviewService:
         return created
 
     def is_satisfied_for_action(self, *, user_id: int, venture_id: Optional[int], action_type: str) -> Dict[str, Any]:
-        requirements = ProfessionalReviewRequirement.query.filter_by(user_id=user_id, venture_id=venture_id, required_before_action_type=action_type, status="required").all()
+        action_type = self._action_type(action_type, default="general")
+        requirements = (
+            ProfessionalReviewRequirement.query.filter_by(
+                user_id=user_id,
+                venture_id=venture_id,
+                status="required",
+            )
+            .filter(
+                or_(
+                    ProfessionalReviewRequirement.required_before_action_type.is_(
+                        None
+                    ),
+                    ProfessionalReviewRequirement.required_before_action_type
+                    == "",
+                    ProfessionalReviewRequirement.required_before_action_type
+                    == action_type,
+                )
+            )
+            .order_by(ProfessionalReviewRequirement.id.asc())
+            .all()
+        )
         return {"allowed": len(requirements) == 0, "requirements": [req.to_dict() for req in requirements]}
 
 
 class ConnectionModeService:
-    def set_mode(self, *, user_id: int, venture_id: Optional[int], mode: str, explanation: Optional[str] = None) -> VentureConnectionMode:
-        record = VentureConnectionMode(user_id=user_id, venture_id=venture_id, connection_mode=mode, explanation=explanation)
+    VALID_MODES = {
+        "manual_mode",
+        "partially_connected_mode",
+        "fully_connected_mode",
+    }
+    MODE_RANK = {
+        "manual_mode": 0,
+        "partially_connected_mode": 1,
+        "fully_connected_mode": 2,
+    }
+    MAX_EXPLANATION_LENGTH = 1_000
+
+    @classmethod
+    def _normalize_mode(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError("connection_mode must be a supported string")
+        mode = value.strip().lower()
+        if mode not in cls.VALID_MODES:
+            raise ValueError("connection_mode must be a supported string")
+        return mode
+
+    @classmethod
+    def _normalize_explanation(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("explanation must be a string")
+        value = value.strip()
+        if len(value) > cls.MAX_EXPLANATION_LENGTH:
+            raise ValueError(
+                "explanation must be at most "
+                f"{cls.MAX_EXPLANATION_LENGTH} characters"
+            )
+        return value or None
+
+    @staticmethod
+    def _live_mode(user_id: int) -> tuple[str, int]:
+        consent = get_user_consent_status(user_id)
+        if not consent.get(CATEGORY_ACCOUNT_CONN, False):
+            return "manual_mode", 0
+        connections = CanonicalExternalConnection.query.filter_by(
+            user_id=user_id
+        ).all()
+        active = [connection for connection in connections if connection.is_active()]
+        if not active:
+            return "manual_mode", 0
+        if consent.get(CATEGORY_OUTREACH, False) and any(
+            connection.can_perform(PERM_SEND) for connection in active
+        ):
+            return "fully_connected_mode", len(active)
+        return "partially_connected_mode", len(active)
+
+    def set_mode(
+        self,
+        *,
+        user_id: int,
+        venture_id: Optional[int],
+        mode: str,
+        explanation: Optional[str] = None,
+    ) -> VentureConnectionMode:
+        mode = self._normalize_mode(mode)
+        explanation = self._normalize_explanation(explanation)
+        live_mode, _active_count = self._live_mode(user_id)
+        if self.MODE_RANK[mode] > self.MODE_RANK[live_mode]:
+            raise ValueError(
+                "connection_mode exceeds current live connection capability"
+            )
+        record = VentureConnectionMode(
+            user_id=user_id,
+            venture_id=venture_id,
+            connection_mode=mode,
+            explanation=explanation,
+        )
         db.session.add(record)
         db.session.commit()
         return record
 
     def current_mode(self, *, user_id: int, venture_id: Optional[int]) -> Dict[str, Any]:
-        record = VentureConnectionMode.query.filter_by(user_id=user_id, venture_id=venture_id).order_by(VentureConnectionMode.created_at.desc()).first()
-        if record:
-            return record.to_dict()
-        return {
-            "connection_mode": "manual_mode",
-            "explanation": "No connected-account mode set. Defaulting to manual/draft-only execution.",
-        }
+        record = (
+            VentureConnectionMode.query
+            .filter_by(user_id=user_id, venture_id=venture_id)
+            .order_by(
+                VentureConnectionMode.created_at.desc(),
+                VentureConnectionMode.id.desc(),
+            )
+            .first()
+        )
+        live_mode, active_count = self._live_mode(user_id)
+        invalid_saved_mode = False
+        try:
+            requested_mode = (
+                self._normalize_mode(record.connection_mode)
+                if record
+                else None
+            )
+        except ValueError:
+            requested_mode = "manual_mode"
+            invalid_saved_mode = True
+        if requested_mode is None:
+            effective_mode = live_mode
+        elif requested_mode == "manual_mode":
+            effective_mode = "manual_mode"
+        elif self.MODE_RANK[requested_mode] <= self.MODE_RANK[live_mode]:
+            effective_mode = requested_mode
+        else:
+            effective_mode = live_mode
+
+        result = record.to_dict() if record else {}
+        result.update({
+            "connection_mode": effective_mode,
+            "requested_connection_mode": requested_mode,
+            "live_connection_mode": live_mode,
+            "active_connection_count": active_count,
+        })
+        if not record:
+            result["explanation"] = (
+                "Mode is derived from current connected-account permissions "
+                "and consent."
+            )
+        elif invalid_saved_mode:
+            result["explanation"] = (
+                "The saved mode is invalid and has been treated as manual."
+            )
+        elif effective_mode != requested_mode:
+            result["explanation"] = (
+                "The saved mode was downgraded because current connection "
+                "or consent state no longer supports it."
+            )
+        return result

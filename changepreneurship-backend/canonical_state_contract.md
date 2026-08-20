@@ -109,7 +109,6 @@ No surface may invent its own completion semantics.
 
 | Evidence Status | Strength Values | Meaning |
 |-----------------|-----------------|---------|
-| `VALIDATED` | — | `externally_validated=true` |
 | `VALIDATING` | `DIRECT`, `BEHAVIORAL` | Counts for direct evidence gate |
 | `SUPPORTING` | `INDIRECT` | Corroborating evidence |
 | `INFORMING` | `DESK_RESEARCH`, `AI_RESEARCH` | Background, not validation |
@@ -118,9 +117,10 @@ No surface may invent its own completion semantics.
 
 **CRITICAL RULES:**
 - `AI_RESEARCH` is **never** "validated" — it is `INFORMING`
-- Only `DIRECT` + `BEHAVIORAL` count toward phase evidence gates
-- `externally_validated=true` is the only path to `VALIDATED` status
-- Total evidence count ≠ validated evidence count
+- Only fresh `DIRECT` + `BEHAVIORAL` evidence counts toward phase evidence gates
+- Founder-entered names or booleans never create authoritative validation
+- Authenticated peer review requires an explicit reviewer workflow; it cannot be inferred from free text
+- Total evidence count ≠ validating evidence count
 
 ---
 

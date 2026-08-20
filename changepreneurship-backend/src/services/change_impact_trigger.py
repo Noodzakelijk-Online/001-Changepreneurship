@@ -92,5 +92,11 @@ def maybe_create_change_impact(
         db.session.add(rec)
         logger.info('[change_impact] queued record user=%d phase=%d delta=%d', user_id, phase, delta)
 
-    except Exception:
-        logger.exception('[change_impact] failed for user=%d phase=%d — non-blocking', user_id, phase)
+    except Exception as exc:
+        logger.error(
+            '[change_impact] failed user_id=%d phase=%d '
+            'error_type=%s — non-blocking',
+            user_id,
+            phase,
+            type(exc).__name__,
+        )

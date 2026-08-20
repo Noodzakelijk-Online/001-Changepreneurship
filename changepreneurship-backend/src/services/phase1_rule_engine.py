@@ -72,17 +72,17 @@ class Phase1Result:
     time_capacity: DimensionResult
     personal_stability: DimensionResult
     motivation_quality: DimensionResult
-    skills_experience: DimensionResult
+    skills_experience: Optional[DimensionResult]
     idea_clarity: DimensionResult
-    founder_idea_fit: DimensionResult
+    founder_idea_fit: Optional[DimensionResult]
     legal_employment: DimensionResult
     health_energy: DimensionResult
 
-    # Derived / placeholder dims (not fully computed in Phase 1)
-    founder_market_fit: DimensionResult
-    market_validity: DimensionResult
-    business_model: DimensionResult
-    network_mentorship: DimensionResult
+    # Later-phase dimensions are explicitly unassessed in Phase 1.
+    founder_market_fit: Optional[DimensionResult]
+    market_validity: Optional[DimensionResult]
+    business_model: Optional[DimensionResult]
+    network_mentorship: Optional[DimensionResult]
 
     # Composite result
     overall_level: int
@@ -115,9 +115,9 @@ class Phase1RuleEngine:
         self,
         runway_months: float,
         income_stable: bool,
-        debt_pressure_level: int,   # 0-5
-        has_dependants: bool = False,
-        high_debt: bool = False,
+        debt_pressure_level: Optional[int] = None,   # 0-5 when measured
+        has_dependants: Optional[bool] = None,
+        high_debt: Optional[bool] = None,
     ) -> DimensionResult:
         """
         Thresholds (CEO Section 4.2 / MASLOW_SCORING_DESIGN.md):
@@ -134,7 +134,7 @@ class Phase1RuleEngine:
         no_income = not income_stable
 
         # --- Level 5: Crisis ---
-        if high_debt and no_income and has_dependants:
+        if high_debt is True and no_income and has_dependants is True:
             return DimensionResult(
                 score=0,
                 level=LEVEL_HARD_STOP,
@@ -154,7 +154,7 @@ class Phase1RuleEngine:
             )
 
         # --- Level 4: Hard Block ---
-        if runway_months < 1 or (high_debt and no_income):
+        if runway_months < 1 or (high_debt is True and no_income):
             reason = (
                 'Less than 1 month of financial runway detected.'
                 if runway_months < 1
@@ -175,9 +175,9 @@ class Phase1RuleEngine:
 
         # --- Debt elevation (bumps level up) ---
         debt_elevation = 0
-        if debt_pressure_level >= 4 and not income_stable:
+        if debt_pressure_level is not None and debt_pressure_level >= 4 and not income_stable:
             debt_elevation = 1  # Elevate by one level
-        elif debt_pressure_level >= 3 and runway_months < 3:
+        elif debt_pressure_level is not None and debt_pressure_level >= 3 and runway_months < 3:
             debt_elevation = 1
 
         # --- Level 3: Soft Block ---
@@ -195,7 +195,7 @@ class Phase1RuleEngine:
                 'unlock_condition':
                     'Build your runway to 3+ months before spending on the venture.',
             })
-            if debt_pressure_level >= 3:
+            if debt_pressure_level is not None and debt_pressure_level >= 3:
                 warnings.append(
                     'Debt pressure combined with short runway. Consider debt-conscious path.'
                 )
@@ -229,7 +229,7 @@ class Phase1RuleEngine:
     def evaluate_time_capacity(
         self,
         weekly_available_hours: float,
-        schedule_flexibility: int = 3,  # 0-5
+        schedule_flexibility: Optional[int] = None,  # 0-5 when measured
         paying_customers_exist: bool = False,
     ) -> DimensionResult:
         """
@@ -298,7 +298,7 @@ class Phase1RuleEngine:
         # --- Level 3: Soft Block (3-5h/week) ---
         if weekly_available_hours < 6:
             score = int(20 + weekly_available_hours * 3)
-            if schedule_flexibility >= 4:
+            if schedule_flexibility is not None and schedule_flexibility >= 4:
                 # Micro-sprint track possible
                 warnings.append(
                     'Limited hours but high flexibility ΓÇö micro-sprint track recommended.'
@@ -347,7 +347,7 @@ class Phase1RuleEngine:
         stress_level: int,                  # 0-5
         burnout_signals: List[str],
         life_chaos_signals: List[str],
-        acute_personal_crisis: bool = False,
+        acute_personal_crisis: Optional[bool] = None,
     ) -> DimensionResult:
         blockers = []
         warnings = []
@@ -356,7 +356,7 @@ class Phase1RuleEngine:
         chaos_count = len(life_chaos_signals)
 
         # --- Level 5: Hard Stop ---
-        if acute_personal_crisis or burnout_count >= 7:
+        if acute_personal_crisis is True or burnout_count >= 7:
             return DimensionResult(
                 score=0,
                 level=LEVEL_HARD_STOP,
@@ -443,8 +443,8 @@ class Phase1RuleEngine:
     def evaluate_motivation_quality(
         self,
         motivation_type: str,   # ESCAPIST|FINANCIAL_ONLY|MISSION|PASSION|IMPACT|MIXED
-        mission_clarity: int,   # 0-5
-        urgency_type: str = 'NORMAL',  # PANIC|HIGH|NORMAL|STRATEGIC
+        mission_clarity: Optional[int] = None,   # 0-5 when measured
+        urgency_type: Optional[str] = None,  # PANIC|HIGH|NORMAL|STRATEGIC
     ) -> DimensionResult:
         """
         Motivation quality is a WARNING dimension, never a standalone blocker.
@@ -467,14 +467,14 @@ class Phase1RuleEngine:
                 'Rushed ventures launched under panic tend to overlook critical risks.'
             )
 
-        if mission_clarity < 2:
+        if mission_clarity is not None and mission_clarity < 2:
             level = max(level, LEVEL_WARNING)
             warnings.append(
                 'Mission is not yet clear. Clarifying the "why" behind this venture '
                 'will improve decision-making through tough moments.'
             )
 
-        base_score = 50 + mission_clarity * 8
+        base_score = 60 if mission_clarity is None else 50 + mission_clarity * 8
         if motivation_type == 'MISSION':
             base_score += 15
         elif motivation_type == 'IMPACT':
@@ -550,9 +550,9 @@ class Phase1RuleEngine:
         self,
         problem_defined: bool,
         target_user_specific: bool,
-        value_prop_clear: bool,
-        idea_is_just_features: bool = False,
-        user_customer_payer_same: bool = True,
+        value_prop_clear: Optional[bool] = None,
+        idea_is_just_features: Optional[bool] = None,
+        user_customer_payer_same: Optional[bool] = None,
     ) -> DimensionResult:
         """
         "Everyone is my customer" ΓåÆ Level 4 Block (blocks market research).
@@ -590,19 +590,19 @@ class Phase1RuleEngine:
             return DimensionResult(score=10, level=LEVEL_HARD_BLOCK, blockers=blockers)
 
         # --- Level 3: Soft Block ---
-        if idea_is_just_features or not value_prop_clear:
+        if idea_is_just_features is True or value_prop_clear is False:
             level = LEVEL_SOFT_BLOCK
             if idea_is_just_features:
                 warnings.append(
                     'The idea is described as a set of features, not a solution to a problem. '
                     'Reframe around the problem first.'
                 )
-            if not value_prop_clear:
+            if value_prop_clear is False:
                 warnings.append('Value proposition (why this, why you) is not yet clear.')
             score = 40 if value_prop_clear else 30
             return DimensionResult(score=score, level=level, warnings=warnings)
 
-        if not user_customer_payer_same:
+        if user_customer_payer_same is False:
             warnings.append(
                 'The user, customer, and payer may be different people. '
                 'Clarify who pays and who benefits ΓÇö this affects your business model significantly.'
@@ -664,7 +664,7 @@ class Phase1RuleEngine:
     def evaluate_legal_employment(
         self,
         has_non_compete: bool = False,
-        non_compete_in_same_area: bool = False,
+        non_compete_in_same_area: Optional[bool] = None,
         employer_ip_risk: bool = False,
         immigration_restriction: bool = False,
         illegal_venture: bool = False,
@@ -722,7 +722,7 @@ class Phase1RuleEngine:
             })
             return DimensionResult(score=20, level=LEVEL_HARD_BLOCK, blockers=blockers)
 
-        if has_non_compete and non_compete_in_same_area:
+        if has_non_compete and non_compete_in_same_area is True:
             blockers.append({
                 'type': 'NON_COMPETE_SOFT_BLOCK',
                 'dimension': 'legal_employment',
@@ -750,13 +750,13 @@ class Phase1RuleEngine:
     def evaluate_health_energy(
         self,
         energy_level: int,              # 0-5
-        affects_work_capacity: bool = False,
-        active_intensive_treatment: bool = False,
+        affects_work_capacity: Optional[bool] = None,
+        active_intensive_treatment: Optional[bool] = None,
     ) -> DimensionResult:
         warnings = []
         blockers = []
 
-        if active_intensive_treatment and energy_level <= 1:
+        if active_intensive_treatment is True and energy_level <= 1:
             blockers.append({
                 'type': 'HEALTH_HARD_BLOCK',
                 'dimension': 'health_energy',
@@ -768,7 +768,7 @@ class Phase1RuleEngine:
             })
             return DimensionResult(score=10, level=LEVEL_HARD_BLOCK, blockers=blockers)
 
-        if energy_level <= 2 and affects_work_capacity:
+        if energy_level <= 2 and affects_work_capacity is True:
             warnings.append(
                 'Low energy that affects work capacity detected. '
                 'Micro-commitment track recommended.'
@@ -984,101 +984,64 @@ class Phase1RuleEngine:
         """
         Run all dimensions. Return typed Phase1Result.
 
-        Expected keys in `responses` (all optional, defaults to safe values):
-          financial_runway_months, income_stable, debt_pressure_level,
-          has_dependants, high_debt, weekly_available_hours, schedule_flexibility,
-          paying_customers_exist, stress_level, burnout_signals, life_chaos_signals,
-          acute_personal_crisis, motivation_type, mission_clarity, urgency_type,
-          domain_skill_level, relevant_experience_years, execution_history,
-          has_technical_cofounder, using_nocode_tools, problem_defined,
-          target_user_specific, value_prop_clear, idea_is_just_features,
-          user_customer_payer_same, risk_tolerance, venture_risk_level,
-          lifestyle_fit, values_alignment, has_non_compete,
-          non_compete_in_same_area, employer_ip_risk, immigration_restriction,
-          illegal_venture, energy_level, affects_work_capacity,
-          active_intensive_treatment
+        The route validates the current Phase 1 contract before calling this
+        method. Only measured fields are evaluated; later-phase dimensions are
+        returned as unassessed rather than assigned neutral defaults.
         """
         r = responses  # shorthand
 
         # --- Run each dimension ---
         fin = self.evaluate_financial_readiness(
-            runway_months=float(r.get('financial_runway_months', 6)),
-            income_stable=bool(r.get('income_stable', True)),
-            debt_pressure_level=int(r.get('debt_pressure_level', 0)),
-            has_dependants=bool(r.get('has_dependants', False)),
-            high_debt=bool(r.get('high_debt', False)),
+            runway_months=float(r['financial_runway_months']),
+            income_stable=r['income_stable'],
         )
 
         time = self.evaluate_time_capacity(
-            weekly_available_hours=float(r.get('weekly_available_hours', 10)),
-            schedule_flexibility=int(r.get('schedule_flexibility', 3)),
-            paying_customers_exist=bool(r.get('paying_customers_exist', False)),
+            weekly_available_hours=float(r['weekly_available_hours']),
+            paying_customers_exist=r['paying_customers_exist'],
         )
 
         stability = self.evaluate_personal_stability(
-            stress_level=int(r.get('stress_level', 2)),
-            burnout_signals=list(r.get('burnout_signals', [])),
-            life_chaos_signals=list(r.get('life_chaos_signals', [])),
-            acute_personal_crisis=bool(r.get('acute_personal_crisis', False)),
+            stress_level=r['stress_level'],
+            burnout_signals=list(r['burnout_signals']),
+            life_chaos_signals=list(r['life_chaos_signals']),
         )
 
         motivation = self.evaluate_motivation_quality(
-            motivation_type=str(r.get('motivation_type', 'MIXED')),
-            mission_clarity=int(r.get('mission_clarity', 2)),
-            urgency_type=str(r.get('urgency_type', 'NORMAL')),
+            motivation_type=r['motivation_type'],
         )
 
-        skills = self.evaluate_skills_experience(
-            domain_skill_level=int(r.get('domain_skill_level', 3)),
-            relevant_experience_years=int(r.get('relevant_experience_years', 0)),
-            execution_history=bool(r.get('execution_history', False)),
-            has_technical_cofounder=bool(r.get('has_technical_cofounder', False)),
-            using_nocode_tools=bool(r.get('using_nocode_tools', False)),
-        )
+        skills = None
 
         idea = self.evaluate_idea_clarity(
-            problem_defined=bool(r.get('problem_defined', True)),
-            target_user_specific=bool(r.get('target_user_specific', True)),
-            value_prop_clear=bool(r.get('value_prop_clear', False)),
-            idea_is_just_features=bool(r.get('idea_is_just_features', False)),
-            user_customer_payer_same=bool(r.get('user_customer_payer_same', True)),
+            problem_defined=r['problem_defined'],
+            target_user_specific=r['target_user_specific'],
         )
 
-        fit = self.evaluate_founder_idea_fit(
-            risk_tolerance=int(r.get('risk_tolerance', 2)),
-            venture_risk_level=int(r.get('venture_risk_level', 2)),
-            lifestyle_fit=int(r.get('lifestyle_fit', 3)),
-            values_alignment=int(r.get('values_alignment', 3)),
-        )
+        fit = None
 
         legal = self.evaluate_legal_employment(
-            has_non_compete=bool(r.get('has_non_compete', False)),
-            non_compete_in_same_area=bool(r.get('non_compete_in_same_area', False)),
-            employer_ip_risk=bool(r.get('employer_ip_risk', False)),
-            immigration_restriction=bool(r.get('immigration_restriction', False)),
-            illegal_venture=bool(r.get('illegal_venture', False)),
+            has_non_compete=r['has_non_compete'],
+            employer_ip_risk=r['employer_ip_risk'],
+            immigration_restriction=r['immigration_restriction'],
+            illegal_venture=r['illegal_venture'],
         )
 
         health = self.evaluate_health_energy(
-            energy_level=int(r.get('energy_level', 4)),
-            affects_work_capacity=bool(r.get('affects_work_capacity', False)),
-            active_intensive_treatment=bool(r.get('active_intensive_treatment', False)),
+            energy_level=r['energy_level'],
         )
 
-        # Placeholder dims (not fully assessable in Phase 1)
-        founder_market_fit = DimensionResult(score=50, level=LEVEL_OK)
-        market_validity = DimensionResult(score=50, level=LEVEL_OK)
-        business_model = DimensionResult(score=50, level=LEVEL_OK)
-        network = DimensionResult(score=50, level=LEVEL_OK)
+        founder_market_fit = None
+        market_validity = None
+        business_model = None
+        network = None
 
         all_dims = {
             'financial': fin,
             'time_capacity': time,
             'personal_stability': stability,
             'motivation_quality': motivation,
-            'skills_experience': skills,
             'idea_clarity': idea,
-            'founder_idea_fit': fit,
             'legal_employment': legal,
             'health_energy': health,
         }
@@ -1111,7 +1074,7 @@ class Phase1RuleEngine:
 
         # Detect scenario and founder type
         scenario = self.detect_scenario(r, all_dims)
-        founder_type = self.classify_founder_type(r, overall_level)
+        founder_type = None
 
         # Route override for specific scenarios
         if scenario == 'ACCIDENTAL_ENTREPRENEUR':

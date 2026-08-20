@@ -575,9 +575,88 @@ function EvidenceFreshnessPanel({ missingEvidence }) {
   )
 }
 
+function dashboardFailureReason(failure) {
+  if (failure.kind === 'network') return 'network unavailable'
+  if (failure.kind === 'invalid_response') return 'invalid response'
+  if (failure.status === 401) return 'session expired'
+  if (failure.status === 403) return 'access denied'
+  if (failure.status === 429) return 'temporarily rate limited'
+  if (failure.status >= 500) return 'service unavailable'
+  return 'request failed'
+}
+
+function DashboardDataFailureNotice({ error, failedSources, fullFailure = false, loading, onRetry }) {
+  return (
+    <div
+      id="dashboard-data-integrity-notice"
+      role="alert"
+      aria-live={fullFailure ? 'assertive' : 'polite'}
+      data-testid={fullFailure ? 'dashboard-load-failure' : 'dashboard-partial-data'}
+      className={`rounded-xl border p-5 ${
+        fullFailure
+          ? 'border-red-500/35 bg-red-500/10'
+          : 'border-amber-500/35 bg-amber-500/10'
+      }`}
+    >
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className={`h-5 w-5 shrink-0 ${fullFailure ? 'text-red-400' : 'text-amber-400'}`} />
+            <h2 className={`font-semibold ${fullFailure ? 'text-red-200' : 'text-amber-200'}`}>
+              {fullFailure ? 'Dashboard data is unavailable' : 'Some dashboard data is unavailable'}
+            </h2>
+          </div>
+          <p className="mt-2 text-sm text-gray-300">
+            {fullFailure
+              ? 'No empty results are shown because the dashboard could not verify its data. Export remains disabled.'
+              : 'Available sections remain visible, but failed sources are not treated as empty. Export remains disabled until every source loads successfully.'}
+          </p>
+          {error && <p className="mt-1 text-xs text-gray-400">{error}</p>}
+          <ul className="mt-3 flex flex-wrap gap-2" aria-label="Unavailable dashboard sources">
+            {failedSources.map((failure) => (
+              <li
+                key={failure.key}
+                className={`rounded-full border px-2.5 py-1 text-xs ${
+                  fullFailure
+                    ? 'border-red-500/30 bg-red-950/40 text-red-200'
+                    : 'border-amber-500/30 bg-amber-950/40 text-amber-200'
+                }`}
+              >
+                {failure.label}: {dashboardFailureReason(failure)}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onRetry}
+          disabled={loading}
+          className="shrink-0 border-gray-600 text-gray-200 hover:bg-gray-800 hover:text-white"
+        >
+          <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          {loading ? 'Retrying…' : 'Try again'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 const UnifiedDashboard = () => {
   const { user, isAuthenticated } = useAuth()
-  const { metrics, profile, responses, insights, loading, refresh, hasData } = useDashboardData()
+  const {
+    metrics,
+    profile,
+    responses,
+    insights,
+    loading,
+    error,
+    failedSources,
+    hasFailedSources,
+    canExport,
+    refresh,
+    hasData,
+  } = useDashboardData()
   // Sprint P1: single source of truth from VentureStateContext
   const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary, refresh: refreshVentureState } = useVentureState()
 
@@ -592,7 +671,14 @@ const UnifiedDashboard = () => {
     { id: 'business_prototype_testing', name: 'Prototype Testing', emoji: '🚀', category: 'Implementation' }
   ]
 
+  const refreshDashboard = () => {
+    refresh()
+    refreshVentureState()
+  }
+
   const exportData = () => {
+    if (!canExport) return
+
     const exportObj = {
       user: { id: user?.id, username: user?.username, email: user?.email },
       metrics,
@@ -613,8 +699,6 @@ const UnifiedDashboard = () => {
   }
 
   // Calculate metrics from available data
-  // Get total responses first
-  const totalResponses = responses?.total_responses || 0
   // T4/T8: Overall progress from canonical phaseSummary (backend single source of truth).
   // DRAFT_COMPLETE is NOT counted as completed — only VALIDATED_COMPLETE.
   const _gateCount = Object.keys(phaseGates).length || 7
@@ -625,18 +709,6 @@ const UnifiedDashboard = () => {
   
   // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
   const completedPhasesCount = phaseSummary?.validated_complete_count ?? metrics?.completed_phases ?? 0
-
-  // Debug logging
-  console.log('[UnifiedDashboard] Data:', {
-    overallProgress,
-    completedPhasesCount,
-    aiScore,
-    totalResponses,
-    insightsAvailable: !!insights,
-    insightsScore: insights?.overall_score,
-    keyInsightsCount: insights?.ai_insights?.key_insights?.length,
-    responsesById: Object.keys(responses?.by_phase || {})
-  })
 
   // T1: getNextSteps uses VentureStateContext ONLY.
   // NO pp.is_completed from analytics, NO responses.by_phase heuristic.
@@ -752,18 +824,34 @@ const UnifiedDashboard = () => {
     )
   }
 
+  if (!loading && !hasData && hasFailedSources) {
+    return (
+      <div className="min-h-screen bg-black px-4 py-12 text-white">
+        <div className="mx-auto max-w-2xl">
+          <DashboardDataFailureNotice
+            error={error}
+            failedSources={failedSources}
+            fullFailure
+            loading={loading}
+            onRetry={refreshDashboard}
+          />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-black text-white">
       {/* Header */}
       <div className="bg-black/80 border-b border-cyan-500/20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <div className="bg-gradient-to-r from-cyan-500 to-purple-500 p-3 rounded-lg shadow-lg shadow-cyan-500/50">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center space-x-3 sm:space-x-4">
+              <div className="shrink-0 bg-gradient-to-r from-cyan-500 to-purple-500 p-3 rounded-lg shadow-lg shadow-cyan-500/50">
                 <BarChart3 className="h-6 w-6 text-white" />
               </div>
-              <div>
-                <h1 className="text-2xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
+              <div className="min-w-0">
+                <h1 className="break-words text-xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent sm:text-2xl">
                   {ventureState?.venture_name || 'My Venture Dashboard'}
                 </h1>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
@@ -786,12 +874,12 @@ const UnifiedDashboard = () => {
                 </div>
               </div>
             </div>
-            <div className="flex items-center space-x-3">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-3">
               <Button
                 variant="outline"
-                onClick={() => { refresh(); refreshVentureState() }}
+                onClick={refreshDashboard}
                 disabled={loading}
-                className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
+                className="w-full border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white sm:w-auto"
               >
                 <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
@@ -799,7 +887,10 @@ const UnifiedDashboard = () => {
               <Button
                 variant="outline"
                 onClick={exportData}
-                className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
+                disabled={!canExport}
+                aria-describedby={hasFailedSources ? 'dashboard-data-integrity-notice' : undefined}
+                title={!canExport ? 'Export is unavailable until all dashboard data loads successfully.' : undefined}
+                className="w-full border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white sm:w-auto"
               >
                 <Download className="h-4 w-4 mr-2" />
                 Export
@@ -810,6 +901,15 @@ const UnifiedDashboard = () => {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-4">
+
+        {hasFailedSources && (
+          <DashboardDataFailureNotice
+            error={error}
+            failedSources={failedSources}
+            loading={loading}
+            onRetry={refreshDashboard}
+          />
+        )}
 
         {/* SAFETY: always-visible HIGH severity warnings */}
         <SafetyWarningsCard warnings={ventureState?.not_ready_for} />
@@ -858,7 +958,9 @@ const UnifiedDashboard = () => {
               <span className="text-sm font-medium text-gray-400">Progress details &amp; metrics</span>
             </div>
             <div className="flex items-center gap-3 text-xs text-gray-600">
-              <span>{completedPhasesCount}/7 phases</span>
+              <span data-testid="validated-phase-count">
+                {completedPhasesCount}/7 phases
+              </span>
               <span>{Math.round(overallProgress)}% overall</span>
             </div>
           </summary>

@@ -117,7 +117,7 @@ const ConceptResultPanel = ({ status, deliverable, error, retry }) => {
 const ProductConceptTesting = () => {
   const { assessmentData, updateResponse, completePhase, updatePhase,
     getUserProfileType, getProfileConfidence, isProfileDetected,
-    getSkippedQuestions, processQuestionsWithAdaptiveLogic } = useAssessment();
+    getSkippedQuestions, processQuestionsWithAdaptiveLogic, saveStates, retryFailedSaves } = useAssessment();
   const [currentSection, setCurrentSection] = useState('test-design');
   const [sectionProgress, setSectionProgress] = useState({});
   const responses = useMemo(
@@ -152,12 +152,24 @@ const ProductConceptTesting = () => {
     : 0;
   const isComplete = overallProgress >= 100;
 
-  const { deliverable, status, error, syncResponse, retry } = usePhaseDeliverable({
+  const {
+    canAdvance,
+    deliverable,
+    status,
+    error,
+    syncResponse,
+    retry,
+    flush: flushDedicatedSave,
+    saveState,
+    retrySave,
+  } = usePhaseDeliverable({
     dataEndpoint: '/v1/phase5/concept-tests',
     submitEndpoint: '/v1/phase5/submit',
     resultEndpoint: '/v1/phase5/result',
     resultKey: 'result',
     isComplete,
+    baseSaveState: saveStates.product_concept_testing,
+    retryBaseSave: () => retryFailedSaves('product_concept_testing'),
   });
 
   const handleResponse = (sectionId, questionId, answer) => {
@@ -179,8 +191,17 @@ const ProductConceptTesting = () => {
       onSectionChange={setCurrentSection}
       responses={responses}
       onResponse={handleResponse}
+      saveState={saveState}
+      onRetrySave={retrySave}
       sectionProgress={sectionProgress}
-      onNext={() => completePhase('product_concept_testing', () => updatePhase('business_development'))}
+      onNext={async () => {
+        if (!canAdvance) return
+        const result = await flushDedicatedSave()
+        if (result.success) {
+          await completePhase('product_concept_testing', () => updatePhase('business_development'))
+        }
+      }}
+      canAdvance={canAdvance}
       nextLabel="Next Phase: Business Development"
       skippedQuestions={getSkippedQuestions(sections.flatMap(s => s.questions || [])).map(q => q.id)}
       processedSections={

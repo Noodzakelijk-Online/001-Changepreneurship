@@ -174,8 +174,14 @@ class ScoreFreshnessService:
         """Return freshness record for a single dimension."""
         try:
             return self._build(user_id, dimension)
-        except Exception:
-            logger.exception('[ScoreFreshness] compute failed user_id=%d dim=%s', user_id, dimension)
+        except Exception as exc:
+            logger.error(
+                '[ScoreFreshness] compute failed '
+                'user_id=%d dim=%s error_type=%s',
+                user_id,
+                dimension,
+                type(exc).__name__,
+            )
             return self._unknown(dimension)
 
     def compute_all(self, user_id: int) -> List[Dict[str, Any]]:

@@ -56,23 +56,53 @@ def _clear_validation_artifacts(user_id):
     ):
         model.query.filter_by(user_id=user_id).delete(synchronize_session=False)
 
+    # Phase 2 must remain canonically complete so Phase 3 is reachable.  The
+    # legacy generator's question IDs cannot populate today's VentureRecord
+    # bridge, so keep the minimum deterministic Phase 2 artifact in the fixture.
+    ventures = VentureRecord.query.filter_by(user_id=user_id).order_by(
+        VentureRecord.version.desc()
+    ).all()
+    venture = next((record for record in ventures if record.is_active), None)
+    venture = venture or (ventures[0] if ventures else None)
+    if venture is None:
+        venture = VentureRecord(user_id=user_id, version=1, is_active=True)
+        db.session.add(venture)
+    for record in ventures:
+        record.is_active = record is venture
+    venture.is_active = True
+    venture.idea_raw = 'A coordination workspace for distributed product teams.'
+    venture.problem_statement = 'Distributed teams lose time to hidden coordination gaps.'
+    venture.target_user_hypothesis = 'Product leaders at distributed SaaS companies.'
+    venture.value_proposition = 'Surface delivery risks before they delay execution.'
+    venture.status = 'DRAFT'
+    venture.deliverable_status = 'DRAFT'
+    venture.confidence_score = None
+    venture.evidence_count_at_generation = None
+    venture.invalidated_at = None
+    venture.invalidated_reason = None
 
-def seed_draft_phase3():
+
+def seed_draft_fixture(*, username=USERNAME, email=EMAIL, password=PASSWORD):
+    """Create or reset one deterministic draft-shaped E2E founder."""
     require_non_production_test_helpers()
     with app.app_context():
         user_id = CompleteUserGenerator().create_complete_user(
-            username=USERNAME,
-            email=EMAIL,
-            password=PASSWORD,
+            username=username,
+            email=email,
+            password=password,
         )
         if user_id is None:
-            raise RuntimeError('Could not seed draft_phase3 fixture')
+            raise RuntimeError(f'Could not seed {username} fixture')
         user = db.session.get(User, user_id)
-        user.email = EMAIL
-        user.password_hash = generate_password_hash(PASSWORD)
+        user.email = email
+        user.password_hash = generate_password_hash(password)
         _clear_validation_artifacts(user_id)
         db.session.commit()
-        print(f'Seeded draft_phase3 fixture (user_id={user_id})')
+        print(f'Seeded {username} fixture (user_id={user_id})')
+
+
+def seed_draft_phase3():
+    seed_draft_fixture()
 
 
 if __name__ == '__main__':

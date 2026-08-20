@@ -37,10 +37,19 @@ async function login(page) {
   }
 }
 
+async function dismissDynamicPlatformAlert(page) {
+  const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true })
+  if (await dismiss.isVisible().catch(() => false)) {
+    await dismiss.click()
+    await expect(dismiss).toBeHidden()
+  }
+}
+
 // ─── @visual — sidebar ────────────────────────────────────────────────────────
 test('@visual sidebar layout — dashboard', async ({ page }) => {
   await login(page)
   await page.waitForLoadState('networkidle')
+  await dismissDynamicPlatformAlert(page)
   // Mask dynamic content (timestamps, user-specific data)
   await expect(page).toHaveScreenshot('dashboard-with-sidebar.png', {
     maxDiffPixelRatio: 0.06,  // dashboard has dynamic data (AI scores, timestamps, charts)
@@ -55,12 +64,12 @@ test('@visual sidebar layout — dashboard', async ({ page }) => {
 test('@visual sidebar component', async ({ page }) => {
   await login(page)
   await page.waitForLoadState('networkidle')
-  const sidebar = page.locator('nav, [class*="SideNav"], aside').first()
-  if (await sidebar.isVisible()) {
-    await expect(sidebar).toHaveScreenshot('sidebar.png', {
-      maxDiffPixelRatio: 0.03,
-    })
-  }
+  await dismissDynamicPlatformAlert(page)
+  const sidebar = page.getByRole('navigation', { name: 'Navigation', exact: true })
+  await expect(sidebar).toBeVisible()
+  await expect(sidebar).toHaveScreenshot('sidebar.png', {
+    maxDiffPixelRatio: 0.03,
+  })
 })
 
 // ─── @visual — assessment picker ─────────────────────────────────────────────
@@ -68,7 +77,7 @@ test('@visual assessment phase picker', async ({ page }) => {
   await login(page)
   await page.goto('/assessment')
   await page.waitForLoadState('networkidle')
-  await page.waitForTimeout(500)
+  await dismissDynamicPlatformAlert(page)
   await expect(page).toHaveScreenshot('assessment-picker.png', {
     maxDiffPixelRatio: 0.03,
   })
@@ -79,7 +88,7 @@ test('@visual strategy engine page', async ({ page }) => {
   await login(page)
   await page.goto('/strategy-engine')
   await page.waitForLoadState('networkidle')
-  await page.waitForTimeout(500)
+  await dismissDynamicPlatformAlert(page)
   await expect(page).toHaveScreenshot('strategy-engine.png', {
     maxDiffPixelRatio: 0.03,
   })

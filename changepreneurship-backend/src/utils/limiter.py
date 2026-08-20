@@ -30,4 +30,6 @@ limiter = Limiter(
     default_limits=_defaults,
     storage_uri=os.getenv("REDIS_URL", "memory://"),
     enabled=not _test_mode,
+    headers_enabled=True,
+    retry_after="delta-seconds",
 )

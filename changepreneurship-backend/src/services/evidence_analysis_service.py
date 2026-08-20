@@ -18,7 +18,6 @@ from typing import Any, Dict, List, Optional
 
 from src.models.ecosystem import EvidenceLedgerEntry
 from src.models.venture_record import (
-    VentureRecord,
     EVIDENCE_STRENGTH_ORDER,
 )
 
@@ -111,7 +110,11 @@ class EvidenceAnalysisService:
     # Public API
     # ------------------------------------------------------------------
 
-    def strength_distribution(self, user_id: int) -> Dict[str, Any]:
+    def strength_distribution(
+        self,
+        user_id: int,
+        entries: Optional[List[EvidenceLedgerEntry]] = None,
+    ) -> Dict[str, Any]:
         """
         Returns count of evidence items by strength from EvidenceLedgerEntry.
 
@@ -126,7 +129,11 @@ class EvidenceAnalysisService:
         """
         by_strength = {s: 0 for s in EVIDENCE_STRENGTH_ORDER}
 
-        ledger_items = EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
+        ledger_items = (
+            list(entries)
+            if entries is not None
+            else EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
+        )
 
         for item in ledger_items:
             if item.strength in by_strength:
@@ -134,7 +141,10 @@ class EvidenceAnalysisService:
 
         total = sum(by_strength.values())
         strong_count = sum(by_strength.get(s, 0) for s in STRONG_STRENGTHS)
-        direct_count = sum(by_strength.get(s, 0) for s in DIRECT_STRENGTHS)
+        direct_count = sum(
+            item.strength in DIRECT_STRENGTHS and not item.is_stale
+            for item in ledger_items
+        )
 
         return {
             'by_strength': by_strength,
@@ -145,14 +155,21 @@ class EvidenceAnalysisService:
             'ledger_count': len(ledger_items),
         }
 
-    def get_missing_per_phase(self, user_id: int) -> List[Dict[str, Any]]:
+    def get_missing_per_phase(
+        self,
+        user_id: int,
+        entries: Optional[List[EvidenceLedgerEntry]] = None,
+    ) -> List[Dict[str, Any]]:
         """
         Returns a list of per-phase gaps.
         Each item: { phase, label, required_min, current_count, direct_count, gap, block_level }
         Only includes phases with a gap.
         """
-        dist = self.strength_distribution(user_id)
-        venture_id = self._active_venture_id(user_id)
+        ledger_items = (
+            list(entries)
+            if entries is not None
+            else EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
+        )
 
         missing = []
         for phase_num, req in PHASE_EVIDENCE_REQUIREMENTS.items():
@@ -162,16 +179,16 @@ class EvidenceAnalysisService:
             # Phase 4 any-evidence check counts ALL evidence (not just phase=4 tagged),
             # because market validation evidence is typically tagged as phase=3.
             if phase_num == 4:
-                phase_count = EvidenceLedgerEntry.query.filter_by(
-                    user_id=user_id
-                ).count()
+                phase_count = len(ledger_items)
             else:
-                phase_count = EvidenceLedgerEntry.query.filter_by(
-                    user_id=user_id, phase=phase_num
-                ).count()
+                phase_count = sum(item.phase == phase_num for item in ledger_items)
 
             # Count direct evidence (DIRECT + BEHAVIORAL) for this phase
-            direct_in_phase = self._direct_count_for_phase(user_id, venture_id, phase_num)
+            direct_in_phase = self._direct_count_for_phase(
+                user_id,
+                phase_num,
+                entries=ledger_items,
+            )
 
             # Check gaps
             any_gap = max(0, req['min_any'] - phase_count)
@@ -194,7 +211,11 @@ class EvidenceAnalysisService:
 
         return missing
 
-    def get_gaps(self, user_id: int) -> Dict[str, Any]:
+    def get_gaps(
+        self,
+        user_id: int,
+        entries: Optional[List[EvidenceLedgerEntry]] = None,
+    ) -> Dict[str, Any]:
         """
         Full structured gap analysis for GET /api/v1/evidence/gaps.
 
@@ -207,8 +228,13 @@ class EvidenceAnalysisService:
           'recommendation': 'Add a customer interview to unlock Phase 4'
         }
         """
-        dist = self.strength_distribution(user_id)
-        per_phase = self.get_missing_per_phase(user_id)
+        ledger_items = (
+            list(entries)
+            if entries is not None
+            else EvidenceLedgerEntry.query.filter_by(user_id=user_id).all()
+        )
+        dist = self.strength_distribution(user_id, entries=ledger_items)
+        per_phase = self.get_missing_per_phase(user_id, entries=ledger_items)
 
         # Sort: HARD_BLOCK first, then by phase number
         per_phase.sort(
@@ -241,17 +267,24 @@ class EvidenceAnalysisService:
 
         # Simplified decision impact analysis:
         # A DIRECT or BEHAVIORAL entry unlocks Phase 4 → significant impact
-        dist_before = self.strength_distribution(user_id)
+        other_entries = EvidenceLedgerEntry.query.filter(
+            EvidenceLedgerEntry.user_id == user_id,
+            EvidenceLedgerEntry.id != entry_id,
+        ).all()
+        dist_before = self.strength_distribution(user_id, entries=other_entries)
         current_has_direct = dist_before['has_direct']
+        qualifies_for_direct_gate = (
+            entry.strength in DIRECT_STRENGTHS and not entry.is_stale
+        )
 
-        if entry.strength in DIRECT_STRENGTHS and not current_has_direct:
+        if qualifies_for_direct_gate and not current_has_direct:
             would_change = True
             reason = (
                 f'This {entry.strength} evidence is the first direct customer signal. '
                 'Phase 4 (Business Pillars) will unlock.'
             )
             projected_decision = 'UNLOCK_PHASE_4'
-        elif entry.strength in DIRECT_STRENGTHS:
+        elif qualifies_for_direct_gate:
             would_change = False
             reason = 'Phase 4 is already unlocked by existing direct evidence.'
             projected_decision = 'NO_CHANGE'
@@ -304,18 +337,10 @@ class EvidenceAnalysisService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _active_venture_id(user_id: int) -> Optional[int]:
-        v = (
-            VentureRecord.query
-            .filter_by(user_id=user_id, is_active=True)
-            .order_by(VentureRecord.version.desc())
-            .first()
-        )
-        return v.id if v else None
-
-    @staticmethod
     def _direct_count_for_phase(
-        user_id: int, venture_id: Optional[int], phase_num: int
+        user_id: int,
+        phase_num: int,
+        entries: Optional[List[EvidenceLedgerEntry]] = None,
     ) -> int:
         """Count DIRECT + BEHAVIORAL evidence items for a phase gate check.
 
@@ -324,17 +349,31 @@ class EvidenceAnalysisService:
         regardless of phase tag so that market validation evidence always unlocks
         the Phase 4 gate.
         """
+        if entries is not None:
+            return sum(
+                item.strength in DIRECT_STRENGTHS
+                and not item.is_stale
+                and (phase_num == 4 or item.phase == phase_num)
+                for item in entries
+            )
+
+        fresh_filter = (
+            EvidenceLedgerEntry.stale_at.is_(None)
+            | (EvidenceLedgerEntry.stale_at > datetime.utcnow())
+        )
         if phase_num == 4:
             # Phase 4 gate: any DIRECT/BEHAVIORAL evidence from any phase unlocks it
             return EvidenceLedgerEntry.query.filter(
                 EvidenceLedgerEntry.user_id == user_id,
                 EvidenceLedgerEntry.strength.in_(list(DIRECT_STRENGTHS)),
+                fresh_filter,
             ).count()
 
         return EvidenceLedgerEntry.query.filter(
             EvidenceLedgerEntry.user_id == user_id,
             EvidenceLedgerEntry.phase == phase_num,
             EvidenceLedgerEntry.strength.in_(list(DIRECT_STRENGTHS)),
+            fresh_filter,
         ).count()
 
     @staticmethod

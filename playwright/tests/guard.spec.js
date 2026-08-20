@@ -22,11 +22,14 @@ import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const FE_SRC = '/workspace/changepreneurship-enhanced/src'
-const FE_ROOT = '/workspace/changepreneurship-enhanced'
-const BE_SRC = '/workspace/changepreneurship-backend/src'
-const BE_ROOT = '/workspace/changepreneurship-backend'
-const PLAYWRIGHT_DIR = '/app'
+const WORKSPACE_ROOT = process.env.CHANGEPRENEURSHIP_WORKSPACE_ROOT || '/workspace'
+const FE_ROOT = path.join(WORKSPACE_ROOT, 'changepreneurship-enhanced')
+const FE_SRC = path.join(FE_ROOT, 'src')
+const BE_ROOT = path.join(WORKSPACE_ROOT, 'changepreneurship-backend')
+const BE_SRC = path.join(BE_ROOT, 'src')
+const PLAYWRIGHT_DIR = process.env.CHANGEPRENEURSHIP_WORKSPACE_ROOT
+  ? path.join(WORKSPACE_ROOT, 'playwright')
+  : '/app'
 
 /** Recursively collect all files under a directory, optionally filtered by extension */
 function collectFiles(dir, exts = null) {
@@ -1035,16 +1038,14 @@ test('@guard ActionCenterPage OutcomeModal uses CANONICAL_OUTCOME_TYPES not lega
   expect(content, 'CANONICAL_OUTCOME_TYPES must include MEETING_BOOKED').toMatch(/'MEETING_BOOKED'/)
 })
 
-// ── 58. actions.py execute endpoint is a thin controller calling the service ─
-test('@guard actions.py execute endpoint guards against non-APPROVED status', () => {
+// ── 58. actions.py execute endpoint delegates and preserves async truth ─
+test('@guard actions.py execute endpoint returns 202 for pending live work', () => {
   const f = path.join(BE_SRC, 'routes/actions.py')
   if (!fs.existsSync(f)) return
   const content = readFile(f)
 
-  // P0-1: The execute route must delegate to the service (prepare_execution).
-  // Guard checks that:
-  //   1. Route calls _action_service.prepare_execution (thin controller pattern)
-  //   2. Route does NOT directly check/mutate approval_status
+  // The route delegates lifecycle policy and must never turn queue acceptance
+  // into a synchronous provider-success response.
   expect(content, 'execute_action route must call prepare_execution service method').toMatch(
     /prepare_execution\s*\(/
   )
@@ -1063,6 +1064,12 @@ test('@guard actions.py execute endpoint guards against non-APPROVED status', ()
   )
   expect(execBlock, 'execute_action route must not directly transition to EXECUTED').not.toMatch(
     /transition\s*\(\s*['"]EXECUTED['"]/
+  )
+  expect(execBlock, 'pending live execution must select HTTP 202').toMatch(
+    /status_code\s*=\s*202\s+if[\s\S]*execution_pending/
+  )
+  expect(execBlock, 'route must return the selected pending status').toMatch(
+    /return\s+jsonify\s*\(\s*result\s*\)\s*,\s*status_code/
   )
 })
 
@@ -1221,16 +1228,17 @@ test('@guard EvidenceLedgerEntry.to_dict must include evidence_status canonical 
   )
 })
 
-// ── 69. EvidenceLedgerEntry.evidence_status must handle STALE, externally_validated ─
-test('@guard EvidenceLedgerEntry.evidence_status must respect STALE override and externally_validated', () => {
+// ── 69. EvidenceLedgerEntry must reject founder self-validation ─
+test('@guard EvidenceLedgerEntry must respect STALE and reject founder self-validation', () => {
   const f = path.join(BE_SRC, 'models/ecosystem.py')
   expect(fs.existsSync(f), 'ecosystem.py must exist').toBeTruthy()
   const content = readFile(f)
 
   expect(content, 'evidence_status must return STALE when is_stale').toMatch(/is_stale.*STALE|STALE.*is_stale/)
-  expect(content, 'evidence_status must return VALIDATED when externally_validated').toMatch(
-    /externally_validated.*VALIDATED|VALIDATED.*externally_validated/
+  expect(content, 'evidence table must forbid self-asserted validation state').toMatch(
+    /ck_evidence_ledger_no_self_validation/
   )
+  expect(content, 'evidence_status must not trust the legacy boolean').not.toMatch(/if self\.externally_validated/)
 })
 
 // ── 70. mind_map_service._critical_gap must distinguish DRAFT_COMPLETE from VALIDATED ─
@@ -1318,14 +1326,22 @@ test('@guard PhaseGateEvaluator _gate_phase2 must check VentureRecord with canon
 // ── 75. _bridge_phase2 must handle new frontend QIDs problem-experiences ──────
 test('@guard assessment.py _bridge_phase2 must handle new QID problem-experiences', () => {
   const f = path.join(BE_SRC, 'routes/assessment.py')
+  const mapper = path.join(BE_SRC, 'services/phase2_artifact_service.py')
   expect(fs.existsSync(f), 'assessment.py must exist').toBeTruthy()
   const content = readFile(f)
+  const mapperContent = readFile(mapper)
 
-  // Bridge must handle new QIDs from IdeaDiscoveryAssessment.jsx
-  expect(content, "_bridge_phase2 must handle 'problem-experiences' QID").toMatch(/problem-experiences/)
-  expect(content, "_bridge_phase2 must handle 'problem-observation' QID").toMatch(/problem-observation/)
-  expect(content, "_bridge_phase2 must handle 'target-customer' QID").toMatch(/target-customer/)
-  expect(content, "_bridge_phase2 must handle 'value-proposition' QID").toMatch(/value-proposition/)
+  expect(content, '_bridge_phase2 must use the shared canonical Phase 2 mapper')
+    .toMatch(/phase2_service_responses/)
+  for (const questionId of [
+    'problem-experiences',
+    'problem-observation',
+    'target-customer',
+    'value-proposition',
+  ]) {
+    expect(mapperContent, `canonical Phase 2 mapper must handle ${questionId}`)
+      .toContain(questionId)
+  }
 })
 
 // ── 76. _bridge_phase2 must UPSERT existing VentureRecords ───────────────────
@@ -1354,8 +1370,10 @@ test('@guard AssessmentToCanonicalArtifactSyncService must exist with sync_phase
   expect(content, 'ArtifactSync must have sync_phase2_venture_record method').toMatch(
     /def sync_phase2_venture_record/
   )
-  expect(content, 'ArtifactSync must handle problem-experiences QID').toMatch(/problem-experiences/)
-  expect(content, 'ArtifactSync must handle target-customer QID').toMatch(/target-customer/)
+  expect(content, 'ArtifactSync must reuse the shared Phase 2 response mapper')
+    .toMatch(/phase2_service_responses/)
+  expect(content, 'ArtifactSync must persist through Phase2ArtifactService')
+    .toMatch(/Phase2ArtifactService\(\)\.persist/)
 })
 
 // ── 78. venture_state.py must have /state/sync endpoint ──────────────────────
@@ -1426,11 +1444,11 @@ test('@guard assessment_to_canonical_artifact_sync must NOT import from src.exte
 
   // The module src.extensions does not exist in this project — importing it crashes at runtime
   expect(content, 'sync service must NOT import from src.extensions (module does not exist)').not.toMatch(
-    /from src\.extensions import/
+    /^\s*from src\.extensions import/m
   )
   // Must use the correct import: db comes from src.models.assessment
   expect(content, 'sync service must import db from src.models.assessment').toMatch(
-    /from src\.models\.assessment import.*db/
+    /^\s*from src\.models\.assessment import\s*\([\s\S]*?\bdb\b[\s\S]*?\)/m
   )
   // AssessmentResponse must NOT be imported from a non-existent src.models.assessment_response
   expect(content, 'sync service must NOT import from src.models.assessment_response (does not exist)').not.toMatch(
@@ -1438,7 +1456,7 @@ test('@guard assessment_to_canonical_artifact_sync must NOT import from src.exte
   )
   // AssessmentResponse must be imported from src.models.assessment
   expect(content, 'sync service must import AssessmentResponse from src.models.assessment').toMatch(
-    /from src\.models\.assessment import.*AssessmentResponse/
+    /^\s*from src\.models\.assessment import\s*\([\s\S]*?\bAssessmentResponse\b[\s\S]*?\)/m
   )
 })
 
@@ -1481,19 +1499,13 @@ test('@guard GlobalPlatformAlerts must use canonical BLOCKED status, not legacy 
 })
 
 // ── 84. S1-3: PhaseGateEvaluator Phase 3 evidence strength comparison must be uppercase ─
-test('@guard PhaseGateEvaluator _gate_phase3_market DIRECT_STRENGTHS must use uppercase set', () => {
+test('@guard PhaseGateEvaluator _gate_phase3_market must use the canonical direct-evidence predicate', () => {
   const f = path.join(BE_SRC, 'services/phase_gate_evaluator.py')
   expect(fs.existsSync(f), 'phase_gate_evaluator.py must exist').toBeTruthy()
   const content = readFile(f)
 
-  // Find the Phase 3 gate method and verify it uses uppercase strength constants
-  expect(content, '_gate_phase3_market must define DIRECT_STRENGTHS with DIRECT uppercase').toMatch(
-    /DIRECT_STRENGTHS\s*=\s*\{.*'DIRECT'.*'BEHAVIORAL'|DIRECT_STRENGTHS\s*=\s*\{.*'BEHAVIORAL'.*'DIRECT'/
-  )
-  // Must compare e.strength (stored uppercase by evidence route) against the set
-  expect(content, '_gate_phase3_market must use `e.strength in DIRECT_STRENGTHS` for counting').toMatch(
-    /e\.strength\s+in\s+DIRECT_STRENGTHS/
-  )
+  expect(content, '_gate_phase3_market must use EvidenceLedgerEntry.counts_for_direct_gate')
+    .toMatch(/e\.counts_for_direct_gate/)
 })
 
 // ── 85. S1-3: EvidenceAnalysisService.strength_distribution must use EVIDENCE_STRENGTH_ORDER ─
@@ -1720,8 +1732,23 @@ test('@guard onboarding_v1.py must implement POST /onboarding/intake and GET /on
   expect(content, "must upsert snapshot (filter_by user_id)").toMatch(
     /OnboardingSnapshot\.query\.filter_by\s*\(\s*user_id/
   )
-  // S3-1: must trigger VentureState refresh after intake
-  expect(content, "intake must trigger venture state refresh").toMatch(/trigger_state_refresh/)
+  // S3-1: intake must recompute VentureState, report whether it succeeded,
+  // and fail soft so a persisted onboarding snapshot is not discarded merely
+  // because the derived-state refresh was temporarily unavailable.
+  const intakeStart = content.indexOf('def onboarding_intake():')
+  const nextRoute = content.indexOf('# ─── GET /api/v1/onboarding/snapshot', intakeStart)
+  const intake = content.slice(intakeStart, nextRoute)
+  expect(intakeStart, 'onboarding_intake function must be present').toBeGreaterThan(-1)
+  expect(nextRoute, 'onboarding intake block must be bounded by the snapshot route').toBeGreaterThan(intakeStart)
+  expect(intake, 'intake must compute canonical VentureState and record success').toMatch(
+    /state_refreshed\s*=\s*False[\s\S]*try:[\s\S]*VentureStateService\(\)\.compute\(user\.id\)[\s\S]*state_refreshed\s*=\s*True/
+  )
+  expect(intake, 'venture-state refresh failure must be handled without failing the intake response').toMatch(
+    /except Exception as exc:[\s\S]*db\.session\.rollback\(\)[\s\S]*logger\.error\(/
+  )
+  expect(intake, 'intake response must expose the real refresh result').toMatch(
+    /['"]venture_state_refreshed['"]\s*:\s*state_refreshed/
+  )
 })
 
 // ── 96. S3-1: OnboardingSnapshot model must exist with completed flag ────────────────────
@@ -1745,12 +1772,15 @@ test('@guard OnboardingPage must POST to /api/v1/onboarding/intake on completion
   const content = readFile(f)
 
   // S3-1: Frontend must POST to backend on completion (localStorage is cache only)
-  expect(content, "OnboardingPage must POST to /api/v1/onboarding/intake").toMatch(
-    /\/api\/v1\/onboarding\/intake/
+  expect(content, "OnboardingPage must POST to the canonical /v1/onboarding/intake API").toMatch(
+    /fetch\(`\$\{apiService\.getApiBaseUrl\(\)\}\/v1\/onboarding\/intake`/
   )
-  // S3-1: Must use Authorization: Bearer token (authenticated endpoint)
-  expect(content, "intake POST must include Authorization header").toMatch(
-    /Authorization.*Bearer/
+  // S3-1: Must use the session-bound shared API headers and reject missing auth.
+  expect(content, "intake POST must use session-bound API headers").toMatch(
+    /apiService\.getHeaders\(requestSession\)/
+  )
+  expect(content, "intake POST must require a Bearer authorization header").toMatch(
+    /headers\.Authorization[\s\S]*startsWith\(['"]Bearer /
   )
 })
 
@@ -1848,8 +1878,8 @@ test('@guard ai_context_builder.py must enforce canonical AI input contract (S7-
   )
 })
 
-// ── 103. P0-1: migrate_upgrade.py HEAD_REVISION must match actual migration chain ──────
-test('@guard migrate_upgrade.py HEAD_REVISION must match the actual Alembic head (P0-1)', () => {
+// ── 103. P0-1: migrate_upgrade.py must resolve the single Alembic head dynamically ─────
+test('@guard migrate_upgrade.py dynamically resolves the actual single Alembic head (P0-1)', () => {
   const f = path.join(BE_ROOT, 'migrate_upgrade.py')
   expect(fs.existsSync(f), 'migrate_upgrade.py must exist').toBeTruthy()
   const content = readFile(f)
@@ -1861,29 +1891,52 @@ test('@guard migrate_upgrade.py HEAD_REVISION must match the actual Alembic head
 
   for (const mf of migrationFiles) {
     const m = readFile(mf)
-    const rev = m.match(/revision\s*=\s*['"]([^'"]+)['"]/)
-    const down = m.match(/down_revision\s*=\s*['"]([^'"]+)['"]/)
-    if (rev) revisions.add(rev[1])
-    if (down) downRevisions.add(down[1])
+    const rev = m.match(/^revision(?:\s*:[^=\r\n]+)?\s*=\s*['"]([^'"]+)['"]/m)
+    const down = m.match(/^down_revision(?:\s*:[^=\r\n]+)?\s*=\s*([^#\r\n]+)/m)
+
+    expect(rev, `${path.basename(mf)} must declare one revision`).toBeTruthy()
+    revisions.add(rev[1])
+
+    // Alembic merge revisions use a tuple of parent revisions. Extract every
+    // quoted id from the assignment instead of treating the first parent as
+    // the only down_revision.
+    for (const parent of down?.[1].matchAll(/['"]([^'"]+)['"]/g) ?? []) {
+      downRevisions.add(parent[1])
+    }
   }
 
   const heads = [...revisions].filter(rev => !downRevisions.has(rev))
   expect(heads, 'Alembic migration graph must have exactly one head').toHaveLength(1)
 
-  // P0-1: HEAD_REVISION must be the actual head migration, not an old sprint value
-  expect(content, `HEAD_REVISION must be actual Alembic head ${heads[0]}`).toMatch(
-    new RegExp(`HEAD_REVISION\\s*=\\s*['"]${heads[0]}['"]`)
+  // P0-1: Runtime migration bootstrap must use Alembic's graph, fail closed
+  // on multiple heads, and return the sole resolved revision.
+  expect(content, 'must define a dynamic Alembic head resolver').toMatch(
+    /def\s+get_head_revision\s*\(/
   )
-  // P0-1: Fresh DB path must import onboarding model
-  expect(content, "must import src.models.onboarding before db.create_all()").toMatch(
-    /import src\.models\.onboarding/
+  expect(content, 'must build the migration graph through ScriptDirectory').toMatch(
+    /return\s+ScriptDirectory\.from_config\(config\)/
   )
-  // P0-1: Fresh DB path must import vos_records model
-  expect(content, "must import src.models.vos_records before db.create_all()").toMatch(
-    /import src\.models\.vos_records/
+  expect(content, 'must resolve heads from that migration graph').toMatch(
+    /heads\s*=\s*_script_directory\(\)\.get_heads\(\)/
   )
-  expect(content, "must import src.models.subscription before db.create_all()").toMatch(
-    /import src\.models\.subscription/
+  expect(content, 'must fail closed unless Alembic exposes exactly one head').toMatch(
+    /if\s+len\(heads\)\s*!=\s*1\s*:/
+  )
+  expect(content, `must return the dynamically resolved head ${heads[0]}`).toMatch(
+    /return\s+heads\[0\]/
+  )
+  expect(content, 'must not rely on a stale hard-coded HEAD_REVISION').not.toMatch(
+    /^\s*HEAD_REVISION\s*=/m
+  )
+  // P0-1: Fresh DB bootstrap must resolve the head first, open one transaction,
+  // load the application model registry, create the shared metadata on that
+  // connection, and stamp the same resolved revision. Executable release
+  // guards separately verify the resulting current-head table set.
+  expect(content, 'fresh bootstrap must create and stamp registered metadata atomically').toMatch(
+    /def\s+_run_migration_with_lock_held\([^)]*head_revision[^)]*\)[\s\S]*with\s+engine\.begin\(\)\s+as\s+conn:[\s\S]*from\s+src\.main\s+import\s+app\s+as\s+_app[\s\S]*from\s+src\.models\.assessment\s+import\s+db\s+as\s+_db[\s\S]*with\s+_app\.app_context\(\):[\s\S]*_db\.metadata\.create_all\s*\(\s*bind\s*=\s*conn\s*\)[\s\S]*\{\s*["']v["']\s*:\s*head_revision\s*\}/
+  )
+  expect(content, 'main must hold the advisory lock around the complete migration operation').toMatch(
+    /def\s+main\(\):[\s\S]*head_revision\s*=\s*get_head_revision\(\)[\s\S]*with\s+_migration_advisory_lock\(engine\):[\s\S]*_run_migration_with_lock_held\(engine,\s*head_revision\)/
   )
   // P0-1: Upgrade exception must re-raise (not silently swallow)
   expect(content, "Upgrade exception must call raise (not just print)").toMatch(
@@ -1917,9 +1970,9 @@ test('@guard OnboardingPage must not call markOnboardingDone() before backend PO
   expect(fs.existsSync(f), 'pages/OnboardingPage.jsx must exist').toBeTruthy()
   const content = readFile(f)
 
-  // P1-1: markOnboardingDone() must come AFTER the fetch('/api/v1/onboarding/intake') call
+  // P1-1: markOnboardingDone() must come AFTER the canonical intake call.
   // Check that markOnboardingDone appears after the fetch, not before it
-  const fetchIdx = content.indexOf('/api/v1/onboarding/intake')
+  const fetchIdx = content.indexOf('/v1/onboarding/intake')
   const markIdx  = content.lastIndexOf('markOnboardingDone()')
   expect(fetchIdx, "OnboardingPage must call /api/v1/onboarding/intake before markOnboardingDone()").toBeGreaterThan(-1)
   expect(markIdx, "OnboardingPage must call markOnboardingDone()").toBeGreaterThan(-1)
@@ -2197,6 +2250,27 @@ test('@guard Guard-C: execute_action route must delegate to service, not transit
   const serviceContent = readFile(serviceF)
   expect(serviceContent, "prepare_execution service must transition to MANUAL_SEND_REQUIRED for non-live types").toMatch(
     /MANUAL_SEND_REQUIRED/
+  )
+  const prepareStart = serviceContent.indexOf('    def prepare_execution')
+  const prepareEnd = serviceContent.indexOf('\n    def ', prepareStart + 8)
+  const prepareBlock = serviceContent.slice(
+    prepareStart,
+    prepareEnd === -1 ? serviceContent.length : prepareEnd,
+  )
+  expect(prepareBlock, 'live prepare_execution must notify the durable queue').toMatch(
+    /_enqueue_live_action\s*\(/
+  )
+  expect(prepareBlock, 'live prepare_execution must return truthful pending state').toMatch(
+    /['"]execution_pending['"]\s*:\s*True/
+  )
+  expect(prepareBlock, 'HTTP request must report provider was not contacted').toMatch(
+    /['"]provider_contacted['"]\s*:\s*False/
+  )
+  expect(prepareBlock, 'prepare_execution must never invoke a live provider executor').not.toMatch(
+    /_run_live_executor\s*\(/
+  )
+  expect(routeContent, 'execute route must map execution_pending to HTTP 202').toMatch(
+    /status_code\s*=\s*202\s+if[\s\S]*execution_pending/
   )
   // confirm-manual-execution is the ONLY way to EXECUTED for manual actions
   expect(routeContent, "confirm-manual-execution endpoint must be the gate for MANUAL → EXECUTED").toMatch(
@@ -2667,11 +2741,11 @@ test('@guard Guard-U: App.jsx must render PhaseGate when blockedPhaseId is set (
     'Guard-U: App.jsx must import PhaseGate component'
   ).toMatch(/import\s+PhaseGate\s+from/)
 
-  // PhaseGate must be rendered when blockedPhaseId is set
+  // PhaseGate must be rendered for either an explicit block or a live gate revocation.
   expect(
     content,
-    'Guard-U: App.jsx must render <PhaseGate ... when blockedPhaseId is truthy'
-  ).toMatch(/if\s*\(\s*blockedPhaseId\s*\)[\s\S]{0,200}<PhaseGate/)
+    'Guard-U: App.jsx must render <PhaseGate ... when activeBlockedPhaseId is truthy'
+  ).toMatch(/if\s*\(\s*activeBlockedPhaseId\s*\)[\s\S]{0,240}<PhaseGate/)
 })
 
 // ── 134. Guard-V: Backend phase submit routes must call require_phase_unlocked ──
@@ -2795,39 +2869,17 @@ test('@guard Guard-Z: App.jsx must render Phase1Form for active Phase 1 (lock.md
 })
 
 // ── 139. Guard-AA: Legacy Phase 1 sync must create valid FounderReadinessProfile ──
-test('@guard Guard-AA: phase1 artifact sync must not pass non-model fields (lock.md regression)', () => {
+test('@guard Guard-AA: artifact sync must not synthesize a legacy Phase 1 profile', () => {
   const f = path.join(BE_SRC, 'services/assessment_to_canonical_artifact_sync.py')
   expect(fs.existsSync(f), 'assessment_to_canonical_artifact_sync.py must exist').toBeTruthy()
   const content = readFile(f)
 
-  const ctor = content.match(/profile\s*=\s*FounderReadinessProfile\s*\(([\s\S]*?)\n\s*\)/)
-  expect(ctor, 'Guard-AA: sync service must instantiate FounderReadinessProfile').toBeTruthy()
-  const ctorBody = ctor ? ctor[1] : ''
-
-  expect(
-    ctorBody,
-    'Guard-AA: FounderReadinessProfile constructor must not receive legacy Assessment field assessment_id'
-  ).not.toMatch(/\bassessment_id\s*=/)
-
-  expect(
-    ctorBody,
-    'Guard-AA: FounderReadinessProfile constructor must not receive non-model commitment_score'
-  ).not.toMatch(/\bcommitment_score\s*=/)
-
-  expect(
-    ctorBody,
-    'Guard-AA: FounderReadinessProfile constructor must not receive non-model overall_readiness_score'
-  ).not.toMatch(/\boverall_readiness_score\s*=/)
-
-  expect(
-    ctorBody,
-    'Guard-AA: sync profile must set model-backed overall_readiness_level'
-  ).toMatch(/\boverall_readiness_level\s*=/)
-
-  expect(
-    ctorBody,
-    'Guard-AA: sync profile must set model-backed recommended_route'
-  ).toMatch(/\brecommended_route\s*=/)
+  expect(content, 'legacy assessment responses must not create a Phase 1 profile')
+    .not.toMatch(/FounderReadinessProfile\.create_latest/)
+  expect(content, 'sync must report that canonical Phase 1 submission is required')
+    .toContain('canonical_phase1_submit_required')
+  expect(content, 'sync may only expose an already-current canonical profile')
+    .toMatch(/FounderReadinessProfile\.query\.filter_by\([\s\S]*?is_latest=True/)
 })
 
 // ── 140. Guard-AB: ecosystem-source-of-truth.spec.js must NOT read sessionStorage for auth ──
@@ -3272,7 +3324,26 @@ test('@guard Guard-AY: P6-1 — PHASE_GATE_MATRIX.md must exist in repo root (P6
     expect(src).toContain('METRIC_OUTCOME_RECORDED')
     expect(src).toContain('METRIC_EVIDENCE_FROM_OUTCOME')
     expect(src).toContain('METRIC_PHASE_VALIDATED')
-    expect(src).toContain('logger.exception')
+
+    const recordEvent = src.match(
+      /    def record_event\([\s\S]*?(?=\n    # -{10,}|\n    def )/
+    )?.[0]
+    expect(recordEvent, 'record_event method must remain present').toBeTruthy()
+    expect(recordEvent, 'record_event must catch persistence failures').toMatch(
+      /except Exception as exc:/
+    )
+    expect(recordEvent, 'failure log must include structured event, user, and error type fields').toMatch(
+      /logger\.error\([\s\S]*event=%s[\s\S]*user_id=%d[\s\S]*error_type=%s[\s\S]*event_type[\s\S]*user_id[\s\S]*type\(exc\)\.__name__/
+    )
+    expect(recordEvent, 'record_event must fail soft instead of re-raising').not.toMatch(
+      /^\s+raise\b/m
+    )
+    expect(recordEvent, 'privacy-safe metrics logging must not emit tracebacks').not.toMatch(
+      /logger\.exception|exc_info\s*=\s*True|traceback\./
+    )
+    expect(recordEvent, 'privacy-safe metrics logging must not serialize raw exception messages').not.toMatch(
+      /str\(exc\)|repr\(exc\)/
+    )
   })
 
   // P7-2: Venture Safety Guidance Service
@@ -4080,11 +4151,13 @@ test('@guard Guard-EC (245): privacy route has export + delete + registered (S11
 
 test('@guard Guard-ED (246): PrivacyPage has export, delete, and receipt sections (S11-1)', () => {
   const f = path.join(FE_SRC, 'pages/PrivacyPage.jsx')
+  const receiptPage = path.join(FE_SRC, 'pages/AccountDeletionConfirmationPage.jsx')
   const content = fs.readFileSync(f, 'utf8')
+  const receiptContent = fs.readFileSync(receiptPage, 'utf8')
   expect(content, 'must have export-data testid').toContain('export-data')
   expect(content, 'must have connected-accounts testid').toContain('connected-accounts')
   expect(content, 'must have delete-account testid').toContain('delete-account')
-  expect(content, 'must have deletion-receipt testid').toContain('deletion-receipt')
+  expect(receiptContent, 'confirmation page must have deletion-receipt testid').toContain('deletion-receipt')
   expect(content, 'must call export endpoint').toContain('/v1/privacy/export')
   expect(content, 'must call delete endpoint').toContain('/v1/privacy/delete-account')
   expect(content, 'must require confirmation text').toContain('DELETE MY ACCOUNT')
