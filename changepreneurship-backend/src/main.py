@@ -138,7 +138,23 @@ if _flask_env == "production":
     DEFAULT_ORIGINS = ""  # in production, ALLOWED_ORIGINS must be explicitly set
 else:
     DEFAULT_ORIGINS = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
-origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+def _canonicalize_allowed_origin(value):
+    """Match the serialization browsers use for the Origin header.
+
+    An origin never contains a path, so browsers serialize the site root
+    without a trailing slash. Production validation permits the equivalent
+    root URL form (``https://example.test/``); normalize it before passing the
+    allowlist to Flask-CORS and the CSRF origin check.
+    """
+    value = value.strip()
+    return value[:-1] if value.endswith("/") else value
+
+
+origins = [
+    _canonicalize_allowed_origin(o)
+    for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
+    if o.strip()
+]
 
 if _flask_env == "production" and not origins:
     raise RuntimeError("ALLOWED_ORIGINS environment variable must be set in production")

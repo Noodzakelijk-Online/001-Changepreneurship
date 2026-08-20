@@ -23,6 +23,12 @@ def test_api_responses_have_restrictive_security_headers(client):
     assert response.headers['Permissions-Policy'] == 'camera=(), geolocation=(), microphone=()'
 
 
+def test_allowed_origin_root_url_is_canonicalized_for_browser_origin_header():
+    assert main._canonicalize_allowed_origin(
+        'https://changepreneurship.duckdns.org/'
+    ) == 'https://changepreneurship.duckdns.org'
+
+
 def test_production_csrf_check_rejects_origin_prefix_bypass(client, monkeypatch):
     monkeypatch.setenv('FLASK_ENV', 'production')
     monkeypatch.setattr(main, 'origins', ['https://app.example.test'])
