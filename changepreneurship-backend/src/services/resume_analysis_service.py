@@ -275,13 +275,13 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
             return value + current if reverse else current + value
 
         def guarded_get_text_operands(operands, cm_matrix, tm_matrix, font, orientations):
-            """Bound ToUnicode/font-encoding expansion before ``join`` allocates it."""
+            """Bound font decoding before pypdf allocates mapped text."""
             matrix = _text_extraction.mult(tm_matrix, cm_matrix)
             if _text_extraction.orient(matrix) not in orientations or not operands:
-                return '', False
+                return '', False, 0.0
             operand = operands[0]
             if isinstance(operand, str):
-                return operand, True
+                return operand, True, 0.0
 
             encoded = operand
             if isinstance(font.encoding, str):
@@ -294,13 +294,24 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                     )
                 if len(decoded) > text_limit:
                     raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
-                return decoded, False
+            else:
+                decoded = ''
+                for byte in encoded:
+                    piece = font.encoding[byte] if byte in font.encoding else bytes((byte,)).decode()
+                    decoded = append_text(piece, decoded)
 
-            decoded = ''
+            # pypdf 6.20 passes raw glyph widths into its positioning phase.
+            # Sum per-byte so malicious operands cannot allocate an extra
+            # string proportional to the encoded input size.
+            widths = 0.0
             for byte in encoded:
-                piece = font.encoding[byte] if byte in font.encoding else bytes((byte,)).decode()
-                decoded = append_text(piece, decoded)
-            return decoded, False
+                raw_character = chr(byte)
+                widths += (
+                    font.space_width
+                    if raw_character == font.space_char
+                    else font.get_text_width(raw_character)
+                )
+            return decoded, False, widths
 
         def guarded_get_display_str(
             text,
@@ -314,15 +325,29 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
             visitor_text,
         ):
             """Bound character-map expansion while preserving pypdf's bidi handling."""
-            widths = 0.0
+            completed_text = []
+            completed_length = 0
+
+            def append_mapped(value, current, *, reverse=False):
+                if completed_length + len(current) + len(value) > text_limit:
+                    raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+                return value + current if reverse else current + value
+
+            def complete_current_text():
+                nonlocal text, completed_length
+                if completed_length + len(text) > text_limit:
+                    raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+                completed_text.append(text)
+                completed_length += len(text)
+                text = ''
+
             for raw_character in text_operands:
-                widths += font.space_width if raw_character == font.space_char else font.get_text_width(raw_character)
                 mapped = font.character_map.get(raw_character, raw_character)
                 if len(mapped) != 1 or _text_extraction.is_char_neutral(
                     mapped,
                     _text_extraction.CUSTOM_RTL_SPECIAL_CHARS,
                 ):
-                    text = append_text(mapped, text, reverse=rtl_dir)
+                    text = append_mapped(mapped, text, reverse=rtl_dir)
                 elif _text_extraction.is_char_rtl(
                     mapped,
                     _text_extraction.CUSTOM_RTL_MIN,
@@ -332,16 +357,16 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                         rtl_dir = True
                         if visitor_text is not None:
                             visitor_text(text, cm_matrix, tm_matrix, font_resource, font_size)
-                        text = ''
-                    text = append_text(mapped, text, reverse=True)
+                        complete_current_text()
+                    text = append_mapped(mapped, text, reverse=True)
                 else:
                     if rtl_dir:
                         rtl_dir = False
                         if visitor_text is not None:
                             visitor_text(text, cm_matrix, tm_matrix, font_resource, font_size)
-                        text = ''
-                    text = append_text(mapped, text)
-            return text, rtl_dir, widths
+                        complete_current_text()
+                    text = append_mapped(mapped, text)
+            return text, rtl_dir, ''.join(completed_text)
 
         def guarded_handle_tj(extractor, text, operands, *args, **kwargs):
             # Reject a raw text operand before pypdf decodes it through a font
