@@ -68,7 +68,7 @@ jobs:
             --prod \
             --ignore-scripts
 
-      - name: Materialize canonical Alpine release inputs
+      - name: Materialize canonical Linux release inputs
         shell: bash
         env:
           BACKEND_WHEELS_IMAGE: changepreneurship-backend-wheels:${{ github.sha }}
@@ -234,7 +234,7 @@ jobs:
               --node-license-inventory /inventory/frontend/pnpm-licenses.json \
               --node-runtime-provenance /inventory/frontend/node-runtime-provenance.json \
               --python-wheelhouse /inventory/python-wheelhouse \
-              --require-alpine-runtime \
+              --require-canonical-runtime \
               --release-tag "$GITHUB_SHA" \
               --release-platform "$RELEASE_PLATFORM" \
               --revision "$GITHUB_SHA" \

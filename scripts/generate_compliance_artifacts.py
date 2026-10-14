@@ -629,7 +629,7 @@ def _python_runtime_provenance(
     return provenance
 
 
-def _validate_alpine_runtime(
+def _validate_release_runtime(
     python_runtime: dict[str, Any],
     node_runtime: dict[str, Any],
     *,
@@ -644,22 +644,28 @@ def _validate_alpine_runtime(
 ) -> None:
     python_os = python_runtime.get("os_release") or {}
     python_libc = python_runtime.get("libc") or {}
+    python_os_id = str(python_os.get("id", "")).lower()
     if (
         python_runtime.get("platform") not in {"linux", "linux2"}
-        or str(python_os.get("id", "")).lower() != "alpine"
+        or python_os_id not in {"alpine", "debian"}
     ):
         raise ComplianceError(
-            "Python inventory must execute in the canonical Alpine release runtime"
+            "Python inventory must execute in the canonical Alpine or Debian release runtime"
         )
-    if str(python_libc.get("name", "")).lower() != "musl":
-        raise ComplianceError("Python inventory must resolve against Alpine musl")
+    expected_python_libc = "musl" if python_os_id == "alpine" else "glibc"
+    if str(python_libc.get("name", "")).lower() != expected_python_libc:
+        raise ComplianceError(
+            f"Python inventory must resolve against {python_os_id} {expected_python_libc}"
+        )
     if (
         not python_runtime.get("architecture")
         or not python_runtime.get("python_version")
         or not python_os.get("version_id")
         or not python_libc.get("version")
+        or not python_runtime.get("base_image")
     ):
         raise ComplianceError("Python inventory runtime provenance is incomplete")
+    _require_digest_pinned(str(python_runtime["base_image"]), "Python provenance")
 
     node_os = node_runtime.get("os_release") or {}
     node_libc = node_runtime.get("libc") or {}
@@ -1453,10 +1459,10 @@ def _self_test() -> None:
     python_runtime = {
         "platform": "linux",
         "architecture": "x86_64",
-        "libc": {"name": "musl", "version": "1.2.5"},
-        "os_release": {"id": "alpine", "version_id": "3.23.2"},
-        "python_version": "3.12.12",
-        "base_image": "python:3.12-alpine@sha256:" + "1" * 64,
+        "libc": {"name": "glibc", "version": "2.41"},
+        "os_release": {"id": "debian", "version_id": "13"},
+        "python_version": "3.15.0",
+        "base_image": "python:3.15-slim@sha256:" + "1" * 64,
         "container_image": "changepreneurship-backend:release-test",
         "container_image_id": "sha256:" + "2" * 64,
         "release_platform": _release_platform_metadata("linux/amd64"),
@@ -1483,7 +1489,7 @@ def _self_test() -> None:
         "expected_pnpm_version": "10.4.1",
         "expected_release_platform": "linux/amd64",
     }
-    _validate_alpine_runtime(
+    _validate_release_runtime(
         python_runtime,
         node_runtime,
         **runtime_expectations,
@@ -1496,7 +1502,7 @@ def _self_test() -> None:
     ):
         invalid_node_runtime = {**node_runtime, field: invalid_value}
         try:
-            _validate_alpine_runtime(
+            _validate_release_runtime(
                 python_runtime,
                 invalid_node_runtime,
                 **runtime_expectations,
@@ -1544,9 +1550,9 @@ def main() -> int:
         help="Wheelhouse copied from the canonical backend wheels build stage",
     )
     parser.add_argument(
-        "--require-alpine-runtime",
+        "--require-canonical-runtime",
         action="store_true",
-        help="Fail unless Python and pnpm inventories came from canonical Alpine inputs",
+        help="Fail unless Python and pnpm inventories came from canonical pinned Linux inputs",
     )
     parser.add_argument(
         "--frontend",
@@ -1628,7 +1634,7 @@ def main() -> int:
         if args.python_wheelhouse
         else None
     )
-    if args.require_alpine_runtime:
+    if args.require_canonical_runtime:
         missing = [
             flag
             for flag, value in (
@@ -1687,7 +1693,7 @@ def main() -> int:
             "Canonical inventory must contain exactly one Python and one Node base image"
         )
     python_version_match = re.search(
-        r"(?:^|/)python:([0-9]+\.[0-9]+)-alpine@",
+        r"(?:^|/)python:([0-9]+\.[0-9]+)-(?:alpine|slim(?:-[a-z0-9]+)?)@",
         python_bases[0],
     )
     node_version_match = re.search(
@@ -1707,7 +1713,7 @@ def main() -> int:
     )
     expected_node_runtime = f"changepreneurship-frontend-build:{release_tag}"
     python_runtime = _python_runtime_provenance(
-        base_image=python_bases[0] if args.require_alpine_runtime else "",
+        base_image=python_bases[0] if args.require_canonical_runtime else "",
         container_image=os.environ.get("COMPLIANCE_RUNTIME_IMAGE", ""),
         container_image_id=os.environ.get("COMPLIANCE_RUNTIME_IMAGE_ID", ""),
         release_platform=args.release_platform,
@@ -1727,8 +1733,8 @@ def main() -> int:
         input_hashes["python-wheelhouse-manifest"] = hashlib.sha256(
             wheel_manifest
         ).hexdigest()
-    if args.require_alpine_runtime:
-        _validate_alpine_runtime(
+    if args.require_canonical_runtime:
+        _validate_release_runtime(
             python_runtime,
             node_runtime,
             expected_python_base=python_bases[0],
@@ -1757,7 +1763,9 @@ def main() -> int:
         "revision": revision,
         "created": created,
         "resolution_mode": (
-            "canonical-alpine-release" if args.require_alpine_runtime else "host-unverified"
+            "canonical-pinned-linux-release"
+            if args.require_canonical_runtime
+            else "host-unverified"
         ),
         "python_runtime": python_runtime,
         "node_runtime": node_runtime,
