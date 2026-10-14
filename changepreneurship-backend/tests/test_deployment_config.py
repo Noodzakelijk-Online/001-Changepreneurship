@@ -406,13 +406,13 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     )
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
-        'alpine-release=3.23.5-r0',
-        'apk-tools=3.0.7-r0',
-        'ca-certificates-bundle=20260611-r0',
-        'libapk=3.0.7-r0',
-        'libcrypto3=3.5.7-r0',
-        'libssl3=3.5.7-r0',
-        'tzdata=2026c-r0',
+        'alpine-release=3.23.6-r0',
+        'apk-tools=3.0.8-r0',
+        'ca-certificates-bundle=20260909-r0',
+        'libapk=3.0.8-r0',
+        'libcrypto3=3.5.9-r0',
+        'libssl3=3.5.9-r0',
+        'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
     assert 'npm install -g pnpm@10.4.1' in dockerfile
