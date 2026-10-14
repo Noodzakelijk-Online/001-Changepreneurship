@@ -49,7 +49,7 @@ openai==1.58.1
 ordered-set==4.1.0
 packageurl-python==0.17.6
 packaging==26.2
-pip==26.1.2
+pip==26.2.1
 pip-api==0.0.34
 pip-audit==2.10.1
 pip-requirements-parser==32.0.1
@@ -65,7 +65,7 @@ pydantic==2.11.10
 pydantic-core==2.33.2
 pygments==2.20.0
 pyparsing==3.3.2
-pypdf==6.15.0
+pypdf==6.20.1
 pytest==9.1.1
 pytest-benchmark==5.2.3
 pytest-cov==7.1.0
@@ -96,7 +96,7 @@ tree-sitter-typescript==0.23.2
 typing-extensions==4.14.0
 typing-inspection==0.4.2
 tzdata==2026.3 ; sys_platform == 'win32'
-urllib3==2.7.0
+urllib3==2.8.0
 waitress==3.0.2
-werkzeug==3.1.6
+werkzeug==3.1.9
 wrapt==2.3.0
