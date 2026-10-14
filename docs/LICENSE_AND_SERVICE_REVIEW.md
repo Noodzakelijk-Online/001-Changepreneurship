@@ -86,8 +86,8 @@ plan in `SUPPLY_CHAIN_REVIEW.md` before release.
 
 ### Psycopg technical decision
 
-The exact installed versions `psycopg==3.2.10`,
-`psycopg-binary==3.2.10`, and `psycopg2-binary==2.9.11` declare LGPL terms
+The exact installed versions `psycopg==3.3.6`,
+`psycopg-binary==3.3.6`, and `psycopg2-binary==2.9.13` declare LGPL terms
 (the latter includes its upstream exceptions). They are allowed only by
 package-and-version-specific technical exceptions:
 
