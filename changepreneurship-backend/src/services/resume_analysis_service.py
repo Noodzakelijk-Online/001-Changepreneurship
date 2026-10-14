@@ -332,9 +332,8 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
             visitor_text,
         ):
             """Bound character-map expansion while preserving pypdf's bidi handling."""
-            widths = 0.0
+            completed_text = []
             for raw_character in text_operands:
-                widths += font.space_width if raw_character == font.space_char else font.get_text_width(raw_character)
                 mapped = font.character_map.get(raw_character, raw_character)
                 if len(mapped) != 1 or _text_extraction.is_char_neutral(
                     mapped,
@@ -350,6 +349,7 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                         rtl_dir = True
                         if visitor_text is not None:
                             visitor_text(text, cm_matrix, tm_matrix, font_resource, font_size)
+                        completed_text.append(text)
                         text = ''
                     text = append_text(mapped, text, reverse=True)
                 else:
@@ -357,9 +357,10 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                         rtl_dir = False
                         if visitor_text is not None:
                             visitor_text(text, cm_matrix, tm_matrix, font_resource, font_size)
+                        completed_text.append(text)
                         text = ''
                     text = append_text(mapped, text)
-            return text, rtl_dir, widths
+            return text, rtl_dir, ''.join(completed_text)
 
         def guarded_handle_tj(extractor, text, operands, *args, **kwargs):
             # Reject a raw text operand before pypdf decodes it through a font
