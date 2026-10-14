@@ -794,7 +794,7 @@ def test_compliance_gate_uses_wheel_backed_python_and_audits_all_lockfiles():
     assert 'Flask-Limiter==3.9.2' in requirements.splitlines()
     assert 'Flask-Limiter==3.9.0' not in requirements
     assert '--only-binary=:all:' in workflow
-    assert 'pip==26.1.2' in workflow
+    assert 'pip==26.2.1' in workflow
     assert 'pip-audit==2.10.1' in workflow
     assert (
         '--path "$RUNNER_TEMP/compliance-venv/lib/python3.12/site-packages"'
