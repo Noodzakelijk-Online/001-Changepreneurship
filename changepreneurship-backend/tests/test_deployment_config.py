@@ -567,16 +567,23 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert 'Acquire::Check-Valid-Until=false' in playwright_dockerfile
     assert (
         playwright_dockerfile.index('mv /etc/apt/sources.list.d/nodesource.list')
-        < playwright_dockerfile.index('apt-get -o Acquire::Check-Valid-Until=false update')
+        < playwright_dockerfile.index(
+            'apt-get -o Acquire::Check-Valid-Until=false '
+            '-o Acquire::Retries=5 update'
+        )
     )
     assert (
-        playwright_dockerfile.index('apt-get -o Acquire::Check-Valid-Until=false upgrade')
+        playwright_dockerfile.index(
+            'apt-get -o Acquire::Check-Valid-Until=false '
+            '-o Acquire::Retries=5 upgrade'
+        )
         < playwright_dockerfile.index(
             'mv /tmp/nodesource.list /etc/apt/sources.list.d/nodesource.list'
         )
     )
     assert (
-        'apt-get -o Acquire::Check-Valid-Until=false upgrade '
+        'apt-get -o Acquire::Check-Valid-Until=false '
+        '-o Acquire::Retries=5 upgrade '
         '--yes --no-install-recommends'
     ) in playwright_dockerfile
     assert 'apt-get purge --yes' in playwright_dockerfile
