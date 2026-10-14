@@ -1484,7 +1484,7 @@ def _self_test() -> None:
         "expected_node_base": node_runtime["base_image"],
         "expected_python_runtime": python_runtime["container_image"],
         "expected_node_runtime": node_runtime["container_image"],
-        "expected_python_version_prefix": "3.12.",
+        "expected_python_version_prefix": "3.15.",
         "expected_node_version": "v22.22.0",
         "expected_pnpm_version": "10.4.1",
         "expected_release_platform": "linux/amd64",
