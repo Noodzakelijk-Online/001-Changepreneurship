@@ -84,13 +84,13 @@ def test_backend_runtime_image_excludes_test_and_build_dependencies():
     dockerfile = (BACKEND / "Dockerfile").read_text(encoding="utf-8")
     dockerignore = (BACKEND / ".dockerignore").read_text(encoding="utf-8")
 
-    assert dockerfile.count("FROM python:3.12-alpine@sha256:") == 2
+    assert dockerfile.count("FROM python:3.15-slim@sha256:") == 2
     assert " AS wheels" in dockerfile
     assert " AS runtime" in dockerfile
     assert "FROM app-runtime AS e2e-fixtures" in dockerfile
     assert "COPY --from=wheels /wheels /wheels" in dockerfile
     assert "--only-binary=:all:" in dockerfile
-    assert "adduser -D -u 1000 appuser" in dockerfile
+    assert "useradd --system --gid appuser --uid 1000 --create-home appuser" in dockerfile
     assert "requirements-test.txt" not in dockerfile
     assert "gcc" not in dockerfile
     assert "libpq-dev" not in dockerfile

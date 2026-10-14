@@ -1,6 +1,6 @@
 # Resolve the locked runtime wheel set separately so build tooling and test
 # dependencies cannot leak into the production image.
-FROM python:3.15-alpine@sha256:1afb480ba8d3b3b7a8439a84f2365ce5c75ac45a79cf07daa091b49235cbe27b AS wheels
+FROM python:3.15-slim@sha256:f48fda6d59b2b3437781d1c3ccf4aa0e26ae871de3cdd758b49ab45ee7291619 AS wheels
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
@@ -14,7 +14,7 @@ RUN python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
         -r requirements.txt \
         -c constraints-py312.txt
 
-FROM python:3.15-alpine@sha256:1afb480ba8d3b3b7a8439a84f2365ce5c75ac45a79cf07daa091b49235cbe27b AS app-runtime
+FROM python:3.15-slim@sha256:f48fda6d59b2b3437781d1c3ccf4aa0e26ae871de3cdd758b49ab45ee7291619 AS app-runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -30,7 +30,7 @@ RUN PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
     rm -rf /wheels
 
 # Create non-root user for security
-RUN adduser -D -u 1000 appuser
+RUN groupadd --system appuser && useradd --system --gid appuser --uid 1000 --create-home appuser
 
 # Copy only production runtime inputs. Test suites, development launchers, and
 # deterministic fixture seeders are intentionally absent.
