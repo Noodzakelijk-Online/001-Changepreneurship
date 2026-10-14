@@ -141,7 +141,7 @@ jobs:
             "$FRONTEND_BUILD_IMAGE" \
             sh -ec '
               set -eu
-              pnpm_store_dir="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync("node_modules/.modules.yaml", "utf8")).storeDir ?? "")')"
+              pnpm_store_dir="$(node -e '\''process.stdout.write(JSON.parse(require("node:fs").readFileSync("node_modules/.modules.yaml", "utf8")).storeDir ?? "")'\'')"
               if [[ -z "$pnpm_store_dir" ]]; then
                 echo "pnpm modules metadata does not contain a storeDir" >&2
                 exit 1
