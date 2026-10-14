@@ -382,7 +382,7 @@ def test_compliance_workflow_materializes_and_records_alpine_release_inputs():
         "node:26.12.0-alpine@sha256:"
         "6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5"
     ) in workflow
-    assert "pnpm licenses --prod --json" in workflow
+    assert "pnpm licenses list --prod --json" in workflow
     assert "--node-license-inventory" in workflow
     assert "--node-runtime-provenance" in workflow
     assert "--python-wheelhouse" in workflow
