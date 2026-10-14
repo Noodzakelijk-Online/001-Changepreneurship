@@ -57,7 +57,7 @@ jobs:
             --disable-pip-version-check \
             --only-binary=:all: \
             -c changepreneurship-backend/constraints-py312.txt \
-            pip==26.1.2
+            pip==26.2.1
           "$RUNNER_TEMP/compliance-venv/bin/python" -m pip install \
             --disable-pip-version-check \
             --only-binary=:all: \
