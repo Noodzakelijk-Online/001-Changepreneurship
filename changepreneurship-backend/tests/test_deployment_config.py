@@ -395,29 +395,29 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     assert "react-router@8.3.0:" in lockfile
     assert "engines: {node: '>=22.22.0'}" in lockfile
     assert re.search(
-        r'^FROM node:22\.22\.0-alpine@sha256:[0-9a-f]{64} AS build$',
+        r'^FROM node:26\.12\.0-alpine@sha256:[0-9a-f]{64} AS build$',
         dockerfile,
         re.MULTILINE,
     )
     assert re.search(
-        r'^FROM nginx:1\.29-alpine-slim@sha256:[0-9a-f]{64}$',
+        r'^FROM nginx:1\.31-alpine-slim@sha256:[0-9a-f]{64}$',
         dockerfile,
         re.MULTILINE,
     )
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
-        'alpine-release=3.23.5-r0',
-        'apk-tools=3.0.7-r0',
-        'ca-certificates-bundle=20260611-r0',
-        'libapk=3.0.7-r0',
-        'libcrypto3=3.5.7-r0',
-        'libssl3=3.5.7-r0',
-        'tzdata=2026c-r0',
+        'alpine-release=3.24.2-r0',
+        'apk-tools=3.0.8-r0',
+        'ca-certificates-bundle=20260909-r0',
+        'libapk=3.0.8-r0',
+        'libcrypto3=3.5.9-r0',
+        'libssl3=3.5.9-r0',
+        'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
-    assert 'npm install -g pnpm@10.4.1' in dockerfile
-    assert "node-version: '22.22.0'" in ci
-    assert "node-version: '22.22.0'" in mvp_ci
+    assert 'npm install -g pnpm@12.11.2' in dockerfile
+    assert "node-version: '26.12.0'" in ci
+    assert "node-version: '26.12.0'" in mvp_ci
 
 
 def test_ci_compose_key_is_valid_and_e2e_suite_uses_isolated_wrapper():
