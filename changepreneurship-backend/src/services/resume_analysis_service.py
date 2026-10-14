@@ -278,29 +278,47 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
             """Bound ToUnicode/font-encoding expansion before ``join`` allocates it."""
             matrix = _text_extraction.mult(tm_matrix, cm_matrix)
             if _text_extraction.orient(matrix) not in orientations or not operands:
-                return '', False
+                return '', False, 0.0
             operand = operands[0]
             if isinstance(operand, str):
-                return operand, True
-
-            encoded = operand
-            if isinstance(font.encoding, str):
+                text = operand
+                is_str_operand = True
+                raw_characters = text
+            elif isinstance(font.encoding, str):
+                encoded = operand
                 try:
-                    decoded = encoded.decode(font.encoding, 'surrogatepass')
+                    text = encoded.decode(font.encoding, 'surrogatepass')
                 except Exception:
-                    decoded = encoded.decode(
+                    text = encoded.decode(
                         'utf-16-be' if font.encoding == 'charmap' else 'charmap',
                         'surrogatepass',
                     )
-                if len(decoded) > text_limit:
+                if len(text) > text_limit:
                     raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
-                return decoded, False
+                is_str_operand = False
+                raw_characters = text
+            else:
+                encoded = operand
+                text = ''
+                widths = 0.0
+                for byte in encoded:
+                    raw_character = chr(byte)
+                    piece = font.encoding[byte] if byte in font.encoding else raw_character
+                    text = append_text(piece, text)
+                    widths += (
+                        font.space_width
+                        if raw_character == font.space_char
+                        else font.get_text_width(raw_character)
+                    )
+                return text, False, widths
 
-            decoded = ''
-            for byte in encoded:
-                piece = font.encoding[byte] if byte in font.encoding else bytes((byte,)).decode()
-                decoded = append_text(piece, decoded)
-            return decoded, False
+            if len(text) > text_limit:
+                raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+            widths = sum(
+                font.space_width if character == font.space_char else font.get_text_width(character)
+                for character in raw_characters
+            )
+            return text, is_str_operand, widths
 
         def guarded_get_display_str(
             text,

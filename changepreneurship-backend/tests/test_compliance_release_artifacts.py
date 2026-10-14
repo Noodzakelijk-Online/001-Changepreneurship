@@ -280,7 +280,7 @@ def test_release_runtime_provenance_fails_closed_for_host_resolution():
         **python_runtime,
         "libc": {"name": "musl", "version": "1.2.5"},
     }
-    with pytest.raises(generator.ComplianceError, match="Debian glibc"):
+    with pytest.raises(generator.ComplianceError, match="debian glibc"):
         generator._validate_release_runtime(mismatched_libc_python, node_runtime)
 
     glibc_node = {**node_runtime, "libc": {"name": "glibc", "version": "2.39"}}
