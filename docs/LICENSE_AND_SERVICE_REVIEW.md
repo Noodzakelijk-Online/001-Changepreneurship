@@ -50,7 +50,7 @@ bundle is not current or final release evidence.
 The release job copies every wheel and its SHA-256 from the backend Dockerfile's
 `wheels` stage into `--python-wheelhouse`. It creates the frontend production
 tree by copying the manifests and installed `node_modules` from the frontend
-Dockerfile's actual `build` stage, then runs `pnpm licenses list --prod --json`
+Dockerfile's actual `build` stage, then runs `pnpm licenses --prod --json`
 inside that same image using the package-index store recorded by the build-stage
 install. It records Alpine version, musl version, architecture, Node, pnpm,
 digest-pinned base-image reference, build-stage tag, and local image ID in

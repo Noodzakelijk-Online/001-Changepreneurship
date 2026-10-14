@@ -145,7 +145,7 @@ jobs:
               test -n "$pnpm_store_dir"
               test -d "$pnpm_store_dir"
               NPM_CONFIG_STORE_DIR="$pnpm_store_dir" \
-                pnpm licenses list --prod --json > pnpm-licenses.json
+                pnpm licenses --prod --json > pnpm-licenses.json
               alpine_version="$(cat /etc/alpine-release)"
               ldd_output="$(ldd --version 2>&1 || true)"
               printf "%s" "$ldd_output" | grep -qi musl
