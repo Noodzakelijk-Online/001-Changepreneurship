@@ -53,7 +53,7 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         "mailhog/mailhog:v1.0.1@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea",
         "mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53",
         "nginx:1.29-alpine-slim@sha256:c9366b8c560169b101ca0e5422ed063b20779e6454c2326b9c9704225c9b0c08",
-        "node:22.22.0-alpine@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34",
+        "node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5",
         "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777",
         "python:3.15-slim@sha256:f48fda6d59b2b3437781d1c3ccf4aa0e26ae871de3cdd758b49ab45ee7291619",
         "redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84",
@@ -253,11 +253,11 @@ def test_release_runtime_provenance_fails_closed_for_host_resolution():
         "architecture": "x64",
         "libc": {"name": "musl", "version": "1.2.5"},
         "os_release": {"id": "alpine", "version_id": "3.23.3"},
-        "node_version": "v22.22.0",
-        "pnpm_version": "10.4.1",
+        "node_version": "v26.12.0",
+        "pnpm_version": "12.13.0",
         "base_image": (
-            "node:22.22.0-alpine@sha256:"
-            "e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34"
+            "node:26.12.0-alpine@sha256:"
+            "6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5"
         ),
         "release_platform": {
             "os": "linux",
@@ -301,8 +301,8 @@ def test_release_runtime_provenance_fails_closed_for_host_resolution():
         node_runtime,
         expected_python_runtime="changepreneurship-backend:candidate-a",
         expected_python_version_prefix="3.15.",
-        expected_node_version="v22.22.0",
-        expected_pnpm_version="10.4.1",
+        expected_node_version="v26.12.0",
+        expected_pnpm_version="12.13.0",
         expected_release_platform="linux/amd64",
     )
     with pytest.raises(generator.ComplianceError, match="runtime image ID"):
@@ -390,8 +390,8 @@ def test_compliance_workflow_materializes_and_records_pinned_linux_inputs():
     assert "{{.Os}} {{.Architecture}}" in workflow
     assert '"$image_os/$image_architecture" != "$RELEASE_PLATFORM"' in workflow
     assert (
-        "node:22.22.0-alpine@sha256:"
-        "e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34"
+        "node:26.12.0-alpine@sha256:"
+        "6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5"
     ) in workflow
     assert "pnpm licenses list --prod --json" in workflow
     assert "--node-license-inventory" in workflow

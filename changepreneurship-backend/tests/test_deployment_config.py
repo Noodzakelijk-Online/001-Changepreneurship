@@ -395,7 +395,7 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     assert "react-router@8.3.0:" in lockfile
     assert "engines: {node: '>=22.22.0'}" in lockfile
     assert re.search(
-        r'^FROM node:22\.22\.0-alpine@sha256:[0-9a-f]{64} AS build$',
+        r'^FROM node:26\.12\.0-alpine@sha256:[0-9a-f]{64} AS build$',
         dockerfile,
         re.MULTILINE,
     )
@@ -415,9 +415,9 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
-    assert 'npm install -g pnpm@10.4.1' in dockerfile
-    assert "node-version: '22.22.0'" in ci
-    assert "node-version: '22.22.0'" in mvp_ci
+    assert 'npm install -g pnpm@12.13.0' in dockerfile
+    assert "node-version: '26.12.0'" in ci
+    assert "node-version: '26.12.0'" in mvp_ci
 
 
 def test_ci_compose_key_is_valid_and_e2e_suite_uses_isolated_wrapper():
@@ -641,8 +641,8 @@ def test_ci_pins_postgres_clients_and_preserves_playwright_evidence():
     evidence_tail = ci.split('      - name: Upload Playwright evidence', 1)[1]
     evidence_block = evidence_tail.split('\n      - ', 1)[0]
 
-    assert 'postgresql-client-16' in ci
-    assert "pg_dump --version | grep -E '^pg_dump \\(PostgreSQL\\) 16\\.'" in ci
+    assert 'postgresql-client-18' in ci
+    assert "pg_dump --version | grep -E '^pg_dump \\(PostgreSQL\\) 18\\.'" in ci
     assert 'if: always()' in evidence_block
     assert 'graphify-out/screenshots' in evidence_block
     assert 'if-no-files-found: error' in evidence_block
