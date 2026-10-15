@@ -6,7 +6,7 @@
 # DEPLOYMENT OPTIONS:
 #
 # 1. Docker (Recommended for development/staging)
-#    docker run -d -p 6379:6379 redis:7-alpine
+#    docker run -d -p 6379:6379 redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
 #
 # 2. Docker Compose (from project root)
 #    docker compose up -d redis
