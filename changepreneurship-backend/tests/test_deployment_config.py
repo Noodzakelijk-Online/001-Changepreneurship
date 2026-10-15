@@ -565,19 +565,27 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert 'http://archive.ubuntu.com/ubuntu/' in playwright_dockerfile
     assert 'http://security.ubuntu.com/ubuntu/' in playwright_dockerfile
     assert 'Acquire::Check-Valid-Until=false' in playwright_dockerfile
-    assert (
-        playwright_dockerfile.index('mv /etc/apt/sources.list.d/nodesource.list')
-        < playwright_dockerfile.index('apt-get -o Acquire::Check-Valid-Until=false update')
+    assert playwright_dockerfile.count('Acquire::Retries=3') == 2
+    update_command = (
+        'apt-get -o Acquire::Retries=3 -o '
+        'Acquire::Check-Valid-Until=false update'
+    )
+    upgrade_command = (
+        'apt-get -o Acquire::Retries=3 -o '
+        'Acquire::Check-Valid-Until=false upgrade'
     )
     assert (
-        playwright_dockerfile.index('apt-get -o Acquire::Check-Valid-Until=false upgrade')
+        playwright_dockerfile.index('mv /etc/apt/sources.list.d/nodesource.list')
+        < playwright_dockerfile.index(update_command)
+    )
+    assert (
+        playwright_dockerfile.index(upgrade_command)
         < playwright_dockerfile.index(
             'mv /tmp/nodesource.list /etc/apt/sources.list.d/nodesource.list'
         )
     )
     assert (
-        'apt-get -o Acquire::Check-Valid-Until=false upgrade '
-        '--yes --no-install-recommends'
+        upgrade_command + ' --yes --no-install-recommends'
     ) in playwright_dockerfile
     assert 'apt-get purge --yes' in playwright_dockerfile
     purge_block = playwright_dockerfile.split('apt-get purge --yes', 1)[1].split(
