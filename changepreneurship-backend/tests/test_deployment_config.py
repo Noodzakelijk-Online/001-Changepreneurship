@@ -555,38 +555,14 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert 'COPY package.json package-lock.json ./' in playwright_dockerfile
     assert 'RUN npm ci' in playwright_dockerfile
     assert re.search(
-        r'^FROM mcr\.microsoft\.com/playwright:v1\.59\.1-noble'
+        r'^FROM mcr\.microsoft\.com/playwright:v1\.64\.1-noble'
         r'@sha256:[0-9a-f]{64}$',
         playwright_dockerfile,
         re.MULTILINE,
     )
-    snapshot = 'https://snapshot.ubuntu.com/ubuntu/20260729T230000Z/'
-    assert playwright_dockerfile.count(snapshot) == 2
-    assert 'http://archive.ubuntu.com/ubuntu/' in playwright_dockerfile
-    assert 'http://security.ubuntu.com/ubuntu/' in playwright_dockerfile
-    assert 'Acquire::Check-Valid-Until=false' in playwright_dockerfile
-    assert playwright_dockerfile.count('Acquire::Retries=3') == 2
-    update_command = (
-        'apt-get -o Acquire::Retries=3 -o '
-        'Acquire::Check-Valid-Until=false update'
-    )
-    upgrade_command = (
-        'apt-get -o Acquire::Retries=3 -o '
-        'Acquire::Check-Valid-Until=false upgrade'
-    )
-    assert (
-        playwright_dockerfile.index('mv /etc/apt/sources.list.d/nodesource.list')
-        < playwright_dockerfile.index(update_command)
-    )
-    assert (
-        playwright_dockerfile.index(upgrade_command)
-        < playwright_dockerfile.index(
-            'mv /tmp/nodesource.list /etc/apt/sources.list.d/nodesource.list'
-        )
-    )
-    assert (
-        upgrade_command + ' --yes --no-install-recommends'
-    ) in playwright_dockerfile
+    assert 'snapshot.ubuntu.com' not in playwright_dockerfile
+    assert 'apt-get update' not in playwright_dockerfile
+    assert 'apt-get upgrade' not in playwright_dockerfile
     assert 'apt-get purge --yes' in playwright_dockerfile
     purge_block = playwright_dockerfile.split('apt-get purge --yes', 1)[1].split(
         '&&',
@@ -624,7 +600,7 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert '.env.*' in backend_dockerignore
     assert '.flaskenv' in backend_dockerignore
     assert package_lock['packages']['node_modules/@playwright/test']['version'] == (
-        '1.59.1'
+        '1.64.1'
     )
     for package in (
         'node_modules/@playwright/test',
