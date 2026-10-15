@@ -140,8 +140,9 @@ jobs:
             --workdir /inventory/frontend \
             "$FRONTEND_BUILD_IMAGE" \
             sh -ec '
-              set -eux
-              pnpm_store_dir="$(pnpm store path)"
+              set -eu
+              pnpm_store_dir="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("node_modules/.modules.yaml", "utf8")).storeDir)')"
+              printf "Using pnpm store from installation metadata: %s\n" "$pnpm_store_dir"
               test -n "$pnpm_store_dir"
               test -d "$pnpm_store_dir"
               NPM_CONFIG_STORE_DIR="$pnpm_store_dir" \
