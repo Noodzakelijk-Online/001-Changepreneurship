@@ -58,14 +58,27 @@ application import, non-root-user, and production-content checks. Its final
 `runtime` target excludes tests and fixture seeders; only the explicit
 `e2e-fixtures` target contains the two deterministic seed scripts. The frontend
 passed its frozen pnpm install, build, non-root launch, and HTTP health probe.
-The Playwright image passed `npm ci`, local CLI 1.59.1 verification, removal of
-global npm/npx, and all three browser launch probes. The ignored historical
-evidence directory retains the three scan reports, Scout version, exact image
-IDs, browser/package probes, and seven matching entries in
+The prior Playwright 1.59.1 image passed `npm ci`, CLI version verification,
+removal of global npm/npx, and all three browser launch probes. The ignored
+historical evidence directory retains the three scan reports, Scout version,
+exact image IDs, browser/package probes, and seven matching entries in
 `SUPPLY_CHAIN_SHA256SUMS`. Those IDs remain unchanged in this dated record and
-do not describe the next candidate. The current Playwright Dockerfile freezes
-Ubuntu repositories to a dated snapshot, but its final image still needs a new
-image ID, complete scan, and browser proof before release.
+do not describe a later candidate. The prior Dockerfile froze Ubuntu
+repositories to a dated snapshot; its image ID, complete scan, and browser
+proof were required before release.
+
+### 2026-10-15 Playwright Candidate
+
+The current draft updates both `@playwright/test` and the MCR browser image to
+Playwright 1.64.1, pinned to OCI index digest
+`sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf`.
+It removes the separate Ubuntu apt update/upgrade step that failed in hosted CI
+because snapshot file requests returned HTTP 500/502/503, while retaining the
+GStreamer plugin purge and WebKit shared-library check. The official image is
+documented to contain the matching Playwright browsers and system libraries
+([Playwright Docker documentation](https://playwright.dev/docs/docker)). This
+candidate has not yet passed an image build, browser launch, or complete scan;
+exact-head hosted CI must provide that evidence before release.
 
 ## Remediated Direct Pins
 

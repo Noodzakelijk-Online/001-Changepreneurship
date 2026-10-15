@@ -395,29 +395,29 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     assert "react-router@8.3.0:" in lockfile
     assert "engines: {node: '>=22.22.0'}" in lockfile
     assert re.search(
-        r'^FROM node:22\.22\.0-alpine@sha256:[0-9a-f]{64} AS build$',
+        r'^FROM node:26\.12\.0-alpine@sha256:[0-9a-f]{64} AS build$',
         dockerfile,
         re.MULTILINE,
     )
     assert re.search(
-        r'^FROM nginx:1\.29-alpine-slim@sha256:[0-9a-f]{64}$',
+        r'^FROM nginx:1\.31-alpine-slim@sha256:[0-9a-f]{64}$',
         dockerfile,
         re.MULTILINE,
     )
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
-        'alpine-release=3.23.5-r0',
-        'apk-tools=3.0.7-r0',
-        'ca-certificates-bundle=20260611-r0',
-        'libapk=3.0.7-r0',
-        'libcrypto3=3.5.7-r0',
-        'libssl3=3.5.7-r0',
-        'tzdata=2026c-r0',
+        'alpine-release=3.24.2-r0',
+        'apk-tools=3.0.8-r0',
+        'ca-certificates-bundle=20260909-r0',
+        'libapk=3.0.8-r0',
+        'libcrypto3=3.5.9-r0',
+        'libssl3=3.5.9-r0',
+        'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
-    assert 'npm install -g pnpm@10.4.1' in dockerfile
-    assert "node-version: '22.22.0'" in ci
-    assert "node-version: '22.22.0'" in mvp_ci
+    assert 'npm install -g pnpm@12.13.0' in dockerfile
+    assert "node-version: '26.12.0'" in ci
+    assert "node-version: '26.12.0'" in mvp_ci
 
 
 def test_ci_compose_key_is_valid_and_e2e_suite_uses_isolated_wrapper():
@@ -555,30 +555,14 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert 'COPY package.json package-lock.json ./' in playwright_dockerfile
     assert 'RUN npm ci' in playwright_dockerfile
     assert re.search(
-        r'^FROM mcr\.microsoft\.com/playwright:v1\.59\.1-noble'
+        r'^FROM mcr\.microsoft\.com/playwright:v1\.64\.1-noble'
         r'@sha256:[0-9a-f]{64}$',
         playwright_dockerfile,
         re.MULTILINE,
     )
-    snapshot = 'https://snapshot.ubuntu.com/ubuntu/20260729T230000Z/'
-    assert playwright_dockerfile.count(snapshot) == 2
-    assert 'http://archive.ubuntu.com/ubuntu/' in playwright_dockerfile
-    assert 'http://security.ubuntu.com/ubuntu/' in playwright_dockerfile
-    assert 'Acquire::Check-Valid-Until=false' in playwright_dockerfile
-    assert (
-        playwright_dockerfile.index('mv /etc/apt/sources.list.d/nodesource.list')
-        < playwright_dockerfile.index('apt-get -o Acquire::Check-Valid-Until=false update')
-    )
-    assert (
-        playwright_dockerfile.index('apt-get -o Acquire::Check-Valid-Until=false upgrade')
-        < playwright_dockerfile.index(
-            'mv /tmp/nodesource.list /etc/apt/sources.list.d/nodesource.list'
-        )
-    )
-    assert (
-        'apt-get -o Acquire::Check-Valid-Until=false upgrade '
-        '--yes --no-install-recommends'
-    ) in playwright_dockerfile
+    assert 'snapshot.ubuntu.com' not in playwright_dockerfile
+    assert 'apt-get update' not in playwright_dockerfile
+    assert 'apt-get upgrade' not in playwright_dockerfile
     assert 'apt-get purge --yes' in playwright_dockerfile
     purge_block = playwright_dockerfile.split('apt-get purge --yes', 1)[1].split(
         '&&',
@@ -616,7 +600,7 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert '.env.*' in backend_dockerignore
     assert '.flaskenv' in backend_dockerignore
     assert package_lock['packages']['node_modules/@playwright/test']['version'] == (
-        '1.59.1'
+        '1.64.1'
     )
     for package in (
         'node_modules/@playwright/test',
@@ -794,7 +778,7 @@ def test_compliance_gate_uses_wheel_backed_python_and_audits_all_lockfiles():
     assert 'Flask-Limiter==3.9.2' in requirements.splitlines()
     assert 'Flask-Limiter==3.9.0' not in requirements
     assert '--only-binary=:all:' in workflow
-    assert 'pip==26.1.2' in workflow
+    assert 'pip==26.2.1' in workflow
     assert 'pip-audit==2.10.1' in workflow
     assert (
         '--path "$RUNNER_TEMP/compliance-venv/lib/python3.12/site-packages"'
