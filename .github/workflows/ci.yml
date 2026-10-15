@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -46,10 +46,10 @@ jobs:
       run:
         working-directory: changepreneurship-backend
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.12'
           cache: pip
@@ -76,6 +76,8 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.sources >/dev/null
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends postgresql-client-18
+          printf '%s\n' /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+          export PATH="/usr/lib/postgresql/18/bin:$PATH"
           psql --version | grep -E '^psql \(PostgreSQL\) 18\.'
           pg_dump --version | grep -E '^pg_dump \(PostgreSQL\) 18\.'
           pg_restore --version | grep -E '^pg_restore \(PostgreSQL\) 18\.'
@@ -233,7 +235,7 @@ jobs:
       - run: python -m pytest -p no:black -p no:flake8 -p no:mypy tests -q
       - name: Upload PostgreSQL verification evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: postgres-verification
           path: graphify-out/ci-postgres
@@ -247,15 +249,15 @@ jobs:
       run:
         working-directory: changepreneurship-enhanced
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
-          version: 10.4.1
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+          version: 12.11.2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22.22.0'
+          node-version: '26.12.0'
           cache: pnpm
           cache-dependency-path: changepreneurship-enhanced/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -282,7 +284,7 @@ jobs:
       ALLOWED_ORIGINS: https://changepreneurship.example.test
       CADDY_ADMIN_HASH: '$2a$14$KjI0n7NUORLNQIYRVQO6OuqOATGKXpuLOtNfjr0D0jmdtBRJNSAuG'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Generate disposable Compose encryption key
@@ -319,7 +321,7 @@ jobs:
       E2E_SECRET_KEY: ci-e2e-secret-key-not-for-production
       E2E_SANDBOX_WEBHOOK_SECRET: ci-e2e-sandbox-webhook-secret-not-for-production
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Run isolated Playwright smoke, Phase 116, queue, and compatibility suites
@@ -327,7 +329,7 @@ jobs:
         run: ./run-e2e.ps1 -Suite ci
       - name: Upload Playwright evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-ci-report
           path: |

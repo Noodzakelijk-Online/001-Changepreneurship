@@ -1,5 +1,5 @@
 # Multi-stage build for React/Vite frontend
-FROM node:22.22.0-alpine@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34 AS build
+FROM node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5 AS build
 
 WORKDIR /app
 
@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
 
 # Install the same pnpm release used by CI, then install locked dependencies
-RUN npm install -g pnpm@10.4.1 && \
+RUN npm install -g pnpm@12.11.2 && \
     pnpm install --frozen-lockfile
 
 # Copy application code
