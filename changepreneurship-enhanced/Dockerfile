@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 # Install the same pnpm release used by CI, then install locked dependencies
-RUN npm install -g pnpm@12.11.2 && \
+RUN npm install -g pnpm@12.13.0 && \
     pnpm install --frozen-lockfile
 
 # Copy application code

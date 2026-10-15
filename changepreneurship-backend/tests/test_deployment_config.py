@@ -415,7 +415,7 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
-    assert 'npm install -g pnpm@12.11.2' in dockerfile
+    assert 'npm install -g pnpm@12.13.0' in dockerfile
     assert "node-version: '26.12.0'" in ci
     assert "node-version: '26.12.0'" in mvp_ci
 

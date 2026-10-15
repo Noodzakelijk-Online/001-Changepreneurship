@@ -250,7 +250,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         "libc": {"name": "musl", "version": "1.2.6"},
         "os_release": {"id": "alpine", "version_id": "3.24.2"},
         "node_version": "v26.12.0",
-        "pnpm_version": "12.11.2",
+        "pnpm_version": "12.13.0",
         "base_image": (
             "node:26.12.0-alpine@sha256:"
             "6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5"
@@ -291,7 +291,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         expected_python_runtime="changepreneurship-backend:candidate-a",
         expected_python_version_prefix="3.12.",
         expected_node_version="v26.12.0",
-        expected_pnpm_version="12.11.2",
+        expected_pnpm_version="12.13.0",
         expected_release_platform="linux/amd64",
     )
     with pytest.raises(generator.ComplianceError, match="runtime image ID"):

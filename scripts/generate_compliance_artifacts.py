@@ -1467,7 +1467,7 @@ def _self_test() -> None:
         "libc": {"name": "musl", "version": "1.2.6"},
         "os_release": {"id": "alpine", "version_id": "3.24.2"},
         "node_version": "v26.12.0",
-        "pnpm_version": "12.11.2",
+        "pnpm_version": "12.13.0",
         "base_image": "node:26.12.0-alpine@sha256:" + "6" * 64,
         "container_image": "changepreneurship-frontend-build:release-test",
         "container_image_id": "sha256:" + "4" * 64,
@@ -1480,7 +1480,7 @@ def _self_test() -> None:
         "expected_node_runtime": node_runtime["container_image"],
         "expected_python_version_prefix": "3.12.",
         "expected_node_version": "v26.12.0",
-        "expected_pnpm_version": "12.11.2",
+        "expected_pnpm_version": "12.13.0",
         "expected_release_platform": "linux/amd64",
     }
     _validate_alpine_runtime(
