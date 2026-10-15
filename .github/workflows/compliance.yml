@@ -140,7 +140,7 @@ jobs:
             --workdir /inventory/frontend \
             "$FRONTEND_BUILD_IMAGE" \
             sh -ec '
-              set -eu
+              set -eux
               pnpm_store_dir="$(pnpm store path)"
               test -n "$pnpm_store_dir"
               test -d "$pnpm_store_dir"
