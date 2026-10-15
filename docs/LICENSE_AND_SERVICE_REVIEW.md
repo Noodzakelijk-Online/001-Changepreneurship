@@ -45,7 +45,7 @@ None of those five archived input hashes or the archived producer hash matches
 the live working tree. They identify only the dated dirty-tree inputs; the
 bundle is not current or final release evidence.
 
-### Canonical Alpine release provenance
+### Canonical Linux release provenance
 
 The release job copies every wheel and its SHA-256 from the backend Dockerfile's
 `wheels` stage into `--python-wheelhouse`. It creates the frontend production
@@ -59,12 +59,12 @@ digest-pinned base-image reference, build-stage tag, and local image ID in
 package paths used to capture notices remain valid.
 
 The generator itself executes inside the candidate backend `runtime` image.
-`--require-alpine-runtime` rejects Ubuntu/non-Alpine or glibc provenance,
-rejects a Node base that differs from the Dockerfile, requires the canonical
-backend runtime and frontend build-stage references plus valid local image IDs,
-and records the generator hash plus manifests, provenance inputs, and wheelhouse
-manifest hash. The resulting `dependency-provenance.json` identifies every
-wheel filename and SHA-256;
+`--require-canonical-runtime` validates the digest-pinned Debian/glibc Python
+runtime and Alpine/musl Node build image against their Dockerfiles, requires the
+canonical backend runtime and frontend build-stage references plus valid local
+image IDs, and records the generator hash plus manifests, provenance inputs,
+and wheelhouse manifest hash. The resulting `dependency-provenance.json`
+identifies every wheel filename and SHA-256;
 `container-images.json` separately inventories all built, base, and Compose
 service images with `scan_status: required`. Neither inventory claims that
 container vulnerability scans ran.
@@ -86,8 +86,8 @@ plan in `SUPPLY_CHAIN_REVIEW.md` before release.
 
 ### Psycopg technical decision
 
-The exact installed versions `psycopg==3.2.10`,
-`psycopg-binary==3.2.10`, and `psycopg2-binary==2.9.11` declare LGPL terms
+The exact installed versions `psycopg==3.3.6`,
+`psycopg-binary==3.3.6`, and `psycopg2-binary==2.9.13` declare LGPL terms
 (the latter includes its upstream exceptions). They are allowed only by
 package-and-version-specific technical exceptions:
 
@@ -200,7 +200,7 @@ release rather than treating code support as permission to operate.
 The required executable procedure is the pinned
 `.github/workflows/compliance.yml` job at the frozen revision. Its Ubuntu Python
 and Node installations are used only for vulnerability audits. The license and
-SBOM producer is invoked inside the built backend Alpine runtime with the
+SBOM producer is invoked inside the built backend Debian runtime with the
 following release-only inputs and gate:
 
 ```bash
@@ -209,7 +209,7 @@ python scripts/generate_compliance_artifacts.py \
   --node-license-inventory /inventory/frontend/pnpm-licenses.json \
   --node-runtime-provenance /inventory/frontend/node-runtime-provenance.json \
   --python-wheelhouse /inventory/python-wheelhouse \
-  --require-alpine-runtime \
+  --require-canonical-runtime \
   --release-tag "$GITHUB_SHA" \
   --revision "$GITHUB_SHA" \
   --output /output
@@ -222,10 +222,10 @@ the built backend candidate, and uploads the output even when the policy gate
 fails. Release approval must verify all `SHA256SUMS` entries and confirm:
 
 - `license-report.json` has `status: pass`, no findings, the frozen revision,
-  and `resolution_mode: canonical-alpine-release`;
-- `dependency-provenance.json` identifies Alpine plus musl for both ecosystems,
-  the exact Node base/build and Python base/runtime references, valid local
-  image IDs, and a non-empty hashed wheel inventory;
+  and `resolution_mode: canonical-pinned-linux-release`;
+- `dependency-provenance.json` identifies Debian plus glibc for Python and
+  Alpine plus musl for Node, the exact base/build and runtime references, valid
+  local image IDs, and a non-empty hashed wheel inventory;
 - `container-images.json` remains a `scan_status: required` plan containing all
   four built roles and every digest-pinned base/service image; and
 - the complete per-image evidence procedure in `SUPPLY_CHAIN_REVIEW.md` was run

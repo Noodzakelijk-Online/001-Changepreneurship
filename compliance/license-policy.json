@@ -86,22 +86,22 @@
       "reason": "The wheel omits license metadata; the exact upstream release tag includes the MIT license.",
       "notice_file": "notices/flask-cors-6.0.0.LICENSE"
     },
-    "python:psycopg2-binary@2.9.11": {
+    "python:psycopg2-binary@2.9.13": {
       "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
-      "source": "installed psycopg2-binary 2.9.11 LICENSE",
+      "source": "installed psycopg2-binary 2.9.13 LICENSE",
       "reason": "The project declares LGPL with its bundled-library exceptions rather than a single SPDX expression."
     }
   },
   "reviewed_exceptions": {
-    "python:psycopg@3.2.10": {
+    "python:psycopg@3.3.6": {
       "license": "LGPL-3.0-only",
       "decision": "Technical exception for the unmodified dynamically imported driver; retain its license text and upstream source location with every distribution."
     },
-    "python:psycopg-binary@3.2.10": {
+    "python:psycopg-binary@3.3.6": {
       "license": "LGPL-3.0-only",
       "decision": "Technical exception for the exact unmodified binary distribution; retain notices and do not represent this as legal approval."
     },
-    "python:psycopg2-binary@2.9.11": {
+    "python:psycopg2-binary@2.9.13": {
       "license": "LicenseRef-psycopg2-LGPL-with-exceptions",
       "decision": "Technical exception for the exact unmodified binary distribution under its bundled-library exceptions; retain the installed LICENSE text."
     }

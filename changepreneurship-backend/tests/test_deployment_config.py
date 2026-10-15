@@ -406,13 +406,13 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     )
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
-        'alpine-release=3.23.5-r0',
-        'apk-tools=3.0.7-r0',
-        'ca-certificates-bundle=20260611-r0',
-        'libapk=3.0.7-r0',
-        'libcrypto3=3.5.7-r0',
-        'libssl3=3.5.7-r0',
-        'tzdata=2026c-r0',
+        'alpine-release=3.23.6-r0',
+        'apk-tools=3.0.8-r0',
+        'ca-certificates-bundle=20260909-r0',
+        'libapk=3.0.8-r0',
+        'libcrypto3=3.5.9-r0',
+        'libssl3=3.5.9-r0',
+        'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
     assert 'npm install -g pnpm@10.4.1' in dockerfile
@@ -567,16 +567,23 @@ def test_container_dependency_inputs_and_playwright_runtime_are_guarded():
     assert 'Acquire::Check-Valid-Until=false' in playwright_dockerfile
     assert (
         playwright_dockerfile.index('mv /etc/apt/sources.list.d/nodesource.list')
-        < playwright_dockerfile.index('apt-get -o Acquire::Check-Valid-Until=false update')
+        < playwright_dockerfile.index(
+            'apt-get -o Acquire::Check-Valid-Until=false '
+            '-o Acquire::Retries=5 update'
+        )
     )
     assert (
-        playwright_dockerfile.index('apt-get -o Acquire::Check-Valid-Until=false upgrade')
+        playwright_dockerfile.index(
+            'apt-get -o Acquire::Check-Valid-Until=false '
+            '-o Acquire::Retries=5 upgrade'
+        )
         < playwright_dockerfile.index(
             'mv /tmp/nodesource.list /etc/apt/sources.list.d/nodesource.list'
         )
     )
     assert (
-        'apt-get -o Acquire::Check-Valid-Until=false upgrade '
+        'apt-get -o Acquire::Check-Valid-Until=false '
+        '-o Acquire::Retries=5 upgrade '
         '--yes --no-install-recommends'
     ) in playwright_dockerfile
     assert 'apt-get purge --yes' in playwright_dockerfile
@@ -794,7 +801,7 @@ def test_compliance_gate_uses_wheel_backed_python_and_audits_all_lockfiles():
     assert 'Flask-Limiter==3.9.2' in requirements.splitlines()
     assert 'Flask-Limiter==3.9.0' not in requirements
     assert '--only-binary=:all:' in workflow
-    assert 'pip==26.1.2' in workflow
+    assert 'pip==26.2.1' in workflow
     assert 'pip-audit==2.10.1' in workflow
     assert (
         '--path "$RUNNER_TEMP/compliance-venv/lib/python3.12/site-packages"'

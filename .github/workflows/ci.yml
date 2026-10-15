@@ -57,7 +57,7 @@ jobs:
             changepreneurship-backend/requirements.txt
             changepreneurship-backend/requirements-test.txt
             changepreneurship-backend/constraints-py312.txt
-      - run: python -m pip install --upgrade pip==26.1.2 -c constraints-py312.txt
+      - run: python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt
       - run: python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py312.txt
       - run: python -m pip check
       - run: python -m pip_audit --strict --no-deps -r constraints-py312.txt

@@ -55,7 +55,7 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         "nginx:1.29-alpine-slim@sha256:c9366b8c560169b101ca0e5422ed063b20779e6454c2326b9c9704225c9b0c08",
         "node:22.22.0-alpine@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34",
         "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777",
-        "python:3.12-alpine@sha256:6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df",
+        "python:3.15-slim@sha256:f48fda6d59b2b3437781d1c3ccf4aa0e26ae871de3cdd758b49ab45ee7291619",
         "redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84",
         "redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2",
     }
@@ -230,13 +230,17 @@ def test_container_inventory_only_cli_writes_a_required_plan(tmp_path):
     )
 
 
-def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
+def test_release_runtime_provenance_fails_closed_for_host_resolution():
     python_runtime = {
         "platform": "linux",
         "architecture": "x86_64",
-        "libc": {"name": "musl", "version": "1.2.5"},
-        "os_release": {"id": "alpine", "version_id": "3.23.3"},
-        "python_version": "3.12.13",
+        "libc": {"name": "glibc", "version": "2.41"},
+        "os_release": {"id": "debian", "version_id": "13"},
+        "python_version": "3.15.0",
+        "base_image": (
+            "python:3.15-slim@sha256:"
+            "f48fda6d59b2b3437781d1c3ccf4aa0e26ae871de3cdd758b49ab45ee7291619"
+        ),
         "release_platform": {
             "os": "linux",
             "architecture": "amd64",
@@ -262,40 +266,47 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         },
     }
 
-    generator._validate_alpine_runtime(python_runtime, node_runtime)
+    generator._validate_release_runtime(python_runtime, node_runtime)
 
     ubuntu_python = {
         **python_runtime,
         "libc": {"name": "glibc", "version": "2.39"},
         "os_release": {"id": "ubuntu", "version_id": "24.04"},
     }
-    with pytest.raises(generator.ComplianceError, match="Python inventory.*Alpine"):
-        generator._validate_alpine_runtime(ubuntu_python, node_runtime)
+    with pytest.raises(generator.ComplianceError, match="canonical Alpine or Debian"):
+        generator._validate_release_runtime(ubuntu_python, node_runtime)
+
+    mismatched_libc_python = {
+        **python_runtime,
+        "libc": {"name": "musl", "version": "1.2.5"},
+    }
+    with pytest.raises(generator.ComplianceError, match="debian glibc"):
+        generator._validate_release_runtime(mismatched_libc_python, node_runtime)
 
     glibc_node = {**node_runtime, "libc": {"name": "glibc", "version": "2.39"}}
     with pytest.raises(generator.ComplianceError, match="pnpm inventory.*musl"):
-        generator._validate_alpine_runtime(python_runtime, glibc_node)
+        generator._validate_release_runtime(python_runtime, glibc_node)
 
     release_python = {
         **python_runtime,
         "base_image": (
-            "python:3.12-alpine@sha256:"
-            "6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df"
+            "python:3.15-slim@sha256:"
+            "f48fda6d59b2b3437781d1c3ccf4aa0e26ae871de3cdd758b49ab45ee7291619"
         ),
         "container_image": "changepreneurship-backend:candidate-a",
         "container_image_id": "sha256:" + "b" * 64,
     }
-    generator._validate_alpine_runtime(
+    generator._validate_release_runtime(
         release_python,
         node_runtime,
         expected_python_runtime="changepreneurship-backend:candidate-a",
-        expected_python_version_prefix="3.12.",
+        expected_python_version_prefix="3.15.",
         expected_node_version="v22.22.0",
         expected_pnpm_version="10.4.1",
         expected_release_platform="linux/amd64",
     )
     with pytest.raises(generator.ComplianceError, match="runtime image ID"):
-        generator._validate_alpine_runtime(
+        generator._validate_release_runtime(
             {**release_python, "container_image_id": ""},
             node_runtime,
             expected_python_runtime="changepreneurship-backend:candidate-a",
@@ -304,7 +315,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
     arm_python_runtime = {**python_runtime, "architecture": "aarch64"}
     arm_node_runtime = {**node_runtime, "architecture": "arm64"}
     with pytest.raises(generator.ComplianceError, match="do not match release platform"):
-        generator._validate_alpine_runtime(
+        generator._validate_release_runtime(
             arm_python_runtime,
             arm_node_runtime,
             expected_release_platform="linux/amd64",
@@ -319,7 +330,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         generator.ComplianceError,
         match="pnpm inventory release platform provenance",
     ):
-        generator._validate_alpine_runtime(
+        generator._validate_release_runtime(
             python_runtime,
             {**node_runtime, "release_platform": arm_release_platform},
             expected_release_platform="linux/amd64",
@@ -366,7 +377,7 @@ def test_precomputed_pnpm_inventory_uses_materialized_package_notices(tmp_path):
     assert components[0].notice_texts == [("LICENSE", "example MIT license")]
 
 
-def test_compliance_workflow_materializes_and_records_alpine_release_inputs():
+def test_compliance_workflow_materializes_and_records_pinned_linux_inputs():
     workflow = (ROOT / ".github" / "workflows" / "compliance.yml").read_text(
         encoding="utf-8",
     )
@@ -386,7 +397,7 @@ def test_compliance_workflow_materializes_and_records_alpine_release_inputs():
     assert "--node-license-inventory" in workflow
     assert "--node-runtime-provenance" in workflow
     assert "--python-wheelhouse" in workflow
-    assert "--require-alpine-runtime" in workflow
+    assert "--require-canonical-runtime" in workflow
     assert "COMPLIANCE_RUNTIME_IMAGE_ID" in workflow
     assert "--release-tag \"$GITHUB_SHA\"" in workflow
     assert "--release-platform \"$RELEASE_PLATFORM\"" in workflow
@@ -436,7 +447,7 @@ def test_release_docs_require_generated_image_plan_and_per_image_sboms():
         "python scripts/generate_compliance_artifacts.py"
     )
     assert "Alpine" in license_review
-    assert "--require-alpine-runtime" in license_review
+    assert "--require-canonical-runtime" in license_review
     assert "python-wheelhouse" in license_review
     assert "node-runtime-provenance" in license_review
     assert "complete 16-image" in license_review

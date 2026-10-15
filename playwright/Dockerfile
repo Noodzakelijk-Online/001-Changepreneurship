@@ -9,8 +9,8 @@ RUN sed -i \
         's#http://archive.ubuntu.com/ubuntu/#https://snapshot.ubuntu.com/ubuntu/20260729T230000Z/#; s#http://security.ubuntu.com/ubuntu/#https://snapshot.ubuntu.com/ubuntu/20260729T230000Z/#' \
         /etc/apt/sources.list.d/ubuntu.sources && \
     mv /etc/apt/sources.list.d/nodesource.list /tmp/nodesource.list && \
-    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false update && \
-    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false upgrade --yes --no-install-recommends && \
+    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5 update && \
+    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5 upgrade --yes --no-install-recommends && \
     apt-get purge --yes gstreamer1.0-plugins-bad && \
     test "$(dpkg-query -W -f='${Status}' libgstreamer-plugins-bad1.0-0)" = "install ok installed" && \
     mv /tmp/nodesource.list /etc/apt/sources.list.d/nodesource.list && \

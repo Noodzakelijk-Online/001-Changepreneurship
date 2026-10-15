@@ -57,7 +57,7 @@ jobs:
             --disable-pip-version-check \
             --only-binary=:all: \
             -c changepreneurship-backend/constraints-py312.txt \
-            pip==26.1.2
+            pip==26.2.1
           "$RUNNER_TEMP/compliance-venv/bin/python" -m pip install \
             --disable-pip-version-check \
             --only-binary=:all: \
@@ -68,7 +68,7 @@ jobs:
             --prod \
             --ignore-scripts
 
-      - name: Materialize canonical Alpine release inputs
+      - name: Materialize canonical Linux release inputs
         shell: bash
         env:
           BACKEND_WHEELS_IMAGE: changepreneurship-backend-wheels:${{ github.sha }}
@@ -234,7 +234,7 @@ jobs:
               --node-license-inventory /inventory/frontend/pnpm-licenses.json \
               --node-runtime-provenance /inventory/frontend/node-runtime-provenance.json \
               --python-wheelhouse /inventory/python-wheelhouse \
-              --require-alpine-runtime \
+              --require-canonical-runtime \
               --release-tag "$GITHUB_SHA" \
               --release-platform "$RELEASE_PLATFORM" \
               --revision "$GITHUB_SHA" \
