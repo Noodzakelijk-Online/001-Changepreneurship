@@ -255,6 +255,35 @@ def test_pdf_font_mapping_expansion_is_bounded_before_large_string_allocation():
             )
 
 
+def test_pdf_operand_widths_preserve_pypdf_semantics_for_text_and_named_encodings():
+    from src.services.resume_analysis_service import _text_extractor
+
+    matrix = [1, 0, 0, 1, 0, 0]
+    font = SimpleNamespace(
+        encoding='utf-8',
+        character_map={},
+        space_char=' ',
+        space_width=3.5,
+        get_text_width=lambda character: float(ord(character)),
+    )
+    dictionary_font = SimpleNamespace(
+        encoding={1: 'é'},
+        character_map={},
+        space_char=' ',
+        space_width=3.5,
+        get_text_width=lambda character: float(ord(character)),
+    )
+    with _bounded_pdf_decode_context(100, max_text_chars=100):
+        get_text_operands = _text_extractor.get_text_operands
+        encoded = get_text_operands([ByteStringObject('é '.encode())], matrix, matrix, font, (0,))
+        literal = get_text_operands(['A '], matrix, matrix, font, (0,))
+        dictionary_encoded = get_text_operands([ByteStringObject(b'\x01 ')], matrix, matrix, dictionary_font, (0,))
+
+    assert encoded == ('é ', False, float(ord('é')) + 3.5)
+    assert literal == ('A ', True, float(ord('A')) + 3.5)
+    assert dictionary_encoded == ('é ', False, 4.5)
+
+
 def test_pdf_ascii85_decode_accepts_standard_pdf_framing():
     assert _bounded_ascii85_decode(b'87cURD]j7BEbo80~>', 100) == b'Hello world!'
 

@@ -274,6 +274,23 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                 raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
             return value + current if reverse else current + value
 
+        def bounded_text_width(characters, font) -> float:
+            """Match pypdf width semantics with a small, bounded character cache."""
+            widths = 0.0
+            width_cache = {}
+            for character in characters:
+                if character == font.space_char:
+                    widths += font.space_width
+                    continue
+                if character in width_cache:
+                    widths += width_cache[character]
+                    continue
+                width = font.get_text_width(character)
+                widths += width
+                if len(width_cache) < 256:
+                    width_cache[character] = width
+            return widths
+
         def guarded_get_text_operands(operands, cm_matrix, tm_matrix, font, orientations):
             """Bound font decoding before pypdf allocates mapped text."""
             matrix = _text_extraction.mult(tm_matrix, cm_matrix)
@@ -281,7 +298,7 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                 return '', False, 0.0
             operand = operands[0]
             if isinstance(operand, str):
-                return operand, True, 0.0
+                return operand, True, bounded_text_width(operand, font)
 
             encoded = operand
             if isinstance(font.encoding, str):
@@ -294,23 +311,16 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                     )
                 if len(decoded) > text_limit:
                     raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
+                widths = bounded_text_width(decoded, font)
             else:
                 decoded = ''
                 for byte in encoded:
                     piece = font.encoding[byte] if byte in font.encoding else bytes((byte,)).decode()
                     decoded = append_text(piece, decoded)
-
-            # pypdf 6.20 passes raw glyph widths into its positioning phase.
-            # Sum per-byte so malicious operands cannot allocate an extra
-            # string proportional to the encoded input size.
-            widths = 0.0
-            for byte in encoded:
-                raw_character = chr(byte)
-                widths += (
-                    font.space_width
-                    if raw_character == font.space_char
-                    else font.get_text_width(raw_character)
-                )
+                # pypdf measures dictionary-encoded text using its raw byte
+                # characters. Iterate without materializing a second string;
+                # byte alphabets have at most 256 distinct cache entries.
+                widths = bounded_text_width((chr(byte) for byte in encoded), font)
             return decoded, False, widths
 
         def guarded_get_display_str(

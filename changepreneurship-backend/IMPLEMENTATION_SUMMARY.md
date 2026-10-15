@@ -55,7 +55,7 @@
 **Docker Compose:**
 - ✅ Redis service already configured in `docker-compose.yml`
 - Port: 6380 (external) → 6379 (internal)
-- Image: `redis:7-alpine`
+- Image: `redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0`
 - Health checks enabled
 
 **Local Development:**

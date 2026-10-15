@@ -48,16 +48,16 @@ def test_container_inventory_covers_every_built_base_and_service_image():
     }
     assert source_images == {
         "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
-        "caddy:2-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648",
+        "caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f",
         "clamav/clamav:1.4-debian13-slim@sha256:50296b62b23764b474be18310521f64a720524d69334ea5236aab5fac44ff993",
         "mailhog/mailhog:v1.0.1@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea",
-        "mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53",
-        "nginx:1.29-alpine-slim@sha256:c9366b8c560169b101ca0e5422ed063b20779e6454c2326b9c9704225c9b0c08",
-        "node:22.22.0-alpine@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34",
+        "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf",
+        "nginx:1.31-alpine-slim@sha256:1c6f9a6ebf234291f397dad90ce3c65099656f629532b584b16c8650f4684a69",
+        "node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5",
         "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777",
         "python:3.12-alpine@sha256:6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df",
         "redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84",
-        "redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2",
+        "redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0",
     }
     assert all(
         re.search(r"@sha256:[0-9a-f]{64}$", reference)
@@ -234,8 +234,8 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
     python_runtime = {
         "platform": "linux",
         "architecture": "x86_64",
-        "libc": {"name": "musl", "version": "1.2.5"},
-        "os_release": {"id": "alpine", "version_id": "3.23.3"},
+        "libc": {"name": "musl", "version": "1.2.6"},
+        "os_release": {"id": "alpine", "version_id": "3.24.1"},
         "python_version": "3.12.13",
         "release_platform": {
             "os": "linux",
@@ -247,13 +247,13 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         "schema_version": 1,
         "platform": "linux",
         "architecture": "x64",
-        "libc": {"name": "musl", "version": "1.2.5"},
-        "os_release": {"id": "alpine", "version_id": "3.23.3"},
-        "node_version": "v22.22.0",
-        "pnpm_version": "10.4.1",
+        "libc": {"name": "musl", "version": "1.2.6"},
+        "os_release": {"id": "alpine", "version_id": "3.24.2"},
+        "node_version": "v26.12.0",
+        "pnpm_version": "12.13.0",
         "base_image": (
-            "node:22.22.0-alpine@sha256:"
-            "e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34"
+            "node:26.12.0-alpine@sha256:"
+            "6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5"
         ),
         "release_platform": {
             "os": "linux",
@@ -290,8 +290,8 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         node_runtime,
         expected_python_runtime="changepreneurship-backend:candidate-a",
         expected_python_version_prefix="3.12.",
-        expected_node_version="v22.22.0",
-        expected_pnpm_version="10.4.1",
+        expected_node_version="v26.12.0",
+        expected_pnpm_version="12.13.0",
         expected_release_platform="linux/amd64",
     )
     with pytest.raises(generator.ComplianceError, match="runtime image ID"):
@@ -379,8 +379,8 @@ def test_compliance_workflow_materializes_and_records_alpine_release_inputs():
     assert "{{.Os}} {{.Architecture}}" in workflow
     assert '"$image_os/$image_architecture" != "$RELEASE_PLATFORM"' in workflow
     assert (
-        "node:22.22.0-alpine@sha256:"
-        "e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34"
+        "node:26.12.0-alpine@sha256:"
+        "6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5"
     ) in workflow
     assert "pnpm licenses list --prod --json" in workflow
     assert "--node-license-inventory" in workflow
