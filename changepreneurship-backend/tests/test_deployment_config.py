@@ -392,7 +392,7 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
     mvp_ci = (ROOT / '.github' / 'workflows' / 'mvp-infra-checks.yml').read_text(encoding='utf-8')
 
-    assert "react-router@8.3.0:" in lockfile
+    assert "react-router@8.4.0:" in lockfile
     assert "engines: {node: '>=22.22.0'}" in lockfile
     assert re.search(
         r'^FROM node:26\.12\.0-alpine@sha256:[0-9a-f]{64} AS build$',

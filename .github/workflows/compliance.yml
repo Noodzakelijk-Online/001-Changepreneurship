@@ -141,7 +141,7 @@ jobs:
             "$FRONTEND_BUILD_IMAGE" \
             sh -ec '
               set -eu
-              pnpm_store_dir="$(awk -F": " "/^storeDir: / { print \$2; exit }" node_modules/.modules.yaml)"
+              pnpm_store_dir="$(pnpm store path)"
               test -n "$pnpm_store_dir"
               test -d "$pnpm_store_dir"
               NPM_CONFIG_STORE_DIR="$pnpm_store_dir" \
