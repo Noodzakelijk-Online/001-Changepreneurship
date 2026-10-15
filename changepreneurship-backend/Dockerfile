@@ -7,7 +7,7 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 
 WORKDIR /build
 COPY requirements.txt constraints-py312.txt ./
-RUN python -m pip install --upgrade pip==26.1.2 -c constraints-py312.txt && \
+RUN python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
     python -m pip wheel \
         --only-binary=:all: \
         --wheel-dir /wheels \
