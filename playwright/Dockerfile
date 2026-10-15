@@ -1,19 +1,11 @@
-FROM mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
+FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
 
 WORKDIR /app
 
-# WebKit needs the shared library; only the optional plugin bundle is removed.
-# Upgrade from an immutable Ubuntu snapshot while keeping the digest-pinned
-# base image's Node.js package (the NodeSource repository is mutable).
-RUN sed -i \
-        's#http://archive.ubuntu.com/ubuntu/#https://snapshot.ubuntu.com/ubuntu/20260729T230000Z/#; s#http://security.ubuntu.com/ubuntu/#https://snapshot.ubuntu.com/ubuntu/20260729T230000Z/#' \
-        /etc/apt/sources.list.d/ubuntu.sources && \
-    mv /etc/apt/sources.list.d/nodesource.list /tmp/nodesource.list && \
-    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false update && \
-    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false upgrade --yes --no-install-recommends && \
-    apt-get purge --yes gstreamer1.0-plugins-bad && \
+# The official image contains the matching browsers and their system libraries.
+# Keep WebKit's shared library and remove only the optional plugin bundle.
+RUN apt-get purge --yes gstreamer1.0-plugins-bad && \
     test "$(dpkg-query -W -f='${Status}' libgstreamer-plugins-bad1.0-0)" = "install ok installed" && \
-    mv /tmp/nodesource.list /etc/apt/sources.list.d/nodesource.list && \
     rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
