@@ -16,7 +16,7 @@ verification ledger linked below.
 | --- | --- |
 | Frontend | React 19, Vite 6, Tailwind CSS 4, Radix primitives, React Router; production image serves the built SPA through nginx |
 | API | Flask 3, SQLAlchemy 2, Alembic, authenticated owner-scoped routes, explicit public endpoint allowlist, safe error contracts |
-| Data | PostgreSQL 16 in the canonical stack; Redis 7 for cache, rate-limit, and queue coordination; SQLite is a development/test fallback only |
+| Data | PostgreSQL 18.6 in the canonical stack; Redis 7 for cache, rate-limit, and queue coordination; SQLite is a development/test fallback only |
 | Upload safety | Bounded in-memory PDF/TXT processing; production requires a healthy ClamAV scanner and fails closed |
 | Background work | Separate action-queue and notification-reminder worker processes |
 | External actions | Human approval where required, queue-only live execution, leases/retries/idempotency/receipts, signed sandbox callbacks, and operator safety stops |

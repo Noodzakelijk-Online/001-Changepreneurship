@@ -44,7 +44,10 @@ pnpm run build
 .\run-e2e.ps1 -Suite compat
 ```
 
-The PostgreSQL gates require a confirmed disposable PostgreSQL 16 database.
+The PostgreSQL gates require a confirmed disposable PostgreSQL 18 database.
+The production image upgrade also requires the operator procedure in
+[`POSTGRES_16_TO_18_MIGRATION.md`](POSTGRES_16_TO_18_MIGRATION.md); a green CI
+run does not establish a production backup, restore, or cutover.
 The recovery drill compares `pg_control_system().system_identifier` and always
 requires target-database and target-cluster confirmations. Same-cluster use is
 allowed only for literal-loopback disposable tests with additional source-
