@@ -1,52 +1,66 @@
-# Changepreneurship
-
 <div align="center">
+
+# Changepreneurship
 
 ### Venture-building simplified.
 
-**A guided workspace for turning a venture idea into clearer decisions, useful evidence, and practical next steps.**
+**Turn a venture idea into clearer decisions, useful evidence, and practical next steps—without making founders learn every framework behind the scenes.**
 
 [![CI](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/workflows/ci.yml/badge.svg)](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/workflows/ci.yml)
 
 </div>
 
-Changepreneurship helps founders keep the bigger picture in view while the
-Venture Brain connects their venture context, evidence, open questions, and
-related components in the background. Business frameworks inform the Brain;
-founders are not asked to study or assemble them.
+---
 
-> **What decision matters now? What evidence would help? What is a sensible next step?**
+## Keep the bigger picture in view
+
+Founders should be able to focus on building a coherent venture—not on learning
+and stitching together dozens of business frameworks. Changepreneurship keeps
+the experience centred on three practical questions:
+
+> **What decision matters now? What evidence would help? What should happen next?**
 
 ```mermaid
 flowchart LR
-    F[Founder context] --> B[Venture Brain]
-    B --> D[Decision and open questions]
+    F[Founder context] --> B[Changepreneurship Brain]
+    B --> D[Clear decisions]
     B --> E[Evidence to gather]
-    B --> N[Next step]
+    B --> N[Practical next steps]
     D --> V[Connected venture record]
     E --> V
     N --> V
 ```
 
-## A guided venture journey
+The Brain connects venture context, related components, assumptions, evidence,
+and open questions in the background. Frameworks inform its reasoning; founders
+do not need to study or assemble those frameworks themselves.
 
-The seven-part assessment gives founders a route through the work. Answers can
-be revisited as assumptions and circumstances change.
+## A guided journey from idea to evidence
 
-| Stage | Focus |
-| --- | --- |
-| 1. Self-discovery | Your goals, context, and capacity |
-| 2. Idea discovery | The problem, people affected, and possible value |
-| 3. Market research | Customers, alternatives, demand, and external context |
-| 4. Business pillars | The connected parts needed to build and operate the venture |
-| 5. Concept testing | What to test before committing further time or money |
-| 6. Business development | Decisions, evidence, resources, and responsible next steps |
-| 7. Prototype testing | What has been learned from a real-world test |
+The seven-part journey gives founders a route through the work. It is designed
+to keep decisions connected as assumptions and circumstances change—not to
+treat questionnaire completion as proof of readiness.
 
-The application also provides persistent venture components, evidence and
-action tracking, workspace roles and review queues, privacy/consent settings,
-and optional metered AI insights. The public landing page supports English and
-Dutch.
+| Journey stage | Founder focus | Intended outcome |
+| --- | --- | --- |
+| **1. Self-discovery** | Founder motivations, context, and capacity | A grounded view of the founder's starting point |
+| **2. Idea discovery** | Turn founder insights into concrete opportunities | A venture idea worth investigating |
+| **3. Market research** | Validate assumptions and understand competitive dynamics | Evidence about customers, alternatives, and demand |
+| **4. Business pillars** | Define connected foundations for strategic planning | A more coherent venture model |
+| **5. Product concept testing** | Gather real customer feedback on concepts | Useful learning before committing further |
+| **6. Business development** | Make strategic decisions and plan resources | Responsible, actionable next steps |
+| **7. Business prototype testing** | Test the model in real market conditions | A clearer basis to continue, adapt, pause, or scale |
+
+## The Venture Brain, kept in the background
+
+The Brain connects **44 persisted venture components** with relevant context,
+assumptions, evidence, dependencies, and unresolved questions. Founders can
+focus on their venture and the decisions in front of them instead of navigating
+the underlying framework mechanics.
+
+The product also includes evidence and action tracking, workspace roles and
+review queues, privacy and consent settings, and optional metered AI insights.
+The public landing page supports English and Dutch.
 
 ## What the Brain does—and does not do
 
