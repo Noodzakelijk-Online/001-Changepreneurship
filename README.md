@@ -109,7 +109,7 @@ until the operational and privacy gates are complete.
 | --- | --- |
 | Frontend | React 19, Vite 6, Tailwind CSS 4, Radix UI, React Router; nginx serves the built SPA |
 | API | Flask 3, SQLAlchemy 2, Alembic; authenticated, owner-scoped routes |
-| Data and jobs | PostgreSQL 16, Redis 8, action-queue and notification-reminder workers |
+| Data and jobs | PostgreSQL 18.6, Redis 8, action-queue and notification-reminder workers |
 | Edge and uploads | Caddy routes API traffic; production uploads require a healthy ClamAV scanner |
 | Verification | Pytest, `node:test`, ESLint, Vite build, Playwright, Compose/PostgreSQL drills, GitHub Actions |
 
@@ -118,7 +118,7 @@ assets; do not copy its `dist/` directory into the backend.
 
 ### Focused development checks
 
-Backend (Python 3.12):
+Backend (Python 3.15):
 
 ```powershell
 Set-Location changepreneurship-backend
