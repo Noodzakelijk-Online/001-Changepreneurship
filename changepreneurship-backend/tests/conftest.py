@@ -25,10 +25,16 @@ from src.utils.limiter import limiter
 
 
 @pytest.fixture
-def app():
+def app(request, tmp_path):
+    # Threaded request tests opt into a temporary file-backed database because
+    # SQLite's default thread-local in-memory pool gives each worker a separate
+    # empty database. Other tests retain the faster isolated in-memory setup.
+    test_database_uri = "sqlite:///:memory:"
+    if getattr(request, "param", None) == "threaded":
+        test_database_uri = f"sqlite:///{tmp_path.as_posix()}/test.sqlite"
     _app.config.update(
         TESTING=True,
-        SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
+        SQLALCHEMY_DATABASE_URI=test_database_uri,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SECRET_KEY="test-secret-key",
         INVITATION_LOOKUP_KEY="test-invitation-lookup-key",

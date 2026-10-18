@@ -6,6 +6,7 @@ import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E
 import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
 import EvidencePromptBanner from '../evidence/EvidencePromptBanner'
 import usePhaseDeliverable from '../../hooks/usePhaseDeliverable'
+import { isAssessmentQuestionComplete } from './assessmentResponseCompletion.js'
 
 const PROFILE_DISPLAY = {
   [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
@@ -216,8 +217,13 @@ const BusinessPillarsPlanning = () => {
   const assessableSections = sections.filter(section => section.questions?.length)
   const overallProgress = assessableSections.length
     ? Math.round(assessableSections.reduce((total, section) => {
-      const answered = Object.keys(responses[section.id] || {}).length
-      return total + Math.round((answered / section.questions.length) * 100)
+      const requiredQuestions = section.questions.filter(question => question.required !== false)
+      if (!requiredQuestions.length) return total + 100
+      const answered = requiredQuestions.filter(question => isAssessmentQuestionComplete(
+        question,
+        responses[section.id]?.[question.id],
+      )).length
+      return total + Math.round((answered / requiredQuestions.length) * 100)
     }, 0) / assessableSections.length)
     : 0
   const isComplete = overallProgress >= 100
@@ -419,6 +425,20 @@ const financialPlanningQuestions = [
     required: true,
     placeholder: 'Year 1 Revenue: €\nYear 1 Costs: €\nYear 1 Net: €\n\nYear 2 Revenue: €\nYear 2 Costs: €\nYear 2 Net: €\n\nYear 3 Revenue: €\nYear 3 Costs: €\nYear 3 Net: €\n\nKey assumptions and notes:',
     helpText: 'Be realistic but optimistic. Base projections on market research and comparable businesses.'
+  },
+  {
+    id: 'venture-financial-model',
+    question: 'Add structured venture financial assumptions',
+    description: 'These optional figures calculate an indicative operating margin, break-even year, and cash runway.',
+    type: 'financial-model',
+    required: false,
+  },
+  {
+    id: 'risk-register',
+    question: 'Build a structured venture risk register',
+    description: 'Add risks one at a time so the blueprint can show likelihood, impact, and mitigation clearly.',
+    type: 'risk-register',
+    required: false,
   },
   {
     id: 'funding-strategy',

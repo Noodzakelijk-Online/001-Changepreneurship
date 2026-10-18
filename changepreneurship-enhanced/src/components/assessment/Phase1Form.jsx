@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router'
 import { CheckCircle, ArrowRight, ChevronRight, AlertTriangle, ShieldAlert, Zap, ClipboardList, Users, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router'
 import apiService from '../../services/api'
+import { readinessStatusLabel } from '../../lib/readinessStatus.js'
 import {
   BURNOUT_SIGNAL_OPTIONS,
   LIFE_CHAOS_SIGNAL_OPTIONS,
@@ -100,6 +101,18 @@ const STEPS = [
       { value: 'no_but_know_them', label: 'Not yet — but I know people who have this problem' },
       { value: 'no', label: 'Not yet' },
     ],
+  },
+  {
+    id: 'experience',
+    title: 'What experience can you build on?',
+    description: 'A practical snapshot helps us suggest a sensible first step. It is not a pass-or-fail score.',
+    type: 'skills-profile',
+  },
+  {
+    id: 'support',
+    title: 'What support or delivery route is already in place?',
+    description: 'Answer yes only when the support is real for this venture. Reported support may still need evidence before it clears a risk.',
+    type: 'skills-support',
   },
   {
     id: 'customers',
@@ -232,6 +245,37 @@ function SignalCheckboxGroup({ id, legend, description, options, value, onChange
   )
 }
 
+function BooleanQuestionGroup({ id, legend, description, value, onChange }) {
+  return (
+    <fieldset className="space-y-2 border-t border-white/10 pt-4">
+      <legend className="text-sm font-semibold text-gray-200">{legend}</legend>
+      <p className="text-xs text-gray-400">{description}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {[{ value: true, label: 'Yes' }, { value: false, label: 'Not currently' }].map(option => (
+          <label
+            key={String(option.value)}
+            className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm transition-colors ${
+              value === option.value
+                ? 'border-cyan-500/50 bg-cyan-500/8 text-white'
+                : 'border-white/10 bg-black/20 text-gray-300 hover:border-white/20'
+            }`}
+          >
+            <input
+              type="radio"
+              name={id}
+              value={String(option.value)}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+              className="h-6 w-6 shrink-0 accent-cyan-500"
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
 // ─── Result screen ─────────────────────────────────────────────────────────────
 
 function ResultScreen({ result, onContinue }) {
@@ -326,6 +370,21 @@ function ResultScreen({ result, onContinue }) {
         </div>
       )}
 
+      {result?.compensation_rules?.length > 0 && (
+        <section className="space-y-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4" aria-labelledby="phase1-support-heading">
+          <div>
+            <h3 id="phase1-support-heading" className="text-sm font-semibold text-cyan-200">Support that may help</h3>
+            <p className="mt-1 text-xs leading-relaxed text-gray-400">These factors can shape a safer route. They do not clear a blocker until the listed evidence is reviewed.</p>
+          </div>
+          {result.compensation_rules.slice(0, 4).map(rule => (
+            <div key={rule.rule_id || `${rule.risk_compensated}-${rule.compensator}`} className="border-t border-white/8 pt-3">
+              <p className="text-xs font-medium text-white">{rule.note}</p>
+              {rule.condition && <p className="mt-1 text-xs text-gray-400">Next: {rule.condition}</p>}
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Dimension snapshot */}
       {dimEntries.length > 0 && (
         <div className="bg-white/3 border border-white/5 rounded-xl p-5 space-y-3">
@@ -334,7 +393,7 @@ function ResultScreen({ result, onContinue }) {
             <div key={key} className="flex items-center justify-between">
               <span className="text-sm text-gray-300">{DIM_LABELS[key] || key.replace(/_/g, ' ')}</span>
               <span className={`text-xs font-medium ${STATUS_COLORS[d.status_label] || STATUS_COLORS[d.level] || 'text-gray-400'}`}>
-                {d.status_label || (typeof d.level === 'number' ? ['Strong','Adequate','Watch','Soft Block','Hard Block','Hard Stop'][d.level] : d.level)}
+                {d.status_label || readinessStatusLabel(d.level)}
               </span>
             </div>
           ))}
@@ -824,6 +883,83 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
                 onChange={value => handleChange('life_chaos_signals', value)}
               />
             </div>
+          </div>
+        )}
+
+        {current.type === 'skills-profile' && (
+          <div className="space-y-6" aria-labelledby={stepTitleId}>
+            <RatingGroup
+              id="phase1-domain-skill-level"
+              legend="How confident are you doing the core work this venture needs?"
+              description="0 means you have little experience with it today. 5 means you can do it independently and reliably."
+              value={formData.domain_skill_level}
+              onChange={value => handleChange('domain_skill_level', value)}
+            />
+            <div className="space-y-3 border-t border-white/10 pt-6">
+              <label htmlFor="phase1-relevant-experience-years" className="text-sm font-semibold text-gray-200">
+                Years of relevant experience in this field
+              </label>
+              <p className="text-xs text-gray-400">Count work, study, or hands-on experience that directly relates to the venture.</p>
+              <div className="flex items-center gap-4">
+                <input
+                  id="phase1-relevant-experience-years"
+                  type="range"
+                  min="0"
+                  max="30"
+                  step="1"
+                  value={Number.isInteger(formData.relevant_experience_years) ? formData.relevant_experience_years : 0}
+                  onChange={event => handleChange('relevant_experience_years', Number(event.target.value))}
+                  aria-describedby="phase1-experience-confirmation"
+                  className="flex-1 accent-cyan-500"
+                />
+                <span className="w-20 text-right text-xl font-bold tabular-nums text-cyan-400">
+                  {Number.isInteger(formData.relevant_experience_years) ? formData.relevant_experience_years : 0} yr
+                </span>
+              </div>
+              {!Number.isInteger(formData.relevant_experience_years) && (
+                <button
+                  id="phase1-experience-confirmation"
+                  type="button"
+                  onClick={() => handleChange('relevant_experience_years', 0)}
+                  className="min-h-11 rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-200 hover:border-cyan-400"
+                >
+                  Confirm 0 years
+                </button>
+              )}
+            </div>
+            <BooleanQuestionGroup
+              id="phase1-execution-history"
+              legend="Have you completed a similar project before?"
+              description="A completed project can show practical execution experience, even if it was not a business."
+              value={formData.execution_history}
+              onChange={value => handleChange('execution_history', value)}
+            />
+          </div>
+        )}
+
+        {current.type === 'skills-support' && (
+          <div className="space-y-1" aria-labelledby={stepTitleId}>
+            <BooleanQuestionGroup
+              id="phase1-relevant-mentor"
+              legend="Do you have an actively involved mentor or adviser with relevant experience?"
+              description="Count someone who is already advising this venture, not a contact you might approach."
+              value={formData.has_relevant_mentor}
+              onChange={value => handleChange('has_relevant_mentor', value)}
+            />
+            <BooleanQuestionGroup
+              id="phase1-technical-cofounder"
+              legend="Is a technical co-founder or partner committed to this venture?"
+              description="A possible future collaborator does not count as committed support."
+              value={formData.has_technical_cofounder}
+              onChange={value => handleChange('has_technical_cofounder', value)}
+            />
+            <BooleanQuestionGroup
+              id="phase1-nocode-route"
+              legend="Will your first test use a manual or no-code route instead of custom development?"
+              description="This can reduce early technical exposure; it does not approve custom development or sensitive-data handling."
+              value={formData.using_nocode_tools}
+              onChange={value => handleChange('using_nocode_tools', value)}
+            />
           </div>
         )}
       </div>

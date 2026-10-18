@@ -31,6 +31,28 @@ _venture_state  = VentureStateService()
 _benchmark_svc  = BenchmarkIntelligenceService()
 
 
+def _benchmark_profile_context(user_id):
+    """Load cohort dimensions from this user's saved venture/profile only."""
+    try:
+        from src.models.venture_record import VentureRecord
+        from src.models.founder_profile import FounderReadinessProfile
+
+        venture = VentureRecord.query.filter_by(user_id=user_id, is_active=True).first()
+        profile = FounderReadinessProfile.query.filter_by(user_id=user_id).first()
+        return {
+            'founder_type': getattr(profile, 'founder_type', None) or 'UNKNOWN',
+            'venture_type': getattr(venture, 'venture_type', None) or 'UNKNOWN',
+            'sector': getattr(venture, 'sector', None) or None,
+        }
+    except Exception as exc:
+        logger.warning(
+            '[Progress] Benchmark profile context unavailable user_id=%d error_type=%s',
+            user_id,
+            type(exc).__name__,
+        )
+        return {'founder_type': 'UNKNOWN', 'venture_type': 'UNKNOWN', 'sector': None}
+
+
 # ---------------------------------------------------------------------------
 # GET /api/v1/progress/dashboard
 # ---------------------------------------------------------------------------
@@ -192,7 +214,8 @@ def get_blockers():
 def record_benchmark_outcome():
     """
     Record an anonymised benchmark outcome.
-    Body: {metric_type, metric_value, founder_type, venture_type, phase_id}
+    Body: {metric_type, metric_value, phase_id}. Cohort dimensions are loaded
+    from the authenticated user's saved venture and founder profile.
     """
     user, session, error, code = verify_session_token()
     if error:
@@ -204,9 +227,8 @@ def record_benchmark_outcome():
 
     metric_type  = data.get('metric_type', '')
     metric_value = data.get('metric_value', {})
-    founder_type = data.get('founder_type', 'UNKNOWN')
-    venture_type = data.get('venture_type', 'UNKNOWN')
     phase_id     = data.get('phase_id', 'UNKNOWN')
+    cohort = _benchmark_profile_context(user.id)
 
     if metric_type not in ALL_METRIC_TYPES:
         return jsonify({
@@ -221,9 +243,10 @@ def record_benchmark_outcome():
         user_id      = user.id,
         metric_type  = metric_type,
         metric_value = metric_value,
-        founder_type = founder_type,
-        venture_type = venture_type,
+        founder_type = cohort['founder_type'],
+        venture_type = cohort['venture_type'],
         phase_id     = phase_id,
+        sector       = cohort['sector'],
     )
 
     if recorded:
@@ -246,9 +269,8 @@ def get_benchmark_insight():
         return jsonify(error), code
 
     metric_type  = request.args.get('metric_type', '')
-    founder_type = request.args.get('founder_type', 'UNKNOWN')
-    venture_type = request.args.get('venture_type', 'UNKNOWN')
     phase_id     = request.args.get('phase_id', 'UNKNOWN')
+    cohort = _benchmark_profile_context(user.id)
 
     if metric_type not in ALL_METRIC_TYPES:
         return jsonify({
@@ -259,9 +281,10 @@ def get_benchmark_insight():
     message = _benchmark_svc.get_personalized_benchmark_message(
         user_id      = user.id,
         metric_type  = metric_type,
-        founder_type = founder_type,
-        venture_type = venture_type,
+        founder_type = cohort['founder_type'],
+        venture_type = cohort['venture_type'],
         phase_id     = phase_id,
+        sector       = cohort['sector'],
     )
 
     return jsonify({

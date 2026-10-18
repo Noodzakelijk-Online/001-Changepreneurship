@@ -20,6 +20,7 @@
  */
 import React, { useState, useEffect, useCallback } from 'react'
 import apiService from '../../services/api'
+import { macroDimensionLabel } from '../../lib/macroDimensionLabels.js'
 import { AlertTriangle, ChevronDown, ChevronUp, X, RefreshCw } from 'lucide-react'
 
 const LEVEL_STYLE = {
@@ -33,6 +34,9 @@ const LEVEL_STYLE = {
 function ContradictionCard({ c }) {
   const [open, setOpen] = useState(false)
   const s = LEVEL_STYLE[c.level] || LEVEL_STYLE[1]
+  const dimensionA = macroDimensionLabel(c.dimension_a)
+  const dimensionB = macroDimensionLabel(c.dimension_b)
+  const severity = c.level >= 5 ? 'Urgent' : c.level >= 4 ? 'Important' : c.level >= 3 ? 'Needs attention' : 'Worth checking'
   return (
     <div className={`rounded-lg border ${s.border} ${s.bg} overflow-hidden`}>
       <button
@@ -42,12 +46,10 @@ function ContradictionCard({ c }) {
         <AlertTriangle className={`h-4 w-4 mt-0.5 shrink-0 ${s.icon}`} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className={`text-xs font-bold px-1.5 py-0.5 rounded border ${s.badge}`}>
-              Level {c.level} · {c.type?.replace(/_/g, ' ')}
-            </span>
-            <span className={`text-xs ${s.text}`}>
-              {c.dimension_a} ↔ {c.dimension_b}
-            </span>
+            <span className={`text-xs font-bold px-1.5 py-0.5 rounded border ${s.badge}`}>{severity}</span>
+            {dimensionA && dimensionB && (
+              <span className={`text-xs ${s.text}`}>{dimensionA} ↔ {dimensionB}</span>
+            )}
           </div>
           <p className="text-sm text-gray-300 mt-1 leading-snug">{c.explanation}</p>
         </div>
@@ -119,7 +121,8 @@ export default function ContradictionBanner() {
       const r = p3Res.data.report
       if (r.validity_score  != null) responses.market_validity_score = r.validity_score
       if (r.evidence_count  != null) responses.market_evidence_count = r.evidence_count
-      if (r.verdict)                 responses.market_verdict        = r.verdict
+      const marketVerdict = r.final_recommendation || r.verdict
+      if (marketVerdict)             responses.market_verdict        = marketVerdict
     }
 
     // Step 2: call contradiction detector

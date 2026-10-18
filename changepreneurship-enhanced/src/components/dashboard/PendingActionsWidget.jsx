@@ -104,7 +104,7 @@ function ActionCard({ action, onApprove, onReject, processing }) {
   )
 }
 
-export default function PendingActionsWidget({ onCountChange }) {
+export default function PendingActionsWidget({ onCountChange, onPendingActionsChange }) {
   const [actions, setActions]         = useState([])
   const [executedCount, setExecutedCount] = useState(0)
   const [loading, setLoading]         = useState(true)
@@ -117,9 +117,10 @@ export default function PendingActionsWidget({ onCountChange }) {
       setActions(list)
       setExecutedCount(res.data?.executed_count || 0)
       onCountChange?.(list.length)
+      onPendingActionsChange?.(list)
     }
     setLoading(false)
-  }, [onCountChange])
+  }, [onCountChange, onPendingActionsChange])
 
   useEffect(() => { load() }, [load])
 
@@ -127,8 +128,10 @@ export default function PendingActionsWidget({ onCountChange }) {
     setProcessing(id)
     const res = await apiService.request(`/v1/actions/${id}/approve`, { method: 'POST' })
     if (res.success) {
-      setActions(prev => prev.filter(a => a.id !== id))
-      onCountChange?.(actions.length - 1)
+      const remaining = actions.filter(a => a.id !== id)
+      setActions(remaining)
+      onPendingActionsChange?.(remaining)
+      onCountChange?.(remaining.length)
     }
     setProcessing(null)
   }
@@ -140,8 +143,10 @@ export default function PendingActionsWidget({ onCountChange }) {
       body: JSON.stringify({ reason: 'Dismissed from dashboard' }),
     })
     if (res.success) {
-      setActions(prev => prev.filter(a => a.id !== id))
-      onCountChange?.(actions.length - 1)
+      const remaining = actions.filter(a => a.id !== id)
+      setActions(remaining)
+      onPendingActionsChange?.(remaining)
+      onCountChange?.(remaining.length)
     }
     setProcessing(null)
   }

@@ -74,9 +74,9 @@ framework implementation or verified venture outcomes.
 This is an advanced **local software candidate**, not a production-certified
 service. Local tests and builds do not establish hosted CI, a live provider,
 real payments, PostgreSQL acceptance, deployment, or user outcomes. See the
-[release plan](docs/PRODUCT_RELEASE_PLAN.md) and
-[architecture completion audit](docs/VENTURE_ARCHITECTURE_GOAL_AUDIT.md) for
-dated evidence and remaining gates.
+[technical audit](docs/TECHNICAL_AUDIT.md) and
+[live-launch runbook](docs/LIVE_LAUNCH_RUNBOOK.md) for dated evidence and
+remaining gates.
 
 ## Run locally with Docker Compose
 
@@ -181,7 +181,7 @@ compliance/                 Dependency and licensing policy
 - [Operator runbook](docs/OPERATOR_RUNBOOK.md) ·
   [Launch runbook](docs/LIVE_LAUNCH_RUNBOOK.md) ·
   [Language support](docs/LANGUAGE_SUPPORT.md)
-- [Economic-model boundary](docs/VENTURE_ECONOMIC_MODEL.md) ·
+- [Billing boundary](docs/BILLING_BOUNDARY.md) ·
   [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md) ·
   [Task graph](docs/TASK_GRAPH.md)
 

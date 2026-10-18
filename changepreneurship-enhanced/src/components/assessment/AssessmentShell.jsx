@@ -111,6 +111,86 @@ const TextareaInput = ({ question, response, onResponse }) => {
   )
 }
 
+const FinancialModelInput = ({ response, onResponse }) => {
+  const value = response || {}
+  const fields = [
+    ['starting_cash_available', 'Starting cash available to the venture (€)'],
+    ['year_1_revenue', 'Year 1 projected revenue (€)'],
+    ['year_1_costs', 'Year 1 projected costs (€)'],
+    ['year_2_revenue', 'Year 2 projected revenue (€)'],
+    ['year_2_costs', 'Year 2 projected costs (€)'],
+    ['year_3_revenue', 'Year 3 projected revenue (€)'],
+    ['year_3_costs', 'Year 3 projected costs (€)'],
+  ]
+
+  return (
+    <div className="space-y-3">
+      <p className="text-xs leading-relaxed text-slate-500">
+        Optional, venture-level estimates. Enter amounts in euros; results are planning estimates, not accounting or investment advice.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {fields.map(([key, label]) => (
+          <label key={key} className="space-y-1 text-xs text-slate-400">
+            <span>{label}</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={value[key] ?? ''}
+              onChange={(event) => onResponse({ ...value, [key]: event.target.value })}
+              className="w-full rounded-lg border border-gray-800 bg-black/50 px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-500/60"
+            />
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const RiskRegisterInput = ({ response, onResponse }) => {
+  const risks = Array.isArray(response) ? response : []
+  const updateRisk = (index, key, nextValue) => onResponse(
+    risks.map((risk, itemIndex) => itemIndex === index
+      ? { ...risk, [key]: nextValue }
+      : risk),
+  )
+  const fieldClass = 'w-full rounded-lg border border-gray-800 bg-black/50 px-3 py-2 text-sm text-white outline-none focus:border-cyan-500/60'
+
+  return (
+    <div className="space-y-3">
+      <p className="text-xs leading-relaxed text-slate-500">Capture specific venture risks, rate likelihood and impact from 1–5, and note a mitigation.</p>
+      {risks.map((risk, index) => (
+        <fieldset key={`risk-${index}`} className="grid gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 sm:grid-cols-2">
+          <legend className="px-1 text-xs font-medium text-slate-300">Risk {index + 1}</legend>
+          <label className="space-y-1 text-xs text-slate-400 sm:col-span-2">
+            <span>Risk</span>
+            <input className={fieldClass} value={risk.risk || ''} onChange={(event) => updateRisk(index, 'risk', event.target.value)} />
+          </label>
+          <label className="space-y-1 text-xs text-slate-400">
+            <span>Likelihood (1–5)</span>
+            <input className={fieldClass} type="number" min="1" max="5" step="1" value={risk.likelihood ?? ''} onChange={(event) => updateRisk(index, 'likelihood', event.target.value)} />
+          </label>
+          <label className="space-y-1 text-xs text-slate-400">
+            <span>Impact (1–5)</span>
+            <input className={fieldClass} type="number" min="1" max="5" step="1" value={risk.impact ?? ''} onChange={(event) => updateRisk(index, 'impact', event.target.value)} />
+          </label>
+          <label className="space-y-1 text-xs text-slate-400 sm:col-span-2">
+            <span>Mitigation or next step</span>
+            <input className={fieldClass} value={risk.mitigation || ''} onChange={(event) => updateRisk(index, 'mitigation', event.target.value)} />
+          </label>
+          <button type="button" onClick={() => onResponse(risks.filter((_, itemIndex) => itemIndex !== index))} className="justify-self-start text-xs text-red-300 hover:text-red-200">Remove risk</button>
+        </fieldset>
+      ))}
+      {risks.length < 10 && (
+        <button type="button" onClick={() => onResponse([...risks, { risk: '', likelihood: '', impact: '', mitigation: '' }])} className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/10">
+          Add a risk
+        </button>
+      )}
+    </div>
+  )
+}
+
 const MultipleScaleInput = ({ question, response, onResponse }) => {
   const min = question.scaleRange?.min || 1
   const max = question.scaleRange?.max || 10
@@ -332,6 +412,8 @@ const QuestionInput = ({ question, response, onResponse }) => {
     case 'scale':              return <ScaleInput question={question} response={response} onResponse={onResponse} />
     case 'text':               return <TextInput question={question} response={response} onResponse={onResponse} />
     case 'textarea':           return <TextareaInput question={question} response={response} onResponse={onResponse} />
+    case 'financial-model':    return <FinancialModelInput response={response} onResponse={onResponse} />
+    case 'risk-register':      return <RiskRegisterInput response={response} onResponse={onResponse} />
     case 'multiple-scale':     return <MultipleScaleInput question={question} response={response} onResponse={onResponse} />
     case 'select':             return <SelectInput question={question} response={response} onResponse={onResponse} />
     case 'ranking':            return <RankingInput question={question} response={response} onResponse={onResponse} />

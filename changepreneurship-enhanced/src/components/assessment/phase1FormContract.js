@@ -67,6 +67,12 @@ export function buildPhase1Payload(formData) {
       ? [...formData.life_chaos_signals]
       : formData.life_chaos_signals,
     energy_level: formData.energy_level,
+    domain_skill_level: formData.domain_skill_level,
+    relevant_experience_years: formData.relevant_experience_years,
+    execution_history: formData.execution_history,
+    has_relevant_mentor: formData.has_relevant_mentor,
+    has_technical_cofounder: formData.has_technical_cofounder,
+    using_nocode_tools: formData.using_nocode_tools,
   }
 }
 
@@ -107,6 +113,22 @@ export function isPhase1StepAnswered(step, formData) {
   if (step.type === 'signal-groups') {
     return Array.isArray(formData.burnout_signals)
       && Array.isArray(formData.life_chaos_signals)
+  }
+  if (step.type === 'skills-profile') {
+    return Number.isInteger(formData.domain_skill_level)
+      && formData.domain_skill_level >= 0
+      && formData.domain_skill_level <= 5
+      && Number.isInteger(formData.relevant_experience_years)
+      && formData.relevant_experience_years >= 0
+      && formData.relevant_experience_years <= 30
+      && typeof formData.execution_history === 'boolean'
+  }
+  if (step.type === 'skills-support') {
+    return [
+      'has_relevant_mentor',
+      'has_technical_cofounder',
+      'using_nocode_tools',
+    ].every(field => typeof formData[field] === 'boolean')
   }
   return false
 }

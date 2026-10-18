@@ -599,6 +599,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         "const jsx = <code>apiService.post('/api/v1/jsx-text')</code>\n"
         "const recoverableJsx = <h1>Privacy & Consent</h1>\n"
         "apiService.get('/api/v1/after-recoverable-jsx-error')\n"
+        "apiService.request('/mvp/actions?per_page=20')\n"
         "fetch('/api/v1/nested', {body: JSON.stringify({method: 'POST'})})\n"
         "apiService.request('/api/v1/created', {method: 'POST'})\n"
         "apiService.request('/api/v1/spread-only', {...options})\n"
@@ -731,6 +732,7 @@ def test_call_extractors_ignore_ambiguous_or_non_http_calls():
         ("GET", "/api/v1/nested"),
         ("GET", "/api/v1/global"),
         ("GET", "/api/api/v1/after-recoverable-jsx-error"),
+        ("GET", "/api/mvp/actions"),
         ("GET", "/api/v1/local"),
         ("GET", "/api/v1/local-factory"),
         ("GET", "/prefix/api/v1/prefixed-factory"),

@@ -21,6 +21,17 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# WeasyPrint renders the server-side phase PDF exports. Keep the native text
+# shaping and font libraries in the runtime image, not the build-only wheel stage.
+RUN apk add --no-cache \
+    font-dejavu \
+    so:libgobject-2.0.so.0 \
+    so:libpango-1.0.so.0 \
+    so:libharfbuzz.so.0 \
+    so:libharfbuzz-subset.so.0 \
+    so:libfontconfig.so.1 \
+    so:libpangoft2-1.0.so.0
+
 WORKDIR /app
 
 COPY requirements.txt constraints-py312.txt ./

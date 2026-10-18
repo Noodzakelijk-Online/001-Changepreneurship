@@ -1076,21 +1076,21 @@ test('@vos vos/summary returns v1_structural version and honesty fields (P0-4)',
   const vos = body.vos
   expect(vos, 'response body must have vos key').toBeTruthy()
 
-  // P1-1: backend upgraded to v1_structural — all 12 record types have structural support
+  // P1-1: backend upgraded to v1_structural — all 13 registered families have structural support
   expect(
     vos.version,
-    'P0-4: VOS summary must declare v1_structural — all 12 record types structurally implemented'
+    'P0-4: VOS summary must declare v1_structural — all 13 record families structurally implemented'
   ).toBe('v1_structural')
 
-  // v1_full is not reached yet — write paths for relationships/integrations/versions are missing
-  expect(vos.version, 'P0-4: VOS must not overclaim v1_full until all write paths are wired').not.toBe('v1_full')
+  // v1_full remains withheld until event-write coverage tests exist for every family
+  expect(vos.version, 'P0-4: VOS must not overclaim v1_full without complete write-path tests').not.toBe('v1_full')
 
-  // implemented_record_types must list all 12 canonical types
+  // implemented_record_types must list all 13 current VOS record families
   expect(Array.isArray(vos.implemented_record_types), 'implemented_record_types must be an array').toBe(true)
   const REQUIRED_TYPES = [
     'assumptions', 'contacts', 'outreach', 'risks', 'decisions',
     'relationships', 'tasks', 'documents', 'metrics', 'integrations',
-    'approvals', 'versions',
+    'approvals', 'versions', 'opportunities',
   ]
   for (const t of REQUIRED_TYPES) {
     expect(vos.implemented_record_types, `implemented_record_types must include '${t}'`).toContain(t)
@@ -1108,8 +1108,8 @@ test('@vos vos/summary returns v1_structural version and honesty fields (P0-4)',
   expect(Array.isArray(vos.record_operational_status), 'record_operational_status must be an array').toBe(true)
   expect(
     vos.record_operational_status.length,
-    'record_operational_status must have exactly 12 entries'
-  ).toBe(12)
+    'record_operational_status must have exactly 13 entries'
+  ).toBe(13)
   for (const entry of vos.record_operational_status) {
     expect(typeof entry.record_type, `${entry.record_type}: record_type must be string`).toBe('string')
     expect(typeof entry.model_exists, `${entry.record_type}: model_exists must be boolean`).toBe('boolean')
@@ -1117,12 +1117,12 @@ test('@vos vos/summary returns v1_structural version and honesty fields (P0-4)',
     expect(typeof entry.write_path_exists, `${entry.record_type}: write_path_exists must be boolean`).toBe('boolean')
     expect(Array.isArray(entry.write_sources), `${entry.record_type}: write_sources must be array`).toBe(true)
   }
-  // All 12 must have model_exists=true and read_endpoint_exists=true
+  // All 13 must have model_exists=true and read_endpoint_exists=true
   for (const entry of vos.record_operational_status) {
     expect(entry.model_exists, `${entry.record_type}: model must exist`).toBe(true)
     expect(entry.read_endpoint_exists, `${entry.record_type}: read endpoint must exist`).toBe(true)
   }
-  // After P1 wiring, all 12 record types must have write_path_exists=true
+  // After P1 wiring, all 13 record families must have write_path_exists=true
   for (const t of REQUIRED_TYPES) {
     const entry = vos.record_operational_status.find(e => e.record_type === t)
     expect(entry, `record_operational_status must include entry for '${t}'`).toBeTruthy()

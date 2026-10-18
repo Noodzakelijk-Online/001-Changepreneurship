@@ -268,7 +268,10 @@ def test_production_compose_runs_reminder_worker_after_migrated_backend_readines
         stdin=subprocess.DEVNULL,
         text=True,
         capture_output=True,
-        timeout=30,
+        # Importing the complete Flask application is intentionally exercised
+        # under the production Compose environment; allow slower Windows/CI
+        # workers more than the 15s local startup observed under load.
+        timeout=60,
         check=False,
     )
     assert result.returncode == 0, result.stderr + result.stdout

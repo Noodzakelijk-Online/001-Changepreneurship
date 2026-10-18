@@ -29,6 +29,9 @@ from src.services.phase4_pillars_service import Phase4PillarsService, PILLAR_KEY
 from src.services.phase5_concept_service import Phase5ConceptService
 from src.services.phase6_business_dev_service import Phase6BusinessDevService
 from src.services.phase7_prototype_service import assess_scale_readiness, generate_report
+from src.services.professional_review_service import ProfessionalReviewService
+from src.services.readiness_status import readiness_status_label as _level_label
+from src.services.sector_taxonomy import SECTOR_BY_ID, resolve_launch_support_tier
 from src.models.venture_record import (
     VentureRecord,
     VENTURE_STATUS_ARCHIVED, VENTURE_STATUS_DRAFT,
@@ -82,23 +85,9 @@ _DIM_LABELS = {
 }
 
 # Map level (0-5) ΓåÆ status label (CEO doc: HealthyΓåÆStrong, OKΓåÆAdequate, Warning, SoftBlock, HardBlock, HardStop)
-_LEVEL_LABELS = {
-    0: 'Strong',
-    1: 'Adequate',
-    2: 'Watch',
-    3: 'Soft Block',
-    4: 'Hard Block',
-    5: 'Hard Stop',
-}
 
 # Evidence strength ordering (weakest ΓåÆ strongest)
 _EVIDENCE_STRENGTHS = ['BELIEF', 'OPINION', 'AI_RESEARCH', 'DESK_RESEARCH', 'INDIRECT', 'DIRECT', 'BEHAVIORAL']
-
-
-def _level_label(level):
-    if level is None:
-        return 'Unknown'
-    return _LEVEL_LABELS.get(int(level), 'Unknown')
 
 
 def _compute_pattern_tags(frp):
@@ -195,6 +184,71 @@ def _compute_operating_recommendation(frp):
     if level == 2:
         return 'Continue with monitoring. Watch-level dimensions need attention alongside validation.'
     return 'Continue. Focus on evidence collection and customer validation as the next priority.'
+
+
+def _phase3_profile_summary(mvr):
+    """Normalize current and legacy Phase 3 report verdicts for the profile API."""
+    if mvr is None:
+        return None
+
+    report_data = mvr.report_data or {}
+    return {
+        'validity_score': report_data.get('validity_score'),
+        'verdict': report_data.get('final_recommendation') or report_data.get('verdict'),
+        'market_data': report_data.get('market_data'),
+        'generated_at': mvr.generated_at.isoformat() if mvr.generated_at else None,
+    }
+
+
+def _phase4_profile_summary(blueprint):
+    """Return the owner's saved Phase 4 blueprint for the venture profile UI."""
+    if blueprint is None:
+        return None
+    data = blueprint.blueprint_data if isinstance(blueprint.blueprint_data, dict) else {}
+    return {
+        'coherence_score': blueprint.coherence_score,
+        'ready_for_concept_testing': blueprint.ready_for_concept_testing,
+        'generated_at': blueprint.generated_at.isoformat() if blueprint.generated_at else None,
+        'blueprint_data': data,
+    }
+
+
+def _phase2_profile_summary(venture):
+    """Return the saved Phase 2 concept and its working assumptions/questions."""
+    if venture is None:
+        return None
+    sector = getattr(venture, 'sector', None)
+    sector_label = SECTOR_BY_ID.get(sector, {}).get('label')
+    review_signal = ProfessionalReviewService().detect_from_venture({
+        'idea_description': getattr(venture, 'idea_raw', None),
+        'problem_statement': getattr(venture, 'problem_statement', None),
+        # Sector family labels are broad taxonomy terms (e.g. "food" or
+        # "finance") and must not independently trigger a regulated-domain
+        # signal. The sector resolver supplies its baseline support tier; this
+        # detector only evaluates founder-authored venture descriptions.
+        'sector': None,
+        'product_description': getattr(venture, 'value_proposition', None),
+        'target_market': getattr(venture, 'target_user_hypothesis', None),
+    })
+    professional_review_required = review_signal.get('is_regulated') is True
+    return {
+        'problem_statement': venture.problem_statement,
+        'target_user_hypothesis': venture.target_user_hypothesis,
+        'value_proposition': venture.value_proposition,
+        'venture_type': venture.venture_type,
+        'sector': sector,
+        'sector_label': sector_label,
+        'sector_support_tier': resolve_launch_support_tier(
+            sector,
+            requires_professional_review=professional_review_required,
+        ),
+        'sector_support_guidance': SECTOR_BY_ID.get(sector, {}).get('support'),
+        'sector_professional_review_required': professional_review_required,
+        'assumptions': venture.assumptions if isinstance(venture.assumptions, list) else [],
+        'open_questions': venture.open_questions if isinstance(venture.open_questions, list) else [],
+        'status': venture.status,
+        'updated_at': venture.updated_at.isoformat() if venture.updated_at else None,
+    }
 
 
 @venture_profile_bp.get('/ventures/active')
@@ -312,24 +366,12 @@ def get_venture_profile():
         s = item.strength or 'BELIEF'
         evidence_by_strength[s] = evidence_by_strength.get(s, 0) + 1
 
-    # Compute quality score: weight stronger evidence types higher
-    _STRENGTH_WEIGHT = {'BELIEF': 0, 'OPINION': 1, 'AI_RESEARCH': 1, 'DESK_RESEARCH': 2,
-                        'INDIRECT': 3, 'DIRECT': 4, 'BEHAVIORAL': 5}
-    if evidence_count > 0:
-        raw_score = sum(_STRENGTH_WEIGHT.get(i.strength or 'BELIEF', 0) for i in evidence_items)
-        evidence_quality_score = min(100, int(raw_score / evidence_count * 20))
-    else:
-        evidence_quality_score = 0
+    # Share the deterministic evidence-strength rule with the internal
+    # macro-dimension assessment so the two surfaces cannot drift.
+    from src.services.macro_dimension_scoring import score_evidence_quality
+    evidence_quality_score = score_evidence_quality(evidence_items)
 
-    phase3 = None
-    if mvr:
-        rd = mvr.report_data or {}
-        phase3 = {
-            'validity_score': rd.get('validity_score'),
-            'verdict':        rd.get('verdict'),
-            'market_data':    rd.get('market_data'),
-            'generated_at':   mvr.generated_at.isoformat() if mvr.generated_at else None,
-        }
+    phase3 = _phase3_profile_summary(mvr)
 
     market = {
         'target_segment':       mkt_ctx.target_segment if mkt_ctx else None,
@@ -349,7 +391,10 @@ def get_venture_profile():
         pillars_record = BusinessPillarsData.query.filter_by(user_id=uid).first()
         pillars = {}
         if pillars_record and pillars_record.pillars:
-            pillars = {k: v for k, v in pillars_record.pillars.items() if k in PILLAR_KEYS}
+            pillars = {
+                k: v for k, v in pillars_record.pillars.items()
+                if k in PILLAR_KEYS or k == '_section_responses'
+            }
         else:
             bp_assessment = (
                 Assessment.query
@@ -406,13 +451,7 @@ def get_venture_profile():
                 )
                 bpb = None
 
-    phase4 = None
-    if bpb:
-        phase4 = {
-            'coherence_score':           bpb.coherence_score,
-            'ready_for_concept_testing': bpb.ready_for_concept_testing,
-            'generated_at':              bpb.generated_at.isoformat() if bpb.generated_at else None,
-        }
+    phase4 = _phase4_profile_summary(bpb)
 
     # ── Phase 5: Concept Test Result ───────────────────────────────────
     ctr = ConceptTestResult.query.filter_by(user_id=uid).order_by(
@@ -579,8 +618,10 @@ def get_venture_profile():
 
 
     # ΓöÇΓöÇ Deliverables count ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    phase2 = _phase2_profile_summary(venture)
     deliverables = {
         'phase1': phase1,
+        'phase2': phase2,
         'phase3': phase3,
         'phase4': phase4,
         'phase5': phase5,
@@ -692,6 +733,9 @@ def start_new_venture():
         status=VENTURE_STATUS_DRAFT,
         idea_raw=initial_idea or None,
     )
+
+    from src.services.idea_record_service import append_idea_snapshot
+    append_idea_snapshot(new_venture, 'NEW_VENTURE')
 
     db.session.commit()
 

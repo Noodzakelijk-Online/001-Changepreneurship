@@ -18,6 +18,7 @@ from src.models.venture_record import VentureRecord
 from src.models.ecosystem import EvidenceLedgerEntry
 from src.services.phase2_idea_service import Phase2IdeaService
 from src.services.phase2_artifact_service import Phase2ArtifactService
+from src.services.sector_taxonomy import SECTOR_IDS
 from src.services.evidence_analysis_service import EvidenceAnalysisService
 from src.services.assumption_tracker import (
     AssumptionTracker,
@@ -120,6 +121,11 @@ def submit_phase2():
     responses = data.get('responses', {})
     if not isinstance(responses, dict) or not responses:
         return jsonify({'error': 'responses must be a non-empty object'}), 400
+    sector_family = responses.get('sector_family')
+    if sector_family and (
+        not isinstance(sector_family, str) or sector_family not in SECTOR_IDS
+    ):
+        return jsonify({'error': 'sector_family is not a supported sector family'}), 400
 
     # Stage the VentureRecord and its normalized AssumptionRecord projection,
     # then commit both artifacts as one transaction.
@@ -246,6 +252,7 @@ def update_venture(venture_id):
         'idea_raw', 'idea_clarified', 'problem_statement',
         'target_user_hypothesis', 'value_proposition',
         'venture_type', 'founder_motivation_summary',
+        'sector',
         'open_questions',
     }
     unsupported = set(data) - allowed_fields
@@ -256,11 +263,17 @@ def update_venture(venture_id):
         }), 400
     if not data:
         return jsonify({'error': 'No supported changes were supplied'}), 400
+    if 'sector' in data and data['sector'] and (
+        not isinstance(data['sector'], str) or data['sector'] not in SECTOR_IDS
+    ):
+        return jsonify({'error': 'sector is not a supported sector family'}), 400
     for field in allowed_fields:
         if field in data:
             setattr(venture, field, data[field])
 
     venture.updated_at = datetime.utcnow()
+    from src.services.idea_record_service import append_idea_snapshot
+    append_idea_snapshot(venture, 'FOUNDER_EDIT')
     db.session.commit()
 
     return jsonify({'venture': venture.to_dict()}), 200
@@ -474,6 +487,7 @@ def get_phase2_history():
         'deliverable': 'Clarified Venture Concept',
         'versions': [
             {
+                'id': r.id,
                 'version': r.version,
                 'is_latest': r.is_active,
                 'status': r.status,

@@ -28,11 +28,16 @@ import { Button } from '@/components/ui/button.jsx'
 import apiService from '@/services/api.js'
 
 const TYPE_STYLES = {
-  INCOME_RESTORATION: { border: 'border-amber-500/25', badge: 'bg-amber-500/15 text-amber-400 border-amber-500/20', icon: '💰' },
-  DEBT_OVERVIEW:      { border: 'border-red-500/25',   badge: 'bg-red-500/15 text-red-400 border-red-500/20',   icon: '🧾' },
-  RUNWAY_PLANNING:    { border: 'border-cyan-500/25',  badge: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/20',  icon: '🛫' },
-  TIME_RESTORATION:   { border: 'border-purple-500/25',badge: 'bg-purple-500/15 text-purple-400 border-purple-500/20',icon: '⏰' },
-  BURNOUT_RECOVERY:   { border: 'border-pink-500/25',  badge: 'bg-pink-500/15 text-pink-400 border-pink-500/20',  icon: '🌿' },
+  INCOME_RESTORATION:       { label: 'Income restoration',       badge: 'bg-amber-500/15 text-amber-400 border-amber-500/20',    icon: '💰' },
+  DEBT_OVERVIEW:            { label: 'Debt overview',            badge: 'bg-red-500/15 text-red-400 border-red-500/20',        icon: '🧾' },
+  RUNWAY_PLANNING:          { label: 'Runway planning',          badge: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/20',     icon: '🛫' },
+  TIME_RESTORATION:         { label: 'Time and capacity',        badge: 'bg-purple-500/15 text-purple-400 border-purple-500/20', icon: '⏰' },
+  BURNOUT_RECOVERY:         { label: 'Sustainable pace',         badge: 'bg-pink-500/15 text-pink-400 border-pink-500/20',     icon: '🌿' },
+  IDEA_CLARIFICATION:       { label: 'Idea clarification',       badge: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/20', icon: '🧭' },
+  MARKET_VALIDATION:        { label: 'Market validation',        badge: 'bg-teal-500/15 text-teal-300 border-teal-500/20',    icon: '🔎' },
+  MENTOR_ADVISOR:           { label: 'Mentor or advisor support', badge: 'bg-sky-500/15 text-sky-300 border-sky-500/20',        icon: '🤝' },
+  FOUNDER_IDEA_FIT_REWORK:  { label: 'Founder–venture fit',      badge: 'bg-violet-500/15 text-violet-300 border-violet-500/20', icon: '🧩' },
+  ACCOUNTABILITY_RESET:     { label: 'Accountability reset',     badge: 'bg-orange-500/15 text-orange-300 border-orange-500/20', icon: '🎯' },
 }
 
 function TaskCard({ task }) {
@@ -282,7 +287,7 @@ export default function StabilizationTrackPage() {
                   const style = TYPE_STYLES[type] || TYPE_STYLES.RUNWAY_PLANNING
                   return (
                     <span key={type} className={`text-xs font-semibold px-3 py-1 rounded-full border ${style.badge}`}>
-                      {style.icon} {type.replace(/_/g, ' ')}
+                      {style.icon} {style.label}
                     </span>
                   )
                 })}

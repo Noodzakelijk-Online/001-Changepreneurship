@@ -1,9 +1,11 @@
 import React, { useState } from "react";
 import { useAuth } from "../../contexts/AuthContext";
 import { TrendingUp } from "lucide-react";
+import { useI18n } from '../../contexts/I18nContext.jsx';
 
 const LoginForm = ({ onSwitchToRegister, onClose }) => {
   const { login } = useAuth();
+  const { t } = useI18n();
   const [formData, setFormData] = useState({
     username: "",
     password: "",
@@ -34,10 +36,10 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
     // Basic validation
     const newErrors = {};
     if (!formData.username.trim()) {
-      newErrors.username = "Username or email is required";
+      newErrors.username = t('auth.login.usernameRequired');
     }
     if (!formData.password) {
-      newErrors.password = "Password is required";
+      newErrors.password = t('auth.login.passwordRequired');
     }
 
     if (Object.keys(newErrors).length > 0) {
@@ -74,8 +76,8 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
         </span>
       </div>
 
-      <h2 id="login-dialog-title" className="text-2xl font-bold text-white text-center mb-1">Welcome back</h2>
-      <p className="text-gray-500 text-sm text-center mb-8">Continue your founder journey</p>
+      <h2 id="login-dialog-title" className="text-2xl font-bold text-white text-center mb-1">{t('auth.login.title')}</h2>
+      <p className="text-gray-500 text-sm text-center mb-8">{t('auth.login.subtitle')}</p>
 
       {errors.general && (
         <div className="mb-5 p-3 bg-red-500/10 border border-red-500/30 rounded-xl">
@@ -86,7 +88,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label htmlFor="username" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">
-            Username or Email
+            {t('auth.login.username')}
           </label>
           <input
             type="text"
@@ -96,7 +98,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
             value={formData.username}
             onChange={handleChange}
             className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="your_username or email@example.com"
+            placeholder={t('auth.login.usernamePlaceholder')}
             disabled={isLoading}
           />
           {errors.username && <p className="mt-1.5 text-xs text-red-400">{errors.username}</p>}
@@ -104,7 +106,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
 
         <div>
           <label htmlFor="password" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">
-            Password
+            {t('auth.login.password')}
           </label>
           <input
             type="password"
@@ -131,18 +133,18 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              Signing In...
+              {t('auth.login.submitting')}
             </>
           ) : (
-            'Sign In'
+            t('auth.login.submit')
           )}
         </button>
       </form>
 
       <p className="mt-6 text-center text-sm text-gray-500">
-        No account yet?{' '}
+        {t('auth.login.noAccount')}{' '}
         <button onClick={onSwitchToRegister} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
-          Create one free
+          {t('auth.login.createAccount')}
         </button>
       </p>
     </div>

@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react'
+import React, { useCallback, useState, useEffect } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../contexts/AuthContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P1
+import { useI18n } from '../../contexts/I18nContext'
 import useDashboardData from '../../hooks/useDashboardData'
+import { getEvidenceReviewSummary } from './evidenceReviewSummary.js'
 import { phaseIdToSlug, resolveActionPath } from '../../lib/assessmentPhases'
+import { macroDimensionLabel } from '../../lib/macroDimensionLabels.js'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
 import { Progress } from '../ui/progress'
 import { Badge } from '../ui/badge'
@@ -12,9 +15,11 @@ import PlatformIntelligencePanel from './PlatformIntelligencePanel'
 import PostJourneyPanel from './PostJourneyPanel'
 import StaleDataBanner from './StaleDataBanner'
 import PendingActionsWidget from './PendingActionsWidget'
+import TodayTasksCard from './TodayTasksCard'
+import { buildTodayTasks } from './todayTaskList'
 import ContradictionBanner from './ContradictionBanner'
-import VentureGuidancePanel from '../VentureGuidancePanel'
 import ChangeImpactBanner from './ChangeImpactBanner' // TASK-04
+import SessionChangesCard from './SessionChangesCard'
 import ProgressMetricsWidget from './ProgressMetricsWidget.jsx' // TASK-12
 import apiService from '../../services/api'
 import { 
@@ -373,8 +378,8 @@ function BlockersPanel({ blockers }) {
                     ? 'bg-red-500/20 text-red-300'
                     : 'bg-amber-500/20 text-amber-300'
                 }`}>{b.type?.replace('_', ' ')}</span>
-                {b.dimension && (
-                  <span className="text-[10px] text-slate-500">{b.dimension.replace(/_/g, ' ')}</span>
+                {macroDimensionLabel(b.dimension) && (
+                  <span className="text-[10px] text-slate-500">{macroDimensionLabel(b.dimension)}</span>
                 )}
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">{b.message}</p>
@@ -402,11 +407,28 @@ const DELIVERABLE_PHASES = [
   { key: 'phase_7', label: 'Ph7', name: 'Prototype Report' },
 ]
 const STATUS_STYLE = {
-  APPROVED:    { bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', text: 'text-emerald-300' },
+  SPECULATIVE: { bg: 'bg-slate-500/10',   border: 'border-slate-500/25',   text: 'text-slate-400' },
   DRAFT:       { bg: 'bg-amber-500/10',   border: 'border-amber-500/25',   text: 'text-amber-300' },
-  STALE:       { bg: 'bg-orange-500/10',  border: 'border-orange-500/25',  text: 'text-orange-300' },
-  INVALIDATED: { bg: 'bg-red-500/10',     border: 'border-red-500/25',     text: 'text-red-300' },
-  MISSING:     { bg: 'bg-white/5',        border: 'border-white/8',        text: 'text-slate-600' },
+  CURRENT:     { bg: 'bg-sky-500/10',     border: 'border-sky-500/25',     text: 'text-sky-300' },
+  NEEDS_REVIEW:{ bg: 'bg-yellow-500/10',  border: 'border-yellow-500/25',  text: 'text-yellow-300' },
+  OUTDATED:    { bg: 'bg-orange-500/10',  border: 'border-orange-500/25',  text: 'text-orange-300' },
+  APPROVED:    { bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', text: 'text-emerald-300' },
+  EXTERNAL_READY:{ bg: 'bg-teal-500/15',  border: 'border-teal-500/30',    text: 'text-teal-300' },
+  BLOCKED:     { bg: 'bg-red-500/10',     border: 'border-red-500/25',     text: 'text-red-300' },
+  SUPERSEDED:  { bg: 'bg-violet-500/10',  border: 'border-violet-500/25',  text: 'text-violet-300' },
+  ARCHIVED:    { bg: 'bg-white/5',        border: 'border-white/8',        text: 'text-slate-500' },
+}
+const STATUS_LABEL = {
+  SPECULATIVE: 'Speculative',
+  DRAFT: 'Draft',
+  CURRENT: 'Current',
+  NEEDS_REVIEW: 'Needs review',
+  OUTDATED: 'Outdated',
+  APPROVED: 'Approved',
+  EXTERNAL_READY: 'External-ready',
+  BLOCKED: 'Blocked',
+  SUPERSEDED: 'Superseded',
+  ARCHIVED: 'Archived',
 }
 // ── TASK-03: Assumption stats mini-widget ─────────────────────────────────────
 // TASK-14: Safety warnings card — always-visible HIGH-severity do-not-do-yet items
@@ -494,18 +516,18 @@ function DeliverableHealthRow({ deliverables }) {
       <div className="grid grid-cols-7 gap-1.5">
         {DELIVERABLE_PHASES.map(({ key, label, name }) => {
           const d = deliverables?.[key]
-          const status = d?.status || 'MISSING'
-          const style = STATUS_STYLE[status] || STATUS_STYLE.MISSING
+          const status = d?.effective_status || d?.status || 'SPECULATIVE'
+          const style = STATUS_STYLE[status] || STATUS_STYLE.NEEDS_REVIEW
           return (
-            <div key={key} title={`${name}: ${status}`}
+            <div key={key} title={`${name}: ${STATUS_LABEL[status] || STATUS_LABEL.NEEDS_REVIEW}`}
               className={`flex flex-col items-center p-2 rounded-lg border text-center ${style.bg} ${style.border}`}>
-              {status === 'APPROVED'
+              {status === 'APPROVED' || status === 'EXTERNAL_READY'
                 ? <CheckCheck className={`h-3 w-3 mb-1 ${style.text}`} />
-                : status === 'STALE' || status === 'INVALIDATED'
+                : status === 'OUTDATED' || status === 'BLOCKED'
                 ? <AlertTriangle className={`h-3 w-3 mb-1 ${style.text}`} />
                 : <FileText className={`h-3 w-3 mb-1 ${style.text}`} />}
               <span className={`text-[9px] font-bold ${style.text}`}>{label}</span>
-              <span className={`text-[8px] mt-0.5 ${style.text} opacity-70`}>{status}</span>
+              <span className={`text-[8px] mt-0.5 ${style.text} opacity-70`}>{STATUS_LABEL[status] || STATUS_LABEL.NEEDS_REVIEW}</span>
             </div>
           )
         })}
@@ -643,6 +665,7 @@ function DashboardDataFailureNotice({ error, failedSources, fullFailure = false,
 }
 
 const UnifiedDashboard = () => {
+  const { t } = useI18n()
   const { user, isAuthenticated } = useAuth()
   const {
     metrics,
@@ -659,6 +682,10 @@ const UnifiedDashboard = () => {
   } = useDashboardData()
   // Sprint P1: single source of truth from VentureStateContext
   const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary, refresh: refreshVentureState } = useVentureState()
+  const [pendingActions, setPendingActions] = useState(null)
+  const handlePendingActionsChange = useCallback((actions) => {
+    setPendingActions(Array.isArray(actions) ? actions : [])
+  }, [])
 
   // Phase definitions
   const phases = [
@@ -705,7 +732,8 @@ const UnifiedDashboard = () => {
   const _validatedCount = phaseSummary?.validated_complete_count ?? 0
   const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_validatedCount / _gateCount) * 100) : 0)
   
-  const aiScore = insights?.overall_score || profile?.success_probability || 0
+  const evidenceReview = getEvidenceReviewSummary(missingEvidence, staleEvidence)
+  const ventureStateLoaded = Object.keys(phaseGates).length > 0
   
   // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
   const completedPhasesCount = phaseSummary?.validated_complete_count ?? metrics?.completed_phases ?? 0
@@ -863,9 +891,6 @@ const UnifiedDashboard = () => {
                       {ventureState.gate_status}
                     </span>
                   )}
-                  {aiScore > 0 && (
-                    <span className="text-[10px] text-gray-500">Score: <span className="text-cyan-400 font-semibold">{Math.round(aiScore)}%</span></span>
-                  )}
                   {ventureState?.user_type && ventureState.user_type !== 'STANDARD' && (
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/20 text-purple-400 uppercase tracking-wide">
                       {ventureState.user_type.replace(/_/g, ' ')}
@@ -914,12 +939,25 @@ const UnifiedDashboard = () => {
         {/* SAFETY: always-visible HIGH severity warnings */}
         <SafetyWarningsCard warnings={ventureState?.not_ready_for} />
 
-        {/* ZONE 2 — Next Action: single most important thing */}
-        <CockpitHeroPanel nextAction={nextAction} ventureMode={ventureMode} blockers={blockers} />
+        {/* A presentation-only task summary from the existing venture and action state. */}
+        {Object.keys(phaseGates).length > 0 && pendingActions !== null && (
+          <TodayTasksCard
+            tasks={buildTodayTasks({
+              nextAction: ventureState?.journey_stage === 'POST_JOURNEY' ? null : nextAction,
+              blockers: Array.isArray(blockers) ? blockers : [],
+              pendingActions,
+            })}
+          />
+        )}
 
-        {/* ZONE 3 — Blockers (max 3 visible, rest truncated) */}
+        {/* Keep the detailed blocker list available; the focus card is only a summary. */}
         {Array.isArray(blockers) && blockers.length > 0 && (
           <BlockersCockpitPanel blockers={blockers} />
+        )}
+
+        {/* Preserve the richer readiness view for founders who completed the core journey. */}
+        {(ventureState?.journey_stage === 'POST_JOURNEY' || nextAction?.journey_stage === 'POST_JOURNEY') && (
+          <CockpitHeroPanel nextAction={nextAction} ventureMode={ventureMode} blockers={blockers} />
         )}
 
         {/* ZONE 4 — Quick Actions: always visible */}
@@ -938,6 +976,7 @@ const UnifiedDashboard = () => {
         {/* Contradictions + change impact */}
         <ContradictionBanner />
         <ChangeImpactBanner />
+        <SessionChangesCard />
 
         {/* Stale-data / re-entry banner */}
         <StaleDataBanner />
@@ -948,7 +987,7 @@ const UnifiedDashboard = () => {
         )}
 
         {/* Pending Actions widget */}
-        <PendingActionsWidget />
+        <PendingActionsWidget onPendingActionsChange={handlePendingActionsChange} />
 
         {/* ZONE 5 — Secondary info: collapsible */}
         <details className="group rounded-xl border border-white/8 overflow-hidden">
@@ -979,9 +1018,18 @@ const UnifiedDashboard = () => {
                 <p className="text-[11px] text-gray-500 mt-1">validated complete</p>
               </div>
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
-                <p className="text-xs text-gray-400 mb-1">AI Score</p>
-                <p className="text-2xl font-bold text-white">{Math.round(aiScore)}%</p>
-                <p className="text-[11px] text-gray-500 mt-1">success probability</p>
+                <p className="text-xs text-gray-400 mb-1">{t('dashboard.evidenceReview.title')}</p>
+                <p className="text-2xl font-bold text-white" data-testid="evidence-review-count">
+                  {ventureStateLoaded ? evidenceReview.total : '—'}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  {ventureStateLoaded
+                    ? t('dashboard.evidenceReview.breakdown', evidenceReview)
+                    : t('dashboard.evidenceReview.loading')}
+                </p>
+                <Link to="/evidence-ledger" className="mt-2 inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300">
+                  {t('dashboard.evidenceReview.open')} <ArrowRight className="h-3 w-3" />
+                </Link>
               </div>
               <RunwayWidget />
             </div>

@@ -6,6 +6,7 @@ from time import sleep
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError, OperationalError
 from werkzeug.exceptions import RequestEntityTooLarge
 
@@ -286,7 +287,6 @@ def _completion_responses_error(assessment):
 
 def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
     session = db.session if db_session is None else db_session
-    lock_user_rows_for_update({user_id}, session=session)
     lookup = (
         select(Assessment)
         .where(
@@ -305,7 +305,56 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
         phase_name=PHASE_NAMES[phase_id],
         started_at=datetime.utcnow(),
     )
-    for attempt in range(4):
+
+    if session.get_bind().dialect.name == 'sqlite':
+        # SQLite cannot promote two concurrent WAL read snapshots to writers.
+        # Claim the unique owner/phase row atomically instead of SELECT-then-INSERT.
+        statement = (
+            sqlite_insert(Assessment)
+            .values(**candidate_values)
+            .on_conflict_do_nothing(
+                index_elements=[Assessment.user_id, Assessment.phase_id]
+            )
+            .returning(Assessment.id)
+        )
+        for attempt in range(8):
+            try:
+                assessment_id = session.scalar(statement)
+                if assessment_id is None:
+                    assessment = session.execute(lookup).scalar_one_or_none()
+                    if assessment is None:
+                        raise RuntimeError(
+                            'Assessment conflict did not resolve to an owner row'
+                        )
+                    return assessment
+
+                assessment = session.get(Assessment, assessment_id)
+                if assessment is None:
+                    raise RuntimeError('Created assessment could not be reloaded')
+                record_owner_event(
+                    user_id=user_id,
+                    event_type='assessment.started',
+                    resource_type='assessment',
+                    resource_id=assessment.id,
+                    actor_kind='OWNER',
+                    metadata={
+                        'phase_id': phase_id,
+                        'status': 'IN_PROGRESS',
+                    },
+                    session=session,
+                )
+                return assessment
+            except OperationalError as exc:
+                if 'locked' not in str(exc.orig).lower() or attempt == 7:
+                    raise
+                # A request may have read its auth session before entering this
+                # function. Roll back that stale SQLite snapshot before retrying.
+                session.rollback()
+                sleep(min(0.01 * (2 ** attempt), 0.2))
+
+    lock_user_rows_for_update({user_id}, session=session)
+    sqlite_lock_attempts = 8
+    for attempt in range(sqlite_lock_attempts):
         candidate = Assessment(**candidate_values)
         try:
             with session.begin_nested():
@@ -334,7 +383,7 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
             if (
                 session.get_bind().dialect.name != 'sqlite'
                 or 'locked' not in str(exc.orig).lower()
-                or attempt == 3
+                or attempt == sqlite_lock_attempts - 1
             ):
                 raise
 
@@ -342,7 +391,7 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
             # concurrent insert. End that snapshot; subsequent attempts insert
             # directly, so the unique constraint resolves creator vs. winner.
             session.rollback()
-            sleep(0.01 * (attempt + 1))
+            sleep(min(0.01 * (2 ** attempt), 0.2))
 
 
 def recompute_assessment_status(

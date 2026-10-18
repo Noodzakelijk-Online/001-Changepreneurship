@@ -5,10 +5,10 @@ Detects the founder's user type from Phase 1 assessment responses
 and onboarding inputs. Stores durable user_type on the User model.
 
 User types (6 priority types per CEO doc):
-  SIDE_HUSTLER      — has traction/paying customers; skip Phase 1-2 on next login
+  SIDE_HUSTLER      — has traction/paying customers; validate the evidence before routing
   CAREER_SWITCHER   — employed; financial/legal runway is critical first check
   IMPACT_FOUNDER    — mission/non-profit/social; language adapts
-  FAILED_FOUNDER    — previous venture; skip basic discovery, focus on what changed
+  FAILED_FOUNDER    — previous venture; focus on what changed without bypassing gates
   LOCAL_SERVICE     — local business, no startup jargon, focus on ops/cash flow
   DEEP_TECH         — academic/IP-heavy; commercialisation path emphasis
   STANDARD          — default; no special routing
@@ -134,11 +134,10 @@ class UserTypeDetectionService:
         }
 
     def _skip_phases(self, user_type: str) -> list:
-        """Phases that can be skipped for this user type."""
-        if user_type == 'SIDE_HUSTLER':
-            return [1, 2]  # Has paying customers → skip basic discovery
-        if user_type == 'FAILED_FOUNDER':
-            return [1]  # Skip basic discovery; knows themselves
+        """Keep ordered phase gates; profile classification is not skip evidence."""
+        # Preserve the response field for API compatibility, but do not let a
+        # text-derived user type bypass core phases. Evidence-backed re-entry or
+        # skip rules need a separate validated routing contract.
         return []
 
     def _language_mode(self, user_type: str) -> str:

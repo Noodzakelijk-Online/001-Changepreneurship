@@ -33,6 +33,10 @@ def test_insights_report_returns_confidence_metadata(client, monkeypatch):
         'password': 'Password12345!',
         'password_confirmation': 'Password12345!',
     }).json
+    consent_response = client.post('/api/v1/consent/grant', headers={
+        'Authorization': f"Bearer {registration['session_token']}",
+    }, json={'categories': ['AI_PROCESSING', 'SENSITIVE_DATA']})
+    assert consent_response.status_code == 201
 
     class Provider:
         groq_key = None
@@ -68,5 +72,5 @@ def test_insights_report_returns_confidence_metadata(client, monkeypatch):
         'Authorization': f"Bearer {registration['session_token']}",
     }, json={})
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.get_json()
     assert set(response.json['ai_confidence']) == {'label', 'score', 'rationale', 'can_act_on', 'caveats'}

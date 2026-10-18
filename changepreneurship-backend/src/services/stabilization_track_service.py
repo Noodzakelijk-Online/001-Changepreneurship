@@ -11,6 +11,11 @@ Plan types:
   RUNWAY_PLANNING     — low savings but not zero
   TIME_RESTORATION    — no available time
   BURNOUT_RECOVERY    — burnout signal detected
+  IDEA_CLARIFICATION  — problem or target-user definition needs rework
+  MARKET_VALIDATION   — direct customer evidence is missing or weak
+  MENTOR_ADVISOR      — relevant support or expertise gap
+  FOUNDER_IDEA_FIT_REWORK — venture demands do not fit the founder yet
+  ACCOUNTABILITY_RESET — follow-through needs a smaller, reviewable cadence
 
 Each task:
   title, why_it_matters, concrete_steps, estimated_weeks, unlock_condition
@@ -196,6 +201,149 @@ _PLANS: Dict[str, List[Dict[str, Any]]] = {
             'unlock_condition': 'Consistent 5 hours/week for 4 weeks without energy crash',
         },
     ],
+    'IDEA_CLARIFICATION': [
+        {
+            'id': 'ic_1',
+            'title': 'Describe one person and one important problem',
+            'why_it_matters': (
+                'Clear scope makes every later customer conversation more useful. '
+                'A narrow starting point is a testable hypothesis, not a permanent limit.'
+            ),
+            'concrete_steps': [
+                'Name one specific type of person who experiences the problem',
+                'Describe when and how the problem occurs in their own context',
+                'Separate what you observed from what you currently assume',
+                'Write one sentence describing the problem without proposing a solution',
+            ],
+            'estimated_weeks': 1,
+            'unlock_condition': 'A specific target user and problem statement are documented.',
+        },
+        {
+            'id': 'ic_2',
+            'title': 'Check the problem description with potential users',
+            'why_it_matters': 'A problem is clearer when people outside the founding team recognize it in their own words.',
+            'concrete_steps': [
+                'Speak with three people who fit the target-user description',
+                'Ask about their recent experience; do not pitch a solution first',
+                'Record exact phrases, workarounds, and how often the problem occurs',
+                'Revise the problem statement only where the conversations provide evidence',
+            ],
+            'estimated_weeks': 2,
+            'unlock_condition': 'Three conversations are summarized and the problem statement reflects what was learned.',
+        },
+    ],
+    'MARKET_VALIDATION': [
+        {
+            'id': 'mv_1',
+            'title': 'Plan low-cost customer discovery',
+            'why_it_matters': 'Market claims need evidence from intended customers, not only founder belief or desk research.',
+            'concrete_steps': [
+                'List the riskiest customer and demand assumptions',
+                'Choose a small group of people who can speak from relevant experience',
+                'Prepare neutral questions about current behavior and alternatives',
+                'Set a no-spend limit for this discovery round',
+            ],
+            'estimated_weeks': 1,
+            'unlock_condition': 'A small, low-cost discovery plan is ready to run.',
+        },
+        {
+            'id': 'mv_2',
+            'title': 'Collect and classify external demand signals',
+            'why_it_matters': 'Separating opinion from behavior prevents enthusiasm from being mistaken for demand.',
+            'concrete_steps': [
+                'Complete at least five conversations with intended customers',
+                'Record what each person currently does, spends, or has tried',
+                'Separate direct observations from positive but non-committal opinions',
+                'Update the market hypothesis and note evidence that would disprove it',
+            ],
+            'estimated_weeks': 2,
+            'unlock_condition': 'Five conversations and their evidence strength are recorded for review.',
+        },
+    ],
+    'MENTOR_ADVISOR': [
+        {
+            'id': 'ma_1',
+            'title': 'Define the expertise gap before seeking support',
+            'why_it_matters': 'A focused question makes it easier to find relevant support and keeps advice actionable.',
+            'concrete_steps': [
+                'Name the decision or skill gap that is currently slowing progress',
+                'Describe what experience a useful mentor or advisor should have',
+                'Prepare a short venture summary and one specific question',
+                'Mark legal, financial, or regulated questions for a qualified professional',
+            ],
+            'estimated_weeks': 1,
+            'unlock_condition': 'The support gap and the expertise required are clearly stated.',
+        },
+        {
+            'id': 'ma_2',
+            'title': 'Request one bounded feedback conversation',
+            'why_it_matters': 'A time-limited conversation can test assumptions without creating dependency on a single advisor.',
+            'concrete_steps': [
+                'Identify three potential contacts through existing networks or relevant communities',
+                'Send a respectful, specific request for a short conversation',
+                'Ask for feedback on one decision rather than general approval',
+                'Record advice as input to evaluate, not as evidence that customers want the venture',
+            ],
+            'estimated_weeks': 3,
+            'unlock_condition': 'One relevant feedback conversation is summarized with follow-up questions.',
+        },
+    ],
+    'FOUNDER_IDEA_FIT_REWORK': [
+        {
+            'id': 'ff_1',
+            'title': 'Map venture demands against your current capacity',
+            'why_it_matters': 'A workable venture path should fit the founder’s current skills, time, resources, and constraints.',
+            'concrete_steps': [
+                'List the three most important activities the venture currently requires',
+                'Mark which activities you can do confidently and which need support',
+                'Compare required hours and risk with your current capacity and commitments',
+                'Identify one demand that can be reduced, delayed, learned, or supported',
+            ],
+            'estimated_weeks': 1,
+            'unlock_condition': 'A documented fit-and-gap map identifies a feasible next step.',
+        },
+        {
+            'id': 'ff_2',
+            'title': 'Run a smaller fit experiment',
+            'why_it_matters': 'A bounded experiment tests whether the current venture direction is sustainable before larger commitments.',
+            'concrete_steps': [
+                'Choose one low-risk venture task that fits your available time',
+                'Set a clear timebox and a stop condition before starting',
+                'Complete the task without taking on debt, hiring, or paid development',
+                'Review energy, learning, and skill gaps before choosing the next experiment',
+            ],
+            'estimated_weeks': 2,
+            'unlock_condition': 'One bounded experiment is reviewed against the founder’s capacity and learning goals.',
+        },
+    ],
+    'ACCOUNTABILITY_RESET': [
+        {
+            'id': 'ar_1',
+            'title': 'Choose one small commitment for the next week',
+            'why_it_matters': 'A manageable commitment creates a reliable feedback loop without adding pressure or shame.',
+            'concrete_steps': [
+                'Choose one task that can be completed in under two hours',
+                'Write down what “done” means and when you will review it',
+                'Remove or defer one competing task if the week is already full',
+                'Tell a trusted person or use a private reminder if accountability support helps',
+            ],
+            'estimated_weeks': 1,
+            'unlock_condition': 'One small task is completed or consciously renegotiated by its review date.',
+        },
+        {
+            'id': 'ar_2',
+            'title': 'Review the obstacle and reset the cadence',
+            'why_it_matters': 'Missed commitments often reveal a scope, timing, or support problem; they are information, not a character judgment.',
+            'concrete_steps': [
+                'Review what helped or prevented completion without self-blame',
+                'Reduce the next task until it fits the time actually available',
+                'Set a weekly check-in and keep no more than one active venture commitment',
+                'Seek additional support if wellbeing or urgent life demands are the real constraint',
+            ],
+            'estimated_weeks': 2,
+            'unlock_condition': 'A realistic weekly cadence is agreed and followed for two review cycles.',
+        },
+    ],
 }
 
 
@@ -264,13 +412,17 @@ class StabilizationTrackService:
         types = []
         blocker_codes = set(b.get('code', '') for b in blockers)
         blocker_text = ' '.join(
-            (b.get('message', '') + ' ' + b.get('code', '')).lower()
-            for b in blockers
+            ' '.join(str(b.get(key, '')) for key in ('message', 'reason', 'code', 'type', 'dimension')).lower()
+            for b in blockers if isinstance(b, dict)
         )
 
-        financial_score = (dimensions.get('financial') or {}).get('score', 100)
-        time_score = (dimensions.get('time_capacity') or {}).get('score', 100)
-        stability_score = (dimensions.get('personal_stability') or {}).get('score', 100)
+        def score_for(dimension: str, default: int = 100) -> int:
+            value = (dimensions.get(dimension) or {}).get('score')
+            return value if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+
+        financial_score = score_for('financial')
+        time_score = score_for('time_capacity')
+        stability_score = score_for('personal_stability')
 
         if financial_score < 30 or any(
             kw in blocker_text for kw in ('no income', 'zero income', 'no revenue', 'no salary')
@@ -294,6 +446,43 @@ class StabilizationTrackService:
             kw in blocker_text for kw in ('burnout', 'burnt out', 'exhausted', 'overwhelmed')
         ):
             types.append('BURNOUT_RECOVERY')
+
+        idea_score = score_for('idea_clarity')
+        founder_idea_fit_score = score_for('founder_idea_fit')
+        market_score = score_for('market_validity')
+        mentor_score = score_for('network_mentorship')
+
+        blocker_dimensions = {
+            str(blocker.get('dimension', '')).lower()
+            for blocker in blockers if isinstance(blocker, dict)
+        }
+        if idea_score < 60 or 'idea_clarity' in blocker_dimensions or any(
+            phrase in blocker_text for phrase in ('unclear problem', 'target user', 'idea clarity')
+        ):
+            types.append('IDEA_CLARIFICATION')
+
+        if market_score < 60 or 'market_validity' in blocker_dimensions or any(
+            phrase in blocker_text for phrase in ('market validation', 'customer discovery', 'market demand')
+        ):
+            types.append('MARKET_VALIDATION')
+
+        if mentor_score < 60 or 'network_mentorship' in blocker_dimensions or any(
+            phrase in blocker_text for phrase in ('mentor', 'advisor', 'network support')
+        ):
+            types.append('MENTOR_ADVISOR')
+
+        if founder_idea_fit_score < 60 or 'founder_idea_fit' in blocker_dimensions or any(
+            phrase in blocker_text for phrase in ('founder-idea fit', 'founder idea fit')
+        ):
+            types.append('FOUNDER_IDEA_FIT_REWORK')
+
+        if any(
+            phrase in blocker_text for phrase in (
+                'accountability', 'missed commitment', 'follow-through',
+                'follow through', 'inactivity',
+            )
+        ):
+            types.append('ACCOUNTABILITY_RESET')
 
         # Default: if no specific type detected, use RUNWAY_PLANNING as a generic start
         if not types:

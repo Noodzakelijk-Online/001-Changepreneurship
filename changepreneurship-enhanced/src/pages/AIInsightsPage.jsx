@@ -168,7 +168,7 @@ const ConnCard = ({ item, type }) => {
   );
 };
 
-const LoadingState = () => {
+const LoadingState = ({ preparingQuote = false }) => {
   const { t } = useI18n();
   return (
     <div className="ai7-page">
@@ -178,17 +178,19 @@ const LoadingState = () => {
       justifyContent: "center", minHeight: "60vh", gap: 16
     }}>
       <Loader2 className="animate-spin" style={{ width: 40, height: 40, color: "#a855f7" }} />
-      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>{t('insights.loading.title')}</h2>
+      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>
+        {t(preparingQuote ? 'insights.loading.quoteTitle' : 'insights.loading.title')}
+      </h2>
       <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
-        {t('insights.loading.description')}<br />
-        {t('insights.loading.duration')}
+        {t(preparingQuote ? 'insights.loading.quoteDescription' : 'insights.loading.description')}<br />
+        {!preparingQuote && t('insights.loading.duration')}
       </p>
     </div>
     </div>
   );
 };
 
-const ConsentRequiredState = ({ onGrant, granting, error }) => {
+const ConsentRequiredState = ({ onGrant, granting, error, sensitiveRequired }) => {
   const { t } = useI18n();
   const errorMessage = error?.message || (error?.fallbackKey ? t(error.fallbackKey) : '');
   return (
@@ -199,9 +201,11 @@ const ConsentRequiredState = ({ onGrant, granting, error }) => {
       justifyContent: "center", minHeight: "60vh", gap: 16
     }}>
       <Lock style={{ width: 40, height: 40, color: "#818cf8" }} />
-      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>{t('insights.consent.title')}</h2>
+      <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>
+        {t(sensitiveRequired ? 'insights.consent.sensitiveTitle' : 'insights.consent.title')}
+      </h2>
       <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, textAlign: "center", maxWidth: 420 }}>
-        {t('insights.consent.description')}
+        {t(sensitiveRequired ? 'insights.consent.sensitiveDescription' : 'insights.consent.description')}
       </p>
       {errorMessage && (
         <div
@@ -214,7 +218,13 @@ const ConsentRequiredState = ({ onGrant, granting, error }) => {
       )}
       <Button aria-busy={granting} className="min-h-11" onClick={onGrant} disabled={granting} style={{ display: "flex", gap: 8 }}>
         {granting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Sparkles aria-hidden="true" className="h-4 w-4" />}
-        {t(granting ? 'insights.consent.enabling' : 'insights.consent.enable')}
+        {t(granting
+          ? sensitiveRequired
+            ? 'insights.consent.enablingSensitive'
+            : 'insights.consent.enabling'
+          : sensitiveRequired
+            ? 'insights.consent.enableSensitive'
+            : 'insights.consent.enable')}
       </Button>
       <Button asChild className="min-h-11" variant="ghost" style={{ color: "rgba(255,255,255,0.5)" }}>
         <Link to="/consent-settings">
@@ -232,6 +242,7 @@ const ErrorState = ({
   rateLimited = false,
   retryAt = null,
   requiresCredits = false,
+  requiresBillingSettings = false,
   billingUrl = '/billing',
 }) => {
   const { t } = useI18n();
@@ -270,9 +281,9 @@ const ErrorState = ({
           {t('insights.error.rateLimitNoManualAction')}
         </p>
       )}
-      {requiresCredits ? (
+      {requiresCredits || requiresBillingSettings ? (
         <Button asChild className="min-h-11">
-          <Link to={billingUrl}>{t('insights.error.addCredits')}</Link>
+          <Link to={billingUrl}>{t(requiresCredits ? 'insights.error.addCredits' : 'insights.cost.billingSettings')}</Link>
         </Button>
       ) : (
         <Button
@@ -294,6 +305,105 @@ const ErrorState = ({
       </Button>
     </div>
     </div>
+  );
+};
+
+const CostApprovalState = ({ quote, onApprove, onCancel, submitting }) => {
+  const { t } = useI18n();
+  const money = new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency: quote.currency || 'EUR',
+  });
+  const balanceSufficient = quote.sufficient_credits !== false;
+  const monthlyCapSufficient = quote.within_monthly_cap !== false;
+  const canApprove = balanceSufficient && monthlyCapSufficient
+    && !quote.blocked_by_per_action_cap && !submitting;
+
+  return (
+    <section
+      aria-labelledby="insights-cost-approval-title"
+      className="ai7-container"
+      style={{ maxWidth: 720, margin: '48px auto', padding: 24 }}
+    >
+      <div className="ai7-card" style={{ padding: 24 }}>
+        <h1 id="insights-cost-approval-title" style={{ color: '#fff', fontSize: 22, fontWeight: 700 }}>
+          {t('insights.cost.title')}
+        </h1>
+        <p style={{ color: 'rgba(255,255,255,0.65)', fontSize: 14, lineHeight: 1.6, marginTop: 8 }}>
+          {t('insights.cost.description')}
+        </p>
+        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, margin: '20px 0' }}>
+          <div>
+            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.maxCredits')}</dt>
+            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{quote.max_billed_credits}</dd>
+          </div>
+          <div>
+            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.maxPrice')}</dt>
+            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{money.format(quote.max_billed_price_eur)}</dd>
+          </div>
+          <div>
+            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.availableCredits')}</dt>
+            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{quote.credit_balance}</dd>
+          </div>
+        </dl>
+        <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12, lineHeight: 1.6 }}>
+          {t('insights.cost.refundNote')}
+        </p>
+        {quote.monthly_cap !== null && quote.monthly_cap !== undefined && (
+          <p role="status" style={{ color: monthlyCapSufficient ? 'rgba(255,255,255,0.55)' : '#fca5a5', fontSize: 12, marginTop: 8 }}>
+            {t('insights.cost.monthlyCap', {
+              remaining: quote.monthly_cap_remaining,
+              cap: quote.monthly_cap,
+            })}
+          </p>
+        )}
+        {quote.per_action_cap_exceeded && quote.requires_per_action_cap_approval && (
+          <p role="status" style={{ color: '#fcd34d', fontSize: 12, marginTop: 8 }}>
+            {t('insights.cost.capApproval')}
+          </p>
+        )}
+        {quote.blocked_by_per_action_cap && (
+          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+            {t('insights.cost.capBlocked')}
+          </p>
+        )}
+        {!balanceSufficient && (
+          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+            {t('insights.cost.insufficientCredits')}
+          </p>
+        )}
+        {!monthlyCapSufficient && (
+          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+            {t('insights.cost.monthlyLimitReached')}
+          </p>
+        )}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 20 }}>
+          {(!balanceSufficient || !monthlyCapSufficient) ? (
+            <Button asChild className="min-h-11">
+              <Link to="/billing">{t('insights.error.addCredits')}</Link>
+            </Button>
+          ) : (
+            <Button className="min-h-11" onClick={onApprove} disabled={!canApprove}>
+              {submitting ? t('insights.cost.generating') : t('insights.cost.approve')}
+            </Button>
+          )}
+          <Button className="min-h-11" variant="outline" onClick={onCancel} disabled={submitting}>
+            {t('insights.cost.cancel')}
+          </Button>
+        </div>
+        <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', marginTop: 20, paddingTop: 16 }}>
+          <p style={{ color: '#fff', fontSize: 14, fontWeight: 600 }}>
+            {t('insights.cost.manualAlternativeTitle')}
+          </p>
+          <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13, lineHeight: 1.6, marginTop: 5 }}>
+            {t('insights.cost.manualAlternativeDescription')}
+          </p>
+          <Button asChild variant="ghost" className="mt-2 min-h-11" style={{ paddingLeft: 0, color: '#67e8f9' }}>
+            <Link to="/dashboard">{t('insights.cost.manualAlternativeAction')}</Link>
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 };
 
@@ -334,11 +444,14 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   const [report, setReport]             = useState(null);
   const [aiConfidence, setAiConfidence] = useState(null);
   const [loading, setLoading]           = useState(() => !initialRetryAt);
+  const [preparingQuote, setPreparingQuote] = useState(false);
   const [error, setError]               = useState(() => initialRetryAt
     ? { rateLimited: true, retryAt: initialRetryAt }
     : null);
   const [generation, setGeneration]     = useState(null);
+  const [costQuote, setCostQuote]       = useState(null);
   const [needsConsent, setNeedsConsent] = useState(false);
+  const [requiredConsents, setRequiredConsents] = useState(['AI_PROCESSING']);
   const [grantingConsent, setGrantingConsent] = useState(false);
   const [consentError, setConsentError] = useState(null);
   const [expandedPane, setExpandedPane] = useState(null); // null | "ent" | "ven"
@@ -366,7 +479,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   }, []);
 
   // ── Fetch ────────────────────────────────────────────────────────────────
-  const fetchReport = useCallback(async (forceRefresh = false) => {
+  const fetchReport = useCallback(async (forceRefresh = false, approvalToken = null) => {
     // Redirect immediately if no session token
     if (!apiService.isAuthenticated()) {
       navigate("/login", { replace: true, state: { from: "/ai-insights" } });
@@ -392,11 +505,14 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
     let discarded = false;
     try {
       setLoading(true);
+      setPreparingQuote(!approvalToken);
       setError(null);
       setConsentError(null);
       setNeedsConsent(false);
+      setRequiredConsents(['AI_PROCESSING']);
       setGeneration(null);
-      const result = await apiService.getInsightsReport(forceRefresh);
+      if (approvalToken) setCostQuote(null);
+      const result = await apiService.getInsightsReport(forceRefresh, approvalToken);
       if (
         !requestIsCurrent()
         || result.stale
@@ -406,11 +522,20 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
         return;
       }
       if (result.success && result.data?.report) {
+        setCostQuote(null);
         setReport(result.data.report);
         setAiConfidence(result.data.ai_confidence || null);
         setGeneration(result.data.generation);
       } else if (result.consentRequired) {
+        setRequiredConsents(
+          (Array.isArray(result.consentRequired)
+            ? result.consentRequired
+            : [result.consentRequired]
+          ).filter((category) => ['AI_PROCESSING', 'SENSITIVE_DATA'].includes(category)),
+        );
         setNeedsConsent(true);
+      } else if (result.status === 428 && result.data?.approval_required) {
+        setCostQuote(result.data.quote || null);
       } else {
         // 401 / session expired → send to login
         if (result.status === 401) {
@@ -431,6 +556,12 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
           setError({
             requiresCredits: true,
             billingUrl: result.billingUrl || '/billing',
+          });
+        } else if (result.data?.error_code === 'PER_ACTION_SPENDING_CAP_BLOCKED') {
+          setError({
+            message: result.error,
+            fallbackKey: 'insights.cost.capBlocked',
+            requiresBillingSettings: true,
           });
         } else {
           const errMsg = result.error || result.data?.error || "";
@@ -465,7 +596,10 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
     setGrantingConsent(true);
     setConsentError(null);
     try {
-      const res = await apiService.post('/v1/consent/grant', { categories: ['AI_PROCESSING'] });
+      const categories = requiredConsents.length
+        ? requiredConsents
+        : ['AI_PROCESSING'];
+      const res = await apiService.post('/v1/consent/grant', { categories });
       if (!requestIsCurrent() || res.stale) return;
       if (res.success) {
         setNeedsConsent(false);
@@ -485,7 +619,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
     } finally {
       if (requestIsCurrent()) setGrantingConsent(false);
     }
-  }, [fetchReport]);
+  }, [fetchReport, requiredConsents]);
 
   useEffect(() => { void fetchReport(false); }, [fetchReport]);
 
@@ -501,6 +635,11 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
     ) {
       setRefreshing(false);
     }
+  };
+
+  const approveCostQuote = async () => {
+    if (!costQuote?.approval_token) return;
+    await fetchReport(Boolean(costQuote.refresh), costQuote.approval_token);
   };
 
   // ── Compact radar charts ──────────────────────────────────────────────────
@@ -594,20 +733,41 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   }, [expandedPane, report, t]);
 
   // ── Guards ────────────────────────────────────────────────────────────────
-  if (loading)  return <LoadingState />;
+  if (loading)  return <LoadingState preparingQuote={preparingQuote} />;
   if (needsConsent) {
-    return <ConsentRequiredState onGrant={grantAiConsent} granting={grantingConsent} error={consentError} />;
+    return (
+      <ConsentRequiredState
+        onGrant={grantAiConsent}
+        granting={grantingConsent}
+        error={consentError}
+        sensitiveRequired={requiredConsents.includes('SENSITIVE_DATA')}
+      />
+    );
   }
   if (error)    return (
     <ErrorState
-      message={error.message || (error.fallbackKey ? t(error.fallbackKey) : null)}
+      message={error.fallbackKey ? t(error.fallbackKey) : error.message}
       onRetry={() => fetchReport(false)}
       rateLimited={error.rateLimited}
       retryAt={error.retryAt}
       requiresCredits={error.requiresCredits}
+      requiresBillingSettings={error.requiresBillingSettings}
       billingUrl={error.billingUrl}
     />
   );
+  if (costQuote && !report) {
+    return (
+      <div className="ai7-page">
+        <div className="ai7-bg" />
+        <CostApprovalState
+          quote={costQuote}
+          onApprove={approveCostQuote}
+          onCancel={() => navigate('/dashboard')}
+          submitting={loading}
+        />
+      </div>
+    );
+  }
   if (!report)  return <ErrorState message={t('insights.error.noData')} onRetry={() => fetchReport(false)} />;
   if (generation?.mode === "fallback") {
     return <ErrorState message={generation.message} onRetry={() => fetchReport(true)} />;
@@ -691,6 +851,15 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
               </button>
             </div>
           </header>
+        )}
+
+        {costQuote && (
+          <CostApprovalState
+            quote={costQuote}
+            onApprove={approveCostQuote}
+            onCancel={() => setCostQuote(null)}
+            submitting={loading}
+          />
         )}
 
         {/* ── AI DISCLAIMER BANNER ──────────────────────────── */}

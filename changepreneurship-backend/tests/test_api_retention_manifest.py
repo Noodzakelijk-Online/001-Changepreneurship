@@ -88,3 +88,12 @@ def test_retained_api_contract_is_executable(app):
         app.config["PROPAGATE_EXCEPTIONS"] = previous_propagation
 
     assert not failures, failures
+
+
+def test_unused_cockpit_and_duplicate_founder_routes_are_retired(app):
+    registered_paths = {rule.rule for rule in app.url_map.iter_rules()}
+
+    assert "/api/v1/venture/cockpit" not in registered_paths
+    assert "/api/v1/venture/founder-matrix" not in registered_paths
+    assert "/api/v1/venture/state" in registered_paths
+    assert "/api/v1/ventures/profile" in registered_paths
