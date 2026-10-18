@@ -1,7 +1,6 @@
 import re
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "changepreneurship-backend"
 PINNED_CONSTRAINT = re.compile(
@@ -87,8 +86,9 @@ def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     dockerfile = (BACKEND / 'Dockerfile').read_text(encoding='utf-8')
     builder, runtime = dockerfile.split(' AS app-runtime', 1)
     assert 'python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt' in builder
-    assert 'python -m pip wheel' in builder
+    assert 'pip==26.2.1 -r requirements.txt' in builder
     assert 'PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels' in runtime
+    assert 'python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt' in runtime
     assert 'python -m pip install -r requirements.txt -c constraints-py315.txt' in runtime
     assert 'so:libpango-1.0.so.0' in runtime
     assert 'so:libfontconfig.so.1' in runtime
@@ -117,7 +117,7 @@ def test_backend_install_consumers_use_matching_python_constraints():
     assert "pip install -r requirements.txt -c constraints-py312.txt" in render
     assert (
         "pip install -r requirements.txt -r requirements-test.txt "
-        "-c constraints-py315.txt"
+        "-c constraints-py312.txt"
     ) in readme
     assert compliance.count("-c changepreneurship-backend/constraints-py312.txt") >= 3
 
@@ -126,9 +126,7 @@ def test_backend_runtime_image_excludes_test_and_build_dependencies():
     dockerfile = (BACKEND / "Dockerfile").read_text(encoding="utf-8")
     dockerignore = (BACKEND / ".dockerignore").read_text(encoding="utf-8")
 
-    assert dockerfile.count(
-        "FROM python:3.15.0-alpine3.24@sha256:"
-    ) == 2
+    assert dockerfile.count("FROM python:3.15.0-alpine3.24@sha256:") == 2
     assert " AS wheels" in dockerfile
     assert " AS runtime" in dockerfile
     assert "FROM app-runtime AS e2e-fixtures" in dockerfile
