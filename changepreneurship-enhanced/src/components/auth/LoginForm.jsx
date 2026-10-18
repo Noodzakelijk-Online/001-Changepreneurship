@@ -12,19 +12,13 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
   });
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-    // Clear error when user starts typing
+    setFormData((prev) => ({ ...prev, [name]: value }));
     if (errors[name]) {
-      setErrors((prev) => ({
-        ...prev,
-        [name]: "",
-      }));
+      setErrors((prev) => ({ ...prev, [name]: "" }));
     }
   };
 
@@ -33,7 +27,6 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
     setIsLoading(true);
     setErrors({});
 
-    // Basic validation
     const newErrors = {};
     if (!formData.username.trim()) {
       newErrors.username = t('auth.login.usernameRequired');
@@ -52,37 +45,32 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
       ? { email: formData.username.trim(), password: formData.password }
       : { username: formData.username.trim(), password: formData.password };
 
-    const result = await login(credentials);
-
-    if (result.success) {
-      onClose();
-    } else {
-      setErrors({ general: result.error });
+    try {
+      const result = await login(credentials);
+      if (result.success) {
+        onClose();
+      } else {
+        setErrors({ general: result.error || copy.failed });
+      }
+    } catch (error) {
+      setErrors({ general: error.message || copy.failed });
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   return (
-    <div className="w-full">
-      {/* Logo */}
-      <div className="flex items-center justify-center gap-2 mb-8">
-        <div className="relative">
-          <div className="absolute inset-0 bg-cyan-500 blur-lg opacity-40"></div>
-          <TrendingUp className="h-6 w-6 text-cyan-400 relative" />
-        </div>
-        <span className="text-lg font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-          Changepreneurship
-        </span>
+    <div className="auth-form">
+      <div className="login-brand">
+        <span className="login-logo"><ArrowUpRight aria-hidden="true" /></span>
+        <span className="login-brand-name">Changepreneurship</span>
       </div>
 
       <h2 id="login-dialog-title" className="text-2xl font-bold text-white text-center mb-1">{t('auth.login.title')}</h2>
       <p className="text-gray-500 text-sm text-center mb-8">{t('auth.login.subtitle')}</p>
 
       {errors.general && (
-        <div className="mb-5 p-3 bg-red-500/10 border border-red-500/30 rounded-xl">
-          <p className="text-red-400 text-sm text-center">{errors.general}</p>
-        </div>
+        <div id="modal-login-error" className="login-error" role="alert">{errors.general}</div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -101,7 +89,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
             placeholder={t('auth.login.usernamePlaceholder')}
             disabled={isLoading}
           />
-          {errors.username && <p className="mt-1.5 text-xs text-red-400">{errors.username}</p>}
+          {errors.username && <p id="modal-login-username-error" className="login-field-error" role="alert">{errors.username}</p>}
         </div>
 
         <div>
@@ -146,7 +134,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
         <button onClick={onSwitchToRegister} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
           {t('auth.login.createAccount')}
         </button>
-      </p>
+      </div>
     </div>
   );
 };

@@ -13,7 +13,7 @@ Decision priority:
   6. Phase 7 decision SCALE_CAREFULLY → GRADUATED_READY_TO_OPERATE
   7. Phase 7 decision REMAIN_STABLE   → GRADUATED_STABLE_SMALL_VENTURE
   8. Phase 7 report missing → POST_JOURNEY_REVIEW_REQUIRED
-  9. Default                → GRADUATED_READY_TO_OPERATE
+  9. Unknown decision       → POST_JOURNEY_REVIEW_REQUIRED
 
 CEO doc §2.4: completion is not a final goodbye — it is a graduation into a mode.
 """
@@ -322,17 +322,18 @@ class PostJourneyDecisionService:
                 if phase7_report_override is not None
                 else self.get_phase7_report(user_id)
             )
-            phase7_decision = phase7_report.get('decision') if phase7_report else None
+            phase7_decision = phase7_report.get('decision') if isinstance(phase7_report, dict) else None
 
-            if phase7_report is None:
+            if not isinstance(phase7_decision, str) or phase7_decision not in _PHASE7_TO_STATUS:
                 graduation_status = 'POST_JOURNEY_REVIEW_REQUIRED'
                 mode_reason = (
                     'All 7 phases are validated, but the Phase 7 Business Prototype '
-                    'Test Report is missing. Regenerate it to unlock your operating mode.'
+                    'Test Report is missing or has no recognized decision. '
+                    'Review or regenerate it before choosing an operating mode.'
                 )
                 evidence_basis = []
             else:
-                graduation_status = _PHASE7_TO_STATUS.get(phase7_decision, 'GRADUATED_READY_TO_OPERATE')
+                graduation_status = _PHASE7_TO_STATUS[phase7_decision]
                 mode_reason = self._build_mode_reason(graduation_status, phase7_report, founder_matrix)
                 evidence_basis = self._build_evidence_basis(phase7_report, state)
 

@@ -7,11 +7,13 @@ silently allowed and billed later — if it would exceed balance or monthly cap.
 from datetime import datetime
 
 import pytest
+from fractions import Fraction
 from sqlalchemy.orm import Query
 
 from src.models.assessment import db, User
 from src.models.credits import CreditAccount, CreditLedgerEntry, billed_credits_for
 from src.services import credit_service
+from src.services import token_pricing
 
 
 def _make_user(email="credituser@example.com"):
@@ -37,12 +39,12 @@ def test_billed_credits_for_zero_cost_is_zero():
 @pytest.mark.parametrize(
     ("actual_cost_eur", "expected"),
     [
-        ("0.019999", 1),
-        ("0.020000", 1),
-        ("0.020001", 1),
+        ("0.019999", Fraction('0.499975')),
+        ("0.020000", Fraction('0.5')),
+        ("0.020001", Fraction('0.500025')),
     ],
 )
-def test_every_positive_cost_around_the_old_rounding_gap_costs_a_credit(
+def test_every_positive_cost_is_metered_without_a_whole_credit_minimum(
     actual_cost_eur,
     expected,
 ):
@@ -80,6 +82,35 @@ def test_invalid_cost_does_not_create_or_mutate_a_credit_account(app):
 
 
 # ── Account lifecycle ────────────────────────────────────────────────────────
+
+def test_token_price_rounding_survives_reservation_settlement_and_refund(app, monkeypatch):
+    monkeypatch.setenv(token_pricing.INPUT_RATE_ENV, '4.6')
+    monkeypatch.setenv(token_pricing.OUTPUT_RATE_ENV, '1')
+    with app.app_context():
+        user = _make_user('decimal-token-settlement@example.com')
+        db.session.commit()
+        quoted = token_pricing.quote('x' * 200_000, 0)
+        allowed, info = credit_service.charge(
+            user_id=user.id, action_type='decimal_quoted_ai', category='AI_REASONING',
+            **quoted,
+        )
+        assert allowed is True
+        assert info['entry']['billed_credits'] == 23
+        entry_id = info['entry']['id']
+
+        for _ in range(2):
+            receipt = credit_service.settle_quote(
+                entry_id, user.id, token_pricing.cost_eur(100_000, 0), 100_000, 0,
+            )
+            assert receipt['billed_credits'] == '11.5'
+            assert receipt['actual_cost_eur'] == 0.46
+            assert receipt['balance_after'] == '38.5'
+            assert credit_service.get_or_create_account(user.id).monthly_spend == Fraction('11.5')
+
+        assert credit_service.refund(entry_id, user.id) is True
+        assert credit_service.refund(entry_id, user.id) is False
+        assert credit_service.get_or_create_account(user.id).balance == 50
+        assert credit_service.get_or_create_account(user.id).monthly_spend == 0
 
 def test_new_account_seeds_a_one_time_introduction_without_a_tier_cap(app):
     with app.app_context():
@@ -443,7 +474,7 @@ def test_settle_quote_returns_unused_credits_and_records_actual_tokens(app):
         assert credit_service.get_or_create_account(user.id).balance == 45
 
 
-def test_settle_quote_keeps_a_minimum_credit_for_positive_provider_cost(app):
+def test_settle_quote_keeps_the_exact_fractional_credit_for_positive_cost(app):
     with app.app_context():
         user = _make_user("tiny-settlement@example.com")
         db.session.commit()
@@ -465,8 +496,8 @@ def test_settle_quote_keeps_a_minimum_credit_for_positive_provider_cost(app):
             output_tokens=1,
         )
 
-        assert receipt["billed_credits"] == 1
-        assert credit_service.get_or_create_account(user.id).balance == 49
+        assert receipt["billed_credits"] == '0.025'
+        assert credit_service.get_or_create_account(user.id).balance == Fraction('49.975')
 
 
 @pytest.mark.parametrize(

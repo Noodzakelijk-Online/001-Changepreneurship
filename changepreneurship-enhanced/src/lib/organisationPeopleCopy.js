@@ -1,0 +1,17 @@
+import { ORGANISATION_PEOPLE_AREAS, ORGANISATION_PEOPLE_FIELD_NAMES } from './organisationPeopleContract.js'
+export const ORGANISATION_PEOPLE_COPY = {
+  en: { title:'Organisation, people and culture', intro:'Plan how the organisation can work well as the venture grows. Keep this at team and organisation level.', add:'Add an organisation plan', sources:'Sources for this organisation plan', sourceLimit:'Scoped source links', choose:'Choose a reported status', select:'Organisation plan', untitled:'Organisation plan', limit:'of 50 plans', repair:'Some saved details need review before editing.', privacy:'Do not enter names, individual employment or performance records, health details, pay amounts, grievances or disciplinary details. Use anonymous, aggregated observations only. This tool does not classify employment relationships or make people decisions.' },
+  nl: { title:'Organisatie, mensen en cultuur', intro:'Plan hoe de organisatie goed kan samenwerken terwijl de onderneming groeit. Houd dit op team- en organisatieniveau.', add:'Organisatieplan toevoegen', sources:'Bronnen bij dit organisatieplan', sourceLimit:'Bronkoppelingen per onderwerp', choose:'Kies een gemelde status', select:'Organisatieplan', untitled:'Organisatieplan', limit:'van 50 plannen', repair:'Enkele opgeslagen gegevens moeten eerst worden gecontroleerd.', privacy:'Vul geen namen, individuele arbeids- of prestatiegegevens, gezondheidsinformatie, salarisbedragen, klachten of disciplinaire gegevens in. Gebruik alleen anonieme, geaggregeerde observaties. Deze tool classificeert arbeidsrelaties niet en neemt geen personeelsbesluiten.' },
+}
+const groupNames = {
+ structure:['Structure and responsibilities','Structuur en verantwoordelijkheden'], workforce_plan:['Capacity and transitions','Capaciteit en veranderingen'], development:['Learning and recognition','Leren en waardering'], culture_and_care:['Culture and ways of working','Cultuur en samenwerken'], review:['Review and connections','Evaluatie en verbanden'],
+}
+export const ORGANISATION_PEOPLE_SECTIONS = Object.fromEntries(Object.entries(groupNames).map(([key,value]) => [
+ ({structure:'structure_and_roles', workforce_plan:'capacity_and_transitions', development:'learning_and_recognition', culture_and_care:'culture_and_care', review:'review_and_connections'})[key], value[0],
+]))
+export const ORGANISATION_PEOPLE_SECTIONS_NL = Object.fromEntries(Object.entries(groupNames).map(([key,value]) => [
+ ({structure:'structure_and_roles', workforce_plan:'capacity_and_transitions', development:'learning_and_recognition', culture_and_care:'culture_and_care', review:'review_and_connections'})[key], value[1],
+]))
+export const ORGANISATION_PEOPLE_GROUP_FIELDS = Object.fromEntries(ORGANISATION_PEOPLE_AREAS.map(area => [area,
+  [...({structure:['organisation_design','teams_and_units','roles','responsibilities','job_architecture'], workforce_plan:['capacity_needs','hiring_approach','engagement_models','contractor_approach','onboarding','offboarding','succession_continuity'], development:['learning_and_development','performance_approach','recognition_approach','reward_principles'], culture_and_care:['engagement','inclusion','wellbeing_principles','psychological_safety','internal_communication','culture','leadership','conflict_routes','employee_relations'], review:['workforce_analytics']})[area], `${area}_state`, `${area}_observation`, area === 'review' ? 'reviewed_on' : `${area}_on`, `${area}_evidence_links`]]))
+export const ORGANISATION_PEOPLE_LABELS = ORGANISATION_PEOPLE_FIELD_NAMES

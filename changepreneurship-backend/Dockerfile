@@ -11,7 +11,7 @@ RUN python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
     python -m pip wheel \
         --only-binary=:all: \
         --wheel-dir /wheels \
-        -r requirements.txt \
+        pip==26.2.1 -r requirements.txt \
         -c constraints-py312.txt
 
 FROM python:3.12-alpine@sha256:6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df AS app-runtime
@@ -37,6 +37,8 @@ WORKDIR /app
 COPY requirements.txt constraints-py312.txt ./
 COPY --from=wheels /wheels /wheels
 RUN PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
+    python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
+    PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
     python -m pip install -r requirements.txt -c constraints-py312.txt && \
     rm -rf /wheels
 

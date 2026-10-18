@@ -80,6 +80,16 @@ the deleted founder's cache entries after persisting that fence.
 
 ## Launch Gates And Owners
 
+The 2026-09-19 candidate adds public bilingual `/privacy-notice` information
+before registration, with links from the website, registration and login.
+It deliberately identifies unconfirmed controller/contact/retention/provider
+details and is not an approved production notice. Optional public build values
+`VITE_PRIVACY_OPERATOR` and `VITE_PRIVACY_EMAIL` must contain only owner-confirmed
+public contact details, never credentials. The Dockerfile accepts explicit build
+arguments; canonical release builds leave them unconfigured. A configured image
+requires a rebuild and fresh release evidence, not an assumed runtime env change.
+This implementation does not satisfy the legal-owner approval gate below.
+
 | Gate | Accountable role | Evidence required |
 | --- | --- | --- |
 | Confirm data-controller/processor roles, applicable jurisdictions, notices, and lawful basis | Product/legal owner | Signed privacy notice and processor inventory; no code-only inference. |

@@ -13,8 +13,10 @@ const TEST_CREDS  = { username: 'test_user', password: 'Changepreneurship2024!' 
 const BASE        = process.env.BASE_URL || 'http://127.0.0.1:3000'
 
 // Load auth token saved by globalSetup (once at module level)
-let _authToken = null
-try { _authToken = readFileSync('/tmp/playwright-token.txt', 'utf-8').trim() } catch (_) {}
+let _authToken = process.env.PLAYWRIGHT_AUTH_TOKEN || null
+if (!_authToken) {
+  try { _authToken = readFileSync('/tmp/playwright-token.txt', 'utf-8').trim() } catch (_) {}
+}
 
 // Load draft_phase3 token (Phase 3 form 100%, 0 evidence → DRAFT_COMPLETE)
 let _draftToken = null
@@ -30,6 +32,7 @@ try { _draftToken = readFileSync('/tmp/playwright-draft-token.txt', 'utf-8').tri
  * which means sign-out tests still work correctly.
  */
 async function login(page, creds = CREDS) {
+  await page.addInitScript(() => localStorage.setItem('cp_locale', 'en'))
   if (_authToken) {
     // Inject token before app scripts run. This is the fast path (no login form).
     await page.addInitScript((t) => {
@@ -42,7 +45,7 @@ async function login(page, creds = CREDS) {
     await page.locator('input[name="username"], input[id="login-username"]').fill(creds.username)
     await page.locator('input[name="password"], input[id="login-password"]').fill(creds.password)
     await Promise.all([
-      page.getByRole('button', { name: /sign in|log in|login/i }).click(),
+      page.getByRole('button', { name: /sign in|log in|login|inloggen/i }).click(),
       page.waitForFunction(
         () => sessionStorage.getItem('changepreneurship_session_token') !== null,
         { timeout: 30_000 }
@@ -59,33 +62,17 @@ async function login(page, creds = CREDS) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// JOURNEY 1 — Landing page: dark design, no light theme
+// JOURNEY 1 — Public website: a working route into registration
 // ─────────────────────────────────────────────────────────────────────────────
-test('@smoke [landing] dark design — not white background', async ({ page }) => {
+
+test('@smoke [landing] website opens registration without leaving the page', async ({ page }) => {
   await page.goto('/')
-  // If redirected to dashboard that's fine (already authenticated) — skip design check
-  if (page.url().includes('/dashboard')) {
-    test.info().annotations.push({ type: 'note', description: 'Redirected to dashboard (already authenticated)' })
-    return
-  }
-  // Check the root element has a dark background
-  const bg = await page.evaluate(() => {
-    const el = document.documentElement
-    const style = window.getComputedStyle(el)
-    return style.backgroundColor
-  })
-  // Dark backgrounds: rgb(10, 10, 15) or near-black
-  // Must NOT be pure white rgb(255, 255, 255)
-  expect(bg).not.toBe('rgb(255, 255, 255)')
-
-  // Page should have "Start your journey" or similar CTA button
-  await expect(page.getByRole('button', { name: /Start your journey|Start your readiness check — free|Get started|Start Building|Start Your Assessment/i }).first()).toBeVisible({ timeout: 5_000 })
-
-  // Should NOT have shadcn Card components with light styling
-  const lightCards = page.locator('.bg-card, .bg-background')
-  // Just verify there's no visible white container dominating the layout
-  const bodyBg = await page.$eval('body', el => window.getComputedStyle(el).backgroundColor)
-  expect(bodyBg).not.toBe('rgb(255, 255, 255)')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Venture-building')
+  await page.getByRole('button', { name: 'Begin met jouw idee', exact: true }).first().click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.locator('input[name="confirmPassword"]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -120,7 +107,7 @@ test('@smoke [auth] fill login form → reach dashboard', async ({ page }) => {
   // If already authenticated (edge case), PublicRoute redirects to /dashboard
   const redirectedToDashboard = page.url().includes('/dashboard')
   if (redirectedToDashboard) {
-    await expect(page.locator('text=Dashboard').first()).toBeVisible({ timeout: 8_000 })
+    await expect(page.getByRole('heading', { name: 'Your venture, step by step.' })).toBeVisible({ timeout: 8_000 })
     return
   }
 
@@ -133,7 +120,7 @@ test('@smoke [auth] fill login form → reach dashboard', async ({ page }) => {
   // Fill and submit
   await usernameInput.fill(CREDS.username)
   await passwordInput.fill(CREDS.password)
-  await page.getByRole('button', { name: /sign in|log in|login/i }).click()
+  await page.getByRole('button', { name: /sign in|log in|login|inloggen/i }).click()
 
   // Should land on dashboard (or onboarding for new user)
   await page.waitForURL(/\/(dashboard|onboarding)/, { timeout: 20_000 })
@@ -143,7 +130,7 @@ test('@smoke [auth] fill login form → reach dashboard', async ({ page }) => {
   }
 
   // Dashboard content should be visible
-  await expect(page.locator('text=Dashboard').first()).toBeVisible({ timeout: 8_000 })
+  await expect(page.getByRole('heading', { name: 'Your venture, step by step.' })).toBeVisible({ timeout: 8_000 })
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -152,41 +139,41 @@ test('@smoke [auth] fill login form → reach dashboard', async ({ page }) => {
 test('@smoke [sidebar] renders with correct nav groups and links', async ({ page }) => {
   await login(page)
 
-  // Nav groups
-  await expect(page.locator('text=Journey').first()).toBeVisible({ timeout: 8_000 })
-  await expect(page.locator('text=Tools').first()).toBeVisible()
-  await expect(page.locator('text=Account').first()).toBeVisible()
-
-  // Key links present
-  await expect(page.getByRole('link', { name: /Dashboard/i }).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: /Assessment/i }).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: /Venture Profile/i }).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: /Strategy Engine/i }).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: /Action Center/i }).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: /AI Insights/i }).first()).toBeVisible()
-
-  // Sign out button present in footer
-  await expect(page.getByRole('button', { name: /sign out/i }).first()).toBeVisible()
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+  for (const name of ['Overview', 'My journey', 'Components', 'Actions & evidence']) {
+    await expect(navigation.getByRole('link', { name: new RegExp(`^${name}(?: Needs attention)?$`) })).toBeVisible()
+  }
+  const tools = navigation.getByRole('button', { name: 'More tools', exact: true })
+  await expect(tools).toHaveAttribute('aria-expanded', 'false')
+  await tools.click()
+  await expect(tools).toHaveAttribute('aria-expanded', 'true')
+  for (const name of ['Venture profile', 'Direction & decisions', 'Insights']) {
+    await expect(navigation.getByRole('link', { name, exact: true })).toBeVisible()
+  }
+  await navigation.locator('.cp-account-menu > summary').click()
+  await expect(navigation.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
 // JOURNEY 5a — Sidebar navigation: click Assessment link → URL changes
 // ─────────────────────────────────────────────────────────────────────────────
-test('@smoke [sidebar] click Assessment → navigate to /assessment', async ({ page }) => {
+test('@smoke [sidebar] click My journey → navigate to /assessment', async ({ page }) => {
   await login(page)
-  await page.getByRole('link', { name: /^Assessment$/i }).first().click()
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^My journey(?: Needs attention)?$/ }).click()
   await page.waitForURL(/\/assessment/, { timeout: 8_000 })
   await expect(page).toHaveURL(/\/assessment/)
   // Assessment picker should have at least one phase card
-  await expect(page.locator('text=Self Discovery').first()).toBeVisible({ timeout: 8_000 })
+  await expect(page.getByText('Your starting point', { exact: true }).first()).toBeVisible({ timeout: 8_000 })
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
 // JOURNEY 5b — Sidebar navigation: click Strategy Engine
 // ─────────────────────────────────────────────────────────────────────────────
-test('@smoke [sidebar] click Strategy Engine → navigate to /strategy-engine', async ({ page }) => {
+test('@smoke [sidebar] reveal Direction & decisions → navigate to /strategy-engine', async ({ page }) => {
   await login(page)
-  await page.getByRole('link', { name: /Strategy Engine/i }).first().click()
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+  await navigation.getByRole('button', { name: 'More tools', exact: true }).click()
+  await navigation.getByRole('link', { name: 'Direction & decisions', exact: true }).click()
   await page.waitForURL(/strategy-engine/, { timeout: 8_000 })
   await expect(page).toHaveURL(/strategy-engine/)
   // Page should render something (not blank/404)
@@ -197,9 +184,9 @@ test('@smoke [sidebar] click Strategy Engine → navigate to /strategy-engine', 
 // ─────────────────────────────────────────────────────────────────────────────
 // JOURNEY 5c — Sidebar navigation: click Action Center
 // ─────────────────────────────────────────────────────────────────────────────
-test('@smoke [sidebar] click Action Center → navigate to /action-center', async ({ page }) => {
+test('@smoke [sidebar] click Actions & evidence → navigate to /action-center', async ({ page }) => {
   await login(page)
-  await page.getByRole('link', { name: /Action Center/i }).first().click()
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Actions & evidence(?: Needs attention)?$/ }).click()
   await page.waitForURL(/action-center/, { timeout: 8_000 })
   await expect(page).toHaveURL(/action-center/)
   await expect(page.locator('text=404')).not.toBeVisible()
@@ -344,23 +331,15 @@ test('@smoke [gate] demo_full user — phase 4 NOT locked', async ({ page }) => 
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// JOURNEY 9 — Dark design check on authenticated pages
+// JOURNEY 9 — Light, guided design on authenticated pages
 // ─────────────────────────────────────────────────────────────────────────────
-test('@smoke [design] authenticated app uses dark theme, not white', async ({ page }) => {
+test('@smoke [design] authenticated app uses the light navy and teal design', async ({ page }) => {
   await login(page)
-
-  // Check body background is dark
-  const bodyBg = await page.$eval('body', el => window.getComputedStyle(el).backgroundColor)
-  // Should be dark (not white rgb(255,255,255) or light grey rgb(248,250,252))
-  expect(bodyBg).not.toBe('rgb(255, 255, 255)')
-  expect(bodyBg).not.toBe('rgb(248, 250, 252)')
-
-  // Sidebar must be visible (proves AuthenticatedLayout rendered)
-  await expect(page.getByRole('link', { name: /Dashboard/i }).first()).toBeVisible()
-
-  // Should not have the old white-mode header nav (the old NavBar)
-  const whiteNavBar = page.locator('header.bg-white, nav.bg-white')
-  expect(await whiteNavBar.count()).toBe(0)
+  await expect(page.locator('.cp-app-shell')).toHaveCSS('background-color', 'rgb(245, 247, 249)')
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+  await expect(navigation).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toBeVisible()
+  await expect(page.locator('.cp-next-step').first()).toHaveCSS('background-color', 'rgb(21, 49, 60)')
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -377,7 +356,7 @@ test('@smoke [auth] sign out returns to public page', async ({ page }) => {
   await usernameInput.fill(CREDS.username)
   await page.locator('input[name="password"], input[id="login-password"]').fill(CREDS.password)
   await Promise.all([
-    page.getByRole('button', { name: /sign in|log in|login/i }).click(),
+    page.getByRole('button', { name: /sign in|log in|login|inloggen/i }).click(),
     page.waitForFunction(
       () => sessionStorage.getItem('changepreneurship_session_token') !== null,
       { timeout: 20_000 }
@@ -386,6 +365,7 @@ test('@smoke [auth] sign out returns to public page', async ({ page }) => {
   await page.waitForURL(/\/(dashboard|onboarding)/, { timeout: 15_000 })
 
   // Click the Sign Out button in the sidebar footer
+  await page.locator('.cp-account-menu > summary').click()
   await page.getByRole('button', { name: /sign out/i }).first().click()
   // SPA client-side navigation — app removes token, redirects to / or /login
   await page.waitForURL(/\/(login|$|\?|#)/, { timeout: 15_000 })
@@ -415,18 +395,11 @@ test('@smoke [assessment] picker shows all 7 phases', async ({ page }) => {
   await page.goto('/assessment')
   await page.waitForTimeout(2_000)
 
-  // All 7 phase names should appear somewhere on the page
-  const phaseNames = [
-    /Self.?Discovery/i,
-    /Idea.?Discovery/i,
-    /Market.?Research/i,
-    /Business.?Pillars/i,
-    /Product.?Concept/i,
-    /Business.?Development/i,
-    /Prototype.?Testing/i,
-  ]
-  for (const pattern of phaseNames) {
-    await expect(page.locator(`text=${pattern.source}`).or(page.getByText(pattern)).first()).toBeVisible({ timeout: 5_000 })
+  // Seven real stages stay visible; only the founder-facing names changed.
+  await expect(page.locator('.cp-journey-roadmap > li')).toHaveCount(7)
+  const phaseNames = ['Your starting point', 'Your idea', 'Your market', 'Your business', 'Your concept', 'Your growth', 'Your real-world test']
+  for (const name of phaseNames) {
+    await expect(page.locator('.cp-journey-roadmap').getByText(name, { exact: true })).toBeVisible({ timeout: 5_000 })
   }
 })
 

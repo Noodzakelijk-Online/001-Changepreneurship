@@ -14,7 +14,7 @@
         smoke   — @smoke tagged tests only (fast, ~2 min)
         phase116 — focused Phase 116 browser acceptance tests
         compat  — focused Chromium, Firefox, and WebKit compatibility smoke
-        ci      — @smoke, @phase116, @queue, @critical, and @compat in one isolated stack
+        ci      — @smoke, @phase116, @queue, @critical, @first-value and @compat in one isolated stack
         visual  — @visual screenshot regression tests
 
 .PARAMETER UpdateSnapshots
@@ -194,7 +194,7 @@ try {
         'phase116' { "$playwrightCli test --grep @phase116" }
         'compat' { "$playwrightCli test --config=compat.config.js" }
         'ci' {
-            "$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical`" && " +
+            "$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value`" && " +
             "$playwrightCli test --config=compat.config.js"
         }
         'visual' { "$playwrightCli test --grep @visual" }
@@ -209,7 +209,7 @@ try {
             $grep = switch ($Suite) {
                 'smoke' { '@smoke' }
                 'phase116' { '@phase116' }
-                'ci' { '@smoke|@phase116|@queue|@critical' }
+                'ci' { '@smoke|@phase116|@queue|@critical|@first-value' }
                 default { '@visual' }
             }
             $cmd = "$playwrightCli test --grep `"$grep`" --update-snapshots"

@@ -18,20 +18,20 @@ const PHASE_HISTORY_ENDPOINT = {
 }
 
 const STATUS_LABEL = {
-  APPROVED:    { text: 'Approved',    color: 'text-emerald-400' },
-  DRAFT:       { text: 'Draft',       color: 'text-yellow-400' },
-  STALE:       { text: 'Stale',       color: 'text-orange-400' },
-  INVALIDATED: { text: 'Invalidated', color: 'text-red-400' },
-  CLARIFIED:   { text: 'Clarified',   color: 'text-cyan-400' },
-  COMPLETE:    { text: 'Complete',    color: 'text-emerald-400' },
-  PROCEED_TO_PROTOTYPE:    { text: 'Proceed to Prototype', color: 'text-emerald-400' },
-  REVISE_COMPONENTS:       { text: 'Revise Components',    color: 'text-yellow-400' },
-  SEEK_PROFESSIONAL_SUPPORT: { text: 'Seek Support',       color: 'text-orange-400' },
-  PAUSE_AND_VALIDATE:      { text: 'Pause & Validate',     color: 'text-red-400' },
+  APPROVED:    { text: 'Approved',    color: 'text-emerald-700' },
+  DRAFT:       { text: 'Draft',       color: 'text-amber-800' },
+  STALE:       { text: 'Stale',       color: 'text-primary' },
+  INVALIDATED: { text: 'Invalidated', color: 'text-red-700' },
+  CLARIFIED:   { text: 'Clarified',   color: 'text-primary' },
+  COMPLETE:    { text: 'Complete',    color: 'text-emerald-700' },
+  PROCEED_TO_PROTOTYPE:    { text: 'Proceed to Prototype', color: 'text-emerald-700' },
+  REVISE_COMPONENTS:       { text: 'Revise Components',    color: 'text-amber-800' },
+  SEEK_PROFESSIONAL_SUPPORT: { text: 'Seek Support',       color: 'text-primary' },
+  PAUSE_AND_VALIDATE:      { text: 'Pause & Validate',     color: 'text-red-700' },
 }
 
 function statusStyle(val) {
-  return STATUS_LABEL[val] || { text: val, color: 'text-gray-400' }
+  return STATUS_LABEL[val] || { text: val, color: 'text-muted-foreground' }
 }
 
 function VersionRow({ entry, isLatest }) {
@@ -53,47 +53,47 @@ function VersionRow({ entry, isLatest }) {
       <div className="flex flex-col items-center">
         <div className={`rounded-full flex-shrink-0 flex items-center justify-center ${
           isLatest
-            ? 'w-8 h-8 bg-indigo-500/20 border-2 border-indigo-500/60'
-            : 'w-6 h-6 bg-gray-800 border border-gray-700 mt-1'
+            ? 'w-8 h-8 bg-primary/20 border-2 border-primary/60'
+            : 'w-6 h-6 bg-card border border-border mt-1'
         }`}>
           {isLatest
-            ? <CheckCircle2 className="h-3.5 w-3.5 text-indigo-400" />
-            : <Clock className="h-3 w-3 text-gray-600" />}
+            ? <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+            : <Clock className="h-3 w-3 text-muted-foreground" />}
         </div>
-        <div className="w-px flex-1 bg-gray-800 mt-1 last:hidden" />
+        <div className="w-px flex-1 bg-card mt-1 last:hidden" />
       </div>
 
       {/* Content */}
-      <div className={`flex-1 bg-gray-900/60 border rounded-xl px-4 py-3 ${
-        isLatest ? 'border-indigo-500/25' : 'border-gray-700/50'
+      <div className={`flex-1 bg-card border rounded-xl px-4 py-3 ${
+        isLatest ? 'border-primary/25' : 'border-border'
       }`}>
         <div className="flex items-center gap-2 flex-wrap mb-1">
-          <span className={`text-xs font-bold ${isLatest ? 'text-white' : 'text-gray-400'}`}>
+          <span className={`text-xs font-bold ${isLatest ? 'text-foreground' : 'text-muted-foreground'}`}>
             Version {entry.version}
           </span>
           {isLatest && (
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/25 text-indigo-300">
+            <span className="text-xs font-semibold px-1.5 py-0.5 rounded-full bg-primary/15 border border-primary/25 text-primary">
               Current
             </span>
           )}
           {st && (
-            <span className={`text-[10px] ${st.color}`}>{st.text}</span>
+            <span className={`text-xs ${st.color}`}>{st.text}</span>
           )}
           {score !== null && score !== undefined && (
-            <span className="text-[10px] text-gray-500">{score}/100</span>
+            <span className="text-xs text-muted-foreground">{score}/100</span>
           )}
           {entry.venture_type && (
-            <span className="text-[10px] text-gray-500">{entry.venture_type}</span>
+            <span className="text-xs text-muted-foreground">{entry.venture_type}</span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-gray-600">
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock className="h-3 w-3" />
           <span>{dateStr}</span>
           {timeStr && <span>at {timeStr}</span>}
         </div>
         {Array.isArray(entry.blockers) && entry.blockers.length > 0 && (
           <div className="mt-1.5">
-            <p className="text-[10px] text-red-400">{entry.blockers.length} blocker{entry.blockers.length > 1 ? 's' : ''} at this version</p>
+            <p className="text-xs text-red-700">{entry.blockers.length} blocker{entry.blockers.length > 1 ? 's' : ''} at this version</p>
           </div>
         )}
       </div>
@@ -137,21 +137,21 @@ export default function VersionHistoryDrawer({ phaseNum, open, onClose }) {
       />
 
       {/* Drawer */}
-      <div className="fixed right-0 top-0 bottom-0 w-full max-w-md bg-gray-950 border-l border-gray-800 z-50 flex flex-col shadow-2xl">
+      <div className="fixed right-0 top-0 bottom-0 w-full max-w-md bg-background border-l border-border z-50 flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <div className="flex items-center gap-2.5">
-            <History className="h-4 w-4 text-indigo-400" />
+            <History className="h-4 w-4 text-primary" />
             <div>
-              <p className="text-sm font-bold text-white">
+              <p className="text-sm font-bold text-foreground">
                 {data?.deliverable || `Phase ${phaseNum} History`}
               </p>
               {data?.phase_label && (
-                <p className="text-[11px] text-gray-500">Phase {phaseNum} — {data.phase_label}</p>
+                <p className="text-xs text-muted-foreground">Phase {phaseNum} — {data.phase_label}</p>
               )}
             </div>
           </div>
-          <button onClick={onClose} className="text-gray-500 hover:text-white transition-colors p-1">
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors p-1">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -160,22 +160,22 @@ export default function VersionHistoryDrawer({ phaseNum, open, onClose }) {
         <div className="flex-1 overflow-y-auto px-5 py-5">
           {loading && (
             <div className="flex items-center justify-center py-16">
-              <Loader2 className="h-5 w-5 animate-spin text-indigo-400 mr-2" />
-              <span className="text-gray-400 text-sm">Loading history…</span>
+              <Loader2 className="h-5 w-5 animate-spin text-primary mr-2" />
+              <span className="text-muted-foreground text-sm">Loading history…</span>
             </div>
           )}
 
           {!loading && error && (
-            <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 text-red-300 text-sm">
+            <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 text-red-700 text-sm">
               {error}
             </div>
           )}
 
           {!loading && !error && data && (data.versions || []).length === 0 && (
             <div className="text-center py-12">
-              <History className="h-8 w-8 text-gray-700 mx-auto mb-3" />
-              <p className="text-gray-400 text-sm">No version history yet.</p>
-              <p className="text-gray-600 text-xs mt-1">
+              <History className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
+              <p className="text-muted-foreground text-sm">No version history yet.</p>
+              <p className="text-muted-foreground text-xs mt-1">
                 Complete this phase to create the first version.
               </p>
             </div>
@@ -183,7 +183,7 @@ export default function VersionHistoryDrawer({ phaseNum, open, onClose }) {
 
           {!loading && !error && data && (data.versions || []).length > 0 && (
             <div>
-              <p className="text-xs text-gray-600 mb-4 uppercase tracking-wide font-semibold">
+              <p className="text-xs text-muted-foreground mb-4 uppercase tracking-wide font-semibold">
                 {(data.versions || []).length} version{(data.versions || []).length !== 1 ? 's' : ''}
               </p>
               <div>
@@ -195,7 +195,7 @@ export default function VersionHistoryDrawer({ phaseNum, open, onClose }) {
           )}
 
           {/* CEO note */}
-          <p className="text-[10px] text-gray-700 text-center mt-6">
+          <p className="text-xs text-muted-foreground text-center mt-6">
             CEO §3.5: "Preserve version history for learning, accountability, and traceability."
           </p>
         </div>

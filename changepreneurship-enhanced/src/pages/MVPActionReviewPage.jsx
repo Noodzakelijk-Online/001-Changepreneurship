@@ -8,11 +8,11 @@ import { Badge } from '@/components/ui/badge.jsx';
 
 const StatusPill = ({ children, tone = 'cyan' }) => {
   const tones = {
-    cyan: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30',
-    emerald: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30',
-    amber: 'bg-amber-500/10 text-amber-300 border-amber-500/30',
-    red: 'bg-red-500/10 text-red-300 border-red-500/30',
-    gray: 'bg-gray-500/10 text-gray-300 border-gray-500/30',
+    cyan: 'bg-primary/10 text-primary border-primary/30',
+    emerald: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30',
+    amber: 'bg-amber-500/10 text-amber-800 border-amber-500/30',
+    red: 'bg-red-500/10 text-red-700 border-red-500/30',
+    gray: 'bg-muted/10 text-foreground border-border/30',
   };
   return <span className={`inline-flex rounded-full border px-3 py-1 text-xs ${tones[tone] || tones.cyan}`}>{children}</span>;
 };
@@ -84,8 +84,8 @@ const MVPActionReviewPage = () => {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-black p-8 text-white">
-        <Card className="mx-auto max-w-2xl border-gray-800 bg-gray-950 text-white">
+      <div className="min-h-screen bg-background p-8 text-foreground">
+        <Card className="mx-auto max-w-2xl border-border bg-background text-foreground">
           <CardHeader>
             <CardTitle>Your venture journey</CardTitle>
             <CardDescription className="text-gray-400">Please log in to view your venture journey.</CardDescription>
@@ -96,7 +96,7 @@ const MVPActionReviewPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-black p-6 text-white">
+    <div className="min-h-screen bg-background p-6 text-foreground">
       <div className="mx-auto max-w-6xl space-y-6">
         <div>
           <Badge className="mb-3 bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">Your venture journey</Badge>
@@ -107,10 +107,10 @@ const MVPActionReviewPage = () => {
         </div>
 
         {error && (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</div>
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-700">{error}</div>
         )}
 
-        <Card className="border-gray-800 bg-gray-950 text-white">
+        <Card className="border-border bg-background text-foreground">
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Compass className="h-5 w-5 text-cyan-400" /> Where you are now</CardTitle>
             <CardDescription className="text-gray-400">A simple view of your current direction and the action that can move your venture forward.</CardDescription>
@@ -133,19 +133,19 @@ const MVPActionReviewPage = () => {
         </Card>
 
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="border-gray-800 bg-gray-950 text-white">
+          <Card className="border-border bg-background text-foreground">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><ShieldAlert className="h-5 w-5 text-amber-400" /> Next safe step</CardTitle>
-              <CardDescription className="text-gray-400">The practical action the platform recommends right now.</CardDescription>
+              <CardTitle className="flex items-center gap-2"><ShieldAlert className="h-5 w-5 text-amber-800" /> Next safe step</CardTitle>
+              <CardDescription className="text-muted-foreground">The practical action the platform recommends right now.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div>
                 <h2 className="text-xl font-semibold">{nextStep?.title || 'No next step loaded yet'}</h2>
-                <p className="mt-2 text-sm text-gray-400">{nextStep?.why_this_now}</p>
+                <p className="mt-2 text-sm text-muted-foreground">{nextStep?.why_this_now}</p>
               </div>
 
               {nextStep?.blocked && (
-                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
+                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700">
                   <div className="mb-1 flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" /> Action blocked</div>
                   <p>{nextStep.unlock_condition || 'Resolve the blocker before continuing.'}</p>
                 </div>
@@ -171,21 +171,21 @@ const MVPActionReviewPage = () => {
 
         </div>
 
-        <Card className="border-gray-800 bg-gray-950 text-white">
+        <Card className="border-border bg-background text-foreground">
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><CheckCircle className="h-5 w-5 text-emerald-400" /> What we know so far</CardTitle>
             <CardDescription className="text-gray-400">A concise view of what is supported and what still needs checking.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 lg:grid-cols-3">
-            <div className="rounded-xl border border-gray-800 bg-black/40 p-4">
+            <div className="rounded-xl border border-border bg-background p-4">
               <h3 className="font-semibold">Evidence</h3>
               <p className="mt-2 text-sm text-gray-400">{journeyState?.evidence_summary?.message}</p>
             </div>
-            <div className="rounded-xl border border-gray-800 bg-black/40 p-4">
+            <div className="rounded-xl border border-border bg-background p-4">
               <h3 className="font-semibold">Assumptions</h3>
               <p className="mt-2 text-sm text-gray-400">{journeyState?.assumption_summary?.message}</p>
             </div>
-            <div className="rounded-xl border border-gray-800 bg-black/40 p-4">
+            <div className="rounded-xl border border-border bg-background p-4">
               <h3 className="font-semibold">Risk</h3>
               <p className="mt-2 text-sm text-gray-400">
                 {journeyState?.risk_summary?.is_hard_blocked

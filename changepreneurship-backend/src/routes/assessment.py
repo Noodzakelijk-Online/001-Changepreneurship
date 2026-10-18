@@ -388,8 +388,8 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
                 raise
 
             # WAL readers cannot upgrade a stale snapshot to a writer after a
-            # concurrent insert. End that snapshot; subsequent attempts insert
-            # directly, so the unique constraint resolves creator vs. winner.
+            # concurrent insert. End that snapshot, let the competing writer
+            # commit, then check for its row before trying another insert.
             session.rollback()
             sleep(min(0.01 * (2 ** attempt), 0.2))
 

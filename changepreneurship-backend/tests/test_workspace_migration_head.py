@@ -83,6 +83,8 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
         "credit_ledger_entry",
         metadata,
         sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column('billed_credits', sa.Integer, nullable=False),
+        sa.Column('balance_after', sa.Integer, nullable=False),
         sa.Column("user_id", sa.Integer),
         sa.Column("created_at", sa.DateTime),
     )
@@ -183,7 +185,7 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert get_head_revision() == "automation_job_records"
+        assert get_head_revision() == "component_identity"
         assert "workspace_id" in {
             column["name"] for column in inspector.get_columns("user_action")
         }

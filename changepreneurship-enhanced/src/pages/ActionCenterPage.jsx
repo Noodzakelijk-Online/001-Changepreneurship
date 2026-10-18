@@ -33,7 +33,7 @@ const POST_APPROVAL_META = {
   MANUAL_SEND_REQUIRED: {
     border: 'border-amber-500/30',
     bg: 'bg-amber-500/8',
-    text: 'text-amber-300',
+    text: 'text-amber-800',
     icon: Send,
     headingKey: 'action.postApproval.manual',
   },
@@ -45,16 +45,16 @@ const POST_APPROVAL_META = {
     headingKey: 'action.postApproval.draft',
   },
   PLAN_ACTIVATION_REQUIRED: {
-    border: 'border-indigo-500/30',
-    bg: 'bg-indigo-500/8',
-    text: 'text-indigo-300',
+    border: 'border-primary/30',
+    bg: 'bg-primary/8',
+    text: 'text-primary',
     icon: PlayCircle,
     headingKey: 'action.postApproval.plan',
   },
   OUTCOME_RECORDING_REQUIRED: {
     border: 'border-emerald-500/30',
     bg: 'bg-emerald-500/8',
-    text: 'text-emerald-300',
+    text: 'text-emerald-700',
     icon: CheckCheck,
     headingKey: 'action.postApproval.outcome',
   },
@@ -79,20 +79,20 @@ function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
           <IconComp className={`h-4 w-4 mt-0.5 shrink-0 ${m.text}`} />
           <div>
             <p className={`text-xs font-semibold ${m.text}`}>{t(m.headingKey)}</p>
-            {state.label && <p className="text-xs text-slate-300 mt-0.5">{state.label}</p>}
+            {state.label && <p className="text-xs text-foreground mt-0.5">{state.label}</p>}
             {state.description && (
-              <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">{state.description}</p>
+              <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{state.description}</p>
             )}
             {state.next_step && (
-              <p className="text-[11px] text-slate-300 mt-1">
-                <span className="text-slate-500">{t('action.next')}: </span>{state.next_step}
+              <p className="text-xs text-foreground mt-1">
+                <span className="text-muted-foreground">{t('action.next')}: </span>{state.next_step}
               </p>
             )}
             <div className="flex items-center gap-2 mt-2">
               {state.outcome_url && (
                 <Link
                   to={state.outcome_url}
-                  className={`flex items-center gap-1 text-[11px] font-medium ${m.text} hover:underline`}
+                  className={`flex items-center gap-1 text-xs font-medium ${m.text} hover:underline`}
                 >
                   <ArrowRight className="h-3 w-3" />
                   {t(state.outcome_url === '/post-journey' ? 'action.openPlan' : 'action.viewDeliverable')}
@@ -101,7 +101,7 @@ function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
               {state.status === 'OUTCOME_RECORDING_REQUIRED' && onRecordOutcome && (
                 <button
                   onClick={onRecordOutcome}
-                  className={`flex items-center gap-1 text-[11px] font-medium ${m.text} hover:underline`}
+                  className={`flex items-center gap-1 text-xs font-medium ${m.text} hover:underline`}
                 >
                   <CheckCheck className="h-3 w-3" />
                   {t('action.recordOutcome')}
@@ -110,7 +110,7 @@ function PostApprovalBanner({ state, onDismiss, onRecordOutcome }) {
             </div>
           </div>
         </div>
-        <button onClick={onDismiss} className="shrink-0 text-slate-600 hover:text-slate-400 transition-colors">
+        <button onClick={onDismiss} className="shrink-0 text-muted-foreground hover:text-muted-foreground transition-colors">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -173,18 +173,18 @@ function emailReviewPayload(action) {
 }
 
 const STATUS_META = {
-  PROPOSED:              { labelKey: 'action.status.proposed',           cls: 'bg-amber-500/10   border-amber-500/20   text-amber-400'   },
-  APPROVED:              { labelKey: 'action.status.approved',           cls: 'bg-indigo-500/10  border-indigo-500/20  text-indigo-400'  },
+  PROPOSED:              { labelKey: 'action.status.proposed',           cls: 'bg-amber-500/10   border-amber-500/20   text-amber-800'   },
+  APPROVED:              { labelKey: 'action.status.approved',           cls: 'bg-primary/10  border-primary/20  text-primary'  },
   EXECUTING:             { labelKey: 'action.status.executing',          cls: 'bg-violet-500/10  border-violet-500/20  text-violet-300'  },
-  MANUAL_SEND_REQUIRED:  { labelKey: 'action.status.manualSend',         cls: 'bg-amber-500/10   border-amber-500/30   text-amber-300'   },
-  CONNECTION_REQUIRED:   { labelKey: 'action.status.connectionRequired', cls: 'bg-orange-500/10  border-orange-500/20  text-orange-400'  },
+  MANUAL_SEND_REQUIRED:  { labelKey: 'action.status.manualSend',         cls: 'bg-amber-500/10   border-amber-500/30   text-amber-800'   },
+  CONNECTION_REQUIRED:   { labelKey: 'action.status.connectionRequired', cls: 'bg-primary/10  border-primary/20  text-primary'  },
   DRAFT_ONLY:            { labelKey: 'action.status.draftReady',         cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'     },
-  EXECUTED:              { labelKey: 'action.status.awaitingOutcome',    cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
-  STALE:                 { labelKey: 'action.status.stale', fallbackLabel: 'Stale', cls: 'bg-orange-500/10 border-orange-500/20 text-orange-400' },
-  OUTCOME_RECORDED:      { labelKey: 'action.status.done',               cls: 'bg-green-500/10   border-green-500/20   text-green-400'   },
-  REJECTED:              { labelKey: 'action.status.rejected',           cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
-  FAILED:                { labelKey: 'action.status.failed',             cls: 'bg-red-500/10     border-red-500/20     text-red-400'     },
-  CANCELLED:             { labelKey: 'action.status.cancelled',          cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'   },
+  EXECUTED:              { labelKey: 'action.status.awaitingOutcome',    cls: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700' },
+  STALE:                 { labelKey: 'action.status.stale', fallbackLabel: 'Stale', cls: 'bg-primary/10 border-primary/20 text-primary' },
+  OUTCOME_RECORDED:      { labelKey: 'action.status.done',               cls: 'bg-green-500/10   border-green-500/20   text-green-700'   },
+  REJECTED:              { labelKey: 'action.status.rejected',           cls: 'bg-red-500/10     border-red-500/20     text-red-700'     },
+  FAILED:                { labelKey: 'action.status.failed',             cls: 'bg-red-500/10     border-red-500/20     text-red-700'     },
+  CANCELLED:             { labelKey: 'action.status.cancelled',          cls: 'bg-muted/10   border-border/20   text-muted-foreground'   },
 }
 
 // History requests exclude pending proposals, so do not offer a filter that
@@ -196,19 +196,19 @@ const HISTORY_STATUS_META = Object.fromEntries(
 // P0-4: Legacy statuses — not created in new code paths, only rendered for existing DB rows
 const LEGACY_STATUS_META = {
   REVIEWED: { labelKey: 'action.status.reviewedLegacy', cls: 'bg-sky-500/10     border-sky-500/20     text-sky-400'   },
-  QUEUED:   { labelKey: 'action.status.queuedLegacy',   cls: 'bg-purple-500/10  border-purple-500/20  text-purple-400' },
-  EXPIRED:  { labelKey: 'action.status.expiredLegacy',  cls: 'bg-slate-500/10   border-slate-500/20   text-slate-500'  },
+  QUEUED:   { labelKey: 'action.status.queuedLegacy',   cls: 'bg-primary/10  border-primary/20  text-primary' },
+  EXPIRED:  { labelKey: 'action.status.expiredLegacy',  cls: 'bg-muted/10   border-border/20   text-muted-foreground'  },
 }
 
 const ICON_COLORS = {
-  blue:   'text-blue-400   bg-blue-500/10',
-  indigo: 'text-indigo-400 bg-indigo-500/10',
-  purple: 'text-purple-400 bg-purple-500/10',
-  cyan:   'text-cyan-400   bg-cyan-500/10',
-  pink:   'text-pink-400   bg-pink-500/10',
-  orange: 'text-orange-400 bg-orange-500/10',
-  yellow: 'text-yellow-400 bg-yellow-500/10',
-  slate:  'text-slate-400  bg-slate-500/10',
+  blue:   'text-primary   bg-primary/10',
+  indigo: 'text-primary bg-primary/10',
+  purple: 'text-primary bg-primary/10',
+  cyan:   'text-primary   bg-primary/10',
+  pink:   'text-primary   bg-primary/10',
+  orange: 'text-primary bg-primary/10',
+  yellow: 'text-amber-800 bg-yellow-500/10',
+  slate:  'text-muted-foreground  bg-muted/10',
 }
 
 function timeAgo(iso, t) {
@@ -249,9 +249,9 @@ function statusLabel(meta, status, t) {
 
 function StatusBadge({ status }) {
   const { t } = useI18n()
-  const m = STATUS_META[status] || LEGACY_STATUS_META[status] || { labelKey: null, cls: 'bg-white/5 border-white/10 text-slate-400' }
+  const m = STATUS_META[status] || LEGACY_STATUS_META[status] || { labelKey: null, cls: 'bg-muted border-border text-muted-foreground' }
   return (
-    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${m.cls}`}>
+    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${m.cls}`}>
       {statusLabel(m, status, t)}
     </span>
   )
@@ -278,21 +278,21 @@ function RejectModal({ actionId, onDone, onCancel }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="bg-[#13131a] border border-white/10 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-        <h3 className="text-sm font-semibold text-white mb-3">{t('action.reject.title')}</h3>
+      <div className="bg-background border border-border rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+        <h3 className="text-sm font-semibold text-foreground mb-3">{t('action.reject.title')}</h3>
         <textarea
-          className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/50"
+          className="w-full bg-muted border border-border rounded-xl text-sm text-foreground px-3 py-2 resize-none focus:outline-none focus:border-primary/50"
           rows={3}
           placeholder={t('action.reject.placeholder')}
           value={reason}
           onChange={e => { setReason(e.target.value); setErr('') }}
         />
-        {err && <p className="text-xs text-red-400 mt-1">{err}</p>}
+        {err && <p className="text-xs text-red-700 mt-1">{err}</p>}
         <div className="flex gap-2 mt-4">
-          <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-white/10 text-sm text-slate-400 hover:bg-white/5">
+          <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-border text-sm text-muted-foreground hover:bg-muted">
             {t('common.cancel')}
           </button>
-          <button onClick={submit} disabled={loading} className="flex-1 py-2 rounded-xl bg-red-500/20 border border-red-500/30 text-sm text-red-300 hover:bg-red-500/30 disabled:opacity-40">
+          <button onClick={submit} disabled={loading} className="flex-1 py-2 rounded-xl bg-red-500/20 border border-red-500/30 text-sm text-red-700 hover:bg-red-500/30 disabled:opacity-40">
             {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : t('action.reject.button')}
           </button>
         </div>
@@ -366,12 +366,12 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
   if (evidenceCreated) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-        <div className="bg-[#13131a] border border-emerald-500/30 rounded-2xl p-6 w-full max-w-sm shadow-2xl text-center">
-          <CheckCheck className="h-8 w-8 text-emerald-400 mx-auto mb-3" />
-          <h3 className="text-sm font-semibold text-white mb-1">{t('action.outcome.savedTitle')}</h3>
-          <p className="text-xs text-emerald-400/80 mb-1">{t('action.outcome.evidenceAdded')} <strong>DIRECT</strong>.</p>
-          <p className="text-xs text-slate-500 mb-4">{t('action.outcome.refreshed')}</p>
-          <button onClick={onDone} className="w-full py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-sm text-emerald-300">
+        <div className="bg-background border border-emerald-500/30 rounded-2xl p-6 w-full max-w-sm shadow-2xl text-center">
+          <CheckCheck className="h-8 w-8 text-emerald-700 mx-auto mb-3" />
+          <h3 className="text-sm font-semibold text-foreground mb-1">{t('action.outcome.savedTitle')}</h3>
+          <p className="text-xs text-emerald-700 mb-1">{t('action.outcome.evidenceAdded')} <strong>DIRECT</strong>.</p>
+          <p className="text-xs text-muted-foreground mb-4">{t('action.outcome.refreshed')}</p>
+          <button onClick={onDone} className="w-full py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-sm text-emerald-700">
             {t('action.outcome.done')}
           </button>
         </div>
@@ -381,19 +381,19 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="bg-[#13131a] border border-white/10 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-        <h3 className="text-sm font-semibold text-white mb-1">{t('action.recordOutcome')}</h3>
-        <p className="text-xs text-slate-500 mb-4">{t('action.outcome.description')}</p>
+      <div className="bg-background border border-border rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+        <h3 className="text-sm font-semibold text-foreground mb-1">{t('action.recordOutcome')}</h3>
+        <p className="text-xs text-muted-foreground mb-4">{t('action.outcome.description')}</p>
         {/* Canonical outcome type selector (Sprint 1) */}
         <div className="mb-3 grid grid-cols-2 gap-1.5">
           {CANONICAL_OUTCOME_TYPES.map(o => (
             <button key={o.value} onClick={() => setOutcomeType(o.value)}
-              className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border text-left transition-colors ${
+              className={`py-1.5 px-2 rounded-lg text-xs font-medium border text-left transition-colors ${
                 outcomeType === o.value
                   ? o.positive
-                    ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                    : 'bg-slate-500/20 border-slate-500/40 text-slate-300'
-                  : 'bg-white/5 border-white/10 text-slate-500 hover:bg-white/8'
+                    ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-700'
+                    : 'bg-muted/20 border-border/40 text-foreground'
+                  : 'bg-muted border-border text-muted-foreground hover:bg-muted'
               }`}
             >{t(o.labelKey)}</button>
           ))}
@@ -401,17 +401,17 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
         {/* Evidence capture (Sprint E6 / Sprint 1) */}
         {isPositive && (
           <div className="mb-3">
-            <label className="text-[11px] text-slate-400 mb-1 block">{t('action.evidence.capture')}</label>
+            <label className="text-xs text-muted-foreground mb-1 block">{t('action.evidence.capture')}</label>
             <select
               value={evidenceType}
               onChange={e => setEvidenceType(e.target.value)}
-              className="w-full bg-white/5 border border-white/10 rounded-xl text-xs text-slate-300 px-3 py-2 focus:outline-none focus:border-indigo-500/40"
+              className="w-full bg-muted border border-border rounded-xl text-xs text-foreground px-3 py-2 focus:outline-none focus:border-primary/40"
             >
               {EVIDENCE_TYPES.map(et => <option key={et.value} value={et.value}>{t(et.labelKey)}</option>)}
             </select>
             {evidenceType && (
               <textarea
-                className="w-full mt-2 bg-white/5 border border-white/10 rounded-xl text-xs text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/40"
+                className="w-full mt-2 bg-muted border border-border rounded-xl text-xs text-foreground px-3 py-2 resize-none focus:outline-none focus:border-primary/40"
                 rows={2}
                 placeholder={t('action.outcome.summaryPlaceholder')}
                 value={outcomeSummary}
@@ -421,16 +421,16 @@ function OutcomeModal({ actionId, onDone, onCancel }) {
           </div>
         )}
         <textarea
-          className="w-full bg-white/5 border border-white/10 rounded-xl text-sm text-slate-300 px-3 py-2 resize-none focus:outline-none focus:border-indigo-500/50"
+          className="w-full bg-muted border border-border rounded-xl text-sm text-foreground px-3 py-2 resize-none focus:outline-none focus:border-primary/50"
           rows={2}
           placeholder={t('action.outcome.notesPlaceholder')}
           value={notes}
           onChange={e => setNotes(e.target.value)}
         />
-        {err && <p className="text-xs text-red-400 mt-1">{err}</p>}
+        {err && <p className="text-xs text-red-700 mt-1">{err}</p>}
         <div className="flex gap-2 mt-4">
-          <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-white/10 text-sm text-slate-400 hover:bg-white/5">{t('common.cancel')}</button>
-          <button onClick={submit} disabled={loading} className="flex-1 py-2 rounded-xl bg-indigo-600/30 border border-indigo-500/40 text-sm text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-40">
+          <button onClick={onCancel} className="flex-1 py-2 rounded-xl border border-border text-sm text-muted-foreground hover:bg-muted">{t('common.cancel')}</button>
+          <button onClick={submit} disabled={loading} className="flex-1 py-2 rounded-xl bg-primary/30 border border-primary/40 text-sm text-primary hover:bg-primary/40 disabled:opacity-40">
             {loading ? <Loader2 className="h-4 w-4 animate-spin mx-auto" /> : t('action.outcome.save')}
           </button>
         </div>
@@ -453,11 +453,11 @@ function ArtifactList({ title, items }) {
   if (!safeItems.length) return null
   return (
     <div>
-      <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1">{title}</div>
+      <div className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground mb-1">{title}</div>
       <ul className="space-y-1">
         {safeItems.map((item, idx) => (
-          <li key={`${title}-${idx}`} className="flex gap-2 text-[11px] leading-relaxed text-slate-300">
-            <span className="mt-1 h-1 w-1 rounded-full bg-cyan-400/70 shrink-0" />
+          <li key={`${title}-${idx}`} className="flex gap-2 text-xs leading-relaxed text-foreground">
+            <span className="mt-1 h-1 w-1 rounded-full bg-primary/70 shrink-0" />
             <span>{item}</span>
           </li>
         ))}
@@ -471,8 +471,8 @@ function OperatingPlanBlock({ label, items }) {
   const safeItems = (items || []).filter(item => textFrom(item?.title || item))
   if (!safeItems.length) return null
   return (
-    <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-      <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-300 mb-1">{label}</div>
+    <div className="rounded-lg border border-border bg-background p-2">
+      <div className="text-xs font-bold uppercase tracking-[0.16em] text-primary mb-1">{label}</div>
       <div className="space-y-1.5">
         {safeItems.map((item, idx) => {
           const title = textFrom(item.title || item)
@@ -485,25 +485,25 @@ function OperatingPlanBlock({ label, items }) {
           const evidence = item.evidence_to_collect || []
           const dont = item.do_not_do || []
           return (
-            <div key={`${label}-${idx}`} className="text-[11px] leading-relaxed">
-              <div className="text-white">{title}</div>
-              {why && <div className="text-slate-500">{why}</div>}
-              {objective && <div className="mt-1 text-cyan-300/80">{t('action.artifact.objective')}: {objective}</div>}
-              {output && <div className="text-indigo-300/80">{t('action.artifact.output')}: {output}</div>}
+            <div key={`${label}-${idx}`} className="text-xs leading-relaxed">
+              <div className="text-foreground">{title}</div>
+              {why && <div className="text-muted-foreground">{why}</div>}
+              {objective && <div className="mt-1 text-primary">{t('action.artifact.objective')}: {objective}</div>}
+              {output && <div className="text-primary">{t('action.artifact.output')}: {output}</div>}
               {steps.length > 0 && (
-                <ol className="mt-1 space-y-0.5 text-slate-400 list-decimal list-inside">
+                <ol className="mt-1 space-y-0.5 text-muted-foreground list-decimal list-inside">
                   {steps.slice(0, 3).map((step, stepIdx) => (
                     <li key={`${label}-${idx}-step-${stepIdx}`}>{textFrom(step)}</li>
                   ))}
                 </ol>
               )}
-              {metric && <div className="text-emerald-400/80">{t('action.artifact.success')}: {metric}</div>}
-              {decisionGate && <div className="text-amber-300/80">{t('action.artifact.decisionGate')}: {decisionGate}</div>}
+              {metric && <div className="text-emerald-700">{t('action.artifact.success')}: {metric}</div>}
+              {decisionGate && <div className="text-amber-800">{t('action.artifact.decisionGate')}: {decisionGate}</div>}
               {evidence.length > 0 && (
-                <div className="text-emerald-300/70">{t('action.artifact.evidenceCollect')}: {evidence.slice(0, 2).map(textFrom).join('; ')}</div>
+                <div className="text-emerald-700">{t('action.artifact.evidenceCollect')}: {evidence.slice(0, 2).map(textFrom).join('; ')}</div>
               )}
               {dont.length > 0 && (
-                <div className="text-rose-300/70">{t('action.artifact.doNotDo')}: {dont.slice(0, 2).map(textFrom).join('; ')}</div>
+                <div className="text-rose-700">{t('action.artifact.doNotDo')}: {dont.slice(0, 2).map(textFrom).join('; ')}</div>
               )}
             </div>
           )
@@ -534,18 +534,18 @@ function ExecutionArtifactPanel({ artifact }) {
   const draft = artifact.draft
 
   return (
-    <div className="space-y-3 text-slate-300">
+    <div className="space-y-3 text-foreground">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300">
+        <span className="text-xs font-bold uppercase tracking-[0.16em] text-amber-800">
           {artifactLabel}
         </span>
         {artifact.mode_label && (
-          <span className="text-[10px] text-indigo-300 bg-indigo-500/10 border border-indigo-500/20 rounded-full px-2 py-0.5">
+          <span className="text-xs text-primary bg-primary/10 border border-primary/20 rounded-full px-2 py-0.5">
             {artifact.mode_label}
           </span>
         )}
         {artifact.phase7_decision && (
-          <span className="text-[10px] text-slate-400 bg-white/5 border border-white/10 rounded-full px-2 py-0.5">
+          <span className="text-xs text-muted-foreground bg-muted border border-border rounded-full px-2 py-0.5">
             {String(artifact.phase7_decision).replace(/_/g, ' ')}
           </span>
         )}
@@ -553,8 +553,8 @@ function ExecutionArtifactPanel({ artifact }) {
 
       {(title || message) && (
         <div>
-          {title && <div className="text-sm font-semibold text-white mb-1">{title}</div>}
-          {message && <p className="text-xs leading-relaxed text-slate-400">{message}</p>}
+          {title && <div className="text-sm font-semibold text-foreground mb-1">{title}</div>}
+          {message && <p className="text-xs leading-relaxed text-muted-foreground">{message}</p>}
         </div>
       )}
 
@@ -562,14 +562,14 @@ function ExecutionArtifactPanel({ artifact }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {whyNow && (
             <div className="rounded-lg border border-amber-500/15 bg-amber-500/5 p-2">
-              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300 mb-1">{t('action.whyNow')}</div>
-              <p className="text-[11px] leading-relaxed text-amber-100/80">{whyNow}</p>
+              <div className="text-xs font-bold uppercase tracking-[0.16em] text-amber-800 mb-1">{t('action.whyNow')}</div>
+              <p className="text-xs leading-relaxed text-amber-800">{whyNow}</p>
             </div>
           )}
           {expectedEffect && (
             <div className="rounded-lg border border-emerald-500/15 bg-emerald-500/5 p-2">
-              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-300 mb-1">{t('action.expectedEffect')}</div>
-              <p className="text-[11px] leading-relaxed text-emerald-100/80">{expectedEffect}</p>
+              <div className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700 mb-1">{t('action.expectedEffect')}</div>
+              <p className="text-xs leading-relaxed text-emerald-700">{expectedEffect}</p>
             </div>
           )}
         </div>
@@ -577,7 +577,7 @@ function ExecutionArtifactPanel({ artifact }) {
 
       {hasPlan && (
         <div>
-          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1.5">{t('action.artifact.operatingPlan')}</div>
+          <div className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground mb-1.5">{t('action.artifact.operatingPlan')}</div>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
             <OperatingPlanBlock label={t('action.artifact.days0to30')} items={plan.days_0_30} />
             <OperatingPlanBlock label={t('action.artifact.days31to60')} items={plan.days_31_60} />
@@ -593,16 +593,16 @@ function ExecutionArtifactPanel({ artifact }) {
       <ArtifactList title={t('action.artifact.instructions')} items={artifact.instructions} />
 
       {draft && (
-        <div className="rounded-lg border border-white/10 bg-black/30 p-2">
-          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-1">{t('action.artifact.generatedDraft')}</div>
-          <pre className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-300 font-sans">
+        <div className="rounded-lg border border-border bg-background p-2">
+          <div className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground mb-1">{t('action.artifact.generatedDraft')}</div>
+          <pre className="whitespace-pre-wrap text-xs leading-relaxed text-foreground font-sans">
             {typeof draft === 'string' ? draft : JSON.stringify(draft, null, 2)}
           </pre>
         </div>
       )}
 
       {!title && !message && !hasPlan && (
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-muted-foreground">
           {artifact.content_preview || artifact.summary || artifact.outcome || t('action.artifact.noResult')}
         </p>
       )}
@@ -830,10 +830,10 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
     <>
       <div className={`rounded-xl border p-4 transition-all ${
         isPending
-          ? 'border-indigo-500/20 bg-indigo-500/5 hover:border-indigo-500/30'
+          ? 'border-primary/20 bg-primary/5 hover:border-primary/30'
           : isTerminal && !isExecuted
-          ? 'border-white/5 bg-white/[0.02] opacity-60'
-          : 'border-white/8 bg-white/[0.03]'
+          ? 'border-border bg-muted opacity-60'
+          : 'border-border bg-muted'
       }`}>
         <div className="flex items-start gap-3">
           {/* Icon */}
@@ -844,34 +844,34 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
           {/* Body */}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
-              <span className="text-sm font-semibold text-white">
+              <span className="text-sm font-semibold text-foreground">
                 {action.title || (meta.labelKey ? t(meta.labelKey) : action.action_type)}
               </span>
               <StatusBadge status={action.approval_status} />
               {isStale && action.approval_status !== 'STALE' && (
-                <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
+                <span className="text-xs font-bold text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded-full">
                   {t('action.status.stale')}
                 </span>
               )}
               {action.phase_id && (
-                <span className="text-[10px] text-slate-500 bg-white/5 border border-white/8 px-1.5 py-0.5 rounded-full capitalize">
+                <span className="text-xs text-muted-foreground bg-muted border border-border px-1.5 py-0.5 rounded-full capitalize">
                   {action.phase_id.replace(/_/g, ' ')}
                 </span>
               )}
               {action.requires_approval && isPending && (
-                <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
+                <span className="text-xs font-bold text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded-full">
                   {t('action.requiresApproval')}
                 </span>
               )}
               {action.external_platform && (
-                <span className="text-[10px] text-slate-500 bg-white/5 border border-white/8 px-1.5 py-0.5 rounded-full">
+                <span className="text-xs text-muted-foreground bg-muted border border-border px-1.5 py-0.5 rounded-full">
                   {action.external_platform}
                 </span>
               )}
             </div>
 
             {action.rationale && (
-              <p className="text-xs text-slate-400 leading-relaxed mb-2">{action.rationale}</p>
+              <p className="text-xs text-muted-foreground leading-relaxed mb-2">{action.rationale}</p>
             )}
 
             {emailReview && (
@@ -880,39 +880,39 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                 aria-labelledby={`email-review-title-${action.id}`}
                 data-testid="email-payload-review"
               >
-                <h3 id={`email-review-title-${action.id}`} className="text-xs font-semibold text-amber-100">
+                <h3 id={`email-review-title-${action.id}`} className="text-xs font-semibold text-amber-800">
                   {t('action.emailReview.title')}
                 </h3>
-                <p className="mt-1 text-xs leading-relaxed text-amber-100/75">
+                <p className="mt-1 text-xs leading-relaxed text-amber-800">
                   {t('action.emailReview.description')}
                 </p>
                 <dl className="mt-3 space-y-2 text-xs">
                   <div>
-                    <dt className="font-medium text-slate-400">{t('action.emailReview.recipient')}</dt>
-                    <dd className="mt-0.5 break-all text-slate-100">{emailReview.recipient || '—'}</dd>
+                    <dt className="font-medium text-muted-foreground">{t('action.emailReview.recipient')}</dt>
+                    <dd className="mt-0.5 break-all text-foreground">{emailReview.recipient || '—'}</dd>
                   </div>
                   <div>
-                    <dt className="font-medium text-slate-400">{t('action.draft.subject')}</dt>
-                    <dd className="mt-0.5 break-words text-slate-100">{emailReview.subject || '—'}</dd>
+                    <dt className="font-medium text-muted-foreground">{t('action.draft.subject')}</dt>
+                    <dd className="mt-0.5 break-words text-foreground">{emailReview.subject || '—'}</dd>
                   </div>
                   <div>
-                    <dt className="font-medium text-slate-400">{t('action.emailReview.message')}</dt>
-                    <dd className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-white/10 bg-black/30 p-2 leading-relaxed text-slate-200">
+                    <dt className="font-medium text-muted-foreground">{t('action.emailReview.message')}</dt>
+                    <dd className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-2 leading-relaxed text-foreground">
                       {emailReview.message || '—'}
                     </dd>
                   </div>
                 </dl>
                 {!emailReview.complete ? (
-                  <p className="mt-3 text-xs font-medium text-red-200" role="alert">
+                  <p className="mt-3 text-xs font-medium text-red-700" role="alert">
                     {t('action.emailReview.incomplete')}
                   </p>
                 ) : (isPending || isApproved) ? (
-                  <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-amber-100">
+                  <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-amber-800">
                     <input
                       type="checkbox"
                       checked={emailPayloadAcknowledged}
                       onChange={event => setEmailPayloadAcknowledged(event.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-white/20 bg-black/30 accent-amber-400"
+                      className="mt-0.5 h-4 w-4 rounded border-border bg-background accent-amber-400"
                     />
                     <span>{t('action.emailReview.acknowledge')}</span>
                   </label>
@@ -923,29 +923,29 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
             {outreachDraftText && (
               <div className="mb-2 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-sky-300">{t('action.draft.saved')}</span>
+                  <span className="text-xs font-bold uppercase tracking-[0.16em] text-sky-300">{t('action.draft.saved')}</span>
                   <button
                     onClick={copyOutreachDraft}
-                    className="text-[11px] text-sky-300 hover:underline"
+                    className="text-xs text-sky-300 hover:underline"
                   >
                     {draftCopied ? t('action.draft.copied') : t('action.draft.copy')}
                   </button>
                 </div>
-                <p className="text-xs text-slate-300"><span className="text-slate-500">{t('action.draft.subject')}: </span>{outreachDraft.subject}</p>
-                <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-400">{outreachDraft.body}</pre>
-                <p className="mt-2 text-[11px] text-slate-500">{t('action.draft.disclaimer')}</p>
+                <p className="text-xs text-foreground"><span className="text-muted-foreground">{t('action.draft.subject')}: </span>{outreachDraft.subject}</p>
+                <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-muted-foreground">{outreachDraft.body}</pre>
+                <p className="mt-2 text-xs text-muted-foreground">{t('action.draft.disclaimer')}</p>
               </div>
             )}
 
             {/* Action data preview */}
             {action.action_data && Object.keys(action.action_data).length > 0 && (
-              <button onClick={() => setExpanded(v => !v)} className="flex items-center gap-1 text-[11px] text-slate-600 hover:text-slate-400 mb-2">
+              <button onClick={() => setExpanded(v => !v)} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-muted-foreground mb-2">
                 {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                 {expanded ? t('action.details.hide') : t('action.details.show')}
               </button>
             )}
             {expanded && action.action_data && (
-              <div className="bg-black/30 rounded-lg p-3 mb-2 text-xs text-slate-400 font-mono leading-relaxed max-h-32 overflow-y-auto">
+              <div className="bg-background rounded-lg p-3 mb-2 text-xs text-muted-foreground font-mono leading-relaxed max-h-32 overflow-y-auto">
                 {JSON.stringify(action.action_data, null, 2)}
               </div>
             )}
@@ -954,12 +954,12 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
             {action.result_data && (
               <div className={`border rounded-lg p-2 mb-2 text-xs ${
                 action.result_data.execution_mode === 'MANUAL_SEND_REQUIRED' || action.result_data.execution_mode === 'MANUAL'
-                  ? 'bg-amber-500/5 border-amber-500/15 text-amber-400'
+                  ? 'bg-amber-500/5 border-amber-500/15 text-amber-800'
                   : action.result_data.delivery_status === 'AMBIGUOUS'
-                  ? 'bg-amber-500/5 border-amber-500/15 text-amber-300'
+                  ? 'bg-amber-500/5 border-amber-500/15 text-amber-800'
                   : action.result_data.execution_mode === 'LIVE_EXTERNAL_SEND'
-                  ? 'bg-cyan-500/5 border-cyan-500/15 text-cyan-300'
-                  : 'bg-emerald-500/5 border-emerald-500/15 text-emerald-400'
+                  ? 'bg-primary/5 border-primary/15 text-primary'
+                  : 'bg-emerald-500/5 border-emerald-500/15 text-emerald-700'
               }`}>
                 {(action.result_data.execution_mode === 'MANUAL_SEND_REQUIRED' || action.result_data.execution_mode === 'MANUAL') && (
                   <span className="font-semibold mr-1">[{t('action.delivery.manual')}]</span>
@@ -969,32 +969,32 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                   <div>
                     {isSandboxDelivery ? (
                       <>
-                        <span className="font-semibold text-cyan-400 mr-1">[{t('action.delivery.sandbox')}]</span>
-                        <span className="text-cyan-500/70">{t('action.delivery.sandboxDisclaimer')}</span>
+                        <span className="font-semibold text-primary mr-1">[{t('action.delivery.sandbox')}]</span>
+                        <span className="text-primary/70">{t('action.delivery.sandboxDisclaimer')}</span>
                       </>
                     ) : isAmbiguousEmailDelivery ? (
                       <>
-                        <span className="font-semibold text-amber-300 mr-1">[{t('action.delivery.verify')}]</span>
-                        <span className="text-amber-300/80">{t('action.delivery.noAutomaticResend')}</span>
+                        <span className="font-semibold text-amber-800 mr-1">[{t('action.delivery.verify')}]</span>
+                        <span className="text-amber-800">{t('action.delivery.noAutomaticResend')}</span>
                       </>
                     ) : action.result_data.executor_type === 'EMAIL_SMTP' ? (
-                      <span className="font-semibold text-cyan-300">[{t('action.delivery.emailSent')}]</span>
+                      <span className="font-semibold text-primary">[{t('action.delivery.emailSent')}]</span>
                     ) : (
-                      <span className="font-semibold text-cyan-300">[{t('action.delivery.externalRecorded')}]</span>
+                      <span className="font-semibold text-primary">[{t('action.delivery.externalRecorded')}]</span>
                     )}
                     {action.result_data.result_summary && (
                       <div className="mt-1">{action.result_data.result_summary}</div>
                     )}
                     {isAmbiguousEmailDelivery && action.result_data.reason && (
-                      <div className="mt-1 text-amber-200/90">{action.result_data.reason}</div>
+                      <div className="mt-1 text-amber-800">{action.result_data.reason}</div>
                     )}
                     {action.result_data.external_receipt_id && (
-                      <div className="mt-1 font-mono text-[10px] text-cyan-600">
+                      <div className="mt-1 font-mono text-xs text-primary">
                         {t('action.delivery.receipt')}: {action.result_data.external_receipt_id}
                       </div>
                     )}
                     {action.result_data.execution_finished_at && (
-                      <div className="text-[10px] text-cyan-700 mt-0.5">
+                      <div className="text-xs text-primary mt-0.5">
                         {t('action.delivered')}: {formatDate(action.result_data.execution_finished_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </div>
                     )}
@@ -1017,17 +1017,17 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                 data-testid={requiresManualResolution ? 'ambiguous-delivery-resolution' : 'failed-action-resolution'}
               >
                 <div className="flex items-start gap-2">
-                  <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${requiresManualResolution ? 'text-amber-300' : 'text-red-400'}`} />
+                  <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${requiresManualResolution ? 'text-amber-800' : 'text-red-700'}`} />
                   <div className="min-w-0 flex-1">
-                    <p className={`text-xs font-semibold ${requiresManualResolution ? 'text-amber-200' : 'text-red-300'}`}>
+                    <p className={`text-xs font-semibold ${requiresManualResolution ? 'text-amber-800' : 'text-red-700'}`}>
                       {t(requiresManualResolution
                         ? (isSandboxDelivery ? 'action.resolution.sandboxTitle' : 'action.resolution.ambiguousTitle')
                         : 'action.resolution.failedTitle')}
                     </p>
-                    <p className="mt-1 break-words text-xs text-slate-300">
+                    <p className="mt-1 break-words text-xs text-foreground">
                       {failureReason || t('action.resolution.unknownReason')}
                     </p>
-                    <p className="mt-2 text-xs leading-relaxed text-amber-100/80">
+                    <p className="mt-2 text-xs leading-relaxed text-amber-800">
                       {requiresManualResolution
                         ? t(isSandboxDelivery
                           ? 'action.resolution.verifySandboxBeforeRetry'
@@ -1037,7 +1037,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
 
                     {requiresManualResolution && (
                       <div className="mt-3 space-y-3">
-                        <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-200">
+                        <label className="flex cursor-pointer items-start gap-2 text-xs text-foreground">
                           <input
                             type="checkbox"
                             checked={resolutionVerified}
@@ -1045,13 +1045,13 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                               setResolutionVerified(event.target.checked)
                               setResolutionError('')
                             }}
-                            className="mt-0.5 h-4 w-4 rounded border-white/20 bg-black/30 accent-amber-400"
+                            className="mt-0.5 h-4 w-4 rounded border-border bg-background accent-amber-400"
                           />
                           <span>{t(isSandboxDelivery
                             ? 'action.resolution.sandboxVerifiedCheckbox'
                             : 'action.resolution.verifiedCheckbox')}</span>
                         </label>
-                        <label className="block text-xs text-slate-300">
+                        <label className="block text-xs text-foreground">
                           <span className="mb-1 block">{t('action.resolution.note')}</span>
                           <input
                             value={resolutionNote}
@@ -1059,18 +1059,18 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                             placeholder={t(isSandboxDelivery
                               ? 'action.resolution.sandboxNotePlaceholder'
                               : 'action.resolution.notePlaceholder')}
-                            className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-amber-400/50 focus:outline-none"
+                            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-amber-400/50 focus:outline-none"
                           />
                         </label>
                         {resolutionError && (
-                          <p className="text-xs text-red-300" role="status" aria-live="polite">{resolutionError}</p>
+                          <p className="text-xs text-red-700" role="status" aria-live="polite">{resolutionError}</p>
                         )}
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
                             disabled={!resolutionVerified || resolvingDelivery}
                             onClick={() => resolveAmbiguousDelivery('DELIVERED')}
-                            className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             {resolvingDelivery
                               ? t('action.resolution.saving')
@@ -1082,7 +1082,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                             type="button"
                             disabled={!resolutionVerified || resolvingDelivery}
                             onClick={() => resolveAmbiguousDelivery('NOT_DELIVERED')}
-                            className="rounded-lg border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="rounded-lg border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             {resolvingDelivery
                               ? t('action.resolution.saving')
@@ -1099,13 +1099,13 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
             )}
 
             {mutationError && (
-              <p className="mb-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs text-red-200" role="alert">
+              <p className="mb-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs text-red-700" role="alert">
                 {mutationError}
               </p>
             )}
 
             <div className="flex items-center justify-between mt-2">
-              <span className="text-[11px] text-slate-600">{timeAgo(action.proposed_at, t)}</span>
+              <span className="text-xs text-muted-foreground">{timeAgo(action.proposed_at, t)}</span>
 
               {/* Action buttons */}
               <div className="flex items-center gap-2">
@@ -1113,7 +1113,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                   <>
                     <button
                       onClick={() => setShowReject(true)}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-red-400 border border-red-500/20 hover:bg-red-500/10 transition-colors"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-red-700 border border-red-500/20 hover:bg-red-500/10 transition-colors"
                     >
                       <XCircle className="h-3 w-3" />
                       {t('action.reject.button')}
@@ -1121,7 +1121,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                     <button
                       onClick={handleApprove}
                       disabled={approving || (emailReview && !emailPayloadAcknowledged)}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-700 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
                     >
                       {approving
                         ? <Loader2 className="h-3 w-3 animate-spin" />
@@ -1146,13 +1146,13 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                 )}
                 {isManualSendRequired && !requiresManualResolution && (
                   <>
-                    <span className="text-[11px] text-amber-400/70 bg-amber-500/5 border border-amber-500/15 px-2 py-0.5 rounded-lg">
+                    <span className="text-xs text-amber-800 bg-amber-500/5 border border-amber-500/15 px-2 py-0.5 rounded-lg">
                       {t('action.manual.awaiting')}
                     </span>
                     <button
                       onClick={handleConfirmManual}
                       disabled={executing}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-700 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
                       title={t('action.manual.confirmTitle')}
                     >
                       {executing
@@ -1171,7 +1171,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                 {isExecuted && (
                   <button
                     onClick={() => setShowOutcome(true)}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 hover:bg-indigo-500/25 transition-colors"
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-primary bg-primary/15 border border-primary/30 hover:bg-primary/25 transition-colors"
                   >
                     <CheckCheck className="h-3 w-3" />
                     {t('action.recordOutcome')}
@@ -1255,27 +1255,27 @@ function RecommendedActionHero({ recommendation }) {
   return (
     <div className="mb-6 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-5">
       <div className="flex items-center gap-2 mb-2">
-        <Zap className="h-4 w-4 text-emerald-400" />
-        <span className="text-xs font-bold text-emerald-400 uppercase tracking-wide">{t('action.recommended.title')}</span>
+        <Zap className="h-4 w-4 text-emerald-700" />
+        <span className="text-xs font-bold text-emerald-700 uppercase tracking-wide">{t('action.recommended.title')}</span>
       </div>
-      <p className="text-sm font-semibold text-white mb-1">{action.message || recommendation.type}</p>
-      <p className="text-xs text-slate-400 mb-3 leading-relaxed">
-        <strong className="text-slate-300">{t('action.whyNow')}: </strong>{recommendation.why_now}
+      <p className="text-sm font-semibold text-foreground mb-1">{action.message || recommendation.type}</p>
+      <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
+        <strong className="text-foreground">{t('action.whyNow')}: </strong>{recommendation.why_now}
       </p>
       {recommendation.evidence_it_addresses && (
-        <p className="text-xs text-slate-500 mb-3">
-          <strong className="text-slate-400">{t('action.recommended.addresses')}: </strong>{recommendation.evidence_it_addresses}
+        <p className="text-xs text-muted-foreground mb-3">
+          <strong className="text-muted-foreground">{t('action.recommended.addresses')}: </strong>{recommendation.evidence_it_addresses}
         </p>
       )}
-      <div className="flex items-center gap-4 text-[11px] text-slate-500 mb-3">
-        <span>{t('action.recommended.effort')}: <strong className="text-slate-400">{recommendation.estimated_effort}</strong></span>
-        <span>{t('action.recommended.risk')}: <strong className="text-slate-400">{recommendation.risk_level}</strong></span>
-        <span>{t('action.recommended.expected')}: <strong className="text-slate-400">{recommendation.expected_outcome}</strong></span>
+      <div className="flex items-center gap-4 text-xs text-muted-foreground mb-3">
+        <span>{t('action.recommended.effort')}: <strong className="text-muted-foreground">{recommendation.estimated_effort}</strong></span>
+        <span>{t('action.recommended.risk')}: <strong className="text-muted-foreground">{recommendation.risk_level}</strong></span>
+        <span>{t('action.recommended.expected')}: <strong className="text-muted-foreground">{recommendation.expected_outcome}</strong></span>
       </div>
       {action.url && (
         <Link
           to={action.url}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-sm text-emerald-300 hover:bg-emerald-500/30 transition-colors"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-sm text-emerald-700 hover:bg-emerald-500/30 transition-colors"
         >
           {t('action.recommended.start')} <ArrowRight className="h-3.5 w-3.5" />
         </Link>
@@ -1422,23 +1422,23 @@ export default function ActionCenterPage() {
   )
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 xl:px-8 py-8">
 
         {/* Header */}
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-2">
-            <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/20 p-2.5">
-              <ClipboardList className="h-5 w-5 text-indigo-400" />
+            <div className="rounded-xl bg-primary/10 border border-primary/20 p-2.5">
+              <ClipboardList className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-white">{t('action.title')}</h1>
-              <p className="text-sm text-slate-500">{t('action.subtitle')}</p>
+              <h1 className="text-xl font-bold text-foreground">{t('action.title')}</h1>
+              <p className="text-sm text-muted-foreground">{t('action.subtitle')}</p>
             </div>
             <button
               onClick={load}
               disabled={loading}
-              className="ml-auto p-2 rounded-lg hover:bg-white/5 text-slate-500 hover:text-white transition-colors"
+              className="ml-auto p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
               title={t('common.refresh')}
               aria-label={t('common.refresh')}
             >
@@ -1448,7 +1448,7 @@ export default function ActionCenterPage() {
             <button
               onClick={handleSyncFromState}
               disabled={syncing}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-emerald-700 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
               title={t('action.sync.title')}
             >
               {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
@@ -1457,17 +1457,17 @@ export default function ActionCenterPage() {
           </div>
 
           {/* Info strip */}
-          <div className="flex items-start gap-2 mt-3 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/8">
-            <Info className="h-4 w-4 text-slate-500 mt-0.5 shrink-0" />
-            <p className="text-xs text-slate-500 leading-relaxed">
+          <div className="flex items-start gap-2 mt-3 px-4 py-3 rounded-xl bg-muted border border-border">
+            <Info className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
+            <p className="text-xs text-muted-foreground leading-relaxed">
               {t('action.safety.description')}
-              <strong className="text-slate-400"> {t('action.safety.approval')}</strong>
+              <strong className="text-muted-foreground"> {t('action.safety.approval')}</strong>
             </p>
           </div>
         </div>
 
         {loadFailures.length > 0 && (
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm text-amber-800" role="alert">
             <span>
               {loadFailures.length === 4
                 ? t('action.error.load')
@@ -1482,13 +1482,13 @@ export default function ActionCenterPage() {
         )}
 
         {mutationFailureAlert && (
-          <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-100" role="alert">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-300" aria-hidden="true" />
+          <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-700" role="alert">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
             <span className="min-w-0 flex-1 break-words">{mutationFailureAlert}</span>
             <button
               type="button"
               onClick={() => setMutationFailureAlert('')}
-              className="rounded p-1 text-red-200/70 hover:bg-red-500/10 hover:text-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+              className="rounded p-1 text-red-700 hover:bg-red-500/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
               aria-label={t('common.dismiss')}
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1500,8 +1500,8 @@ export default function ActionCenterPage() {
         {syncResult && (
           <div className={`mb-4 p-3 rounded-xl border text-xs flex items-center gap-2 ${
             syncResult.ok
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-              : 'bg-red-500/10 border-red-500/20 text-red-400'
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700'
+              : 'bg-red-500/10 border-red-500/20 text-red-700'
           }`}>
             {syncResult.ok ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
             {syncResult.ok
@@ -1536,17 +1536,17 @@ export default function ActionCenterPage() {
 
         {/* Routing update — shown after outcome recorded */}
         {updatedRoute && (
-          <div className="mb-6 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4 flex items-start gap-3">
-            <RefreshCw className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
+          <div className="mb-6 rounded-xl border border-primary/25 bg-primary/5 p-4 flex items-start gap-3">
+            <RefreshCw className="h-4 w-4 text-primary mt-0.5 shrink-0" />
             <div className="flex-1">
-              <p className="text-xs font-bold text-indigo-400 mb-0.5">{t('action.routing.updated')}</p>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs font-bold text-primary mb-0.5">{t('action.routing.updated')}</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
                 {t('action.routing.basedOnOutcome')}{' '}
-                {t('action.routing.nextStep')}: <span className="text-white font-medium">{updatedRoute.action}</span>
+                {t('action.routing.nextStep')}: <span className="text-foreground font-medium">{updatedRoute.action}</span>
                 {updatedRoute.reason && ` — ${updatedRoute.reason}`}
               </p>
             </div>
-            <button onClick={() => setUpdatedRoute(null)} className="text-slate-600 hover:text-slate-400">
+            <button onClick={() => setUpdatedRoute(null)} className="text-muted-foreground hover:text-muted-foreground">
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -1556,45 +1556,45 @@ export default function ActionCenterPage() {
         {stateActions.length > 0 && (
           <section className="mb-8">
             <div className="flex items-center gap-2 mb-3">
-              <Zap className="h-4 w-4 text-emerald-400" />
-              <h2 className="text-sm font-semibold text-white">{t('action.state.heading')}</h2>
-              <span className="text-[11px] text-slate-500 ml-auto">{t('action.state.autoDerived')}</span>
+              <Zap className="h-4 w-4 text-emerald-700" />
+              <h2 className="text-sm font-semibold text-foreground">{t('action.state.heading')}</h2>
+              <span className="text-xs text-muted-foreground ml-auto">{t('action.state.autoDerived')}</span>
             </div>
             <div className="space-y-2">
               {stateActions.map(action => {
                 const priorityStyle = {
                   CRITICAL: 'border-red-500/25 bg-red-500/5',
                   HIGH:     'border-amber-500/20 bg-amber-500/5',
-                  MEDIUM:   'border-indigo-500/15 bg-indigo-500/5',
-                  LOW:      'border-white/8 bg-white/[0.02]',
-                }[action.priority] || 'border-white/8 bg-white/[0.02]'
+                  MEDIUM:   'border-primary/15 bg-primary/5',
+                  LOW:      'border-border bg-muted',
+                }[action.priority] || 'border-border bg-muted'
                 const priorityTextStyle = {
-                  CRITICAL: 'text-red-400',
-                  HIGH:     'text-amber-400',
-                  MEDIUM:   'text-indigo-400',
-                  LOW:      'text-slate-500',
-                }[action.priority] || 'text-slate-500'
+                  CRITICAL: 'text-red-700',
+                  HIGH:     'text-amber-800',
+                  MEDIUM:   'text-primary',
+                  LOW:      'text-muted-foreground',
+                }[action.priority] || 'text-muted-foreground'
                 return (
                   <div key={action.id} className={`rounded-xl border p-4 flex items-start gap-3 ${priorityStyle}`}>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className={`text-[10px] font-bold uppercase tracking-wide ${priorityTextStyle}`}>
+                        <span className={`text-xs font-bold uppercase tracking-wide ${priorityTextStyle}`}>
                           {t(`action.priority.${String(action.priority || 'LOW').toLowerCase()}`)}
                         </span>
-                        <span className="text-[10px] text-slate-600">{action.type?.replace(/_/g, ' ')}</span>
+                        <span className="text-xs text-muted-foreground">{action.type?.replace(/_/g, ' ')}</span>
                         {action.phase_order && (
-                          <span className="text-[10px] text-slate-600 ml-auto">{t('action.phase', { phase: action.phase_order })}</span>
+                          <span className="text-xs text-muted-foreground ml-auto">{t('action.phase', { phase: action.phase_order })}</span>
                         )}
                       </div>
-                      <p className="text-sm font-semibold text-white mb-0.5">{action.title}</p>
+                      <p className="text-sm font-semibold text-foreground mb-0.5">{action.title}</p>
                       {action.description && (
-                        <p className="text-xs text-slate-400 leading-relaxed">{action.description}</p>
+                        <p className="text-xs text-muted-foreground leading-relaxed">{action.description}</p>
                       )}
                     </div>
                     {action.url && (
                       <Link
                         to={action.url}
-                        className="shrink-0 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 transition-colors flex items-center gap-1"
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-muted border border-border text-xs text-foreground hover:bg-muted transition-colors flex items-center gap-1"
                       >
                         {t('action.go')} <ArrowRight className="h-3 w-3" />
                       </Link>
@@ -1609,37 +1609,37 @@ export default function ActionCenterPage() {
         {/* Pending actions */}
         <section className="mb-8">
           <div className="flex items-center gap-2 mb-3">
-            <Clock className="h-4 w-4 text-amber-400" />
-            <h2 className="text-sm font-semibold text-white">{t('action.pending.heading')}</h2>
+            <Clock className="h-4 w-4 text-amber-800" />
+            <h2 className="text-sm font-semibold text-foreground">{t('action.pending.heading')}</h2>
             {pendingCount > 0 && (
-              <span className="ml-1 text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full">
+              <span className="ml-1 text-xs font-bold text-amber-800 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full">
                 {pendingCount}
               </span>
             )}
           </div>
 
         {loading && pendingCount === 0 ? (
-            <div className="flex items-center gap-2 py-8 justify-center text-slate-600">
+            <div className="flex items-center gap-2 py-8 justify-center text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin" />
               <span className="text-sm">{t('action.loading')}</span>
             </div>
           ) : pendingLoadFailed && pendingCount === 0 ? (
-            <p className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-4 text-sm text-amber-200" role="status">
+            <p className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-4 text-sm text-amber-800" role="status">
               {t('action.error.sourceUnavailable')}
             </p>
           ) : pendingCount === 0 && postJourneyProposal ? (
-            <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-5">
+            <div className="rounded-xl border border-primary/25 bg-primary/5 p-5">
               <div className="flex items-start gap-3">
-                <Zap className="h-5 w-5 text-indigo-300 mt-0.5 shrink-0" />
+                <Zap className="h-5 w-5 text-primary mt-0.5 shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-indigo-300 uppercase tracking-wider mb-1">
+                  <p className="text-xs font-semibold text-primary uppercase tracking-wider mb-1">
                     {t('action.proposal.heading')}
                   </p>
-                  <p className="text-sm font-semibold text-white">
+                  <p className="text-sm font-semibold text-foreground">
                     {postJourneyProposal.title || postJourneyProposal.message || t('action.proposal.defaultTitle')}
                   </p>
                   {(postJourneyProposal.why_now || postJourneyProposal.description) && (
-                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                    <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                       {postJourneyProposal.why_now || postJourneyProposal.description}
                     </p>
                   )}
@@ -1647,13 +1647,13 @@ export default function ActionCenterPage() {
                     <button
                       onClick={handleSyncFromState}
                       disabled={syncing}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-xs text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/20 border border-primary/30 text-xs text-primary hover:bg-primary/30 disabled:opacity-40"
                     >
                       {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />}
                       {t('action.proposal.createApproval')}
                     </button>
                     {postJourneyProposal.url && (
-                      <Link to={postJourneyProposal.url} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10">
+                      <Link to={postJourneyProposal.url} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-muted border border-border text-xs text-foreground hover:bg-muted">
                         {t('action.proposal.openContext')} <ArrowRight className="h-3 w-3" />
                       </Link>
                     )}
@@ -1662,13 +1662,13 @@ export default function ActionCenterPage() {
               </div>
             </div>
           ) : pendingCount === 0 ? (
-            <div className="rounded-xl border border-white/8 bg-white/[0.02] p-8 text-center">
-              <CheckCircle2 className="h-10 w-10 text-slate-700 mx-auto mb-3" />
-              <p className="text-sm font-medium text-slate-500 mb-1">{t('action.empty.title')}</p>
-              <p className="text-xs text-slate-600 max-w-xs mx-auto">
+            <div className="rounded-xl border border-border bg-muted p-8 text-center">
+              <CheckCircle2 className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
+              <p className="text-sm font-medium text-muted-foreground mb-1">{t('action.empty.title')}</p>
+              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
                 {t('action.empty.description')}
               </p>
-              <Link to="/dashboard" className="inline-flex items-center gap-1 mt-4 text-xs text-indigo-400 hover:text-indigo-300">
+              <Link to="/dashboard" className="inline-flex items-center gap-1 mt-4 text-xs text-primary hover:text-primary">
                 {t('action.empty.openJourney')} <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
@@ -1692,14 +1692,14 @@ export default function ActionCenterPage() {
             onClick={() => setShowHistory(v => !v)}
             className="w-full flex items-center gap-2 mb-3 group"
           >
-            <Activity className="h-4 w-4 text-slate-500" />
-            <h2 className="text-sm font-semibold text-slate-400 group-hover:text-white transition-colors">
+            <Activity className="h-4 w-4 text-muted-foreground" />
+            <h2 className="text-sm font-semibold text-muted-foreground group-hover:text-foreground transition-colors">
               {t('action.history.heading')}
             </h2>
             {historyMeta.total > 0 && (
-              <span className="text-[11px] text-slate-600 ml-1">{t('action.history.count', { count: historyMeta.total })}</span>
+              <span className="text-xs text-muted-foreground ml-1">{t('action.history.count', { count: historyMeta.total })}</span>
             )}
-            <div className="ml-auto text-slate-600 group-hover:text-slate-400">
+            <div className="ml-auto text-muted-foreground group-hover:text-muted-foreground">
               {showHistory ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </div>
           </button>
@@ -1712,13 +1712,13 @@ export default function ActionCenterPage() {
                   value={historySearch}
                   onChange={e => { setHistorySearch(e.target.value); setHistoryPage(1) }}
                   placeholder={t('action.history.searchPlaceholder')}
-                  className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none"
+                  className="rounded border border-border bg-muted px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
                 />
                 <select
                   aria-label={t('action.history.filterStatus')}
                   value={historyStatus}
                   onChange={e => { setHistoryStatus(e.target.value); setHistoryPage(1) }}
-                  className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-300 focus:outline-none"
+                  className="rounded border border-border bg-muted px-2 py-1.5 text-xs text-foreground focus:outline-none"
                 >
                   <option value="">{t('action.history.allStatuses')}</option>
                   {Object.entries(HISTORY_STATUS_META).map(([status, meta]) => (
@@ -1729,7 +1729,7 @@ export default function ActionCenterPage() {
                   aria-label={t('action.history.sort')}
                   value={historySort}
                   onChange={e => { setHistorySort(e.target.value); setHistoryPage(1) }}
-                  className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-300 focus:outline-none"
+                  className="rounded border border-border bg-muted px-2 py-1.5 text-xs text-foreground focus:outline-none"
                 >
                   <option value="newest">{t('action.history.newest')}</option>
                   <option value="oldest">{t('action.history.oldest')}</option>
@@ -1737,9 +1737,9 @@ export default function ActionCenterPage() {
                 </select>
               </div>
               {historyLoadFailed && activeHistory.length === 0 ? (
-                <p className="rounded-lg border border-amber-500/20 bg-amber-500/[0.06] px-3 py-3 text-xs text-amber-200" role="status">{t('action.error.sourceUnavailable')}</p>
+                <p className="rounded-lg border border-amber-500/20 bg-amber-500/[0.06] px-3 py-3 text-xs text-amber-800" role="status">{t('action.error.sourceUnavailable')}</p>
               ) : activeHistory.length === 0 ? (
-                <p className="text-xs text-slate-600 py-4 text-center">{t('action.history.empty')}</p>
+                <p className="text-xs text-muted-foreground py-4 text-center">{t('action.history.empty')}</p>
               ) : (
                 activeHistory.map(action => (
                   <ActionCard
@@ -1751,11 +1751,11 @@ export default function ActionCenterPage() {
                 ))
               )}
               {historyMeta.pages > 1 && (
-                <div className="flex items-center justify-between pt-2 text-xs text-slate-500">
+                <div className="flex items-center justify-between pt-2 text-xs text-muted-foreground">
                   <button
                     onClick={() => setHistoryPage(current => Math.max(current - 1, 1))}
                     disabled={!historyMeta.has_previous}
-                    className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="rounded border border-border px-2.5 py-1.5 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {t('common.previous')}
                   </button>
@@ -1763,7 +1763,7 @@ export default function ActionCenterPage() {
                   <button
                     onClick={() => setHistoryPage(current => current + 1)}
                     disabled={!historyMeta.has_next}
-                    className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="rounded border border-border px-2.5 py-1.5 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {t('common.next')}
                   </button>

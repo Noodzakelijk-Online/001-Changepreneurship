@@ -39,6 +39,8 @@ import pkgutil
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
+from src.utils.exact_amount import public_amount
 from typing import Any
 
 from sqlalchemy import case, select, text
@@ -364,6 +366,8 @@ class DataPrivacyService:
             return value.isoformat()
         if isinstance(value, Decimal):
             return str(value)
+        if isinstance(value, Fraction):
+            return public_amount(value)
         if isinstance(value, bytes):
             return '[binary data omitted]'
         if isinstance(value, list):

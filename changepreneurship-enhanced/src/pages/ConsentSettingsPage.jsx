@@ -56,11 +56,11 @@ export default function ConsentSettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="max-w-xl mx-auto px-4 py-10 space-y-6">
         <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 p-2.5">
-            <Shield className="h-5 w-5 text-blue-400" />
+          <div className="rounded-xl bg-primary/10 border border-primary/20 p-2.5">
+            <Shield className="h-5 w-5 text-primary" />
           </div>
           <div>
             <h1 className="text-xl font-bold text-white">{t('consent.title')}</h1>
@@ -68,17 +68,17 @@ export default function ConsentSettingsPage() {
           </div>
         </div>
 
-        {msg && <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 rounded-lg">{msg}</p>}
+        {msg && <p className="text-xs text-emerald-700 bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 rounded-lg">{msg}</p>}
 
         {loading ? (
-          <div className="flex items-center gap-2 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" /></div>
+          <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /></div>
         ) : (
           <div className="space-y-2">
             {CATEGORIES.map(cat => {
               const categoryStatus = status[cat.key]
               const granted = categoryStatus === true || categoryStatus === 'GRANTED' || categoryStatus?.granted === true
               return (
-                <div key={cat.key} className="flex items-start gap-3 rounded-xl border border-white/8 bg-white/[0.03] p-4">
+                <div key={cat.key} className="flex items-start gap-3 rounded-xl border border-border bg-muted p-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-0.5">
                     <p className="text-sm font-medium text-white">{t(`${cat.label}.label`)}</p>
@@ -93,8 +93,8 @@ export default function ConsentSettingsPage() {
                     disabled={cat.required || saving === cat.key}
                     className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-40 ${
                       granted
-                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400 hover:bg-red-500/10 hover:border-red-500/20 hover:text-red-400'
-                        : 'bg-white/5 border-white/10 text-slate-500 hover:bg-indigo-500/10 hover:border-indigo-500/20 hover:text-indigo-400'
+                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700 hover:bg-red-500/10 hover:border-red-500/20 hover:text-red-700'
+                        : 'bg-muted border-border text-muted-foreground hover:bg-primary/10 hover:border-primary/20 hover:text-primary'
                     }`}
                   >
                     {saving === cat.key

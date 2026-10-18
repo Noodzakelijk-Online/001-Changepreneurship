@@ -479,10 +479,13 @@ def get_venture_workspace():
     # Post-journey roadmap preview (non-blocking)
     roadmap_preview = None
     try:
-        from src.services.post_journey_roadmap_service import PostJourneyRoadmapService
+        from src.services.post_journey_decision_service import PostJourneyDecisionService
         from src.services.venture_state_service import VentureStateService
         _state = VentureStateService().get_or_compute(uid)
-        roadmap_preview = PostJourneyRoadmapService().build(uid, _state)
+        # Reuse the canonical decision's mode-specific roadmap. In-progress
+        # journeys intentionally have none; never invent an operations plan.
+        decision = PostJourneyDecisionService().compute(uid, state=_state)
+        roadmap_preview = decision.get('next_30_60_90')
     except Exception:
         pass
 

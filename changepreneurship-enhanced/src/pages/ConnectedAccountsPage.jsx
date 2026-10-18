@@ -93,21 +93,21 @@ export default function ConnectedAccountsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="max-w-2xl mx-auto px-4 py-10">
         <div className="flex items-center gap-3 mb-8">
-          <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/20 p-2.5">
-            <Link2 className="h-5 w-5 text-indigo-400" />
+          <div className="rounded-xl bg-primary/10 border border-primary/20 p-2.5">
+            <Link2 className="h-5 w-5 text-primary" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white">{t('connections.title')}</h1>
-            <p className="text-sm text-slate-500">{t('connections.subtitle')}</p>
+            <h1 className="text-xl font-bold text-foreground">{t('connections.title')}</h1>
+            <p className="text-sm text-muted-foreground">{t('connections.subtitle')}</p>
           </div>
         </div>
 
         {loadError && (
-          <div className="mb-4 flex items-start gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-4 text-red-200" role="alert">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <div className="mb-4 flex items-start gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-4 text-red-700" role="alert">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
             <div className="min-w-0 flex-1">
               <p className="break-words text-sm">{loadError}</p>
               <button
@@ -123,23 +123,23 @@ export default function ConnectedAccountsPage() {
           </div>
         )}
         {notice && (
-          <p className="mb-4 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-sm text-emerald-200" role="status" aria-live="polite">
+          <p className="mb-4 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-sm text-emerald-700" role="status" aria-live="polite">
             {notice}
           </p>
         )}
 
         {loading ? (
-          <div className="flex items-center gap-2 text-slate-600" role="status" aria-live="polite">
+          <div className="flex items-center gap-2 text-muted-foreground" role="status" aria-live="polite">
             <Loader2 className="h-5 w-5 animate-spin" />
             {t('connections.loading')}
           </div>
         ) : loadError && connections.length === 0 ? null : (
           <div className="space-y-3">
             {connections.length === 0 ? (
-              <div className="rounded-xl border border-white/8 bg-white/[0.03] p-6 text-center">
-                <Link2 className="h-8 w-8 text-slate-700 mx-auto mb-2" />
-                <p className="text-sm text-slate-500">{t('connections.empty.title')}</p>
-                <p className="text-xs text-slate-600 mt-1">{t('connections.empty.description')}</p>
+              <div className="rounded-xl border border-border bg-muted p-6 text-center">
+                <Link2 className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                <p className="text-sm text-muted-foreground">{t('connections.empty.title')}</p>
+                <p className="text-xs text-muted-foreground mt-1">{t('connections.empty.description')}</p>
               </div>
             ) : (
               connections.map(conn => {
@@ -150,24 +150,24 @@ export default function ConnectedAccountsPage() {
                   || conn.external_account_email
                   || conn.smtp_username
                 return (
-                  <div key={conn.id} className="flex items-center gap-3 rounded-xl border border-white/8 bg-white/[0.03] p-4">
-                    <div className="rounded-lg bg-white/5 p-2 shrink-0">
-                      <IconComp className="h-4 w-4 text-slate-400" />
+                  <div key={conn.id} className="flex items-center gap-3 rounded-xl border border-border bg-muted p-4">
+                    <div className="rounded-lg bg-muted p-2 shrink-0">
+                      <IconComp className="h-4 w-4 text-muted-foreground" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-white">{platformLabel}</p>
-                      {accountIdentifier && <p className="truncate text-xs text-slate-500">{accountIdentifier}</p>}
+                      <p className="text-sm font-medium text-foreground">{platformLabel}</p>
+                      {accountIdentifier && <p className="truncate text-xs text-muted-foreground">{accountIdentifier}</p>}
                     </div>
                     <div className="flex items-center gap-2">
                       {conn.is_active
-                        ? <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-label={t('connections.status.active')} />
-                        : <XCircle className="h-4 w-4 text-red-500" aria-label={t('connections.status.inactive')} />}
+                        ? <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-label={t('connections.status.active')} />
+                        : <XCircle className="h-4 w-4 text-red-700" aria-label={t('connections.status.inactive')} />}
                       <button
                         type="button"
                         onClick={() => revoke(conn.id)}
                         disabled={revokingId !== null}
                         aria-label={t('connections.revokeLabel', { platform: platformLabel })}
-                        className="inline-flex items-center gap-1 text-xs text-red-400 underline underline-offset-2 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center gap-1 text-xs text-red-700 underline underline-offset-2 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {revokingId === conn.id && <Loader2 className="h-3 w-3 animate-spin" />}
                         {revokingId === conn.id ? t('connections.revoking') : t('connections.revoke')}
@@ -183,18 +183,18 @@ export default function ConnectedAccountsPage() {
                   type="button"
                   onClick={() => loadConnections(page - 1)}
                   disabled={loading || revokingId !== null || !pagination.hasPrevious}
-                  className="min-h-11 rounded-md border border-white/10 px-3 py-2 text-slate-300 hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="min-h-11 rounded-md border border-border px-3 py-2 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {t('common.previous')}
                 </button>
-                <span className="text-slate-500" role="status" aria-live="polite">
+                <span className="text-muted-foreground" role="status" aria-live="polite">
                   {t('common.pageOf', { page: pagination.page, totalPages: pagination.totalPages })}
                 </span>
                 <button
                   type="button"
                   onClick={() => loadConnections(page + 1)}
                   disabled={loading || revokingId !== null || !pagination.hasNext}
-                  className="min-h-11 rounded-md border border-white/10 px-3 py-2 text-slate-300 hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="min-h-11 rounded-md border border-border px-3 py-2 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {t('common.next')}
                 </button>

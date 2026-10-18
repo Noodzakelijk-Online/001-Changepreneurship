@@ -451,6 +451,8 @@ services:
       BASE_URL: http://frontend-e2e
       PLAYWRIGHT_ARTIFACT_DIR: /app/playwright-report
       PLAYWRIGHT_TEST_RESULTS_DIR: /app/test-results
+      # This service only targets the disposable, internal E2E stack.
+      CP_FIRST_VALUE_QA_DISPOSABLE: "true"
       CI: "true"
     volumes:
       - ./playwright/tests:/app/tests:ro
