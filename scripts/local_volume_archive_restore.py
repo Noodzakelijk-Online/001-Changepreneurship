@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Inspect or restore a Changepreneurship Windows DPAPI volume archive.
+"""Inspect or restore a Changepreneurship volume archive.
 
-The encrypted archive contains a gzip-compressed tar of a Docker volume. It is
-protected with Windows DPAPI CurrentUser scope and is decryptable only under the
-Windows user profile that created it. Restore always targets a new Docker volume;
-an existing volume is never overwritten.
+The helper supports legacy Windows DPAPI archives and portable AES-256-GCM
+archives. Portable archives require both XOR key-share files. Restore always
+targets a new Docker volume; an existing volume is never overwritten.
 """
 
 from __future__ import annotations
@@ -25,8 +24,15 @@ import tarfile
 import time
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 
 MAGIC = b"CP-DPAPI-VOLUME-ARCHIVE\x00\x01"
+PORTABLE_MAGIC = b"CP-AESGCM-VOLUME-ARCHIVE\x00\x01"
+PORTABLE_AAD = b"Changepreneurship/local-volume-archive/aes-gcm/v1"
+AES_GCM_NONCE_SIZE = 12
+AES_GCM_TAG_SIZE = 16
 OPTIONAL_ENTROPY = b"Changepreneurship/local-volume-archive/v1"
 DPAPI_UI_FORBIDDEN = 0x1
 VOLUME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -104,9 +110,7 @@ def _safe_archive_members(archive: bytes) -> list[tarfile.TarInfo]:
     return members
 
 
-def _open_archive(path: Path) -> tuple[dict[str, Any], bytes, list[tarfile.TarInfo]]:
-    encrypted = path.read_bytes()
-    plain = _dpapi_unprotect(encrypted)
+def _parse_plaintext(plain: bytes) -> tuple[dict[str, Any], bytes, list[tarfile.TarInfo]]:
     if not plain.startswith(MAGIC) or len(plain) < len(MAGIC) + 4:
         raise ValueError("The archive header is invalid.")
 
@@ -131,6 +135,57 @@ def _open_archive(path: Path) -> tuple[dict[str, Any], bytes, list[tarfile.TarIn
         raise ValueError("The decrypted archive checksum does not match.")
     members = _safe_archive_members(archive)
     return metadata, archive, members
+
+
+def _read_key_share(value: str) -> bytes:
+    normalized = value.strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", normalized):
+        raise ValueError("Each portable key-share file must contain exactly 64 hexadecimal characters.")
+    return bytes.fromhex(normalized)
+
+
+def _reconstruct_key(share_a: str, share_b: str) -> bytes:
+    first = _read_key_share(share_a)
+    second = _read_key_share(share_b)
+    return bytes(left ^ right for left, right in zip(first, second, strict=True))
+
+
+def _decrypt_portable_payload(encrypted: bytes, share_a: str, share_b: str) -> bytes:
+    minimum_length = len(PORTABLE_MAGIC) + AES_GCM_NONCE_SIZE + AES_GCM_TAG_SIZE
+    if not encrypted.startswith(PORTABLE_MAGIC) or len(encrypted) < minimum_length:
+        raise ValueError("The portable archive header is invalid or truncated.")
+
+    key = _reconstruct_key(share_a, share_b)
+    nonce_start = len(PORTABLE_MAGIC)
+    nonce_end = nonce_start + AES_GCM_NONCE_SIZE
+    try:
+        return AESGCM(key).decrypt(nonce=encrypted[nonce_start:nonce_end], data=encrypted[nonce_end:], associated_data=PORTABLE_AAD)
+    except InvalidTag as exc:
+        raise ValueError("The key shares do not match this archive or its authentication check failed.") from exc
+
+
+def _open_archive_bytes(
+    encrypted: bytes,
+    share_a: str | None = None,
+    share_b: str | None = None,
+) -> tuple[dict[str, Any], bytes, list[tarfile.TarInfo]]:
+    if encrypted.startswith(PORTABLE_MAGIC):
+        if share_a is None or share_b is None:
+            raise ValueError("Portable AES-GCM archives require both --key-share-a and --key-share-b.")
+        plain = _decrypt_portable_payload(encrypted, share_a, share_b)
+    else:
+        if share_a is not None or share_b is not None:
+            raise ValueError("Key-share files apply only to portable AES-GCM archives.")
+        plain = _dpapi_unprotect(encrypted)
+    return _parse_plaintext(plain)
+
+
+def _open_archive(
+    path: Path,
+    share_a: str | None = None,
+    share_b: str | None = None,
+) -> tuple[dict[str, Any], bytes, list[tarfile.TarInfo]]:
+    return _open_archive_bytes(path.read_bytes(), share_a, share_b)
 
 
 def _run(args: list[str], *, timeout: int = 120, data: bytes | None = None) -> bytes:
@@ -234,13 +289,19 @@ def _verify_service(metadata: dict[str, Any], members: list[tarfile.TarInfo], vo
         raise RuntimeError(f"The isolated {metadata['kind']} restore did not become ready.")
 
 
-def _restore(path: Path, volume: str, timeout: int) -> tuple[dict[str, Any], list[tarfile.TarInfo]]:
+def _restore(
+    path: Path,
+    volume: str,
+    timeout: int,
+    share_a: str | None = None,
+    share_b: str | None = None,
+) -> tuple[dict[str, Any], list[tarfile.TarInfo]]:
     if not VOLUME_NAME_RE.fullmatch(volume):
         raise ValueError("The target Docker volume name is invalid.")
     if _volume_exists(volume):
         raise ValueError("The target Docker volume already exists; refusing to overwrite it.")
 
-    metadata, archive, members = _open_archive(path)
+    metadata, archive, members = _open_archive(path, share_a, share_b)
     created_volume = _run(["docker", "volume", "create", volume], timeout=timeout).decode().strip()
     if created_volume != volume:
         raise RuntimeError("Docker did not create the exact requested target volume.")
@@ -277,18 +338,26 @@ def _restore(path: Path, volume: str, timeout: int) -> tuple[dict[str, Any], lis
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("inspect", "restore", "verify"))
-    parser.add_argument("archive", type=Path, help="DPAPI-protected .tar.gz.dpapi archive")
+    parser.add_argument("archive", type=Path, help="DPAPI-protected or portable AES-GCM archive")
     parser.add_argument("--volume", help="new target Docker volume name for restore mode")
     parser.add_argument("--timeout", type=int, default=180, help="Docker command timeout in seconds")
+    parser.add_argument("--key-share-a", type=Path, help="local file containing portable recovery key share A")
+    parser.add_argument("--key-share-b", type=Path, help="local file containing portable recovery key share B")
     args = parser.parse_args()
 
     try:
+        if bool(args.key_share_a) != bool(args.key_share_b):
+            parser.error("portable restore requires both --key-share-a and --key-share-b")
+        share_a = args.key_share_a.read_text(encoding="ascii") if args.key_share_a else None
+        share_b = args.key_share_b.read_text(encoding="ascii") if args.key_share_b else None
+
         if args.mode == "inspect":
-            metadata, encrypted_archive, members = _open_archive(args.archive)
+            metadata, encrypted_archive, members = _open_archive(args.archive, share_a, share_b)
             print(
                 json.dumps(
                     {
                         "metadata": metadata,
+                        "format": "aes-256-gcm" if args.archive.read_bytes().startswith(PORTABLE_MAGIC) else "windows-dpapi",
                         "encrypted_file_bytes": args.archive.stat().st_size,
                         "encrypted_file_sha256": hashlib.sha256(args.archive.read_bytes()).hexdigest(),
                         "tar_entries": len(members),
@@ -302,7 +371,7 @@ def main() -> int:
             volume = "cp-archive-verify-" + secrets.token_hex(6)
             created = False
             try:
-                metadata, members = _restore(args.archive, volume, args.timeout)
+                metadata, members = _restore(args.archive, volume, args.timeout, share_a, share_b)
                 created = True
                 consumers = subprocess.run(
                     ["docker", "ps", "-a", "--filter", f"volume={volume}", "--format", "{{.Names}}"],
@@ -324,7 +393,7 @@ def main() -> int:
 
         if not args.volume:
             parser.error("restore mode requires --volume with a new target name")
-        metadata, _ = _restore(args.archive, args.volume, args.timeout)
+        metadata, _ = _restore(args.archive, args.volume, args.timeout, share_a, share_b)
         print(
             json.dumps(
                 {
@@ -343,3 +412,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
