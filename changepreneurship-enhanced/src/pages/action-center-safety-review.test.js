@@ -13,9 +13,9 @@ const postApprovalStateAfterExecution = Function(`
   ${source.slice(bannerHelperStart, bannerHelperEnd)}
   return postApprovalStateAfterExecution
 `)();
-const approveHandlerStart = source.indexOf('async function handleApprove()');
+const approveHandlerStart = source.indexOf('async function submitApproval()');
 const approveHandlerEnd = source.indexOf(
-  '\n  async function handleExecute()',
+  '\n  async function submitExecution()',
   approveHandlerStart,
 );
 const approveHandler = source.slice(approveHandlerStart, approveHandlerEnd);
@@ -90,6 +90,11 @@ assert.match(source, /role="alert"[\s\S]*\{mutationError\}/);
 assert.match(source, /role="alert"[\s\S]*\{mutationFailureAlert\}/);
 assert.match(source, /onMutationFailure=\{setMutationFailureAlert\}/);
 assert.match(source, /onMutationFailure\?\.\(message\)/);
+assert.match(source, /COMMITMENT_CONFIRMATION_REQUIRED/);
+assert.match(source, /\/v1\/commitment-gates\/\$\{action\.id\}\/confirm/);
+assert.match(source, /disclosure_version: COMMITMENT_DISCLOSURE_VERSION/);
+assert.match(source, /role="alertdialog" aria-modal="true"/);
+assert.match(source, /disabled=\{!acknowledged \|\| saving\}/);
 assert.equal(isQueueOnlyExecution({ data: { approval_status: 'APPROVED' } }), true);
 assert.equal(isQueueOnlyExecution({ data: { execution_status: 'EXECUTING' } }), true);
 assert.equal(isQueueOnlyExecution({ data: { action: { approval_status: 'EXECUTED' } } }), false);

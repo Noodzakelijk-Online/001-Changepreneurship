@@ -22,13 +22,14 @@ test('client validation explains the replacement file that is safe to retry', ()
   assert.match(tooLarge.nextAction, /smaller PDF or TXT/i)
 })
 
-test('successful analysis points to review and explicit profile save', () => {
+test('successful analysis points to reviewing the already-persisted import', () => {
   const result = buildResumeImportFeedback({ success: true })
 
   assert.equal(result.kind, 'success')
   assert.match(result.message, /stored in your profile/i)
-  assert.match(result.nextAction, /Current Role and Years of Experience/i)
-  assert.match(result.nextAction, /Save Changes/i)
+  assert.match(result.nextAction, /Extracted Signals and Analysis Summary/i)
+  assert.match(result.nextAction, /No extra profile save is needed/i)
+  assert.doesNotMatch(result.nextAction, /Save Changes/)
 })
 
 test('validation and scanner failures distinguish replacement from later retry', () => {
@@ -80,4 +81,12 @@ test('ProfileSettings renders structured feedback and blocks ambiguous re-upload
   assert.match(profileSource, /if \(resumeFeedback\?\.kind === 'ambiguous_network'\) \{[\s\S]*?return;/)
   assert.match(profileSource, /data-testid=\{`resume-import-feedback-\$\{resumeFeedback\.kind\}`\}/)
   assert.match(profileSource, /globalThis\.location\?\.reload\(\)/)
+})
+
+test('background page uses the real account route instead of an unsupported profile save', () => {
+  assert.match(profileSource, /to="\/account-settings"/)
+  assert.match(profileSource, /<h1>/)
+  assert.doesNotMatch(profileSource, /updateEntrepreneurProfile\(|Profile updated successfully/)
+  assert.match(profileSource, /Earlier notes from this session/)
+  assert.match(profileSource, /profileLoadError && <div role="alert"/)
 })

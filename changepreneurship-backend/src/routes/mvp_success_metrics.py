@@ -1,11 +1,16 @@
 """Routes for commercial sustainability and user-impact metrics."""
 
 from flask import Blueprint, jsonify, request
+from sqlalchemy.exc import IntegrityError
 
+from src.models.assessment import db
+from src.models.data_consent_log import CATEGORY_OUTCOME_AGGREGATE, get_user_consent_status
+from src.models.mvp_infrastructure import UserAction as MVPUserAction
 from src.models.mvp_metrics import (
     HardBlockerMetric,
     MeaningfulActivityEvent,
     MeteredRevenueEvent,
+    PreventedHarmRecord,
     ReadinessSnapshot,
     VentureContinuationStatus,
 )
@@ -18,8 +23,10 @@ from src.services.mvp_success_metrics import (
     VentureContinuationService,
 )
 from src.utils.auth import verify_session_token
+from src.utils.limiter import authenticated_user_or_ip, limiter
 
 mvp_success_bp = Blueprint("mvp_success_metrics", __name__)
+prevented_harm_bp = Blueprint("prevented_harm", __name__)
 
 
 def _current_user_or_error():
@@ -186,6 +193,73 @@ def hard_blocker_summary():
         return error_response
     days = request.args.get("days", default=30, type=int)
     return jsonify({"success": True, "hard_blocker_summary": HardBlockerMetricsService().summary(days=days)})
+
+
+@prevented_harm_bp.route("/hard-blockers/<int:warning_id>/safer-alternative", methods=["POST"])
+@limiter.limit("20 per hour", key_func=authenticated_user_or_ip)
+def record_completed_safer_alternative(warning_id: int):
+    """Record the owner's explicit safer-action report against their warning."""
+    user, error_response = _current_user_or_error()
+    if error_response:
+        return error_response
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"safer_action_id"}:
+        return jsonify({"error": "A safer_action_id is required."}), 400
+    action_id = data["safer_action_id"]
+    if not isinstance(action_id, int) or isinstance(action_id, bool) or action_id < 1:
+        return jsonify({"error": "safer_action_id must be a positive integer."}), 400
+
+    warning = HardBlockerMetric.query.filter_by(id=warning_id, user_id=user.id).first()
+    if warning is None:
+        return jsonify({"error": "Hard-blocker warning not found."}), 404
+    consent = get_user_consent_status(user.id, for_update=True)
+    if not consent.get(CATEGORY_OUTCOME_AGGREGATE, False):
+        db.session.rollback()
+        return jsonify({"error": "Explicit aggregate impact-reporting consent is required."}), 403
+    warning = HardBlockerMetric.query.filter_by(
+        id=warning_id, user_id=user.id
+    ).with_for_update().first()
+    if warning is None:
+        db.session.rollback()
+        return jsonify({"error": "Hard-blocker warning not found."}), 404
+    if warning.user_reported_external_proceeded is not False:
+        db.session.rollback()
+        return jsonify({"error": "Confirm that the warned action was not taken before recording prevention."}), 409
+
+    safer_action = MVPUserAction.query.filter_by(
+        id=action_id, user_id=user.id
+    ).with_for_update().first()
+    if safer_action is None:
+        db.session.rollback()
+        return jsonify({"error": "Completed safer action not found."}), 404
+    if not safer_action.executed_at or str(safer_action.status).lower() not in {"executed", "completed"}:
+        db.session.rollback()
+        return jsonify({"error": "The safer alternative must be completed before it is recorded."}), 409
+
+    existing = PreventedHarmRecord.query.filter_by(user_id=user.id, warning_id=warning.id).first()
+    if existing:
+        if existing.safer_action_id == safer_action.id:
+            db.session.rollback()
+            return jsonify({"prevented_harm": existing.to_dict(), "replayed": True}), 200
+        db.session.rollback()
+        return jsonify({"error": "A safer alternative is already recorded for this warning."}), 409
+
+    record = PreventedHarmRecord(
+        user_id=user.id,
+        warning_id=warning.id,
+        safer_action_id=safer_action.id,
+        source_kind="SELF_REPORTED",
+    )
+    db.session.add(record)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        existing = PreventedHarmRecord.query.filter_by(user_id=user.id, warning_id=warning.id).first()
+        if existing and existing.safer_action_id == safer_action.id:
+            return jsonify({"prevented_harm": existing.to_dict(), "replayed": True}), 200
+        return jsonify({"error": "A safer alternative is already recorded for this warning."}), 409
+    return jsonify({"prevented_harm": record.to_dict(), "replayed": False}), 201
 
 
 @mvp_success_bp.route("/venture-continuation", methods=["POST"])

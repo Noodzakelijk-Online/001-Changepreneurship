@@ -14,10 +14,10 @@ credit ledger entries (through `CreditAccount` as well as `user_id`).
 | Domain | Primary models | Purpose |
 | --- | --- | --- |
 | Identity and access | `User`, `UserSession`, `EntrepreneurProfile`, `DataConsentLog` | Account identity, sessions, profile, and consent history. |
-| Assessment journey | `Assessment`, `AssessmentResponse`, `OnboardingSnapshot`, `FounderReadinessProfile`, `PhaseGate` | Answers, progress, founder readiness, and phase gating. |
+| Assessment journey | `Assessment`, `AssessmentResponse`, `OnboardingSnapshot`, `FounderReadinessProfile`, `PhaseGate` | Answers, progress, founder readiness, and phase gating. `FounderReadinessProfile` is the versioned canonical founder record; no parallel `FounderRecord` payload is maintained. |
 | Venture record | `VentureRecord`, `EvidenceItem`, `VentureStateSnapshot`, `PhaseInvalidationLog`, `EvidenceLedgerEntry` | Canonical founder venture hypotheses, evidence, derived state, and invalidation history. |
-| Operating system | `AssumptionRecord`, `ContactRecord`, `OutreachRecord`, `RiskRecord`, `DecisionRecord`, `RelationshipRecord`, `TaskRecord`, `DocumentRecord`, `MetricRecord`, `IntegrationRecord`, `ApprovalRecord`, `VersionRecord` | Owner/venture-scoped operating records. |
-| Trusted actions | `UserAction`, `BlockerEvent`, `ActionOutcome`, `ActionPermissionPolicy`, `ProfessionalReviewRequirement` | Founder-approved action lifecycle, blockers, outcomes, permissions, and reviews. |
+| Operating system | `AssumptionRecord`, `ContactRecord`, `OutreachRecord`, `OpportunityRecord`, `OpportunityStageRecord`, `RiskRecord`, `DecisionRecord`, `RelationshipRecord`, `TaskRecord`, `DocumentRecord`, `MetricRecord`, `IntegrationRecord`, `ApprovalRecord`, `VersionRecord`, `IdeaRecord`, `FinancialRecord` | Owner/venture-scoped operating records. Idea history is separate from the current `VentureRecord` projection; financial facts and plans are source-labelled and keep ACTUAL/OBSERVED distinct from FORECAST/BUDGET/TARGET. |
+| Trusted actions | `UserAction`, `AutomationJobRecord`, `BlockerEvent`, `ActionOutcome`, `ActionPermissionPolicy`, `ProfessionalReviewRequirement` | `UserAction` remains the sole approval/execution authority. `AutomationJobRecord` is a payload-free, append-only lifecycle projection; blockers, outcomes, permissions, and reviews retain their own records. |
 | External execution | `ExternalConnection`, `EmailSendLog`, `SandboxExecutionLog`, `SandboxReceipt` | Connected-account state and delivery/audit receipts. Sandbox records are non-production controls. |
 | Metering and billing | `CreditAccount`, `CreditLedgerEntry`, `UserSubscription` | Transparent prepaid credit balance, immutable metered receipts, and subscription state. |
 | Venture artifacts | `MarketContext`, `CompetitorEntry`, `MarketValidityReport`, `BusinessPillarsData`, `BusinessPillarsBlueprint`, `ConceptTestData`, `ConceptTestResult`, `BusinessDevData`, `VentureEnvironment`, `PrototypeTestData`, `PrototypeTestResult` | Phase-specific venture inputs and outputs. |
@@ -30,8 +30,13 @@ credit ledger entries (through `CreditAccount` as well as `user_id`).
 - `CreditLedgerEntry` is the authoritative metered-event history;
   `CreditAccount.balance` and `monthly_spend` are denormalized read values and
   are reconciled from the ledger.
-- `UserAction.audit_trail`, consent logs, execution logs, and ledger entries
-  are historical records: append events instead of editing past events.
+- Founder readiness versions are owned by `FounderReadinessProfile`; a
+  separately copied founder payload would create a competing sensitive-data
+  source of truth.
+- `AutomationJobRecord`, opportunity-stage history, idea snapshots, financial
+  assertions, consent logs, execution logs, and ledger entries preserve
+  history. Corrected venture assertions append successors instead of rewriting
+  their source record.
 - Sensitive credentials belong only in the encrypted/secret-bearing fields of
   `ExternalConnection`; API responses and privacy exports must redact them.
 

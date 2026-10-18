@@ -22,6 +22,8 @@ VentureState remains the phase-gate authority.
 import logging
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import func
+
 logger = logging.getLogger(__name__)
 
 _RECENT_DAYS = 7   # "recent" window for change summary
@@ -58,6 +60,10 @@ class VentureOperatingRecordService:
             outreach    = self._summarise_outreach(user_id, venture_id)
             risks       = self._summarise_risks(user_id, venture_id)
             decisions   = self._summarise_decisions(user_id, venture_id)
+            opportunities = self._summarise_opportunities(user_id, venture_id)
+            financial_records = self._summarise_financial_records(user_id, venture_id)
+            idea_records = self._summarise_idea_records(user_id, venture_id)
+            automation_jobs = self._summarise_automation_jobs(user_id)
             recent      = self._recent_changes(user_id, venture_id)
         except Exception as exc:
             logger.error(
@@ -65,7 +71,7 @@ class VentureOperatingRecordService:
                 user_id,
                 type(exc).__name__,
             )
-            assumptions = contacts = outreach = risks = decisions = {}
+            assumptions = contacts = outreach = risks = decisions = opportunities = financial_records = idea_records = automation_jobs = {}
             recent = []
 
         try:
@@ -91,6 +97,10 @@ class VentureOperatingRecordService:
             'outreach':       outreach,
             'risks':          risks,
             'decisions':      decisions,
+            'opportunities':  opportunities,
+            'financial_records': financial_records,
+            'idea_records':    idea_records,
+            'automation_jobs': automation_jobs,
             'relationships':  relationships,
             'tasks':          tasks,
             'documents':      documents,
@@ -730,6 +740,85 @@ class VentureOperatingRecordService:
             'acknowledged': sum(1 for r in all_recs if r.status == 'ACKNOWLEDGED'),
             'latest':       all_recs[0].to_dict() if all_recs else None,
             'items':        [r.to_dict() for r in all_recs],
+        }
+
+    def _summarise_opportunities(self, user_id: int, venture_id) -> dict:
+        from src.models.vos_records import OpportunityRecord
+        q = OpportunityRecord.query.filter_by(user_id=user_id)
+        if venture_id:
+            q = q.filter_by(venture_id=venture_id)
+        total = q.count()
+        stage_counts = dict(
+            q.with_entities(OpportunityRecord.stage, func.count(OpportunityRecord.id))
+            .group_by(OpportunityRecord.stage)
+            .all()
+        )
+        all_recs = q.order_by(OpportunityRecord.updated_at.desc()).limit(100).all()
+        by_stage = {stage: int(stage_counts.get(stage, 0)) for stage in (
+            'DISCOVERED', 'QUALIFIED', 'ENGAGED', 'COMMITTED', 'WON', 'LOST', 'PAUSED'
+        )}
+        return {
+            'total': total,
+            'open': total - by_stage['WON'] - by_stage['LOST'],
+            'by_stage': by_stage,
+            'items': [record.to_dict() for record in all_recs],
+        }
+
+    def _summarise_financial_records(self, user_id: int, venture_id) -> dict:
+        """Summarize counts without adding unlike currencies or bases."""
+        from src.models.vos_records import FinancialRecord
+        query = FinancialRecord.query.filter_by(user_id=user_id)
+        if venture_id:
+            query = query.filter_by(venture_id=venture_id)
+        rows = query.with_entities(
+            FinancialRecord.record_kind,
+            FinancialRecord.record_basis,
+            func.count(FinancialRecord.id),
+        ).group_by(
+            FinancialRecord.record_kind,
+            FinancialRecord.record_basis,
+        ).all()
+        by_kind = {}
+        by_basis = {}
+        total = 0
+        for kind, basis, count in rows:
+            by_kind[kind] = by_kind.get(kind, 0) + count
+            by_basis[basis] = by_basis.get(basis, 0) + count
+            total += count
+        return {'total': total, 'by_kind': by_kind, 'by_basis': by_basis}
+
+    def _summarise_idea_records(self, user_id: int, venture_id) -> dict:
+        """Summarize internal idea history without exposing it in founder-facing views."""
+        from src.models.vos_records import IdeaRecord
+        query = IdeaRecord.query.filter_by(user_id=user_id)
+        if venture_id:
+            query = query.filter_by(venture_id=venture_id)
+        total = query.count()
+        latest = query.order_by(IdeaRecord.version.desc(), IdeaRecord.id.desc()).first()
+        return {
+            'total': total,
+            'latest_version': latest.version if latest else None,
+            'latest_created_at': latest.created_at.isoformat() if latest and latest.created_at else None,
+        }
+
+    def _summarise_automation_jobs(self, user_id: int) -> dict:
+        """Summarize append-only job lifecycle events without copying action payloads."""
+        from src.models.vos_records import AutomationJobRecord
+        query = AutomationJobRecord.query.filter_by(user_id=user_id)
+        total = query.count()
+        by_status = dict(
+            query.with_entities(
+                AutomationJobRecord.event_status,
+                func.count(AutomationJobRecord.id),
+            ).group_by(AutomationJobRecord.event_status).all()
+        )
+        latest = query.order_by(
+            AutomationJobRecord.occurred_at.desc(), AutomationJobRecord.id.desc(),
+        ).first()
+        return {
+            'total': total,
+            'by_status': {status: int(count) for status, count in by_status.items()},
+            'latest_occurred_at': latest.occurred_at.isoformat() if latest else None,
         }
 
     # ------------------------------------------------------------------
@@ -1585,6 +1674,33 @@ class VentureOperatingRecordService:
             ['record_version_created (deliverable approve/export)'],
             None,
         ),
+        'opportunities': (
+            True,
+            ['POST /api/v1/vos/opportunities', 'PATCH /api/v1/vos/opportunities/<id>/stage'],
+            None,
+        ),
+        'financial_records': (
+            True,
+            ['POST /api/v1/vos/financial-records'],
+            None,
+        ),
+        'idea_records': (
+            True,
+            [
+                'append_idea_snapshot (new venture)',
+                'append_idea_snapshot (Phase 2 assessment)',
+                'append_idea_snapshot (founder idea edit)',
+            ],
+            None,
+        ),
+        'automation_jobs': (
+            True,
+            [
+                'user_action insert lifecycle trigger',
+                'user_action audit-trail append lifecycle trigger',
+            ],
+            None,
+        ),
     }
 
     # Map record_type → model class (lazy import in method)
@@ -1601,6 +1717,10 @@ class VentureOperatingRecordService:
         'integrations':  ('src.models.vos_records', 'IntegrationRecord'),
         'approvals':     ('src.models.vos_records', 'ApprovalRecord'),
         'versions':      ('src.models.vos_records', 'VersionRecord'),
+        'opportunities': ('src.models.vos_records', 'OpportunityRecord'),
+        'financial_records': ('src.models.vos_records', 'FinancialRecord'),
+        'idea_records': ('src.models.vos_records', 'IdeaRecord'),
+        'automation_jobs': ('src.models.vos_records', 'AutomationJobRecord'),
     }
 
     def compute_operational_status(
@@ -1638,7 +1758,7 @@ class VentureOperatingRecordService:
             result.append({
                 'record_type':          record_type,
                 'model_exists':         model_exists,
-                'read_endpoint_exists': True,   # all 12 types have GET endpoints
+                'read_endpoint_exists': True,   # each registered type has an owner-scoped GET endpoint
                 'write_path_exists':    write_path_exists,
                 'last_written_at':      last_written_at,
                 'write_sources':        write_sources,

@@ -2,16 +2,23 @@
 
 **Date:** 2026-08-09
 
+This is a historical Phase-096 report. Repository state was rechecked on
+2026-10-15: `main` is `340b256490c57aa8fbbb17781ccfda9b57acd616`; PR #77 was
+merged on 2026-08-20 at `179b90b2f3805a8f420b118f78bff624b371edad`; the local
+checkout is detached at `9344cfdeba972fe16908ac1c779d7556637bb0ad` with
+extensive uncommitted/untracked work. This does not certify the checkout as a
+release candidate or imply that its changes are in `main`.
+
 **PDF phase:** 096 — Final verification report
 
 **Branch:** `codex/phase-116-final-closeout`
 
 **PR:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
-— draft and unmerged
+— merged 2026-08-20 (not draft/unmerged; older body text may be stale)
 
 **PR base:** `dfde4971fc657bbb0f2ecf02b126ede9bd6163f7`
 
-## Current Verdict
+## Historical Verdict At Report Date
 
 The latest pre-closeout pushed baseline
 `3288b8070899e773ed79cf8386c494474bd3aa24` had green exact-head checks,
@@ -131,8 +138,8 @@ The accumulated pre-freeze candidate adds or strengthens:
 | Final normal/high-risk reviews | Out-of-band: final independent reviews of the accumulated candidate must be recorded after freeze; no whole-candidate review PASS is claimed here |
 | Source inventory and graph | Historical pre-freeze staged-index Graphify 0.9.5 evidence only: `815` manifest entries; `791` files selected for re-extraction; `8,752` nodes; `17,332` post-build undirected links; `538` raw communities. The raw JSON had `0` absolute source paths, `0` missing, blank, or dangling endpoints, and `0` exact duplicate links. Two resolver self-loops remained: `input-otp` and `sonner`. Generated-report community and knowledge-gap summaries were excluded because they were internally inconsistent. Raw producer-edge collapse is not assessable from the persisted simple graph. Exact containing-commit Graphify is intentionally out-of-band after freeze/push |
 | Clean-clone verification | Prior clean-clone evidence is historical only; final clean-clone verification of the accumulated candidate is out-of-band after freeze |
-| Exact immutable commit/PR checks | PR #77 remains draft and unmerged; the immutable containing SHA and its hosted checks must be recorded out-of-band after push |
-| Branch protection/rulesets | Live required checks are absent and the exact branch-protection PUT returned HTTP `404` with the current non-admin credential. Phase 068 remains Partial until an administrator applies the declared policy and the live verifier exits `0` |
+| Exact immutable commit/PR checks | PR #77 has since merged at `179b90b2f3805a8f420b118f78bff624b371edad`; its checks belong to the exact PR head, not to the current local working tree |
+| Branch protection/rulesets | Rechecked 2026-10-15: APIs return HTTP `403` with GitHub's plan/visibility restriction for this private repository. Phase 068 remains Partial until an authorized Pro/public-visibility choice permits applying the declared policy and the live verifier exits `0` |
 | Final independent review | Must be recorded out-of-band against the immutable containing commit; it cannot be self-referenced by this tracked report |
 
 ## PostgreSQL Recovery Evidence Boundary
@@ -224,7 +231,8 @@ self-reference. Phase 097 is Implemented.
 ## Out-of-Band And External Follow-up
 
 1. Push the corrected candidate; record its immutable SHA and exact-head checks
-   in draft, unmerged PR #77.
+   against the exact candidate and its merged PR record; do not append new
+   evidence to a draft/unmerged PR state that no longer exists.
 2. Run final independent normal/high-risk review, clean-clone verification,
    and any exact containing-commit graph evidence out-of-band against that
    exact head.

@@ -30,6 +30,12 @@ function answeredForm(overrides = {}) {
     burnout_signals: [],
     life_chaos_signals: [],
     energy_level: 0,
+    domain_skill_level: 2,
+    relevant_experience_years: 0,
+    execution_history: false,
+    has_relevant_mentor: false,
+    has_technical_cofounder: false,
+    using_nocode_tools: false,
     ...overrides,
   }
 }
@@ -38,11 +44,15 @@ test('Phase 1 payload matches the strict backend field contract exactly', () => 
   const payload = buildPhase1Payload(answeredForm())
   assert.deepEqual(Object.keys(payload).sort(), [
     'burnout_signals',
+    'domain_skill_level',
     'employer_ip_risk',
     'energy_level',
+    'execution_history',
     'financial_runway_months',
     'has_non_compete',
+    'has_relevant_mentor',
     'has_spoken_to_users',
+    'has_technical_cofounder',
     'idea_description',
     'illegal_venture',
     'immigration_restriction',
@@ -53,14 +63,18 @@ test('Phase 1 payload matches the strict backend field contract exactly', () => 
     'paying_customers_exist',
     'primary_fear',
     'problem_defined',
+    'relevant_experience_years',
     'stress_level',
     'target_user_description',
     'target_user_specific',
+    'using_nocode_tools',
     'weekly_available_hours',
   ])
   assert.equal(payload.paying_customers_exist, false)
   assert.equal(payload.stress_level, 0)
   assert.equal(payload.energy_level, 0)
+  assert.equal(payload.domain_skill_level, 2)
+  assert.equal(payload.relevant_experience_years, 0)
   assert.deepEqual(payload.burnout_signals, [])
   assert.deepEqual(payload.life_chaos_signals, [])
   assert.throws(
@@ -80,6 +94,8 @@ test('deliberate false, zero, and empty-array safety answers are complete', () =
   )
   assert.equal(isPhase1StepAnswered({ type: 'wellbeing' }, data), true)
   assert.equal(isPhase1StepAnswered({ type: 'signal-groups' }, data), true)
+  assert.equal(isPhase1StepAnswered({ type: 'skills-profile' }, data), true)
+  assert.equal(isPhase1StepAnswered({ type: 'skills-support' }, data), true)
   assert.equal(
     isPhase1StepAnswered(
       {
@@ -110,6 +126,14 @@ test('deliberate false, zero, and empty-array safety answers are complete', () =
   )
   assert.equal(
     isPhase1StepAnswered({ type: 'wellbeing' }, { ...data, energy_level: undefined }),
+    false,
+  )
+  assert.equal(
+    isPhase1StepAnswered({ type: 'skills-profile' }, { ...data, execution_history: undefined }),
+    false,
+  )
+  assert.equal(
+    isPhase1StepAnswered({ type: 'skills-support' }, { ...data, has_relevant_mentor: undefined }),
     false,
   )
   assert.equal(
@@ -207,6 +231,8 @@ test('the form uses explicit native safety controls and sends the retry header',
   assert.match(formSource, /id: 'customers'[\s\S]*type: 'boolean-radio'/)
   assert.match(formSource, /id: 'wellbeing'[\s\S]*type: 'wellbeing'/)
   assert.match(formSource, /id: 'stability'[\s\S]*type: 'signal-groups'/)
+  assert.match(formSource, /id: 'experience'[\s\S]*type: 'skills-profile'/)
+  assert.match(formSource, /id: 'support'[\s\S]*type: 'skills-support'/)
   assert.match(formSource, /<fieldset/)
   assert.match(formSource, /<legend/)
   assert.match(formSource, /type="radio"/)

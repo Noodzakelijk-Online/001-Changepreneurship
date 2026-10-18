@@ -15,9 +15,9 @@ import {
 
 // ── Status/mode style maps ─────────────────────────────────────────────────
 const DIAGNOSIS_STATUS_STYLE = {
-  ACTIVE:      { color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/25' },
-  IN_PROGRESS: { color: 'text-indigo-400',  bg: 'bg-indigo-500/10  border-indigo-500/25'  },
-  BLOCKED:     { color: 'text-red-400',     bg: 'bg-red-500/10     border-red-500/25'     },
+  ACTIVE:      { color: 'text-emerald-700', bg: 'bg-emerald-500/10 border-emerald-500/25' },
+  IN_PROGRESS: { color: 'text-primary',  bg: 'bg-primary/10  border-primary/25'  },
+  BLOCKED:     { color: 'text-red-700',     bg: 'bg-red-500/10     border-red-500/25'     },
 }
 
 // ── Diagnosis panel ────────────────────────────────────────────────────────
@@ -29,11 +29,11 @@ function DiagnosisPanel({ diagnosis }) {
       <div className="flex items-start gap-3">
         <BarChart3 className={`h-5 w-5 mt-0.5 shrink-0 ${style.color}`} />
         <div className="flex-1">
-          <p className={`text-[10px] font-bold uppercase tracking-wider mb-1 ${style.color}`}>
+          <p className={`text-xs font-bold uppercase tracking-wider mb-1 ${style.color}`}>
             Strategic Mode
           </p>
-          <h2 className="text-xl font-bold text-white">{diagnosis?.mode_label || 'Computing…'}</h2>
-          <p className="text-xs text-slate-500 mt-0.5">{diagnosis?.phase_label}</p>
+          <h2 className="text-xl font-bold text-foreground">{diagnosis?.mode_label || 'Computing…'}</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">{diagnosis?.phase_label}</p>
 
           {/* "Why this mode?" accordion */}
           {diagnosis?.why_mode && (
@@ -46,7 +46,7 @@ function DiagnosisPanel({ diagnosis }) {
                 Why this mode?
               </button>
               {whyOpen && (
-                <p className="text-sm text-slate-300 mt-2 leading-relaxed border-t border-white/5 pt-2">
+                <p className="text-sm text-foreground mt-2 leading-relaxed border-t border-border pt-2">
                   {diagnosis.why_mode}
                 </p>
               )}
@@ -65,8 +65,8 @@ function OptionCard({ option }) {
     <div
       className={`rounded-xl border transition-colors ${
         option.recommended
-          ? 'border-indigo-500/30 bg-indigo-500/8'
-          : 'border-white/8 bg-white/[0.02]'
+          ? 'border-primary/30 bg-primary/8'
+          : 'border-border bg-muted'
       }`}
       data-testid={`strategy-option-${option.id}`}
     >
@@ -75,56 +75,57 @@ function OptionCard({ option }) {
           <div>
             <div className="flex items-center gap-2 mb-1">
               {option.recommended && (
-                <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                <span className="text-xs font-bold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary border border-primary/30">
                   Recommended
                 </span>
               )}
-              <span className="text-sm font-semibold text-white">{option.title}</span>
+              <span className="text-sm font-semibold text-foreground">{option.title}</span>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">{option.description}</p>
+            <p className="text-xs text-muted-foreground leading-relaxed">{option.description}</p>
           </div>
           <button
+            type="button" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Review'} ${option.title}`}
             onClick={() => setOpen(v => !v)}
-            className="shrink-0 text-slate-600 hover:text-slate-400 transition-colors mt-0.5"
+            className="cp-icon-button"
           >
             {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           </button>
         </div>
 
         {open && (
-          <div className="mt-4 space-y-3 border-t border-white/5 pt-4">
+          <div className="mt-4 space-y-3 border-t border-border pt-4">
             {option.evidence_for?.length > 0 && (
               <div>
-                <p className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wide mb-1.5">Evidence for this option</p>
+                <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide mb-1.5">Evidence for this option</p>
                 {option.evidence_for.map((e, i) => (
                   <div key={i} className="flex items-start gap-1.5 mb-1">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-400 mt-0.5 shrink-0" />
-                    <span className="text-xs text-slate-300">{e}</span>
+                    <CheckCircle2 className="h-3 w-3 text-emerald-700 mt-0.5 shrink-0" />
+                    <span className="text-xs text-foreground">{e}</span>
                   </div>
                 ))}
               </div>
             )}
             {option.risks?.length > 0 && (
               <div>
-                <p className="text-[10px] font-semibold text-amber-400 uppercase tracking-wide mb-1.5">Risks</p>
+                <p className="text-xs font-semibold text-amber-800 uppercase tracking-wide mb-1.5">Risks</p>
                 {option.risks.map((r, i) => (
                   <div key={i} className="flex items-start gap-1.5 mb-1">
-                    <AlertTriangle className="h-3 w-3 text-amber-400 mt-0.5 shrink-0" />
-                    <span className="text-xs text-slate-300">{r}</span>
+                    <AlertTriangle className="h-3 w-3 text-amber-800 mt-0.5 shrink-0" />
+                    <span className="text-xs text-foreground">{r}</span>
                   </div>
                 ))}
               </div>
             )}
             {option.tradeoffs && (
-              <div className="rounded-lg bg-white/[0.03] border border-white/8 px-3 py-2">
-                <p className="text-[10px] text-slate-600 uppercase tracking-wide mb-0.5">Tradeoff</p>
-                <p className="text-xs text-slate-300">{option.tradeoffs}</p>
+              <div className="rounded-lg bg-muted border border-border px-3 py-2">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-0.5">Tradeoff</p>
+                <p className="text-xs text-foreground">{option.tradeoffs}</p>
               </div>
             )}
           </div>
         )}
 
-        <p className="text-xs text-slate-500 mt-2 leading-snug italic">{option.tradeoffs}</p>
+        <p className="text-xs text-muted-foreground mt-2 leading-snug italic">{option.tradeoffs}</p>
       </div>
     </div>
   )
@@ -134,34 +135,34 @@ function OptionCard({ option }) {
 function EvidencePanel({ sentences, withClaims }) {
   const claims = withClaims || []
   if (!sentences?.length && !claims.length) return (
-    <div className="rounded-xl border border-white/8 bg-white/[0.02] p-5">
-      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Evidence basis</p>
-      <p className="text-xs text-slate-500">No evidence recorded yet. Add evidence to strengthen your strategy.</p>
+    <div className="rounded-xl border border-border bg-muted p-5">
+      <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Evidence basis</p>
+      <p className="text-xs text-muted-foreground">No evidence recorded yet. Add evidence to strengthen your strategy.</p>
     </div>
   )
   return (
     <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-5" data-testid="strategy-evidence">
-      <p className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-3">Evidence supporting this strategy</p>
+      <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider mb-3">Evidence supporting this strategy</p>
       {/* Claim-level evidence items FIRST */}
       {claims.length > 0 && (
         <div className="space-y-2 mb-3">
-          <p className="text-[10px] text-slate-600 uppercase tracking-wide mb-2">Claim-level evidence</p>
+          <p className="text-xs text-muted-foreground uppercase tracking-wide mb-2">Claim-level evidence</p>
           {claims.slice(0, 4).map((item, i) => {
             const impact = item.impact || {}
             const isHigh = impact.strength_level === 'HIGH'
             return (
               <div key={item.id || i} className={`rounded-lg px-3 py-2 border text-xs ${
-                isHigh ? 'border-emerald-500/20 bg-emerald-500/5' : 'border-white/5 bg-white/[0.02]'
+                isHigh ? 'border-emerald-500/20 bg-emerald-500/5' : 'border-border bg-muted'
               }`} data-testid="claim-evidence-item">
-                <p className={`font-semibold mb-0.5 ${isHigh ? 'text-emerald-300' : 'text-slate-400'}`}>
+                <p className={`font-semibold mb-0.5 ${isHigh ? 'text-emerald-700' : 'text-muted-foreground'}`}>
                   {impact.claim_label || 'Evidence'}
                 </p>
-                <p className="text-slate-400 leading-relaxed line-clamp-2">{item.description}</p>
+                <p className="text-muted-foreground leading-relaxed line-clamp-2">{item.description}</p>
                 {impact.impact_sentence && (
-                  <p className="text-slate-500 mt-1 italic">{impact.impact_sentence}</p>
+                  <p className="text-muted-foreground mt-1 italic">{impact.impact_sentence}</p>
                 )}
                 {impact.what_still_needed && !isHigh && (
-                  <p className="text-amber-400/80 mt-1">{impact.what_still_needed}</p>
+                  <p className="text-amber-800 mt-1">{impact.what_still_needed}</p>
                 )}
               </div>
             )
@@ -170,11 +171,11 @@ function EvidencePanel({ sentences, withClaims }) {
       )}
       {/* Sentence summary BELOW claims */}
       {(sentences || []).length > 0 && (
-        <div className={`space-y-2 ${claims.length > 0 ? 'border-t border-white/5 pt-3' : ''}`}>
+        <div className={`space-y-2 ${claims.length > 0 ? 'border-t border-border pt-3' : ''}`}>
           {(sentences || []).map((s, i) => (
             <div key={i} className="flex items-start gap-2">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 mt-0.5 shrink-0" />
-              <span className="text-xs text-slate-300 leading-relaxed">{s}</span>
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 mt-0.5 shrink-0" />
+              <span className="text-xs text-foreground leading-relaxed">{s}</span>
             </div>
           ))}
         </div>
@@ -187,21 +188,21 @@ function EvidencePanel({ sentences, withClaims }) {
 function BlockersPanel({ blockers }) {
   if (!blockers?.length) return (
     <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 flex items-center gap-2">
-      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-      <span className="text-xs text-emerald-300">No active blockers</span>
+      <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+      <span className="text-xs text-emerald-700">No active blockers</span>
     </div>
   )
   return (
     <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-5" data-testid="strategy-blockers">
-      <p className="text-xs font-bold text-red-400 uppercase tracking-wider mb-3">Blockers ({blockers.length})</p>
+      <p className="text-xs font-bold text-red-700 uppercase tracking-wider mb-3">Blockers ({blockers.length})</p>
       <div className="space-y-2">
         {blockers.map((b, i) => (
           <div key={i} className="flex items-start gap-2">
-            <XCircle className="h-3.5 w-3.5 text-red-400 mt-0.5 shrink-0" />
+            <XCircle className="h-3.5 w-3.5 text-red-700 mt-0.5 shrink-0" />
             <div>
-              <p className="text-xs font-semibold text-white">{b.title}</p>
+              <p className="text-xs font-semibold text-foreground">{b.title}</p>
               {b.reason && b.reason !== b.title && (
-                <p className="text-xs text-slate-400 mt-0.5">{b.reason}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{b.reason}</p>
               )}
             </div>
           </div>
@@ -215,28 +216,28 @@ function BlockersPanel({ blockers }) {
 function NextActionPanel({ nextAction }) {
   if (!nextAction?.title) return null
   return (
-    <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-5" data-testid="strategy-next-action">
-      <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider mb-2">Required next action</p>
-      <p className="text-base font-semibold text-white">{nextAction.title}</p>
+    <div className="rounded-xl border border-primary/25 bg-primary/5 p-5" data-testid="strategy-next-action">
+      <p className="text-xs font-bold text-primary uppercase tracking-wider mb-2">Required next action</p>
+      <p className="text-base font-semibold text-foreground">{nextAction.title}</p>
       {nextAction.why_now && (
-        <p className="text-sm text-slate-300 mt-2 leading-relaxed">{nextAction.why_now}</p>
+        <p className="text-sm text-foreground mt-2 leading-relaxed">{nextAction.why_now}</p>
       )}
       {nextAction.expected_effect && (
         <div className="mt-3 rounded-lg border border-emerald-500/15 bg-emerald-500/5 px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wider text-emerald-300 mb-1">Expected effect</p>
-          <p className="text-xs text-slate-300">{nextAction.expected_effect}</p>
+          <p className="text-xs uppercase tracking-wider text-emerald-700 mb-1">Expected effect</p>
+          <p className="text-xs text-foreground">{nextAction.expected_effect}</p>
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
         <Link
           to={nextAction.url || '/action-center'}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-xs text-indigo-200 hover:bg-indigo-500/25 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 border border-primary/30 text-xs text-primary hover:bg-primary/25 transition-colors"
         >
           Go to Action Center <ArrowRight className="h-3.5 w-3.5" />
         </Link>
         <Link
           to="/post-journey"
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-muted border border-border text-xs text-foreground hover:bg-muted transition-colors"
         >
           See full operating plan <ArrowRight className="h-3.5 w-3.5" />
         </Link>
@@ -253,8 +254,8 @@ function SensitivityPanel({ sensitivity }) {
     <div className="space-y-2" data-testid="strategy-sensitivity">
       {items.map((item, i) => (
         <div key={i} className="flex items-start gap-2">
-          <Zap className="h-3.5 w-3.5 text-cyan-400 mt-0.5 shrink-0" />
-          <span className="text-xs text-slate-300 leading-relaxed">{item}</span>
+          <Zap className="h-3.5 w-3.5 text-primary mt-0.5 shrink-0" />
+          <span className="text-xs text-foreground leading-relaxed">{item}</span>
         </div>
       ))}
     </div>
@@ -286,37 +287,38 @@ export default function StrategyEnginePage() {
   useEffect(() => { load() }, [])
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="w-full max-w-[1400px] mx-auto px-4 sm:px-6 xl:px-8 py-8">
 
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 p-2.5">
-              <BarChart3 className="h-5 w-5 text-blue-400" />
+            <div className="rounded-xl bg-primary/10 border border-primary/20 p-2.5">
+              <BarChart3 className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-white">Strategy Engine</h1>
-              <p className="text-sm text-slate-500">Decision cockpit — mode, evidence, options, action</p>
+              <h1 className="text-xl font-bold text-foreground">Strategy Engine</h1>
+              <p className="text-sm text-muted-foreground">Decision cockpit — mode, evidence, options, action</p>
             </div>
           </div>
           <button
+            type="button" aria-label="Refresh direction and decisions" disabled={loading}
             onClick={load}
-            className="text-slate-600 hover:text-white transition-colors"
+            className="cp-icon-button"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
         {loading && (
-          <div className="flex items-center gap-2 text-slate-600 py-20 justify-center">
+          <div className="flex items-center gap-2 text-muted-foreground py-20 justify-center">
             <Loader2 className="h-5 w-5 animate-spin" />
             <span className="text-sm">Loading strategy…</span>
           </div>
         )}
 
         {!loading && error && (
-          <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 text-red-300 text-sm">{error}</div>
+          <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 text-red-700 text-sm">{error}</div>
         )}
 
         {!loading && !error && data && (
@@ -339,8 +341,8 @@ export default function StrategyEnginePage() {
               {/* Right column — option comparison */}
               <div className="space-y-3">
                 <div className="flex items-center gap-2 mb-1">
-                  <GitCompare className="h-4 w-4 text-slate-500" />
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Strategic Options</p>
+                  <GitCompare className="h-4 w-4 text-muted-foreground" />
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Strategic Options</p>
                 </div>
                 {(data.options || []).map(opt => (
                   <OptionCard key={opt.id} option={opt} />
@@ -350,13 +352,13 @@ export default function StrategyEnginePage() {
 
             {/* Row 4: Sensitivity — collapsible at bottom */}
             {data.sensitivity && (
-              <details className="group rounded-xl border border-cyan-500/20 bg-cyan-500/5 overflow-hidden">
-                <summary className="flex items-center justify-between px-5 py-3 cursor-pointer list-none hover:bg-white/[0.02] transition-colors">
+              <details className="group rounded-xl border border-primary/20 bg-primary/5 overflow-hidden">
+                <summary className="flex items-center justify-between px-5 py-3 cursor-pointer list-none hover:bg-muted transition-colors">
                   <div className="flex items-center gap-2">
-                    <Zap className="h-4 w-4 text-cyan-400" />
-                    <span className="text-xs font-bold text-cyan-400 uppercase tracking-wider">Sensitivity analysis</span>
+                    <Zap className="h-4 w-4 text-primary" />
+                    <span className="text-xs font-bold text-primary uppercase tracking-wider">Sensitivity analysis</span>
                   </div>
-                  <ChevronDown className="h-3.5 w-3.5 text-cyan-600 group-open:rotate-180 transition-transform" />
+                  <ChevronDown className="h-3.5 w-3.5 text-primary group-open:rotate-180 transition-transform" />
                 </summary>
                 <div className="px-5 pb-4 pt-1">
                   <SensitivityPanel sensitivity={data.sensitivity} />

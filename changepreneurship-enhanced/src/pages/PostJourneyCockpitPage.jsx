@@ -50,15 +50,15 @@ const STATUS_COLORS = {
 }
 
 const COLOR_CLASSES = {
-  emerald: { border: 'border-emerald-500/30', bg: 'bg-emerald-500/5',   text: 'text-emerald-300',  badge: 'bg-emerald-500/20 text-emerald-300' },
+  emerald: { border: 'border-emerald-500/30', bg: 'bg-emerald-500/5',   text: 'text-emerald-700',  badge: 'bg-emerald-500/20 text-emerald-700' },
   violet:  { border: 'border-violet-500/30',  bg: 'bg-violet-500/5',    text: 'text-violet-300',   badge: 'bg-violet-500/20  text-violet-300'  },
   sky:     { border: 'border-sky-500/30',     bg: 'bg-sky-500/5',       text: 'text-sky-300',      badge: 'bg-sky-500/20     text-sky-300'      },
-  amber:   { border: 'border-amber-500/30',   bg: 'bg-amber-500/5',     text: 'text-amber-300',    badge: 'bg-amber-500/20   text-amber-300'    },
-  orange:  { border: 'border-orange-500/30',  bg: 'bg-orange-500/5',    text: 'text-orange-300',   badge: 'bg-orange-500/20  text-orange-300'   },
-  rose:    { border: 'border-rose-500/30',    bg: 'bg-rose-500/5',      text: 'text-rose-300',     badge: 'bg-rose-500/20    text-rose-300'     },
+  amber:   { border: 'border-amber-500/30',   bg: 'bg-amber-500/5',     text: 'text-amber-800',    badge: 'bg-amber-500/20   text-amber-800'    },
+  orange:  { border: 'border-primary/30',  bg: 'bg-primary/5',    text: 'text-primary',   badge: 'bg-primary/20  text-primary'   },
+  rose:    { border: 'border-rose-500/30',    bg: 'bg-rose-500/5',      text: 'text-rose-700',     badge: 'bg-rose-500/20    text-rose-700'     },
   fuchsia: { border: 'border-fuchsia-500/30', bg: 'bg-fuchsia-500/5',   text: 'text-fuchsia-300',  badge: 'bg-fuchsia-500/20 text-fuchsia-300' },
-  red:     { border: 'border-red-500/30',     bg: 'bg-red-500/5',       text: 'text-red-300',      badge: 'bg-red-500/20     text-red-300'      },
-  slate:   { border: 'border-slate-500/30',   bg: 'bg-slate-500/5',     text: 'text-slate-300',    badge: 'bg-slate-500/20   text-slate-300'    },
+  red:     { border: 'border-red-500/30',     bg: 'bg-red-500/5',       text: 'text-red-700',      badge: 'bg-red-500/20     text-red-700'      },
+  slate:   { border: 'border-border/30',   bg: 'bg-muted/5',     text: 'text-foreground',    badge: 'bg-muted/20   text-foreground'    },
 }
 
 function colorFor(status) {
@@ -102,19 +102,19 @@ function RoadmapList({ title, items, tone = 'slate' }) {
   const safeItems = (items || []).filter(Boolean)
   if (!safeItems.length) return null
   const toneClass = {
-    slate: 'text-slate-400',
-    emerald: 'text-emerald-300',
-    amber: 'text-amber-300',
-    rose: 'text-rose-300',
-    cyan: 'text-cyan-300',
-  }[tone] || 'text-slate-400'
+    slate: 'text-muted-foreground',
+    emerald: 'text-emerald-700',
+    amber: 'text-amber-800',
+    rose: 'text-rose-700',
+    cyan: 'text-primary',
+  }[tone] || 'text-muted-foreground'
   return (
     <div>
-      <p className={`text-[10px] font-semibold uppercase tracking-wider mb-1 ${toneClass}`}>{title}</p>
+      <p className={`text-xs font-semibold uppercase tracking-wider mb-1 ${toneClass}`}>{title}</p>
       <ul className="space-y-1">
         {safeItems.map((item, i) => (
-          <li key={`${title}-${i}`} className="flex gap-2 text-xs text-slate-300 leading-relaxed">
-            <span className={`mt-1.5 h-1 w-1 rounded-full shrink-0 ${tone === 'rose' ? 'bg-rose-300' : tone === 'amber' ? 'bg-amber-300' : 'bg-cyan-300'}`} />
+          <li key={`${title}-${i}`} className="flex gap-2 text-xs text-foreground leading-relaxed">
+            <span className={`mt-1.5 h-1 w-1 rounded-full shrink-0 ${tone === 'rose' ? 'bg-rose-300' : tone === 'amber' ? 'bg-amber-300' : 'bg-primary'}`} />
             <span>{item}</span>
           </li>
         ))}
@@ -128,45 +128,45 @@ function RoadmapItem({ item, index }) {
   const [open, setOpen] = useState(index === 0)
   const sources = Array.isArray(item.source) ? item.source : []
   return (
-    <div className="rounded-xl border border-white/8 bg-white/[0.015] overflow-hidden">
+    <div className="rounded-xl border border-border bg-muted overflow-hidden">
       <button
         onClick={() => setOpen(v => !v)}
-        className="w-full flex items-start gap-3 p-4 text-left hover:bg-white/[0.03] transition-colors"
+        className="w-full flex items-start gap-3 p-4 text-left hover:bg-muted transition-colors"
       >
-        <span className="mt-0.5 h-5 w-5 rounded-full bg-white/10 border border-white/20 flex-shrink-0 flex items-center justify-center text-xs text-slate-400 font-mono">
+        <span className="mt-0.5 h-5 w-5 rounded-full bg-muted border border-border flex-shrink-0 flex items-center justify-center text-xs text-muted-foreground font-mono">
           {index + 1}
         </span>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-white leading-snug">{item.title}</p>
-          <p className="text-xs text-slate-500 mt-0.5 truncate">{item.success_metric}</p>
+          <p className="text-sm font-semibold text-foreground leading-snug">{item.title}</p>
+          <p className="text-xs text-muted-foreground mt-0.5 truncate">{item.success_metric}</p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
           {item.requires_approval && (
-            <span className="px-1.5 py-0.5 rounded text-xs bg-amber-500/15 border border-amber-500/25 text-amber-400">
+            <span className="px-1.5 py-0.5 rounded text-xs bg-amber-500/15 border border-amber-500/25 text-amber-800">
               Approval required
             </span>
           )}
-          {open ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+          {open ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
         </div>
       </button>
 
       {open && (
-        <div className="px-4 pb-4 border-t border-white/5 space-y-3">
+        <div className="px-4 pb-4 border-t border-border space-y-3">
           <div className="pt-3">
-            <p className="text-xs text-slate-300 leading-relaxed">{item.why}</p>
+            <p className="text-xs text-foreground leading-relaxed">{item.why}</p>
           </div>
           {(item.strategic_objective || item.concrete_output) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {item.strategic_objective && (
-                <div className="border-l border-cyan-400/30 pl-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300 mb-1">Strategic objective</p>
-                  <p className="text-xs text-slate-300 leading-relaxed">{item.strategic_objective}</p>
+                <div className="border-l border-primary/30 pl-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Strategic objective</p>
+                  <p className="text-xs text-foreground leading-relaxed">{item.strategic_objective}</p>
                 </div>
               )}
               {item.concrete_output && (
-                <div className="border-l border-indigo-400/30 pl-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300 mb-1">Concrete output</p>
-                  <p className="text-xs text-slate-300 leading-relaxed">{item.concrete_output}</p>
+                <div className="border-l border-primary/30 pl-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Concrete output</p>
+                  <p className="text-xs text-foreground leading-relaxed">{item.concrete_output}</p>
                 </div>
               )}
             </div>
@@ -174,20 +174,20 @@ function RoadmapItem({ item, index }) {
           <RoadmapList title="Action steps" items={item.action_steps} tone="cyan" />
           {item.success_metric && (
             <div className="rounded-lg bg-emerald-500/5 border border-emerald-500/15 p-3">
-              <p className="text-xs font-semibold text-emerald-400 mb-0.5">Success metric</p>
-              <p className="text-xs text-slate-300">{item.success_metric}</p>
+              <p className="text-xs font-semibold text-emerald-700 mb-0.5">Success metric</p>
+              <p className="text-xs text-foreground">{item.success_metric}</p>
             </div>
           )}
           {item.decision_gate && (
             <div className="rounded-lg bg-amber-500/5 border border-amber-500/15 p-3">
-              <p className="text-xs font-semibold text-amber-300 mb-0.5">Decision gate</p>
-              <p className="text-xs text-slate-300">{item.decision_gate}</p>
+              <p className="text-xs font-semibold text-amber-800 mb-0.5">Decision gate</p>
+              <p className="text-xs text-foreground">{item.decision_gate}</p>
             </div>
           )}
           {(item.owner || item.cadence) && (
-            <div className="flex flex-wrap gap-2 text-[11px]">
-              {item.owner && <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-slate-400">Owner: <span className="text-slate-200">{item.owner}</span></span>}
-              {item.cadence && <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-slate-400">Cadence: <span className="text-slate-200">{item.cadence}</span></span>}
+            <div className="flex flex-wrap gap-2 text-xs">
+              {item.owner && <span className="rounded-full border border-border bg-muted px-2 py-1 text-muted-foreground">Owner: <span className="text-foreground">{item.owner}</span></span>}
+              {item.cadence && <span className="rounded-full border border-border bg-muted px-2 py-1 text-muted-foreground">Cadence: <span className="text-foreground">{item.cadence}</span></span>}
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -197,8 +197,8 @@ function RoadmapItem({ item, index }) {
           <RoadmapList title="Do not do yet" items={item.do_not_do} tone="rose" />
           {item.risk_reduced && (
             <div className="flex items-center gap-2">
-              <Shield className="h-3.5 w-3.5 text-rose-400" />
-              <span className="text-xs text-slate-500">Risk reduced: <span className="text-slate-400">{item.risk_reduced.replace(/_/g, ' ')}</span></span>
+              <Shield className="h-3.5 w-3.5 text-rose-700" />
+              <span className="text-xs text-muted-foreground">Risk reduced: <span className="text-muted-foreground">{item.risk_reduced.replace(/_/g, ' ')}</span></span>
             </div>
           )}
           {sources.length > 0 && (
@@ -215,17 +215,17 @@ function RoadmapItem({ item, index }) {
                       className={`rounded-lg border px-3 py-2 text-xs ${
                         missing
                           ? 'border-amber-500/20 bg-amber-500/5'
-                          : 'border-white/8 bg-black/15'
+                          : 'border-border bg-background'
                       }`}
                     >
                       <div className="flex items-center gap-2 mb-1">
-                        <span className={`text-[10px] font-semibold uppercase tracking-wider ${missing ? 'text-amber-300' : 'text-sky-300/80'}`}>
+                        <span className={`text-xs font-semibold uppercase tracking-wider ${missing ? 'text-amber-800' : 'text-sky-300/80'}`}>
                           {missing ? 'Missing detail to add' : label}
                         </span>
                       </div>
-                      {summary && <p className="text-slate-300 leading-relaxed">{summary}</p>}
+                      {summary && <p className="text-foreground leading-relaxed">{summary}</p>}
                       {missing && (
-                        <p className="mt-1 text-[11px] text-amber-200/80">
+                        <p className="mt-1 text-xs text-amber-800">
                           Do not treat this as validated evidence until the missing detail is added.
                         </p>
                       )}
@@ -250,7 +250,7 @@ function RoadmapPeriod({ title, items, icon: Icon, color }) {
       <div className={`flex items-center gap-2 mb-3 px-3 py-2 rounded-xl border ${cls.border} ${cls.bg}`}>
         <Icon className={`h-4 w-4 ${cls.text}`} />
         <span className={`text-sm font-semibold ${cls.text}`}>{title}</span>
-        <span className="ml-auto text-xs text-slate-500">{items.length} item{items.length !== 1 ? 's' : ''}</span>
+        <span className="ml-auto text-xs text-muted-foreground">{items.length} item{items.length !== 1 ? 's' : ''}</span>
       </div>
       <div className="space-y-2">
         {items.map((item, i) => (
@@ -268,26 +268,26 @@ function NextActionCard({ action, modeColor }) {
   return (
     <div className={`rounded-xl border ${cls.border} ${cls.bg} p-5`}>
       <div className="flex items-start gap-3">
-        <div className={`p-2 rounded-lg bg-white/5 border border-white/10`}>
+        <div className={`p-2 rounded-lg bg-muted border border-border`}>
           <Zap className={`h-4 w-4 ${cls.text}`} />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Next responsible action</p>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Next responsible action</p>
           <p className={`text-base font-bold ${cls.text} leading-snug`}>{action.title}</p>
           {action.why_now && (
-            <p className="text-sm text-slate-400 mt-2 leading-relaxed">{action.why_now}</p>
+            <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{action.why_now}</p>
           )}
           {action.expected_effect && (
-            <div className="mt-3 rounded-lg bg-white/[0.04] border border-white/8 px-3 py-2">
-              <p className="text-xs font-semibold text-slate-500 mb-0.5">Expected effect</p>
-              <p className="text-xs text-slate-300">{action.expected_effect}</p>
+            <div className="mt-3 rounded-lg bg-muted border border-border px-3 py-2">
+              <p className="text-xs font-semibold text-muted-foreground mb-0.5">Expected effect</p>
+              <p className="text-xs text-foreground">{action.expected_effect}</p>
             </div>
           )}
         </div>
       </div>
       {action.requires_approval && (
         <div className="mt-3 flex items-center gap-2">
-          <span className="text-xs bg-amber-500/15 border border-amber-500/25 text-amber-400 px-2 py-0.5 rounded">
+          <span className="text-xs bg-amber-500/15 border border-amber-500/25 text-amber-800 px-2 py-0.5 rounded">
             Requires your approval
           </span>
           <Link
@@ -316,13 +316,13 @@ function NextActionCard({ action, modeColor }) {
 function EvidenceBasis({ items }) {
   if (!items || items.length === 0) return null
   return (
-    <div className="rounded-xl border border-white/8 bg-white/[0.015] p-4">
-      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Decision evidence basis</p>
+    <div className="rounded-xl border border-border bg-muted p-4">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Decision evidence basis</p>
       <div className="space-y-1.5">
         {items.map((item, i) => (
           <div key={i} className="flex items-start gap-2">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 mt-0.5 flex-shrink-0" />
-            <span className="text-xs text-slate-300">{item}</span>
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 mt-0.5 flex-shrink-0" />
+            <span className="text-xs text-foreground">{item}</span>
           </div>
         ))}
       </div>
@@ -335,12 +335,12 @@ function RiskBasis({ items }) {
   if (!items || items.length === 0) return null
   return (
     <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
-      <p className="text-xs font-semibold text-amber-400 uppercase tracking-wider mb-3">Risks to monitor</p>
+      <p className="text-xs font-semibold text-amber-800 uppercase tracking-wider mb-3">Risks to monitor</p>
       <div className="space-y-1.5">
         {items.map((item, i) => (
           <div key={i} className="flex items-start gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
-            <span className="text-xs text-slate-300">{item}</span>
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-800 mt-0.5 flex-shrink-0" />
+            <span className="text-xs text-foreground">{item}</span>
           </div>
         ))}
       </div>
@@ -353,13 +353,13 @@ function ReadinessPanel({ readiness }) {
   const entries = Object.entries(readiness)
   if (!entries.length) return null
   return (
-    <div className="rounded-xl border border-white/8 bg-white/[0.015] p-4">
-      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Readiness</p>
+    <div className="rounded-xl border border-border bg-muted p-4">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Readiness</p>
       <div className="grid grid-cols-2 gap-2">
         {entries.map(([key, value]) => (
-          <div key={key} className="rounded-lg border border-white/8 bg-white/[0.025] px-3 py-2">
-            <p className="text-[10px] uppercase tracking-wider text-slate-600">{key.replace(/_/g, ' ')}</p>
-            <p className="text-xs font-semibold text-slate-200 mt-0.5">{String(value).replace(/_/g, ' ')}</p>
+          <div key={key} className="rounded-lg border border-border bg-muted px-3 py-2">
+            <p className="text-xs uppercase tracking-wider text-muted-foreground">{key.replace(/_/g, ' ')}</p>
+            <p className="text-xs font-semibold text-foreground mt-0.5">{String(value).replace(/_/g, ' ')}</p>
           </div>
         ))}
       </div>
@@ -425,16 +425,16 @@ function PrototypeReport({ report }) {
   const blockers = list(report.blockers)
 
   return (
-    <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-5">
+    <div className="rounded-xl border border-primary/20 bg-primary/5 p-5">
       <div className="flex items-start justify-between gap-3 mb-4">
         <div>
-          <p className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">Phase 7 Verdict — Business Prototype Test</p>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-xs font-semibold text-primary uppercase tracking-wider">Phase 7 Verdict — Business Prototype Test</p>
+          <p className="text-sm text-muted-foreground mt-1">
             What the prototype test found, what it proved, and why the operating mode was set accordingly.
           </p>
         </div>
         {report.scale_score != null && (
-          <span className="rounded-full border border-cyan-500/20 bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-300">
+          <span className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
             Scale {report.scale_score}/100
           </span>
         )}
@@ -443,9 +443,9 @@ function PrototypeReport({ report }) {
       {signalCards.length > 0 && (
         <div className="mb-4 grid grid-cols-2 lg:grid-cols-4 gap-2">
           {signalCards.map(([label, value]) => (
-            <div key={label} className="rounded-lg border border-cyan-500/15 bg-black/15 px-3 py-2">
-              <p className="text-[10px] uppercase tracking-wider text-cyan-300/60">{label}</p>
-              <p className="text-xs font-semibold text-slate-100 mt-0.5">{String(value).replace(/_/g, ' ')}</p>
+            <div key={label} className="rounded-lg border border-primary/15 bg-background px-3 py-2">
+              <p className="text-xs uppercase tracking-wider text-primary">{label}</p>
+              <p className="text-xs font-semibold text-foreground mt-0.5">{String(value).replace(/_/g, ' ')}</p>
             </div>
           ))}
         </div>
@@ -454,14 +454,14 @@ function PrototypeReport({ report }) {
       {highlights.length > 0 && (
         <div className="mb-4 grid grid-cols-1 md:grid-cols-2 gap-3">
           {highlights.map(([title, items, Icon]) => (
-            <div key={title} className="rounded-lg border border-white/8 bg-white/[0.025] p-3">
+            <div key={title} className="rounded-lg border border-border bg-muted p-3">
               <div className="mb-2 flex items-center gap-2">
-                <Icon className="h-3.5 w-3.5 text-cyan-300" />
-                <p className="text-[10px] uppercase tracking-wider text-slate-500">{title}</p>
+                <Icon className="h-3.5 w-3.5 text-primary" />
+                <p className="text-xs uppercase tracking-wider text-muted-foreground">{title}</p>
               </div>
               <ul className="space-y-1">
                 {items.slice(0, 4).map((item, i) => (
-                  <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                  <li key={i} className="text-xs text-foreground leading-relaxed">- {item}</li>
                 ))}
               </ul>
             </div>
@@ -470,19 +470,19 @@ function PrototypeReport({ report }) {
       )}
 
       {report.financial_reality_check && (
-        <div className="mb-3 rounded-lg border border-white/8 bg-white/[0.025] p-3">
-          <p className="text-[10px] uppercase tracking-wider text-slate-600 mb-1">Financial reality check</p>
-          <p className="text-xs text-slate-300">{report.financial_reality_check}</p>
+        <div className="mb-3 rounded-lg border border-border bg-muted p-3">
+          <p className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Financial reality check</p>
+          <p className="text-xs text-foreground">{report.financial_reality_check}</p>
         </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {sections.map(([title, items]) => (
-          <div key={title} className="rounded-lg border border-white/8 bg-white/[0.025] p-3">
-            <p className="text-[10px] uppercase tracking-wider text-slate-600 mb-2">{title}</p>
+          <div key={title} className="rounded-lg border border-border bg-muted p-3">
+            <p className="text-xs uppercase tracking-wider text-muted-foreground mb-2">{title}</p>
             <ul className="space-y-1">
               {items.slice(0, 4).map((item, i) => (
-                <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                <li key={i} className="text-xs text-foreground leading-relaxed">- {item}</li>
               ))}
             </ul>
           </div>
@@ -494,12 +494,12 @@ function PrototypeReport({ report }) {
           {reportNext90.length > 0 && (
             <div className="rounded-lg border border-emerald-500/15 bg-emerald-500/5 p-3">
               <div className="mb-2 flex items-center gap-2">
-                <Clock className="h-3.5 w-3.5 text-emerald-300" />
-                <p className="text-[10px] uppercase tracking-wider text-emerald-300/80">Next 90 Days</p>
+                <Clock className="h-3.5 w-3.5 text-emerald-700" />
+                <p className="text-xs uppercase tracking-wider text-emerald-700">Next 90 Days</p>
               </div>
               <ul className="space-y-1">
                 {reportNext90.slice(0, 5).map((item, i) => (
-                  <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                  <li key={i} className="text-xs text-foreground leading-relaxed">- {item}</li>
                 ))}
               </ul>
             </div>
@@ -508,11 +508,11 @@ function PrototypeReport({ report }) {
             <div className="rounded-lg border border-sky-500/15 bg-sky-500/5 p-3">
               <div className="mb-2 flex items-center gap-2">
                 <Shield className="h-3.5 w-3.5 text-sky-300" />
-                <p className="text-[10px] uppercase tracking-wider text-sky-300/80">Evidence Basis</p>
+                <p className="text-xs uppercase tracking-wider text-sky-300/80">Evidence Basis</p>
               </div>
               <ul className="space-y-1">
                 {reportEvidence.slice(0, 5).map((item, i) => (
-                  <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                  <li key={i} className="text-xs text-foreground leading-relaxed">- {item}</li>
                 ))}
               </ul>
             </div>
@@ -520,12 +520,12 @@ function PrototypeReport({ report }) {
           {blockers.length > 0 && (
             <div className="rounded-lg border border-amber-500/15 bg-amber-500/5 p-3">
               <div className="mb-2 flex items-center gap-2">
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-300" />
-                <p className="text-[10px] uppercase tracking-wider text-amber-300/80">Blockers</p>
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-800" />
+                <p className="text-xs uppercase tracking-wider text-amber-800">Blockers</p>
               </div>
               <ul className="space-y-1">
                 {blockers.slice(0, 5).map((item, i) => (
-                  <li key={i} className="text-xs text-slate-300 leading-relaxed">- {item}</li>
+                  <li key={i} className="text-xs text-foreground leading-relaxed">- {item}</li>
                 ))}
               </ul>
             </div>
@@ -600,17 +600,17 @@ export default function PostJourneyCockpitPage() {
   // NOT graduated yet
   if (!loadingDecision && decision && decision.journey_stage !== 'POST_JOURNEY') {
     return (
-      <div className="min-h-screen bg-[#0a0a0f] text-white flex items-center justify-center">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
         <div className="max-w-md text-center px-6">
-          <div className="rounded-2xl border border-white/8 bg-white/[0.02] p-8">
-            <Clock className="h-10 w-10 text-slate-400 mx-auto mb-4" />
-            <h2 className="text-lg font-bold text-white mb-2">Journey still in progress</h2>
-            <p className="text-sm text-slate-400 mb-5">
+          <div className="rounded-2xl border border-border bg-muted p-8">
+            <Clock className="h-10 w-10 text-muted-foreground mx-auto mb-4" />
+            <h2 className="text-lg font-bold text-foreground mb-2">Journey still in progress</h2>
+            <p className="text-sm text-muted-foreground mb-5">
               {decision.validated_count || 0}/7 phases validated. Complete all 7 phases to access the Post-Journey Cockpit.
             </p>
             <Link
               to="/dashboard"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white hover:bg-white/15 transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-muted border border-border text-sm text-foreground hover:bg-muted transition-colors"
             >
               Back to Dashboard <ArrowRight className="h-4 w-4" />
             </Link>
@@ -621,7 +621,7 @@ export default function PostJourneyCockpitPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-8 space-y-8">
 
         {/* ── Header ── */}
@@ -630,15 +630,15 @@ export default function PostJourneyCockpitPage() {
             <Trophy className={`h-6 w-6 ${cls.text}`} />
           </div>
           <div className="flex-1">
-            <h1 className="text-2xl font-bold text-white">Post-Journey Cockpit</h1>
-            <p className="text-sm text-slate-400 mt-1">
+            <h1 className="text-2xl font-bold text-foreground">Post-Journey Cockpit</h1>
+            <p className="text-sm text-muted-foreground mt-1">
               You have graduated the core 7-phase journey. This is your operating room —
               mode, next action, roadmap, and evidence all in one place.
             </p>
           </div>
           <button
             onClick={load}
-            className="p-2 rounded-xl border border-white/10 bg-white/[0.03] text-slate-500 hover:text-white transition-colors flex-shrink-0"
+            className="p-2 rounded-xl border border-border bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
             title="Refresh"
           >
             <RefreshCw className="h-4 w-4" />
@@ -647,14 +647,14 @@ export default function PostJourneyCockpitPage() {
 
         {/* ── Error ── */}
         {err && (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-400">
+          <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-700">
             {err}
           </div>
         )}
 
         {/* ── Loading ── */}
         {loadingDecision && (
-          <div className="flex items-center gap-3 text-slate-500">
+          <div className="flex items-center gap-3 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
             <span className="text-sm">Computing post-journey status…</span>
           </div>
@@ -664,19 +664,19 @@ export default function PostJourneyCockpitPage() {
           <>
             {/* ── 3-stat summary bar ── */}
             <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-xl border border-white/8 bg-white/[0.025] px-4 py-3 text-center">
-                <p className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Operating mode</p>
+              <div className="rounded-xl border border-border bg-muted px-4 py-3 text-center">
+                <p className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Operating mode</p>
                 <p className={`text-sm font-bold ${cls.text}`}>{decision.mode_label || '—'}</p>
               </div>
-              <div className="rounded-xl border border-white/8 bg-white/[0.025] px-4 py-3 text-center">
-                <p className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Confidence</p>
-                <p className="text-sm font-bold text-white">
+              <div className="rounded-xl border border-border bg-muted px-4 py-3 text-center">
+                <p className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Confidence</p>
+                <p className="text-sm font-bold text-foreground">
                   {decision.confidence != null ? `${Math.round(decision.confidence * 100)}%` : '—'}
                 </p>
               </div>
-              <div className="rounded-xl border border-white/8 bg-white/[0.025] px-4 py-3 text-center">
-                <p className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Phases validated</p>
-                <p className="text-sm font-bold text-white">{decision.validated_count ?? '—'} / 7</p>
+              <div className="rounded-xl border border-border bg-muted px-4 py-3 text-center">
+                <p className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Phases validated</p>
+                <p className="text-sm font-bold text-foreground">{decision.validated_count ?? '—'} / 7</p>
               </div>
             </div>
 
@@ -687,10 +687,10 @@ export default function PostJourneyCockpitPage() {
                   <span className={`text-xs font-bold uppercase tracking-widest ${cls.text}`}>
                     {decision.graduation_label || decision.graduation_status}
                   </span>
-                  <h2 className="text-xl font-bold text-white mt-1">
+                  <h2 className="text-xl font-bold text-foreground mt-1">
                     {decision.mode_label || 'Operating Mode'}
                   </h2>
-                  <p className="text-sm text-slate-400 mt-2 max-w-xl leading-relaxed">
+                  <p className="text-sm text-muted-foreground mt-2 max-w-xl leading-relaxed">
                     {decision.mode_description}
                   </p>
                 </div>
@@ -698,23 +698,23 @@ export default function PostJourneyCockpitPage() {
               </div>
 
               {decision.mode_reason && (
-                <div className="mt-4 pt-4 border-t border-white/8">
-                  <p className="text-xs text-slate-400 leading-relaxed">{decision.mode_reason}</p>
+                <div className="mt-4 pt-4 border-t border-border">
+                  <p className="text-xs text-muted-foreground leading-relaxed">{decision.mode_reason}</p>
                 </div>
               )}
 
               {(decision.what_this_means || decision.what_this_does_not_mean) && (
                 <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
                   {decision.what_this_means && (
-                    <div className="rounded-lg border border-white/8 bg-white/[0.025] p-3">
-                      <p className="text-[10px] uppercase tracking-wider text-slate-600 mb-1">What this means</p>
-                      <p className="text-xs text-slate-300">{decision.what_this_means}</p>
+                    <div className="rounded-lg border border-border bg-muted p-3">
+                      <p className="text-xs uppercase tracking-wider text-muted-foreground mb-1">What this means</p>
+                      <p className="text-xs text-foreground">{decision.what_this_means}</p>
                     </div>
                   )}
                   {decision.what_this_does_not_mean && (
                     <div className="rounded-lg border border-amber-500/15 bg-amber-500/5 p-3">
-                      <p className="text-[10px] uppercase tracking-wider text-amber-500 mb-1">What this does not mean</p>
-                      <p className="text-xs text-slate-300">{decision.what_this_does_not_mean}</p>
+                      <p className="text-xs uppercase tracking-wider text-amber-800 mb-1">What this does not mean</p>
+                      <p className="text-xs text-foreground">{decision.what_this_does_not_mean}</p>
                     </div>
                   )}
                 </div>
@@ -722,7 +722,7 @@ export default function PostJourneyCockpitPage() {
 
               {decision.phase7_decision && (
                 <div className="mt-3 flex items-center gap-2">
-                  <span className="text-xs text-slate-600">Phase 7 decision:</span>
+                  <span className="text-xs text-muted-foreground">Phase 7 decision:</span>
                   <span className={`px-2 py-0.5 rounded text-xs font-mono font-semibold ${cls.badge}`}>
                     {decision.phase7_decision}
                   </span>
@@ -747,7 +747,7 @@ export default function PostJourneyCockpitPage() {
 
             {/* ── Mode switcher ── */}
             <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
                 Available operating modes
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
@@ -764,16 +764,16 @@ export default function PostJourneyCockpitPage() {
                         relative rounded-xl border p-3 text-left transition-all
                         ${isActive
                           ? `${modeCls.border} ${modeCls.bg}`
-                          : 'border-white/8 bg-white/[0.015] hover:bg-white/[0.03]'
+                          : 'border-border bg-muted hover:bg-muted'
                         }
                       `}
                     >
-                      <Icon className={`h-4 w-4 mb-2 ${isActive ? modeCls.text : 'text-slate-500'}`} />
-                      <p className={`text-xs font-semibold leading-tight ${isActive ? modeCls.text : 'text-slate-400'}`}>
+                      <Icon className={`h-4 w-4 mb-2 ${isActive ? modeCls.text : 'text-muted-foreground'}`} />
+                      <p className={`text-xs font-semibold leading-tight ${isActive ? modeCls.text : 'text-muted-foreground'}`}>
                         {meta.label}
                       </p>
                       {isRecommended && (
-                        <span className={`absolute top-1.5 right-1.5 px-1 text-[10px] rounded ${modeCls.badge}`}>★</span>
+                        <span className={`absolute top-1.5 right-1.5 px-1 text-xs rounded ${modeCls.badge}`}>★</span>
                       )}
                     </button>
                   )
@@ -784,12 +784,12 @@ export default function PostJourneyCockpitPage() {
             {/* ── Roadmap ── */}
             <div>
               <div className="flex items-center gap-3 mb-4">
-                <Map className="h-5 w-5 text-slate-400" />
-                <h2 className="text-base font-bold text-white">
+                <Map className="h-5 w-5 text-muted-foreground" />
+                <h2 className="text-base font-bold text-foreground">
                   30/60/90-Day Roadmap
                   {modeInfo && <span className={`ml-2 text-sm font-normal ${cls.text}`}>— {modeInfo.label}</span>}
                 </h2>
-                {loadingRoadmap && <Loader2 className="h-4 w-4 animate-spin text-slate-500" />}
+                {loadingRoadmap && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
               </div>
 
               {roadmap && (
@@ -816,49 +816,49 @@ export default function PostJourneyCockpitPage() {
               )}
 
               {!loadingRoadmap && !roadmap && (
-                <div className="rounded-xl border border-white/8 bg-white/[0.015] p-6 text-center text-slate-500 text-sm">
+                <div className="rounded-xl border border-border bg-muted p-6 text-center text-muted-foreground text-sm">
                   No roadmap available for this mode yet.
                 </div>
               )}
             </div>
 
             {/* ── Export + links ── */}
-            <div className="rounded-xl border border-white/8 bg-white/[0.015] p-5">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4">Actions</p>
+            <div className="rounded-xl border border-border bg-muted p-5">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-4">Actions</p>
               <div className="flex flex-wrap gap-3">
                 <Link
                   to="/action-center"
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/8 border border-white/15 text-sm text-white hover:bg-white/12 transition-colors"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-muted border border-border text-sm text-foreground hover:bg-muted transition-colors"
                 >
-                  <Zap className="h-4 w-4 text-amber-400" />
+                  <Zap className="h-4 w-4 text-amber-800" />
                   Action Center
-                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                 </Link>
                 <Link
                   to="/venture-profile"
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/8 border border-white/15 text-sm text-white hover:bg-white/12 transition-colors"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-muted border border-border text-sm text-foreground hover:bg-muted transition-colors"
                 >
                   <BookOpen className="h-4 w-4 text-sky-400" />
                   Venture Profile
-                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                 </Link>
                 <Link
                   to="/evidence-ledger"
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/8 border border-white/15 text-sm text-white hover:bg-white/12 transition-colors"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-muted border border-border text-sm text-foreground hover:bg-muted transition-colors"
                 >
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  <CheckCircle2 className="h-4 w-4 text-emerald-700" />
                   Evidence Ledger
-                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                 </Link>
                 <button
                   onClick={handleExport}
                   disabled={exporting}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/8 border border-white/15 text-sm text-slate-300 hover:bg-white/12 transition-colors disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-muted border border-border text-sm text-foreground hover:bg-muted transition-colors disabled:opacity-50"
                 >
                   {exporting ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
+                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                   ) : (
-                    <FileDown className="h-4 w-4 text-slate-400" />
+                    <FileDown className="h-4 w-4 text-muted-foreground" />
                   )}
                   Export Package
                 </button>
@@ -867,10 +867,10 @@ export default function PostJourneyCockpitPage() {
               {exportData && (
                 <div className="mt-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                    <p className="text-sm font-semibold text-emerald-300">Export package ready</p>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                    <p className="text-sm font-semibold text-emerald-700">Export package ready</p>
                   </div>
-                  <p className="text-xs text-slate-400 mb-3">
+                  <p className="text-xs text-muted-foreground mb-3">
                     Generated {exportData.generated_at?.split('T')[0]}.
                     Contains venture summary, phase gates, deliverables, post-journey decision, roadmap, founder matrix, and evidence summary.
                   </p>
@@ -878,23 +878,23 @@ export default function PostJourneyCockpitPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {exportData.artifacts.map(item => {
                         const labelColors = {
-                          EXTERNAL_READY: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20',
+                          EXTERNAL_READY: 'text-emerald-700 bg-emerald-500/10 border-emerald-500/20',
                           INTERNAL_ONLY: 'text-sky-300 bg-sky-500/10 border-sky-500/20',
-                          NEEDS_REVIEW: 'text-amber-300 bg-amber-500/10 border-amber-500/20',
-                          STALE: 'text-orange-300 bg-orange-500/10 border-orange-500/20',
-                          BLOCKED: 'text-red-300 bg-red-500/10 border-red-500/20',
+                          NEEDS_REVIEW: 'text-amber-800 bg-amber-500/10 border-amber-500/20',
+                          STALE: 'text-primary bg-primary/10 border-primary/20',
+                          BLOCKED: 'text-red-700 bg-red-500/10 border-red-500/20',
                         }
-                        const badgeCls = labelColors[item.readiness_label] || 'text-slate-400 bg-white/5 border-white/10'
+                        const badgeCls = labelColors[item.readiness_label] || 'text-muted-foreground bg-muted border-border'
                         return (
-                          <div key={item.artifact_id} className="rounded-lg border border-white/8 bg-black/10 px-3 py-2.5 space-y-1.5">
+                          <div key={item.artifact_id} className="rounded-lg border border-border bg-background px-3 py-2.5 space-y-1.5">
                             <div className="flex items-start justify-between gap-2">
-                              <p className="text-xs font-medium text-slate-200 leading-tight">{item.title}</p>
-                              <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${badgeCls}`}>
+                              <p className="text-xs font-medium text-foreground leading-tight">{item.title}</p>
+                              <span className={`shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded border ${badgeCls}`}>
                                 {item.readiness_label?.replace(/_/g, ' ')}
                               </span>
                             </div>
                             {item.readiness_reason && (
-                              <p className="text-[10px] text-slate-500 leading-relaxed">{item.readiness_reason}</p>
+                              <p className="text-xs text-muted-foreground leading-relaxed">{item.readiness_reason}</p>
                             )}
                           </div>
                         )

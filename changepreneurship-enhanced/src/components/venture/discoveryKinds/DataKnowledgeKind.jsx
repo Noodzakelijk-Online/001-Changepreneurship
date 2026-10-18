@@ -1,0 +1,37 @@
+import DiscoveryRegisterShell from '../DiscoveryRegisterShell'
+import DataKnowledgeReview from '../DataKnowledgeReview'
+import { useI18n } from '../../../contexts/I18nContext'
+import { COMMON_ISSUES } from '../discoveryRegisterCopy'
+import { DATA_KNOWLEDGE_COPY, DATA_KNOWLEDGE_GROUP_FIELDS, DATA_KNOWLEDGE_LABELS, DATA_KNOWLEDGE_SECTIONS, DATA_KNOWLEDGE_SECTIONS_NL } from '../../../lib/dataKnowledgeCopy.js'
+import { DATA_KNOWLEDGE_AREA_LABELS, DATA_KNOWLEDGE_ENUMS, DATA_KNOWLEDGE_AREAS } from '../../../lib/dataKnowledgeContract.js'
+
+const descriptor = {
+  kind: 'data_knowledge', copy: DATA_KNOWLEDGE_COPY, labels: DATA_KNOWLEDGE_LABELS, enums: DATA_KNOWLEDGE_ENUMS,
+  defaults: Object.fromEntries(Object.keys(DATA_KNOWLEDGE_ENUMS).map(key => [key, 'unknown'])),
+  sections: { en: DATA_KNOWLEDGE_SECTIONS, nl: DATA_KNOWLEDGE_SECTIONS_NL },
+  optionalId: section => `data-knowledge-${section}-details`, optionalCopy: () => 'scopeDetails',
+  subgroups: Object.fromEntries(Object.entries(DATA_KNOWLEDGE_GROUP_FIELDS).map(([area, fields]) => [area, [
+    { key: `${area}-plan`, label: { en: DATA_KNOWLEDGE_AREA_LABELS[area][0], nl: DATA_KNOWLEDGE_AREA_LABELS[area][1] }, fields: fields.slice(0, fields.indexOf(`${area}_state`) + 1) },
+    { key: `${area}-review`, label: { en: 'Reported status and source', nl: 'Gemelde status en bron' }, fields: fields.slice(fields.indexOf(`${area}_state`) + 1) },
+  ]]))
+}
+
+const issueLabels = {
+  ...COMMON_ISSUES,
+  data_knowledge_review_date_missing: ['Set a date to revisit this plan.', 'Plan een datum om dit plan opnieuw te bekijken.'],
+  data_knowledge_review_due: ['Review this information plan.', 'Beoordeel dit informatieplan opnieuw.'],
+  data_knowledge_review_before_observation: ['The review date cannot precede a reported observation.', 'De herbeoordelingsdatum kan niet vóór de gemelde waarneming liggen.'],
+}
+for (const area of DATA_KNOWLEDGE_AREAS) {
+  const [en, nl] = DATA_KNOWLEDGE_AREA_LABELS[area]
+  issueLabels[`data_knowledge_${area}_reported_in_place`] = [`The reported ${en.toLowerCase()} needs a current dated source.`, `De gemelde status voor ${nl.toLowerCase()} vraagt om een actuele gedateerde bron.`]
+  issueLabels[`data_knowledge_${area}_needs_change`] = [`Review the reported change needed for ${en.toLowerCase()}.`, `Beoordeel de gemelde wijzigingsbehoefte voor ${nl.toLowerCase()}.`]
+  issueLabels[`data_knowledge_${area}_mixed`] = [`Review the mixed report for ${en.toLowerCase()}.`, `Beoordeel de gemengde melding voor ${nl.toLowerCase()}.`]
+  issueLabels[`data_knowledge_${area}_scope_or_role_missing`] = [`Add a venture scope and accountable role for ${en.toLowerCase()}.`, `Vul de venturescope en verantwoordelijke rol in voor ${nl.toLowerCase()}.`]
+  issueLabels[`data_knowledge_${area}_needs_evidence`] = [`Review the ${en.toLowerCase()} report against its own source.`, `Controleer de melding over ${nl.toLowerCase()} met de eigen bron.`]
+  issueLabels[`data_knowledge_${area}_not_applicable_needs_reason`] = [`Explain why ${en.toLowerCase()} does not apply.`, `Leg uit waarom ${nl.toLowerCase()} niet van toepassing is.`]
+  issueLabels[`data_knowledge_${area}_future`] = [`The ${en.toLowerCase()} observation date is in the future.`, `De observatiedatum voor ${nl.toLowerCase()} ligt in de toekomst.`]
+}
+
+export default function DataKnowledgeKind(props) { return <DiscoveryRegisterShell {...props} descriptor={descriptor} /> }
+export function DiscoveryReview({ review }) { const { locale } = useI18n(); return <DataKnowledgeReview review={review} locale={locale} issueLabels={issueLabels} /> }

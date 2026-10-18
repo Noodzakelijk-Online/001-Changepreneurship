@@ -4,10 +4,11 @@ Deliverables API — Sprint P2
 Endpoints:
   POST /api/v1/deliverables/<phase_key>/approve    — mark deliverable APPROVED
   POST /api/v1/deliverables/<phase_key>/regenerate — mark as DRAFT (re-gen on next submit)
-  GET  /api/v1/export/<phase_key>                  — export deliverable as print-ready HTML
+  GET  /api/v1/export/<phase_key>                  — export deliverable as PDF or print-ready HTML
 """
 import logging
 from datetime import datetime, timezone
+from html import escape as escape_html
 
 from flask import Blueprint, jsonify, make_response, request
 
@@ -126,7 +127,8 @@ def list_deliverables():
       source_version, created_at, updated_at.
       P4-1: document_id, approval_id, version_id linked from VOS records.
 
-    Statuses: INTERNAL | DRAFT | APPROVED | EXTERNAL_READY | BLOCKED | STALE
+    Statuses: SPECULATIVE | DRAFT | CURRENT | NEEDS_REVIEW | OUTDATED |
+    APPROVED | EXTERNAL_READY | BLOCKED | SUPERSEDED | ARCHIVED
 
     Rules:
       - DRAFT_COMPLETE phase output cannot be EXTERNAL_READY.
@@ -144,6 +146,28 @@ def list_deliverables():
     state_deliverables = state.get('deliverables', {})
     phase_gates = state.get('phase_gates', {})
 
+    # Do not show a regulated venture as externally ready. If this safety
+    # lookup is unavailable, allow internal status visibility but fail closed
+    # for every external-ready claim.
+    try:
+        from src.services.professional_review_service import ProfessionalReviewService
+
+        professional_review = ProfessionalReviewService().detect_for_user(user.id)
+        professional_review_check_available = True
+    except Exception as exc:
+        logger.error(
+            '[Deliverables] professional-review status check failed user_id=%s error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
+        professional_review = {
+            'is_regulated': False,
+            'domain': None,
+            'block_reason': 'Professional review requirements could not be verified.',
+            'review_pack': [],
+        }
+        professional_review_check_available = False
+
     # Phase gate key → phase number (for external_ready computation)
     _PHASE_GATE_KEYS = {
         1: 'self_discovery',
@@ -156,7 +180,10 @@ def list_deliverables():
     }
 
     # S2-1: Deliverable enrichment service
-    from src.services.deliverable_enrichment_service import DeliverableEnrichmentService
+    from src.services.deliverable_enrichment_service import (
+        DeliverableEnrichmentService,
+        normalize_deliverable_status,
+    )
     _enricher = DeliverableEnrichmentService()
 
     # S2-1: Fetch recent evidence ledger entries for basis computation (non-blocking)
@@ -242,12 +269,21 @@ def list_deliverables():
         state_dlv = state_deliverables.get(phase_key, {})
         stale_reasons = state_dlv.get('stale_reasons', [])
         # Map MISSING → SPECULATIVE (canonical: deliverable not yet generated)
-        ceo_status = enrichment.get('ceo_status') or raw_status
-        effective_status = ceo_status
+        ceo_status = enrichment.get('ceo_status') or normalize_deliverable_status(raw_status)
+        effective_status = normalize_deliverable_status(ceo_status)
 
         # S6-1 rule: DRAFT_COMPLETE gate output cannot be EXTERNAL_READY
         is_validated_phase = gate_status == 'VALIDATED_COMPLETE'
-        external_ready = raw_status == 'APPROVED' and is_validated_phase
+        review_blocked = bool(professional_review.get('is_regulated'))
+        review_unavailable = not professional_review_check_available
+        external_candidate = raw_status == 'APPROVED' and is_validated_phase
+        external_ready = external_candidate and not review_blocked and not review_unavailable
+        if external_ready:
+            effective_status = 'EXTERNAL_READY'
+        elif external_candidate and review_blocked:
+            effective_status = 'BLOCKED'
+        elif external_candidate and review_unavailable:
+            effective_status = 'NEEDS_REVIEW'
 
         created_at = getattr(rec, 'created_at', None)
         updated_at = getattr(rec, 'updated_at', None) or created_at
@@ -260,6 +296,7 @@ def list_deliverables():
             'status': raw_status,
             'effective_status': effective_status,
             'external_ready': external_ready,
+            'professional_review_blocked': review_blocked or review_unavailable,
             'exists': True,
             'approved_at': None,  # no approved_at column yet — derived from status
             'stale_reason': stale_reasons[0] if stale_reasons else None,
@@ -286,6 +323,15 @@ def list_deliverables():
         'approved_count': sum(1 for d in registry if d.get('status') == 'APPROVED'),
         'external_ready_count': sum(1 for d in registry if d.get('external_ready')),
         'source_version': state.get('source_version', {}).get('inputs_hash'),
+        'professional_review': {
+            'check_available': professional_review_check_available,
+            'is_regulated': bool(professional_review.get('is_regulated')),
+            'domain': professional_review.get('domain'),
+            'block_reason': professional_review.get('block_reason') if review_blocked else (
+                'Professional review requirements could not be verified.' if review_unavailable else None
+            ),
+            'review_pack': professional_review.get('review_pack') or [],
+        },
     }), 200
 
 
@@ -488,13 +534,46 @@ def regenerate_deliverable(phase_key: str):
 @limiter.limit('30 per hour')
 def export_deliverable(phase_key: str):
     """
-    Export deliverable as a print-ready HTML document.
-    Open in browser and use Ctrl+P / Print to PDF.
-    Returns: text/html with Content-Disposition attachment.
+    Export a deliverable as PDF or print-ready HTML fallback.
+    Returns PDF when format=pdf; format=html (the default) preserves the
+    original printable HTML download for browser/manual fallback.
     """
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    # Never let a regulated/high-risk venture export an external-ready
+    # deliverable before qualified review. If canonical venture data cannot be
+    # checked, fail closed rather than treating the venture as unregulated.
+    try:
+        from src.services.professional_review_service import ProfessionalReviewService
+
+        review = ProfessionalReviewService().detect_for_user(user.id)
+    except Exception as exc:
+        logger.error(
+            '[Deliverables] professional-review gate failed user_id=%s error_type=%s',
+            user.id,
+            type(exc).__name__,
+        )
+        return jsonify({
+            'error': 'Could not verify professional review requirements.',
+            'error_code': 'PROFESSIONAL_REVIEW_CHECK_UNAVAILABLE',
+        }), 503
+    if review['is_regulated']:
+        return jsonify({
+            'error': 'A qualified professional review is required before exporting this deliverable.',
+            'error_code': 'PROFESSIONAL_REVIEW_REQUIRED',
+            'external_ready_blocked': True,
+            'domain': review['domain'],
+            'review_pack': review['review_pack'],
+        }), 403
+
+    output_format = request.args.get('format', 'html').strip().lower()
+    if output_format not in {'html', 'pdf'}:
+        return jsonify({
+            'error': 'Choose html or pdf for the export format.',
+            'error_code': 'INVALID_EXPORT_FORMAT',
+        }), 400
 
     try:
         model_class, label = _load_model(phase_key)
@@ -541,34 +620,47 @@ def export_deliverable(phase_key: str):
     # Build rows HTML
     rows_html = ''
     for key, val in fields:
+        safe_key = escape_html(str(key), quote=True)
         if isinstance(val, (dict, list)):
             import json
-            val_str = f'<pre style="white-space:pre-wrap;font-size:12px;color:#374151">{json.dumps(val, indent=2)}</pre>'
+            rendered_value = escape_html(
+                json.dumps(val, indent=2, ensure_ascii=False),
+                quote=True,
+            )
+            val_str = (
+                '<pre style="white-space:pre-wrap;font-size:12px;color:#374151">'
+                f'{rendered_value}</pre>'
+            )
         else:
-            val_str = f'<p style="margin:4px 0;color:#111827">{val}</p>'
+            val_str = (
+                '<p style="margin:4px 0;color:#111827">'
+                f'{escape_html(str(val), quote=True)}</p>'
+            )
         rows_html += f'''
         <div style="margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid #e5e7eb">
-          <p style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.05em;margin:0 0 4px">{key}</p>
+          <p style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.05em;margin:0 0 4px">{safe_key}</p>
           {val_str}
         </div>'''
 
     status_color = {'APPROVED': '#059669', 'DRAFT': '#d97706', 'STALE': '#ea580c', 'INVALIDATED': '#dc2626'}.get(status, '#6b7280')
-    confidence_html = f'<span style="font-size:13px;color:#6b7280">Confidence: <strong>{confidence}%</strong></span>' if confidence else ''
-    evidence_html = f'<span style="font-size:13px;color:#6b7280;margin-left:16px">Evidence at generation: <strong>{evidence_count}</strong></span>' if evidence_count is not None else ''
-    generated_html = f'<span style="font-size:13px;color:#6b7280;margin-left:16px">Generated: {str(generated_at)[:10]}</span>' if generated_at else ''
-    invalidated_html = f'<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;padding:10px;margin-bottom:16px;font-size:12px;color:#dc2626">Regeneration requested: {invalidated_reason}</div>' if invalidated_reason else ''
+    confidence_html = f'<span style="font-size:13px;color:#6b7280">Confidence: <strong>{escape_html(str(confidence), quote=True)}%</strong></span>' if confidence else ''
+    evidence_html = f'<span style="font-size:13px;color:#6b7280;margin-left:16px">Evidence at generation: <strong>{escape_html(str(evidence_count), quote=True)}</strong></span>' if evidence_count is not None else ''
+    generated_html = f'<span style="font-size:13px;color:#6b7280;margin-left:16px">Generated: {escape_html(str(generated_at)[:10], quote=True)}</span>' if generated_at else ''
+    invalidated_html = f'<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;padding:10px;margin-bottom:16px;font-size:12px;color:#dc2626">Regeneration requested: {escape_html(str(invalidated_reason), quote=True)}</div>' if invalidated_reason else ''
     venture_name = (
         getattr(venture, 'idea_clarified', None)
         or getattr(venture, 'idea_raw', None)
         or user.username
     ) if venture else user.username
 
+    safe_venture_name = escape_html(str(venture_name), quote=True)
+    safe_status = escape_html(str(status), quote=True)
     html = f'''<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>{label} — {venture_name}</title>
+<title>{label} — {safe_venture_name}</title>
 <style>
   body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 24px; color: #111827; }}
   @media print {{ body {{ margin: 0; padding: 20px; }} .no-print {{ display: none; }} }}
@@ -581,9 +673,9 @@ def export_deliverable(phase_key: str):
   <div style="border-bottom:2px solid #e5e7eb;margin-bottom:24px;padding-bottom:16px">
     <p style="font-size:12px;color:#9ca3af;margin:0 0 4px">CHANGEPRENEURSHIP PLATFORM</p>
     <h1 style="font-size:22px;font-weight:700;margin:0 0 8px">{label}</h1>
-    <p style="font-size:14px;color:#4b5563;margin:0 0 12px">{venture_name}</p>
+    <p style="font-size:14px;color:#4b5563;margin:0 0 12px">{safe_venture_name}</p>
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
-      <span style="font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:{status_color}20;color:{status_color};border:1px solid {status_color}40">{status}</span>
+      <span style="font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:{status_color}20;color:{status_color};border:1px solid {status_color}40">{safe_status}</span>
       {confidence_html}{evidence_html}{generated_html}
     </div>
   </div>
@@ -592,15 +684,35 @@ def export_deliverable(phase_key: str):
   <div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af">
     Exported {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} · Changepreneurship Platform
     {f'· Confidence: {confidence}%' if confidence else ''}
-    · Status: {status}
+    · Status: {safe_status}
   </div>
 </body>
 </html>'''
 
-    resp = make_response(html)
-    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+    if output_format == 'pdf':
+        try:
+            from src.services.pdf_renderer import render_html_pdf
+            export_body = render_html_pdf(html)
+        except Exception as exc:
+            logger.error(
+                '[Deliverables] PDF rendering failed phase=%s error_type=%s',
+                phase_key,
+                type(exc).__name__,
+            )
+            return jsonify({
+                'error': 'PDF export is temporarily unavailable. Download the HTML version instead.',
+                'error_code': 'PDF_EXPORT_UNAVAILABLE',
+                'html_fallback_url': f'{request.path}?format=html',
+            }), 503
+        resp = make_response(export_body)
+        resp.headers['Content-Type'] = 'application/pdf'
+        extension = 'pdf'
+    else:
+        resp = make_response(html)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        extension = 'html'
     resp.headers['Content-Disposition'] = (
-        f'attachment; filename="{phase_key}_{label.lower().replace(" ", "_")}.html"'
+        f'attachment; filename="{phase_key}_{label.lower().replace(" ", "_")}.{extension}"'
     )
 
     # P1-2: Record DocumentRecord GENERATED (non-blocking)
@@ -767,16 +879,10 @@ def venture_snapshot_export():
         dlv_data = deliverables_map.get(phase_key_iter, {})
         eff_status = dlv_data.get('effective_status', 'INTERNAL') if isinstance(dlv_data, dict) else 'INTERNAL'
         raw_status = dlv_data.get('status', eff_status) if isinstance(dlv_data, dict) else eff_status
-        # Cannot be external_ready unless phase is validated
-        phase_gates = state.get('phase_gates', {})
-        _PHASE_GATE_KEYS = {
-            1: 'self_discovery', 2: 'idea_discovery', 3: 'market_research',
-            4: 'business_pillars', 5: 'concept_testing',
-            6: 'business_development', 7: 'prototype_testing',
-        }
-        gate_key = _PHASE_GATE_KEYS.get(phase_id)
-        gate_status = phase_gates.get(gate_key, {}).get('status', 'NOT_STARTED')
-        external_ready = raw_status == 'APPROVED' and gate_status == 'VALIDATED_COMPLETE'
+        # VentureStateService owns the full readiness policy, including the
+        # professional-review check. Do not recompute from approval + phase
+        # status here or the export could bypass that fail-closed gate.
+        external_ready = eff_status == 'EXTERNAL_READY'
         deliverables_list.append({
             'phase_key': phase_key_iter,
             'phase_id': phase_id,

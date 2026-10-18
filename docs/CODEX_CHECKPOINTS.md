@@ -8,11 +8,21 @@
 >
 > Ledger boundary: `c73e7dd99cbc637279903b442c6bc0fcfbefaad2` and its CI are
 > historical. Checkpoint 17 is the superseded pre-aggregate state; Checkpoint
-> 18 records accumulated `0.1.0-rc.2` local results; Checkpoint 19 records the
-> current pre-freeze status. PR #77 remains draft and unmerged. Exact SHA,
-> final whole-candidate reviews, clean-clone verification, exact-head CI,
-> Oracle, and exact containing-commit Graphify evidence must be recorded after
-> freeze and push.
+> 18 records accumulated `0.1.0-rc.2` local results; Checkpoint 19's draft PR
+> statement was stale. PR #77 merged on 2026-08-20 at
+> `179b90b2f3805a8f420b118f78bff624b371edad`. As checked 2026-10-15, remote
+> `main` is `340b256490c57aa8fbbb17781ccfda9b57acd616`; the local checkout is
+> detached at `9344cfdeba972fe16908ac1c779d7556637bb0ad` with extensive dirty
+> changes. That does not establish release readiness or deployment.
+
+## Status reconciliation — 2026-10-15
+
+Checkpoint 19's draft/unmerged PR #77 state is superseded: GitHub confirms
+merge commit `179b90b2f3805a8f420b118f78bff624b371edad` (2026-08-20) and
+remote `main` `340b256490c57aa8fbbb17781ccfda9b57acd616`. The live branch
+protection/rulesets blocker is a GitHub Pro/public-visibility plan limitation
+(HTTP `403`), not the earlier non-admin `404`. Current detailed state is in
+[`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md).
 
 ## Checkpoint 1: Clean Start
 

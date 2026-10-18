@@ -1513,3 +1513,91 @@ test('@phase116 evidence filters ignore a slower obsolete response', async ({ pa
   await expect(page.getByText('Obsolete slow result')).toHaveCount(0)
   await expect(search).toHaveValue('latest')
 })
+
+test('@phase116 audience document builder tailors source-backed draft and downloads it', async ({ page }) => {
+  const documents = [
+    {
+      id: 21,
+      document_type: 'PITCH_DECK',
+      source_version: 'phase6-test-v1',
+      status: 'GENERATED',
+      title: 'Aster — Pitch deck outline',
+      document_content: {
+        title: 'Aster',
+        generated_at: '2026-10-16T10:00:00Z',
+        sections: [
+          { key: 'venture', title: 'Venture', items: [
+            { label: 'Summary', value: 'A founder-entered accessibility tool', source: 'Phase 6 · Venture summary' },
+            { label: 'Target customer', value: 'Small care teams', source: 'Phase 6 · Target customer' },
+          ] },
+          { key: 'market_and_offer', title: 'Market and offer', items: [
+            { label: 'Partnerships', value: 'Pilot with a local clinic', source: 'Phase 6 · Partnerships' },
+          ] },
+          { key: 'business_model', title: 'Business model', items: [
+            { label: 'Revenue model', value: 'Annual licence', source: 'Phase 6 · Revenue model' },
+          ] },
+        ],
+        warnings: [],
+      },
+    },
+    {
+      id: 22,
+      document_type: 'FINANCIAL_MODEL',
+      source_version: 'phase6-test-v1',
+      status: 'GENERATED',
+      document_content: {
+        sections: [{ key: 'structured_projection', title: 'Structured projection', projection: { status: 'NOT_PROVIDED' } }],
+        warnings: ['No complete structured projection is available.'],
+      },
+    },
+    {
+      id: 23,
+      document_type: 'SOP',
+      source_version: 'phase6-test-v1',
+      status: 'GENERATED',
+      document_content: {
+        sections: [{ key: 'operating_setup', title: 'Operating setup', items: [
+          { label: 'Key processes', value: 'Monthly service review', source: 'Phase 6 · Key processes' },
+        ] }],
+        warnings: [],
+      },
+    },
+  ]
+
+  await installAuthenticatedApi(page, {
+    handle: async ({ route, path }) => {
+      if (path === '/api/v1/venture-environment/workspace') {
+        await json(route, { data: { components: [], actionable_total: 0, planned_count: 0 } })
+        return true
+      }
+      if (path === '/api/v1/phase6/environment') {
+        await json(route, { data: { environment: { decision: 'REVISE_COMPONENTS' } } })
+        return true
+      }
+      if (path === '/api/v1/phase6/documents') {
+        await json(route, { data: { documents } })
+        return true
+      }
+      return false
+    },
+  })
+
+  await page.goto('/venture-environment?tab=documents')
+  const builder = page.getByTestId('audience-document-builder')
+  await expect(builder).toBeVisible()
+  await builder.getByLabel('Document audience').selectOption('INVESTOR_PITCH_DECK')
+  await builder.getByLabel('Branding').selectOption('CO_BRANDED')
+  await builder.getByLabel('Partner or co-brand name (optional)').fill('Northstar')
+  await builder.getByRole('button', { name: /Create draft/ }).click()
+
+  const audienceDraft = page.getByTestId('generated-document-INVESTOR_PITCH_DECK')
+  await expect(audienceDraft.getByRole('heading', { name: 'Aster — Investor pitch deck' })).toBeVisible()
+  await expect(audienceDraft.getByText('Prepared with Northstar')).toBeVisible()
+  await expect(audienceDraft.getByText('A founder-entered accessibility tool')).toBeVisible()
+  await expect(audienceDraft.getByText(/not an investment offer/)).toBeVisible()
+
+  const downloadPromise = page.waitForEvent('download')
+  await builder.getByRole('button', { name: /Download Markdown/ }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('investor-pitch-deck.md')
+})

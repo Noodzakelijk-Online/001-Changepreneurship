@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -30,6 +30,12 @@ from src.models.subscription import UserSubscription
 from src.models.ecosystem import VentureStateSnapshot
 from src.models.user_action import BlockerEvent, UserAction
 from src.models.venture import Venture
+from src.models.vos_records import (
+    AutomationJobRecord,
+    FinancialRecord,
+    OpportunityRecord,
+    OpportunityStageRecord,
+)
 from src.models.workspace import (
     Workspace,
     WorkspaceAuditEvent,
@@ -207,9 +213,21 @@ def test_privacy_export_sanitizes_financial_ids_and_erasure_detaches_records(
             last_financial_event_type='refund.updated',
         )
         db.session.add(adjustment)
+        financial_record = FinancialRecord(
+            user_id=user_id,
+            record_kind='COST',
+            record_basis='ACTUAL',
+            amount=145.25,
+            currency='EUR',
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+            source_label='Founder-provided expense record',
+        )
+        db.session.add(financial_record)
         db.session.commit()
         intent_id = intent.id
         adjustment_id = adjustment.id
+        financial_record_id = financial_record.id
 
     exported = client.get(
         '/api/v1/privacy/export',
@@ -221,9 +239,12 @@ def test_privacy_export_sanitizes_financial_ids_and_erasure_detaches_records(
     exported_adjustment = (
         exported.json['resources']['credit_purchase_adjustment'][0]
     )
+    exported_financial_record = exported.json['resources']['financial_record'][0]
     assert exported_intent['reversed_credits'] == 10
     assert exported_adjustment['kind'] == 'REFUND'
     assert exported_adjustment['effective_amount_cents'] == 100
+    assert exported_financial_record['record_basis'] == 'ACTUAL'
+    assert exported_financial_record['source_label'] == 'Founder-provided expense record'
     for private_value in (
         'private-checkout-key',
         'cs_private',
@@ -257,6 +278,7 @@ def test_privacy_export_sanitizes_financial_ids_and_erasure_detaches_records(
         )
         assert retained_intent.user_id is None
         assert retained_adjustment.user_id is None
+        assert db.session.get(FinancialRecord, financial_record_id) is None
 
 
 def test_privacy_export_failure_hides_private_exception_details(
@@ -1352,6 +1374,22 @@ def test_privacy_delete_purges_every_mapped_user_owned_model_and_child_rows(app,
             user_id=user_id,
             claim='A private MVP evidence record.',
         ))
+        opportunity = OpportunityRecord(
+            user_id=user_id,
+            opportunity_type='PILOT',
+            title='Private pilot prospect',
+            description='Founder-entered opportunity details.',
+            stage='QUALIFIED',
+        )
+        db.session.add(opportunity)
+        db.session.flush()
+        db.session.add(OpportunityStageRecord(
+            user_id=user_id,
+            opportunity_id=opportunity.id,
+            from_stage='DISCOVERED',
+            to_stage='QUALIFIED',
+            change_reason='Pilot fit confirmed.',
+        ))
         db.session.add(MeaningfulActivityEvent(
             user_id=user_id,
             activity_type='evidence_uploaded',
@@ -1373,6 +1411,40 @@ def test_privacy_delete_purges_every_mapped_user_owned_model_and_child_rows(app,
             if model is not User and 'user_id' in mapper.local_table.c:
                 assert model.query.filter_by(user_id=user_id).count() == 0, model.__tablename__
         assert AssessmentResponse.query.filter_by(assessment_id=assessment_id).count() == 0
+
+
+def test_privacy_export_includes_owner_scoped_opportunities_and_stage_history(app, client):
+    registration = _register(client, 'privacy_opportunity_export_owner')
+    user_id = registration['user']['id']
+    with app.app_context():
+        opportunity = OpportunityRecord(
+            user_id=user_id,
+            opportunity_type='GRANT',
+            title='Private grant application',
+            description='Non-public funding notes.',
+            stage='ENGAGED',
+            estimated_value='12500.00',
+            currency='EUR',
+        )
+        db.session.add(opportunity)
+        db.session.flush()
+        db.session.add(OpportunityStageRecord(
+            user_id=user_id,
+            opportunity_id=opportunity.id,
+            from_stage='QUALIFIED',
+            to_stage='ENGAGED',
+            change_reason='Application started.',
+        ))
+        db.session.commit()
+
+    exported = client.get('/api/v1/privacy/export', headers=_headers(registration))
+
+    assert exported.status_code == 200
+    resources = exported.json['resources']
+    assert resources['opportunity_record'][0]['title'] == 'Private grant application'
+    assert resources['opportunity_record'][0]['estimated_value'] == '12500.00'
+    assert resources['opportunity_stage_record'][0]['to_stage'] == 'ENGAGED'
+    assert resources['opportunity_stage_record'][0]['change_reason'] == 'Application started.'
 
 
 def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_members(app, client):
@@ -1520,6 +1592,11 @@ def test_privacy_export_and_deletion_handle_owned_workspaces_without_exposing_me
         assert audit_events[1].actor_user_id == member_id
         assert audit_events[1].subject_user_id is None
         member_action = UserAction.query.filter_by(user_id=member_id).one()
+        job_event = AutomationJobRecord.query.filter_by(
+            action_id=member_action.id,
+        ).filter_by(event_type='APPROVED').one()
+        assert job_event.actor_label == 'user'
+        assert str(owner_id) not in job_event.actor_label
         assert member_action.workspace_id is None
         assert member_action.audit_trail[0]['by'] == 'deleted_user'
         assert member_action.audit_trail[0]['data']['reviewer_user_id'] is None

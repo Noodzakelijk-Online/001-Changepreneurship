@@ -54,7 +54,7 @@ export const ConsensusInsights = ({
   const confidencePercent = consensus?.confidence ? (consensus.confidence * 100).toFixed(0) : null;
 
   return (
-    <Card className="border-2 border-primary/20 bg-gradient-to-br from-background to-primary/5">
+    <Card className="border-2 border-primary/20 bg-primary from-background to-primary/5">
       <CardHeader>
         <div className="flex items-start justify-between">
           <div className="space-y-1">
@@ -102,7 +102,7 @@ export const ConsensusInsights = ({
         {majority.length > 0 && (
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-green-600" />
+              <CheckCircle2 className="h-4 w-4 text-green-700" />
               <h4 className="font-semibold text-sm">Consensus Findings</h4>
               <Badge variant="secondary" className="ml-auto">
                 {majority.length} findings
@@ -111,7 +111,7 @@ export const ConsensusInsights = ({
             <ul className="space-y-2">
               {majority.map((finding, idx) => (
                 <li key={idx} className="flex gap-2 text-sm text-muted-foreground">
-                  <span className="text-green-600 mt-0.5">•</span>
+                  <span className="text-green-700 mt-0.5">•</span>
                   <span>{finding.replace(/^-\s*/, '')}</span>
                 </li>
               ))}
@@ -121,23 +121,23 @@ export const ConsensusInsights = ({
 
         {/* Niche Insights */}
         {nicheInsights.length > 0 && (
-          <div className="space-y-3 p-4 rounded-lg bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900">
+          <div className="space-y-3 p-4 rounded-lg bg-accent dark:bg-accent border border-primary dark:border-primary">
             <div className="flex items-center gap-2">
-              <Info className="h-4 w-4 text-blue-600" />
-              <h4 className="font-semibold text-sm text-blue-900 dark:text-blue-100">
+              <Info className="h-4 w-4 text-primary" />
+              <h4 className="font-semibold text-sm text-primary dark:text-primary">
                 Niche Insights
               </h4>
-              <Badge variant="default" className="ml-auto bg-blue-600">
+              <Badge variant="default" className="ml-auto bg-primary">
                 {nicheInsights.length} discovered
               </Badge>
             </div>
-            <p className="text-xs text-blue-700 dark:text-blue-300">
+            <p className="text-xs text-primary dark:text-primary">
               Minority findings validated through peer review - potential competitive advantages
             </p>
             <ul className="space-y-2">
               {nicheInsights.map((insight, idx) => (
-                <li key={idx} className="flex gap-2 text-sm text-blue-900 dark:text-blue-100">
-                  <span className="text-blue-600 mt-0.5">▸</span>
+                <li key={idx} className="flex gap-2 text-sm text-primary dark:text-primary">
+                  <span className="text-primary mt-0.5">▸</span>
                   <span>{insight}</span>
                 </li>
               ))}
@@ -147,23 +147,23 @@ export const ConsensusInsights = ({
 
         {/* Hallucinations */}
         {hallucinations.length > 0 && (
-          <div className="space-y-3 p-4 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900">
+          <div className="space-y-3 p-4 rounded-lg bg-amber-50 dark:bg-amber-50 border border-amber-200 dark:border-amber-900">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-600" />
-              <h4 className="font-semibold text-sm text-amber-900 dark:text-amber-100">
+              <AlertTriangle className="h-4 w-4 text-amber-800" />
+              <h4 className="font-semibold text-sm text-amber-900 dark:text-amber-800">
                 Rejected Claims
               </h4>
               <Badge variant="secondary" className="ml-auto bg-amber-100 text-amber-900">
                 {hallucinations.length} filtered
               </Badge>
             </div>
-            <p className="text-xs text-amber-700 dark:text-amber-300">
+            <p className="text-xs text-amber-700 dark:text-amber-800">
               Claims flagged as unsupported by peer review models
             </p>
             <ul className="space-y-2">
               {hallucinations.map((claim, idx) => (
-                <li key={idx} className="flex gap-2 text-sm text-amber-900 dark:text-amber-100 opacity-75">
-                  <span className="text-amber-600 mt-0.5">×</span>
+                <li key={idx} className="flex gap-2 text-sm text-amber-900 dark:text-amber-800 opacity-75">
+                  <span className="text-amber-800 mt-0.5">×</span>
                   <span>{claim}</span>
                 </li>
               ))}

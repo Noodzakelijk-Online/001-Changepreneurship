@@ -35,3 +35,32 @@ def get_history():
     requested_limit = request.args.get('limit', default=50, type=int)
     limit = min(max(requested_limit or 50, 1), 200)
     return jsonify({'entries': credit_service.get_history(user.id, limit=limit)}), 200
+
+
+@credits_bp.route('/credits/cap', methods=['PATCH'])
+@limiter.limit('20 per hour')
+def update_monthly_cap():
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'monthly_cap'}:
+        return jsonify({
+            'error': 'Provide monthly_cap as an integer or null',
+            'error_code': 'INVALID_MONTHLY_CAP',
+        }), 400
+
+    monthly_cap = body['monthly_cap']
+    if monthly_cap is not None and (
+        isinstance(monthly_cap, bool)
+        or not isinstance(monthly_cap, int)
+        or not 0 <= monthly_cap <= 1_000_000
+    ):
+        return jsonify({
+            'error': 'monthly_cap must be an integer from 0 to 1000000 or null',
+            'error_code': 'INVALID_MONTHLY_CAP',
+        }), 400
+
+    account = credit_service.set_monthly_cap(user.id, monthly_cap)
+    return jsonify({'account': account}), 200

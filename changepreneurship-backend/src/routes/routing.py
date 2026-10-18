@@ -19,10 +19,12 @@ from datetime import datetime
 
 from flask import Blueprint, request, jsonify
 
-from src.models.assessment import db
+from src.models.assessment import Assessment, db
 from src.models.founder_profile import FounderReadinessProfile
+from src.models.mvp_infrastructure import FounderReadinessProfile as MVPFounderReadinessProfile, Venture
 from src.models.user_action import BlockerEvent
 from src.services.path_decision_engine import PathDecisionEngine, RoutingDecision
+from src.services.venture_readiness_signals import resolve_persisted_venture_readiness
 from src.services.reentry_service import ReentryService
 from src.services.change_impact_analyzer import ChangeImpactAnalyzer
 from src.services.contradiction_detector import ContradictionDetector
@@ -38,6 +40,61 @@ _reentry_service = ReentryService()
 _impact_analyzer = ChangeImpactAnalyzer()
 _contradiction_detector = ContradictionDetector()
 
+_ROUTING_PHASE_IDS = {
+    1: 'self_discovery',
+    2: 'idea_discovery',
+    3: 'market_research',
+    4: 'business_pillars',
+    5: 'product_concept_testing',
+    6: 'business_development',
+    7: 'business_prototype_testing',
+}
+
+
+def _trusted_overperformance_session_data(user_id: int, phase_number: int) -> dict:
+    """Return timing derived from the owner's persisted assessment, never the request."""
+    phase_id = _ROUTING_PHASE_IDS.get(phase_number)
+    if not phase_id:
+        return {}
+
+    assessment = Assessment.query.filter_by(
+        user_id=user_id,
+        phase_id=phase_id,
+        is_completed=True,
+    ).order_by(Assessment.completed_at.desc(), Assessment.id.desc()).first()
+    if not assessment or not assessment.started_at or not assessment.completed_at:
+        return {}
+
+    if assessment.completed_at < assessment.started_at:
+        logger.warning(
+            'Ignoring invalid persisted assessment timing user_id=%s phase_id=%s assessment_id=%s',
+            user_id,
+            phase_id,
+            assessment.id,
+        )
+        return {}
+
+    elapsed_seconds = max(
+        0,
+        int((assessment.completed_at - assessment.started_at).total_seconds()),
+    )
+    return {'completion_time_seconds': elapsed_seconds}
+
+
+def _trusted_readiness_dimensions(user_id: int) -> dict:
+    """Return persisted readiness dimensions for this user's active venture."""
+    active_venture = (
+        Venture.query.filter_by(user_id=user_id, status='ACTIVE')
+        .order_by(Venture.created_at.desc())
+        .first()
+    )
+    if not active_venture:
+        return {}
+    query = MVPFounderReadinessProfile.query.filter_by(user_id=user_id)
+    query = query.filter_by(venture_id=active_venture.id)
+    profile = query.order_by(MVPFounderReadinessProfile.updated_at.desc()).first()
+    return profile.to_dict().get('dimensions', {}) if profile else {}
+
 
 # ---------------------------------------------------------------------------
 # POST /api/v1/routing/evaluate
@@ -52,7 +109,6 @@ def evaluate_routing():
       {
         "responses": {...},          // current assessment responses
         "current_phase": 1,          // optional, default 1
-        "session_data": {...}         // optional timing/session metadata
       }
 
     Response: RoutingDecision serialised as JSON + persisted BlockerEvents.
@@ -67,8 +123,21 @@ def evaluate_routing():
         return jsonify({'error': 'Request body must be a JSON object'}), 400
 
     responses = data.get('responses', {})
-    current_phase = int(data.get('current_phase', 1))
-    session_data = data.get('session_data', {})
+    phase_value = data.get('current_phase', 1)
+    if isinstance(phase_value, bool) or (
+        isinstance(phase_value, float) and not phase_value.is_integer()
+    ):
+        return jsonify({'error': 'current_phase must be an integer from 1 to 7'}), 400
+    try:
+        current_phase = int(phase_value)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'current_phase must be an integer from 1 to 7'}), 400
+    if current_phase not in _ROUTING_PHASE_IDS:
+        return jsonify({'error': 'current_phase must be an integer from 1 to 7'}), 400
+
+    # Request-supplied timing and answer-quality flags are untrusted. Use only
+    # timestamps persisted on the authenticated user's completed assessment.
+    trusted_session_data = _trusted_overperformance_session_data(user.id, current_phase)
 
     # Load the user's latest FounderReadinessProfile (if exists)
     profile = (
@@ -77,6 +146,15 @@ def evaluate_routing():
         .first()
     )
     founder_profile_dict = profile.to_dict() if profile else {}
+    # Phase 1 deliberately leaves later-phase dimensions unset. Use only
+    # current, owner-scoped Phase 3/4 records for those routing signals.
+    founder_profile_dict.update(resolve_persisted_venture_readiness(user.id))
+    # The MVP readiness model is persisted separately from the legacy Phase 1
+    # profile. Merge only server-loaded dimensions; never trust client-supplied
+    # support or communication scores for routing.
+    readiness_dimensions = _trusted_readiness_dimensions(user.id)
+    if readiness_dimensions:
+        founder_profile_dict['dimensions'] = readiness_dimensions
 
     # Run PathDecisionEngine (Layer 1 ΓÇö pure Python, no AI, fast)
     try:
@@ -84,7 +162,7 @@ def evaluate_routing():
             founder_profile=founder_profile_dict,
             responses=responses,
             current_phase=current_phase,
-            session_data=session_data,
+            session_data=trusted_session_data,
         )
     except Exception as exc:
         logger.error(
@@ -232,6 +310,7 @@ def analyze_change_impact():
         'requires_user_approval': result.requires_user_approval,
         'is_venture_restart': result.is_venture_restart,
         'affected_outputs': affected,
+        'upstream_impact': result.upstream_impact,
         'downstream_impact': result.downstream_impact,
         'sidestream_impact': result.sidestream_impact,
         'recommendation': result.recommendation,

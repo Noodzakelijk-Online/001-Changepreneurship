@@ -10,6 +10,7 @@ import time
 from threading import Event, Thread
 
 from flask import Blueprint, current_app, jsonify, request
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.exceptions import BadRequest
 from src.services.ai_consensus import AIConsensusService
 from src.services.insights_report_service import (
@@ -34,12 +35,15 @@ from src.models.credits import (
     AI_INSIGHTS_ATTEMPT_PREFIX,
     AI_INSIGHTS_CREDIT_DESCRIPTION,
     CATEGORY_AI_REASONING,
+    CREDIT_VALUE_EUR,
     CreditLedgerEntry,
     STATUS_REFUNDED,
 )
 from src.services.token_pricing import configured as token_pricing_configured, cost_eur, quote
+from src.services.mvp_policies import SpendingCapService
 from src.models.data_consent_log import (
     CATEGORY_AI_PROCESSING,
+    CATEGORY_SENSITIVE,
     get_user_consent_status,
     has_consent,
 )
@@ -57,6 +61,7 @@ INSIGHTS_REPORT_GENERATION_LOCK_TTL = InsightsReportService.GENERATION_LOCK_TTL
 # headers, separators, and assistant priming beyond the UTF-8 content bound.
 INSIGHTS_REPORT_CHAT_FRAMING_TOKEN_BOUND = 256
 INSIGHTS_ATTEMPT_PUBLICATION_LEASE_MAX_SECONDS = 600
+INSIGHTS_QUOTE_MAX_AGE_SECONDS = 600
 
 
 @contextmanager
@@ -314,6 +319,142 @@ def _insights_report_digest(report: dict) -> str:
     return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
 
 
+def _insights_approval_serializer():
+    return URLSafeTimedSerializer(
+        current_app.config['SECRET_KEY'],
+        salt='changepreneurship-ai-insights-approval-v1',
+    )
+
+
+def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quote):
+    """Build the server-authoritative quote and bind it to this exact report."""
+    markup_multiplier = credit_service.markup_multiplier_for_user(user_id)
+    credits = credit_service.estimate_credits(
+        usage_quote['actual_cost_eur'],
+        user_id=user_id,
+        markup_multiplier=markup_multiplier,
+    )
+    billed_price_eur = round(credits * CREDIT_VALUE_EUR, 2)
+    cap_check = SpendingCapService().check_per_action_cap(
+        user_id=user_id,
+        venture_id=None,
+        billed_price=billed_price_eur,
+    )
+    cap = cap_check.get('cap') or {}
+    cap_currency = cap.get('currency', 'EUR')
+    cap_is_supported = cap_currency == 'EUR'
+    cap_can_be_approved = bool(cap_check.get('requires_approval'))
+    cap_blocked = bool(
+        not cap_is_supported
+        or cap_check.get('reason') == 'Stored per-action cap is invalid.'
+        or (not cap_check.get('allowed') and not cap_can_be_approved)
+    )
+    balance = credit_service.get_balance(user_id)
+    monthly_cap = balance.get('monthly_cap')
+    monthly_remaining = (
+        max(0, monthly_cap - balance.get('monthly_spend', 0))
+        if monthly_cap is not None
+        else None
+    )
+    balance_sufficient = balance.get('balance', 0) >= credits
+    monthly_sufficient = (
+        monthly_remaining is None or monthly_remaining >= credits
+    )
+    payload = {
+        'version': 1,
+        'user_id': user_id,
+        'attempt_key': attempt_key,
+        'refresh': force_refresh,
+        'provider': 'groq',
+        'model': service.groq_model,
+        'input_tokens': usage_quote['input_tokens'],
+        'output_tokens': usage_quote['output_tokens'],
+        'actual_cost_eur': usage_quote['actual_cost_eur'],
+        'billed_credits': credits,
+        'markup_multiplier': markup_multiplier,
+        'per_action_cap_id': cap.get('id'),
+        'per_action_cap_amount': cap.get('amount'),
+        'per_action_cap_currency': cap_currency,
+        'per_action_cap_requires_approval': cap_can_be_approved,
+    }
+    approval_token = _insights_approval_serializer().dumps(payload)
+    return {
+        'approval_token': approval_token,
+        'refresh': force_refresh,
+        'expires_in_seconds': INSIGHTS_QUOTE_MAX_AGE_SECONDS,
+        'currency': 'EUR',
+        'max_billed_credits': credits,
+        'markup_multiplier': markup_multiplier,
+        'max_billed_price_eur': billed_price_eur,
+        'max_actual_cost_eur': usage_quote['actual_cost_eur'],
+        'input_token_bound': usage_quote['input_tokens'],
+        'output_token_bound': usage_quote['output_tokens'],
+        'credit_balance': balance.get('balance'),
+        'monthly_cap': monthly_cap,
+        'monthly_spend': balance.get('monthly_spend'),
+        'monthly_cap_remaining': monthly_remaining,
+        'sufficient_credits': balance_sufficient,
+        'within_monthly_cap': monthly_sufficient,
+        'per_action_cap': cap if cap else None,
+        'per_action_cap_exceeded': not cap_check.get('allowed', False),
+        'requires_per_action_cap_approval': cap_can_be_approved,
+        'blocked_by_per_action_cap': cap_blocked,
+    }
+
+
+def _insights_approval_is_valid(
+    approval_token,
+    *,
+    user_id,
+    attempt_key,
+    force_refresh,
+    service,
+    usage_quote,
+    cost_quote,
+):
+    if not isinstance(approval_token, str) or not approval_token:
+        return False
+    try:
+        approved = _insights_approval_serializer().loads(
+            approval_token,
+            max_age=INSIGHTS_QUOTE_MAX_AGE_SECONDS,
+        )
+    except BadSignature:
+        return False
+    expected = {
+        'version': 1,
+        'user_id': user_id,
+        'attempt_key': attempt_key,
+        'refresh': force_refresh,
+        'provider': 'groq',
+        'model': service.groq_model,
+        'input_tokens': usage_quote['input_tokens'],
+        'output_tokens': usage_quote['output_tokens'],
+        'actual_cost_eur': usage_quote['actual_cost_eur'],
+        'billed_credits': cost_quote['max_billed_credits'],
+        'markup_multiplier': cost_quote['markup_multiplier'],
+        'per_action_cap_id': (
+            cost_quote['per_action_cap'].get('id')
+            if cost_quote['per_action_cap']
+            else None
+        ),
+        'per_action_cap_amount': (
+            cost_quote['per_action_cap'].get('amount')
+            if cost_quote['per_action_cap']
+            else None
+        ),
+        'per_action_cap_currency': (
+            cost_quote['per_action_cap'].get('currency', 'EUR')
+            if cost_quote['per_action_cap']
+            else 'EUR'
+        ),
+        'per_action_cap_requires_approval': (
+            cost_quote['requires_per_action_cap_approval']
+        ),
+    }
+    return approved == expected
+
+
 def _generate_insights_report(
     service,
     user_id,
@@ -339,21 +480,31 @@ def _refund_reserved_charge(entry_id: int, user_id: int) -> bool:
     )
 
 
-def _lock_metered_ai_dispatch(user_id: int) -> str | None:
-    """Lock and recheck the owner immediately before a live provider call.
-
-    Consent writes and account deletion take the same stable User row lock.
-    The caller keeps this transaction open through provider dispatch and the
-    final credit settlement/refund.
-    """
+def _lock_ai_data_access(
+    user_id: int,
+    *,
+    require_ai_processing: bool = False,
+) -> str | None:
+    """Serialize sensitive-context reads with consent revocation and erasure."""
     lock_user_erasure_fences([user_id])
     consent = get_user_consent_status(user_id, for_update=True)
     locked_user = db.session.get(User, user_id, populate_existing=True)
     if locked_user is None or locked_user.password_hash == 'DELETED':
         return 'ACCOUNT_UNAVAILABLE'
-    if not consent.get(CATEGORY_AI_PROCESSING, False):
+    if require_ai_processing and not consent.get(CATEGORY_AI_PROCESSING, False):
         return 'AI_PROCESSING_CONSENT_REQUIRED'
+    if not consent.get(CATEGORY_SENSITIVE, False):
+        return 'SENSITIVE_DATA_CONSENT_REQUIRED'
     return None
+
+
+def _lock_metered_ai_dispatch(user_id: int) -> str | None:
+    """Lock and recheck consent immediately before a live provider call.
+
+    The caller keeps the owner lock through provider dispatch and final credit
+    settlement/refund, so consent revocation cannot race the provider call.
+    """
+    return _lock_ai_data_access(user_id, require_ai_processing=True)
 
 
 def _refund_after_dispatch_failure(entry_id: int, user_id: int) -> bool:
@@ -650,6 +801,19 @@ def _final_insights_privacy_boundary_available(service, user_id: int) -> bool:
             "account is unavailable"
         )
         return False
+    try:
+        consent = get_user_consent_status(user_id)
+    except Exception as exc:
+        logger.error(
+            "[InsightsReport] final consent probe failed error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+    if not consent.get(CATEGORY_SENSITIVE, False):
+        logger.info(
+            "[InsightsReport] success disclosure blocked because sensitive-data consent is inactive"
+        )
+        return False
     probe = getattr(service, 'probe_personal_cache_state', None)
     if not callable(probe):
         logger.error(
@@ -781,13 +945,48 @@ def get_insights_report():
         response.headers['Allow'] = 'POST'
         return response, 405
 
-    # CEO §12.3: explicit AI_PROCESSING consent required before sending
-    # assessment data to the LLM provider.
-    if not has_consent(user.id, CATEGORY_AI_PROCESSING):
+    # Serialize the first sensitive-data read with consent revocation. A later
+    # metered dispatch repeats this lock/check after reservation and before the
+    # provider call.
+    try:
+        read_block = _lock_ai_data_access(
+            user.id,
+            require_ai_processing=True,
+        )
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(
+            "[InsightsReport] initial consent boundary failed error_type=%s",
+            type(exc).__name__,
+        )
         return jsonify({
             'success': False,
-            'error': 'AI_PROCESSING consent is required before generating AI insights',
-            'consent_required': [CATEGORY_AI_PROCESSING],
+            'error': 'AI insights are temporarily unavailable.',
+            'error_code': 'AI_CONSENT_STATE_UNAVAILABLE',
+            'retryable': True,
+            'credits_charged': False,
+        }), 503
+    if read_block == 'ACCOUNT_UNAVAILABLE':
+        return jsonify({
+            'success': False,
+            'error': 'The account is no longer available.',
+            'error_code': read_block,
+            'retryable': False,
+            'credits_charged': False,
+        }), 401
+    if read_block:
+        category = (
+            CATEGORY_SENSITIVE
+            if read_block == 'SENSITIVE_DATA_CONSENT_REQUIRED'
+            else CATEGORY_AI_PROCESSING
+        )
+        return jsonify({
+            'success': False,
+            'error': f'{category} consent is required before generating AI insights',
+            'error_code': read_block,
+            'consent_required': [category],
+            'retryable': False,
+            'credits_charged': False,
         }), 403
 
     charge_entry_id = None
@@ -822,6 +1021,18 @@ def get_insights_report():
             return jsonify({
                 'success': False,
                 'error': 'refresh must be a boolean',
+            }), 400
+        approved = data.get('approved', False)
+        if not isinstance(approved, bool):
+            return jsonify({
+                'success': False,
+                'error': 'approved must be a boolean',
+            }), 400
+        approval_token = data.get('approval_token')
+        if approval_token is not None and not isinstance(approval_token, str):
+            return jsonify({
+                'success': False,
+                'error': 'approval_token must be a string',
             }), 400
         service = InsightsReportService()
         assessment_data = collect_assessment_data(user.id)
@@ -1176,6 +1387,46 @@ def get_insights_report():
                         INSIGHTS_REPORT_MAX_OUTPUT_TOKENS,
                         framing_tokens=INSIGHTS_REPORT_CHAT_FRAMING_TOKEN_BOUND,
                     )
+                    cost_quote = _insights_cost_quote(
+                        user.id,
+                        attempt_key,
+                        force_refresh,
+                        service,
+                        usage_quote,
+                    )
+                    if cost_quote['blocked_by_per_action_cap']:
+                        return jsonify({
+                            'success': False,
+                            'approval_required': False,
+                            'error': 'The configured per-action spending cap blocks this report.',
+                            'error_code': 'PER_ACTION_SPENDING_CAP_BLOCKED',
+                            'quote': {
+                                key: value
+                                for key, value in cost_quote.items()
+                                if key != 'approval_token'
+                            },
+                            'credits_charged': False,
+                        }), 403
+                    if (
+                        approved is not True
+                        or not _insights_approval_is_valid(
+                            approval_token,
+                            user_id=user.id,
+                            attempt_key=attempt_key,
+                            force_refresh=force_refresh,
+                            service=service,
+                            usage_quote=usage_quote,
+                            cost_quote=cost_quote,
+                        )
+                    ):
+                        return jsonify({
+                            'success': False,
+                            'approval_required': True,
+                            'error': 'Review and approve the estimated usage before generating this report.',
+                            'error_code': 'AI_USAGE_APPROVAL_REQUIRED',
+                            'quote': cost_quote,
+                            'credits_charged': False,
+                        }), 428
                     charge_request = {
                         'user_id': user.id,
                         'action_type': 'ai_insights_report',
@@ -1187,6 +1438,7 @@ def get_insights_report():
                         'provider': 'groq',
                         'model': service.groq_model,
                         'attempt_key': attempt_key,
+                        'markup_multiplier': cost_quote['markup_multiplier'],
                     }
                     allowed, info = credit_service.charge(**charge_request)
                     if (
@@ -1275,9 +1527,17 @@ def get_insights_report():
                             }), 401
                         return jsonify({
                             'success': False,
-                            'error': 'AI_PROCESSING consent is required before generating AI insights',
+                            'error': (
+                                'SENSITIVE_DATA consent is required before generating AI insights'
+                                if dispatch_block == 'SENSITIVE_DATA_CONSENT_REQUIRED'
+                                else 'AI_PROCESSING consent is required before generating AI insights'
+                            ),
                             'error_code': dispatch_block,
-                            'consent_required': [CATEGORY_AI_PROCESSING],
+                            'consent_required': [
+                                CATEGORY_SENSITIVE
+                                if dispatch_block == 'SENSITIVE_DATA_CONSENT_REQUIRED'
+                                else CATEGORY_AI_PROCESSING
+                            ],
                             'retryable': False,
                             'credits_charged': False,
                         }), 403
@@ -1772,6 +2032,33 @@ def get_ai_context():
     user, session, error, code = verify_session_token()
     if error:
         return jsonify(error), code
+
+    try:
+        read_block = _lock_ai_data_access(user.id)
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(
+            "[AIContext] consent boundary failed error_type=%s",
+            type(exc).__name__,
+        )
+        return jsonify({
+            'success': False,
+            'error': 'AI context is temporarily unavailable.',
+            'error_code': 'AI_CONSENT_STATE_UNAVAILABLE',
+            'retryable': True,
+        }), 503
+    if read_block == 'ACCOUNT_UNAVAILABLE':
+        return jsonify({
+            'success': False,
+            'error': 'The account is no longer available.',
+            'error_code': read_block,
+        }), 401
+    if read_block:
+        return jsonify({
+            'success': False,
+            'error': 'SENSITIVE_DATA consent is required to read founder AI context',
+            'consent_required': [CATEGORY_SENSITIVE],
+        }), 403
 
     from src.services.ai_context_builder import ai_context_builder
     ctx = ai_context_builder.build_venture_context(user.id)

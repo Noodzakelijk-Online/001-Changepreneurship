@@ -196,6 +196,9 @@ def test_phase_histories_are_bounded_deterministic_and_correctly_scoped(app, cli
 
     assert first_pages['/api/v1/phase1/history']['versions'][0]['version'] == 105
     assert first_pages['/api/v1/phase2/history']['versions'][0]['version'] == 105
+    with app.app_context():
+        expected_latest_id = VentureRecord.query.filter_by(version=105).first().id
+    assert first_pages['/api/v1/phase2/history']['versions'][0]['id'] == expected_latest_id
     assert first_pages['/api/v1/phase4/history']['versions'][0] == {
         'coherence_score': 104,
         'created_at': '2026-01-01T00:00:00',

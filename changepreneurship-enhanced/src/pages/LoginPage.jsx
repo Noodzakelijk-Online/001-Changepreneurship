@@ -1,11 +1,12 @@
 /**
- * LoginPage — Dark-themed login page matching site design system.
+ * LoginPage — focused entry to the guided venture experience.
  * Redirects to the page the user was trying to access, or /dashboard.
  */
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation, Link } from "react-router";
-import { Loader2, Eye, EyeOff, Brain } from "lucide-react";
+import { Loader2, Eye, EyeOff, ArrowLeft, ArrowUpRight } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
+import { useI18n } from "@/contexts/I18nContext.jsx";
 import { markOnboardingDone } from "@/pages/OnboardingPage.jsx";
 import { loadOnboardingStatus, ONBOARDING_STATUS } from "@/lib/onboardingState.js";
 import {
@@ -15,10 +16,61 @@ import {
 import apiService from "@/services/api.js";
 import "./LoginPage.css";
 
+const COPY = {
+  en: {
+    title: 'Welcome back.',
+    intro: 'Sign in to continue building your venture, one step at a time.',
+    username: 'Username or Email',
+    usernamePlaceholder: 'Your username or email address',
+    password: 'Password',
+    passwordPlaceholder: 'Your password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    signIn: 'Sign In',
+    signingIn: 'Signing in…',
+    checking: 'Checking your session…',
+    required: 'Enter your username or email and password.',
+    invalid: 'Invalid username or password.',
+    unexpected: 'Something went wrong. Please try again.',
+    newHere: 'New to Changepreneurship?',
+    getStarted: 'Get started on the website',
+    back: 'Back to the website',
+    returnNote: 'After signing in, you will return to the page you wanted to open.',
+    resourceNote: 'Sign in for the document centre. Your account permissions determine what you can view.',
+    invitationNote: 'Sign in with the email address that received the workspace invitation.',
+    language: 'Display language',
+  },
+  nl: {
+    title: 'Welkom terug.',
+    intro: 'Log in en bouw stap voor stap verder aan jouw venture.',
+    username: 'Gebruikersnaam of e-mailadres',
+    usernamePlaceholder: 'Je gebruikersnaam of e-mailadres',
+    password: 'Wachtwoord',
+    passwordPlaceholder: 'Je wachtwoord',
+    showPassword: 'Wachtwoord tonen',
+    hidePassword: 'Wachtwoord verbergen',
+    signIn: 'Inloggen',
+    signingIn: 'Bezig met inloggen…',
+    checking: 'Je sessie wordt gecontroleerd…',
+    required: 'Vul je gebruikersnaam of e-mailadres en wachtwoord in.',
+    invalid: 'Ongeldige gebruikersnaam of ongeldig wachtwoord.',
+    unexpected: 'Er ging iets mis. Probeer het opnieuw.',
+    newHere: 'Nieuw bij Changepreneurship?',
+    getStarted: 'Begin op de website',
+    back: 'Terug naar de website',
+    returnNote: 'Na het inloggen keer je terug naar de pagina die je wilde openen.',
+    resourceNote: 'Log in voor toegang tot het documentencentrum. Je accountrechten bepalen welke bestanden je kunt bekijken.',
+    invitationNote: 'Log in met het e-mailadres waarvoor de werkruimte-uitnodiging is bedoeld.',
+    language: 'Weergavetaal',
+  },
+};
+
 const LoginPage = () => {
   const navigate   = useNavigate();
   const location   = useLocation();
   const { login, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { locale, setLocale } = useI18n();
+  const copy = COPY[locale] || COPY.en;
 
   const from = location.state?.from
     || (hasPendingWorkspaceInvitation(WORKSPACE_INVITATION_STORAGE_KEY)
@@ -49,7 +101,7 @@ const LoginPage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!credentials.username.trim() || !credentials.password) {
-      setError("Please enter your username and password.");
+      setError(copy.required);
       return;
     }
     setLoading(true);
@@ -57,6 +109,11 @@ const LoginPage = () => {
     try {
       const result = await login(credentials);
       if (result.success) {
+        // Company resources are independently authorized, not founder onboarding.
+        if (from === '/resources') {
+          navigate('/resources', { replace: true });
+          return;
+        }
         // P1-1: Check backend canonical onboarding state first (not localStorage bypass).
         // GET /api/v1/onboarding/state is the source of truth for whether onboarding is done.
         let onboardingDone = false;
@@ -99,11 +156,11 @@ const LoginPage = () => {
           : '/onboarding';
         navigate(dest, { replace: true });
       } else {
-        const msg = result.error || result.data?.message || "Invalid username or password.";
-        setError(msg.includes("401") || msg.includes("unauthorized") ? "Invalid username or password." : msg);
+        const msg = result.error || result.data?.message || copy.invalid;
+        setError(msg.includes("401") || msg.includes("unauthorized") ? copy.invalid : msg);
       }
     } catch (err) {
-      setError(err.message || "An unexpected error occurred.");
+      setError(err.message || copy.unexpected);
     } finally {
       setLoading(false);
     }
@@ -111,54 +168,70 @@ const LoginPage = () => {
 
   if (authLoading) {
     return (
-      <div className="login-page">
-        <div className="login-bg" />
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh" }}>
-          <Loader2 className="animate-spin" style={{ width: 32, height: 32, color: "#a855f7" }} />
-        </div>
-      </div>
+      <main className="login-page" lang={locale}>
+        <p className="login-loading" role="status">
+          <Loader2 className="login-spinner" aria-hidden="true" />
+          {copy.checking}
+        </p>
+      </main>
     );
   }
 
   return (
-    <div className="login-page">
-      <div className="login-bg" />
+    <main className="login-page" lang={locale}>
       <div className="login-center">
-
-        {/* Brand */}
-        <div className="login-brand">
-          <div className="login-logo">
-            <Brain style={{ width: 28, height: 28, color: "#f97316" }} />
-          </div>
-          <span className="login-brand-name">Changepreneurship</span>
+        <div className="login-language">
+          <label className="login-language-label" htmlFor="login-language">{copy.language}</label>
+          <select id="login-language" value={locale} onChange={(event) => setLocale(event.target.value)}>
+            <option value="en">English</option>
+            <option value="nl">Nederlands</option>
+          </select>
         </div>
 
         <div className="login-card">
-          <h1 className="login-title">Welcome back</h1>
-          <p className="login-sub">Sign in to continue your entrepreneur journey</p>
+          <Link to="/" className="login-brand" aria-label={`Changepreneurship — ${copy.back}`}>
+            <span className="login-logo"><ArrowUpRight aria-hidden="true" /></span>
+            <span className="login-brand-name">Changepreneurship</span>
+          </Link>
+          <p className="login-motto">Venture-building simplified.</p>
+          <h1 className="login-title">{copy.title}</h1>
+          <p className="login-sub" id="login-description">{copy.intro}</p>
+
+          {from !== "/dashboard" && (
+            <p className="login-return-context">
+              {from === '/resources' ? copy.resourceNote
+                : from === '/workspaces/invitations/accept' ? copy.invitationNote
+                  : copy.returnNote}
+            </p>
+          )}
 
           {notice && (
             <div className="login-notice" role="status">{notice}</div>
           )}
 
-          <form onSubmit={handleSubmit} className="login-form" noValidate>
+          <form onSubmit={handleSubmit} className="login-form" noValidate aria-describedby="login-description" aria-busy={loading}>
             <div className="login-field">
-              <label htmlFor="login-username" className="login-label">Username or Email</label>
+              <label htmlFor="login-username" className="login-label">{copy.username}</label>
               <input
                 id="login-username"
                 className={`login-input ${error ? "login-input-err" : ""}`}
                 type="text"
                 name="username"
                 autoComplete="username"
-                placeholder="Enter your username"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder={copy.usernamePlaceholder}
                 value={credentials.username}
                 onChange={handleChange}
                 disabled={loading}
+                required
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'login-error' : undefined}
               />
             </div>
 
             <div className="login-field">
-              <label htmlFor="login-password" className="login-label">Password</label>
+              <label htmlFor="login-password" className="login-label">{copy.password}</label>
               <div className="login-pass-wrap">
                 <input
                   id="login-password"
@@ -166,24 +239,30 @@ const LoginPage = () => {
                   type={showPass ? "text" : "password"}
                   name="password"
                   autoComplete="current-password"
-                  placeholder="Enter your password"
+                  placeholder={copy.passwordPlaceholder}
                   value={credentials.password}
                   onChange={handleChange}
                   disabled={loading}
+                  required
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'login-error' : undefined}
                 />
                 <button
                   type="button"
                   className="login-eye"
                   onClick={() => setShowPass((p) => !p)}
-                  tabIndex={-1}
+                  disabled={loading}
+                  aria-label={showPass ? copy.hidePassword : copy.showPassword}
+                  aria-pressed={showPass}
+                  aria-controls="login-password"
                 >
-                  {showPass ? <EyeOff style={{ width: 16, height: 16 }} /> : <Eye style={{ width: 16, height: 16 }} />}
+                  {showPass ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                 </button>
               </div>
             </div>
 
             {error && (
-              <div className="login-error">{error}</div>
+              <div className="login-error" id="login-error" role="alert">{error}</div>
             )}
 
             <button
@@ -192,24 +271,21 @@ const LoginPage = () => {
               disabled={loading}
             >
               {loading
-                ? <><Loader2 className="animate-spin" style={{ width: 16, height: 16 }} /> Signing in…</>
-                : "Sign In"}
+                ? <><Loader2 className="login-spinner" aria-hidden="true" />{copy.signingIn}</>
+                : copy.signIn}
             </button>
           </form>
 
           <div className="login-footer">
-            Don't have an account?{" "}
-            <Link to="/" className="login-link">Get started on the landing page</Link>
+            <Link to="/privacy-notice" className="underline">{locale === 'nl' ? 'Privacyinformatie' : 'Privacy information'}</Link>
+            <p>{copy.newHere}</p>
+            <Link to="/" className="login-btn login-btn-secondary">{copy.getStarted}</Link>
           </div>
         </div>
 
-        {from !== "/dashboard" && (
-          <p className="login-redirect-note">
-            You'll be returned to <span style={{ color: "#a855f7" }}>{from}</span> after signing in.
-          </p>
-        )}
+        <Link to="/" className="login-back"><ArrowLeft aria-hidden="true" />{copy.back}</Link>
       </div>
-    </div>
+    </main>
   );
 };
 

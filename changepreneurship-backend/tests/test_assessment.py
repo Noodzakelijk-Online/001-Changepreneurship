@@ -14,8 +14,10 @@ from src.models.assessment import (
 )
 from src.models.ecosystem import VentureStateSnapshot
 from src.models.founder_profile import FounderReadinessProfile
+from src.models.mvp_logic import VentureComponentRecord
 from src.models.market_research import MarketContext, MarketValidityReport
 from src.models.owner_audit_event import OwnerAuditEvent
+from src.models.venture import STATUS_ACTIVE, Venture
 from src.models.venture_record import VentureRecord
 from src.routes import assessment as assessment_routes
 from src.routes import phase1 as phase1_routes
@@ -855,6 +857,7 @@ def test_authorization_enforces_current_hard_block_for_completed_form(
             user_id,
             sync_canonical_artifacts=False,
         )
+        current_phase = service._determine_current_phase(display_gates)
         authorization_state = service.compute_phase_gates_for_authorization(
             user_id
         )
@@ -862,6 +865,7 @@ def test_authorization_enforces_current_hard_block_for_completed_form(
 
     assert display_gates[phase_id]["status"] == "DRAFT_COMPLETE"
     assert display_gates[phase_id]["locked"] is False
+    assert current_phase == (phase_order, phase_id)
     assert authorization_state["phase_gates"][phase_id]["status"] == "BLOCKED"
     assert authorization_state["phase_gates"][phase_id]["locked"] is True
 
@@ -1233,6 +1237,61 @@ def test_authoritative_phase1_creation_records_started_then_completed(
         assert payload["idea_description"] not in serialized_metadata
         assert payload["motivation_raw"] not in serialized_metadata
         assert payload["primary_fear"] not in serialized_metadata
+
+
+def test_phase1_uses_owner_component_signals_but_keeps_framework_details_internal(
+    app,
+    client,
+):
+    token = "phase1-macro-dimensions-owner-scope"
+    user_id = create_user_session(app, token)
+    with app.app_context():
+        venture = Venture(
+            user_id=user_id,
+            venture_name="Private venture",
+            status=STATUS_ACTIVE,
+            is_primary=True,
+        )
+        db.session.add(venture)
+        db.session.flush()
+        record = VentureComponentRecord(
+            user_id=user_id,
+            venture_id=venture.id,
+            component_id="competition_ecosystem",
+            component_name="Competition and ecosystem",
+            domain="strategy",
+            applicability="relevant",
+            maturity_level="testing",
+            current_state="Current competitive alternatives are documented.",
+            desired_state="A differentiated position is being tested.",
+            accountable_owner="Founder",
+        )
+        record.set_section("evidence", [{"summary": "Founder-recorded source"}])
+        db.session.add(record)
+        db.session.commit()
+        component_record_id = record.id
+
+    submitted = client.post(
+        "/api/v1/phase1/submit",
+        headers=phase1_headers(token),
+        json=authoritative_phase1_payload(),
+    )
+
+    assert submitted.status_code == 200
+    response_payload = submitted.get_json()
+    serialized_response = json.dumps(response_payload)
+    assert "macro_dimension_assessments" not in serialized_response
+    assert "competition_ecosystem" not in serialized_response
+    with app.app_context():
+        profile = FounderReadinessProfile.query.filter_by(
+            user_id=user_id,
+            is_latest=True,
+        ).one()
+        assessment = profile.macro_dimension_assessments["strategic_positioning"]
+        assert assessment["status"] == "ASSESSED"
+        assert assessment["source_record_ids"] == [component_record_id]
+        assert assessment["source_kind"] == "VENTURE_COMPONENT_RECORD"
+        assert profile.macro_dimension_assessments.get("problem_solution_fit") is None
 
 
 def test_authoritative_phase1_existing_incomplete_records_completed_only(
@@ -2553,6 +2612,78 @@ def test_phase5_to_7_generic_submit_rejects_arbitrary_answers_and_does_not_unloc
         access = get_phase_access(user_id, next_phase)
         assert access["allowed"] is False
         db.session.rollback()
+
+
+def test_phase2_sector_family_selection_is_saved_from_canonical_taxonomy(
+    app, client, monkeypatch,
+):
+    from src.services.sector_taxonomy import SECTOR_IDS
+
+    token = "phase2-sector-family-save"
+    assessment_id, _user_id = create_phase_assessment_with_session(
+        app, token, phase_id="idea_discovery",
+    )
+    monkeypatch.setattr(
+        assessment_routes,
+        "require_phase_unlocked",
+        lambda *_args: None,
+    )
+
+    sector_family = sorted(SECTOR_IDS)[0]
+    response = client.post(
+        f"/api/assessment/{assessment_id}/response",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "section_id": "opportunity-scoring",
+            "question_id": "sector_family",
+            "question_text": "Which sector family best fits your primary venture direction?",
+            "response_type": "text",
+            "response_value": sector_family,
+        },
+    )
+
+    assert response.status_code == 200
+    with app.app_context():
+        saved = AssessmentResponse.query.filter_by(
+            assessment_id=assessment_id,
+            question_id="sector_family",
+        ).one()
+        assert saved.get_response_value() == sector_family
+
+
+def test_phase2_sector_family_rejects_values_outside_canonical_taxonomy(
+    app, client, monkeypatch,
+):
+    token = "phase2-invalid-sector-family"
+    assessment_id, _user_id = create_phase_assessment_with_session(
+        app, token, phase_id="idea_discovery",
+    )
+    monkeypatch.setattr(
+        assessment_routes,
+        "require_phase_unlocked",
+        lambda *_args: None,
+    )
+
+    response = client.post(
+        f"/api/assessment/{assessment_id}/response",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "section_id": "opportunity-scoring",
+            "question_id": "sector_family",
+            "question_text": "Which sector family best fits your primary venture direction?",
+            "response_type": "text",
+            "response_value": "made_up_sector",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json["error_code"] == "ASSESSMENT_RESPONSE_INVALID"
+    assert response.json["invalid_question_ids"] == ["sector_family"]
+    with app.app_context():
+        assert AssessmentResponse.query.filter_by(
+            assessment_id=assessment_id,
+            question_id="sector_family",
+        ).count() == 0
 
 
 @pytest.mark.parametrize(

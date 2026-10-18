@@ -201,7 +201,7 @@ services:
   # fixtures can never be written to the application database by accident.
   e2e-config-guard:
     profiles: ["e2e"]
-    image: alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+    image: alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
     restart: "no"
     environment:
       E2E_POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD}
@@ -455,6 +455,8 @@ services:
       BASE_URL: http://frontend-e2e
       PLAYWRIGHT_ARTIFACT_DIR: /app/playwright-report
       PLAYWRIGHT_TEST_RESULTS_DIR: /app/test-results
+      # This service only targets the disposable, internal E2E stack.
+      CP_FIRST_VALUE_QA_DISPOSABLE: "true"
       CI: "true"
     volumes:
       - ./playwright/tests:/app/tests:ro
@@ -484,6 +486,9 @@ networks:
   e2e-network:
     driver: bridge
     internal: true
+    ipam:
+      config:
+        - subnet: ${E2E_NETWORK_SUBNET:-10.253.189.0/24}
 
 volumes:
   postgres_data:

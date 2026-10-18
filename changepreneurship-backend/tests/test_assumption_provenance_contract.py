@@ -525,7 +525,10 @@ def test_phase2_artifact_service_persists_template_hypotheses_atomically(app):
     with app.app_context():
         artifact = Phase2ArtifactService().persist(
             user_id=user_id,
-            responses=complete_phase_responses('idea_discovery'),
+            responses={
+                **complete_phase_responses('idea_discovery'),
+                'sector_family': 'food_hospitality_catering',
+            },
         )
         db.session.commit()
 
@@ -535,6 +538,12 @@ def test_phase2_artifact_service_persists_template_hypotheses_atomically(app):
             phase=2,
         ).all()
         assumptions = artifact.venture.assumptions
+        sector = artifact.venture.sector
+        from src.models.vos_records import IdeaRecord
+        idea_records = IdeaRecord.query.filter_by(
+            user_id=user_id,
+            venture_id=artifact.venture.id,
+        ).all()
 
     assert artifact.phase_result.cvc_generated is True
     assert len(records) == 3
@@ -542,6 +551,10 @@ def test_phase2_artifact_service_persists_template_hypotheses_atomically(app):
     assert {record.provenance for record in records} == {'TEMPLATE'}
     assert {item['assumption_type'] for item in assumptions} == {'HYPOTHESIS'}
     assert {item['provenance'] for item in assumptions} == {'TEMPLATE'}
+    assert sector == 'food_hospitality_catering'
+    assert len(idea_records) == 1
+    assert idea_records[0].source_label == 'PHASE2_ASSESSMENT'
+    assert idea_records[0].snapshot['sector'] == 'food_hospitality_catering'
 
 
 def test_canonical_phase2_completion_creates_cvc_and_template_projection(

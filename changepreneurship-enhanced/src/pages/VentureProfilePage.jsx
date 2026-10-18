@@ -8,7 +8,10 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router'
 import apiService from '../services/api'
+import { downloadDeliverableExport } from '../services/deliverableExport.js'
+import { READINESS_STATUS_LEGEND, readinessStatusLabel } from '../lib/readinessStatus.js'
 import { useVentureState } from '../contexts/VentureStateContext'
+import { useI18n } from '../contexts/I18nContext.jsx'
 import VersionHistoryDrawer from '../components/VersionHistoryDrawer.jsx' // TASK-10
 import {
   Loader2, RefreshCw, ArrowLeft, Brain, Lightbulb, Search,
@@ -19,24 +22,13 @@ import {
 } from 'lucide-react'
 
 const STATUS_COLORS = {
-  'Strong':     'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
+  'Strong':     'bg-emerald-500/10 border-emerald-500/20 text-emerald-700',
   'Adequate':   'bg-sky-500/10 border-sky-500/20 text-sky-400',
   'Watch':      'bg-yellow-500/10 border-yellow-500/20 text-yellow-400',
-  'Warning':    'bg-orange-500/10 border-orange-500/20 text-orange-400',
   'Soft Block': 'bg-orange-500/10 border-orange-500/20 text-orange-400',
   'Hard Block': 'bg-red-500/10 border-red-500/20 text-red-400',
-  'Blocked':    'bg-red-500/10 border-red-500/20 text-red-400',
   'Hard Stop':  'bg-red-700/15 border-red-700/30 text-red-300',
   'Unknown':    'bg-white/5 border-white/10 text-slate-500',
-}
-
-// Map backend level (1–5) to user-facing status label per CEO doc §11.11
-const LEVEL_TO_STATUS = {
-  1: 'Strong',
-  2: 'Adequate',
-  3: 'Watch',
-  4: 'Warning',
-  5: 'Blocked',
 }
 
 // CEO §5 matrix dimensions: what each dimension tells the founder
@@ -67,20 +59,20 @@ const PHASE_CONFIG = [
 ]
 
 const ICON_COLOR = {
-  indigo:  'text-indigo-400 bg-indigo-500/10',
-  yellow:  'text-yellow-400 bg-yellow-500/10',
-  blue:    'text-blue-400   bg-blue-500/10',
-  purple:  'text-purple-400 bg-purple-500/10',
-  pink:    'text-pink-400   bg-pink-500/10',
-  emerald: 'text-emerald-400 bg-emerald-500/10',
-  cyan:    'text-cyan-400   bg-cyan-500/10',
+  indigo:  'text-primary bg-primary/10',
+  yellow:  'text-amber-800 bg-yellow-500/10',
+  blue:    'text-primary   bg-primary/10',
+  purple:  'text-primary bg-primary/10',
+  pink:    'text-primary   bg-primary/10',
+  emerald: 'text-emerald-700 bg-emerald-500/10',
+  cyan:    'text-primary   bg-primary/10',
 }
 
 const DELIVERABLE_STATUS_BADGE = {
-  APPROVED:    'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
-  DRAFT:       'bg-slate-500/10 border-slate-500/20 text-slate-400',
-  STALE:       'bg-amber-500/10 border-amber-500/20 text-amber-400',
-  INVALIDATED: 'bg-red-500/10 border-red-500/20 text-red-400',
+  APPROVED:    'bg-emerald-500/10 border-emerald-500/20 text-emerald-700',
+  DRAFT:       'bg-muted/10 border-border/20 text-muted-foreground',
+  STALE:       'bg-amber-500/10 border-amber-500/20 text-amber-800',
+  INVALIDATED: 'bg-red-500/10 border-red-500/20 text-red-700',
 }
 
 // Map PHASE_CONFIG.key → backend phase key used in deliverables API
@@ -97,7 +89,7 @@ const PHASE_KEY_MAP = {
 function StatusBadge({ label }) {
   const cls = STATUS_COLORS[label] || STATUS_COLORS.Unknown
   return (
-    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${cls}`}>
+    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${cls}`}>
       {label || 'Unknown'}
     </span>
   )
@@ -131,6 +123,8 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
   const dlvInfo = ventureDeliverables?.[backendKey] || {}
   const dlvStatus = dlvInfo.status  // APPROVED | DRAFT | STALE | INVALIDATED
   const [actioning, setActioning] = useState(null)
+  const [exportError, setExportError] = useState(null)
+  const [exportingFormat, setExportingFormat] = useState(null)
 
   async function handleApprove() {
     setActioning('approve')
@@ -153,45 +147,65 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
     if (res.success) onDeliverableAction?.()
   }
 
-  const exportUrl = `${apiService.getApiBaseUrl()}/v1/export/${backendKey}`
+  async function handleExport(format) {
+    setExportError(null)
+    setExportingFormat(format)
+    const requestSession = apiService.captureSession()
+    try {
+      const result = await downloadDeliverableExport({
+        apiService,
+        backendKey,
+        format,
+      })
+      if (!result.success && !result.stale && apiService.isSessionCurrent(requestSession)) {
+        setExportError(result.error || 'Unable to export this deliverable.')
+      }
+    } catch {
+      if (apiService.isSessionCurrent(requestSession)) {
+        setExportError('Unable to export this deliverable. Please retry.')
+      }
+    } finally {
+      setExportingFormat(null)
+    }
+  }
 
   return (
-    <div className={`rounded-xl border p-4 ${hasData || assessmentDone ? 'border-white/8 bg-white/[0.03]' : 'border-white/5 bg-transparent opacity-50'}`}>
+    <div className={`rounded-xl border p-4 ${hasData || assessmentDone ? 'border-border bg-muted' : 'border-border bg-transparent opacity-50'}`}>
       <div className="flex items-start gap-3">
         <div className={`rounded-lg p-2 shrink-0 ${iconCls}`}>
           <IconComp className="h-4 w-4" />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <span className="text-xs font-semibold text-slate-400">Phase {phase.num}</span>
-            <span className="text-sm font-medium text-white">{phase.deliverable}</span>
+            <span className="text-xs font-semibold text-muted-foreground">Phase {phase.num}</span>
+            <span className="text-sm font-medium text-foreground">{phase.deliverable}</span>
             {dlvStatus && (
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border uppercase ml-auto ${DELIVERABLE_STATUS_BADGE[dlvStatus] || DELIVERABLE_STATUS_BADGE.DRAFT}`}>
+              <span className={`text-xs font-bold px-1.5 py-0.5 rounded-full border uppercase ml-auto ${DELIVERABLE_STATUS_BADGE[dlvStatus] || DELIVERABLE_STATUS_BADGE.DRAFT}`}>
                 {dlvStatus}
               </span>
             )}
             {!dlvStatus && (
               hasData
-                ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 ml-auto shrink-0" />
+                ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 ml-auto shrink-0" />
                 : assessmentDone
-                ? <CheckCircle2 className="h-3.5 w-3.5 text-cyan-500/70 ml-auto shrink-0" />
-                : <Lock className="h-3.5 w-3.5 text-slate-700 ml-auto shrink-0" />
+                ? <CheckCircle2 className="h-3.5 w-3.5 text-primary/70 ml-auto shrink-0" />
+                : <Lock className="h-3.5 w-3.5 text-muted-foreground ml-auto shrink-0" />
             )}
           </div>
           {hasData ? (
             <PhaseDataPreview phase={phase} data={data} />
           ) : assessmentDone ? (
             <div className="flex items-center gap-2">
-              <span className="text-xs text-cyan-400/70">Assessment complete</span>
-              <span className="text-xs text-slate-600">·</span>
-              <Link to={phase.path} className="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2">
+              <span className="text-xs text-primary">Assessment complete</span>
+              <span className="text-xs text-muted-foreground">·</span>
+              <Link to={phase.path} className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2">
                 Review <ChevronRight className="h-3 w-3 inline" />
               </Link>
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <p className="text-xs text-slate-600">Not completed yet.</p>
-              <Link to={phase.path} className="text-xs text-indigo-400 hover:text-indigo-300 underline underline-offset-2">
+              <p className="text-xs text-muted-foreground">Not completed yet.</p>
+              <Link to={phase.path} className="text-xs text-primary hover:text-primary underline underline-offset-2">
                 Start <ChevronRight className="h-3 w-3 inline" />
               </Link>
             </div>
@@ -202,27 +216,32 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               {dlvStatus !== 'APPROVED' && (
                 <button onClick={handleApprove} disabled={actioning === 'approve'}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-40 transition-colors">
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-40 transition-colors">
                   {actioning === 'approve' ? <Loader2 className="h-3 w-3 animate-spin" /> : <ThumbsUp className="h-3 w-3" />}
                   Approve
                 </button>
               )}
               {(dlvStatus === 'STALE' || dlvStatus === 'INVALIDATED') && (
                 <button onClick={handleRegenerate} disabled={actioning === 'regen'}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-400 hover:bg-amber-500/20 disabled:opacity-40 transition-colors">
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 hover:bg-amber-500/20 disabled:opacity-40 transition-colors">
                   {actioning === 'regen' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
                   Regenerate
                 </button>
               )}
-              <a href={exportUrl} target="_blank" rel="noreferrer"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-400 hover:bg-white/10 transition-colors">
-                <Download className="h-3 w-3" />
-                Export
-              </a>
+              <button type="button" onClick={() => handleExport('pdf')} disabled={Boolean(exportingFormat)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-xs text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40 transition-colors">
+                {exportingFormat === 'pdf' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                PDF
+              </button>
+              <button type="button" onClick={() => handleExport('html')} disabled={Boolean(exportingFormat)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-400 hover:bg-white/10 disabled:opacity-40 transition-colors">
+                {exportingFormat === 'html' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                HTML
+              </button>
               {/* Area 2: evidence basis link for phases 3+ */}
               {phase.num >= 3 && (
                 <Link to={`/evidence-ledger?phase=${phase.num}`}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/5 border border-cyan-500/10 text-xs text-cyan-600 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors">
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/5 border border-primary/10 text-xs text-primary hover:text-primary hover:bg-primary/10 transition-colors">
                   <FlaskConical className="h-3 w-3" />
                   Evidence basis
                 </Link>
@@ -230,7 +249,7 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
               {/* TASK-07: Venture Environment deep-link for Phase 6 */}
               {phase.num === 6 && (
                 <Link to="/venture-environment"
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-400 hover:bg-indigo-500/20 transition-colors">
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary hover:bg-primary/20 transition-colors">
                   <Building2 className="h-3 w-3" />
                   View Environment
                 </Link>
@@ -238,13 +257,14 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
               {/* TASK-10: Version History */}
               {onViewHistory && (
                 <button onClick={onViewHistory}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-gray-500 hover:text-gray-300 hover:bg-white/10 transition-colors">
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
                   <History className="h-3 w-3" />
                   History
                 </button>
               )}
             </div>
           )}
+          {exportError && <p className="mt-2 text-xs text-rose-300" role="alert">{exportError}</p>}
         </div>
       </div>
     </div>
@@ -252,74 +272,188 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
 }
 
 function PhaseDataPreview({ phase, data }) {
+  const { t } = useI18n()
   switch (phase.num) {
     case 1: return (
       <div className="space-y-1.5 mt-1">
         {data.recommended_route && (
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-500">Route:</span>
-            <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full border ${
-              data.recommended_route === 'CONTINUE' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-              : data.recommended_route === 'PAUSE' ? 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400'
-              : 'bg-red-500/10 border-red-500/20 text-red-400'
+            <span className="text-xs text-muted-foreground">Route:</span>
+            <span className={`text-xs font-bold px-1.5 py-0.5 rounded-full border ${
+              data.recommended_route === 'CONTINUE' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700'
+              : data.recommended_route === 'PAUSE' ? 'bg-yellow-500/10 border-yellow-500/20 text-amber-800'
+              : 'bg-red-500/10 border-red-500/20 text-red-700'
             }`}>{data.recommended_route}</span>
           </div>
         )}
-        {data.founder_type && <p className="text-xs text-slate-400">Founder Type: <span className="text-white">{data.founder_type}</span></p>}
-        {data.overall_readiness_level != null && <p className="text-xs text-slate-400">Readiness Level: <span className="text-white">{data.overall_readiness_level}/5</span></p>}
+        {data.founder_type && <p className="text-xs text-muted-foreground">Founder Type: <span className="text-foreground">{data.founder_type}</span></p>}
+        {data.overall_readiness_level != null && <p className="text-xs text-muted-foreground">Readiness Level: <span className="text-foreground">{data.overall_readiness_level}/5</span></p>}
       </div>
     )
     case 2: return (
       <div className="space-y-1 mt-1">
         {data.problem_statement && <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">{data.problem_statement}</p>}
+        {data.target_user_hypothesis && <p className="text-xs text-slate-400">For: <span className="text-slate-200">{data.target_user_hypothesis}</span></p>}
+        {data.value_proposition && <p className="text-xs text-slate-400">Value: <span className="text-slate-200">{data.value_proposition}</span></p>}
         {data.venture_type && <p className="text-xs text-slate-500">Type: {data.venture_type}</p>}
+        {data.sector && (
+          <div className="rounded-md border border-cyan-500/10 bg-cyan-500/[0.025] p-2">
+            <p className="text-xs text-slate-300">{data.sector_label || data.sector.replaceAll('_', ' ')}</p>
+            {data.sector_support_tier && <p className="mt-1 text-[11px] text-cyan-300">Launch support tier {data.sector_support_tier}</p>}
+            {data.sector_support_guidance && <p className="mt-1 text-[10px] leading-relaxed text-slate-500">{data.sector_support_guidance}</p>}
+            {data.sector_professional_review_required && (
+              <p role="note" className="mt-2 rounded border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 text-[11px] leading-relaxed text-amber-200">
+                {t('ventureProfile.sectorReview.caution')}
+              </p>
+            )}
+          </div>
+        )}
+        {data.assumptions?.length > 0 && (
+          <details className="pt-1">
+            <summary className="cursor-pointer text-xs text-yellow-300">{data.assumptions.length} assumptions to test</summary>
+            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-400">
+              {data.assumptions.map((assumption) => (
+                <li key={assumption.id || assumption.claim}>{assumption.claim || assumption.text}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {data.open_questions?.length > 0 && (
+          <details className="pt-1">
+            <summary className="cursor-pointer text-xs text-slate-400">{data.open_questions.length} open questions</summary>
+            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-500">
+              {data.open_questions.map((question) => (
+                <li key={question.id || question.question}>{question.question || question.text}</li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
     )
     case 3: return (
       <div className="space-y-1 mt-1">
         {data.validity_score != null && (
           <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">Validity Score:</span>
-            <span className={`text-sm font-bold ${data.validity_score >= 60 ? 'text-emerald-400' : data.validity_score >= 40 ? 'text-yellow-400' : 'text-red-400'}`}>
+            <span className="text-xs text-muted-foreground">Validity Score:</span>
+            <span className={`text-sm font-bold ${data.validity_score >= 60 ? 'text-emerald-700' : data.validity_score >= 40 ? 'text-amber-800' : 'text-red-700'}`}>
               {data.validity_score}/100
             </span>
           </div>
         )}
-        {data.verdict && <p className="text-xs text-slate-400">Verdict: <span className="text-white">{data.verdict}</span></p>}
-        {data.recommendation && <p className="text-xs text-slate-400 line-clamp-2">{data.recommendation}</p>}
+        {data.verdict && <p className="text-xs text-muted-foreground">Verdict: <span className="text-foreground">{data.verdict}</span></p>}
+        {data.recommendation && <p className="text-xs text-muted-foreground line-clamp-2">{data.recommendation}</p>}
       </div>
     )
-    case 4: return (
-      <div className="space-y-1 mt-1">
+    case 4: {
+      const blueprint = data.blueprint_data || {}
+      const financialModel = blueprint.financial_model || { status: 'NOT_PROVIDED' }
+      const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+      const blueprintSections = [
+        ['Venture model', blueprint.venture_model_summary],
+        ['Customer and funder map', blueprint.customer_funder_map],
+        ['Value proposition', blueprint.value_proposition],
+        ['Business model', blueprint.business_model],
+        ['Pricing and funding assumptions', blueprint.pricing_funding_assumptions],
+        ['Cost and margin logic', blueprint.cost_margin_logic],
+        ['Delivery model', blueprint.delivery_model],
+        ['Market positioning', blueprint.market_positioning],
+        ['Operations', blueprint.operational_requirements],
+        ['Legal and ethical notes', blueprint.legal_ethical_notes],
+        ['Success metrics', blueprint.core_metrics],
+        ['Major risks', blueprint.major_risks],
+      ].filter(([, value]) => typeof value === 'string' && value.trim())
+      return (
+      <div className="space-y-2 mt-1">
         {data.coherence_score != null && <p className="text-xs text-slate-400">Coherence Score: <span className="text-white">{data.coherence_score}/100</span></p>}
         {data.ready_for_concept_testing != null && (
-          <p className="text-xs text-slate-400">Ready to test: <span className={data.ready_for_concept_testing ? 'text-emerald-400' : 'text-yellow-400'}>{data.ready_for_concept_testing ? 'Yes' : 'Not yet'}</span></p>
+          <p className="text-xs text-muted-foreground">Ready to test: <span className={data.ready_for_concept_testing ? 'text-emerald-700' : 'text-amber-800'}>{data.ready_for_concept_testing ? 'Yes' : 'Not yet'}</span></p>
+        )}
+        <div className="rounded-lg border border-emerald-500/10 bg-emerald-500/[0.025] p-3">
+          <p className="text-xs font-medium text-emerald-300">Financial outlook</p>
+          {financialModel.status === 'COMPUTED' ? (
+            <>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <p className="text-[11px] text-slate-400">Break-even: <span className="text-white">{financialModel.break_even_year ? `Year ${financialModel.break_even_year}` : 'Not reached in 3 years'}</span></p>
+                <p className="text-[11px] text-slate-400">Estimated runway: <span className="text-white">{financialModel.estimated_runway_months == null ? 'No Year 1 operating burn projected' : `${financialModel.estimated_runway_months} months`}</span></p>
+              </div>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[480px] text-left text-[10px]">
+                  <thead className="text-slate-500"><tr><th className="py-1">Year</th><th>Revenue</th><th>Costs</th><th>Operating result</th><th>Margin</th></tr></thead>
+                  <tbody>{financialModel.projections?.map((year) => (
+                    <tr key={year.year} className="border-t border-white/5 text-slate-300">
+                      <th scope="row" className="py-1.5 font-medium">{year.year}</th>
+                      <td>{currency.format(year.revenue)}</td><td>{currency.format(year.costs)}</td>
+                      <td className={year.operating_profit >= 0 ? 'text-emerald-300' : 'text-amber-300'}>{currency.format(year.operating_profit)}</td>
+                      <td>{year.operating_margin_percent == null ? '—' : `${year.operating_margin_percent}%`}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-[10px] leading-relaxed text-slate-500">Indicative planning estimate. {financialModel.runway_method}</p>
+            </>
+          ) : (
+            <p className="mt-1 text-[11px] text-slate-500">Not calculated yet — add all structured venture financial inputs in Phase 4. Personal runway is not used.</p>
+          )}
+        </div>
+        {blueprintSections.length > 0 && (
+          <details className="rounded-lg border border-white/8 bg-black/20 p-3">
+            <summary className="cursor-pointer text-xs font-medium text-purple-300">View Business Pillars Blueprint</summary>
+            <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+              {blueprintSections.map(([label, value]) => (
+                <div key={label} className="min-w-0 rounded-md bg-white/[0.025] p-2.5">
+                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
+                  <dd className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-300">{value}</dd>
+                </div>
+              ))}
+              {blueprint.market_validity_context && (
+                <div className="sm:col-span-2 rounded-md bg-white/[0.025] p-2.5">
+                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Market validity context</dt>
+                  <dd className="mt-1 text-xs leading-relaxed text-slate-300">{blueprint.market_validity_context}</dd>
+                </div>
+              )}
+            </dl>
+            {blueprint.risk_register?.length > 0 && (
+              <div className="mt-3 space-y-2">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Structured risk register</h3>
+                {blueprint.risk_register.map((risk, index) => (
+                  <div key={`${risk.risk}-${index}`} className="grid gap-2 rounded-md border border-amber-500/10 bg-amber-500/[0.025] p-2.5 sm:grid-cols-[1fr_auto]">
+                    <div>
+                      <p className="text-xs text-slate-200">{risk.risk}</p>
+                      {risk.mitigation && <p className="mt-1 text-[10px] text-slate-500">Mitigation: {risk.mitigation}</p>}
+                    </div>
+                    <p className="text-[10px] text-amber-300">Likelihood {risk.likelihood}/5 · Impact {risk.impact}/5</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </details>
         )}
       </div>
-    )
+      )
+    }
     case 5: return (
       <div className="space-y-1 mt-1">
-        {data.adoption_signal && <p className="text-xs text-slate-400">Adoption Signal: <span className="text-white font-medium">{data.adoption_signal}</span></p>}
-        {data.decision && <p className="text-xs text-slate-400">Decision: <span className="text-white">{data.decision}</span></p>}
+        {data.adoption_signal && <p className="text-xs text-muted-foreground">Adoption Signal: <span className="text-foreground font-medium">{data.adoption_signal}</span></p>}
+        {data.decision && <p className="text-xs text-muted-foreground">Decision: <span className="text-foreground">{data.decision}</span></p>}
       </div>
     )
     case 6: return (
       <div className="space-y-1 mt-1">
-        {data.readiness_score != null && <p className="text-xs text-slate-400">Readiness: <span className="text-white">{data.readiness_score}/100</span></p>}
-        {data.decision && <p className="text-xs text-slate-400">Decision: <span className="text-white">{data.decision}</span></p>}
+        {data.readiness_score != null && <p className="text-xs text-muted-foreground">Readiness: <span className="text-foreground">{data.readiness_score}/100</span></p>}
+        {data.decision && <p className="text-xs text-muted-foreground">Decision: <span className="text-foreground">{data.decision}</span></p>}
       </div>
     )
     case 7: return (
       <div className="space-y-1 mt-1">
         {data.scale_score != null && (
           <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">Scale Score:</span>
-            <span className={`text-sm font-bold ${data.scale_score >= 60 ? 'text-emerald-400' : data.scale_score >= 40 ? 'text-yellow-400' : 'text-red-400'}`}>
+            <span className="text-xs text-muted-foreground">Scale Score:</span>
+            <span className={`text-sm font-bold ${data.scale_score >= 60 ? 'text-emerald-700' : data.scale_score >= 40 ? 'text-amber-800' : 'text-red-700'}`}>
               {data.scale_score}/100
             </span>
           </div>
         )}
-        {data.decision && <p className="text-xs text-slate-400">{data.decision?.replace(/_/g, ' ')}</p>}
+        {data.decision && <p className="text-xs text-muted-foreground">{data.decision?.replace(/_/g, ' ')}</p>}
       </div>
     )
     default: return null
@@ -361,8 +495,8 @@ export default function VentureProfilePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
-        <Loader2 className="h-6 w-6 text-slate-600 animate-spin" />
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="h-6 w-6 text-muted-foreground animate-spin" />
       </div>
     )
   }
@@ -381,34 +515,35 @@ export default function VentureProfilePage() {
   })
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 xl:px-8 py-8">
 
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-cyan-500/10 border border-cyan-500/20 p-2.5">
-              <Target className="h-5 w-5 text-cyan-400" />
+            <div className="rounded-xl bg-primary/10 border border-primary/20 p-2.5">
+              <Target className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-white">Venture Profile</h1>
-              <p className="text-sm text-slate-500">Cross-phase synthesis of your entire journey</p>
+              <h1 className="text-xl font-bold text-foreground">Venture Profile</h1>
+              <p className="text-sm text-muted-foreground">Cross-phase synthesis of your entire journey</p>
             </div>
           </div>
           <button
+            type="button" aria-label="Refresh venture profile"
             onClick={() => load(true)}
             disabled={refreshing}
-            className="p-2 rounded-lg hover:bg-white/5 text-slate-500 hover:text-white transition-colors"
+            className="cp-icon-button"
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
         {err && (
-          <div className="mb-6 p-4 rounded-xl bg-white/[0.03] border border-white/8 text-sm text-slate-400">
+          <div className="mb-6 p-4 rounded-xl bg-muted border border-border text-sm text-muted-foreground">
             {err}
             <div className="mt-3">
-              <Link to="/assessment/self-discovery-assessment" className="text-indigo-400 hover:text-indigo-300 underline underline-offset-2 text-sm">
+              <Link to="/assessment/self-discovery-assessment" className="text-primary hover:text-primary underline underline-offset-2 text-sm">
                 Start Phase 1 →
               </Link>
             </div>
@@ -417,25 +552,25 @@ export default function VentureProfilePage() {
 
         {/* Active Venture */}
         {venture && (
-          <div className="mb-6 rounded-xl border border-white/8 bg-white/[0.03] p-4">
-            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-1">Active Venture</p>
-            <p className="text-sm font-medium text-white">{venture.idea_clarified || venture.idea_raw || 'Unnamed venture'}</p>
-            {venture.venture_type && <p className="text-xs text-slate-500 mt-0.5">{venture.venture_type} · {venture.status}</p>}
+          <div className="mb-6 rounded-xl border border-border bg-muted p-4">
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1">Active Venture</p>
+            <p className="text-sm font-medium text-foreground">{venture.idea_clarified || venture.idea_raw || 'Unnamed venture'}</p>
+            {venture.venture_type && <p className="text-xs text-muted-foreground mt-0.5">{venture.venture_type} · {venture.status}</p>}
           </div>
         )}
 
         {/* Operating recommendation */}
         {operatingRec && !operatingRec.startsWith('Canonical') && (
-          <div className="mb-6 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-4">
+          <div className="mb-6 rounded-xl border border-primary/20 bg-primary/5 p-4">
             <div className="flex items-start gap-2">
-              <Zap className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
+              <Zap className="h-4 w-4 text-primary mt-0.5 shrink-0" />
               <div>
-                <p className="text-xs font-semibold text-indigo-300 mb-1">Operating Recommendation</p>
-                <p className="text-sm text-slate-300 leading-relaxed">{operatingRec}</p>
+                <p className="text-xs font-semibold text-primary mb-1">Operating Recommendation</p>
+                <p className="text-sm text-foreground leading-relaxed">{operatingRec}</p>
                 {route && route !== 'CONTINUE' && (
-                  <span className={`mt-2 inline-block text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-                    route === 'PAUSE'  ? 'bg-yellow-500/10  border-yellow-500/20  text-yellow-400'
-                    : 'bg-red-500/10 border-red-500/20 text-red-400'
+                  <span className={`mt-2 inline-block text-xs font-bold px-2 py-0.5 rounded-full border ${
+                    route === 'PAUSE'  ? 'bg-yellow-500/10  border-yellow-500/20  text-amber-800'
+                    : 'bg-red-500/10 border-red-500/20 text-red-700'
                   }`}>{route}</span>
                 )}
               </div>
@@ -447,31 +582,24 @@ export default function VentureProfilePage() {
         {Object.keys(dimensions).length > 0 && (
           <div className="mb-8">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-slate-400 flex items-center gap-1.5">
+              <h2 className="text-sm font-semibold text-muted-foreground flex items-center gap-1.5">
                 <BarChart3 className="h-4 w-4" />
                 Founder Operating Matrix
               </h2>
-              <span className="text-[10px] text-slate-600">Score out of 100 · status reflects current readiness signal</span>
+              <span className="text-xs text-muted-foreground">Score out of 100 · status reflects current readiness signal</span>
             </div>
             {/* Legend */}
-            <div className="mb-3 grid grid-cols-1 sm:grid-cols-5 gap-1.5">
-              {[
-                ['1', 'Strong', 'supports progress', 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'],
-                ['2', 'Watch', 'monitor closely', 'bg-sky-500/10 border-sky-500/20 text-sky-300'],
-                ['3', 'Constraint', 'changes pacing', 'bg-yellow-500/10 border-yellow-500/20 text-yellow-300'],
-                ['4', 'Blocker', 'fix before risk', 'bg-orange-500/10 border-orange-500/20 text-orange-300'],
-                ['5', 'Critical', 'pause or support', 'bg-red-500/10 border-red-500/20 text-red-300'],
-              ].map(([level, label, meaning, cls]) => (
-                <span key={level} className={`text-[10px] px-2 py-1 rounded-lg border ${cls}`}>
-                  <strong>{level} = {label}</strong><br />
-                  <span className="text-[9px] opacity-80">{meaning}</span>
+            <div className="mb-3 grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-6 gap-1.5" aria-label="Founder readiness status legend">
+              {READINESS_STATUS_LEGEND.map(({ level, label, className }) => (
+                <span key={level} className={`text-[10px] px-2 py-1 rounded-lg border ${className}`}>
+                  <strong>{level}: {label}</strong>
                 </span>
               ))}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {Object.entries(dimensions).map(([key, dim]) => {
                 const blocker = blockersByDim[key]
-                const statusLabel = dim?.status_label || LEVEL_TO_STATUS[dim?.level] || 'Unknown'
+                const statusLabel = dim?.status_label || readinessStatusLabel(dim?.level)
                 const info = DIMENSION_INFO[key] || { label: key.replace(/_/g, ' '), description: '' }
                 const score = dim?.score
                 const isWarning = dim?.level >= 3
@@ -479,47 +607,47 @@ export default function VentureProfilePage() {
                   ? dim.evidence_basis
                   : ['Venture State, phase deliverables, and evidence ledger signals']
                 return (
-                  <div key={key} className={`rounded-lg border px-3 py-2.5 ${isWarning ? 'bg-orange-500/[0.03] border-orange-500/15' : 'bg-white/[0.03] border-white/5'}`}>
+                  <div key={key} className={`rounded-lg border px-3 py-2.5 ${isWarning ? 'bg-primary/[0.03] border-primary/15' : 'bg-muted border-border'}`}>
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-medium text-slate-300">{info.label}</span>
+                      <span className="text-xs font-medium text-foreground">{info.label}</span>
                       <StatusBadge label={statusLabel} />
                     </div>
                     {/* Score bar */}
                     {score != null && (
                       <div className="flex items-center gap-2 mb-1.5">
-                        <div className="flex-1 h-1 rounded-full bg-white/5 overflow-hidden">
+                        <div className="flex-1 h-1 rounded-full bg-muted overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${score >= 80 ? 'bg-emerald-500/60' : score >= 60 ? 'bg-sky-500/60' : score >= 40 ? 'bg-yellow-500/60' : 'bg-red-500/60'}`}
                             style={{ width: `${score}%` }}
                           />
                         </div>
-                        <span className="text-[10px] text-slate-500 w-7 text-right">{score}</span>
+                        <span className="text-xs text-muted-foreground w-7 text-right">{score}</span>
                       </div>
                     )}
                     {info.description && (
-                      <p className="text-[10px] text-slate-600 leading-snug">{info.description}</p>
+                      <p className="text-xs text-muted-foreground leading-snug">{info.description}</p>
                     )}
                     {dim?.meaning && (
-                      <p className="text-[11px] text-slate-300 mt-2 leading-snug">{dim.meaning}</p>
+                      <p className="text-xs text-foreground mt-2 leading-snug">{dim.meaning}</p>
                     )}
                     {dim?.impact_on_route && (
-                      <p className="text-[10px] text-indigo-300/80 mt-1 leading-snug">
+                      <p className="text-xs text-primary mt-1 leading-snug">
                         Route impact: {dim.impact_on_route}
                       </p>
                     )}
                     {dim?.recommended_action && (
-                      <p className="text-[10px] text-emerald-300/80 mt-1 leading-snug">
+                      <p className="text-xs text-emerald-700 mt-1 leading-snug">
                         Next action: {dim.recommended_action}
                       </p>
                     )}
-                    <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                    <p className="text-xs text-muted-foreground mt-1 leading-snug">
                       Evidence: {evidenceBasis.slice(0, 2).join(', ')}
                     </p>
                     {blocker?.reason && (
-                      <p className="text-[11px] text-orange-400/70 mt-1 leading-snug">⚠ {blocker.reason}</p>
+                      <p className="text-xs text-primary mt-1 leading-snug">⚠ {blocker.reason}</p>
                     )}
                     {blocker?.unlock_condition && (
-                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                      <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
                         Unlock: {blocker.unlock_condition}
                       </p>
                     )}
@@ -537,8 +665,8 @@ export default function VentureProfilePage() {
               const isWarn = /risk|constraint|watch|gap|needed|block/i.test(tag)
               return (
                 <span key={i} className={`text-xs px-2.5 py-1 rounded-full border font-medium flex items-center gap-1 ${
-                  isWarn ? 'bg-orange-500/10 text-orange-300 border-orange-500/20'
-                         : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                  isWarn ? 'bg-primary/10 text-primary border-primary/20'
+                         : 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20'
                 }`}>
                   <Tag className="h-2.5 w-2.5" />
                   {tag}
@@ -550,24 +678,24 @@ export default function VentureProfilePage() {
 
         {/* P7-1: Founder Operating Matrix — overlay classification */}
         {founderMatrix && (
-          <div className="mb-8 rounded-xl border border-white/8 bg-white/[0.03] p-4">
+          <div className="mb-8 rounded-xl border border-border bg-muted p-4">
             <div className="flex items-center gap-2 mb-3">
-              <Brain className="h-4 w-4 text-cyan-400" />
-              <h2 className="text-sm font-semibold text-slate-300">Founder Type Overlay</h2>
-              <span className={`ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full border uppercase ${
-                founderMatrix.confidence === 'HIGH'   ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' :
-                founderMatrix.confidence === 'MEDIUM' ? 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400' :
-                                                        'bg-white/5 border-white/10 text-slate-500'
+              <Brain className="h-4 w-4 text-primary" />
+              <h2 className="text-sm font-semibold text-foreground">Founder Type Overlay</h2>
+              <span className={`ml-auto text-xs font-bold px-1.5 py-0.5 rounded-full border uppercase ${
+                founderMatrix.confidence === 'HIGH'   ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700' :
+                founderMatrix.confidence === 'MEDIUM' ? 'bg-yellow-500/10 border-yellow-500/20 text-amber-800' :
+                                                        'bg-muted border-border text-muted-foreground'
               }`}>{founderMatrix.confidence} confidence</span>
             </div>
 
             {/* Primary overlay */}
             {founderMatrix.overlay_details?.[founderMatrix.primary_overlay] && (
-              <div className="mb-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2">
-                <p className="text-xs font-semibold text-cyan-300">
+              <div className="mb-3 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+                <p className="text-xs font-semibold text-primary">
                   {founderMatrix.overlay_details[founderMatrix.primary_overlay].label}
                 </p>
-                <p className="text-xs text-slate-400 mt-0.5 leading-snug">
+                <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
                   {founderMatrix.overlay_details[founderMatrix.primary_overlay].description}
                 </p>
               </div>
@@ -577,7 +705,7 @@ export default function VentureProfilePage() {
             {founderMatrix.secondary_overlays?.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {founderMatrix.secondary_overlays.map(o => (
-                  <span key={o} className="text-[11px] px-2 py-0.5 rounded-full border border-white/10 bg-white/5 text-slate-400">
+                  <span key={o} className="text-xs px-2 py-0.5 rounded-full border border-border bg-muted text-muted-foreground">
                     {founderMatrix.overlay_details?.[o]?.label || o}
                   </span>
                 ))}
@@ -586,14 +714,14 @@ export default function VentureProfilePage() {
 
             {/* Modifiers */}
             {(founderMatrix.routing_modifiers?.length > 0 || founderMatrix.safety_modifiers?.length > 0) && (
-              <div className="mt-2 pt-2 border-t border-white/5 flex flex-wrap gap-1.5">
+              <div className="mt-2 pt-2 border-t border-border flex flex-wrap gap-1.5">
                 {founderMatrix.routing_modifiers?.map(m => (
-                  <span key={m} className="text-[10px] px-1.5 py-0.5 rounded-full border border-indigo-500/20 bg-indigo-500/5 text-indigo-400">
+                  <span key={m} className="text-xs px-1.5 py-0.5 rounded-full border border-primary/20 bg-primary/5 text-primary">
                     {m.replace(/_/g, ' ')}
                   </span>
                 ))}
                 {founderMatrix.safety_modifiers?.map(m => (
-                  <span key={m} className="text-[10px] px-1.5 py-0.5 rounded-full border border-orange-500/20 bg-orange-500/5 text-orange-400">
+                  <span key={m} className="text-xs px-1.5 py-0.5 rounded-full border border-primary/20 bg-primary/5 text-primary">
                     {m.replace(/_/g, ' ')}
                   </span>
                 ))}
@@ -604,7 +732,7 @@ export default function VentureProfilePage() {
 
         {/* Phase deliverables */}
         <div>
-          <h2 className="text-sm font-semibold text-slate-400 mb-3">Phase Deliverables</h2>
+          <h2 className="text-sm font-semibold text-muted-foreground mb-3">Phase Deliverables</h2>
           <div className="space-y-3">
             {PHASE_CONFIG.map(phase => (
               <PhaseDeliverableCard

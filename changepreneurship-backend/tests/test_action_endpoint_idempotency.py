@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta
 
 from src.models.assessment import User, UserSession, db
+from src.models.mvp_infrastructure import UserAction as LegacyUserAction
+from src.models.user_action import UserAction as CanonicalUserAction
 from src.services.micromentor_integration import OutreachDraft
 from src.utils.operator_safety_stop import (
     EXTERNAL_ACTIONS,
@@ -147,3 +149,36 @@ def test_mentor_search_get_cannot_call_provider_or_create_action(
 
     assert response.status_code == 405
     assert response.headers['Allow'] == 'POST'
+
+
+def test_mvp_mentor_proposal_uses_canonical_lifecycle_and_is_idempotent(app, client):
+    headers = _headers(app)
+    payload = {
+        'selected_source_key': 'micromentor',
+        'user_goal': 'Ask for feedback on customer discovery.',
+    }
+
+    first = client.post(
+        '/api/mvp/mentor-sources/propose-outreach',
+        headers=headers,
+        json=payload,
+    )
+    retry = client.post(
+        '/api/mvp/mentor-sources/propose-outreach',
+        headers=headers,
+        json=payload,
+    )
+
+    assert first.status_code == 201
+    assert retry.status_code == 200
+    first_action = first.get_json()['action']
+    assert retry.get_json()['action']['id'] == first_action['id']
+    assert first_action['action_type'] == 'PREPARE_MENTOR_OUTREACH'
+    assert first_action['approval_status'] == 'APPROVED'
+    assert first_action['source'] == 'mvp_mentor'
+    assert first_action['action_data']['mentor_outreach']['mentor_source_key'] == 'micromentor'
+    with app.app_context():
+        assert CanonicalUserAction.query.filter_by(
+            action_type='PREPARE_MENTOR_OUTREACH'
+        ).count() == 1
+        assert LegacyUserAction.query.count() == 0
