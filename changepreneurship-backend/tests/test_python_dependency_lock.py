@@ -1,7 +1,6 @@
 import re
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "changepreneurship-backend"
 PINNED_CONSTRAINT = re.compile(
@@ -23,16 +22,7 @@ def _canonical_name(value: str) -> str:
     return re.sub(r"[-_.]+", "-", value).lower()
 
 
-def test_python312_constraints_pin_every_runtime_and_test_requirement():
-    constraints = _requirement_lines(BACKEND / "constraints-py312.txt")
-
-    assert constraints
-    assert all(PINNED_CONSTRAINT.fullmatch(line) for line in constraints)
-    assert all("--hash" not in line and "@" not in line for line in constraints)
-
-    constrained_names = {
-        _canonical_name(line.split("==", 1)[0]) for line in constraints
-    }
+def test_python_constraints_pin_every_runtime_and_test_requirement():
     declared_names = set()
     for filename in ("requirements.txt", "requirements-test.txt"):
         for requirement in _requirement_lines(BACKEND / filename):
@@ -40,54 +30,71 @@ def test_python312_constraints_pin_every_runtime_and_test_requirement():
             assert match, f"Unsupported direct requirement: {requirement}"
             declared_names.add(_canonical_name(match.group(1)))
 
-    assert declared_names <= constrained_names
-    assert {"flask", "pytest", "pip-audit"} <= constrained_names
+    for constraint_file in ("constraints-py312.txt", "constraints-py315.txt"):
+        constraints = _requirement_lines(BACKEND / constraint_file)
+        assert constraints
+        assert all(PINNED_CONSTRAINT.fullmatch(line) for line in constraints)
+        assert all("--hash" not in line and "@" not in line for line in constraints)
+
+        constrained_names = {
+            _canonical_name(line.split("==", 1)[0]) for line in constraints
+        }
+        assert declared_names <= constrained_names
+        assert {"flask", "pytest", "pip-audit"} <= constrained_names
 
 
-def test_exact_direct_pins_match_the_supported_python312_constraint():
-    constraints = {}
-    for line in _requirement_lines(BACKEND / "constraints-py312.txt"):
-        match = re.match(r"^([A-Za-z0-9_.-]+)==([^\s;]+)", line)
-        if match:
-            constraints[_canonical_name(match.group(1))] = match.group(2)
-
-    for filename in ("requirements.txt", "requirements-test.txt"):
-        for requirement in _requirement_lines(BACKEND / filename):
-            match = re.match(
-                r"^([A-Za-z0-9_.-]+)(?:\[[^\]]+\])?==([^\s;]+)", requirement
-            )
+def test_exact_direct_pins_match_each_supported_python_constraint():
+    for constraint_file in ("constraints-py312.txt", "constraints-py315.txt"):
+        constraints = {}
+        for line in _requirement_lines(BACKEND / constraint_file):
+            match = re.match(r"^([A-Za-z0-9_.-]+)==([^\s;]+)", line)
             if match:
-                name = _canonical_name(match.group(1))
-                assert constraints.get(name) == match.group(2), (
-                    f"{filename} pins {name}=={match.group(2)}, but the Python 3.12 "
-                    f"constraint pins {constraints.get(name)!r}"
+                constraints[_canonical_name(match.group(1))] = match.group(2)
+
+        for filename in ("requirements.txt", "requirements-test.txt"):
+            for requirement in _requirement_lines(BACKEND / filename):
+                match = re.match(
+                    r"^([A-Za-z0-9_.-]+)(?:\[[^\]]+\])?==([^\s;]+)", requirement
                 )
+                if match:
+                    name = _canonical_name(match.group(1))
+                    assert constraints.get(name) == match.group(2), (
+                        f"{filename} pins {name}=={match.group(2)}, but "
+                        f"{constraint_file} pins {constraints.get(name)!r}"
+                    )
 
 
 def test_idna_is_a_direct_pinned_runtime_dependency():
     runtime_requirements = _requirement_lines(BACKEND / "requirements.txt")
-    constraints = _requirement_lines(BACKEND / "constraints-py312.txt")
 
     assert "idna==3.18" in runtime_requirements
-    assert "idna==3.18" in constraints
+    for constraint_file in ("constraints-py312.txt", "constraints-py315.txt"):
+        assert "idna==3.18" in _requirement_lines(BACKEND / constraint_file)
 
 
 def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     from importlib.metadata import version
 
-    assert version('pypdf') == '6.19.0'
-    assert 'pypdf==6.19.0' in _requirement_lines(BACKEND / 'requirements.txt')
-    assert 'pypdf==6.19.0' in _requirement_lines(BACKEND / 'constraints-py312.txt')
+    assert version('pypdf') == '6.20.1'
+    assert 'pypdf==6.20.1' in _requirement_lines(BACKEND / 'requirements.txt')
+    for constraint_file in ('constraints-py312.txt', 'constraints-py315.txt'):
+        assert 'pypdf==6.20.1' in _requirement_lines(BACKEND / constraint_file)
+        assert 'weasyprint==70.0' in _requirement_lines(BACKEND / constraint_file)
+    assert 'WeasyPrint==70.0' in _requirement_lines(BACKEND / 'requirements.txt')
     assert 'pip==26.2.1' in _requirement_lines(BACKEND / 'constraints-py312.txt')
+    assert 'pip==26.2.1' in _requirement_lines(BACKEND / 'constraints-py315.txt')
     dockerfile = (BACKEND / 'Dockerfile').read_text(encoding='utf-8')
     builder, runtime = dockerfile.split(' AS app-runtime', 1)
-    assert 'pip install --upgrade pip==26.2.1' in builder
+    assert 'python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt' in builder
     assert 'pip==26.2.1 -r requirements.txt' in builder
     assert 'PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels' in runtime
-    assert 'pip install --upgrade pip==26.2.1' in runtime
+    assert 'python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt' in runtime
+    assert 'python -m pip install -r requirements.txt -c constraints-py315.txt' in runtime
+    assert 'so:libpango-1.0.so.0' in runtime
+    assert 'so:libfontconfig.so.1' in runtime
 
 
-def test_every_backend_install_consumer_uses_python312_constraints():
+def test_backend_install_consumers_use_matching_python_constraints():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     mvp_ci = (
         ROOT / ".github" / "workflows" / "mvp-infra-checks.yml"
@@ -105,8 +112,8 @@ def test_every_backend_install_consumer_uses_python312_constraints():
     ) in ci
     assert "pip_audit --strict --no-deps -r constraints-py312.txt" in ci
     assert "pip install -r requirements.txt -c constraints-py312.txt" in mvp_ci
-    assert "COPY requirements.txt constraints-py312.txt ./" in dockerfile
-    assert "pip install -r requirements.txt -c constraints-py312.txt" in dockerfile
+    assert "COPY requirements.txt constraints-py315.txt ./" in dockerfile
+    assert "pip install -r requirements.txt -c constraints-py315.txt" in dockerfile
     assert "pip install -r requirements.txt -c constraints-py312.txt" in render
     assert (
         "pip install -r requirements.txt -r requirements-test.txt "
@@ -119,7 +126,7 @@ def test_backend_runtime_image_excludes_test_and_build_dependencies():
     dockerfile = (BACKEND / "Dockerfile").read_text(encoding="utf-8")
     dockerignore = (BACKEND / ".dockerignore").read_text(encoding="utf-8")
 
-    assert dockerfile.count("FROM python:3.12-alpine@sha256:") == 2
+    assert dockerfile.count("FROM python:3.15.0-alpine3.24@sha256:") == 2
     assert " AS wheels" in dockerfile
     assert " AS runtime" in dockerfile
     assert "FROM app-runtime AS e2e-fixtures" in dockerfile
