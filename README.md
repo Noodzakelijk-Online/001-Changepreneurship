@@ -97,8 +97,11 @@ The stack exposes Caddy on ports 80/443, the frontend at
 `http://127.0.0.1:3000`, and the API at `http://127.0.0.1:5000`. PostgreSQL,
 Redis, and ClamAV are kept on the internal network except for documented
 loopback development ports. Production settings fail closed on missing or
-placeholder secrets and unsafe test configuration. Do not use real founder data
-until the operational and privacy gates are complete.
+placeholder secrets and unsafe test configuration. Existing PostgreSQL 16
+installations must follow the [PostgreSQL 16 to 18 migration guide](docs/POSTGRESQL_16_TO_18.md)
+before switching images; PostgreSQL 16 data cannot be opened directly by
+PostgreSQL 18. Do not use real founder data until the operational and privacy
+gates are complete.
 
 <details>
 <summary>For contributors: architecture, tests, and operations</summary>
@@ -122,7 +125,7 @@ Backend (Python 3.15):
 
 ```powershell
 Set-Location changepreneurship-backend
-python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py312.txt
+python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py315.txt
 $env:FLASK_SKIP_DOTENV = "1"
 python -m pytest tests -q
 ```
