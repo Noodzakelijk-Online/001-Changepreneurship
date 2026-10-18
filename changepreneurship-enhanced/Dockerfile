@@ -23,7 +23,7 @@ RUN pnpm build
 
 # Production stage with nginx. Keep the security refresh reproducible: exact
 # versions fail closed if the repository can no longer provide this package set.
-FROM nginx:1.31-alpine-slim@sha256:1c6f9a6ebf234291f397dad90ce3c65099656f629532b584b16c8650f4684a69
+FROM nginx:1.30.6-alpine3.24-slim@sha256:3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6
 
 RUN apk add --no-cache --upgrade \
         alpine-release=3.24.2-r0 \
