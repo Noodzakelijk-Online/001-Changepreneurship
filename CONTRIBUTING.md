@@ -1,9 +1,10 @@
 # Contributing
 
-`main` is the canonical integration branch. Feature branches are temporary
-work branches; do not create a permanent `develop` branch. Open a pull request
-to `main`, wait for the required checks and review, and delete the work branch
-after the change is merged. Do not push directly to `main`.
+`main` is the canonical production branch. Submit feature branches to
+`inspection` for review and consolidation. Only Nicolai may promote the
+reviewed `inspection` branch to `main`; do not push directly to `main`.
+Keep `inspection` until its contents are accepted or superseded; feature
+branches can be removed after their changes are represented there and reviewed.
 
 ## Branch names
 
