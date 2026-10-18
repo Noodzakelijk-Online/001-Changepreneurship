@@ -9,6 +9,9 @@ from src.services import data_privacy_service as data_privacy_module
 from src.models.account_erasure_receipt import AccountErasureReceipt
 from src.models.assessment import User, db
 from src.models.ecosystem import EvidenceLedgerEntry
+from src.models.user_action import UserAction
+from src.models.vos_records import AutomationJobRecord, FinancialRecord, IdeaRecord
+from src.models.venture_record import VentureRecord
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsReportService
 from src.services.personal_cache_service import personal_cache_erasure_fence_key
@@ -92,6 +95,83 @@ def test_erasure_receipt_is_minimal_pseudonymized_and_idempotent(
         assert AccountErasureReceipt.query.filter_by(
             anonymized_user_id=user_id,
         ).count() == 1
+
+
+def test_account_erasure_removes_financial_records_before_provenance_sources(
+    app,
+    monkeypatch,
+):
+    monkeypatch.setattr(InsightsReportService, 'invalidate_cache', lambda *_: True)
+
+    with app.app_context():
+        user = _user('financial-erasure-owner')
+        venture = VentureRecord(user_id=user.id, version=1, is_active=True)
+        db.session.add(venture)
+        db.session.flush()
+        evidence = EvidenceLedgerEntry(
+            user_id=user.id,
+            venture_id=venture.id,
+            evidence_type='invoice',
+            strength='BEHAVIORAL',
+            description='Source evidence for a financial entry.',
+        )
+        db.session.add(evidence)
+        db.session.flush()
+        original = FinancialRecord(
+            user_id=user.id,
+            venture_id=venture.id,
+            record_kind='COST',
+            record_basis='ACTUAL',
+            amount='145.25',
+            currency='EUR',
+            period_start=datetime(2026, 9, 1).date(),
+            source_label='Founder-reported invoice',
+            source_evidence_id=evidence.id,
+        )
+        db.session.add(original)
+        db.session.flush()
+        correction = FinancialRecord(
+            user_id=user.id,
+            venture_id=venture.id,
+            record_kind='COST',
+            record_basis='ACTUAL',
+            amount='154.25',
+            currency='EUR',
+            period_start=datetime(2026, 9, 1).date(),
+            source_label='Corrected founder-reported invoice',
+            source_evidence_id=evidence.id,
+            supersedes_record_id=original.id,
+        )
+        db.session.add(correction)
+        db.session.add(IdeaRecord(
+            user_id=user.id,
+            venture_id=venture.id,
+            version=1,
+            snapshot={'idea_raw': 'Internal idea history subject to account erasure.'},
+            source_label='FOUNDER_EDIT',
+            source_version='a' * 64,
+        ))
+        db.session.add(UserAction(
+            user_id=user.id,
+            action_type='ERASURE_TEST_JOB',
+            approval_status='PROPOSED',
+            audit_trail=[],
+        ))
+        db.session.commit()
+
+        result = DataPrivacyService().delete_account(user.id, str(uuid4()))
+
+        assert result['is_complete'] is True
+        assert result['counts']['financial_record'] == 2
+        assert result['counts']['idea_record'] == 1
+        assert result['counts']['automation_job_record'] == 1
+        assert result['counts']['evidence_ledger_entry'] >= 1
+        assert result['counts']['venture_record'] >= 1
+        assert FinancialRecord.query.filter_by(user_id=user.id).count() == 0
+        assert IdeaRecord.query.filter_by(user_id=user.id).count() == 0
+        assert AutomationJobRecord.query.filter_by(user_id=user.id).count() == 0
+        assert EvidenceLedgerEntry.query.filter_by(user_id=user.id).count() == 0
+        assert VentureRecord.query.filter_by(user_id=user.id).count() == 0
 
 
 def test_erasure_receipt_rolls_back_with_the_account_deletion(

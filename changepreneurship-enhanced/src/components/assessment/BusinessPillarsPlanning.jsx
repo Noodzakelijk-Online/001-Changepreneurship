@@ -1,61 +1,44 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import AssessmentShell from './AssessmentShell'
-import { Users, Star, Building2, Calculator, Settings, Rocket, FileText, Lock, AlertTriangle, Sparkles, Loader2, CheckCircle2 } from 'lucide-react'
+import { needsProgressUpdate, sectionProgressFromResponses } from './assessmentProgress.js'
+import { Users, Star, Building2, Calculator, Settings, Rocket, FileText, Lock, AlertTriangle, Loader2, CheckCircle2 } from 'lucide-react'
 import { useAssessment } from '../../contexts/AssessmentContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
-import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
+import ProfileDetectionBadge from './AdaptiveProfileDisclosure.jsx'
 import EvidencePromptBanner from '../evidence/EvidencePromptBanner'
 import usePhaseDeliverable from '../../hooks/usePhaseDeliverable'
+import { isAssessmentQuestionComplete } from './assessmentResponseCompletion.js'
 
-const PROFILE_DISPLAY = {
-  [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
-  [USER_PROFILE_TYPES.EXPERIENCED_PROFESSIONAL]: { label: 'Experienced Professional', color: 'text-indigo-400', bg: 'bg-indigo-500/10 border-indigo-500/30' },
-  [USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR]:      { label: 'Serial Entrepreneur',      color: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/30' },
-  [USER_PROFILE_TYPES.INDUSTRY_SPECIALIST]:      { label: 'Industry Specialist',      color: 'text-amber-400',  bg: 'bg-amber-500/10 border-amber-500/30' },
-  [USER_PROFILE_TYPES.CREATIVE_INNOVATOR]:       { label: 'Creative Innovator',       color: 'text-pink-400',   bg: 'bg-pink-500/10 border-pink-500/30' },
-}
-
-const ProfileDetectionBadge = ({ profileType, confidence }) => {
-  if (!profileType) return null
-  const cfg = PROFILE_DISPLAY[profileType] || { label: profileType, color: 'text-gray-400', bg: 'bg-gray-800 border-gray-700' }
-  return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium ${cfg.bg} ${cfg.color}`}>
-      <Sparkles className="h-3 w-3 flex-shrink-0" />
-      <span>Profile detected: <strong>{cfg.label}</strong></span>
-      {confidence >= 0.7 && <span className="opacity-60">({Math.round(confidence * 100)}%)</span>}
-    </div>
-  )
-}
 
 const EvidenceGateBanner = ({ lockReason }) => (
-  <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center p-6">
-    <div className="max-w-lg w-full bg-[#0d0d14] border border-red-500/40 rounded-2xl p-8 text-center">
+  <div className="min-h-screen bg-background flex items-center justify-center p-6">
+    <div className="max-w-lg w-full bg-background border border-red-500/40 rounded-2xl p-8 text-center">
       <div className="flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 border border-red-500/30 mx-auto mb-6">
-        <Lock className="w-8 h-8 text-red-400" />
+        <Lock className="w-8 h-8 text-red-700" />
       </div>
-      <h2 className="text-2xl font-bold text-white mb-3">Phase 4 is Locked</h2>
-      <p className="text-slate-400 mb-6 leading-relaxed">
+      <h2 className="text-2xl font-bold text-foreground mb-3">Phase 4 is Locked</h2>
+      <p className="text-muted-foreground mb-6 leading-relaxed">
         {lockReason || (
-          <>You must complete <span className="text-indigo-400 font-semibold">Phase 3 — Market Research</span> and
+          <>You must complete <span className="text-primary font-semibold">Phase 3 — Market Research</span> and
           add direct customer evidence before building your Business Pillars.</>
         )}
       </p>
       <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 text-left mb-6">
-        <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
-        <p className="text-amber-300 text-sm">
-          Business Pillars built without market evidence have a <strong>3× higher failure rate</strong>.
-          Complete your market validation first to ensure your pillars are grounded in reality.
+        <AlertTriangle className="w-5 h-5 text-amber-800 flex-shrink-0 mt-0.5" />
+        <p className="text-amber-800 text-sm">
+          Without direct customer evidence, your business decisions still rest on untested assumptions.
+          Complete your customer research first so these decisions are grounded in what you have observed.
         </p>
       </div>
       <a
         href="/evidence-ledger"
-        className="inline-block px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition-colors mr-3"
+        className="inline-block px-6 py-3 bg-primary hover:bg-primary text-foreground font-semibold rounded-xl transition-colors mr-3"
       >
         Add Evidence →
       </a>
       <a
         href="/assessment/market-research"
-        className="inline-block px-6 py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white font-semibold rounded-xl transition-colors"
+        className="inline-block px-6 py-3 bg-muted hover:bg-muted border border-border text-foreground font-semibold rounded-xl transition-colors"
       >
         Go to Phase 3
       </a>
@@ -75,8 +58,8 @@ const flattenPhaseResponses = responses => Object.values(responses || {}).reduce
 const BlueprintResultPanel = ({ status, deliverable, error, retry }) => {
   if (status === 'loading' || status === 'generating') {
     return (
-      <div className="flex items-center justify-center gap-3 py-8 text-sm text-slate-400" role="status" aria-live="polite">
-        <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
+      <div className="flex items-center justify-center gap-3 py-8 text-sm text-muted-foreground" role="status" aria-live="polite">
+        <Loader2 className="h-5 w-5 animate-spin text-primary" />
         {status === 'generating' ? 'Generating your Business Pillars Blueprint…' : 'Loading your blueprint…'}
       </div>
     )
@@ -84,9 +67,9 @@ const BlueprintResultPanel = ({ status, deliverable, error, retry }) => {
   if (status === 'error') {
     return (
       <div className="flex flex-col items-center gap-3 py-8 text-center" role="alert">
-        <AlertTriangle className="h-6 w-6 text-amber-400" />
-        <p className="max-w-md text-sm text-slate-400">{error || 'Could not generate your blueprint yet.'}</p>
-        <button type="button" onClick={retry} className="text-xs text-indigo-400 underline hover:text-indigo-300">
+        <AlertTriangle className="h-6 w-6 text-amber-800" />
+        <p className="max-w-md text-sm text-muted-foreground">{error || 'Could not generate your blueprint yet.'}</p>
+        <button type="button" onClick={retry} className="text-xs text-primary underline hover:text-primary">
           Try again
         </button>
       </div>
@@ -96,15 +79,15 @@ const BlueprintResultPanel = ({ status, deliverable, error, retry }) => {
 
   const ready = deliverable.ready_for_concept_testing === true
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4" role="status" aria-live="polite">
+    <div className="flex items-start gap-3 rounded-xl border border-border bg-muted p-4" role="status" aria-live="polite">
       {ready
-        ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
-        : <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />}
+        ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+        : <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-800" />}
       <div>
-        <p className="text-sm font-semibold text-white">
+        <p className="text-sm font-semibold text-foreground">
           {ready ? 'Business Pillars Blueprint ready' : 'Blueprint needs stronger pillars'}
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-slate-400">
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
           {ready
             ? 'Your saved answers produced the canonical blueprint required for Product Concept Testing.'
             : 'Review the unanswered or conflicting pillars above. The next phase stays locked until the blueprint is coherent.'}
@@ -135,7 +118,6 @@ const BusinessPillarsPlanning = () => {
   const profileDetected = isProfileDetected()
 
   const [currentSection, setCurrentSection] = useState('customer-segmentation')
-  const [sectionProgress, setSectionProgress] = useState({})
 
   // Sprint E5: Gate is now read directly from VentureStateContext.
   // No more multi-step API checks — the backend is the single authority.
@@ -216,8 +198,13 @@ const BusinessPillarsPlanning = () => {
   const assessableSections = sections.filter(section => section.questions?.length)
   const overallProgress = assessableSections.length
     ? Math.round(assessableSections.reduce((total, section) => {
-      const answered = Object.keys(responses[section.id] || {}).length
-      return total + Math.round((answered / section.questions.length) * 100)
+      const requiredQuestions = section.questions.filter(question => question.required !== false)
+      if (!requiredQuestions.length) return total + 100
+      const answered = requiredQuestions.filter(question => isAssessmentQuestionComplete(
+        question,
+        responses[section.id]?.[question.id],
+      )).length
+      return total + Math.round((answered / requiredQuestions.length) * 100)
     }, 0) / assessableSections.length)
     : 0
   const isComplete = overallProgress >= 100
@@ -249,36 +236,25 @@ const BusinessPillarsPlanning = () => {
     canUseDeliverable: blueprint => blueprint?.ready_for_concept_testing === true,
   })
 
-  // Update section progress when responses change
+  const sectionProgress = useMemo(() => sectionProgressFromResponses(sections, responses), [sections, responses])
+  const storedProgress = assessmentData.business_pillars?.progress
+  // Context callbacks can change identity. Do not dispatch identical progress again.
   useEffect(() => {
-    const newProgress = {}
-    sections.forEach(section => {
-      if (section.questions) {
-        const answeredQuestions = Object.keys(responses[section.id] || {}).length
-        const totalQuestions = section.questions.length
-        newProgress[section.id] = totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
-      }
-    })
-    setSectionProgress(newProgress)
-    
-    updateProgress('business_pillars', overallProgress)
-  }, [overallProgress, responses, sections, updateProgress])
+    if (needsProgressUpdate(storedProgress, overallProgress)) {
+      void updateProgress('business_pillars', overallProgress)
+    }
+  }, [overallProgress, storedProgress, updateProgress])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('business_pillars', questionId, answer, sectionId)
     syncResponse(questionId, answer)
-    const section = sections.find(s => s.id === sectionId)
-    const total = section?.questions?.length || 1
-    const updated = { ...(responses[sectionId] || {}), [questionId]: answer }
-    const progress = Math.round((Object.keys(updated).length / total) * 100)
-    setSectionProgress(prev => ({ ...prev, [sectionId]: progress }))
   }
 
   return (
     <>
       {!gateChecked && (
-        <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        <div className="min-h-screen bg-background flex items-center justify-center">
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
         </div>
       )}
       {gateChecked && gateBlocked && (
@@ -419,6 +395,20 @@ const financialPlanningQuestions = [
     required: true,
     placeholder: 'Year 1 Revenue: €\nYear 1 Costs: €\nYear 1 Net: €\n\nYear 2 Revenue: €\nYear 2 Costs: €\nYear 2 Net: €\n\nYear 3 Revenue: €\nYear 3 Costs: €\nYear 3 Net: €\n\nKey assumptions and notes:',
     helpText: 'Be realistic but optimistic. Base projections on market research and comparable businesses.'
+  },
+  {
+    id: 'venture-financial-model',
+    question: 'Add structured venture financial assumptions',
+    description: 'These optional figures calculate an indicative operating margin, break-even year, and cash runway.',
+    type: 'financial-model',
+    required: false,
+  },
+  {
+    id: 'risk-register',
+    question: 'Build a structured venture risk register',
+    description: 'Add risks one at a time so the blueprint can show likelihood, impact, and mitigation clearly.',
+    type: 'risk-register',
+    required: false,
   },
   {
     id: 'funding-strategy',

@@ -28,11 +28,14 @@ export function ventureProgressStatusFromResult(result) {
   const values = Object.values(gates)
   if (
     values.length === 0
-    || values.some(gate => !gate || typeof gate.status !== 'string')
+    || values.some(gate => !gate || !['NOT_STARTED', 'BLOCKED', 'IN_PROGRESS', 'DRAFT_COMPLETE', 'VALIDATED_COMPLETE', 'STALE', 'COMPLETED'].includes(gate.status))
   ) {
     return VENTURE_PROGRESS_STATUS.UNKNOWN
   }
-  return values.some(gate => gate.status !== 'NOT_STARTED')
+  // Future stages are BLOCKED for a brand-new account. A lock is not progress.
+  // Keep existing assessments (including subsequently blocked ones) out of re-intake.
+  return values.some(gate => gate.assessment_id != null
+    || ['IN_PROGRESS', 'DRAFT_COMPLETE', 'VALIDATED_COMPLETE', 'STALE', 'COMPLETED'].includes(gate.status))
     ? VENTURE_PROGRESS_STATUS.EXISTS
     : VENTURE_PROGRESS_STATUS.NONE
 }

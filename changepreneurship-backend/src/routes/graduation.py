@@ -8,6 +8,7 @@ Endpoints:
   POST /api/v1/venture/detect-user-type  — infer + persist user type from provided text
 """
 import logging
+import math
 from datetime import datetime, timezone
 
 from flask import Blueprint, request, jsonify
@@ -28,7 +29,7 @@ _GRAD_CRITERIA = [
     {
         'id': 'phases_complete',
         'label': 'All 7 phases completed',
-        'description': 'All assessment phases have COMPLETED status in the backend.',
+        'description': 'All 7 canonical phase gates have VALIDATED_COMPLETE status.',
     },
     {
         'id': 'deliverables_approved',
@@ -97,14 +98,10 @@ def _check_criterion(criterion_id: str, user) -> tuple:
     """Return (bool passed, str detail)."""
     try:
         if criterion_id == 'phases_complete':
-            from src.models.assessment import AssessmentSession
-            sessions = AssessmentSession.query.filter_by(
-                user_id=user.id, status='COMPLETED'
-            ).all()
-            phase_ids = {s.phase_id for s in sessions if s.phase_id}
-            if len(phase_ids) >= 7:
-                return True, f'{len(phase_ids)} phases completed'
-            return False, f'Only {len(phase_ids)}/7 phases completed'
+            from src.services.venture_state_service import VentureStateService, PHASE_IDS
+            gates = VentureStateService().compute(user.id).get('phase_gates', {})
+            count = sum(gates.get(phase, {}).get('status') == 'VALIDATED_COMPLETE' for phase in PHASE_IDS)
+            return count == len(PHASE_IDS), f'{count}/{len(PHASE_IDS)} phases validated'
 
         if criterion_id == 'deliverables_approved':
             from src.models.market_research import MarketValidityReport
@@ -117,7 +114,7 @@ def _check_criterion(criterion_id: str, user) -> tuple:
                 ).first()
                 if rec and getattr(rec, 'deliverable_status', None) == 'APPROVED':
                     approved += 1
-            return approved >= 2, f'{approved}/3 core deliverables APPROVED'
+            return approved == 3, f'{approved}/3 core deliverables APPROVED'
 
         if criterion_id == 'direct_evidence':
             from src.models.ecosystem import EvidenceLedgerEntry
@@ -135,8 +132,9 @@ def _check_criterion(criterion_id: str, user) -> tuple:
             if not rec:
                 return False, 'Phase 7 not yet completed'
             decision = getattr(rec, 'decision', None)
-            stop_decisions = {'STOP', 'ABANDON', 'PIVOT_REQUIRED'}
-            if decision and decision not in stop_decisions:
+            operating_decisions = {'FIX_OPERATIONS', 'REVISE_PRICING', 'REVISE_CUSTOMER',
+                                   'REVISE_PRODUCT', 'SEEK_FUNDING', 'SCALE_CAREFULLY', 'REMAIN_STABLE'}
+            if decision in operating_decisions:
                 return True, f'Decision: {decision}'
             return False, f'Decision is {decision or "unknown"} — not graduation-ready'
 
@@ -144,11 +142,13 @@ def _check_criterion(criterion_id: str, user) -> tuple:
             from src.services.venture_state_service import VentureStateService
             snapshot = VentureStateService().compute(user.id)
             blockers = snapshot.get('blockers', [])
-            hard = [b for b in blockers if b.get('type') == 'HARD_BLOCK']
+            hard = [b for b in blockers if b.get('level', 0) >= 4
+                    or b.get('severity') in ('HARD_BLOCK', 'HARD_STOP')
+                    or b.get('type') in ('HARD_BLOCK', 'HARD_STOP')]
             return len(hard) == 0, f'{len(hard)} active HARD_BLOCK items'
 
         if criterion_id == 'action_loop_used':
-            from src.models.user_actions import UserAction
+            from src.models.user_action import UserAction
             count = UserAction.query.filter_by(
                 user_id=user.id, approval_status='OUTCOME_RECORDED'
             ).count()
@@ -165,12 +165,19 @@ def _check_criterion(criterion_id: str, user) -> tuple:
             return stale == 0, f'{stale} stale evidence items'
 
         if criterion_id == 'financial_runway_set':
-            from src.models.user_profile import UserProfile
-            profile = UserProfile.query.filter_by(user_id=user.id).first()
+            from src.models.founder_profile import FounderReadinessProfile
+            profile = FounderReadinessProfile.query.filter_by(
+                user_id=user.id, is_latest=True
+            ).first()
+            raw = profile.raw_ai_analysis if profile else None
+            snapshot = raw.get('runway_snapshot') if isinstance(raw, dict) else None
+            expenses = snapshot.get('monthly_expenses') if isinstance(snapshot, dict) else None
+            savings = snapshot.get('current_savings') if isinstance(snapshot, dict) else None
+            months = snapshot.get('runway_months') if isinstance(snapshot, dict) else None
             has_runway = (
-                profile is not None and
-                getattr(profile, 'monthly_expenses', None) is not None and
-                getattr(profile, 'monthly_expenses', 0) > 0
+                all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and math.isfinite(value) for value in (expenses, savings, months))
+                and expenses > 0 and savings >= 0 and months >= 0
             )
             return has_runway, 'Runway data set' if has_runway else 'Runway not configured'
 
@@ -201,6 +208,15 @@ def _check_criterion(criterion_id: str, user) -> tuple:
     return False, 'Unknown criterion'
 
 
+def _graduation_result(criteria):
+    """Supplementary points cannot compensate for mandatory readiness gates."""
+    mandatory = {'phases_complete', 'deliverables_approved', 'phase7_decision', 'blockers_resolved'}
+    passed_ids = {item['id'] for item in criteria if item['passed']}
+    missing = sorted(mandatory - passed_ids)
+    failed_checks = any(item['detail'] == 'Could not evaluate' for item in criteria)
+    return len(passed_ids) >= 7 and not missing and not failed_checks, missing
+
+
 # ---------------------------------------------------------------------------
 # POST /api/v1/venture/graduate
 # ---------------------------------------------------------------------------
@@ -215,17 +231,18 @@ def check_graduation():
     criteria = _evaluate_criteria(user)
     passed_count = sum(1 for c in criteria if c['passed'])
     total = len(criteria)
-    graduated = passed_count >= 7  # At least 7 of 10 must pass
+    graduated, missing = _graduation_result(criteria)
 
     return jsonify({
         'graduated': graduated,
         'passed': passed_count,
         'total': total,
         'criteria': criteria,
+        'unmet_required_criteria': missing,
         'message': (
             'Congratulations! You have met graduation requirements.'
             if graduated
-            else f'You need to meet {7 - passed_count} more criteria to graduate.'
+            else 'Resolve required readiness checks and meet at least 7 criteria before graduation.'
         ),
     }), 200
 
@@ -243,10 +260,12 @@ def get_graduation_status():
 
     criteria = _evaluate_criteria(user)
     passed = sum(1 for c in criteria if c['passed'])
+    graduated, missing = _graduation_result(criteria)
     return jsonify({
         'passed': passed,
         'total': len(criteria),
-        'graduated': passed >= 7,
+        'graduated': graduated,
+        'unmet_required_criteria': missing,
         'criteria_summary': [{'id': c['id'], 'passed': c['passed']} for c in criteria],
     }), 200
 

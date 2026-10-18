@@ -18,6 +18,13 @@ COPY . .
 ARG VITE_APP_MODE
 ENV VITE_APP_MODE=${VITE_APP_MODE}
 
+# Public notice contact details only: these values are included in browser JS.
+# Missing values stay visibly unconfirmed; never put secrets in VITE_ values.
+ARG VITE_PRIVACY_OPERATOR
+ARG VITE_PRIVACY_EMAIL
+ENV VITE_PRIVACY_OPERATOR=${VITE_PRIVACY_OPERATOR}
+ENV VITE_PRIVACY_EMAIL=${VITE_PRIVACY_EMAIL}
+
 # Build the application
 RUN pnpm build
 

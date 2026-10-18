@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react'
+import React, { useCallback, useState, useEffect } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../contexts/AuthContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P1
+import { useI18n } from '../../contexts/I18nContext'
 import useDashboardData from '../../hooks/useDashboardData'
+import { getEvidenceReviewSummary } from './evidenceReviewSummary.js'
 import { phaseIdToSlug, resolveActionPath } from '../../lib/assessmentPhases'
+import { macroDimensionLabel } from '../../lib/macroDimensionLabels.js'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
 import { Progress } from '../ui/progress'
 import { Badge } from '../ui/badge'
@@ -12,13 +15,16 @@ import PlatformIntelligencePanel from './PlatformIntelligencePanel'
 import PostJourneyPanel from './PostJourneyPanel'
 import StaleDataBanner from './StaleDataBanner'
 import PendingActionsWidget from './PendingActionsWidget'
+import TodayTasksCard from './TodayTasksCard'
+import { buildTodayTasks } from './todayTaskList'
 import ContradictionBanner from './ContradictionBanner'
-import VentureGuidancePanel from '../VentureGuidancePanel'
 import ChangeImpactBanner from './ChangeImpactBanner' // TASK-04
+import SessionChangesCard from './SessionChangesCard'
 import ProgressMetricsWidget from './ProgressMetricsWidget.jsx' // TASK-12
 import apiService from '../../services/api'
 import { 
   User, 
+  Compass, Info, CheckSquare2,
   TrendingUp, 
   Calendar, 
   Target, 
@@ -57,6 +63,8 @@ function RunwayWidget() {
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [runwayError, setRunwayError] = useState(null)
+  const saveInFlight = useRef(false)
   const [form, setForm] = useState({ current_savings: '', monthly_expenses: '', has_income: false })
 
   useEffect(() => {
@@ -65,43 +73,53 @@ function RunwayWidget() {
     }).catch(() => setRunway(null)).finally(() => setLoading(false))
   }, [])
 
-  const handleSave = async () => {
+  const handleSave = async event => {
+    event.preventDefault()
+    if (saveInFlight.current) return
+    const savings = Number(form.current_savings)
+    const expenses = Number(form.monthly_expenses)
+    if (form.current_savings === '' || !Number.isFinite(savings) || savings < 0 || !Number.isFinite(expenses) || expenses <= 0) {
+      setRunwayError('Enter savings of zero or more and monthly expenses greater than zero.')
+      return
+    }
+    saveInFlight.current = true
     setSaving(true)
+    setRunwayError(null)
     try {
       const res = await apiService.request('/v1/user/runway', {
         method: 'PATCH',
         body: JSON.stringify({
-          current_savings: parseFloat(form.current_savings) || 0,
-          monthly_expenses: parseFloat(form.monthly_expenses) || 0,
+          current_savings: savings,
+          monthly_expenses: expenses,
           has_income: form.has_income,
         }),
       })
       if (res.success) {
         setRunway(prev => ({ ...prev, runway_months: res.data.runway_months, stale: false, financial_readiness_score: res.data.financial_readiness_score, financial_readiness_level: res.data.financial_readiness_level }))
         setEditing(false)
-      }
+      } else setRunwayError(res.error || 'Your update could not be saved. Your entries are still here.')
     } catch {
-      // silently fail
-    } finally { setSaving(false) }
+      setRunwayError('Your update could not be saved. Check your connection and try again.')
+    } finally { saveInFlight.current = false; setSaving(false) }
   }
 
   if (loading) return null
 
   const months = runway?.runway_months
   const stale = runway?.stale
-  const color = months == null ? 'border-gray-700' : months < 3 ? 'border-red-500/60' : months < 6 ? 'border-amber-500/60' : 'border-green-500/60'
-  const textColor = months == null ? 'text-gray-400' : months < 3 ? 'text-red-400' : months < 6 ? 'text-amber-400' : 'text-green-400'
+  const color = months == null ? 'border-border' : months < 3 ? 'border-red-500/60' : months < 6 ? 'border-amber-500/60' : 'border-green-500/60'
+  const textColor = months == null ? 'text-muted-foreground' : months < 3 ? 'text-red-700' : months < 6 ? 'text-amber-800' : 'text-green-700'
 
   return (
-    <Card className={`bg-gradient-to-br from-gray-900 to-black ${color} hover:opacity-90 transition-all`}>
+    <Card className={`bg-card   ${color} hover:opacity-90 transition-all`}>
       <CardContent className="pt-4 pb-4">
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-2">
-            <DollarSign className="h-4 w-4 text-cyan-400" />
-            <p className="text-sm text-gray-400">Financial Runway</p>
-            {stale && <span className="text-[10px] px-1.5 py-0.5 bg-amber-500/20 text-amber-400 rounded-full">Stale</span>}
+            <DollarSign className="h-4 w-4 text-primary" />
+            <p className="text-sm text-muted-foreground">Financial Runway</p>
+            {stale && <span className="text-xs px-1.5 py-0.5 bg-amber-500/20 text-amber-800 rounded-full">Stale</span>}
           </div>
-          <button onClick={() => setEditing(e => !e)} className="text-gray-500 hover:text-gray-300 transition-colors">
+          <button type="button" disabled={saving} aria-label={editing ? 'Cancel runway edit' : 'Edit runway'} onClick={() => setEditing(e => !e)} className="cp-icon-button">
             {editing ? <X className="h-4 w-4" /> : <Edit3 className="h-4 w-4" />}
           </button>
         </div>
@@ -111,39 +129,44 @@ function RunwayWidget() {
             <p className={`text-3xl font-bold ${textColor}`}>
               {months != null ? `${months}m` : '—'}
             </p>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               {months == null ? 'Update to track' : months < 3 ? 'Critical — address immediately' : months < 6 ? 'Low — conserve runway' : 'Healthy runway'}
             </p>
           </div>
         ) : (
-          <div className="space-y-2 mt-2">
+          <form onSubmit={handleSave} className="space-y-2 mt-2">
+            <label htmlFor="runway-savings" className="block text-sm">Savings (€)</label>
             <input
+              id="runway-savings" min="0" step="any" required disabled={saving}
               type="number"
               placeholder="Savings (€)"
               value={form.current_savings}
               onChange={e => setForm(f => ({ ...f, current_savings: e.target.value }))}
-              className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+              className="w-full bg-card border border-border rounded px-2 py-1 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
             />
+            <label htmlFor="runway-expenses" className="block text-sm">Monthly expenses (€)</label>
             <input
+              id="runway-expenses" min="0.01" step="any" required disabled={saving}
               type="number"
               placeholder="Monthly expenses (€)"
               value={form.monthly_expenses}
               onChange={e => setForm(f => ({ ...f, monthly_expenses: e.target.value }))}
-              className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+              className="w-full bg-card border border-border rounded px-2 py-1 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
             />
-            <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
-              <input type="checkbox" checked={form.has_income} onChange={e => setForm(f => ({ ...f, has_income: e.target.checked }))} className="accent-cyan-500" />
+            <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+              <input type="checkbox" disabled={saving} checked={form.has_income} onChange={e => setForm(f => ({ ...f, has_income: e.target.checked }))} className="accent-primary" />
               Has stable income
             </label>
             <button
-              onClick={handleSave}
-              disabled={saving || !form.monthly_expenses}
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-xs font-medium rounded transition-colors"
+              type="submit"
+              disabled={saving || form.current_savings === '' || !form.monthly_expenses}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-primary hover:bg-primary disabled:opacity-50 text-foreground text-xs font-medium rounded transition-colors"
             >
               <Save className="h-3 w-3" />
               {saving ? 'Saving…' : 'Update Runway'}
             </button>
-          </div>
+            {runwayError && <p role="alert" className="text-sm text-red-700">{runwayError}</p>}
+          </form>
         )}
       </CardContent>
     </Card>
@@ -152,12 +175,12 @@ function RunwayWidget() {
 
 // ── P9: Post-Journey Hero (shown when all 7 phases validated) ────────────────
 const READINESS_STYLE = {
-  READY:          { cls: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-400',  dot: '●' },
-  EXTERNAL_READY: { cls: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-400',  dot: '●' },
-  WATCH:          { cls: 'border-amber-500/25   bg-amber-500/5   text-amber-400',    dot: '◐' },
-  NEEDS_REVIEW:   { cls: 'border-amber-500/25   bg-amber-500/5   text-amber-400',    dot: '◐' },
-  INTERNAL_ONLY:  { cls: 'border-slate-500/25   bg-slate-500/5   text-slate-400',    dot: '○' },
-  BLOCKED:        { cls: 'border-red-500/25     bg-red-500/5     text-red-400',      dot: '✕' },
+  READY:          { cls: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-700',  dot: '●' },
+  EXTERNAL_READY: { cls: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-700',  dot: '●' },
+  WATCH:          { cls: 'border-amber-500/25   bg-amber-500/5   text-amber-800',    dot: '◐' },
+  NEEDS_REVIEW:   { cls: 'border-amber-500/25   bg-amber-500/5   text-amber-800',    dot: '◐' },
+  INTERNAL_ONLY:  { cls: 'border-border/25   bg-muted/5   text-muted-foreground',    dot: '○' },
+  BLOCKED:        { cls: 'border-red-500/25     bg-red-500/5     text-red-700',      dot: '✕' },
 }
 const READINESS_LABEL = {
   READY:          'Ready',
@@ -172,9 +195,9 @@ function ReadinessBadge({ label, value }) {
   if (!value) return null
   const s = READINESS_STYLE[value] || READINESS_STYLE.WATCH
   return (
-    <span className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full border ${s.cls}`}>
+    <span className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-full border ${s.cls}`}>
       <span>{s.dot}</span>
-      <span className="text-slate-400">{label}:</span>
+      <span className="text-muted-foreground">{label}:</span>
       <span className="font-semibold">{READINESS_LABEL[value] || value}</span>
     </span>
   )
@@ -185,24 +208,24 @@ function PostJourneyHeroPanel({ action }) {
   const evidenceBasis = action.evidence_basis || []
   const readiness = action.readiness || {}
   return (
-    <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-5 mb-2">
+    <div className="rounded-xl border border-primary/30 bg-primary/5 p-5 mb-2">
       <div className="flex items-center gap-2 mb-3">
-        <Trophy className="h-4 w-4 text-indigo-400" />
-        <span className="text-xs font-bold uppercase tracking-wide text-indigo-400">
+        <Trophy className="h-4 w-4 text-primary" />
+        <span className="text-xs font-bold uppercase tracking-wide text-primary">
           {action.graduation_label || 'Graduated'}
         </span>
         {action.mode_label && (
-          <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/25 font-bold">
+          <span className="ml-auto text-xs px-2 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/25 font-bold">
             {action.mode_label}
           </span>
         )}
       </div>
       <div className="mb-2">
-        <p className="text-[10px] uppercase tracking-wider text-indigo-400/70 mb-0.5">Do this now</p>
-        <p className="text-sm font-semibold text-white leading-snug">{action.title}</p>
+        <p className="text-xs uppercase tracking-wider text-primary mb-0.5">Do this now</p>
+        <p className="text-sm font-semibold text-foreground leading-snug">{action.title}</p>
       </div>
       {(action.why_now || action.mode_reason) && (
-        <p className="text-xs text-slate-400 mb-3 leading-relaxed">
+        <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
           {action.why_now || action.mode_reason}
         </p>
       )}
@@ -217,12 +240,12 @@ function PostJourneyHeroPanel({ action }) {
       {(riskBasis.length > 0 || evidenceBasis.length > 0) && (
         <div className="mb-3 flex flex-wrap gap-1.5">
           {riskBasis.slice(0, 2).map((r, i) => (
-            <span key={`r${i}`} className="text-[10px] px-1.5 py-0.5 rounded-full border border-amber-500/20 bg-amber-500/5 text-amber-400">
+            <span key={`r${i}`} className="text-xs px-1.5 py-0.5 rounded-full border border-amber-500/20 bg-amber-500/5 text-amber-800">
               ⚠ {String(r).slice(0, 55)}
             </span>
           ))}
           {evidenceBasis.slice(0, 1).map((e, i) => (
-            <span key={`e${i}`} className="text-[10px] px-1.5 py-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/5 text-emerald-400">
+            <span key={`e${i}`} className="text-xs px-1.5 py-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/5 text-emerald-700">
               ✓ {String(e).slice(0, 55)}
             </span>
           ))}
@@ -231,13 +254,13 @@ function PostJourneyHeroPanel({ action }) {
       <div className="flex items-center gap-2 flex-wrap">
         <Link
           to="/post-journey"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/30 transition-colors"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-primary/20 border border-primary/30 text-primary hover:bg-primary/30 transition-colors"
         >
           Open Post-Journey Cockpit <ArrowRight className="h-3.5 w-3.5" />
         </Link>
         <Link
           to="/action-center"
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white/5 border border-white/10 text-slate-400 hover:bg-white/8 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-muted border border-border text-muted-foreground hover:bg-muted transition-colors"
         >
           Action Center
         </Link>
@@ -267,24 +290,24 @@ function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
         : 'border-emerald-500/25 bg-emerald-500/5'
     }`}>
       <div className="flex items-center gap-2 mb-3">
-        <Zap className={`h-4 w-4 ${hasHardBlock ? 'text-red-400' : 'text-emerald-400'}`} />
+        <Zap className={`h-4 w-4 ${hasHardBlock ? 'text-red-700' : 'text-emerald-700'}`} />
         <span className={`text-xs font-bold uppercase tracking-wide ${
-          hasHardBlock ? 'text-red-400' : 'text-emerald-400'
+          hasHardBlock ? 'text-red-700' : 'text-emerald-700'
         }`}>
           {hasHardBlock ? 'Blocked — Action Required' : 'Your Next Move'}
         </span>
         {ventureMode && (
-          <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-slate-400 border border-white/10 uppercase font-bold">
+          <span className="ml-auto text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border uppercase font-bold">
             {ventureMode}
           </span>
         )}
       </div>
       {nextAction ? (
         <>
-          <p className="text-sm font-semibold text-white mb-1">{nextAction.message}</p>
+          <p className="text-sm font-semibold text-foreground mb-1">{nextAction.message}</p>
           {nextAction.type && (
-            <p className="text-xs text-slate-400 mb-3">
-              <span className="text-slate-300">Type: </span>{nextAction.type.replace(/_/g, ' ')}
+            <p className="text-xs text-muted-foreground mb-3">
+              <span className="text-foreground">Type: </span>{nextAction.type.replace(/_/g, ' ')}
             </p>
           )}
           {actionPath && (
@@ -292,8 +315,8 @@ function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
               to={actionPath}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
                 hasHardBlock
-                  ? 'bg-red-500/20 border border-red-500/30 text-red-300 hover:bg-red-500/30'
-                  : 'bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/30'
+                  ? 'bg-red-500/20 border border-red-500/30 text-red-700 hover:bg-red-500/30'
+                  : 'bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/30'
               }`}
             >
               Start <ArrowRight className="h-3.5 w-3.5" />
@@ -301,7 +324,7 @@ function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
           )}
         </>
       ) : hasHardBlock ? (
-        <p className="text-sm text-red-300">{blockers[0]?.message}</p>
+        <p className="text-sm text-red-700">{blockers[0]?.message}</p>
       ) : null}
     </div>
   )
@@ -315,9 +338,9 @@ function BlockersCockpitPanel({ blockers }) {
   return (
     <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4" data-testid="cockpit-blockers">
       <div className="flex items-center gap-2 mb-3">
-        <ShieldAlert className="h-4 w-4 text-red-400" />
-        <span className="text-xs font-bold text-red-400 uppercase tracking-wide">Active Blockers</span>
-        <span className="ml-auto text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">
+        <ShieldAlert className="h-4 w-4 text-red-700" />
+        <span className="text-xs font-bold text-red-700 uppercase tracking-wide">Active Blockers</span>
+        <span className="ml-auto text-xs font-bold text-red-700 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">
           {blockers.length}
         </span>
       </div>
@@ -326,15 +349,15 @@ function BlockersCockpitPanel({ blockers }) {
           <div key={i} className={`flex items-start gap-2.5 px-3 py-2 rounded-lg border text-xs ${
             b.type === 'HARD_BLOCK' ? 'bg-red-500/10 border-red-500/20' : 'bg-amber-500/5 border-amber-500/15'
           }`}>
-            <AlertTriangle className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${b.type === 'HARD_BLOCK' ? 'text-red-400' : 'text-amber-400'}`} />
-            <p className="text-slate-300 leading-relaxed">{b.message}</p>
+            <AlertTriangle className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${b.type === 'HARD_BLOCK' ? 'text-red-700' : 'text-amber-800'}`} />
+            <p className="text-foreground leading-relaxed">{b.message}</p>
           </div>
         ))}
       </div>
       {blockers.length > 3 && (
         <button
           onClick={() => setShowAll(v => !v)}
-          className="mt-2 text-xs text-red-400 hover:text-red-300 flex items-center gap-1 transition-colors"
+          className="mt-2 text-xs text-red-700 hover:text-red-700 flex items-center gap-1 transition-colors"
         >
           {showAll ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
           {showAll ? 'Show less' : `Show ${blockers.length - 3} more blockers`}
@@ -350,9 +373,9 @@ function BlockersPanel({ blockers }) {
   return (
     <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 mb-2">
       <div className="flex items-center gap-2 mb-3">
-        <ShieldAlert className="h-4 w-4 text-red-400" />
-        <span className="text-xs font-bold text-red-400 uppercase tracking-wide">Active Blockers</span>
-        <span className="ml-auto text-[10px] font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">
+        <ShieldAlert className="h-4 w-4 text-red-700" />
+        <span className="text-xs font-bold text-red-700 uppercase tracking-wide">Active Blockers</span>
+        <span className="ml-auto text-xs font-bold text-red-700 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-full">
           {blockers.length}
         </span>
       </div>
@@ -364,23 +387,23 @@ function BlockersPanel({ blockers }) {
               : 'bg-amber-500/5 border-amber-500/15'
           }`}>
             <AlertTriangle className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${
-              b.type === 'HARD_BLOCK' ? 'text-red-400' : 'text-amber-400'
+              b.type === 'HARD_BLOCK' ? 'text-red-700' : 'text-amber-800'
             }`} />
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-0.5">
-                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                <span className={`text-xs font-bold px-1.5 py-0.5 rounded-full ${
                   b.type === 'HARD_BLOCK'
-                    ? 'bg-red-500/20 text-red-300'
-                    : 'bg-amber-500/20 text-amber-300'
+                    ? 'bg-red-500/20 text-red-700'
+                    : 'bg-amber-500/20 text-amber-800'
                 }`}>{b.type?.replace('_', ' ')}</span>
-                {b.dimension && (
-                  <span className="text-[10px] text-slate-500">{b.dimension.replace(/_/g, ' ')}</span>
+                {macroDimensionLabel(b.dimension) && (
+                  <span className="text-[10px] text-slate-500">{macroDimensionLabel(b.dimension)}</span>
                 )}
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">{b.message}</p>
+              <p className="text-xs text-foreground leading-relaxed">{b.message}</p>
               {b.unlock_condition && (
-                <p className="text-[11px] text-slate-500 mt-1">
-                  <span className="text-slate-400">Unlock: </span>{b.unlock_condition}
+                <p className="text-xs text-muted-foreground mt-1">
+                  <span className="text-muted-foreground">Unlock: </span>{b.unlock_condition}
                 </p>
               )}
             </div>
@@ -402,37 +425,60 @@ const DELIVERABLE_PHASES = [
   { key: 'phase_7', label: 'Ph7', name: 'Prototype Report' },
 ]
 const STATUS_STYLE = {
-  APPROVED:    { bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', text: 'text-emerald-300' },
+  SPECULATIVE: { bg: 'bg-slate-500/10',   border: 'border-slate-500/25',   text: 'text-slate-400' },
   DRAFT:       { bg: 'bg-amber-500/10',   border: 'border-amber-500/25',   text: 'text-amber-300' },
-  STALE:       { bg: 'bg-orange-500/10',  border: 'border-orange-500/25',  text: 'text-orange-300' },
-  INVALIDATED: { bg: 'bg-red-500/10',     border: 'border-red-500/25',     text: 'text-red-300' },
-  MISSING:     { bg: 'bg-white/5',        border: 'border-white/8',        text: 'text-slate-600' },
+  CURRENT:     { bg: 'bg-sky-500/10',     border: 'border-sky-500/25',     text: 'text-sky-300' },
+  NEEDS_REVIEW:{ bg: 'bg-yellow-500/10',  border: 'border-yellow-500/25',  text: 'text-yellow-300' },
+  OUTDATED:    { bg: 'bg-orange-500/10',  border: 'border-orange-500/25',  text: 'text-orange-300' },
+  APPROVED:    { bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', text: 'text-emerald-300' },
+  EXTERNAL_READY:{ bg: 'bg-teal-500/15',  border: 'border-teal-500/30',    text: 'text-teal-300' },
+  BLOCKED:     { bg: 'bg-red-500/10',     border: 'border-red-500/25',     text: 'text-red-300' },
+  SUPERSEDED:  { bg: 'bg-violet-500/10',  border: 'border-violet-500/25',  text: 'text-violet-300' },
+  ARCHIVED:    { bg: 'bg-white/5',        border: 'border-white/8',        text: 'text-slate-500' },
+}
+const STATUS_LABEL = {
+  SPECULATIVE: 'Speculative',
+  DRAFT: 'Draft',
+  CURRENT: 'Current',
+  NEEDS_REVIEW: 'Needs review',
+  OUTDATED: 'Outdated',
+  APPROVED: 'Approved',
+  EXTERNAL_READY: 'External-ready',
+  BLOCKED: 'Blocked',
+  SUPERSEDED: 'Superseded',
+  ARCHIVED: 'Archived',
 }
 // ── TASK-03: Assumption stats mini-widget ─────────────────────────────────────
 // TASK-14: Safety warnings card — always-visible HIGH-severity do-not-do-yet items
 function SafetyWarningsCard({ warnings }) {
+  const { locale } = useI18n()
+  const text = (nl, en) => displayText(locale, nl, en)
   const high = (warnings || []).filter(w => w.severity === 'HIGH' || (w.code || '').startsWith('DO_NOT_') || w.code === 'GET_PROFESSIONAL_ADVICE_FIRST')
   if (!high.length) return null
+  const activities = {
+    investor_pitch: ['Investeerders benaderen', 'Investor outreach'], product_build: ['Een product bouwen', 'Product build'],
+    branding_spend: ['Geld aan branding besteden', 'Branding spend'], complex_tech_build: ['Complexe technologie bouwen', 'Complex technology build'],
+    hiring: ['Mensen aannemen', 'Hiring'], scaling: ['Opschalen', 'Scaling'],
+  }
   return (
-    <div className="rounded-xl border border-red-500/25 bg-red-500/5 p-3 space-y-2" data-testid="safety-warnings-card">
-      <p className="text-[11px] font-semibold text-red-400 uppercase tracking-wide">⚠ Do Not Do Yet</p>
-      {high.slice(0, 4).map((w, i) => (
-        <div key={i} className="text-xs text-slate-300 leading-relaxed border-l-2 border-red-500/30 pl-2">
-          <span className="font-medium text-red-300">{w.activity?.replace(/_/g, ' ') || w.code}:</span>{' '}
-          {w.reason}
-          {/* TASK-21: referral link for professional advice warnings */}
+    <section className="cp-safety-guidance" data-testid="safety-warnings-card" aria-labelledby="safety-guidance-title">
+      <h2 id="safety-guidance-title"><ShieldAlert size={18} aria-hidden="true" />{text('Nog niet doen — bouw eerst je basis', 'Not yet — build your foundation first')}</h2>
+      <p>{text('Deze stappen vragen eerst meer onderbouwing. Open een onderwerp voor de reden en wat er nodig is.', 'These activities need more support first. Open a topic to see why and what is needed.')}</p>
+      <div className="cp-safety-topics">{high.map((w, i) => (
+        <div key={w.code || i}>
+          <details>
+            <summary>{activities[w.activity] ? text(...activities[w.activity]) : w.activity?.replace(/_/g, ' ') || w.code?.replace(/_/g, ' ')}</summary>
+            <p>{w.reason}</p>
+            {w.cleared_by && <p className="text-muted-foreground">{w.cleared_by}</p>}
+          </details>
           {w.referral_url && (
-            <Link to={w.referral_url} className="ml-2 text-amber-400 hover:text-amber-300 underline underline-offset-2">
-              Get professional help →
+            <Link to={w.referral_url} className="cp-text-action">
+              {text('Vraag professionele hulp', 'Get professional help')} →
             </Link>
           )}
-          {!w.referral_url && w.cleared_by && <span className="text-slate-500 ml-1">({w.cleared_by})</span>}
         </div>
-      ))}
-      {high.length > 4 && (
-        <p className="text-[10px] text-slate-600">+{high.length - 4} more warnings in guidance panel below</p>
-      )}
-    </div>
+      ))}</div>
+    </section>
   )
 }
 
@@ -453,26 +499,26 @@ function AssumptionStatsWidget() {
   if (!stats || stats.total === 0) return null
   const pct = Math.round((stats.tested / stats.total) * 100)
   return (
-    <Link to="/assumptions" className="block rounded-xl border border-purple-500/15 bg-purple-500/5 hover:bg-purple-500/10 transition-colors px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black">
+    <Link to="/assumptions" className="block rounded-xl border border-primary/15 bg-primary/5 hover:bg-primary/10 transition-colors px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-black">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <ListChecks className="h-4 w-4 text-purple-400" />
-          <span className="text-xs font-semibold text-purple-300">Assumption Tracker</span>
+          <ListChecks className="h-4 w-4 text-primary" />
+          <span className="text-xs font-semibold text-primary">Assumption Tracker</span>
           {stats.aiCount > 0 && (
-            <span className="text-[10px] text-orange-400 bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 rounded-full">
+            <span className="text-xs text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded-full">
               {stats.aiCount} AI-generated
             </span>
           )}
         </div>
         <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start">
-          <span className="text-xs text-gray-400">{stats.tested}/{stats.total} tested</span>
-          <div className="w-16 bg-gray-800 rounded-full h-1.5">
+          <span className="text-xs text-muted-foreground">{stats.tested}/{stats.total} tested</span>
+          <div className="w-16 bg-card rounded-full h-1.5">
             <div
-              className={`h-1.5 rounded-full ${pct >= 70 ? 'bg-emerald-500' : pct >= 40 ? 'bg-yellow-500' : 'bg-red-500'}`}
+              className={`h-1.5 rounded-full ${pct >= 70 ? 'bg-success' : pct >= 40 ? 'bg-yellow-500' : 'bg-destructive'}`}
               style={{ width: `${pct}%` }}
             />
           </div>
-          <ArrowRight className="h-3 w-3 text-gray-600" />
+          <ArrowRight className="h-3 w-3 text-muted-foreground" />
         </div>
       </div>
     </Link>
@@ -483,29 +529,29 @@ function DeliverableHealthRow({ deliverables }) {
   const hasAny = Object.keys(deliverables || {}).length > 0
   if (!hasAny) return null
   return (
-    <div className="rounded-xl border border-white/8 bg-white/[0.02] p-4 mb-2">
+    <div className="rounded-xl border border-border bg-muted p-4 mb-2">
       <div className="flex items-center gap-2 mb-3">
-        <Layers className="h-4 w-4 text-indigo-400" />
-        <span className="text-xs font-bold text-slate-300 uppercase tracking-wide">Deliverable Health</span>
-        <Link to="/venture-profile" className="ml-auto text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5">
+        <Layers className="h-4 w-4 text-primary" />
+        <span className="text-xs font-bold text-foreground uppercase tracking-wide">Deliverable Health</span>
+        <Link to="/venture-profile" className="ml-auto text-xs text-primary hover:text-primary flex items-center gap-0.5">
           View all <ArrowRight className="h-3 w-3" />
         </Link>
       </div>
       <div className="grid grid-cols-7 gap-1.5">
         {DELIVERABLE_PHASES.map(({ key, label, name }) => {
           const d = deliverables?.[key]
-          const status = d?.status || 'MISSING'
-          const style = STATUS_STYLE[status] || STATUS_STYLE.MISSING
+          const status = d?.effective_status || d?.status || 'SPECULATIVE'
+          const style = STATUS_STYLE[status] || STATUS_STYLE.NEEDS_REVIEW
           return (
-            <div key={key} title={`${name}: ${status}`}
+            <div key={key} title={`${name}: ${STATUS_LABEL[status] || STATUS_LABEL.NEEDS_REVIEW}`}
               className={`flex flex-col items-center p-2 rounded-lg border text-center ${style.bg} ${style.border}`}>
-              {status === 'APPROVED'
+              {status === 'APPROVED' || status === 'EXTERNAL_READY'
                 ? <CheckCheck className={`h-3 w-3 mb-1 ${style.text}`} />
-                : status === 'STALE' || status === 'INVALIDATED'
+                : status === 'OUTDATED' || status === 'BLOCKED'
                 ? <AlertTriangle className={`h-3 w-3 mb-1 ${style.text}`} />
                 : <FileText className={`h-3 w-3 mb-1 ${style.text}`} />}
               <span className={`text-[9px] font-bold ${style.text}`}>{label}</span>
-              <span className={`text-[8px] mt-0.5 ${style.text} opacity-70`}>{status}</span>
+              <span className={`text-[8px] mt-0.5 ${style.text} opacity-70`}>{STATUS_LABEL[status] || STATUS_LABEL.NEEDS_REVIEW}</span>
             </div>
           )
         })}
@@ -520,22 +566,22 @@ function StaleEvidencePanel({ staleEvidence }) {
   return (
     <div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4 mb-2">
       <div className="flex items-center gap-2 mb-3">
-        <Clock className="h-4 w-4 text-yellow-400" />
-        <span className="text-xs font-bold text-yellow-400 uppercase tracking-wide">Stale Evidence</span>
-        <Link to="/evidence-ledger" className="ml-auto text-[11px] text-yellow-400 hover:text-yellow-300 flex items-center gap-0.5">
+        <Clock className="h-4 w-4 text-amber-800" />
+        <span className="text-xs font-bold text-amber-800 uppercase tracking-wide">Stale Evidence</span>
+        <Link to="/evidence-ledger" className="ml-auto text-xs text-amber-800 hover:text-amber-800 flex items-center gap-0.5">
           Review <ArrowRight className="h-3 w-3" />
         </Link>
       </div>
       <div className="space-y-1.5">
         {staleEvidence.slice(0, 3).map((item, i) => (
           <div key={i} className="flex items-start gap-2 text-xs">
-            <AlertCircle className="h-3.5 w-3.5 text-yellow-400 mt-0.5 shrink-0" />
-            <span className="text-slate-400 line-clamp-1">{item.description || item.evidence_type?.replace(/_/g, ' ')}</span>
+            <AlertCircle className="h-3.5 w-3.5 text-amber-800 mt-0.5 shrink-0" />
+            <span className="text-muted-foreground line-clamp-1">{item.description || item.evidence_type?.replace(/_/g, ' ')}</span>
           </div>
         ))}
       </div>
       {staleEvidence.length > 3 && (
-        <p className="text-[11px] text-slate-500 mt-2">+{staleEvidence.length - 3} more stale items</p>
+        <p className="text-xs text-muted-foreground mt-2">+{staleEvidence.length - 3} more stale items</p>
       )}
     </div>
   )
@@ -549,27 +595,27 @@ function EvidenceFreshnessPanel({ missingEvidence }) {
   return (
     <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 mb-2">
       <div className="flex items-center gap-2 mb-3">
-        <BookOpen className="h-4 w-4 text-amber-400" />
-        <span className="text-xs font-bold text-amber-400 uppercase tracking-wide">Weak Evidence Detected</span>
-        <Link to="/evidence-ledger" className="ml-auto text-[11px] text-amber-400 hover:text-amber-300 flex items-center gap-0.5">
+        <BookOpen className="h-4 w-4 text-amber-800" />
+        <span className="text-xs font-bold text-amber-800 uppercase tracking-wide">Weak Evidence Detected</span>
+        <Link to="/evidence-ledger" className="ml-auto text-xs text-amber-800 hover:text-amber-800 flex items-center gap-0.5">
           Ledger <ArrowRight className="h-3 w-3" />
         </Link>
       </div>
       <div className="space-y-2">
         {critical.slice(0, 3).map((item, i) => (
           <div key={i} className="flex items-start gap-2 text-xs">
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-400 mt-0.5 shrink-0" />
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-800 mt-0.5 shrink-0" />
             <div>
-              <span className="text-slate-300">{item.message}</span>
+              <span className="text-foreground">{item.message}</span>
               {item.current_best && (
-                <span className="text-slate-500 ml-1">(current: {item.current_best.replace(/_/g, ' ')})</span>
+                <span className="text-muted-foreground ml-1">(current: {item.current_best.replace(/_/g, ' ')})</span>
               )}
             </div>
           </div>
         ))}
       </div>
       {critical.length > 3 && (
-        <p className="text-[11px] text-slate-500 mt-2">+{critical.length - 3} more gaps</p>
+        <p className="text-xs text-muted-foreground mt-2">+{critical.length - 3} more gaps</p>
       )}
     </div>
   )
@@ -601,25 +647,25 @@ function DashboardDataFailureNotice({ error, failedSources, fullFailure = false,
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <AlertTriangle className={`h-5 w-5 shrink-0 ${fullFailure ? 'text-red-400' : 'text-amber-400'}`} />
-            <h2 className={`font-semibold ${fullFailure ? 'text-red-200' : 'text-amber-200'}`}>
+            <AlertTriangle className={`h-5 w-5 shrink-0 ${fullFailure ? 'text-red-700' : 'text-amber-800'}`} />
+            <h2 className={`font-semibold ${fullFailure ? 'text-red-700' : 'text-amber-800'}`}>
               {fullFailure ? 'Dashboard data is unavailable' : 'Some dashboard data is unavailable'}
             </h2>
           </div>
-          <p className="mt-2 text-sm text-gray-300">
+          <p className="mt-2 text-sm text-foreground">
             {fullFailure
               ? 'No empty results are shown because the dashboard could not verify its data. Export remains disabled.'
               : 'Available sections remain visible, but failed sources are not treated as empty. Export remains disabled until every source loads successfully.'}
           </p>
-          {error && <p className="mt-1 text-xs text-gray-400">{error}</p>}
+          {error && <p className="mt-1 text-xs text-muted-foreground">{error}</p>}
           <ul className="mt-3 flex flex-wrap gap-2" aria-label="Unavailable dashboard sources">
             {failedSources.map((failure) => (
               <li
                 key={failure.key}
                 className={`rounded-full border px-2.5 py-1 text-xs ${
                   fullFailure
-                    ? 'border-red-500/30 bg-red-950/40 text-red-200'
-                    : 'border-amber-500/30 bg-amber-950/40 text-amber-200'
+                    ? 'border-red-500/30 bg-red-50 text-red-700'
+                    : 'border-amber-500/30 bg-amber-50 text-amber-800'
                 }`}
               >
                 {failure.label}: {dashboardFailureReason(failure)}
@@ -632,7 +678,7 @@ function DashboardDataFailureNotice({ error, failedSources, fullFailure = false,
           variant="outline"
           onClick={onRetry}
           disabled={loading}
-          className="shrink-0 border-gray-600 text-gray-200 hover:bg-gray-800 hover:text-white"
+          className="shrink-0 border-border text-foreground hover:bg-card hover:text-foreground"
         >
           <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           {loading ? 'Retrying…' : 'Try again'}
@@ -643,6 +689,7 @@ function DashboardDataFailureNotice({ error, failedSources, fullFailure = false,
 }
 
 const UnifiedDashboard = () => {
+  const { t } = useI18n()
   const { user, isAuthenticated } = useAuth()
   const {
     metrics,
@@ -659,6 +706,10 @@ const UnifiedDashboard = () => {
   } = useDashboardData()
   // Sprint P1: single source of truth from VentureStateContext
   const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary, refresh: refreshVentureState } = useVentureState()
+  const [pendingActions, setPendingActions] = useState(null)
+  const handlePendingActionsChange = useCallback((actions) => {
+    setPendingActions(Array.isArray(actions) ? actions : [])
+  }, [])
 
   // Phase definitions
   const phases = [
@@ -678,24 +729,12 @@ const UnifiedDashboard = () => {
 
   const exportData = () => {
     if (!canExport) return
-
-    const exportObj = {
-      user: { id: user?.id, username: user?.username, email: user?.email },
-      metrics,
-      profile,
-      responses: responses?.responses || [],
-      insights,
-      exported_at: new Date().toISOString()
-    }
-    const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
+    const exportObj = { user: { id: user?.id, username: user?.username, email: user?.email }, metrics, profile, responses: responses?.responses || [], insights, exported_at: new Date().toISOString() }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = `dashboard-export-${user?.username || 'user'}-${new Date().toISOString().split('T')[0]}.json`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    a.download = 'dashboard-export-' + (user?.username || 'user') + '-' + new Date().toISOString().split('T')[0] + '.json'
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url)
   }
 
   // Calculate metrics from available data
@@ -705,121 +744,44 @@ const UnifiedDashboard = () => {
   const _validatedCount = phaseSummary?.validated_complete_count ?? 0
   const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_validatedCount / _gateCount) * 100) : 0)
   
-  const aiScore = insights?.overall_score || profile?.success_probability || 0
+  const evidenceReview = getEvidenceReviewSummary(missingEvidence, staleEvidence)
+  const ventureStateLoaded = Object.keys(phaseGates).length > 0
   
   // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
   const completedPhasesCount = phaseSummary?.validated_complete_count ?? metrics?.completed_phases ?? 0
 
-  // T1: getNextSteps uses VentureStateContext ONLY.
-  // NO pp.is_completed from analytics, NO responses.by_phase heuristic.
-  // Priority: 1) backend nextAction  2) DRAFT_COMPLETE → validate evidence
-  //           3) IN_PROGRESS → continue  4) NOT_STARTED (unlocked) → start
-  const _getNextSteps = () => {
-    const gatesLoaded = Object.keys(phaseGates).length > 0
-    // If ventureState not yet loaded, return empty (parent renders loading state)
-    if (!gatesLoaded) return []
-
-    const steps = []
-    const seen = new Set()
-    const addStep = (step) => {
-      const key = `${step.link || ''}|${step.type || ''}|${step.phase_id || ''}|${step.phase || ''}`
-      if (seen.has(key)) return
-      seen.add(key)
-      steps.push(step)
-    }
-
-    // 1. Backend nextAction (highest priority — derived from canonical venture state)
-    if (nextAction) {
-      addStep({
-        type: nextAction.type || 'action',
-        icon: '⚡',
-        text: nextAction.message || 'Take recommended action',
-        link: resolveActionPath(nextAction, '/assessment'),
-        phase_id: nextAction.phase_id,
-        phase: nextAction.phase,
-        priority: 0,
-      })
-    }
-
-    // 2. First DRAFT_COMPLETE phase → needs validation evidence (form done, evidence missing)
-    for (const phase of phases) {
-      const gate = phaseGates[phase.id]
-      if (!gate) continue
-      if (gate.status === 'DRAFT_COMPLETE') {
-        addStep({
-          type: 'VALIDATE_PHASE',
-          icon: '🔍',
-          text: `Validate ${phase.name} — add evidence to complete`,
-          link: '/evidence-ledger',
-          phase_id: phase.id,
-          priority: 1,
-        })
-        break
-      }
-    }
-
-    // 3. First IN_PROGRESS phase → continue
-    for (const phase of phases) {
-      const gate = phaseGates[phase.id]
-      if (!gate) continue
-      if (gate.status === 'IN_PROGRESS') {
-        const slug = phaseIdToSlug(phase.id) || phase.id
-        addStep({
-          type: 'CONTINUE_PHASE',
-          icon: '▶️',
-          text: `Continue ${phase.name} (${Math.round(gate.progress_percentage || 0)}% done)`,
-          link: `/assessment/${slug}`,
-          phase_id: phase.id,
-          priority: 2,
-        })
-        break
-      }
-    }
-
-    // 4. First unlocked NOT_STARTED → start
-    for (const phase of phases) {
-      const gate = phaseGates[phase.id]
-      if (!gate) continue
-      if (gate.status === 'NOT_STARTED' && !gate.locked) {
-        const slug = phaseIdToSlug(phase.id) || phase.id
-        addStep({
-          type: 'START_PHASE',
-          icon: '🚀',
-          text: `Start ${phase.name}`,
-          link: `/assessment/${slug}`,
-          phase_id: phase.id,
-          priority: 3,
-        })
-        break
-      }
-    }
-
-    steps.sort((a, b) => (a.priority || 0) - (b.priority || 0))
-    return steps.slice(0, 3)
-  }
-
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <Card className="w-full max-w-md bg-gray-800 border-gray-700">
-          <CardHeader className="text-center">
-            <CardTitle className="text-white">Sign In Required</CardTitle>
-            <CardDescription className="text-gray-400">
-              Please sign in to view your dashboard.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+  return <div className="cp-page cp-dashboard">
+    <header className="cp-page-heading">
+      <div><h1>{text('Jouw venture, stap voor stap.', 'Your venture, step by step.')}</h1><p>{text('Houd het overzicht. Werk aan wat nu belangrijk is.', 'Keep the bigger picture. Focus on what matters now.')}</p>{ventureState?.venture_name && <span className="text-sm text-muted-foreground">{ventureState.venture_name}</span>}</div>
+      <div className="cp-page-actions">
+        <button type="button" className="cp-action cp-action-secondary" onClick={refreshDashboard} disabled={loading || ventureLoading}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} />{text('Vernieuwen', 'Refresh')}</button>
+        <button type="button" className="cp-action cp-action-secondary" onClick={exportData} disabled={!canExport} aria-describedby={hasFailedSources ? 'dashboard-data-integrity-notice' : undefined} title={!canExport ? text('Export is beschikbaar zodra alle gegevens zijn geladen.', 'Export is unavailable until all dashboard data loads successfully.') : undefined}><Download size={16} />Export</button>
       </div>
-    )
-  }
-
-  if (loading && !hasData) {
-    return (
-      <div className="min-h-screen bg-black flex items-center justify-center">
-        <div className="flex items-center space-x-2 text-white">
-          <RefreshCw className="h-6 w-6 animate-spin" />
-          <span>Loading your dashboard...</span>
-        </div>
+    </header>
+    {hasFailedSources && <div className="mb-6"><DashboardDataFailureNotice error={error} failedSources={failedSources} fullFailure={!hasData} loading={loading} onRetry={refreshDashboard} /></div>}
+    <div className="cp-dashboard-alerts">
+      <SafetyWarningsCard warnings={ventureState?.not_ready_for} />
+      {blockers.length > 0 && <BlockersCockpitPanel blockers={blockers} />}
+      <ContradictionBanner /><ChangeImpactBanner /><StaleDataBanner />
+    </div>
+    {hasData && <>
+      <div className="cp-dashboard-next">
+        <section className="cp-next-step" aria-labelledby="dashboard-next-title">
+          <p className="cp-next-label">{hasHardBlock ? text('Dit vraagt eerst aandacht', 'This needs attention first') : text('Je volgende stap', 'Your next step')}</p>
+          <h2 id="dashboard-next-title">{gatesLoaded ? actionTitle : text('We controleren je voortgang', 'We are checking your progress')}</h2>
+          <p>{!gatesLoaded ? text('Zodra je gegevens bevestigd zijn, zie je hier je volgende stap.', 'Your next step appears once your venture state is verified.')
+            : nextStage?.id === 'self_discovery' && !hasHardBlock ? text('Begin bij je ervaring, ambities en beschikbare ruimte.', 'Begin with your experience, ambitions and room to begin.')
+            : text('Verbind wat je weet met wat je nog moet onderzoeken. Jij maakt de keuze.', 'Connect what you know with what still needs investigating. The decision stays yours.')}</p>
+          {gatesLoaded && <Link className="cp-action cp-action-on-navy" to={nextPath || '/assessment'}>{nextPath && !nextPath.startsWith('/assessment') ? text('Ga naar de volgende stap', 'Go to the next step') : text('Verder met mijn route', 'Continue my journey')}<ArrowRight size={19} aria-hidden="true" /></Link>}
+          {!gatesLoaded && !ventureLoading && <button className="cp-action cp-action-on-navy" onClick={refreshVentureState} type="button">{text('Opnieuw proberen', 'Try again')}<RefreshCw size={16} /></button>}
+          <small>{text('Jij bepaalt het tempo.', 'You set the pace.')}</small>
+        </section>
+        <section className="cp-principles">
+          <h2>{text('Een stevige basis', 'A strong foundation')}</h2>
+          <p><Compass size={24} aria-hidden="true" />{text('Een heldere richting', 'A clear direction')}</p>
+          <p><FileText size={24} aria-hidden="true" />{text('Keuzes met onderbouwing', 'Evidence behind your decisions')}</p>
+          <p><BarChart3 size={24} aria-hidden="true" />{text('Een concrete volgende stap', 'A concrete next step')}</p>
+        </section>
       </div>
     )
   }
@@ -863,9 +825,6 @@ const UnifiedDashboard = () => {
                       {ventureState.gate_status}
                     </span>
                   )}
-                  {aiScore > 0 && (
-                    <span className="text-[10px] text-gray-500">Score: <span className="text-cyan-400 font-semibold">{Math.round(aiScore)}%</span></span>
-                  )}
                   {ventureState?.user_type && ventureState.user_type !== 'STANDARD' && (
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/20 text-purple-400 uppercase tracking-wide">
                       {ventureState.user_type.replace(/_/g, ' ')}
@@ -897,7 +856,7 @@ const UnifiedDashboard = () => {
               </Button>
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-4">
@@ -914,12 +873,25 @@ const UnifiedDashboard = () => {
         {/* SAFETY: always-visible HIGH severity warnings */}
         <SafetyWarningsCard warnings={ventureState?.not_ready_for} />
 
-        {/* ZONE 2 — Next Action: single most important thing */}
-        <CockpitHeroPanel nextAction={nextAction} ventureMode={ventureMode} blockers={blockers} />
+        {/* A presentation-only task summary from the existing venture and action state. */}
+        {Object.keys(phaseGates).length > 0 && pendingActions !== null && (
+          <TodayTasksCard
+            tasks={buildTodayTasks({
+              nextAction: ventureState?.journey_stage === 'POST_JOURNEY' ? null : nextAction,
+              blockers: Array.isArray(blockers) ? blockers : [],
+              pendingActions,
+            })}
+          />
+        )}
 
-        {/* ZONE 3 — Blockers (max 3 visible, rest truncated) */}
+        {/* Keep the detailed blocker list available; the focus card is only a summary. */}
         {Array.isArray(blockers) && blockers.length > 0 && (
           <BlockersCockpitPanel blockers={blockers} />
+        )}
+
+        {/* Preserve the richer readiness view for founders who completed the core journey. */}
+        {(ventureState?.journey_stage === 'POST_JOURNEY' || nextAction?.journey_stage === 'POST_JOURNEY') && (
+          <CockpitHeroPanel nextAction={nextAction} ventureMode={ventureMode} blockers={blockers} />
         )}
 
         {/* ZONE 4 — Quick Actions: always visible */}
@@ -938,6 +910,7 @@ const UnifiedDashboard = () => {
         {/* Contradictions + change impact */}
         <ContradictionBanner />
         <ChangeImpactBanner />
+        <SessionChangesCard />
 
         {/* Stale-data / re-entry banner */}
         <StaleDataBanner />
@@ -948,7 +921,7 @@ const UnifiedDashboard = () => {
         )}
 
         {/* Pending Actions widget */}
-        <PendingActionsWidget />
+        <PendingActionsWidget onPendingActionsChange={handlePendingActionsChange} />
 
         {/* ZONE 5 — Secondary info: collapsible */}
         <details className="group rounded-xl border border-white/8 overflow-hidden">
@@ -979,9 +952,18 @@ const UnifiedDashboard = () => {
                 <p className="text-[11px] text-gray-500 mt-1">validated complete</p>
               </div>
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
-                <p className="text-xs text-gray-400 mb-1">AI Score</p>
-                <p className="text-2xl font-bold text-white">{Math.round(aiScore)}%</p>
-                <p className="text-[11px] text-gray-500 mt-1">success probability</p>
+                <p className="text-xs text-gray-400 mb-1">{t('dashboard.evidenceReview.title')}</p>
+                <p className="text-2xl font-bold text-white" data-testid="evidence-review-count">
+                  {ventureStateLoaded ? evidenceReview.total : '—'}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  {ventureStateLoaded
+                    ? t('dashboard.evidenceReview.breakdown', evidenceReview)
+                    : t('dashboard.evidenceReview.loading')}
+                </p>
+                <Link to="/evidence-ledger" className="mt-2 inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300">
+                  {t('dashboard.evidenceReview.open')} <ArrowRight className="h-3 w-3" />
+                </Link>
               </div>
               <RunwayWidget />
             </div>
@@ -1033,10 +1015,9 @@ const UnifiedDashboard = () => {
             </div>
           </div>
         </details>
-
       </div>
-    </div>
-  )
+    </>}
+  </div>
 }
 
 export default UnifiedDashboard

@@ -97,6 +97,12 @@ class VentureComponentRecord(db.Model, JsonTextMixin):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     venture_id = db.Column(db.Integer, db.ForeignKey("venture.id"), nullable=True, index=True)
     component_id = db.Column(db.String(100), nullable=False, index=True)
+    __table_args__ = (
+        db.Index('uq_component_default_scope', 'user_id', 'component_id', unique=True,
+                 sqlite_where=venture_id.is_(None), postgresql_where=venture_id.is_(None)),
+        db.Index('uq_component_venture_scope', 'user_id', 'venture_id', 'component_id', unique=True,
+                 sqlite_where=venture_id.is_not(None), postgresql_where=venture_id.is_not(None)),
+    )
     component_name = db.Column(db.String(160), nullable=False)
     domain = db.Column(db.String(100), nullable=False)
     # This is the canonical definition supplied by the venture architecture,
@@ -142,6 +148,11 @@ class VentureComponentRecord(db.Model, JsonTextMixin):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     user = db.relationship("User", backref=db.backref("venture_component_records", lazy=True, cascade="all, delete-orphan"))
+
+    # Every component service writes an explicit history/version increment.
+    # Compare the loaded version during UPDATE so a stale compose/update cannot
+    # erase a concurrently recorded foundation review or other founder work.
+    __mapper_args__ = {"version_id_col": version, "version_id_generator": False}
 
     def get_section(self, name: str, fallback: Any) -> Any:
         return self._loads(getattr(self, f"{name}_json"), fallback=fallback)

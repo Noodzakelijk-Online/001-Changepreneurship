@@ -174,6 +174,31 @@ def test_venture_cockpit_does_not_count_stale_direct_as_validated(app):
     assert cockpit['evidence_quality']['strength_breakdown'] == {'DIRECT': 1}
 
 
+def test_venture_state_routes_back_to_earliest_phase_when_evidence_gate_regresses():
+    """A regressed upstream core gate becomes current; later phases stay locked."""
+    from src.services.venture_state_service import PHASE_IDS, VentureStateService
+
+    statuses = [
+        'VALIDATED_COMPLETE',
+        'VALIDATED_COMPLETE',
+        'DRAFT_COMPLETE',  # Phase 3 lost required fresh/direct evidence.
+        'BLOCKED',
+        'BLOCKED',
+        'BLOCKED',
+        'BLOCKED',
+    ]
+    gates = {
+        phase_id: {'order': order, 'status': status}
+        for order, (phase_id, status) in enumerate(zip(PHASE_IDS, statuses), start=1)
+    }
+
+    current_phase, current_phase_id = VentureStateService()._determine_current_phase(gates)
+
+    assert current_phase == 3
+    assert current_phase_id == 'market_research'
+    assert len(PHASE_IDS) == 7  # Post-journey operations are not a core phase.
+
+
 def test_mind_map_stale_direct_evidence_emits_no_validation_claims(app):
     from src.services.mind_map_service import MindMapService
 

@@ -22,12 +22,14 @@ from src.models.credits import (
     CHECKOUT_STATUS_RECONCILIATION_REQUIRED,
     CHECKOUT_STATUS_REVERSED,
     CREDIT_VALUE_EUR,
+    REVERSAL_CENT_EXACT,
     CreditCheckoutIntent,
     CreditLedgerEntry,
     CreditPurchaseAdjustment,
     StripeWebhookEvent,
 )
 from src.services import credit_service
+from src.utils.exact_amount import public_amount
 from src.services.owner_audit_service import record_owner_event
 from src.utils.operator_safety_stop import (
     STRIPE_CHECKOUT,
@@ -471,6 +473,7 @@ class StripeCheckoutService:
                     currency=cls.CURRENCY,
                     provider_livemode=key_livemode,
                     expires_at=expires_at,
+                    reversal_calculation_version=REVERSAL_CENT_EXACT,
                 )
                 db.session.add(intent)
             checkout_key = intent.checkout_key
@@ -1013,7 +1016,7 @@ class StripeCheckoutService:
                 "reconciliation_required": intent.reconciliation_required,
             }
             if summary["reversed_credits"]:
-                result["reversed_credits"] = summary["reversed_credits"]
+                result["reversed_credits"] = public_amount(summary["reversed_credits"])
             return result
 
         _entry, created = credit_service.grant_paid_credits(
@@ -1023,6 +1026,7 @@ class StripeCheckoutService:
             provider="stripe",
             provider_reference=intent.provider_session_id,
             commit=False,
+            reversal_calculation_version=intent.reversal_calculation_version,
         )
         summary = credit_service.sync_paid_credit_reversal(
             intent,
@@ -1042,8 +1046,8 @@ class StripeCheckoutService:
         result = {"received": True, "credited": created}
         if summary["reversed_credits"]:
             result.update({
-                "reversed_credits": summary["reversed_credits"],
-                "net_credited_credits": summary["net_credited_credits"],
+                "reversed_credits": public_amount(summary["reversed_credits"]),
+                "net_credited_credits": public_amount(summary["net_credited_credits"]),
             })
         return result
 
@@ -1370,8 +1374,8 @@ class StripeCheckoutService:
             "received": True,
             "adjusted": changed,
             "adjustment_kind": kind.lower(),
-            "reversed_credits": summary["reversed_credits"],
-            "net_credited_credits": summary["net_credited_credits"],
+            "reversed_credits": public_amount(summary["reversed_credits"]),
+            "net_credited_credits": public_amount(summary["net_credited_credits"]),
         }
 
     @classmethod

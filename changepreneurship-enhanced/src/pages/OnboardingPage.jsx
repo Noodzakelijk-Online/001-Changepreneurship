@@ -1,45 +1,35 @@
-/**
- * OnboardingPage — First-session guided experience for new users.
- *
- * CEO doc Section 3.1: "The first user experience must create real clarity
- * and one concrete next action."
- *
- * Flow:
- *   Step 1 — Welcome: Promise + Warning (filter out wrong-fit users)
- *   Step 2 — Starting point: "Where are you?" routing question
- *   Step 3 — AI co-founder intro + 5 foundation questions
- *   Step 4 — Readiness snapshot: stage, main risk, next step, initial cautions
- *
- * Completion stored in localStorage (cp_onboarding_v1_done).
- * After completion → /dashboard
- */
-import React, { useState } from 'react';
+/** First-session intake: editable local answers, review, then confirmed server save. */
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  ArrowRight, AlertTriangle, CheckCircle2, Brain,
-  Lightbulb, TrendingUp, Users, DollarSign, Clock,
-  Target, Shield, Rocket, ChevronRight,
+  ArrowLeft, ArrowRight, ArrowUpRight, AlertTriangle, Check, CheckCircle2, Brain,
+  Lightbulb, TrendingUp, Users, Cloud, ChevronDown, Loader2,
+  Target, Shield, Rocket,
 } from 'lucide-react';
 import { useAssessment } from '../contexts/AssessmentContext.jsx';
+import { useAuth } from '../contexts/AuthContext.jsx';
 import { useI18n } from '../contexts/I18nContext.jsx';
 import apiService from '../services/api.js';
 import { evaluateFoundationAnswers } from './onboardingClassification.js';
+import { onboardingAnswerLabel, onboardingAnswersComplete, onboardingFallbackPath } from './onboardingGuidedState.js';
+import UnsavedDraftGuard from '../components/layout/UnsavedDraftGuard.jsx';
+import './onboardingGuided.css';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const ONBOARDING_KEY = 'cp_onboarding_v1_done';
 
 const STARTING_POINTS = [
-  { id: 'vague_idea',            icon: Lightbulb,  labelKey: 'onboarding.starting.vagueIdea.label', descKey: 'onboarding.starting.vagueIdea.desc', targetSlug: 'self-discovery-assessment' },
-  { id: 'clear_idea',            icon: Target,     labelKey: 'onboarding.starting.clearIdea.label', descKey: 'onboarding.starting.clearIdea.desc', targetSlug: 'idea-discovery-assessment' },
-  { id: 'side_hustle',           icon: TrendingUp, labelKey: 'onboarding.starting.sideHustle.label', descKey: 'onboarding.starting.sideHustle.desc', targetSlug: 'market-research' },
-  { id: 'no_idea',               icon: Brain,      labelKey: 'onboarding.starting.noIdea.label', descKey: 'onboarding.starting.noIdea.desc', targetSlug: 'self-discovery-assessment' },
-  { id: 'impact',                icon: Users,      labelKey: 'onboarding.starting.impact.label', descKey: 'onboarding.starting.impact.desc', targetSlug: 'self-discovery-assessment' },
-  { id: 'returning',             icon: Shield,     labelKey: 'onboarding.starting.returning.label', descKey: 'onboarding.starting.returning.desc', targetSlug: 'self-discovery-assessment' },
+  { id: 'vague_idea',            icon: Lightbulb,  labelKey: 'onboarding.starting.vagueIdea.label', descKey: 'onboarding.starting.vagueIdea.desc' },
+  { id: 'clear_idea',            icon: Target,     labelKey: 'onboarding.starting.clearIdea.label', descKey: 'onboarding.starting.clearIdea.desc' },
+  { id: 'side_hustle',           icon: TrendingUp, labelKey: 'onboarding.starting.sideHustle.label', descKey: 'onboarding.starting.sideHustle.desc' },
+  { id: 'no_idea',               icon: Brain,      labelKey: 'onboarding.starting.noIdea.label', descKey: 'onboarding.starting.noIdea.desc' },
+  { id: 'impact',                icon: Users,      labelKey: 'onboarding.starting.impact.label', descKey: 'onboarding.starting.impact.desc' },
+  { id: 'returning',             icon: Shield,     labelKey: 'onboarding.starting.returning.label', descKey: 'onboarding.starting.returning.desc' },
   // P5-3: additional starting points
-  { id: 'team_venture',          icon: Users,      labelKey: 'onboarding.starting.team.label', descKey: 'onboarding.starting.team.desc', targetSlug: 'self-discovery-assessment' },
-  { id: 'regulated_high_risk',   icon: Shield,     labelKey: 'onboarding.starting.regulated.label', descKey: 'onboarding.starting.regulated.desc', targetSlug: 'self-discovery-assessment' },
-  { id: 'restart_after_failure', icon: Rocket,     labelKey: 'onboarding.starting.restart.label', descKey: 'onboarding.starting.restart.desc', targetSlug: 'self-discovery-assessment' },
+  { id: 'team_venture',          icon: Users,      labelKey: 'onboarding.starting.team.label', descKey: 'onboarding.starting.team.desc' },
+  { id: 'regulated_high_risk',   icon: Shield,     labelKey: 'onboarding.starting.regulated.label', descKey: 'onboarding.starting.regulated.desc' },
+  { id: 'restart_after_failure', icon: Rocket,     labelKey: 'onboarding.starting.restart.label', descKey: 'onboarding.starting.restart.desc' },
 ];
 
 const FOUNDATION_QUESTIONS = [
@@ -140,316 +130,9 @@ function calcSnapshot(startingPoint, answers, t) {
   return { stage, mainRisk, nextStep, cautions: cautions.slice(0, 3), risks, isRegulated };
 }
 
-// ─── Step components ─────────────────────────────────────────────────────────
 
-function StepWelcome({ onNext }) {
-  const { t } = useI18n();
-  return (
-    <div className="max-w-2xl mx-auto text-center">
-      {/* Brand mark */}
-      <div className="flex justify-center mb-8">
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-2xl shadow-xl shadow-indigo-500/20">
-          C
-        </div>
-      </div>
-
-      <h1 className="text-3xl font-bold text-white mb-4">{t('onboarding.welcome.title')}</h1>
-      <p className="text-slate-400 text-lg leading-relaxed mb-10 max-w-xl mx-auto">
-        {t('onboarding.welcome.description')}
-      </p>
-
-      {/* Promise */}
-      <div className="bg-indigo-500/5 border border-indigo-500/20 rounded-2xl p-6 mb-4 text-left">
-        <div className="flex items-start gap-3">
-          <CheckCircle2 className="h-5 w-5 text-indigo-400 mt-0.5 shrink-0" />
-          <div>
-            <p className="text-sm font-semibold text-white mb-1">{t('onboarding.welcome.promiseTitle')}</p>
-            <p className="text-sm text-slate-400 leading-relaxed">
-              {t('onboarding.welcome.promise')}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Warning */}
-      <div className="bg-yellow-500/5 border border-yellow-500/20 rounded-2xl p-6 mb-10 text-left">
-        <div className="flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 text-yellow-400 mt-0.5 shrink-0" />
-          <div>
-            <p className="text-sm font-semibold text-white mb-1">{t('onboarding.welcome.warningTitle')}</p>
-            <p className="text-sm text-slate-400 leading-relaxed">
-              {t('onboarding.welcome.warning')}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <button
-        onClick={onNext}
-        className="inline-flex items-center gap-2 px-8 py-3.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold text-base hover:opacity-90 transition-opacity shadow-lg shadow-indigo-500/20"
-      >
-        {t('onboarding.welcome.start')}
-        <ArrowRight className="h-5 w-5" />
-      </button>
-
-      <p className="text-xs text-slate-600 mt-4">{t('onboarding.welcome.duration')}</p>
-    </div>
-  );
-}
-
-function StepStartingPoint({ onNext }) {
-  const { t } = useI18n();
-  const [selected, setSelected] = useState(null);
-
-  return (
-    <div className="max-w-2xl mx-auto">
-      <div className="text-center mb-10">
-        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">{t('onboarding.starting.step')}</p>
-        <h2 className="text-2xl font-bold text-white mb-3">{t('onboarding.starting.title')}</h2>
-        <p className="text-slate-400 text-sm max-w-md mx-auto">
-          {t('onboarding.starting.description')}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">
-        {STARTING_POINTS.map(sp => {
-          const Icon = sp.icon;
-          const active = selected === sp.id;
-          return (
-            <button
-              key={sp.id}
-              type="button"
-              onClick={() => setSelected(sp.id)}
-              className={`text-left rounded-xl border p-4 transition-all ${
-                active
-                  ? 'border-indigo-500/50 bg-indigo-500/10'
-                  : 'border-slate-800 bg-slate-900/50 hover:border-slate-600'
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${active ? 'bg-indigo-500/20' : 'bg-slate-800'}`}>
-                  <Icon className={`h-5 w-5 ${active ? 'text-indigo-400' : 'text-slate-500'}`} />
-                </div>
-                <div>
-                  <p className={`text-sm font-semibold ${active ? 'text-white' : 'text-slate-300'}`}>{t(sp.labelKey)}</p>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">{t(sp.descKey)}</p>
-                </div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="flex justify-end">
-        <button
-          onClick={() => selected && onNext(selected)}
-          disabled={!selected}
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
-        >
-          {t('onboarding.continue')}
-          <ChevronRight className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function StepFoundationQuestions({ startingPoint: _startingPoint, onNext }) {
-  const { t } = useI18n();
-  const [answers, setAnswers] = useState({});
-  const [current, setCurrent] = useState(0);
-  const q = FOUNDATION_QUESTIONS[current];
-  const isLast = current === FOUNDATION_QUESTIONS.length - 1;
-  const value = answers[q.id] || '';
-
-  function handleNext() {
-    if (!value.trim()) return;
-    if (isLast) {
-      onNext({ ...answers, [q.id]: value });
-    } else {
-      setAnswers(prev => ({ ...prev, [q.id]: value }));
-      setCurrent(c => c + 1);
-    }
-  }
-
-  return (
-    <div className="max-w-xl mx-auto">
-      <div className="text-center mb-8">
-        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">{t('onboarding.questions.step')}</p>
-        <div className="flex justify-center gap-1.5 mb-6">
-          {FOUNDATION_QUESTIONS.map((_, i) => (
-            <div
-              key={i}
-              className={`h-1.5 rounded-full transition-all ${
-                i < current ? 'w-8 bg-indigo-500' :
-                i === current ? 'w-8 bg-indigo-400' :
-                'w-4 bg-slate-700'
-              }`}
-            />
-          ))}
-        </div>
-        <p className="text-xs text-slate-500 mb-1">{t('onboarding.questions.question')} {current + 1} {t('onboarding.questions.of')} {FOUNDATION_QUESTIONS.length}</p>
-      </div>
-
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 mb-4">
-        {/* AI voice intro on first question */}
-        {current === 0 && (
-          <div className="flex items-start gap-3 mb-6 pb-5 border-b border-slate-800">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold shrink-0">
-              AI
-            </div>
-            <p className="text-sm text-slate-400 leading-relaxed">
-              {t('onboarding.questions.intro')}
-            </p>
-          </div>
-        )}
-
-        <h3 className="text-base font-semibold text-white mb-2">{t(q.questionKey)}</h3>
-        <p className="text-xs text-slate-500 mb-4">{t(q.hintKey)}</p>
-        {q.type === 'select' ? (
-          <select
-            value={value}
-            onChange={e => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-            aria-label={t(q.questionKey)}
-            className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-indigo-500/50 focus:outline-none"
-          >
-            <option value="">{t('onboarding.questions.chooseOption')}</option>
-            {q.options.map(option => (
-              <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
-            ))}
-          </select>
-        ) : (
-          <textarea
-            value={value}
-            onChange={e => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-            placeholder={t(q.placeholderKey)}
-            rows={3}
-            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 resize-none"
-          />
-        )}
-      </div>
-
-      <div className="flex justify-end">
-        <button
-          onClick={handleNext}
-          disabled={!value.trim()}
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
-        >
-          {isLast ? t('onboarding.questions.snapshot') : t('onboarding.questions.next')}
-          <ChevronRight className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function StepSnapshot({ startingPoint, answers, onFinish, saving }) {
-  const { t } = useI18n();
-  const snap = calcSnapshot(startingPoint, answers, t);
-  const sp   = STARTING_POINTS.find(s => s.id === startingPoint);
-
-  return (
-    <div className="max-w-2xl mx-auto">
-      <div className="text-center mb-8">
-        <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-3">{t('onboarding.snapshot.step')}</p>
-        <h2 className="text-2xl font-bold text-white mb-2">{t('onboarding.snapshot.title')}</h2>
-        <p className="text-slate-400 text-sm">{t('onboarding.snapshot.description')}</p>
-      </div>
-
-      <div className="space-y-4 mb-8">
-
-        {/* Regulatory caution — always first if applicable (P5-3) */}
-        {snap.isRegulated && (
-          <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4">
-            <div className="flex items-start gap-2">
-              <Shield className="h-4 w-4 text-red-400 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-xs font-bold text-red-400 uppercase tracking-widest mb-1">{t('onboarding.snapshot.regulatedTitle')}</p>
-                <p className="text-sm text-red-300">
-                  {t('onboarding.snapshot.regulated')}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Stage */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">{t('onboarding.snapshot.startingPoint')}</p>
-          <p className="text-white font-semibold">{snap.stage}</p>
-          {sp && <p className="text-xs text-slate-500 mt-1">{t(sp.labelKey)}: {t(sp.descKey)}</p>}
-        </div>
-
-        {/* Main risk */}
-        <div className="bg-red-500/5 border border-red-500/15 rounded-xl p-4">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 text-red-400 mt-0.5 shrink-0" />
-            <div>
-              <p className="text-xs font-bold text-red-400 uppercase tracking-widest mb-1">{t('onboarding.snapshot.mainRisk')}</p>
-              <p className="text-sm text-slate-300">{snap.mainRisk}</p>
-              {snap.risks.length > 1 && (
-                <ul className="mt-2 space-y-1">
-                  {snap.risks.slice(1).map((r, i) => (
-                    <li key={i} className="text-xs text-slate-500 flex items-start gap-1.5">
-                      <span className="text-red-500 mt-0.5">•</span> {r}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Recommended next step */}
-        <div className="bg-indigo-500/5 border border-indigo-500/20 rounded-xl p-4">
-          <div className="flex items-start gap-2">
-            <Rocket className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
-            <div>
-              <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-1">{t('onboarding.snapshot.nextStep')}</p>
-              <p className="text-sm text-slate-300">{snap.nextStep}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Initial cautions; canonical do-not-do comes from Venture State after save */}
-        {snap.cautions.length > 0 && (
-          <div className="bg-yellow-500/5 border border-yellow-500/15 rounded-xl p-4">
-            <p className="text-xs font-bold text-yellow-400 uppercase tracking-widest mb-2">{t('onboarding.snapshot.cautions')}</p>
-            <ul className="space-y-1">
-              {snap.cautions.map((d, i) => (
-                <li key={i} className="text-xs text-slate-400 flex items-start gap-1.5">
-                  <span className="text-yellow-500 mt-0.5">✗</span> {d}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-
-      {/* AI sign-off */}
-      <div className="flex items-start gap-3 bg-slate-900 border border-slate-800 rounded-xl p-4 mb-6">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold shrink-0">
-          AI
-        </div>
-        <p className="text-sm text-slate-400 leading-relaxed">
-          {t('onboarding.snapshot.signoff')}
-        </p>
-      </div>
-
-      <button
-        onClick={onFinish}
-        disabled={saving}
-        className="w-full flex items-center justify-center gap-2 px-6 py-4 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold hover:opacity-90 transition-opacity shadow-lg shadow-indigo-500/20"
-      >
-        {saving ? t('onboarding.saving') : t('onboarding.snapshot.startPhase')}
-        {saving ? <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : <ArrowRight className="h-5 w-5" />}
-      </button>
-    </div>
-  );
-}
-
-// ─── Main component ───────────────────────────────────────────────────────────
-
+// The historical local marker is a convenience only. The app's backend gate
+// remains authoritative; it is set here only after the API confirms the intake.
 export function markOnboardingDone() {
   try { localStorage.setItem(ONBOARDING_KEY, '1'); } catch (_) {}
 }
@@ -461,107 +144,179 @@ export function isOnboardingDone() {
 export default function OnboardingPage() {
   const navigate = useNavigate();
   const { setStartingPoint } = useAssessment();
-  const { t } = useI18n();
-  const [step, setStep]                   = useState(0); // 0 welcome, 1 start, 2 questions, 3 snapshot
+  const { logout } = useAuth();
+  const { t, locale, setLocale } = useI18n();
+  const nl = locale === 'nl';
+  const [step, setStep] = useState(0);
   const [startingPoint, setLocalStartingPoint] = useState(null);
-  const [answers, setAnswers]             = useState({});
-  const [saveError, setSaveError]         = useState(null);
-  const [saving, setSaving]               = useState(false);
+  const [answers, setAnswers] = useState({});
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [saveError, setSaveError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const headingRef = useRef(null);
+  const previousView = useRef(null);
+  const savedRef = useRef(false);
+  const question = FOUNDATION_QUESTIONS[questionIndex];
+  const answer = answers[question.id] || '';
+  const allAnswered = onboardingAnswersComplete(FOUNDATION_QUESTIONS, answers);
+  const hasDraft = Boolean(startingPoint || Object.keys(answers).length);
+  const snapshot = step === 3 ? calcSnapshot(startingPoint, answers, t) : null;
+  const starting = STARTING_POINTS.find(item => item.id === startingPoint);
+  const stepLabels = nl
+    ? ['Kennismaken', 'Vertrekpunt', 'Jouw situatie', 'Overzicht']
+    : ['Welcome', 'Starting point', 'Your situation', 'Review'];
+
+  useEffect(() => {
+    const heading = headingRef.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    if (previousView.current) {
+      const bounds = heading.getBoundingClientRect();
+      if (bounds.top < 40 || bounds.bottom > window.innerHeight) heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+    previousView.current = { step, questionIndex };
+  }, [step, questionIndex]);
+
+  useEffect(() => {
+    if (!hasDraft) return undefined;
+    const warnBeforeLeaving = event => {
+      if (savedRef.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [hasDraft]);
+
+  const visitStep = target => {
+    if (saving || target < 0 || target > 3) return;
+    if (target === 2 && !startingPoint) return;
+    if (target === 3 && (!startingPoint || !allAnswered)) return;
+    setSaveError(null);
+    setStep(target);
+  };
+  const handleBack = () => {
+    if (step === 2 && questionIndex > 0) setQuestionIndex(index => index - 1);
+    else if (step === 3) { setQuestionIndex(FOUNDATION_QUESTIONS.length - 1); visitStep(2); }
+    else visitStep(step - 1);
+  };
+  const handleNext = () => {
+    if (saving) return;
+    if (step === 0) visitStep(1);
+    else if (step === 1 && startingPoint) visitStep(2);
+    else if (step === 2 && answer.trim()) {
+      if (questionIndex < FOUNDATION_QUESTIONS.length - 1) setQuestionIndex(index => index + 1);
+      else visitStep(3);
+    }
+  };
+  const editAnswer = index => {
+    setQuestionIndex(index);
+    visitStep(2);
+  };
+
+  async function handleSignOut() {
+    if (saving || signingOut) return;
+    if (hasDraft && !savedRef.current && !window.confirm(nl
+      ? 'Je antwoorden zijn nog niet opgeslagen. Wil je uitloggen en dit concept verlaten?'
+      : 'Your answers have not been saved. Sign out and leave this draft?')) return;
+    setSigningOut(true);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   async function handleFinish() {
+    if (saving || !starting || !allAnswered) return;
     setSaveError(null);
     setSaving(true);
-
-    // P1-1: Backend save is required — not optional. Do not navigate if it fails.
     try {
       const requestSession = apiService.captureSession();
       const headers = apiService.getHeaders(requestSession);
       if (!headers.Authorization || !headers.Authorization.startsWith('Bearer ')) {
         setSaveError(t('onboarding.error.sessionExpired'));
-        setSaving(false);
         return;
       }
-
       const response = await fetch(`${apiService.getApiBaseUrl()}/v1/onboarding/intake`, {
         method: 'POST',
         headers,
         credentials: 'include',
         body: JSON.stringify({ starting_point: startingPoint, answers }),
-      })
+      });
       const result = await apiService.handleResponse(response, requestSession);
       if (!result.success) {
         setSaveError(result.error || t('onboarding.error.save'));
-        setSaving(false);
         return;
       }
-      // Use backend-computed first_action_path if provided; fall back to client-side slug
-      const backendPath = result.data?.first_action_path;
-      if (backendPath) {
-        markOnboardingDone();
-        if (startingPoint) setStartingPoint(startingPoint);
-        setSaving(false);
-        navigate(backendPath, { replace: true });
-        return;
-      }
-    } catch (_err) {
-      setSaveError(t('onboarding.error.network'));
-      setSaving(false);
-      return;
-    }
-
-    // Only mark done after confirmed backend save
-    markOnboardingDone();
-    // Persist starting point in AssessmentContext for adaptive routing
-    if (startingPoint) {
+      // No local success or navigation until the owner-scoped server save succeeds.
+      savedRef.current = true;
+      markOnboardingDone();
       setStartingPoint(startingPoint);
+      navigate(result.data?.first_action_path || onboardingFallbackPath(startingPoint), { replace: true });
+    } catch (_error) {
+      setSaveError(t('onboarding.error.network'));
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
-    const sp = STARTING_POINTS.find(s => s.id === startingPoint);
-    const slug = sp?.targetSlug || 'self-discovery-assessment';
-    navigate(`/assessment/${slug}`, { replace: true });
   }
 
+  const nextDisabled = saving || (step === 1 && !startingPoint) || (step === 2 && !answer.trim()) || (step === 3 && !allAnswered);
   return (
-    <div className="min-h-screen bg-[#0a0a0f] flex flex-col">
-      {/* Progress indicator */}
-      {step > 0 && (
-        <div className="w-full h-0.5 bg-slate-800">
-          <div
-            className="h-full bg-gradient-to-r from-indigo-500 to-purple-600 transition-all duration-500"
-            style={{ width: `${(step / 3) * 100}%` }}
-          />
-        </div>
-      )}
-
-      <div className="flex-1 flex items-center justify-center px-6 py-16">
-        {step === 0 && (
-          <StepWelcome onNext={() => setStep(1)} />
-        )}
-        {step === 1 && (
-          <StepStartingPoint onNext={sp => { setLocalStartingPoint(sp); setStep(2); }} />
-        )}
-        {step === 2 && (
-          <StepFoundationQuestions
-            startingPoint={startingPoint}
-            onNext={ans => { setAnswers(ans); setStep(3); }}
-          />
-        )}
-        {step === 3 && (
-          <>
-            {saveError && (
-              <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-400">
-                {saveError}
-              </div>
-            )}
-            <StepSnapshot
-              startingPoint={startingPoint}
-              answers={answers}
-              onFinish={handleFinish}
-              saving={saving}
-            />
-          </>
-        )}
+    <div className="cp-onboarding">
+      <UnsavedDraftGuard when={() => hasDraft && !savedRef.current} busy={saving} />
+      <header className="cp-onboarding-header">
+        <a className="cp-onboarding-brand" href="/" aria-label="Changepreneurship"><span><ArrowUpRight size={23} aria-hidden="true" /></span><div><strong>Changepreneurship</strong><small>Venture-building simplified.</small></div></a>
+        <div className="cp-onboarding-header-actions"><label className="cp-onboarding-language"><span className="sr-only">{nl ? 'Taal' : 'Language'}</span><select value={locale} onChange={event => setLocale(event.target.value)}><option value="nl">NL</option><option value="en">EN</option></select></label><button type="button" className="cp-onboarding-button cp-onboarding-secondary" disabled={saving || signingOut} onClick={handleSignOut}>{signingOut ? (nl ? 'Uitloggen…' : 'Signing out…') : (nl ? 'Uitloggen' : 'Sign out')}</button></div>
+      </header>
+      <div className="cp-onboarding-flow">
+        <nav className="cp-onboarding-progress" aria-label={nl ? 'Kennismaking: vier stappen' : 'Introduction: four steps'}>
+          <p>{nl ? 'Stap ' : 'Step '}{step + 1}{nl ? ' van 4' : ' of 4'}</p>
+          <ol>{stepLabels.map((label, index) => <li key={label} data-state={index === step ? 'current' : index < step ? 'past' : 'future'}><button type="button" disabled={saving || (index > step && !(index === 2 && startingPoint) && !(index === 3 && allAnswered && startingPoint))} onClick={() => visitStep(index)} aria-current={index === step ? 'step' : undefined}><span className="cp-onboarding-step-number">{index < step ? <Check size={16} aria-hidden="true" /> : index + 1}</span><span>{label}</span></button></li>)}</ol>
+        </nav>
+        <main className={'cp-onboarding-content' + (step === 0 ? ' cp-onboarding-welcome' : '')}>
+          {step === 0 && <>
+            <h1 ref={headingRef} tabIndex={-1}>{t('onboarding.welcome.title')}</h1>
+            <p className="cp-onboarding-lead">{t('onboarding.welcome.description')}</p>
+            <div className="cp-onboarding-promise"><CheckCircle2 size={23} aria-hidden="true" /><div><h2>{t('onboarding.welcome.promiseTitle')}</h2><p>{t('onboarding.welcome.promise')}</p></div></div>
+            <div className="cp-onboarding-caution"><AlertTriangle size={23} aria-hidden="true" /><div><h2>{t('onboarding.welcome.warningTitle')}</h2><p>{t('onboarding.welcome.warning')}</p></div></div>
+            <p className="cp-onboarding-duration">{t('onboarding.welcome.duration')}</p>
+          </>}
+          {step === 1 && <>
+            <h1 ref={headingRef} tabIndex={-1}>{t('onboarding.starting.title')}</h1>
+            <p className="cp-onboarding-lead">{t('onboarding.starting.description')}</p>
+            <fieldset className="cp-onboarding-starting-points"><legend className="sr-only">{t('onboarding.starting.title')}</legend>{STARTING_POINTS.map(item => {
+              const Icon = item.icon;
+              return <label key={item.id} className="cp-onboarding-starting-point" data-selected={startingPoint === item.id}><input type="radio" name="starting-point" value={item.id} checked={startingPoint === item.id} onChange={() => setLocalStartingPoint(item.id)} /><Icon size={21} strokeWidth={1.8} aria-hidden="true" /><span><strong>{t(item.labelKey)}</strong><small>{t(item.descKey)}</small></span></label>;
+            })}</fieldset>
+          </>}
+          {step === 2 && <>
+            <p className="cp-onboarding-question-number">{nl ? 'Vraag ' : 'Question '}{questionIndex + 1}{nl ? ' van ' : ' of '}{FOUNDATION_QUESTIONS.length}</p>
+            <h1 ref={headingRef} tabIndex={-1} id="onboarding-question">{t(question.questionKey)}</h1>
+            <p className="cp-onboarding-lead">{nl ? 'Begin met wat je vandaag weet. Je kunt je antwoord later aanpassen.' : 'Start with what you know today. You can edit your answer later.'}</p>
+            {question.type === 'select' ? <select className="cp-onboarding-input" aria-labelledby="onboarding-question" value={answer} onChange={event => setAnswers(previous => ({ ...previous, [question.id]: event.target.value }))}><option value="">{t('onboarding.questions.chooseOption')}</option>{question.options.map(option => <option key={option.value} value={option.value}>{t(option.labelKey)}</option>)}</select> : <textarea className="cp-onboarding-input" aria-labelledby="onboarding-question" rows={4} value={answer} placeholder={t(question.placeholderKey)} onChange={event => setAnswers(previous => ({ ...previous, [question.id]: event.target.value }))} />}
+            <details className="cp-onboarding-help" key={question.id}><summary><ChevronDown size={18} aria-hidden="true" />{nl ? 'Waarom vragen we dit?' : 'Why do we ask this?'}</summary><p>{t(question.hintKey)}</p>{questionIndex === 0 && <p>{t('onboarding.questions.intro')}</p>}</details>
+          </>}
+          {step === 3 && <>
+            <h1 ref={headingRef} tabIndex={-1}>{nl ? 'Jouw vertrekpunt, in beeld.' : 'Your starting point, at a glance.'}</h1>
+            <p className="cp-onboarding-lead">{nl ? 'Controleer je antwoorden voordat je verdergaat. Dit is een eerste indicatie op basis van wat je hebt ingevuld, geen gevalideerd oordeel.' : 'Check your answers before continuing. This is an initial indication based on what you entered, not a validated assessment.'}</p>
+            {snapshot.isRegulated && <div className="cp-onboarding-caution"><Shield size={22} aria-hidden="true" /><div><h2>{t('onboarding.snapshot.regulatedTitle')}</h2><p>{t('onboarding.snapshot.regulated')}</p></div></div>}
+            <div className="cp-onboarding-snapshot">
+              <div><h2>{t('onboarding.snapshot.startingPoint')}</h2><p>{snapshot.stage}</p><small>{t(starting.labelKey)}</small><button type="button" className="cp-onboarding-edit" disabled={saving} onClick={() => visitStep(1)}>{nl ? 'Wijzigen' : 'Edit'}</button></div>
+              <div><h2>{t('onboarding.snapshot.mainRisk')}</h2><p>{snapshot.mainRisk}</p>{snapshot.risks.length > 1 && <ul>{snapshot.risks.slice(1).map(risk => <li key={risk}>{risk}</li>)}</ul>}</div>
+            </div>
+            <div className="cp-onboarding-next-step"><Rocket size={24} aria-hidden="true" /><div><h2>{t('onboarding.snapshot.nextStep')}</h2><p>{snapshot.nextStep}</p></div></div>
+            <div className="cp-onboarding-review"><h2>{nl ? 'Je antwoorden' : 'Your answers'}</h2><dl>{FOUNDATION_QUESTIONS.map((item, index) => <div key={item.id}><dt>{t(item.questionKey)}</dt><dd>{onboardingAnswerLabel(item, answers[item.id], t)}</dd><button type="button" className="cp-onboarding-edit" disabled={saving} onClick={() => editAnswer(index)} aria-label={(nl ? 'Wijzig: ' : 'Edit: ') + t(item.questionKey)}>{nl ? 'Wijzigen' : 'Edit'}</button></div>)}</dl></div>
+            {snapshot.cautions.length > 0 && <div className="cp-onboarding-caution"><AlertTriangle size={22} aria-hidden="true" /><div><h2>{t('onboarding.snapshot.cautions')}</h2><ul>{snapshot.cautions.map(caution => <li key={caution}>{caution}</li>)}</ul></div></div>}
+          </>}
+          {saveError && <div role="alert" className="cp-onboarding-error"><AlertTriangle size={20} aria-hidden="true" /><p>{saveError}</p></div>}
+          <footer className="cp-onboarding-footer">
+            <div className="cp-onboarding-save-status"><Cloud size={23} aria-hidden="true" /><p role="status">{saving ? t('onboarding.saving') : (nl ? 'Je antwoorden worden na je controle opgeslagen.' : 'Your answers will be saved after your review.')}</p></div>
+            <div className="cp-onboarding-actions">{step > 0 && <button type="button" className="cp-onboarding-button cp-onboarding-secondary" disabled={saving} onClick={handleBack}><ArrowLeft size={18} aria-hidden="true" />{t('common.previous')}</button>}<button type="button" className="cp-onboarding-button cp-onboarding-primary" disabled={nextDisabled} onClick={step === 3 ? handleFinish : handleNext} aria-busy={saving}>{saving ? t('onboarding.saving') : step === 0 ? t('onboarding.welcome.start') : step === 1 ? t('onboarding.continue') : step === 2 ? (questionIndex === FOUNDATION_QUESTIONS.length - 1 ? (nl ? 'Bekijk mijn overzicht' : 'Review my answers') : t('assessment.shell.nextQuestion')) : (saveError ? (nl ? 'Opnieuw opslaan' : 'Retry saving') : (nl ? 'Opslaan en verder' : 'Save and continue'))}{saving ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}</button></div>
+          </footer>
+        </main>
       </div>
     </div>
   );

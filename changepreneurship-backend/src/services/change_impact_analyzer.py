@@ -266,6 +266,16 @@ class ChangeImpactAnalyzer:
         """
         upstream, downstream, sidestream = [], [], []
 
+        # Direct upstream context: a changed answer may contradict these
+        # established inputs and should be reviewed as one connected model.
+        UPSTREAM_MAP = {
+            'target_user_description': [OUTPUT_PROBLEM_STATEMENT],
+            'value_prop_clear': [OUTPUT_PROBLEM_STATEMENT, OUTPUT_TARGET_USER],
+            'funding_model_preference': [OUTPUT_FOUNDER_PROFILE],
+            'financial_runway_months': [OUTPUT_FOUNDER_PROFILE],
+            'weekly_available_hours': [OUTPUT_FOUNDER_PROFILE],
+        }
+
         DOWNSTREAM_MAP = {
             'target_user_description': [
                 OUTPUT_VENTURE_CONCEPT, OUTPUT_VALUE_PROP, OUTPUT_MARKET_RESEARCH,
@@ -283,6 +293,7 @@ class ChangeImpactAnalyzer:
             ],
         }
 
+        upstream = UPSTREAM_MAP.get(field, [])
         downstream = DOWNSTREAM_MAP.get(field, [OUTPUT_FOUNDER_PROFILE, OUTPUT_ROUTING_DECISION])
 
         if severity >= 4:

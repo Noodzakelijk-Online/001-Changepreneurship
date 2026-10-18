@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import os
+from fractions import Fraction
 from typing import Dict
 
 
@@ -29,17 +30,13 @@ def is_valid_rate(value: str | None) -> bool:
     )
 
 
-def _rate(name: str) -> float | None:
+def _rate(name: str) -> Fraction | None:
     raw = os.getenv(name)
     if raw in (None, ""):
         return None
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise ValueError(f"{name} must be a {RATE_REQUIREMENT}") from exc
     if not is_valid_rate(raw):
         raise ValueError(f"{name} must be a {RATE_REQUIREMENT}")
-    return value
+    return Fraction(raw)
 
 
 def configured() -> bool:
@@ -61,11 +58,12 @@ def estimate_tokens(text: str, *, framing_tokens: int = 0) -> int:
     return max(1, len((text or "").encode("utf-8")) + framing_tokens)
 
 
-def cost_eur(input_tokens: int, output_tokens: int) -> float:
+def cost_eur(input_tokens: int, output_tokens: int) -> Fraction:
     input_rate = _rate(INPUT_RATE_ENV)
     output_rate = _rate(OUTPUT_RATE_ENV)
     if input_rate is None or output_rate is None:
         raise RuntimeError("Token pricing is not configured")
+    # Keep exact decimal costs through reservation, settlement and persistence.
     return (
         (max(0, input_tokens) * input_rate)
         + (max(0, output_tokens) * output_rate)
@@ -77,7 +75,7 @@ def quote(
     max_output_tokens: int,
     *,
     framing_tokens: int = 0,
-) -> Dict[str, int | float]:
+) -> Dict[str, int | Fraction]:
     input_tokens = estimate_tokens(text, framing_tokens=framing_tokens)
     return {
         "input_tokens": input_tokens,

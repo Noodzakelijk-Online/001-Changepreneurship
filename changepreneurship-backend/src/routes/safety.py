@@ -31,6 +31,7 @@ from src.models.assessment import db
 from src.models.data_consent_log import (
     ALL_CATEGORIES,
     CATEGORY_ACCOUNT_CONN,
+    CATEGORY_OUTCOME_FOLLOWUP,
     CATEGORY_DESCRIPTIONS,
     LEGAL_BASIS_CONSENT,
     LEGAL_BASIS_CONTRACT,
@@ -51,8 +52,10 @@ from src.models.external_connection import (
     STATUS_REVOKED,
     ExternalConnection,
 )
+from src.models.notification import NotificationReminder
 from src.models.venture import STATUS_ACTIVE as VENTURE_ACTIVE
 from src.models.venture import Venture
+from src.models.venture_outcomes import FollowUpRecord
 from src.services.email_smtp_executor import (
     validate_smtp_destination_with_deadline,
     validate_smtp_mailbox,
@@ -159,6 +162,25 @@ def revoke_consent():
         record_consent(user_id, cat, given=False,
                        legal_basis=LEGAL_BASIS_CONSENT,
                        context={'source': 'revoke_request'})
+        if cat == CATEGORY_OUTCOME_FOLLOWUP:
+            # Revoke and stop future in-product prompts in the same transaction.
+            # Submitted responses are retained according to the normal retention
+            # policy and are not silently rewritten by a consent change.
+            FollowUpRecord.query.filter(
+                FollowUpRecord.user_id == user_id,
+                FollowUpRecord.status.in_(['SCHEDULED', 'DUE']),
+            ).update({'status': 'CANCELLED'}, synchronize_session=False)
+            NotificationReminder.query.filter(
+                NotificationReminder.user_id == user_id,
+                NotificationReminder.status.in_(['SCHEDULED', 'PROCESSING']),
+                NotificationReminder.data['purpose'].as_string() == 'OUTCOME_FOLLOWUP',
+            ).update({
+                'status': 'CANCELLED',
+                'claim_token': None,
+                'claimed_at': None,
+                'cancelled_at': datetime.utcnow(),
+                'updated_at': datetime.utcnow(),
+            }, synchronize_session=False)
         revoked.append(cat)
 
     if errors and not revoked:

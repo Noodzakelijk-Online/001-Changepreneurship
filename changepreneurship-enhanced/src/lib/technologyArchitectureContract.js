@@ -1,0 +1,16 @@
+export const TECHNOLOGY_ARCHITECTURE_AREAS = ['purpose_and_scope','design_and_dependencies','data_and_integration','delivery_and_operation','review_and_connections']
+export const TECHNOLOGY_ARCHITECTURE_AREA_LABELS = {
+  purpose_and_scope:['Purpose and scope','Doel en reikwijdte'], design_and_dependencies:['Design and dependencies','Ontwerp en afhankelijkheden'],
+  data_and_integration:['Information and integration','Informatie en integratie'], delivery_and_operation:['Delivery and operation','Uitvoering en beheer'],
+  review_and_connections:['Review and connections','Evaluatie en verbanden']
+}
+export const TECHNOLOGY_ARCHITECTURE_STATES = ['unknown','planned','reported_in_place','needs_change','mixed','not_applicable']
+const stateLabels={unknown:['Not established','Nog niet vastgesteld'],planned:['Planned','Gepland'],reported_in_place:['Reported in place','Gemeld als aanwezig'],needs_change:['Change needed','Aanpassing nodig'],mixed:['Mixed report','Gemengd beeld'],not_applicable:['Not applicable','Niet van toepassing']}
+export const TECHNOLOGY_ARCHITECTURE_ENUMS=Object.fromEntries(TECHNOLOGY_ARCHITECTURE_AREAS.map(area=>[`${area}_state`,Object.fromEntries(TECHNOLOGY_ARCHITECTURE_STATES.map(state=>[state,stateLabels[state]]))]))
+export const TECHNOLOGY_ARCHITECTURE_FIELD_NAMES={
+  technology_outcomes:['Technology outcomes','Technologiedoel'],system_scope:['Systems in scope','Systemen binnen scope'],users_and_service_boundaries:['Users and service boundaries','Gebruikers en servicegrenzen'],technical_constraints:['Technical constraints','Technische randvoorwaarden'],
+  system_components:['Main system components','Belangrijkste systeemonderdelen'],architecture_choices:['Architecture choices','Architectuurkeuzes'],design_rationale:['Reason for the design','Reden voor het ontwerp'],technical_standards:['Relevant standards or conventions','Relevante standaarden of afspraken'],critical_dependencies:['Critical technical dependencies','Kritieke technische afhankelijkheden'],
+  system_integrations:['Systems that need to connect','Systemen die moeten koppelen'],data_flows_and_boundaries:['Information exchanged and boundaries','Uitgewisselde informatie en grenzen'],information_responsibilities:['Who is responsible for information','Wie verantwoordelijk is voor informatie'],interoperability_needs:['Interoperability needs','Benodigde uitwisselbaarheid'],technology_partners:['Technology partners or providers','Technologiepartners of leveranciers'],
+  hosting_and_environment_choices:['Where systems will run','Waar systemen draaien'],release_and_change_approach:['Release and change approach','Aanpak voor releases en wijzigingen'],operational_observability:['How operational issues are noticed','Hoe operationele problemen zichtbaar worden'],support_and_maintenance:['Support and maintenance','Ondersteuning en onderhoud'],continuity_assumptions:['Continuity assumptions','Aannames over continuïteit'],
+  technology_cost_context:['Technology cost context','Kostencontext van technologie'],technical_debt_and_tradeoffs:['Known design compromises','Bekende ontwerpcompromissen'],technology_risks_and_constraints:['Technology risks and constraints','Technologierisico’s en beperkingen'],architecture_review_triggers:['When this design should be reviewed','Wanneer dit ontwerp opnieuw beoordeeld moet worden']
+}

@@ -56,7 +56,7 @@ export function buildResumeImportFeedback(result) {
       tone: 'success',
       title: 'Resume analysis saved',
       message: 'The extracted signals and analysis are now stored in your profile.',
-      nextAction: 'Review Current Role and Years of Experience, then select Save Changes to keep any suggested profile edits.',
+      nextAction: 'Review Extracted Signals and Analysis Summary below before using them in your venture decisions. No extra profile save is needed for this import.',
       clearFile: true,
     })
   }
@@ -72,7 +72,7 @@ export function buildResumeImportFeedback(result) {
       tone: 'error',
       title: 'Sign in before importing',
       message: 'Your session ended before the resume could be processed.',
-      nextAction: 'Sign in again, return to Profile Settings, and choose the file again.',
+      nextAction: 'Sign in again, return to Your background, and choose the file again.',
       requiresManualAction: true,
       clearFile: true,
     })

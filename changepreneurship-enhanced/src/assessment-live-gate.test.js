@@ -16,3 +16,9 @@ test('a live gate revocation replaces an already-open phase form', () => {
   assert.match(appSource, /if \(activeBlockedPhaseId\) \{/)
   assert.match(appSource, /phaseId=\{activeBlockedPhaseId\}/)
 })
+
+test('a delayed canonical unlock reopens only the current blocked route', () => {
+  assert.match(appSource, /requestedPhaseId !== blockedPhaseId \|\| !gatesLoaded/)
+  assert.match(appSource, /isPhaseAccessible\(phaseGates, blockedPhaseId, gatesLoaded\)[\s\S]*openPhase\(blockedPhaseId\)/)
+  assert.match(appSource, /\[blockedPhaseId, requestedPhaseId, gatesLoaded, phaseGates\]/)
+})

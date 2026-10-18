@@ -118,8 +118,15 @@ def seed_demo_full():
             value_proposition='Detect delivery risks early and reduce coordination overhead.',
             venture_type='FOR_PROFIT',
             founder_motivation_summary='Build a practical operating system for healthy remote teams.',
-            assumptions=[],
-            open_questions=[],
+            assumptions=[{
+                'id': 'demo-full-willingness-to-pay',
+                'claim': 'Distributed SaaS teams will pay for earlier delivery-risk signals.',
+                'status': 'UNTESTED',
+            }],
+            open_questions=[{
+                'id': 'demo-full-buying-owner',
+                'question': 'Who owns the budget for delivery-risk tooling?',
+            }],
             status='VALIDATED',
             deliverable_status='APPROVED',
             confidence_score=82,

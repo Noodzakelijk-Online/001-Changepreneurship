@@ -20984,16 +20984,16 @@ If a user’s answers are internally contradictory, the platform must flag the i
 A user finishes all 7 phases. What happens next? Does the platform stay engaged? Is there a Phase 8?
 When a user completes all 7 phases, the platform should not simply produce a final report and disengage. The first 7 phases are designed to clarify the user’s business idea, assess its realism, identify risks, understand the user’s personal context, and define a structured direction.
 However, completing the first 7 phases does not mean the business is now operational. It means the foundation has been created.
-After Phase 7, the platform should transition into Phase 8: Personalized Business Operations.
-Phase 8 is the implementation and operations phase. Its purpose is to build the practical business components the user needs and to help run the business as much as possible through structured workflows, personalized tools, and permission-based automation.
-In Phase 8, the platform should start functioning like a personalized, lightweight ERP system. It should help the user manage tasks, clients, leads, documents, invoices, follow-ups, communication, internal processes, deadlines, and recurring routines. Unlike a traditional ERP system, this operational layer should be built around the user’s specific business idea, personal constraints, skills, goals, budget, preferred working style, and risk tolerance.
-Phase 8 may include the creation of business documents, client records, task boards, workflows, financial overviews, proposal templates, intake forms, standard operating procedures, email templates, dashboards, and automation rules. The platform should also help identify repetitive manual work and suggest ways to automate it.
+After Phase 7, the platform should transition into Personalized Business Operations, a post-journey operating layer rather than an eighth core phase.
+This operating layer helps build the practical business components the user needs and run the business through structured workflows, personalized tools, and permission-based automation.
+It may function like a personalized, lightweight ERP system. It should help the user manage tasks, clients, leads, documents, invoices, follow-ups, communication, internal processes, deadlines, and recurring routines. Unlike a traditional ERP system, this operational layer should be built around the user’s specific business idea, personal constraints, skills, goals, budget, preferred working style, and risk tolerance.
+The operating layer may include the creation of business documents, client records, task boards, workflows, financial overviews, proposal templates, intake forms, standard operating procedures, email templates, dashboards, and automation rules. The platform should also help identify repetitive manual work and suggest ways to automate it.
 Where the user gives permission, the platform may automate certain tasks. However, automation must be permission-based and traceable. The platform should not send emails, issue invoices, make legal commitments, spend money, submit forms, or take sensitive actions without the appropriate level of user consent. The user should be able to decide whether the platform may only suggest actions, prepare drafts, execute after approval, or automatically perform certain predefined low-risk workflows.
-Phase 8 should therefore not be treated as an optional afterthought. It is the bridge between business planning and business execution. Without Phase 8, the platform may help the user create a good idea, but still leave them with the burden of organizing, administrating, following up, and executing everything manually.
-The purpose of Phase 8 is to reduce that burden.
-The platform should preserve the result of the first 7 phases as the strategic foundation, then use that foundation to build and operate the user’s personalized business system. Over time, Phase 8 should continue to adapt as the business changes, new information becomes available, and the user’s needs evolve.
+Personalized Business Operations must not be treated as an optional afterthought. It is the bridge between business planning and business execution. Without this operating layer, the platform may help the user create a good idea, but still leave them with the burden of organizing, administrating, following up, and executing everything manually.
+The purpose of the operating layer is to reduce that burden.
+The platform should preserve the result of the seven core phases as the strategic foundation, then use that foundation to build and operate the user’s personalized business system. Over time, this layer should continue to adapt as the business changes, new information becomes available, and the user’s needs evolve.
 In short:
-The first 7 phases help define the business. Phase 8 helps build and run it.
+The seven core phases help define the business. Personalized Business Operations helps build and run it afterward.
 	 
  
 9.5
@@ -21038,7 +21038,7 @@ This archive may include:
                                                                                                                                        * financial estimates
                                                                                                                                        * validation results
                                                                                                                                        * automation rules
-                                                                                                                                       * operational components from Phase 8
+                                                                                                                                       * components created in Personalized Business Operations
 By archiving the old idea, the platform preserves traceability. This is important because the user may later want to understand why they abandoned an idea, reuse part of it, compare it with a new idea, or return to it.
 The default behavior should therefore be:
 Starting over creates a new business track while preserving the old business track in archive form.
@@ -21094,9 +21094,9 @@ However, deletion should be deliberate because it may remove valuable context pe
 For example, the platform could warn:
 “Deleting this business track will permanently remove the phase answers, reports, decisions, documents, and operational setup connected to this idea. Your general user profile will remain unless you also choose to reset it.”
 This protects the user from accidentally destroying useful information.
-Phase 8 History Needs Special Treatment
-Phase 8 may contain operational components, automations, client records, documents, invoices, task boards, workflows, and permission settings. This history is more sensitive than earlier planning phases.
-When starting over, Phase 8 components should be reviewed carefully.
+Personalized Business Operations History Needs Special Treatment
+The post-journey operating layer may contain operational components, automations, client records, documents, invoices, task boards, workflows, and permission settings. This history is more sensitive than earlier planning phases.
+When starting over, operating-layer components should be reviewed carefully.
 The platform should ask what should happen to:
                                                                                                                                        * Active automations
                                                                                                                                        * Client or lead records
@@ -21111,7 +21111,7 @@ The platform should ask what should happen to:
 The platform should not automatically keep running automations from an abandoned business idea.
 For example, if the user starts over, the platform should not continue sending follow-up emails, payment reminders, or task updates related to the old business unless the user explicitly keeps them active.
 A safe rule would be:
-When a business idea is archived, all Phase 8 automations linked only to that idea should be paused by default, unless the user chooses to keep them active.
+When a business idea is archived, all operational automations linked only to that idea should be paused by default, unless the user chooses to keep them active.
 The Platform Should Use Old History as Learning, Not as a Cage
 The previous idea should not be treated as a failure. It should become useful learning material.
 The platform can use the old history to help the user improve the new idea by identifying patterns such as:

@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a reproducible problem without sharing private or production data.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include passwords, tokens, real founder/customer information, database files, or production logs. Use synthetic examples. For security vulnerabilities, use the private reporting instructions in SECURITY.md instead."
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue, impact, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use a local or synthetic account and data; include the smallest safe example.
+      placeholder: "1. ...\n2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Include the app version or commit if known; omit private identifiers.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include relevant operating system, browser, or deployment details without identifiers or secrets.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted error details
+      description: Paste only the minimum necessary excerpt after removing tokens, personal information, and private data.
