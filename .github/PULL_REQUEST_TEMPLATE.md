@@ -1,32 +1,17 @@
-## What changed
+## Summary
 
-<!-- Summarize the user-visible or operational change. -->
+Describe the change and the problem it solves.
 
-## Why
+## Related issue
 
-<!-- Explain the problem this change solves. -->
+Link an issue, if applicable.
 
-## Linked issue
+## Verification
 
-Closes #
+List the checks you ran and their results. If you could not run a relevant check, explain why.
 
-<!-- Link the issue. If there is no issue, explain why this change is needed. -->
+## Risk and data
 
-## How tested
-
-<!-- List commands and relevant outcomes. For each new test, state what regression it would catch. -->
-
-## Review checklist
-
-- [ ] A reviewer can explain what failure each new test would catch; tests without a meaningful failure case are not counted as coverage.
-- [ ] The PR title and commit subjects follow Conventional Commits.
-- [ ] This does not introduce a second implementation of an existing system. If it does, the existing implementation and reason for not extending it are documented above.
-- [ ] Relevant security, privacy, billing, migration, and rollback implications are documented.
-- [ ] Generated build output and local data are not included unless explicitly required.
-
-## AI assistance
-
-- [ ] AI-generated or AI-assisted: yes
-- [ ] AI-generated or AI-assisted: no
-
-<!-- Select exactly one. -->
+- [ ] I have not added secrets, credentials, or private user data.
+- [ ] I considered security, privacy, compatibility, and data migration impacts.
+- [ ] I updated relevant documentation.
