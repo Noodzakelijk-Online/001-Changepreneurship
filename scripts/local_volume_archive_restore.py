@@ -24,8 +24,12 @@ import tarfile
 import time
 from typing import Any
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+try:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+except ImportError:  # Legacy DPAPI archives need only the standard library.
+    InvalidTag = None  # type: ignore[assignment,misc]
+    AESGCM = None  # type: ignore[assignment,misc]
 
 
 MAGIC = b"CP-DPAPI-VOLUME-ARCHIVE\x00\x01"
@@ -151,6 +155,11 @@ def _reconstruct_key(share_a: str, share_b: str) -> bytes:
 
 
 def _decrypt_portable_payload(encrypted: bytes, share_a: str, share_b: str) -> bytes:
+    if AESGCM is None:
+        raise RuntimeError(
+            "Portable AES-GCM restore requires cryptography; install "
+            "scripts/requirements-local-volume-archive.txt."
+        )
     minimum_length = len(PORTABLE_MAGIC) + AES_GCM_NONCE_SIZE + AES_GCM_TAG_SIZE
     if not encrypted.startswith(PORTABLE_MAGIC) or len(encrypted) < minimum_length:
         raise ValueError("The portable archive header is invalid or truncated.")
