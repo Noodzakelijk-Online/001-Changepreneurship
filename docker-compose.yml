@@ -18,7 +18,7 @@ services:
       - postgres_data:/var/lib/postgresql
       - ./scripts/postgres18-volume-preflight.sh:/scripts/postgres18-volume-preflight.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"${POSTGRES_USER}\" -d \"${POSTGRES_DB}\" && { test ! -f /var/lib/postgresql/data/pgdata/PG_VERSION || test -f \"$PGDATA/.changepreneurship-postgres18-migration-complete\"; }"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" && { test ! -f /var/lib/postgresql/data/pgdata/PG_VERSION || test -f \"$$PGDATA/.changepreneurship-postgres18-migration-complete\"; }"]
       interval: 10s
       timeout: 5s
       retries: 5
