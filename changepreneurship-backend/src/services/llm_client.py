@@ -8,6 +8,7 @@ from src.utils.llm_audit_logger import LLMAuditLogger
 from src.utils.llm_cache import LLMCache
 from src.utils.operator_safety_stop import AI_PROVIDER, require_capability_enabled
 from src.utils.production_config import is_production_environment
+from src.services.ai_guardrails import AIGuardrails
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,8 @@ class LLMClient:
         primary = self.provider_chain[0] if self.provider_chain else self.provider
         cached_response = self.cache.get(primary, self.model, prompt, system)
         if cached_response:
+            if not self._output_passes_guardrails(cached_response):
+                return ""
             return cached_response
 
         # Log request
@@ -136,6 +139,15 @@ class LLMClient:
                 logger.info(f"[LLM] Trying provider: {provider}")
                 response = self._try_provider(provider, prompt, system, options)
                 if response:
+                    if not self._output_passes_guardrails(response):
+                        latency_ms = int((time.time() - start_time) * 1000)
+                        self.audit_logger.log_response(
+                            request_id=request_id,
+                            response_text="",
+                            latency_ms=latency_ms,
+                            error="AI_OUTPUT_BLOCKED",
+                        )
+                        return ""
                     # Cache only successful responses
                     self.cache.set(
                         provider=provider,
@@ -180,6 +192,18 @@ class LLMClient:
             error=error_msg
         )
         return ""
+
+    @staticmethod
+    def _output_passes_guardrails(response: str) -> bool:
+        """Reject flagged model output before it can enter cache or callers."""
+        if not isinstance(response, str):
+            logger.warning("[LLM] Non-text provider output blocked")
+            return False
+        passed, _flags = AIGuardrails().check_output(
+            response,
+            task_type="llm_client",
+        )
+        return passed
 
     def _try_provider(self, provider: str, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
         if provider != "mock":

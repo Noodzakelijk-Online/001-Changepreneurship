@@ -322,6 +322,64 @@ class ProfessionalReviewService:
         return self.detect(combined)
 
     @staticmethod
+    def _founder_blocker_text(blocker: Any) -> str:
+        """Extract only canonical, privacy-safe text from a founder blocker."""
+        if isinstance(blocker, str):
+            return blocker.strip()
+        if not isinstance(blocker, dict):
+            return ''
+        return ' '.join(
+            value.strip()
+            for key in ('reason', 'unlock_condition', 'message')
+            if isinstance((value := blocker.get(key)), str) and value.strip()
+        )
+
+    def detect_for_user(self, user_id: int) -> dict[str, Any]:
+        """Detect from the authenticated user's latest canonical venture data.
+
+        Database errors deliberately propagate. Callers that gate export must
+        fail closed rather than interpret unavailable data as an unregulated
+        venture.
+        """
+        from src.models.founder_profile import FounderReadinessProfile
+        from src.models.venture_record import VentureRecord
+
+        text_parts = []
+        profile = (
+            FounderReadinessProfile.query
+            .filter_by(user_id=user_id, is_latest=True)
+            .first()
+        )
+        if profile:
+            text_parts.extend(
+                text
+                for blocker in (profile.active_blockers or [])
+                if (text := self._founder_blocker_text(blocker))
+            )
+
+        venture = (
+            VentureRecord.query
+            .filter_by(user_id=user_id, is_active=True)
+            .order_by(VentureRecord.version.desc(), VentureRecord.id.desc())
+            .first()
+        )
+        if venture:
+            for field in (
+                'idea_raw',
+                'idea_clarified',
+                'problem_statement',
+                'target_user_hypothesis',
+                'value_proposition',
+                'venture_type',
+                'founder_motivation_summary',
+            ):
+                value = getattr(venture, field, None)
+                if isinstance(value, str) and value.strip():
+                    text_parts.append(value.strip())
+
+        return self.detect(' '.join(text_parts))
+
+    @staticmethod
     def _not_regulated() -> dict[str, Any]:
         return {
             'is_regulated': False,

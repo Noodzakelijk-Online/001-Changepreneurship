@@ -12,6 +12,7 @@ from src.services.phase6_business_dev_service import (
 from src.services.phase7_prototype_service import (
     REQUIRED_FOR_SUBMIT as PHASE7_REQUIRED_FOR_SUBMIT,
 )
+from src.services.sector_taxonomy import SECTOR_IDS
 
 
 MAX_CURRENT_RESPONSE_TEXT_CHARS = 10_000
@@ -90,6 +91,7 @@ PHASE_RESPONSE_CONTRACTS = {
             'minimum': 1,
             'maximum': 10,
         },
+        'sector_family': _choice(*sorted(SECTOR_IDS)),
     },
     'market_research': {
         'competitor-identification': {
@@ -142,6 +144,22 @@ PHASE_RESPONSE_CONTRACTS = {
             'advertising', 'freemium',
         ),
         'financial-projections': _text(),
+        'venture-financial-model': {
+            'kind': 'venture_financial_model',
+            'required': False,
+            'fields': frozenset({
+                'starting_cash_available',
+                'year_1_revenue', 'year_1_costs',
+                'year_2_revenue', 'year_2_costs',
+                'year_3_revenue', 'year_3_costs',
+            }),
+        },
+        'risk-register': {
+            'kind': 'risk_register',
+            'required': False,
+            'maximum': 10,
+            'fields': frozenset({'risk', 'likelihood', 'impact', 'mitigation'}),
+        },
         'funding-strategy': _choice(
             'bootstrap', 'friends-family', 'angel-investors',
             'venture-capital', 'bank-loan', 'crowdfunding',
@@ -230,7 +248,11 @@ PHASE_RESPONSE_CONTRACTS = {
 PHASE_REQUIRED_QUESTION_IDS = {
     'idea_discovery': tuple(PHASE_RESPONSE_CONTRACTS['idea_discovery']),
     'market_research': tuple(PHASE_RESPONSE_CONTRACTS['market_research']),
-    'business_pillars': tuple(PHASE_RESPONSE_CONTRACTS['business_pillars']),
+    'business_pillars': tuple(
+        question_id
+        for question_id, contract in PHASE_RESPONSE_CONTRACTS['business_pillars'].items()
+        if contract.get('required', True)
+    ),
     'product_concept_testing': tuple(PHASE5_REQUIRED_FOR_SUBMIT),
     'business_development': tuple(PHASE6_REQUIRED_FOR_SUBMIT),
     'business_prototype_testing': tuple(PHASE7_REQUIRED_FOR_SUBMIT),
@@ -292,6 +314,42 @@ def current_response_domain_error(phase_id, question_id, value):
             return 'answer must be a whole-number input'
         if number < contract['minimum']:
             return f"answer must be at least {contract['minimum']}"
+        return None
+
+    if kind == 'venture_financial_model':
+        if not isinstance(value, dict) or set(value) - contract['fields']:
+            return 'financial model must contain only supported venture inputs'
+        for amount in value.values():
+            if amount in (None, ''):
+                continue
+            if isinstance(amount, bool):
+                return 'financial model amounts must be non-negative numbers'
+            try:
+                number = float(amount)
+            except (TypeError, ValueError, OverflowError):
+                return 'financial model amounts must be non-negative numbers'
+            if number < 0 or number != number or number == float('inf'):
+                return 'financial model amounts must be finite and non-negative'
+        return None
+
+    if kind == 'risk_register':
+        if not isinstance(value, list) or len(value) > contract['maximum']:
+            return 'risk register must contain no more than 10 entries'
+        for entry in value:
+            if not isinstance(entry, dict) or set(entry) != contract['fields']:
+                return 'risk entries must contain risk, likelihood, impact, and mitigation'
+            for field in ('risk', 'mitigation'):
+                text = entry[field]
+                if text not in (None, '') and (
+                    not isinstance(text, str) or len(text) > MAX_CURRENT_RESPONSE_TEXT_CHARS
+                ):
+                    return 'risk descriptions and mitigations must be bounded text'
+            for field in ('likelihood', 'impact'):
+                score = entry[field]
+                if score in (None, ''):
+                    continue
+                if not isinstance(score, str) or not score.isascii() or not score.isdigit() or not 1 <= int(score) <= 5:
+                    return 'risk likelihood and impact must be whole numbers from 1 to 5'
         return None
 
     if kind == 'choice':

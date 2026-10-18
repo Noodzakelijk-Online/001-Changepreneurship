@@ -185,6 +185,13 @@ def test_start_new_venture_preserves_founder_phase_without_venture_assessments(
         assert ventures[0].id == old_venture_id
         assert ventures[0].status == 'ARCHIVED'
         assert ventures[1].idea_raw == 'next venture'
+        from src.models.vos_records import IdeaRecord
+        idea_history = IdeaRecord.query.filter_by(
+            user_id=user_id,
+            venture_id=ventures[1].id,
+        ).one()
+        assert idea_history.source_label == 'NEW_VENTURE'
+        assert idea_history.snapshot['idea_raw'] == 'next venture'
         assert db.session.get(Assessment, founder_assessment_id) is not None
         assert db.session.get(FounderReadinessProfile, founder_profile_id) is not None
 

@@ -22,7 +22,7 @@ from src.models.mvp_logic import (
     VentureConnectionMode,
 )
 from src.models.venture import Venture
-from src.services.mvp_policies import SpendingCapService
+from src.services.mvp_policies import AIBoundaryPolicy, SpendingCapService
 
 
 def _owner_context(name):
@@ -501,6 +501,17 @@ def test_evidence_only_validates_the_linked_claim(app, client):
     assert unrelated_ai.get_json()["ai_boundary_check"]["violations"] == [
         "no_validated_claims_without_evidence"
     ]
+
+
+def test_ai_boundary_ignores_structural_field_names_without_claim_text():
+    result = AIBoundaryPolicy().evaluate_generated_action(
+        user_id=7,
+        venture_id=None,
+        action_payload={"competitors_validated": 3},
+    )
+
+    assert result["allowed"] is True
+    assert result["violations"] == []
 
 
 @pytest.mark.parametrize(

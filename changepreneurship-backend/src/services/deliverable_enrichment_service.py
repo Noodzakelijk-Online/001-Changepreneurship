@@ -20,6 +20,19 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 # ── Status vocabulary (CEO Section 5) ────────────────────────────────────────
+CANONICAL_DELIVERABLE_STATUSES = frozenset({
+    'SPECULATIVE',
+    'DRAFT',
+    'CURRENT',
+    'NEEDS_REVIEW',
+    'OUTDATED',
+    'APPROVED',
+    'EXTERNAL_READY',
+    'BLOCKED',
+    'SUPERSEDED',
+    'ARCHIVED',
+})
+
 _STATUS_VOCAB = {
     'MISSING':       'SPECULATIVE',   # no deliverable generated yet
     'INTERNAL':      'SPECULATIVE',   # alias for MISSING
@@ -33,7 +46,19 @@ _STATUS_VOCAB = {
     'BLOCKED':       'BLOCKED',
     'SUPERSEDED':    'SUPERSEDED',
     'ARCHIVED':      'ARCHIVED',
+    # Legacy database values are presented through the canonical taxonomy.
+    'STALE':         'OUTDATED',
+    'INVALIDATED':   'OUTDATED',
 }
+
+
+def normalize_deliverable_status(status: str | None) -> str:
+    """Map persisted/legacy labels to the ten-value founder-facing status set."""
+    normalized = str(status or 'MISSING').strip().upper()
+    mapped = _STATUS_VOCAB.get(normalized)
+    if mapped in CANONICAL_DELIVERABLE_STATUSES:
+        return mapped
+    return normalized if normalized in CANONICAL_DELIVERABLE_STATUSES else 'NEEDS_REVIEW'
 
 # ── Per-phase export options (static) ────────────────────────────────────────
 _EXPORT_OPTIONS = {
@@ -140,7 +165,7 @@ class DeliverableEnrichmentService:
                       getattr(rec, 'blueprint_data', None) or {}
 
         raw_status = getattr(rec, 'deliverable_status', 'DRAFT') if rec else 'MISSING'
-        ceo_status = _STATUS_VOCAB.get(raw_status, raw_status)
+        ceo_status = normalize_deliverable_status(raw_status)
 
         confidence_score = getattr(rec, 'confidence_score', None) if rec else None
         evidence_count = getattr(rec, 'evidence_count_at_generation', 0) if rec else 0

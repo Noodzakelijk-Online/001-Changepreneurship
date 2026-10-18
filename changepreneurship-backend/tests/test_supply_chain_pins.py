@@ -45,6 +45,33 @@ def _reference(match):
     return match.group(1).strip("'\"")
 
 
+def test_container_publish_scans_and_pushes_the_same_built_images():
+    workflow = (WORKFLOW_ROOT / "docker-publish.yml").read_text(encoding="utf-8")
+    publish_job = workflow.split("\n  publish:\n", maxsplit=1)[1]
+
+    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in publish_job
+    assert "needs: [scan-backend, scan-frontend]" in publish_job
+    assert publish_job.count("uses: docker/build-push-action@") == 1
+    assert "load: true" in publish_job
+    assert "push: false" in publish_job
+    assert "push: true" not in publish_job
+
+    build_at = publish_job.index("- name: Build image for final scan")
+    scan_at = publish_job.index("- name: Scan image for critical vulnerabilities")
+    login_at = publish_job.index("- name: Authenticate to GitHub Container Registry")
+    publish_at = publish_job.index("- name: Publish SHA and latest tags")
+    assert build_at < scan_at < login_at < publish_at
+
+    publish_step = publish_job[publish_at:]
+    assert 'docker image tag "$source_image" "${target_image}:${GITHUB_SHA}"' in publish_step
+    assert 'docker image tag "$source_image" "${target_image}:latest"' in publish_step
+    assert 'docker image push "${target_image}:${GITHUB_SHA}"' in publish_step
+    assert 'docker image push "${target_image}:latest"' in publish_step
+    assert "docker/build-push-action@" not in publish_step
+    assert "image: backend" in publish_job
+    assert "image: frontend" in publish_job
+
+
 def test_all_github_actions_use_immutable_commit_shas():
     workflow_files = sorted({
         *WORKFLOW_ROOT.glob("*.yml"),

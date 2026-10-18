@@ -4,17 +4,23 @@
 import React, { useState, useEffect } from 'react'
 import apiService from '../services/api'
 import { Shield, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
+import { useI18n } from '../contexts/I18nContext'
+import { Link } from 'react-router'
 
 const CATEGORIES = [
-  { key: 'ASSESSMENT_DATA',   label: 'Assessment Data',     desc: 'Required to save your assessment responses',  required: true },
-  { key: 'AI_PROCESSING',     label: 'AI Processing',       desc: 'Allows AI to analyse your data for insights',  required: false },
-  { key: 'BENCHMARK_SHARING', label: 'Benchmark Sharing',   desc: 'Contribute anonymised data to cohort benchmarks', required: false },
-  { key: 'EXTERNAL_OUTREACH', label: 'External Outreach',   desc: 'Allow the platform to draft outreach on your behalf', required: false },
-  { key: 'ACCOUNT_CONNECTION',label: 'Account Connections', desc: 'Connect external platforms (email, MicroMentor)', required: false },
-  { key: 'SENSITIVE_DATA',    label: 'Sensitive Data',      desc: 'Store sensitive health/financial context for better routing', required: false },
+  { key: 'ASSESSMENT_DATA', label: 'consent.assessment', required: true },
+  { key: 'AI_PROCESSING', label: 'consent.ai', required: false },
+  { key: 'BENCHMARK_SHARING', label: 'consent.benchmark', required: false },
+  { key: 'EXTERNAL_OUTREACH', label: 'consent.outreach', required: false },
+  { key: 'ACCOUNT_CONNECTION', label: 'consent.connections', required: false },
+  { key: 'SENSITIVE_DATA', label: 'consent.sensitive', required: false },
+  { key: 'LONGITUDINAL_OUTCOME_FOLLOWUP', label: 'consent.followup', required: false, notice: true },
+  { key: 'OUTCOME_INSOLVENCY_REPORTING', label: 'consent.insolvency', required: false, notice: true },
+  { key: 'OUTCOME_AGGREGATE_SHARING', label: 'consent.aggregate', required: false, notice: true },
 ]
 
 export default function ConsentSettingsPage() {
+  const { t } = useI18n()
   const [status, setStatus]   = useState({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving]   = useState('')
@@ -32,12 +38,20 @@ export default function ConsentSettingsPage() {
     const endpoint = currentlyGranted ? '/v1/consent/revoke' : '/v1/consent/grant'
     const res = await apiService.request(endpoint, {
       method: 'POST',
-      body: JSON.stringify({ categories: [key] }),
+      body: JSON.stringify({
+        categories: [key],
+        ...(key === 'OUTCOME_INSOLVENCY_REPORTING' ? { consent_text_version: 'insolvency-v1' } : {}),
+      }),
     })
     setSaving('')
     if (res.success) {
       setStatus(prev => ({ ...prev, [key]: !currentlyGranted }))
-      setMsg(`${key.replace(/_/g, ' ')} ${!currentlyGranted ? 'granted' : 'revoked'}.`)
+      setMsg(t('consent.saved', {
+        category: t(`${CATEGORIES.find((category) => category.key === key)?.label}.label`),
+        state: t(!currentlyGranted ? 'consent.granted' : 'consent.revoked'),
+      }))
+    } else {
+      setMsg(t('consent.saveFailed'))
     }
   }
 
@@ -49,8 +63,8 @@ export default function ConsentSettingsPage() {
             <Shield className="h-5 w-5 text-blue-400" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white">Privacy & Consent</h1>
-            <p className="text-sm text-slate-500">Control how your data is used</p>
+            <h1 className="text-xl font-bold text-white">{t('consent.title')}</h1>
+            <p className="text-sm text-slate-500">{t('consent.subtitle')}</p>
           </div>
         </div>
 
@@ -61,15 +75,18 @@ export default function ConsentSettingsPage() {
         ) : (
           <div className="space-y-2">
             {CATEGORIES.map(cat => {
-              const granted = status[cat.key] === true || status[cat.key] === 'GRANTED'
+              const categoryStatus = status[cat.key]
+              const granted = categoryStatus === true || categoryStatus === 'GRANTED' || categoryStatus?.granted === true
               return (
                 <div key={cat.key} className="flex items-start gap-3 rounded-xl border border-white/8 bg-white/[0.03] p-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-0.5">
-                      <p className="text-sm font-medium text-white">{cat.label}</p>
-                      {cat.required && <span className="text-[10px] text-slate-600 bg-white/5 border border-white/8 px-1.5 py-0.5 rounded-full">Required</span>}
+                    <p className="text-sm font-medium text-white">{t(`${cat.label}.label`)}</p>
+                      {cat.required && <span className="text-[10px] text-slate-600 bg-white/5 border border-white/8 px-1.5 py-0.5 rounded-full">{t('consent.required')}</span>}
                     </div>
-                    <p className="text-xs text-slate-500">{cat.desc}</p>
+                    <p className="text-xs text-slate-500">{t(`${cat.label}.desc`)}</p>
+                    {cat.notice && <p className="mt-2 text-xs text-amber-300/80">{t(`${cat.label}.notice`)}</p>}
+                    {cat.key === 'LONGITUDINAL_OUTCOME_FOLLOWUP' && <Link to="/outcome-follow-up" className="mt-2 inline-flex text-xs font-medium text-cyan-300 underline underline-offset-2 hover:text-cyan-200">{t('consent.followup.startLink')}</Link>}
                   </div>
                   <button
                     onClick={() => toggle(cat.key, granted)}
@@ -82,8 +99,8 @@ export default function ConsentSettingsPage() {
                   >
                     {saving === cat.key
                       ? <Loader2 className="h-3 w-3 animate-spin" />
-                      : granted ? <><CheckCircle2 className="h-3 w-3" /> Granted</>
-                      : <><XCircle className="h-3 w-3" /> Revoked</>}
+                      : granted ? <><CheckCircle2 className="h-3 w-3" /> {t('consent.granted')}</>
+                      : <><XCircle className="h-3 w-3" /> {t('consent.revoked')}</>}
                   </button>
                 </div>
               )

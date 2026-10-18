@@ -7,9 +7,9 @@ connections yet.
 
 from flask import Blueprint, jsonify, request
 
-from src.models.mvp_infrastructure import FounderReadinessProfile
-from src.services.action_engine import ActionEngine
+from src.models.mvp_infrastructure import FounderReadinessProfile, Venture
 from src.services.mentor_source_router import MentorSourceRouter
+from src.services.user_action_service import UserActionService, UserFitActionBlocked
 from src.utils.auth import verify_session_token
 
 mentor_sources_bp = Blueprint("mentor_sources", __name__)
@@ -75,26 +75,56 @@ def recommend_sources():
 
 @mentor_sources_bp.route("/propose-outreach", methods=["POST"])
 def propose_mentor_outreach():
-    """Create a mentor outreach UserAction from a selected mentor source."""
+    """Create a non-sending mentor-preparation action in the canonical lifecycle."""
     user, error_response = _current_user_or_error()
     if error_response:
         return error_response
 
     data = request.get_json() or {}
+    venture_id = data.get('venture_id')
+    if venture_id is not None:
+        if isinstance(venture_id, bool) or not isinstance(venture_id, int):
+            return jsonify({'error': 'Venture not found'}), 404
+        venture = Venture.query.filter_by(id=venture_id, user_id=user.id).first()
+        if not venture:
+            return jsonify({'error': 'Venture not found'}), 404
+
     selected_source_key = data.get("selected_source_key") or "micromentor"
     payload = MentorSourceRouter().outreach_payload(
         selected_source_key=selected_source_key,
         user_goal=data.get("user_goal"),
     )
 
-    action = ActionEngine().propose_action(
-        user_id=user.id,
-        venture_id=data.get("venture_id"),
-        action_type="mentor_outreach",
-        title=f"Prepare outreach via {payload['mentor_source_name']}",
-        description="Mentor outreach is recommended as the next logical support step.",
-        proposed_content=payload,
-        external_platform=payload["mentor_source_key"],
-        estimated_cost=0.0,
-    )
-    return jsonify({"success": True, "action": action.to_dict(), "mentor_payload": payload}), 201
+    action_data = {
+        'mvp_venture_id': venture_id,
+        'mentor_outreach': payload,
+    }
+    service = UserActionService()
+    try:
+        action = service.propose_action(
+            user_id=user.id,
+            action_type='PREPARE_MENTOR_OUTREACH',
+            action_data=action_data,
+            rationale='Prepare a mentor outreach draft for the founder to review and send manually.',
+            title=f"Prepare outreach via {payload['mentor_source_name']}",
+            external_platform=payload['mentor_source_key'],
+            source='mvp_mentor',
+        )
+        status_code = 201
+    except UserFitActionBlocked:
+        return jsonify({
+            'error': 'This action is paused by your current venture guidance.',
+            'error_code': 'USER_FIT_ACTION_BLOCKED',
+        }), 409
+    except ValueError:
+        action = service.find_retry_action(
+            user.id, 'PREPARE_MENTOR_OUTREACH', action_data,
+        )
+        if not action:
+            return jsonify({'error': 'Mentor action could not be prepared'}), 409
+        status_code = 200
+    return jsonify({
+        'success': True,
+        'action': action.to_dict(),
+        'mentor_payload': payload,
+    }), status_code

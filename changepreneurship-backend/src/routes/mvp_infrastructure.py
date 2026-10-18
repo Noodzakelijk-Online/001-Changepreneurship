@@ -11,6 +11,7 @@ integrations yet:
 """
 
 import logging
+import math
 import os
 from datetime import datetime
 from flask import Blueprint, jsonify, request
@@ -31,10 +32,11 @@ from src.models.mvp_infrastructure import (
     UserAction,
     Venture,
 )
-from src.services.action_engine import ActionEngine, ActionStateError
+from src.models.user_action import UserAction as CanonicalUserAction
 from src.services.assessment_to_mvp_adapter import AssessmentToMVPAdapter
 from src.services.mvp_journey_orchestrator import MVPJourneyOrchestrator
 from src.services.path_decision_engine import PathDecisionEngine
+from src.services.user_action_service import UserActionService, UserFitActionBlocked
 from src.utils.auth import verify_session_token
 from src.utils.production_config import is_production_environment
 
@@ -65,6 +67,13 @@ def _get_user_action_or_404(action_id: int, user_id: int):
     return action, None
 
 
+def _legacy_action_mutation_retired():
+    return jsonify({
+        "error": "Legacy action mutations are retired; use /api/v1/actions.",
+        "error_code": "LEGACY_ACTION_MUTATION_RETIRED",
+    }), 410
+
+
 def _owned_reference_or_404(model, user_id: int, value, label: str):
     if value is None:
         return None, None
@@ -85,6 +94,46 @@ def _owned_reference_or_404(model, user_id: int, value, label: str):
     if record is None:
         return None, (jsonify({"error": f"{label} not found"}), 404)
     return record, None
+
+
+def _propose_canonical_mvp_action(
+    *,
+    user_id: int,
+    venture_id: int | None,
+    action_type: str,
+    title: str,
+    description: str | None = None,
+    proposed_content: dict | None = None,
+    external_platform: str | None = None,
+    external_account_id: int | None = None,
+    estimated_cost: float | None = None,
+    source: str = 'mvp_journey',
+):
+    """Create MVP recommendations through the single canonical action service."""
+    action_data = {
+        'mvp_venture_id': venture_id,
+        'recommended_action_payload': proposed_content or {},
+    }
+    if external_account_id is not None:
+        action_data['mvp_external_account_id'] = external_account_id
+    if estimated_cost is not None:
+        action_data['mvp_estimated_cost'] = estimated_cost
+    service = UserActionService()
+    try:
+        return service.propose_action(
+            user_id=user_id,
+            action_type=action_type,
+            action_data=action_data,
+            rationale=description or '',
+            external_platform=external_platform,
+            title=title,
+            source=source,
+        )
+    except ValueError:
+        retry = service.find_retry_action(user_id, action_type, action_data)
+        if retry:
+            return retry
+        raise
 
 
 def _paginate_collection(query, collection_key, *order_by):
@@ -119,48 +168,6 @@ def _paginate_collection(query, collection_key, *order_by):
         "has_next": page < pages,
         "has_previous": page > 1,
     }
-
-
-def _action_state_conflict(
-    user_id: int,
-    action_id: int,
-    operation: str,
-    error: ActionStateError,
-):
-    db.session.rollback()
-    logger.warning(
-        "MVP action transition rejected user_id=%s action_id=%s "
-        "operation=%s error_type=%s",
-        user_id,
-        action_id,
-        operation,
-        type(error).__name__,
-    )
-    return jsonify({
-        "error": "Action transition is not allowed in its current state",
-        "error_code": "ACTION_STATE_CONFLICT",
-    }), 409
-
-
-def _action_operation_failure(
-    user_id: int,
-    action_id: int,
-    operation: str,
-    error: Exception,
-):
-    db.session.rollback()
-    logger.error(
-        "MVP action operation failed user_id=%s action_id=%s "
-        "operation=%s error_type=%s",
-        user_id,
-        action_id,
-        operation,
-        type(error).__name__,
-    )
-    return jsonify({
-        "error": "Action operation failed",
-        "error_code": "ACTION_OPERATION_FAILED",
-    }), 500
 
 
 @mvp_bp.route("/journey-state", methods=["GET", "POST"])
@@ -199,7 +206,14 @@ def get_journey_state():
             venture_type=data.get("venture_type") or request.args.get("venture_type"),
             create_action=create_action,
         )
-        return jsonify({"success": True, "journey_state": state})
+        return jsonify({"success": True, "journey_state": _founder_journey_view(state)})
+    except UserFitActionBlocked:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "error": "This action is paused by your current venture guidance.",
+            "error_code": "USER_FIT_ACTION_BLOCKED",
+        }), 409
     except Exception as exc:
         db.session.rollback()
         logger.error(
@@ -208,6 +222,40 @@ def get_journey_state():
             type(exc).__name__,
         )
         return jsonify({"success": False, "error": "Internal server error"}), 500
+
+
+def _founder_journey_view(state):
+    """Allowlist the founder-facing journey view; keep engine diagnostics server-side."""
+    venture = state.get("venture") or {}
+    action = state.get("current_action") or {}
+    next_step = state.get("next_step_card") or {}
+    evidence = state.get("evidence_summary") or {}
+    assumptions = state.get("assumption_summary") or {}
+    risk = state.get("risk_summary") or {}
+    blocked = bool(next_step.get("blocked") or risk.get("is_hard_blocked"))
+
+    return {
+        "party_explanation": state.get("party_explanation"),
+        "mvp_status": {"label": (state.get("mvp_status") or {}).get("label")},
+        "venture": {
+            "id": venture.get("id"),
+            "name": venture.get("venture_name") or venture.get("name"),
+        },
+        "current_action": ({
+            "id": action.get("id"),
+            "title": action.get("title"),
+            "approval_status": action.get("approval_status"),
+        } if action else None),
+        "next_step_card": {
+            "title": next_step.get("title"),
+            "why_this_now": next_step.get("why_this_now"),
+            "blocked": blocked,
+            "unlock_condition": next_step.get("unlock_condition"),
+        },
+        "evidence_summary": {"message": evidence.get("message")},
+        "assumption_summary": {"message": assumptions.get("message")},
+        "risk_summary": {"is_hard_blocked": blocked},
+    }
 
 
 @mvp_bp.route("/bootstrap-from-assessment", methods=["POST"])
@@ -240,17 +288,25 @@ def bootstrap_from_assessment():
         }
 
         if create_action:
-            action = ActionEngine().propose_action(
+            action = _propose_canonical_mvp_action(
                 user_id=user.id,
                 venture_id=venture.id,
                 action_type=decision.next_action_type,
                 title=decision.recommended_action_title or "Recommended next action",
                 description=decision.explanation,
                 proposed_content=decision.recommended_action_payload or {},
+                source='mvp_bootstrap',
             )
             response["action"] = action.to_dict()
 
         return jsonify(response)
+    except UserFitActionBlocked:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "error": "This action is paused by your current venture guidance.",
+            "error_code": "USER_FIT_ACTION_BLOCKED",
+        }), 409
     except Exception as exc:
         db.session.rollback()
         logger.error(
@@ -376,14 +432,22 @@ def decide_next_step():
     response = {"success": True, "decision": decision.to_dict()}
 
     if create_action:
-        action = ActionEngine().propose_action(
-            user_id=user.id,
-            venture_id=venture_id,
-            action_type=decision.next_action_type,
-            title=decision.recommended_action_title or "Recommended next action",
-            description=decision.explanation,
-            proposed_content=decision.recommended_action_payload or {},
-        )
+        try:
+            action = _propose_canonical_mvp_action(
+                user_id=user.id,
+                venture_id=venture_id,
+                action_type=decision.next_action_type,
+                title=decision.recommended_action_title or "Recommended next action",
+                description=decision.explanation,
+                proposed_content=decision.recommended_action_payload or {},
+                source='mvp_decision',
+            )
+        except UserFitActionBlocked:
+            return jsonify({
+                "success": False,
+                "error": "This action is paused by your current venture guidance.",
+                "error_code": "USER_FIT_ACTION_BLOCKED",
+            }), 409
         response["action"] = action.to_dict()
 
     return jsonify(response)
@@ -445,6 +509,14 @@ def propose_action():
     data = request.get_json() or {}
     if not data.get("action_type") or not data.get("title"):
         return jsonify({"error": "action_type and title are required"}), 400
+    estimated_cost = data.get('estimated_cost')
+    if estimated_cost is not None and (
+        isinstance(estimated_cost, bool)
+        or not isinstance(estimated_cost, (int, float))
+        or not math.isfinite(estimated_cost)
+        or estimated_cost < 0
+    ):
+        return jsonify({"error": "estimated_cost must be a finite non-negative number"}), 400
     venture, error_response = _owned_reference_or_404(
         Venture, user.id, data.get("venture_id"), "Venture"
     )
@@ -459,19 +531,27 @@ def propose_action():
     if error_response:
         return error_response
 
-    action = ActionEngine().propose_action(
-        user_id=user.id,
-        venture_id=venture.id if venture else None,
-        action_type=data["action_type"],
-        title=data["title"],
-        description=data.get("description"),
-        proposed_content=data.get("proposed_content") or {},
-        external_platform=data.get("external_platform"),
-        external_account_id=(
-            external_connection.id if external_connection else None
-        ),
-        estimated_cost=data.get("estimated_cost"),
-    )
+    try:
+        action = _propose_canonical_mvp_action(
+            user_id=user.id,
+            venture_id=venture.id if venture else None,
+            action_type=data["action_type"],
+            title=data["title"],
+            description=data.get("description"),
+            proposed_content=data.get("proposed_content") or {},
+            external_platform=data.get("external_platform"),
+            external_account_id=(
+                external_connection.id if external_connection else None
+            ),
+            estimated_cost=estimated_cost,
+            source='mvp_action_api',
+        )
+    except UserFitActionBlocked:
+        return jsonify({
+            "success": False,
+            "error": "This action is paused by your current venture guidance.",
+            "error_code": "USER_FIT_ACTION_BLOCKED",
+        }), 409
     return jsonify({"success": True, "action": action.to_dict()}), 201
 
 
@@ -482,13 +562,24 @@ def list_actions():
         return error_response
 
     venture_id = request.args.get("venture_id", type=int)
-    query = UserAction.query.filter_by(user_id=user.id)
+    query = CanonicalUserAction.query.filter_by(user_id=user.id)
     if venture_id:
-        query = query.filter_by(venture_id=venture_id)
+        query = query.filter(
+            CanonicalUserAction.action_data['mvp_venture_id'].as_integer() == venture_id
+        )
+    legacy_query = UserAction.query.filter_by(user_id=user.id)
+    if venture_id:
+        legacy_query = legacy_query.filter_by(venture_id=venture_id)
     return jsonify({
         "success": True,
         **_paginate_collection(
             query,
+            "actions",
+            CanonicalUserAction.proposed_at.desc(),
+            CanonicalUserAction.id.desc(),
+        ),
+        "legacy_history": _paginate_collection(
+            legacy_query,
             "actions",
             UserAction.created_at.desc(),
             UserAction.id.desc(),
@@ -510,120 +601,42 @@ def get_action(action_id):
 
 @mvp_bp.route("/actions/<int:action_id>/edit", methods=["POST"])
 def edit_action(action_id):
-    user, error_response = _current_user_or_error()
+    _, error_response = _current_user_or_error()
     if error_response:
         return error_response
-
-    action, error_response = _get_user_action_or_404(action_id, user.id)
-    if error_response:
-        return error_response
-
-    data = request.get_json() or {}
-    try:
-        action = ActionEngine().edit_action(
-            action=action,
-            user_id=user.id,
-            approved_content=data.get("approved_content") or {},
-        )
-        return jsonify({"success": True, "action": action.to_dict()})
-    except ActionStateError as exc:
-        return _action_state_conflict(user.id, action_id, "edit", exc)
-    except Exception as exc:
-        return _action_operation_failure(user.id, action_id, "edit", exc)
+    return _legacy_action_mutation_retired()
 
 
 @mvp_bp.route("/actions/<int:action_id>/approve", methods=["POST"])
 def approve_action(action_id):
-    user, error_response = _current_user_or_error()
+    _, error_response = _current_user_or_error()
     if error_response:
         return error_response
-
-    action, error_response = _get_user_action_or_404(action_id, user.id)
-    if error_response:
-        return error_response
-
-    data = request.get_json() or {}
-    try:
-        action = ActionEngine().approve_action(
-            action=action,
-            user_id=user.id,
-            approved_content=data.get("approved_content"),
-        )
-        return jsonify({"success": True, "action": action.to_dict()})
-    except ActionStateError as exc:
-        return _action_state_conflict(user.id, action_id, "approve", exc)
-    except Exception as exc:
-        return _action_operation_failure(user.id, action_id, "approve", exc)
+    return _legacy_action_mutation_retired()
 
 
+@mvp_bp.route("/actions/<int:action_id>/reject", methods=["POST"])
 def reject_action(action_id):
-    user, error_response = _current_user_or_error()
+    _, error_response = _current_user_or_error()
     if error_response:
         return error_response
-
-    action, error_response = _get_user_action_or_404(action_id, user.id)
-    if error_response:
-        return error_response
-
-    data = request.get_json() or {}
-    try:
-        action = ActionEngine().reject_action(action=action, user_id=user.id, reason=data.get("reason"))
-        return jsonify({"success": True, "action": action.to_dict()})
-    except ActionStateError as exc:
-        return _action_state_conflict(user.id, action_id, "reject", exc)
-    except Exception as exc:
-        return _action_operation_failure(user.id, action_id, "reject", exc)
+    return _legacy_action_mutation_retired()
 
 
+@mvp_bp.route("/actions/<int:action_id>/cancel", methods=["POST"])
 def cancel_action(action_id):
-    user, error_response = _current_user_or_error()
+    _, error_response = _current_user_or_error()
     if error_response:
         return error_response
-
-    action, error_response = _get_user_action_or_404(action_id, user.id)
-    if error_response:
-        return error_response
-
-    data = request.get_json() or {}
-    try:
-        action = ActionEngine().cancel_action(action=action, user_id=user.id, reason=data.get("reason"))
-        return jsonify({"success": True, "action": action.to_dict()})
-    except ActionStateError as exc:
-        return _action_state_conflict(user.id, action_id, "cancel", exc)
-    except Exception as exc:
-        return _action_operation_failure(user.id, action_id, "cancel", exc)
+    return _legacy_action_mutation_retired()
 
 
 @mvp_bp.route("/actions/<int:action_id>/execute-mock", methods=["POST"])
 def execute_mock_action(action_id):
-    if not _mock_features_enabled():
-        return jsonify({"error": "Not found"}), 404
-
-    user, error_response = _current_user_or_error()
+    _, error_response = _current_user_or_error()
     if error_response:
         return error_response
-
-    action, error_response = _get_user_action_or_404(action_id, user.id)
-    if error_response:
-        return error_response
-
-    data = request.get_json() or {}
-    try:
-        action = ActionEngine().execute_mock_action(
-            action=action,
-            user_id=user.id,
-            result=data.get("result") or {"result": "mock_completed"},
-        )
-        return jsonify({"success": True, "action": action.to_dict()})
-    except ActionStateError as exc:
-        return _action_state_conflict(user.id, action_id, "execute_mock", exc)
-    except Exception as exc:
-        return _action_operation_failure(
-            user.id,
-            action_id,
-            "execute_mock",
-            exc,
-        )
+    return jsonify({"error": "Not found"}), 404
 
 
 @mvp_bp.route("/external-connections/stub", methods=["POST"])

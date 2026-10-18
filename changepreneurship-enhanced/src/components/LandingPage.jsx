@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
   Activity,
@@ -29,8 +29,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { useAuth } from '../contexts/AuthContext';
+import { useI18n } from '../contexts/I18nContext.jsx';
 import AuthModal from './auth/AuthModal';
 import UserProfile from './UserProfile';
+import { landingCopy } from './landingCopy.js';
 
 const heroSignals = [
   { icon: Database, label: 'Evidence Ledger', value: 'Proof before progress', tone: 'text-cyan-300' },
@@ -120,15 +122,10 @@ const impactChain = [
   { icon: ClipboardCheck, text: 'Action Center promotes the next verified task.' },
 ];
 
-const proofRules = [
-  'Direct and behavioral evidence unlocks stronger gates',
-  'Desk research informs, but does not validate customer demand',
-  'Stale evidence reduces confidence until refreshed',
-  'Every output shows the signals that shaped it',
-];
-
 function LandingPage() {
   const { isAuthenticated } = useAuth();
+  const { locale, setLocale } = useI18n();
+  const copy = landingCopy[locale] || landingCopy.en;
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login');
 
@@ -149,6 +146,21 @@ function LandingPage() {
     setAuthModalOpen(true);
   };
 
+  useEffect(() => {
+    const previousTitle = document.title;
+    const title = locale === 'nl'
+      ? 'Changepreneurship — Venture-building simplified'
+      : 'Changepreneurship — Venture-building simplified';
+    document.title = title;
+    const description = document.querySelector('meta[name="description"]');
+    const previousDescription = description?.content;
+    if (description) description.content = copy.heroDescription;
+    return () => {
+      document.title = previousTitle;
+      if (description && previousDescription !== undefined) description.content = previousDescription;
+    };
+  }, [copy.heroDescription, locale]);
+
   return (
     <div className="min-h-screen bg-[#04070f] text-white">
       <LandingAnimationStyles />
@@ -164,17 +176,36 @@ function LandingPage() {
               </div>
               <div className="min-w-0">
                 <div className="truncate text-base font-semibold tracking-normal sm:text-lg">Changepreneurship</div>
-                <div className="hidden text-xs text-slate-300 sm:block">Venture operating system</div>
+                <div className="hidden text-xs text-slate-300 sm:block">{copy.brandSubtitle}</div>
               </div>
             </Link>
 
+            <Link to="/resources" className="hidden rounded-lg px-3 py-2 text-sm text-slate-200 underline-offset-4 hover:bg-white/10 hover:underline lg:inline-flex">
+              {copy.projectResources}
+            </Link>
+
             <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+              <div className="inline-flex items-center rounded-lg border border-white/15 bg-white/5 p-0.5" role="group" aria-label={copy.languageLabel}>
+                {['en', 'nl'].map((language) => (
+                  <button
+                    key={language}
+                    type="button"
+                    lang={language}
+                    aria-label={language === 'en' ? 'English' : 'Nederlands'}
+                    aria-pressed={locale === language}
+                    onClick={() => setLocale(language)}
+                    className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${locale === language ? 'bg-cyan-300 text-slate-950' : 'text-slate-300 hover:bg-white/10 hover:text-white'}`}
+                  >
+                    {language.toUpperCase()}
+                  </button>
+                ))}
+              </div>
               {isAuthenticated ? (
                 <>
                   <Link to="/dashboard" className="hidden sm:block">
                     <Button className="gap-2 bg-cyan-500 text-slate-950 hover:bg-cyan-300">
                       <Activity className="h-4 w-4" />
-                      Dashboard
+                      {copy.dashboard}
                     </Button>
                   </Link>
                   <UserProfile />
@@ -186,15 +217,15 @@ function LandingPage() {
                     onClick={() => openAuth('login')}
                     className="px-2 text-slate-200 hover:bg-white/10 hover:text-white sm:px-4"
                   >
-                    Log in
+                    {copy.login}
                   </Button>
                   <Button
-                    aria-label="Start your readiness check"
+                    aria-label={copy.readiness}
                     onClick={() => openAuth('register')}
                     className="gap-2 bg-cyan-500 px-2 text-slate-950 hover:bg-cyan-300 sm:px-4"
                   >
                     <Rocket className="h-4 w-4" />
-                    <span className="sr-only sm:not-sr-only">Start</span>
+                    <span className="sr-only sm:not-sr-only">{copy.start}</span>
                   </Button>
                 </>
               )}
@@ -205,19 +236,18 @@ function LandingPage() {
         <div className="relative z-10 mx-auto flex max-w-7xl flex-col items-center px-4 pb-24 pt-20 text-center sm:px-6 lg:px-8 lg:pt-28">
           <div className="mb-7 inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-sm text-cyan-100">
             <Network className="h-4 w-4" />
-            Living ecosystem for evidence-led ventures
+            {copy.eyebrow}
           </div>
 
           <h1 className="max-w-5xl break-words text-4xl font-black leading-tight tracking-normal text-white sm:text-6xl lg:text-7xl">
             Changepreneurship
           </h1>
           <p className="mt-6 max-w-3xl text-lg leading-8 text-slate-200 sm:text-xl">
-            A venture operating system that turns founder input, real evidence, risks, gates, and outputs into one
-            connected model, so your next move is shaped by proof instead of guesswork.
+            {copy.heroDescription}
           </p>
           {/* TASK-24: CEO §3.1 honest feedback statement */}
           <p className="mt-4 max-w-2xl text-sm text-slate-400 italic">
-            Unlike most tools, Changepreneurship will tell you to pause if your idea is not ready.
+            {copy.honesty}
           </p>
 
           <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
@@ -226,7 +256,7 @@ function LandingPage() {
                 <Link to="/action-center">
                   <Button size="lg" className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
                     <Zap className="h-5 w-5" />
-                    Open Action Center
+                    {copy.actionCenter}
                     <ArrowRight className="h-5 w-5" />
                   </Button>
                 </Link>
@@ -237,7 +267,7 @@ function LandingPage() {
                     className="gap-2 border-white/25 bg-white/5 px-8 text-white hover:bg-white/10"
                   >
                     <Compass className="h-5 w-5" />
-                    View Venture State
+                    {copy.ventureState}
                   </Button>
                 </Link>
               </>
@@ -245,7 +275,7 @@ function LandingPage() {
               <>
                 <Button size="lg" onClick={() => openAuth('register')} className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
                   <Zap className="h-5 w-5" />
-                  Start your readiness check — free
+                  {copy.startFree}
                   <ArrowRight className="h-5 w-5" />
                 </Button>
                 <Button
@@ -255,15 +285,15 @@ function LandingPage() {
                   className="gap-2 border-white/25 bg-white/5 px-8 text-white hover:bg-white/10"
                 >
                   <Lock className="h-5 w-5" />
-                  Founder login
+                  {copy.founderLogin}
                 </Button>
               </>
             )}
           </div>
 
           <div className="mt-14 grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {heroSignals.map((signal) => (
-              <SignalTile key={signal.label} {...signal} />
+            {heroSignals.map((signal, index) => (
+              <SignalTile key={copy.signalLabels[index]} {...signal} label={copy.signalLabels[index]} value={copy.signalValues[index]} />
             ))}
           </div>
         </div>
@@ -277,17 +307,16 @@ function LandingPage() {
             <div>
               <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-emerald-300/25 bg-emerald-300/10 px-3 py-2 text-sm text-emerald-100">
                 <Activity className="h-4 w-4" />
-                From idea to operating model
+                {copy.connectedEyebrow}
               </div>
               <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
-                See your venture as one connected operating system.
+                {copy.connectedTitle}
               </h2>
               <p className="mt-5 text-base leading-7 text-slate-300">
-                Every important signal stays connected: evidence changes gates, gates change actions, actions change
-                outputs, and outputs point back to the proof that shaped them.
+                {copy.connectedDescription}
               </p>
               <div className="mt-8 space-y-3">
-                {proofRules.map((rule) => (
+                {copy.proofRules.map((rule) => (
                   <div key={rule} className="flex items-start gap-3 text-sm text-slate-200">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
                     <span>{rule}</span>
@@ -297,8 +326,8 @@ function LandingPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              {previewPanels.map((panel) => (
-                <PreviewPanel key={panel.label} {...panel} />
+              {previewPanels.map((panel, index) => (
+                <PreviewPanel key={copy.panelLabels[index]} {...panel} label={copy.panelLabels[index]} title={copy.panelTitles[index]} detail={copy.panelDetails[index]} status={copy.panelStatuses[index]} />
               ))}
             </div>
           </div>
@@ -310,14 +339,13 @@ function LandingPage() {
             <div className="mb-12 max-w-3xl">
               <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-sm text-amber-100">
                 <Route className="h-4 w-4" />
-                Scroll flow
+                {copy.loopEyebrow}
               </div>
               <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
-                One venture loop, many connected surfaces.
+                {copy.loopTitle}
               </h2>
               <p className="mt-4 text-base leading-7 text-slate-300">
-                Inside the platform, the same operating rhythm keeps every decision connected to evidence, blockers,
-                and next actions.
+                {copy.loopDescription}
               </p>
             </div>
 
@@ -327,7 +355,7 @@ function LandingPage() {
               </div>
               <div className="grid gap-5">
                 {ecosystemLoop.map((step, index) => (
-                  <FlowStep key={step.title} step={step} index={index} />
+                  <FlowStep key={copy.loopTitles[index]} step={{ ...step, title: copy.loopTitles[index], copy: copy.loopCopies[index] }} index={index} copy={copy} />
                 ))}
               </div>
             </div>
@@ -339,18 +367,17 @@ function LandingPage() {
             <div className="mx-auto mb-12 max-w-3xl text-center">
               <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-sm text-cyan-100">
                 <Search className="h-4 w-4" />
-                Product preview
+                {copy.previewEyebrow}
               </div>
               <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
-                A preview of the cockpit users expect to enter.
+                {copy.previewTitle}
               </h2>
               <p className="mt-4 text-base leading-7 text-slate-300">
-                A guided look at how venture state, evidence, blockers, and next actions work together before you
-                commit time, money, or team attention.
+                {copy.previewDescription}
               </p>
             </div>
 
-            <EcosystemCockpit />
+            <EcosystemCockpit copy={copy} />
           </div>
         </section>
 
@@ -359,14 +386,13 @@ function LandingPage() {
             <div>
               <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-rose-300/25 bg-rose-300/10 px-3 py-2 text-sm text-rose-100">
                 <Bell className="h-4 w-4" />
-                Impact awareness
+                {copy.impactEyebrow}
               </div>
               <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
-                When the founder changes one input, the system shows the ripple.
+                {copy.impactTitle}
               </h2>
               <p className="mt-5 text-base leading-7 text-slate-300">
-                This is the emotional hook: the user feels the app thinking with them. Every update should explain
-                what changed, what became stronger, and what is still blocked.
+                {copy.impactDescription}
               </p>
             </div>
 
@@ -374,13 +400,13 @@ function LandingPage() {
               {impactChain.map((item, index) => {
                 const Icon = item.icon;
                 return (
-                  <div key={item.text} className="flex items-center gap-4 rounded-lg border border-white/10 bg-white/[0.04] p-5">
+                  <div key={copy.impactSteps[index]} className="flex items-center gap-4 rounded-lg border border-white/10 bg-white/[0.04] p-5">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-cyan-300/25 bg-cyan-300/10 text-cyan-200">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div>
-                      <div className="text-xs uppercase tracking-[0.18em] text-slate-500">Step {index + 1}</div>
-                      <div className="mt-1 text-sm font-medium text-slate-100">{item.text}</div>
+                      <div className="text-xs uppercase tracking-[0.18em] text-slate-500">{copy.stepLabel} {index + 1}</div>
+                      <div className="mt-1 text-sm font-medium text-slate-100">{copy.impactSteps[index]}</div>
                     </div>
                     <ArrowRight className="ml-auto hidden h-4 w-4 text-slate-500 sm:block" />
                   </div>
@@ -397,25 +423,24 @@ function LandingPage() {
               <Rocket className="h-7 w-7 text-cyan-200" />
             </div>
             <h2 className="text-3xl font-bold tracking-normal text-white sm:text-4xl">
-              Build a venture that can prove itself.
+              {copy.ctaTitle}
             </h2>
             <p className="mt-5 text-base leading-7 text-slate-300">
-              Start with your current idea, then let evidence, gates, actions, and outputs converge into one
-              operating system.
+              {copy.ctaDescription}
             </p>
             <div className="mt-8">
               {isAuthenticated ? (
                 <Link to="/dashboard">
                   <Button size="lg" className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
                     <Activity className="h-5 w-5" />
-                    Continue in dashboard
+                    {copy.continueDashboard}
                     <ArrowRight className="h-5 w-5" />
                   </Button>
                 </Link>
               ) : (
                 <Button size="lg" onClick={() => openAuth('register')} className="gap-2 bg-cyan-500 px-8 text-slate-950 hover:bg-cyan-300">
                   <Sparkles className="h-5 w-5" />
-                  Start your readiness check — free
+                  {copy.finalStart}
                   <ArrowRight className="h-5 w-5" />
                 </Button>
               )}
@@ -423,6 +448,17 @@ function LandingPage() {
           </div>
         </section>
       </main>
+
+      <footer className="border-t border-white/10 bg-[#04070f] px-4 py-7 text-sm text-slate-400 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <p>{copy.brandSubtitle}</p>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <Link to="/resources" className="text-slate-200 underline-offset-4 hover:underline">{copy.projectResources}</Link>
+            <Link to="/privacy" className="underline-offset-4 hover:underline">{locale === 'nl' ? 'Privacy' : 'Privacy'}</Link>
+            <a href="https://github.com/Noodzakelijk-Online/001-Changepreneurship" target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">{locale === 'nl' ? 'Broncode' : 'Source code'}</a>
+          </div>
+        </div>
+      </footer>
 
       <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} initialMode={authModalMode} />
     </div>
@@ -490,7 +526,7 @@ function PreviewPanel({ icon, label, title, detail, status, tone }) {
   );
 }
 
-function FlowStep({ step, index }) {
+function FlowStep({ step, index, copy }) {
   const Icon = step.icon;
   return (
     <div className="group relative grid gap-4 rounded-lg border border-white/10 bg-[#08111d]/85 p-5 backdrop-blur-md transition duration-300 hover:border-cyan-300/35 hover:bg-[#0a1624] md:grid-cols-[4rem_1fr_auto] md:items-center">
@@ -498,19 +534,19 @@ function FlowStep({ step, index }) {
         <Icon className="h-6 w-6" />
       </div>
       <div>
-        <div className="text-xs uppercase tracking-[0.18em] text-slate-500">Loop {String(index + 1).padStart(2, '0')}</div>
+        <div className="text-xs uppercase tracking-[0.18em] text-slate-500">{copy.loopLabel} {String(index + 1).padStart(2, '0')}</div>
         <h3 className="mt-1 text-lg font-semibold text-white">{step.title}</h3>
         <p className="mt-2 text-sm leading-6 text-slate-300">{step.copy}</p>
       </div>
       <div className="hidden items-center gap-2 text-xs text-slate-500 md:flex">
         <span className="h-px w-12 bg-gradient-to-r from-cyan-300/70 to-transparent" />
-        Connected
+        {copy.connected}
       </div>
     </div>
   );
 }
 
-function EcosystemCockpit() {
+function EcosystemCockpit({ copy }) {
   return (
     <div className="overflow-hidden rounded-lg border border-white/10 bg-[#070d18] shadow-2xl shadow-black/40">
       <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.035] px-5 py-4">
@@ -519,13 +555,13 @@ function EcosystemCockpit() {
             <Layers className="h-4 w-4 text-cyan-200" />
           </div>
           <div>
-            <div className="text-sm font-semibold text-white">Venture ecosystem preview</div>
-            <div className="text-xs text-slate-500">Preview of the connected operating cockpit</div>
+            <div className="text-sm font-semibold text-white">{copy.cockpitTitle}</div>
+            <div className="text-xs text-slate-500">{copy.cockpitSubtitle}</div>
           </div>
         </div>
         <div className="hidden items-center gap-2 text-xs text-emerald-200 sm:flex">
           <span className="h-2 w-2 rounded-full bg-emerald-300 cp-dot" />
-          State recalculating
+          {copy.recalculating}
         </div>
       </div>
 
@@ -533,18 +569,18 @@ function EcosystemCockpit() {
         <div className="bg-[#070d18] p-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <div className="text-xs uppercase tracking-[0.18em] text-slate-500">Mind Map</div>
-              <div className="mt-1 text-lg font-semibold text-white">Signals connect to decisions</div>
+              <div className="text-xs uppercase tracking-[0.18em] text-slate-500">{copy.mindMap}</div>
+              <div className="mt-1 text-lg font-semibold text-white">{copy.mindMapTitle}</div>
             </div>
             <Map className="h-5 w-5 text-fuchsia-200" />
           </div>
 
           <div className="relative min-h-[330px] overflow-hidden rounded-lg border border-white/10 bg-[#050a13] p-5">
             <div className="absolute inset-0 cp-grid opacity-25" aria-hidden="true" />
-            <MapNode className="left-[39%] top-[12%]" icon={Users} title="Segment" detail="Founder-led B2B teams" tone="cyan" />
-            <MapNode className="left-[8%] top-[42%]" icon={AlertTriangle} title="Pain" detail="Prioritization chaos" tone="rose" />
-            <MapNode className="left-[58%] top-[43%]" icon={Database} title="Evidence" detail="2 direct signals" tone="emerald" />
-            <MapNode className="left-[32%] top-[72%]" icon={Target} title="Value Zone" detail="Pilot offer focus" tone="amber" />
+            <MapNode className="left-[39%] top-[12%]" icon={Users} title={copy.mapNodes[0]} detail={copy.mapNodes[1]} tone="cyan" />
+            <MapNode className="left-[8%] top-[42%]" icon={AlertTriangle} title={copy.mapNodes[2]} detail={copy.mapNodes[3]} tone="rose" />
+            <MapNode className="left-[58%] top-[43%]" icon={Database} title={copy.mapNodes[4]} detail={copy.mapNodes[5]} tone="emerald" />
+            <MapNode className="left-[32%] top-[72%]" icon={Target} title={copy.mapNodes[6]} detail={copy.mapNodes[7]} tone="amber" />
             <div className="absolute left-[26%] top-[33%] h-px w-[34%] rotate-[18deg] bg-cyan-300/35" />
             <div className="absolute left-[45%] top-[32%] h-px w-[26%] rotate-[118deg] bg-emerald-300/35" />
             <div className="absolute left-[26%] top-[58%] h-px w-[28%] rotate-[32deg] bg-amber-300/35" />
@@ -554,23 +590,23 @@ function EcosystemCockpit() {
         <div className="grid gap-px bg-white/10">
           <CockpitPanel
             icon={Activity}
-            title="Venture State"
-            meta="Confidence 68%"
-            body="Phase 4 is not just unlocked by form progress. It waits for enough validated market evidence."
+            title={copy.panels[0]}
+            meta={copy.panels[1]}
+            body={copy.panels[2]}
             tone="text-emerald-200"
           />
           <CockpitPanel
             icon={Target}
-            title="Value Zone"
-            meta="Narrowing"
-            body="Best customer cluster, urgent pain, WTP signal, and differentiation are scored together."
+            title={copy.panels[3]}
+            meta={copy.panels[4]}
+            body={copy.panels[5]}
             tone="text-amber-100"
           />
           <CockpitPanel
             icon={FileText}
-            title="Outputs"
-            meta="Evidence-linked"
-            body="Pitch, action plan, and recommendations must cite the venture state that produced them."
+            title={copy.panels[6]}
+            meta={copy.panels[7]}
+            body={copy.panels[8]}
             tone="text-cyan-200"
           />
         </div>

@@ -4,6 +4,8 @@ Tests for the Venture Credits ledger (Sprint 2).
 Covers the CEO §8.1 non-negotiable: a metered action must be blocked — not
 silently allowed and billed later — if it would exceed balance or monthly cap.
 """
+from datetime import datetime
+
 import pytest
 from sqlalchemy.orm import Query
 
@@ -239,6 +241,123 @@ def test_legacy_tier_cap_is_retired_without_minting_more_credits(app):
         refreshed = credit_service.get_or_create_account(user.id)
         assert refreshed.balance == 17
         assert refreshed.monthly_cap is None
+
+
+def test_user_selected_legacy_sized_cap_survives_legacy_cap_cleanup(app):
+    with app.app_context():
+        user = _make_user("user-monthly-cap@example.com")
+        db.session.commit()
+
+        updated = credit_service.set_monthly_cap(user.id, 300)
+        assert updated["monthly_cap"] == 300
+        assert updated["monthly_cap_user_set"] is True
+
+        account = credit_service.get_or_create_account(user.id)
+        assert account.monthly_cap == 300
+        assert account.monthly_cap_user_set is True
+
+
+def test_user_set_monthly_cap_blocks_paid_usage_without_partial_charge(app):
+    with app.app_context():
+        user = _make_user("user-monthly-cap-enforced@example.com")
+        db.session.commit()
+        account = credit_service.get_or_create_account(user.id)
+        account.balance = 1000
+        account.monthly_spend = 15
+        db.session.commit()
+
+        credit_service.set_monthly_cap(user.id, 20)
+        allowed, info = credit_service.charge(
+            user_id=user.id,
+            action_type="user_capped_action",
+            category="RESEARCH",
+            actual_cost_eur=0.40,
+        )
+
+        assert allowed is False
+        assert info["error"] == "MONTHLY_CAP_REACHED"
+        unchanged = credit_service.get_or_create_account(user.id)
+        assert unchanged.monthly_cap == 20
+        assert unchanged.monthly_spend == 15
+        assert unchanged.balance == 1000
+        assert CreditLedgerEntry.query.filter_by(user_id=user.id).count() == 0
+
+
+def test_monthly_cycle_rollover_recounts_only_charged_entries_in_current_month(app):
+    with app.app_context():
+        user = _make_user("monthly-cycle-rollover@example.com")
+        db.session.commit()
+        account = credit_service.get_or_create_account(user.id, for_update=True)
+        account.cycle_started_at = datetime(2026, 9, 1)
+        db.session.add_all([
+            CreditLedgerEntry(
+                user_id=user.id,
+                account_id=account.id,
+                action_type="october_charge",
+                category="RESEARCH",
+                billed_credits=7,
+                balance_after=43,
+                status="CHARGED",
+                created_at=datetime(2026, 10, 4),
+            ),
+            CreditLedgerEntry(
+                user_id=user.id,
+                account_id=account.id,
+                action_type="october_refund",
+                category="RESEARCH",
+                billed_credits=11,
+                balance_after=32,
+                status="REFUNDED",
+                created_at=datetime(2026, 10, 5),
+            ),
+        ])
+        db.session.flush()
+
+        credit_service._roll_monthly_cycle(account, now=datetime(2026, 10, 16))
+
+        assert account.cycle_started_at == datetime(2026, 10, 1)
+        assert account.monthly_spend == 7
+
+
+def test_refund_from_previous_month_does_not_reduce_current_month_spend(app):
+    with app.app_context():
+        user = _make_user("previous-month-refund@example.com")
+        db.session.commit()
+        account = credit_service.get_or_create_account(user.id, for_update=True)
+        account.balance = 50
+        account.monthly_cap = 100
+        account.cycle_started_at = datetime(2026, 9, 1)
+        db.session.commit()
+
+        previous_month_charge = CreditLedgerEntry(
+            user_id=user.id,
+            account_id=account.id,
+            action_type="september_charge",
+            category="RESEARCH",
+            billed_credits=15,
+            balance_after=35,
+            status="CHARGED",
+            created_at=datetime(2026, 9, 12),
+        )
+        current_month_charge = CreditLedgerEntry(
+            user_id=user.id,
+            account_id=account.id,
+            action_type="october_charge",
+            category="RESEARCH",
+            billed_credits=5,
+            balance_after=30,
+            status="CHARGED",
+            created_at=datetime(2026, 10, 2),
+        )
+        db.session.add_all([previous_month_charge, current_month_charge])
+        db.session.commit()
+
+        assert credit_service.refund(previous_month_charge.id, user.id) is True
+
+        refreshed = CreditAccount.query.filter_by(user_id=user.id).one()
+        assert refreshed.cycle_started_at == datetime(2026, 10, 1)
+        assert refreshed.monthly_spend == 5
+        assert refreshed.balance == 65
 
 
 def test_charge_with_zero_actual_cost_never_blocks_and_charges_nothing(app):

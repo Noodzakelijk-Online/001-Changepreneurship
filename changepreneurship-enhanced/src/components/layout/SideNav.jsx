@@ -11,7 +11,7 @@ import {
   LayoutDashboard, ClipboardList, TrendingUp, Users, Map,
   Brain, Settings, LogOut, ChevronRight, Menu, X,
   Compass, Lightbulb, Target, Plug, Shield, Zap, FlaskConical,
-  Trophy, ListChecks, Building2, Blocks, Bell, CircleHelp, UsersRound,
+  Trophy, ListChecks, Building2, Blocks, Bell, CircleHelp, UsersRound, Wallet,
 } from 'lucide-react'
 
 const NAV_GROUPS = [
@@ -21,6 +21,7 @@ const NAV_GROUPS = [
       { labelKey: 'nav.dashboard',          path: '/dashboard',        icon: LayoutDashboard },
       { labelKey: 'nav.assessment',         path: '/assessment',       icon: ClipboardList   },
       { labelKey: 'nav.ventureProfile',     path: '/venture-profile',  icon: Target          },
+      { labelKey: 'nav.financialRecords',   path: '/financial-records', icon: Wallet          },
       { labelKey: 'nav.strategyEngine',     path: '/strategy-engine',      icon: Map             },
       { labelKey: 'nav.ventureBuilder',     path: '/venture-builder',      icon: Blocks          },
       { labelKey: 'nav.ventureEnvironment', path: '/venture-environment',  icon: Building2       }, // TASK-07

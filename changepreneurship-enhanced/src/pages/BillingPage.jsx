@@ -12,15 +12,39 @@ export default function BillingPage() {
   const [error, setError] = useState(null);
   const [creditAmount, setCreditAmount] = useState(100);
   const [checkoutPending, setCheckoutPending] = useState(false);
+  const [monthlyCapInput, setMonthlyCapInput] = useState("");
+  const [capSaving, setCapSaving] = useState(false);
+  const [capMessage, setCapMessage] = useState(null);
+  const [institutional, setInstitutional] = useState(null);
+  const [institutionalLoading, setInstitutionalLoading] = useState(true);
+  const [institutionType, setInstitutionType] = useState("UNIVERSITY");
+  const [organizationName, setOrganizationName] = useState("");
+  const [officialWebsite, setOfficialWebsite] = useState("");
+  const [institutionalSaving, setInstitutionalSaving] = useState(false);
+  const [institutionalMessage, setInstitutionalMessage] = useState(null);
 
   useEffect(() => {
     apiService.get("/v1/billing/usage")
       .then((response) => {
-        if (response?.success) setBilling(response.data);
+        if (response?.success) {
+          setBilling(response.data);
+          const cap = response.data?.account?.monthly_cap;
+          setMonthlyCapInput(cap == null ? "" : String(cap));
+        }
         else setError(response?.error || "Unable to load usage information.");
       })
       .catch(() => setError("Unable to load usage information."))
       .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    apiService.get("/v1/credits/institutional-verification")
+      .then((response) => {
+        if (response?.success) setInstitutional(response.data);
+        else setInstitutionalMessage("Institutional pricing status is temporarily unavailable.");
+      })
+      .catch(() => setInstitutionalMessage("Institutional pricing status is temporarily unavailable."))
+      .finally(() => setInstitutionalLoading(false));
   }, []);
 
   if (loading) return <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-slate-400">Loading usage and receipts…</div>;
@@ -49,6 +73,65 @@ export default function BillingPage() {
     }
   };
 
+  const saveMonthlyCap = async () => {
+    setError(null);
+    setCapMessage(null);
+    const cap = monthlyCapInput.trim() === "" ? null : Number(monthlyCapInput);
+    if (cap !== null && (!Number.isSafeInteger(cap) || cap < 0 || cap > 1_000_000)) {
+      setError("Enter a whole-credit cap from 0 to 1,000,000, or leave it blank for no cap.");
+      return;
+    }
+
+    setCapSaving(true);
+    try {
+      const response = await apiService.patch("/v1/credits/cap", { monthly_cap: cap });
+      if (!response?.success || !response.data?.account) {
+        setError(response?.error || "Unable to save your monthly cap.");
+        return;
+      }
+      setBilling((current) => current ? { ...current, account: response.data.account } : current);
+      setMonthlyCapInput(response.data.account.monthly_cap == null ? "" : String(response.data.account.monthly_cap));
+      setCapMessage(response.data.account.monthly_cap == null
+        ? "Monthly cap removed. Paid actions can use your available balance."
+        : `Monthly cap saved at ${response.data.account.monthly_cap.toLocaleString()} credits.`);
+    } catch {
+      setError("Unable to save your monthly cap.");
+    } finally {
+      setCapSaving(false);
+    }
+  };
+
+  const submitInstitutionalRequest = async (event) => {
+    event.preventDefault();
+    setInstitutionalMessage(null);
+    setInstitutionalSaving(true);
+    try {
+      const response = await apiService.post("/v1/credits/institutional-verification", {
+        institution_type: institutionType,
+        organization_name: organizationName.trim(),
+        official_website: officialWebsite.trim(),
+      });
+      if (!response?.success || !response.data?.request) {
+        setInstitutionalMessage(response?.error || "Unable to submit your verification request.");
+        return;
+      }
+      setInstitutional((current) => ({
+        ...(current || {}),
+        request: response.data.request,
+        pricing_status: "STANDARD",
+        verification_status: response.data.request.status,
+        markup_multiplier: 2.5,
+      }));
+      setInstitutionalMessage("Request submitted. Organization verification does not change the uniform usage rate of actual provider cost × 2.5.");
+      setOrganizationName("");
+      setOfficialWebsite("");
+    } catch {
+      setInstitutionalMessage("Unable to submit your verification request.");
+    } finally {
+      setInstitutionalSaving(false);
+    }
+  };
+
   return <div className="min-h-screen bg-slate-950 text-white">
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
       <header className="max-w-2xl">
@@ -65,6 +148,104 @@ export default function BillingPage() {
         <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-5"><WalletCards className="h-5 w-5 text-cyan-300" /><p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Available balance</p><p className="mt-1 text-3xl font-black">{account.balance ?? 0} <span className="text-base text-slate-400">credits</span></p></div>
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5"><Coins className="h-5 w-5 text-emerald-300" /><p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Pricing rule</p><p className="mt-1 text-lg font-bold">Actual cost × {pricing.actual_cost_markup || 2.5}</p><p className="mt-1 text-xs text-slate-500">One credit represents {euros(pricing.credit_value_eur || 0.1)} of billed usage.</p></div>
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5"><ReceiptText className="h-5 w-5 text-indigo-300" /><p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">This cycle</p><p className="mt-1 text-3xl font-black">{account.monthly_spend ?? 0} <span className="text-base text-slate-400">credits used</span></p><p className="mt-1 text-xs text-slate-500">Cached and zero-cost actions are not charged.</p></div>
+      </section>
+
+      <section className="mt-8 rounded-2xl border border-cyan-500/20 bg-cyan-500/[0.04] p-5 sm:p-6" aria-labelledby="institutional-verification-heading">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 id="institutional-verification-heading" className="font-semibold">Institutional verification</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
+              Institutions use the same actual provider cost × 2.5 rate as direct founders. A reviewer checks organization details; verification does not change usage pricing.
+            </p>
+          </div>
+          <CheckCircle2 className={`h-5 w-5 shrink-0 ${institutional?.verification_status === "VERIFIED" ? "text-emerald-300" : "text-cyan-300"}`} />
+        </div>
+        <div className="mt-4 rounded-xl border border-white/10 bg-slate-950/50 px-4 py-3 text-sm" role="status" aria-live="polite">
+          {institutionalLoading
+            ? "Checking your organization verification status…"
+            : !institutional
+              ? "Verification status could not be loaded. Refresh the page before submitting a request."
+              : institutional?.verification_status === "VERIFIED"
+            ? "Organization verified · the uniform usage rate remains actual provider cost × 2.5."
+            : institutional?.request?.status === "PENDING"
+              ? "Under review · the uniform usage rate remains actual provider cost × 2.5."
+              : institutional?.request?.status === "REJECTED"
+                ? "Not verified · usage pricing is unchanged. You may submit a new request."
+                : institutional?.request?.status === "REVOKED"
+                  ? "Verification revoked · usage pricing is unchanged. You may submit a new request."
+                  : "Current rate: actual provider cost × 2.5."}
+        </div>
+        {institutionalMessage && <p className="mt-3 text-sm text-cyan-100" role="status">{institutionalMessage}</p>}
+        {!institutionalLoading && institutional && institutional.verification_status !== "VERIFIED" && institutional?.request?.status !== "PENDING" && <form className="mt-5 grid gap-3 sm:grid-cols-2" onSubmit={submitInstitutionalRequest}>
+          <label className="block">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Organization type</span>
+            <select value={institutionType} onChange={(event) => setInstitutionType(event.target.value)} className="mt-2 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400">
+              <option value="UNIVERSITY">University</option>
+              <option value="INCUBATOR">Incubator</option>
+              <option value="NONPROFIT">Nonprofit</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Organization name</span>
+            <input required maxLength={200} value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} placeholder="Your organization’s registered name" className="mt-2 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400" />
+          </label>
+          <label className="block sm:col-span-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Official website</span>
+            <input required type="url" maxLength={500} pattern="https://.*" value={officialWebsite} onChange={(event) => setOfficialWebsite(event.target.value)} placeholder="https://example.org" className="mt-2 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400" />
+            <span className="mt-2 block text-xs text-slate-500">We ask only for your organization’s public website. Do not submit personal or confidential documents.</span>
+          </label>
+          <div className="sm:col-span-2">
+            <button type="submit" disabled={institutionalSaving || !organizationName.trim() || !officialWebsite.trim()} className="rounded-lg border border-cyan-300/40 px-4 py-2.5 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-60">
+              {institutionalSaving ? "Submitting request…" : "Request institutional verification"}
+            </button>
+          </div>
+        </form>}
+      </section>
+
+      <section className="mt-8 rounded-2xl border border-amber-500/20 bg-amber-500/[0.04] p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="font-semibold">Monthly spending cap</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
+              Choose the maximum credits paid actions may use this cycle. Once reached, paid actions stop; free actions and your account balance remain available. Leave blank for no cap.
+            </p>
+          </div>
+          <WalletCards className="h-5 w-5 shrink-0 text-amber-300" />
+        </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <label className="block">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Credits per cycle</span>
+            <input
+              aria-label="Monthly spending cap in credits"
+              type="number"
+              min="0"
+              max="1000000"
+              step="1"
+              inputMode="numeric"
+              placeholder="No cap"
+              value={monthlyCapInput}
+              onChange={(event) => setMonthlyCapInput(event.target.value)}
+              className="mt-2 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={saveMonthlyCap}
+            disabled={capSaving}
+            className="rounded-lg border border-amber-300/40 px-4 py-2.5 text-sm font-semibold text-amber-100 transition hover:bg-amber-300/10 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {capSaving ? "Saving cap…" : "Save monthly cap"}
+          </button>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          {account.monthly_cap == null
+            ? "Current setting: no cap."
+            : `Current setting: ${Number(account.monthly_cap).toLocaleString()} credits (about ${euros(Number(account.monthly_cap) * Number(pricing.credit_value_eur || 0.1))} of usage).`}
+          {account.monthly_cap != null && Number(account.monthly_spend || 0) >= Number(account.monthly_cap)
+            ? " This cycle’s cap is already reached; new paid actions will be blocked."
+            : " This limits usage only; prepaid credit purchases do not raise the cap."}
+        </p>
+        {capMessage && <p className="mt-3 text-sm text-emerald-300" role="status">{capMessage}</p>}
       </section>
 
       <section className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:p-6">

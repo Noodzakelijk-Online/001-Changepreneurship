@@ -20,6 +20,7 @@ import { useVentureState } from '../contexts/VentureStateContext' // Sprint E6
 import { useI18n } from '../contexts/I18nContext.jsx'
 import VentureGuidancePanel from '../components/VentureGuidancePanel'
 import MentorSearchPanel from '../components/MentorSearchPanel.jsx' // TASK-11
+import { COMMITMENT_DISCLOSURE_VERSION, COMMITMENT_TYPES, commitmentTypeForAction } from '../lib/commitmentGate.js'
 import {
   ClipboardList, CheckCircle2, XCircle, Clock, Zap, Send,
   Search, FileText, Users, ChevronDown, ChevronUp, RefreshCw,
@@ -619,6 +620,9 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   const [approving, setApproving]         = useState(false)
   const [showReject, setShowReject]       = useState(false)
   const [showOutcome, setShowOutcome]     = useState(false)
+  const [commitmentPrompt, setCommitmentPrompt] = useState(null)
+  const [commitmentAcknowledged, setCommitmentAcknowledged] = useState(false)
+  const [commitmentSaving, setCommitmentSaving] = useState(false)
   const [expanded, setExpanded]           = useState(false)
   const [draftCopied, setDraftCopied]     = useState(false)
   // S3-1: post-approval state
@@ -647,6 +651,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   const [mutationError, setMutationError] = useState('')
   const [emailPayloadAcknowledged, setEmailPayloadAcknowledged] = useState(false)
   const emailReview = emailReviewPayload(action)
+  const commitmentType = commitmentTypeForAction(action)
 
   useEffect(() => {
     setEmailPayloadAcknowledged(false)
@@ -673,7 +678,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
     onMutationFailure?.(message)
   }
 
-  async function handleApprove() {
+  async function submitApproval() {
     setApproving(true)
     clearMutationFailure()
     const approveRes = await apiService.request(`/v1/actions/${action.id}/approve`, {
@@ -687,13 +692,19 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
       const pas = approveRes.data?.post_approval_state
       if (pas?.status) setPostApprovalState(pas)
     } else {
+      if (approveRes.data?.error_code === 'COMMITMENT_CONFIRMATION_REQUIRED') {
+        setCommitmentPrompt({ type: approveRes.data.commitment_type || commitmentType, proceed: 'approve' })
+        setCommitmentAcknowledged(false)
+        setApproving(false)
+        return
+      }
       reportMutationFailure(approveRes)
     }
     setApproving(false)
     onRefresh()
   }
 
-  async function handleExecute() {
+  async function submitExecution() {
     setExecuting(true)
     clearMutationFailure()
     const result = await apiService.request(`/v1/actions/${action.id}/execute`, {
@@ -702,10 +713,57 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
         ? { acknowledged_content_hash: emailReview.contentHash }
         : {}),
     })
+    if (!result.success && result.data?.error_code === 'COMMITMENT_CONFIRMATION_REQUIRED') {
+      setCommitmentPrompt({ type: result.data.commitment_type || commitmentType, proceed: 'execute' })
+      setCommitmentAcknowledged(false)
+      setExecuting(false)
+      return
+    }
     if (!result.success) reportMutationFailure(result)
     else setPostApprovalState(postApprovalStateAfterExecution(result))
     setExecuting(false)
     onRefresh()
+  }
+
+  async function handleApprove() {
+    if (commitmentType) {
+      setCommitmentPrompt({ type: commitmentType, proceed: 'approve' })
+      setCommitmentAcknowledged(false)
+      return
+    }
+    return submitApproval()
+  }
+
+  async function handleExecute() {
+    if (commitmentType) {
+      setCommitmentPrompt({ type: commitmentType, proceed: 'execute' })
+      setCommitmentAcknowledged(false)
+      return
+    }
+    return submitExecution()
+  }
+
+  async function confirmCommitment() {
+    if (!commitmentPrompt || !commitmentAcknowledged || commitmentSaving) return
+    setCommitmentSaving(true)
+    clearMutationFailure()
+    const result = await apiService.request(`/v1/commitment-gates/${action.id}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({
+        commitment_type: commitmentPrompt.type,
+        acknowledged: true,
+        disclosure_version: COMMITMENT_DISCLOSURE_VERSION,
+      }),
+    })
+    setCommitmentSaving(false)
+    if (!result.success) {
+      reportMutationFailure(result)
+      return
+    }
+    const proceed = commitmentPrompt.proceed
+    setCommitmentPrompt(null)
+    if (proceed === 'approve') return submitApproval()
+    return submitExecution()
   }
 
   async function handleConfirmManual() {
@@ -1150,7 +1208,42 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
           onCancel={() => setShowOutcome(false)}
         />
       )}
+      {commitmentPrompt && (
+        <CommitmentConfirmationModal
+          type={commitmentPrompt.type}
+          acknowledged={commitmentAcknowledged}
+          saving={commitmentSaving}
+          onAcknowledge={setCommitmentAcknowledged}
+          onConfirm={confirmCommitment}
+          onCancel={() => setCommitmentPrompt(null)}
+        />
+      )}
     </>
+  )
+}
+
+function CommitmentConfirmationModal({ type, acknowledged, saving, onAcknowledge, onConfirm, onCancel }) {
+  const { t } = useI18n()
+  const knownType = COMMITMENT_TYPES.includes(type)
+    ? type
+    : 'GENERAL'
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-4" role="presentation">
+      <section role="alertdialog" aria-modal="true" aria-labelledby="commitment-confirmation-title" className="w-full max-w-lg rounded-2xl border border-amber-400/30 bg-slate-900 p-6 shadow-2xl">
+        <div className="mb-3 flex items-center gap-3 text-amber-300"><AlertTriangle className="h-5 w-5" /><h2 id="commitment-confirmation-title" className="text-lg font-semibold">{t('action.commitment.title')}</h2></div>
+        <p className="mb-2 text-sm font-semibold text-white">{t(`action.commitment.${knownType}.label`)}</p>
+        <p className="mb-4 text-sm leading-relaxed text-slate-300">{t('action.commitment.description')}</p>
+        <p className="mb-5 rounded-lg bg-amber-400/10 p-3 text-sm leading-relaxed text-amber-100">{t(`action.commitment.${knownType}.risk`)}</p>
+        <label className="mb-6 flex cursor-pointer items-start gap-3 text-sm text-slate-200">
+          <input type="checkbox" className="mt-1 accent-amber-400" checked={acknowledged} onChange={event => onAcknowledge(event.target.checked)} />
+          <span>{t('action.commitment.acknowledge')}</span>
+        </label>
+        <div className="flex justify-end gap-3">
+          <button type="button" className="rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-200 hover:bg-white/5" onClick={onCancel}>{t('action.commitment.cancel')}</button>
+          <button type="button" disabled={!acknowledged || saving} className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50" onClick={onConfirm}>{saving ? t('action.commitment.saving') : t('action.commitment.confirm')}</button>
+        </div>
+      </section>
+    </div>
   )
 }
 

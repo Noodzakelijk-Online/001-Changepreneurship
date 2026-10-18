@@ -8,7 +8,10 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router'
 import apiService from '../services/api'
+import { downloadDeliverableExport } from '../services/deliverableExport.js'
+import { READINESS_STATUS_LEGEND, readinessStatusLabel } from '../lib/readinessStatus.js'
 import { useVentureState } from '../contexts/VentureStateContext'
+import { useI18n } from '../contexts/I18nContext.jsx'
 import VersionHistoryDrawer from '../components/VersionHistoryDrawer.jsx' // TASK-10
 import {
   Loader2, RefreshCw, ArrowLeft, Brain, Lightbulb, Search,
@@ -22,21 +25,10 @@ const STATUS_COLORS = {
   'Strong':     'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
   'Adequate':   'bg-sky-500/10 border-sky-500/20 text-sky-400',
   'Watch':      'bg-yellow-500/10 border-yellow-500/20 text-yellow-400',
-  'Warning':    'bg-orange-500/10 border-orange-500/20 text-orange-400',
   'Soft Block': 'bg-orange-500/10 border-orange-500/20 text-orange-400',
   'Hard Block': 'bg-red-500/10 border-red-500/20 text-red-400',
-  'Blocked':    'bg-red-500/10 border-red-500/20 text-red-400',
   'Hard Stop':  'bg-red-700/15 border-red-700/30 text-red-300',
   'Unknown':    'bg-white/5 border-white/10 text-slate-500',
-}
-
-// Map backend level (1–5) to user-facing status label per CEO doc §11.11
-const LEVEL_TO_STATUS = {
-  1: 'Strong',
-  2: 'Adequate',
-  3: 'Watch',
-  4: 'Warning',
-  5: 'Blocked',
 }
 
 // CEO §5 matrix dimensions: what each dimension tells the founder
@@ -131,6 +123,8 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
   const dlvInfo = ventureDeliverables?.[backendKey] || {}
   const dlvStatus = dlvInfo.status  // APPROVED | DRAFT | STALE | INVALIDATED
   const [actioning, setActioning] = useState(null)
+  const [exportError, setExportError] = useState(null)
+  const [exportingFormat, setExportingFormat] = useState(null)
 
   async function handleApprove() {
     setActioning('approve')
@@ -153,7 +147,27 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
     if (res.success) onDeliverableAction?.()
   }
 
-  const exportUrl = `${apiService.getApiBaseUrl()}/v1/export/${backendKey}`
+  async function handleExport(format) {
+    setExportError(null)
+    setExportingFormat(format)
+    const requestSession = apiService.captureSession()
+    try {
+      const result = await downloadDeliverableExport({
+        apiService,
+        backendKey,
+        format,
+      })
+      if (!result.success && !result.stale && apiService.isSessionCurrent(requestSession)) {
+        setExportError(result.error || 'Unable to export this deliverable.')
+      }
+    } catch {
+      if (apiService.isSessionCurrent(requestSession)) {
+        setExportError('Unable to export this deliverable. Please retry.')
+      }
+    } finally {
+      setExportingFormat(null)
+    }
+  }
 
   return (
     <div className={`rounded-xl border p-4 ${hasData || assessmentDone ? 'border-white/8 bg-white/[0.03]' : 'border-white/5 bg-transparent opacity-50'}`}>
@@ -214,11 +228,16 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
                   Regenerate
                 </button>
               )}
-              <a href={exportUrl} target="_blank" rel="noreferrer"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-400 hover:bg-white/10 transition-colors">
-                <Download className="h-3 w-3" />
-                Export
-              </a>
+              <button type="button" onClick={() => handleExport('pdf')} disabled={Boolean(exportingFormat)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-xs text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40 transition-colors">
+                {exportingFormat === 'pdf' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                PDF
+              </button>
+              <button type="button" onClick={() => handleExport('html')} disabled={Boolean(exportingFormat)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-400 hover:bg-white/10 disabled:opacity-40 transition-colors">
+                {exportingFormat === 'html' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                HTML
+              </button>
               {/* Area 2: evidence basis link for phases 3+ */}
               {phase.num >= 3 && (
                 <Link to={`/evidence-ledger?phase=${phase.num}`}
@@ -245,6 +264,7 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
               )}
             </div>
           )}
+          {exportError && <p className="mt-2 text-xs text-rose-300" role="alert">{exportError}</p>}
         </div>
       </div>
     </div>
@@ -252,6 +272,7 @@ function PhaseDeliverableCard({ phase, data, phaseProgress, ventureDeliverables,
 }
 
 function PhaseDataPreview({ phase, data }) {
+  const { t } = useI18n()
   switch (phase.num) {
     case 1: return (
       <div className="space-y-1.5 mt-1">
@@ -272,7 +293,41 @@ function PhaseDataPreview({ phase, data }) {
     case 2: return (
       <div className="space-y-1 mt-1">
         {data.problem_statement && <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">{data.problem_statement}</p>}
+        {data.target_user_hypothesis && <p className="text-xs text-slate-400">For: <span className="text-slate-200">{data.target_user_hypothesis}</span></p>}
+        {data.value_proposition && <p className="text-xs text-slate-400">Value: <span className="text-slate-200">{data.value_proposition}</span></p>}
         {data.venture_type && <p className="text-xs text-slate-500">Type: {data.venture_type}</p>}
+        {data.sector && (
+          <div className="rounded-md border border-cyan-500/10 bg-cyan-500/[0.025] p-2">
+            <p className="text-xs text-slate-300">{data.sector_label || data.sector.replaceAll('_', ' ')}</p>
+            {data.sector_support_tier && <p className="mt-1 text-[11px] text-cyan-300">Launch support tier {data.sector_support_tier}</p>}
+            {data.sector_support_guidance && <p className="mt-1 text-[10px] leading-relaxed text-slate-500">{data.sector_support_guidance}</p>}
+            {data.sector_professional_review_required && (
+              <p role="note" className="mt-2 rounded border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 text-[11px] leading-relaxed text-amber-200">
+                {t('ventureProfile.sectorReview.caution')}
+              </p>
+            )}
+          </div>
+        )}
+        {data.assumptions?.length > 0 && (
+          <details className="pt-1">
+            <summary className="cursor-pointer text-xs text-yellow-300">{data.assumptions.length} assumptions to test</summary>
+            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-400">
+              {data.assumptions.map((assumption) => (
+                <li key={assumption.id || assumption.claim}>{assumption.claim || assumption.text}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {data.open_questions?.length > 0 && (
+          <details className="pt-1">
+            <summary className="cursor-pointer text-xs text-slate-400">{data.open_questions.length} open questions</summary>
+            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-500">
+              {data.open_questions.map((question) => (
+                <li key={question.id || question.question}>{question.question || question.text}</li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
     )
     case 3: return (
@@ -289,14 +344,93 @@ function PhaseDataPreview({ phase, data }) {
         {data.recommendation && <p className="text-xs text-slate-400 line-clamp-2">{data.recommendation}</p>}
       </div>
     )
-    case 4: return (
-      <div className="space-y-1 mt-1">
+    case 4: {
+      const blueprint = data.blueprint_data || {}
+      const financialModel = blueprint.financial_model || { status: 'NOT_PROVIDED' }
+      const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+      const blueprintSections = [
+        ['Venture model', blueprint.venture_model_summary],
+        ['Customer and funder map', blueprint.customer_funder_map],
+        ['Value proposition', blueprint.value_proposition],
+        ['Business model', blueprint.business_model],
+        ['Pricing and funding assumptions', blueprint.pricing_funding_assumptions],
+        ['Cost and margin logic', blueprint.cost_margin_logic],
+        ['Delivery model', blueprint.delivery_model],
+        ['Market positioning', blueprint.market_positioning],
+        ['Operations', blueprint.operational_requirements],
+        ['Legal and ethical notes', blueprint.legal_ethical_notes],
+        ['Success metrics', blueprint.core_metrics],
+        ['Major risks', blueprint.major_risks],
+      ].filter(([, value]) => typeof value === 'string' && value.trim())
+      return (
+      <div className="space-y-2 mt-1">
         {data.coherence_score != null && <p className="text-xs text-slate-400">Coherence Score: <span className="text-white">{data.coherence_score}/100</span></p>}
         {data.ready_for_concept_testing != null && (
           <p className="text-xs text-slate-400">Ready to test: <span className={data.ready_for_concept_testing ? 'text-emerald-400' : 'text-yellow-400'}>{data.ready_for_concept_testing ? 'Yes' : 'Not yet'}</span></p>
         )}
+        <div className="rounded-lg border border-emerald-500/10 bg-emerald-500/[0.025] p-3">
+          <p className="text-xs font-medium text-emerald-300">Financial outlook</p>
+          {financialModel.status === 'COMPUTED' ? (
+            <>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <p className="text-[11px] text-slate-400">Break-even: <span className="text-white">{financialModel.break_even_year ? `Year ${financialModel.break_even_year}` : 'Not reached in 3 years'}</span></p>
+                <p className="text-[11px] text-slate-400">Estimated runway: <span className="text-white">{financialModel.estimated_runway_months == null ? 'No Year 1 operating burn projected' : `${financialModel.estimated_runway_months} months`}</span></p>
+              </div>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[480px] text-left text-[10px]">
+                  <thead className="text-slate-500"><tr><th className="py-1">Year</th><th>Revenue</th><th>Costs</th><th>Operating result</th><th>Margin</th></tr></thead>
+                  <tbody>{financialModel.projections?.map((year) => (
+                    <tr key={year.year} className="border-t border-white/5 text-slate-300">
+                      <th scope="row" className="py-1.5 font-medium">{year.year}</th>
+                      <td>{currency.format(year.revenue)}</td><td>{currency.format(year.costs)}</td>
+                      <td className={year.operating_profit >= 0 ? 'text-emerald-300' : 'text-amber-300'}>{currency.format(year.operating_profit)}</td>
+                      <td>{year.operating_margin_percent == null ? '—' : `${year.operating_margin_percent}%`}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-[10px] leading-relaxed text-slate-500">Indicative planning estimate. {financialModel.runway_method}</p>
+            </>
+          ) : (
+            <p className="mt-1 text-[11px] text-slate-500">Not calculated yet — add all structured venture financial inputs in Phase 4. Personal runway is not used.</p>
+          )}
+        </div>
+        {blueprintSections.length > 0 && (
+          <details className="rounded-lg border border-white/8 bg-black/20 p-3">
+            <summary className="cursor-pointer text-xs font-medium text-purple-300">View Business Pillars Blueprint</summary>
+            <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+              {blueprintSections.map(([label, value]) => (
+                <div key={label} className="min-w-0 rounded-md bg-white/[0.025] p-2.5">
+                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
+                  <dd className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-300">{value}</dd>
+                </div>
+              ))}
+              {blueprint.market_validity_context && (
+                <div className="sm:col-span-2 rounded-md bg-white/[0.025] p-2.5">
+                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Market validity context</dt>
+                  <dd className="mt-1 text-xs leading-relaxed text-slate-300">{blueprint.market_validity_context}</dd>
+                </div>
+              )}
+            </dl>
+            {blueprint.risk_register?.length > 0 && (
+              <div className="mt-3 space-y-2">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Structured risk register</h3>
+                {blueprint.risk_register.map((risk, index) => (
+                  <div key={`${risk.risk}-${index}`} className="grid gap-2 rounded-md border border-amber-500/10 bg-amber-500/[0.025] p-2.5 sm:grid-cols-[1fr_auto]">
+                    <div>
+                      <p className="text-xs text-slate-200">{risk.risk}</p>
+                      {risk.mitigation && <p className="mt-1 text-[10px] text-slate-500">Mitigation: {risk.mitigation}</p>}
+                    </div>
+                    <p className="text-[10px] text-amber-300">Likelihood {risk.likelihood}/5 · Impact {risk.impact}/5</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </details>
+        )}
       </div>
-    )
+      )
+    }
     case 5: return (
       <div className="space-y-1 mt-1">
         {data.adoption_signal && <p className="text-xs text-slate-400">Adoption Signal: <span className="text-white font-medium">{data.adoption_signal}</span></p>}
@@ -454,24 +588,17 @@ export default function VentureProfilePage() {
               <span className="text-[10px] text-slate-600">Score out of 100 · status reflects current readiness signal</span>
             </div>
             {/* Legend */}
-            <div className="mb-3 grid grid-cols-1 sm:grid-cols-5 gap-1.5">
-              {[
-                ['1', 'Strong', 'supports progress', 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'],
-                ['2', 'Watch', 'monitor closely', 'bg-sky-500/10 border-sky-500/20 text-sky-300'],
-                ['3', 'Constraint', 'changes pacing', 'bg-yellow-500/10 border-yellow-500/20 text-yellow-300'],
-                ['4', 'Blocker', 'fix before risk', 'bg-orange-500/10 border-orange-500/20 text-orange-300'],
-                ['5', 'Critical', 'pause or support', 'bg-red-500/10 border-red-500/20 text-red-300'],
-              ].map(([level, label, meaning, cls]) => (
-                <span key={level} className={`text-[10px] px-2 py-1 rounded-lg border ${cls}`}>
-                  <strong>{level} = {label}</strong><br />
-                  <span className="text-[9px] opacity-80">{meaning}</span>
+            <div className="mb-3 grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-6 gap-1.5" aria-label="Founder readiness status legend">
+              {READINESS_STATUS_LEGEND.map(({ level, label, className }) => (
+                <span key={level} className={`text-[10px] px-2 py-1 rounded-lg border ${className}`}>
+                  <strong>{level}: {label}</strong>
                 </span>
               ))}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {Object.entries(dimensions).map(([key, dim]) => {
                 const blocker = blockersByDim[key]
-                const statusLabel = dim?.status_label || LEVEL_TO_STATUS[dim?.level] || 'Unknown'
+                const statusLabel = dim?.status_label || readinessStatusLabel(dim?.level)
                 const info = DIMENSION_INFO[key] || { label: key.replace(/_/g, ' '), description: '' }
                 const score = dim?.score
                 const isWarning = dim?.level >= 3

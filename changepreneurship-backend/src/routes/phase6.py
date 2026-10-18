@@ -11,13 +11,17 @@ Endpoints:
   GET  /api/v1/phase6/environment       ΓÇö latest Venture Environment
 """
 import logging
+import hashlib
+import json
 from datetime import datetime
 
 from flask import Blueprint, request, jsonify
 
 from src.models.assessment import db
 from src.models.business_development import BusinessDevData, VentureEnvironment
+from src.models.business_pillars import BusinessPillarsBlueprint
 from src.models.venture_record import VentureRecord
+from src.models.vos_records import DocumentRecord
 from src.services.phase6_business_dev_service import Phase6BusinessDevService
 from src.utils.auth import verify_session_token
 from src.utils.phase_access import require_phase_unlocked
@@ -127,8 +131,11 @@ def upsert_business_dev():
     record  = _get_or_create_data(user.id, venture.id if venture else None)
 
     merged = {**(record.responses or {}), **new_responses}
+    changed = merged != (record.responses or {})
     record.responses  = merged
     record.updated_at = datetime.utcnow()
+    if changed:
+        stale_phase6_documents(user.id, venture.id if venture else None)
     db.session.commit()
 
     total_q = 21  # bd-s1-1..4, bd-s2-1..4, bd-s3-1..4, bd-s4-1..4, bd-s5-1..5
@@ -188,6 +195,52 @@ def submit_business_dev():
         decision=env_dict['decision'],
     )
     db.session.add(env_row)
+    db.session.flush()
+
+    phase4_blueprint = (
+        BusinessPillarsBlueprint.query
+        .filter_by(user_id=user.id, venture_id=venture.id if venture else None)
+        .order_by(BusinessPillarsBlueprint.id.desc())
+        .first()
+    )
+    blueprint_data = phase4_blueprint.blueprint_data if phase4_blueprint else None
+    source_records = [
+        {'type': 'BusinessDevData', 'id': record.id},
+        {'type': 'VentureEnvironment', 'id': env_row.id},
+    ]
+    if phase4_blueprint:
+        source_records.append({'type': 'BusinessPillarsBlueprint', 'id': phase4_blueprint.id})
+    source_payload = {
+        'responses': record.responses or {},
+        'phase4_blueprint': blueprint_data or {},
+    }
+    source_version = hashlib.sha256(
+        json.dumps(source_payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    ).hexdigest()
+    generated_documents = _svc.generate_documents(
+        venture=venture,
+        responses=record.responses or {},
+        environment=env_dict,
+        phase4_blueprint=blueprint_data,
+        source_records=source_records,
+    )
+    stale_phase6_documents(user.id, venture.id if venture else None)
+    document_records = []
+    for document_type, generated in generated_documents.items():
+        document = DocumentRecord(
+            user_id=user.id,
+            venture_id=venture.id if venture else None,
+            phase=6,
+            document_type=document_type,
+            title=generated['title'],
+            status='GENERATED',
+            source_ids=[],
+            evidence_ids=[],
+            source_version=source_version,
+            document_content=generated['document_content'],
+        )
+        db.session.add(document)
+        document_records.append(document)
 
     record.completed  = True
     record.updated_at = datetime.utcnow()
@@ -212,7 +265,39 @@ def submit_business_dev():
 
     payload = env_row.to_dict()
     payload['environment'] = env_row.environment_data or {}
+    payload['documents'] = [document.to_dict() for document in document_records]
     return jsonify(payload), 201
+
+
+def stale_phase6_documents(user_id: int, venture_id: int | None):
+    """Mark generated Phase 6 projections stale when a source is edited."""
+    _svc.mark_generated_documents_stale(user_id, venture_id)
+
+
+@phase6_bp.route('/phase6/documents', methods=['GET'])
+@limiter.limit('60 per hour')
+def get_phase6_documents():
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    venture = _active_venture(user.id)
+    documents = []
+    for document_type in ('PITCH_DECK', 'FINANCIAL_MODEL', 'SOP'):
+        document = (
+            DocumentRecord.query
+            .filter_by(
+                user_id=user.id,
+                venture_id=venture.id if venture else None,
+                phase=6,
+                document_type=document_type,
+            )
+            .order_by(DocumentRecord.id.desc())
+            .first()
+        )
+        if document:
+            documents.append(document.to_detail_dict())
+    return jsonify({'documents': documents}), 200
 
 
 # ΓöÇΓöÇΓöÇ GET /api/v1/phase6/environment ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -413,7 +498,8 @@ def get_venture_workspace():
 
     # ── Build component modules ───────────────────────────────────────────────
     def _module(id_, title, description, exists, source_records=None, preview=None,
-                status_override=None, missing_because=None, action=None):
+                status_override=None, missing_because=None, action=None,
+                action_disabled=False):
         if status_override:
             status = status_override
         elif not exists:
@@ -427,11 +513,11 @@ def get_venture_workspace():
             'status': status,
             'exists': exists,
             'missing_because': missing_because,
-            'action': action or (
+            'action': None if action_disabled else (action or (
                 {'type': 'VIEW', 'url': '/deliverables', 'label': 'View'}
                 if exists else
                 {'type': 'COMPLETE_PHASE', 'url': '/assessment', 'label': 'Complete phase to generate'}
-            ),
+            )),
             'source_records': source_records or [],
             'preview': preview,
         }
@@ -464,25 +550,46 @@ def get_venture_workspace():
     )
 
     # 3. Pitch Materials
-    pitch_doc = _first(DocumentRecord, document_type='PITCH_DECK')
-    mod_pitch = _module(
+    def _phase6_document(document_type):
+        query = DocumentRecord.query.filter_by(
+            user_id=uid,
+            venture_id=venture.id if venture else None,
+            phase=6,
+            document_type=document_type,
+        )
+        return query.order_by(DocumentRecord.id.desc()).first()
+
+    def _document_module(module_id, title, description, document_type):
+        document = _phase6_document(document_type)
+        status = 'MISSING' if not document else (
+            'STALE' if document.status == 'STALE' else 'DRAFT'
+        )
+        return _module(
+            module_id,
+            title,
+            description,
+            exists=bool(document),
+            status_override=status,
+            preview={'status': document.status, 'source_version': document.source_version}
+                if document else None,
+            action={'type': 'VIEW', 'url': '/venture-environment?tab=documents',
+                    'label': 'Review generated draft'} if document else
+                   {'type': 'COMPLETE_PHASE', 'url': '/assessment',
+                    'label': 'Complete Phase 6 to generate'},
+            missing_because='Submit Phase 6 to generate this founder-review draft.'
+                if not document else None,
+        )
+
+    mod_pitch = _document_module(
         'pitch_materials', 'Pitch Materials',
-        'Investor-ready pitch deck outline, key metrics, and story arc.',
-        exists=bool(pitch_doc or (phase_6_done and env_data.get('pitch_summary'))),
-        preview={'summary': (env_data.get('pitch_summary') or '')[:200]} if env_data.get('pitch_summary') else None,
-        action={'type': 'VIEW', 'url': '/deliverables', 'label': 'Review pitch draft'},
-        missing_because='Approve Phase 4 and complete Phase 6 to generate pitch materials' if not pitch_doc else None,
+        'A founder-review outline built from your saved venture inputs.', 'PITCH_DECK',
     )
 
     # 4. Financial Model
-    fin_doc = _first(DocumentRecord, document_type='FINANCIAL_MODEL')
-    mod_finance = _module(
+    mod_finance = _document_module(
         'financial_model', 'Financial Model',
-        'Revenue projections, cost model, runway estimate, and funding need.',
-        exists=bool(fin_doc or env_data.get('financial_summary')),
-        preview={'summary': (env_data.get('financial_summary') or '')[:200]} if env_data.get('financial_summary') else None,
-        action={'type': 'VIEW', 'url': '/deliverables', 'label': 'Review financial model'},
-        missing_because='Complete Phase 6 and Phase 4 to generate the financial model' if not fin_doc else None,
+        'A source-linked financial overview; numeric projections appear only when supported by Phase 4 data.',
+        'FINANCIAL_MODEL',
     )
 
     # 5. Task Board
@@ -499,14 +606,10 @@ def get_venture_workspace():
     )
 
     # 6. SOPs / Workflows
-    sop_doc = _first(DocumentRecord, document_type='SOP')
-    mod_sops = _module(
+    mod_sops = _document_module(
         'sops_workflows', 'Operating Procedures',
-        'Standard operating procedures and workflow documentation.',
-        exists=bool(sop_doc or env_data.get('operating_procedures')),
-        preview={'excerpt': (env_data.get('operating_procedures') or '')[:200]} if env_data.get('operating_procedures') else None,
-        action={'type': 'VIEW', 'url': '/deliverables', 'label': 'View procedures'},
-        missing_because='Complete Phase 6 and document your operating procedures' if not sop_doc else None,
+        'A practical operating outline assembled from your processes, tools, support, and roadmap.',
+        'SOP',
     )
 
     # 7. Outreach Templates
@@ -608,10 +711,14 @@ def get_venture_workspace():
     complete_count = sum(1 for c in components if c['status'] == 'COMPLETE')
     partial_count  = sum(1 for c in components if c['status'] == 'PARTIAL')
     exists_count   = sum(1 for c in components if c['exists'])
+    planned_count  = sum(1 for c in components if c['status'] == 'PLANNED')
+    actionable_total = len(components) - planned_count
 
     return jsonify({
         'components': components,
         'total': len(components),
+        'planned_count': planned_count,
+        'actionable_total': actionable_total,
         'complete_count': complete_count,
         'partial_count': partial_count,
         'exists_count': exists_count,

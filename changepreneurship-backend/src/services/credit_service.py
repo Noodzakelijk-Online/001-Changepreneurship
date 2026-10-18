@@ -24,7 +24,8 @@ from src.models.credits import (
     CHECKOUT_STATUS_PARTIALLY_REVERSED,
     CHECKOUT_STATUS_RECONCILIATION_REQUIRED, CHECKOUT_STATUS_REVERSED,
     CreditAccount, CreditCheckoutIntent, CreditLedgerEntry,
-    CreditPurchaseAdjustment, INTRODUCTORY_CREDITS, STATUS_CHARGED,
+    CreditPurchaseAdjustment, INTRODUCTORY_CREDITS,
+    MARKUP_MULTIPLIER, STATUS_CHARGED,
     STATUS_CREDITED, STATUS_REFUNDED,
     billed_credits_for,
 )
@@ -42,6 +43,22 @@ def _lock_available_owner(user_id: int) -> bool:
     return (
         len(locked_owners) == 1
         and locked_owners[0][1] != 'DELETED'
+    )
+
+
+def _roll_monthly_cycle(account: CreditAccount, now: datetime | None = None) -> None:
+    """Reset the usage counter at the start of each UTC calendar month."""
+    now = now or datetime.utcnow()
+    month_start = datetime(now.year, now.month, 1)
+    if account.cycle_started_at is not None and account.cycle_started_at >= month_start:
+        return
+
+    account.cycle_started_at = month_start
+    account.monthly_spend = (
+        db.session.query(db.func.coalesce(db.func.sum(CreditLedgerEntry.billed_credits), 0))
+        .filter_by(account_id=account.id, status=STATUS_CHARGED)
+        .filter(CreditLedgerEntry.created_at >= month_start)
+        .scalar()
     )
 
 
@@ -111,11 +128,10 @@ def _refund_unresolved_attempt_locked(
     entry: CreditLedgerEntry,
     account: CreditAccount,
 ) -> None:
+    _roll_monthly_cycle(account)
     account.balance += entry.billed_credits
-    account.monthly_spend = max(
-        0,
-        account.monthly_spend - entry.billed_credits,
-    )
+    if entry.created_at >= account.cycle_started_at:
+        account.monthly_spend = max(0, account.monthly_spend - entry.billed_credits)
     entry.status = STATUS_REFUNDED
     entry.refunded_at = datetime.utcnow()
 
@@ -207,22 +223,44 @@ def get_or_create_account(user_id: int, *, for_update: bool = False) -> CreditAc
         query = query.with_for_update()
     account = query.first()
     if account:
+        _roll_monthly_cycle(account)
         # Retire the old tier-derived cap without granting recurring credits.
-        if account.monthly_cap in {50, 300, 800, 2000}:
+        if (
+            not account.monthly_cap_user_set
+            and account.monthly_cap in {50, 300, 800, 2000}
+        ):
             account.monthly_cap = None
             db.session.flush()
         return account
 
+    now = datetime.utcnow()
     account = CreditAccount(
         user_id=user_id,
         balance=INTRODUCTORY_CREDITS,
         monthly_cap=None,
         monthly_spend=0,
-        cycle_started_at=datetime.utcnow(),
+        cycle_started_at=datetime(now.year, now.month, 1),
     )
     db.session.add(account)
     db.session.flush()
     return account
+
+
+def set_monthly_cap(user_id: int, monthly_cap: int | None) -> dict:
+    """Persist a founder-selected monthly usage cap; None explicitly means uncapped."""
+    if monthly_cap is not None and (
+        isinstance(monthly_cap, bool)
+        or not isinstance(monthly_cap, int)
+        or monthly_cap < 0
+        or monthly_cap > 1_000_000
+    ):
+        raise ValueError('Monthly cap must be an integer from 0 to 1000000 or null')
+
+    account = get_or_create_account(user_id, for_update=True)
+    account.monthly_cap = monthly_cap
+    account.monthly_cap_user_set = True
+    db.session.commit()
+    return account.to_dict()
 
 
 def get_balance(user_id: int) -> dict:
@@ -243,8 +281,25 @@ def get_history(user_id: int, limit: int = 50) -> list[dict]:
     return [r.to_dict() for r in rows]
 
 
-def estimate_credits(actual_cost_eur: float) -> int:
-    return billed_credits_for(actual_cost_eur)
+def markup_multiplier_for_user(user_id: int) -> float:
+    """Return the uniform owner-approved rate; organization verification does not discount it."""
+    del user_id  # Kept in the signature for existing service callers.
+    return MARKUP_MULTIPLIER
+
+
+def estimate_credits(
+    actual_cost_eur: float,
+    *,
+    user_id: int | None = None,
+    markup_multiplier: float | None = None,
+) -> int:
+    if markup_multiplier is None:
+        markup_multiplier = (
+            markup_multiplier_for_user(user_id)
+            if user_id is not None
+            else MARKUP_MULTIPLIER
+        )
+    return billed_credits_for(actual_cost_eur, markup_multiplier)
 
 
 def _reconcile_attempts_locked(
@@ -411,6 +466,7 @@ def charge(
     provider: Optional[str] = None,
     model: Optional[str] = None,
     attempt_key: Optional[str] = None,
+    markup_multiplier: float | None = None,
 ) -> tuple[bool, dict]:
     """
     Attempt to charge a metered action. Returns (allowed, info).
@@ -421,8 +477,20 @@ def charge(
     CEO §8.1 "No incurred cost means no passed-on cost" (19980-19983): if
     actual_cost_eur is 0, the action is logged but never blocks or costs credits.
     """
-    credits_needed = billed_credits_for(actual_cost_eur)
+    current_multiplier = markup_multiplier_for_user(user_id)
+    if markup_multiplier is not None:
+        # The signed quote is an integrity bound, not a caller-selected rate.
+        # Historical non-standard rates may settle only from their stored
+        # ledger snapshot; they cannot be used to create a new charge.
+        billed_credits_for(actual_cost_eur, markup_multiplier)
+        if float(markup_multiplier) != current_multiplier:
+            raise ValueError('Usage quote does not match the active pricing policy')
+    else:
+        # Validate cost before account creation.
+        billed_credits_for(actual_cost_eur)
+    markup_multiplier = current_multiplier
     account = get_or_create_account(user_id, for_update=True)
+    credits_needed = billed_credits_for(actual_cost_eur, markup_multiplier)
 
     if attempt_key is not None:
         blocked = _reconcile_attempts_locked(
@@ -473,6 +541,7 @@ def charge(
         provider=provider,
         model=model,
         billed_credits=credits_needed,
+        markup_multiplier=markup_multiplier,
         balance_after=account.balance,
         status=STATUS_CHARGED,
     )
@@ -703,6 +772,8 @@ def settle_quote(
     # The entry was read before the account lock so another settlement/refund
     # may have changed it while we waited. Refresh and validate only now.
     db.session.refresh(entry)
+    if account:
+        _roll_monthly_cycle(account)
     if entry.status != STATUS_CHARGED:
         return None
     reconciliation_description = None
@@ -722,7 +793,10 @@ def settle_quote(
         raise ValueError("Actual token usage must not be negative")
     if isinstance(actual_cost_eur, bool):
         raise ValueError("Actual usage cost must be finite and non-negative")
-    actual_credits = billed_credits_for(actual_cost_eur)
+    actual_credits = billed_credits_for(
+        actual_cost_eur,
+        float(entry.markup_multiplier or MARKUP_MULTIPLIER),
+    )
     actual_cost_eur = float(actual_cost_eur)
     if not math.isfinite(actual_cost_eur) or actual_cost_eur < 0:
         raise ValueError("Actual usage cost must be finite and non-negative")
@@ -742,7 +816,8 @@ def settle_quote(
     refund_credits = entry.billed_credits - actual_credits
     if account and refund_credits:
         account.balance += refund_credits
-        account.monthly_spend = max(0, account.monthly_spend - refund_credits)
+        if entry.created_at >= account.cycle_started_at:
+            account.monthly_spend = max(0, account.monthly_spend - refund_credits)
 
     entry.actual_cost_eur = actual_cost_eur
     entry.input_tokens = max(0, int(input_tokens or 0))
@@ -1029,11 +1104,14 @@ def refund(entry_id: int, user_id: int) -> bool:
     # Re-read the mutable receipt state after obtaining the shared account lock
     # so concurrent refunds cannot both credit the same charged entry.
     db.session.refresh(entry)
+    if account:
+        _roll_monthly_cycle(account)
     if entry.status != STATUS_CHARGED:
         return False
     if account:
         account.balance += entry.billed_credits
-        account.monthly_spend = max(0, account.monthly_spend - entry.billed_credits)
+        if entry.created_at >= account.cycle_started_at:
+            account.monthly_spend = max(0, account.monthly_spend - entry.billed_credits)
 
     entry.status = STATUS_REFUNDED
     entry.refunded_at = datetime.utcnow()

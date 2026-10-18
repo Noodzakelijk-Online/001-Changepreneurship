@@ -87,6 +87,23 @@ DECISION_RATIONALE = {
 class Phase6BusinessDevService:
     """Assesses Phase 6 responses and generates the Personalized Venture Environment."""
 
+    @staticmethod
+    def mark_generated_documents_stale(user_id: int, venture_id: int | None) -> None:
+        """Invalidate Phase 6 projections when their Phase 4/6 source changes."""
+        from src.models.vos_records import DocumentRecord
+
+        documents = DocumentRecord.query.filter_by(
+            user_id=user_id,
+            venture_id=venture_id,
+            phase=6,
+            status='GENERATED',
+        ).filter(DocumentRecord.document_type.in_((
+            'PITCH_DECK', 'FINANCIAL_MODEL', 'SOP',
+        ))).all()
+        for document in documents:
+            document.status = 'STALE'
+            document.stale_reason = 'Phase 4 or Phase 6 source inputs changed after generation.'
+
     # ΓöÇΓöÇ Readiness assessment ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
     def assess_readiness(self, responses: dict) -> dict:
@@ -253,6 +270,243 @@ class Phase6BusinessDevService:
             'decision_rationale':  DECISION_RATIONALE.get(decision, ''),
             'operational_ready':   decision == 'PROCEED_TO_PROTOTYPE',
             'generated_at':        datetime.utcnow().isoformat(),
+        }
+
+    def generate_documents(
+        self,
+        venture,
+        responses: dict,
+        environment: dict,
+        phase4_blueprint: dict | None = None,
+        source_records: list | None = None,
+    ) -> dict:
+        """Project saved Phase 6 inputs into three reviewable VOS documents.
+
+        This is a document projection, not another venture-component engine.
+        The established Phase 4 blueprint is the sole source for numerical
+        projections; narrative Phase 6 answers are never parsed into invented
+        figures, evidence claims, or investment asks.
+        """
+        responses = responses if isinstance(responses, dict) else {}
+        phase4_blueprint = phase4_blueprint if isinstance(phase4_blueprint, dict) else {}
+        venture_name = (
+            getattr(venture, 'idea_clarified', None)
+            or getattr(venture, 'idea_raw', None)
+            or 'Venture'
+        )
+        venture_name = str(venture_name).strip()[:180] or 'Venture'
+        sources = source_records if isinstance(source_records, list) else []
+
+        def answer(question_id):
+            value = responses.get(question_id)
+            if isinstance(value, str):
+                return value.strip()[:5000] or None
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return value
+            if isinstance(value, (list, dict)):
+                return value
+            return None
+
+        def section(key, title, items):
+            normalized = [
+                {'label': label, 'value': value, 'source': source}
+                for label, value, source in items
+            ]
+            present = sum(value not in (None, '', [], {}) for _label, value, _source in items)
+            return {
+                'key': key,
+                'title': title,
+                'items': normalized,
+                'provided_items': present,
+                'total_items': len(normalized),
+                'completeness': 'PROVIDED' if present == len(normalized) else ('PARTIAL' if present else 'NOT_PROVIDED'),
+            }
+
+        def slide_item(label_key, label, question_id, source):
+            return {
+                'label_key': label_key,
+                'label': label,
+                'value': answer(question_id),
+                'source': source,
+                # Phase 6 answers are founder-provided input, not independent
+                # evidence. Do not imply an evidence link that was not supplied.
+                'evidence_ids': [],
+            }
+
+        def pitch_slide(key, title, subtitle, items, source_records=None):
+            present = sum(item['value'] not in (None, '', [], {}) for item in items)
+            return {
+                'key': key,
+                'title_key': f'phase6.pitchDeck.slide.{key}',
+                'subtitle_key': f'phase6.pitchDeck.subtitle.{key}',
+                'title': title,
+                'subtitle': subtitle,
+                'items': items,
+                'source_records': source_records if source_records is not None else sources,
+                'evidence_ids': sorted({
+                    evidence_id
+                    for item in items
+                    for evidence_id in item['evidence_ids']
+                }),
+                'completeness': 'PROVIDED' if present == len(items) else ('PARTIAL' if present else 'NOT_PROVIDED'),
+            }
+
+        common = {
+            'schema_version': 1,
+            'source_records': sources,
+            'generated_at': environment.get('generated_at'),
+            'readiness': {
+                'score': environment.get('readiness_score'),
+                'level': environment.get('readiness_level'),
+                'decision': environment.get('decision'),
+                'blockers': environment.get('blockers') or [],
+            },
+        }
+
+        pitch_sections = [
+            section('venture', 'Venture', [
+                ('Venture name', venture_name, 'Active venture record'),
+                ('Summary', answer('bd-s1-1'), 'Phase 6 · Venture summary'),
+                ('Value proposition', answer('bd-s1-2'), 'Phase 6 · Value proposition'),
+                ('Target customer', answer('bd-s1-3'), 'Phase 6 · Target customer'),
+            ]),
+            section('market_and_offer', 'Market and offer', [
+                ('Unique advantage', answer('bd-s1-4'), 'Phase 6 · Unique advantage'),
+                ('First customers', answer('bd-s3-1'), 'Phase 6 · First customers'),
+                ('Acquisition channels', answer('bd-s3-2'), 'Phase 6 · Acquisition channels'),
+                ('Partnerships', answer('bd-s3-4'), 'Phase 6 · Partnerships'),
+            ]),
+            section('business_model', 'Business model', [
+                ('Revenue model', answer('bd-s2-1'), 'Phase 6 · Revenue model'),
+                ('Pricing approach', answer('bd-s2-2'), 'Phase 6 · Pricing approach'),
+                ('Cost assumptions', answer('bd-s2-3'), 'Phase 6 · Cost assumptions'),
+            ]),
+            section('execution', 'Execution and risks', [
+                ('Launch milestones', answer('bd-s3-3'), 'Phase 6 · Launch milestones'),
+                ('Key processes', answer('bd-s4-2'), 'Phase 6 · Key processes'),
+                ('Top risks', answer('bd-s5-1'), 'Phase 6 · Top risks'),
+                ('Mitigation plan', answer('bd-s5-2'), 'Phase 6 · Mitigation plan'),
+            ]),
+        ]
+
+        pitch_slides = [
+            pitch_slide('overview', 'Your venture', 'The venture in the founder’s own words.', [
+                slide_item('ventureSummary', 'Summary', 'bd-s1-1', 'Phase 6 · Venture summary'),
+                slide_item('valueProposition', 'Value proposition', 'bd-s1-2', 'Phase 6 · Value proposition'),
+            ]),
+            pitch_slide('customer', 'Who it serves', 'The intended customer and the need being addressed.', [
+                slide_item('targetCustomer', 'Target customer', 'bd-s1-3', 'Phase 6 · Target customer'),
+                slide_item('firstCustomers', 'First customers', 'bd-s3-1', 'Phase 6 · First customers'),
+            ]),
+            pitch_slide('offer', 'The offer', 'What makes the offer distinct, as currently described.', [
+                slide_item('uniqueAdvantage', 'Unique advantage', 'bd-s1-4', 'Phase 6 · Unique advantage'),
+                slide_item('partnerships', 'Partnerships', 'bd-s3-4', 'Phase 6 · Partnerships'),
+            ]),
+            pitch_slide('businessModel', 'Business model', 'Commercial assumptions are shown as supplied, not validated.', [
+                slide_item('revenueModel', 'Revenue model', 'bd-s2-1', 'Phase 6 · Revenue model'),
+                slide_item('pricingApproach', 'Pricing approach', 'bd-s2-2', 'Phase 6 · Pricing approach'),
+                slide_item('costAssumptions', 'Cost assumptions', 'bd-s2-3', 'Phase 6 · Cost assumptions'),
+            ]),
+            pitch_slide('goToMarket', 'Reaching the market', 'The founder’s current route to early customers.', [
+                slide_item('acquisitionChannels', 'Acquisition channels', 'bd-s3-2', 'Phase 6 · Acquisition channels'),
+                slide_item('launchMilestones', 'Launch milestones', 'bd-s3-3', 'Phase 6 · Launch milestones'),
+            ]),
+            pitch_slide('operations', 'Making it work', 'Operating choices and support still to resolve.', [
+                slide_item('keyProcesses', 'Key processes', 'bd-s4-2', 'Phase 6 · Key processes'),
+                slide_item('toolsSystems', 'Tools and systems', 'bd-s4-3', 'Phase 6 · Tools and systems'),
+                slide_item('professionalSupport', 'Professional support', 'bd-s4-4', 'Phase 6 · Professional support'),
+            ]),
+            pitch_slide('risksAndNextSteps', 'Risks and next steps', 'Open risks and the founder’s own near-term plan.', [
+                slide_item('topRisks', 'Top risks', 'bd-s5-1', 'Phase 6 · Top risks'),
+                slide_item('mitigationPlan', 'Mitigation plan', 'bd-s5-2', 'Phase 6 · Mitigation plan'),
+                slide_item('next30Days', 'Next 30 days', 'bd-s5-3', 'Phase 6 · Next 30 days'),
+                slide_item('next60Days', 'Next 60 days', 'bd-s5-4', 'Phase 6 · Next 60 days'),
+                slide_item('next90Days', 'Next 90 days', 'bd-s5-5', 'Phase 6 · Next 90 days'),
+            ]),
+        ]
+
+        financial_model = phase4_blueprint.get('financial_model')
+        if not isinstance(financial_model, dict):
+            financial_model = {'status': 'NOT_PROVIDED', 'missing_inputs': []}
+        financial_sections = [
+            section('commercial_assumptions', 'Commercial assumptions', [
+                ('Revenue model', answer('bd-s2-1'), 'Phase 6 · Revenue model'),
+                ('Pricing approach', answer('bd-s2-2'), 'Phase 6 · Pricing approach'),
+                ('Cost assumptions', answer('bd-s2-3'), 'Phase 6 · Cost assumptions'),
+                ('Funding and runway notes', answer('bd-s2-4'), 'Phase 6 · Funding and runway'),
+            ]),
+            {
+                'key': 'structured_projection',
+                'title': 'Structured projection',
+                'projection': financial_model,
+                'source': 'Phase 4 Business Pillars Blueprint',
+                'completeness': financial_model.get('status', 'NOT_PROVIDED'),
+            },
+            section('cash_and_controls', 'Cash, controls and review', [
+                ('Starting cash assumption', financial_model.get('starting_cash_available'), 'Phase 4 structured model'),
+                ('Break-even year', financial_model.get('break_even_year'), 'Phase 4 structured model'),
+                ('Estimated runway months', financial_model.get('estimated_runway_months'), 'Phase 4 structured model'),
+                ('Legal structure', answer('bd-s4-1'), 'Phase 6 · Legal structure'),
+                ('Professional support', answer('bd-s4-4'), 'Phase 6 · Professional support'),
+            ]),
+        ]
+        financial_warnings = []
+        if financial_model.get('status') != 'COMPUTED':
+            financial_warnings.append(
+                'No complete structured Phase 4 projection is available. Narrative assumptions are shown as entered; no numeric forecast has been inferred.'
+            )
+        if not answer('bd-s2-4'):
+            financial_warnings.append('Funding and runway notes were not provided in Phase 6.')
+
+        sop_sections = [
+            section('operating_setup', 'Operating setup', [
+                ('Legal structure', answer('bd-s4-1'), 'Phase 6 · Legal structure'),
+                ('Key processes', answer('bd-s4-2'), 'Phase 6 · Key processes'),
+                ('Tools and systems', answer('bd-s4-3'), 'Phase 6 · Tools and systems'),
+                ('Professional support', answer('bd-s4-4'), 'Phase 6 · Professional support'),
+            ]),
+            section('risk_controls', 'Risk controls', [
+                ('Top risks', answer('bd-s5-1'), 'Phase 6 · Top risks'),
+                ('Mitigation plan', answer('bd-s5-2'), 'Phase 6 · Mitigation plan'),
+            ]),
+            section('founder_roadmap', 'Founder-provided 30/60/90-day roadmap', [
+                ('Next 30 days', answer('bd-s5-3'), 'Phase 6 · Next 30 days'),
+                ('Next 60 days', answer('bd-s5-4'), 'Phase 6 · Next 60 days'),
+                ('Next 90 days', answer('bd-s5-5'), 'Phase 6 · Next 90 days'),
+            ]),
+        ]
+
+        def content(document_type, sections, warnings=None):
+            return {
+                **common,
+                'document_type': document_type,
+                'title': venture_name,
+                'sections': sections,
+                'warnings': warnings or [],
+                'review_status': 'DRAFT_FOR_FOUNDER_REVIEW',
+            }
+
+        return {
+            'PITCH_DECK': {
+                'title': f'{venture_name} — Pitch deck',
+                'document_content': {
+                    **content('PITCH_DECK', pitch_sections, [
+                        'This is a founder-input-based presentation draft, not an investor-validated pitch or fundraising offer.',
+                        'Founder statements are not independently verified; no external evidence is linked unless explicitly shown.',
+                    ]),
+                    'slides': pitch_slides,
+                },
+            },
+            'FINANCIAL_MODEL': {
+                'title': f'{venture_name} — Financial model',
+                'document_content': content('FINANCIAL_MODEL', financial_sections, financial_warnings),
+            },
+            'SOP': {
+                'title': f'{venture_name} — Operating procedures and roadmap',
+                'document_content': content('SOP', sop_sections, [
+                    'This document organizes founder-provided operating notes. It does not certify legal, tax, safety, or regulatory compliance.',
+                ]),
+            },
         }
 
     # ΓöÇΓöÇ Validate ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ

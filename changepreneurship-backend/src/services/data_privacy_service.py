@@ -794,6 +794,27 @@ class DataPrivacyService:
                     ),
                     {'user_id': str(user_id)},
                 )
+                db.session.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.financial_record_erasure_user_id', :user_id, true)"
+                    ),
+                    {'user_id': str(user_id)},
+                )
+                db.session.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.idea_record_erasure_user_id', :user_id, true)"
+                    ),
+                    {'user_id': str(user_id)},
+                )
+                db.session.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.automation_job_erasure_user_id', :user_id, true)"
+                    ),
+                    {'user_id': str(user_id)},
+                )
         except Exception as exc:
             logger.error(
                 '[DataPrivacyService] erasure transaction configuration failed '

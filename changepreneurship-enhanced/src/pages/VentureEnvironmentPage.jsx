@@ -33,9 +33,17 @@ import {
   Settings,
   ExternalLink,
   CheckCheck,
+  Download,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button.jsx'
 import apiService from '@/services/api.js'
+import PitchDeckViewer from '@/components/phase6/PitchDeckViewer.jsx'
+import {
+  AUDIENCE_DOCUMENT_TARGETS,
+  audienceDocumentMarkdown,
+  generateAudienceDocument,
+  isAudienceDocumentStale,
+} from '@/lib/audienceDocument.js'
 
 // ── Module icon map ───────────────────────────────────────────────────────────
 const MODULE_ICONS = {
@@ -61,6 +69,8 @@ const STATUS_STYLE = {
   APPROVED:   { label: 'Approved',  color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20', dot: 'bg-emerald-400' },
   MISSING:    { label: 'Missing',   color: 'text-slate-500',   bg: 'bg-slate-500/8    border-slate-700/40',   dot: 'bg-slate-600'   },
   BLOCKED:    { label: 'Blocked',   color: 'text-red-400',     bg: 'bg-red-500/10     border-red-500/20',     dot: 'bg-red-500'     },
+  PLANNED:    { label: 'Planned',   color: 'text-slate-400',   bg: 'bg-slate-500/8    border-slate-700/40',   dot: 'bg-slate-500'   },
+  STALE:      { label: 'Needs refresh', color: 'text-amber-300', bg: 'bg-amber-500/10 border-amber-500/20', dot: 'bg-amber-400' },
 }
 
 // ── Decision display config ───────────────────────────────────────────────────
@@ -72,7 +82,7 @@ const DECISION_META = {
 }
 
 // ── Component module card ─────────────────────────────────────────────────────
-function ModuleCard({ module }) {
+function ModuleCard({ module, onOpenDocuments }) {
   const [expanded, setExpanded] = useState(false)
   const IconComp = MODULE_ICONS[module.id] || FileText
   const st = STATUS_STYLE[module.status] || STATUS_STYLE.MISSING
@@ -132,6 +142,9 @@ function ModuleCard({ module }) {
           {module.action ? (
             <Link
               to={module.action.url || '#'}
+              onClick={() => {
+                if (module.action.url?.includes('tab=documents')) onOpenDocuments?.()
+              }}
               className={`inline-flex items-center gap-1 text-xs font-medium transition-colors hover:underline ${st.color}`}
             >
               <ArrowRight className="h-3 w-3" />
@@ -192,19 +205,27 @@ function SectionCard({ icon: Icon, title, fields, collapsed: initCollapsed = fal
 export default function VentureEnvironmentPage() {
   const [env, setEnv] = useState(null)
   const [workspace, setWorkspace] = useState(null)
+  const [documents, setDocuments] = useState([])
+  const [audienceTarget, setAudienceTarget] = useState('MENTOR_BRIEF')
+  const [brandingMode, setBrandingMode] = useState('NO_BRANDING')
+  const [brandName, setBrandName] = useState('')
+  const [generatedAudience, setGeneratedAudience] = useState(null)
+  const [audienceError, setAudienceError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [tab, setTab] = useState('workspace') // 'workspace' | 'environment'
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'workspace')
 
   const load = async () => {
     setLoading(true); setError(null)
     try {
-      const [workspaceRes, envRes] = await Promise.all([
+      const [workspaceRes, envRes, documentsRes] = await Promise.all([
         apiService.request('/v1/venture-environment/workspace'),
         apiService.request('/v1/phase6/environment'),
+        apiService.request('/v1/phase6/documents'),
       ])
       if (workspaceRes.success) setWorkspace(workspaceRes.data)
       if (envRes.success && envRes.data?.environment) setEnv(envRes.data.environment)
+      if (documentsRes.success) setDocuments(documentsRes.data?.documents || [])
     } catch {
       setError('Could not load venture environment.')
     } finally {
@@ -218,7 +239,48 @@ export default function VentureEnvironmentPage() {
   const DecisionIcon = decisionMeta?.icon || CheckCircle2
   const components = workspace?.components || []
   const completeCount = components.filter(m => m.status === 'COMPLETE' || m.status === 'APPROVED').length
-  const totalCount = workspace?.total || 12
+  const totalCount = workspace?.actionable_total ?? components.filter(m => m.status !== 'PLANNED').length
+  const plannedCount = workspace?.planned_count ?? components.filter(m => m.status === 'PLANNED').length
+  const progressLabel = `${completeCount}/${totalCount} available components complete${plannedCount ? ` · ${plannedCount} planned` : ''}`
+  const audienceDraftStale = generatedAudience
+    ? isAudienceDocumentStale(generatedAudience, documents)
+    : false
+  const documentCards = generatedAudience
+    ? [{
+        id: `audience-${generatedAudience.target}`,
+        document_type: generatedAudience.target,
+        title: generatedAudience.title,
+        status: audienceDraftStale ? 'STALE' : 'GENERATED',
+        document_content: generatedAudience,
+      }, ...documents]
+    : documents
+
+  const generateAudienceDraft = () => {
+    try {
+      const draft = generateAudienceDocument(documents, {
+        target: audienceTarget,
+        branding: brandingMode,
+        brandName,
+      })
+      setGeneratedAudience(draft)
+      setAudienceError('')
+    } catch (generationError) {
+      setAudienceError(generationError.message || 'Could not create this audience draft.')
+    }
+  }
+
+  const downloadAudienceDraft = () => {
+    if (!generatedAudience || audienceDraftStale) return
+    const blob = new Blob([audienceDocumentMarkdown(generatedAudience)], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${generatedAudience.target.toLowerCase().replaceAll('_', '-')}.md`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
 
   return (
     <div className="min-h-screen bg-black text-white">
@@ -231,7 +293,7 @@ export default function VentureEnvironmentPage() {
           <div className="flex-1">
             <h1 className="text-xl font-bold text-white">Venture Environment</h1>
             <p className="text-sm text-gray-400">
-              Working workspace — {completeCount}/{totalCount} modules complete
+              Working workspace — {progressLabel}
             </p>
           </div>
           <button onClick={load} className="text-gray-500 hover:text-white transition-colors">
@@ -241,7 +303,11 @@ export default function VentureEnvironmentPage() {
 
         {/* Tab bar */}
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex gap-1 pb-0">
-          {[['workspace', 'Workspace'], ['environment', 'Phase 6 Detail']].map(([id, label]) => (
+          {[
+            ['workspace', 'Workspace'],
+            ['environment', 'Phase 6 Detail'],
+            ['documents', `Generated documents${documents.length ? ` (${documents.length})` : ''}`],
+          ].map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -280,7 +346,7 @@ export default function VentureEnvironmentPage() {
                 <p className="text-sm font-semibold text-amber-300">Venture Operating Environment — CEO §6</p>
                 <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">
                   "Can we build the necessary business components so the venture can actually function?"
-                  Complete these 12 modules to validate your venture's operational readiness before launch.
+                  Review available components to understand operational readiness. Generated documents are drafts for your review, not approvals or independently validated claims.
                 </p>
               </div>
             </div>
@@ -289,12 +355,12 @@ export default function VentureEnvironmentPage() {
               <div className="bg-white/[0.03] border border-white/8 rounded-xl px-5 py-4">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-sm font-semibold text-white">Venture Components</span>
-                  <span className="text-xs text-slate-400">{completeCount}/{totalCount} modules complete</span>
+                  <span className="text-xs text-slate-400">{progressLabel}</span>
                 </div>
                 <div className="w-full bg-white/5 rounded-full h-1.5">
                   <div
                     className="h-1.5 rounded-full bg-indigo-500 transition-all"
-                    style={{ width: `${Math.round(completeCount / totalCount * 100)}%` }}
+                    style={{ width: `${totalCount ? Math.round(completeCount / totalCount * 100) : 0}%` }}
                   />
                 </div>
                 {workspace.readiness_score != null && (
@@ -307,7 +373,7 @@ export default function VentureEnvironmentPage() {
             {components.length > 0 ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="workspace-components">
                 {components.map(mod => (
-                  <ModuleCard key={mod.id} module={mod} />
+                  <ModuleCard key={mod.id} module={mod} onOpenDocuments={() => setTab('documents')} />
                 ))}
               </div>
             ) : (
@@ -399,6 +465,112 @@ export default function VentureEnvironmentPage() {
                 {env.risk_register    && <SectionCard icon={ShieldAlert} title="Risk Register"   fields={env.risk_register} />}
               </>
             )}
+          </div>
+        )}
+
+        {!loading && !error && tab === 'documents' && (
+          <div className="space-y-5" data-testid="phase6-generated-documents">
+            <div className="bg-sky-500/10 border border-sky-500/25 rounded-xl px-5 py-4">
+              <p className="text-sm font-semibold text-sky-200">Drafts built from your venture inputs</p>
+              <p className="text-xs text-sky-100/70 mt-1">Review and correct these source-linked documents before relying on or sharing them.</p>
+            </div>
+            {documents.length > 0 && (
+              <section className="bg-gray-900/60 border border-indigo-500/20 rounded-xl p-5 space-y-4" data-testid="audience-document-builder">
+                <div>
+                  <h2 className="text-base font-semibold text-white">Create an audience-ready draft</h2>
+                  <p className="text-xs text-gray-400 mt-1">Reorganizes saved venture inputs for a reader. It does not invent evidence, funder requirements, or financial forecasts.</p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label className="text-xs text-gray-300 space-y-1.5">
+                    <span>Document audience</span>
+                    <select value={audienceTarget} onChange={event => setAudienceTarget(event.target.value)} className="w-full rounded-lg bg-black/40 border border-gray-700 px-3 py-2 text-sm text-white">
+                      {AUDIENCE_DOCUMENT_TARGETS.map(target => <option key={target.value} value={target.value}>{target.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-xs text-gray-300 space-y-1.5">
+                    <span>Branding</span>
+                    <select value={brandingMode} onChange={event => setBrandingMode(event.target.value)} className="w-full rounded-lg bg-black/40 border border-gray-700 px-3 py-2 text-sm text-white">
+                      <option value="NO_BRANDING">No branding</option>
+                      <option value="CO_BRANDED">Co-branded</option>
+                      <option value="WHITE_LABEL">White-label</option>
+                    </select>
+                  </label>
+                  {brandingMode !== 'NO_BRANDING' && (
+                    <label className="md:col-span-2 text-xs text-gray-300 space-y-1.5">
+                      <span>{brandingMode === 'CO_BRANDED' ? 'Partner or co-brand name' : 'Client or recipient name'} (optional)</span>
+                      <input value={brandName} maxLength={120} onChange={event => setBrandName(event.target.value)} className="w-full rounded-lg bg-black/40 border border-gray-700 px-3 py-2 text-sm text-white" placeholder="Enter a display name" />
+                    </label>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="button" onClick={generateAudienceDraft} className="bg-indigo-500 hover:bg-indigo-600 text-white">Create draft <ArrowRight className="h-4 w-4 ml-2" /></Button>
+                  {generatedAudience && (
+                    <>
+                      <Button type="button" onClick={downloadAudienceDraft} disabled={audienceDraftStale} variant="outline" className="border-gray-700 text-gray-200 disabled:cursor-not-allowed disabled:opacity-50"><Download className="h-4 w-4 mr-2" />Download Markdown</Button>
+                      {audienceDraftStale && <p role="status" className="text-xs text-amber-200">Source documents changed or are no longer available. Create a fresh draft before downloading.</p>}
+                    </>
+                  )}
+                  {audienceError && <p role="alert" className="text-xs text-amber-200">{audienceError}</p>}
+                </div>
+              </section>
+            )}
+            {documents.length === 0 ? (
+              <div className="bg-gray-900/50 border border-gray-700/40 rounded-xl p-10 text-center">
+                <FileText className="h-10 w-10 text-gray-600 mx-auto mb-4" />
+                <p className="text-white font-semibold mb-2">No generated documents yet</p>
+                <p className="text-gray-400 text-sm mb-6">Save your Phase 6 answers and submit the assessment to create these drafts.</p>
+                <Link to="/assessment"><Button className="bg-indigo-500 hover:bg-indigo-600 text-white">Continue Phase 6 <ArrowRight className="h-4 w-4 ml-2" /></Button></Link>
+              </div>
+            ) : documentCards.map(document => {
+              const content = document.document_content || {}
+              const stale = document.status === 'STALE'
+              return (
+                <article key={document.id} className="bg-gray-900/60 border border-gray-700/50 rounded-xl overflow-hidden" data-testid={`generated-document-${document.document_type}`}>
+                  <div className="px-5 py-4 border-b border-gray-700/50 flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-white">{document.title}</h2>
+                      <p className="text-xs text-gray-500 mt-1">Draft for founder review · {content.generated_at ? new Date(content.generated_at).toLocaleString() : 'Generation date unavailable'}</p>
+                    </div>
+                    <span className={`text-[10px] font-bold uppercase px-2 py-1 rounded border ${stale ? STATUS_STYLE.STALE.bg + ' ' + STATUS_STYLE.STALE.color : STATUS_STYLE.DRAFT.bg + ' ' + STATUS_STYLE.DRAFT.color}`}>
+                      {stale ? 'Needs refresh' : 'Draft'}
+                    </span>
+                  </div>
+                  <div className="p-5 space-y-5">
+                    {content.purpose && (
+                      <div className="rounded-lg bg-indigo-500/5 border border-indigo-500/15 p-3 space-y-1">
+                        {content.brand_label && <p className="text-xs font-semibold text-indigo-200">{content.brand_label}</p>}
+                        <p className="text-sm text-gray-300">{content.purpose}</p>
+                      </div>
+                    )}
+                    {stale && <p className="text-sm text-amber-200 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3">Source inputs changed after this draft was generated. Submit Phase 6 again to create an updated version.</p>}
+                    {document.document_type === 'PITCH_DECK' ? (
+                      <PitchDeckViewer document={document} />
+                    ) : (content.sections || []).map(section => (
+                      <section key={section.key}>
+                        <div className="flex items-center justify-between gap-3 mb-2">
+                          <h3 className="text-sm font-semibold text-gray-200">{section.title}</h3>
+                          {section.completeness && <span className="text-[10px] uppercase tracking-wide text-gray-500">{section.completeness.toLowerCase().replaceAll('_', ' ')}</span>}
+                        </div>
+                        {section.items ? (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {section.items.map(item => (
+                              <div key={item.label} className="rounded-lg bg-black/30 border border-white/5 p-3">
+                                <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">{item.label}</p>
+                                <p className="text-sm text-gray-200 whitespace-pre-wrap mt-1">{item.value == null || item.value === '' ? 'Not provided' : typeof item.value === 'string' ? item.value : JSON.stringify(item.value)}</p>
+                                <p className="text-[10px] text-gray-600 mt-2">Source: {item.source}</p>
+                              </div>
+                            ))}
+                          </div>
+                        ) : section.projection ? (
+                          <pre className="text-xs text-gray-300 whitespace-pre-wrap break-words rounded-lg bg-black/30 border border-white/5 p-3">{JSON.stringify(section.projection, null, 2)}</pre>
+                        ) : null}
+                      </section>
+                    ))}
+                    {(content.warnings || []).map((warning, index) => <p key={index} className="text-xs text-amber-200/80 bg-amber-500/5 rounded-lg p-3">{warning}</p>)}
+                  </div>
+                </article>
+              )
+            })}
           </div>
         )}
       </div>

@@ -62,6 +62,7 @@ const BusinessDevelopmentDecisionMaking = React.lazy(() => import('./components/
 const BusinessPrototypeTesting = React.lazy(() => import('./components/assessment/BusinessPrototypeTesting'));
 const MVPActionReviewPage = React.lazy(() => import('./pages/MVPActionReviewPage.jsx'));
 const LandingPage = React.lazy(() => import('./components/LandingPage'));
+const ProjectResourcesPage = React.lazy(() => import('./pages/ProjectResourcesPage.jsx'));
 const UnifiedDashboard = React.lazy(() => import('./components/dashboard/UnifiedDashboard'));
 const ProfileSettings = React.lazy(() => import('./components/ProfileSettings'));
 const AssessmentHistory = React.lazy(() => import('./components/AssessmentHistory'));
@@ -82,6 +83,8 @@ const PostJourneyCockpitPage = React.lazy(() => import('./pages/PostJourneyCockp
 const AccountSettingsPage = React.lazy(() => import('./pages/AccountSettingsPage.jsx'));
 const ConnectedAccountsPage = React.lazy(() => import('./pages/ConnectedAccountsPage.jsx'));
 const ConsentSettingsPage = React.lazy(() => import('./pages/ConsentSettingsPage.jsx'));
+const OutcomeFollowUpPage = React.lazy(() => import('./pages/OutcomeFollowUpPage.jsx'));
+const FinancialRecordsPage = React.lazy(() => import('./pages/FinancialRecordsPage.jsx'));
 const ValueZonePage = React.lazy(() => import('./pages/ValueZonePage.jsx'));
 const MindMappingPage = React.lazy(() => import('./pages/MindMappingPage.jsx'));
 const OnboardingPage = React.lazy(() => import('./pages/OnboardingPage.jsx'));
@@ -736,6 +739,7 @@ function App() {
               {/* Public routes */}
               <Route element={<PublicNonProductionLayout />}>
                 <Route path="/" element={<PublicRoute><LandingPage /></PublicRoute>} />
+                <Route path="/resources" element={<ProjectResourcesPage />} />
                 <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
                 <Route path="/workspaces/invitations/accept" element={<WorkspaceInvitationPage storageKey={WORKSPACE_INVITATION_STORAGE_KEY} />} />
                 <Route path="/account-deleted" element={<AccountDeletionConfirmationPage />} />
@@ -764,6 +768,8 @@ function App() {
                 <Route path="/account-settings" element={<AccountSettingsPage />} />
                 <Route path="/connected-accounts" element={<ConnectedAccountsPage />} />
                 <Route path="/consent-settings" element={<ConsentSettingsPage />} />
+                <Route path="/outcome-follow-up" element={<OutcomeFollowUpPage />} />
+                <Route path="/financial-records" element={<FinancialRecordsPage />} />
                 <Route path="/value-zone" element={<ValueZonePage />} />
                 <Route path="/mind-mapping" element={<MindMappingPage />} />
                 <Route path="/onboarding" element={<OnboardingPage />} />

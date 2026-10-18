@@ -12,8 +12,6 @@ import logging
 from flask import Blueprint, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from src.models.founder_profile import FounderReadinessProfile
-from src.models.venture_record import VentureRecord
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
 from src.services.professional_review_service import ProfessionalReviewService
@@ -49,19 +47,6 @@ def _json_body_is_too_deep(body: bytes) -> bool:
         elif byte in (ord('}'), ord(']')) and depth:
             depth -= 1
     return False
-
-
-def _founder_blocker_text(blocker) -> str:
-    """Return privacy-safe canonical blocker text for regulation detection."""
-    if isinstance(blocker, str):
-        return blocker.strip()
-    if not isinstance(blocker, dict):
-        return ''
-    return ' '.join(
-        value.strip()
-        for key in ('reason', 'unlock_condition', 'message')
-        if isinstance((value := blocker.get(key)), str) and value.strip()
-    )
 
 
 def _professional_review_json_object():
@@ -126,43 +111,15 @@ def get_professional_review():
     if error:
         return jsonify({'error': error}), status_code
 
-    # Gather only owner-scoped canonical text. Query failures must propagate to
-    # the safe API error boundary rather than being mistaken for "not regulated".
-    text_parts = []
-    profile = (
-        FounderReadinessProfile.query
-        .filter_by(user_id=user.id, is_latest=True)
-        .first()
-    )
-    if profile:
-        text_parts.extend(
-            text
-            for blocker in (profile.active_blockers or [])
-            if (text := _founder_blocker_text(blocker))
+    try:
+        result = _review_svc.detect_for_user(user.id)
+    except Exception as exc:
+        logger.error(
+            'Professional-review lookup failed user_id=%s error_type=%s',
+            user.id,
+            type(exc).__name__,
         )
-
-    venture = (
-        VentureRecord.query
-        .filter_by(user_id=user.id, is_active=True)
-        .order_by(VentureRecord.version.desc(), VentureRecord.id.desc())
-        .first()
-    )
-    if venture:
-        for field in (
-            'idea_raw',
-            'idea_clarified',
-            'problem_statement',
-            'target_user_hypothesis',
-            'value_proposition',
-            'venture_type',
-            'founder_motivation_summary',
-        ):
-            value = getattr(venture, field, None)
-            if isinstance(value, str) and value.strip():
-                text_parts.append(value.strip())
-
-    combined = ' '.join(text_parts)
-    result = _review_svc.detect(combined)
+        return jsonify({'error': 'Could not check professional review requirements'}), 503
 
     return jsonify({
         **result,

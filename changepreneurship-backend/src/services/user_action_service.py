@@ -25,12 +25,14 @@ from typing import Optional
 from sqlalchemy import or_
 
 from src.models.assessment import User, db, lock_user_rows_for_update
+from src.models.mvp_logic import UserFitAssessment
 from src.models.user_action import (
     AUTO_APPROVE,
     EMAIL_EXECUTION_TYPES,
     UserAction,
 )
 from src.services.audit_log_service import AuditLogService
+from src.services.commitment_gate_service import CommitmentGateService
 from src.services.notification_service import NotificationService
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,13 @@ OPEN_RETRY_ACTION_STATUSES = (
 
 class ActionPayloadAcknowledgementError(ValueError):
     """The exact external email payload was not reviewed and acknowledged."""
+
+
+class UserFitActionBlocked(ValueError):
+    """A persisted user-fit restriction prevents this venture action."""
+
+    def __init__(self):
+        super().__init__('This action is not available under the current venture guidance')
 
 
 class UserActionService:
@@ -118,6 +127,76 @@ class UserActionService:
         return current_hash
 
     @staticmethod
+    def _current_user_fit(user_id: int, action_data: dict):
+        """Resolve venture-specific fit, falling back to the latest user-level fit."""
+        data = action_data if isinstance(action_data, dict) else {}
+        venture_id = data.get('mvp_venture_id', data.get('venture_id'))
+        query = UserFitAssessment.query.filter_by(user_id=user_id)
+        if isinstance(venture_id, int) and not isinstance(venture_id, bool) and venture_id > 0:
+            query = query.filter_by(venture_id=venture_id)
+        else:
+            query = query.filter_by(venture_id=None)
+        assessment = query.order_by(
+            UserFitAssessment.created_at.desc(), UserFitAssessment.id.desc(),
+        ).first()
+        if assessment is not None:
+            return assessment
+        # Missing or stale venture references cannot safely opt out of the
+        # owner's latest recorded restriction.
+        return (
+            UserFitAssessment.query
+            .filter_by(user_id=user_id)
+            .order_by(UserFitAssessment.created_at.desc(), UserFitAssessment.id.desc())
+            .first()
+        )
+
+    @classmethod
+    def _require_user_fit_allows(cls, user_id: int, action) -> None:
+        """Enforce stored fit restrictions at proposal, approval, and execution."""
+        from src.services.commitment_gate_service import CommitmentGateService
+
+        action_data = getattr(action, 'action_data', None)
+        if not isinstance(action_data, dict):
+            action_data = {}
+        assessment = cls._current_user_fit(user_id, action_data)
+        if assessment is None:
+            return
+
+        blocked_actions = set(assessment.get_blocked_actions())
+        category = assessment.fit_category
+        action_type = getattr(action, 'action_type', '')
+        commitment_type = CommitmentGateService.commitment_type_for_action(action)
+        text_parts = [action_type, getattr(action, 'title', None), getattr(action, 'rationale', None)]
+        text_parts.extend(CommitmentGateService._string_values(action_data))
+        searchable = ' '.join(value for value in text_parts if isinstance(value, str)).casefold()
+
+        is_fundraising = (
+            commitment_type in {'ACCEPT_INVESTMENT', 'SEND_INVESTOR_MATERIALS'}
+            or any(term in searchable for term in ('fundrais', 'investor pitch', 'pitch investors'))
+        )
+        is_high_commitment = commitment_type is not None
+        cost_fields = ('mvp_estimated_cost', 'estimated_cost', 'cash_cost', 'spend_amount')
+        has_cash_cost = any(
+            isinstance(action_data.get(key), (int, float))
+            and not isinstance(action_data.get(key), bool)
+            and action_data[key] > 0
+            for key in cost_fields
+        ) or action_data.get('requires_spend') is True or action_data.get('paid_execution') is True
+
+        is_blocked = (
+            'all_build_actions' in blocked_actions
+            or (
+                category == 'permanent_non_fit'
+                and 'normal_venture_progression' in blocked_actions
+            )
+            or ('high_commitment_actions' in blocked_actions and is_high_commitment)
+            or ('fundraising' in blocked_actions and is_fundraising)
+            or ('paid_execution' in blocked_actions and has_cash_cost)
+        )
+        if is_blocked:
+            raise UserFitActionBlocked()
+
+    @staticmethod
     def _emit_lifecycle_notification(action: UserAction, event: str, title: str, body: str) -> None:
         """Persist an idempotent post-commit inbox event without risking the action."""
         action_label = action.title or action.action_type.replace('_', ' ').title()
@@ -184,6 +263,10 @@ class UserActionService:
         rationale: str = '',
         external_platform: str = None,
         cost_credits: int = 0,
+        title: Optional[str] = None,
+        phase_id: Optional[str] = None,
+        source: str = 'venture_state',
+        source_version: Optional[str] = None,
     ) -> UserAction:
         """
         Create a new PROPOSED UserAction.
@@ -198,6 +281,19 @@ class UserActionService:
         if owner is None:
             db.session.rollback()
             raise ValueError(f'User {user_id} not found')
+        try:
+            self._require_user_fit_allows(
+                user_id,
+                UserAction(
+                    action_type=action_type,
+                    action_data=action_data,
+                    title=title,
+                    rationale=rationale,
+                ),
+            )
+        except Exception:
+            db.session.rollback()
+            raise
         # A retried request must return the already-open action, even after it
         # has been approved or handed to an executor.  Otherwise a transient
         # client retry can create a second approval path for the same work.
@@ -217,6 +313,10 @@ class UserActionService:
             rationale=rationale,
             external_platform=external_platform,
             content_hash=content_hash,
+            title=title,
+            phase_id=phase_id,
+            source=source,
+            source_version=source_version,
             approval_status='PROPOSED',
             cost_credits=cost_credits,
             expires_at=datetime.utcnow() + timedelta(hours=ACTION_DEFAULT_EXPIRY_HOURS),
@@ -257,6 +357,8 @@ class UserActionService:
         Legacy compat: also accepts REVIEWED state (existing DB rows).
         """
         action = self._get_action_for_user(action_id, user_id, for_update=True)
+        self._require_user_fit_allows(user_id, action)
+        CommitmentGateService().require_confirmation(user_id, action)
 
         # A workspace-scoped action is intentionally a peer-review gate, not
         # another way for its owner to self-approve it.
@@ -650,6 +752,11 @@ class UserActionService:
             or action.is_stale
         ):
             return None
+        try:
+            self._require_user_fit_allows(action.user_id, action)
+        except UserFitActionBlocked:
+            db.session.rollback()
+            return None
 
         started_at = datetime.utcnow()
         trail = list(action.audit_trail or [])
@@ -724,6 +831,11 @@ class UserActionService:
             .first()
         )
         if action is None:
+            db.session.rollback()
+            return None
+        try:
+            self._require_user_fit_allows(action.user_id, action)
+        except UserFitActionBlocked:
             db.session.rollback()
             return None
         retry = self._pending_worker_retry(action)
@@ -847,6 +959,8 @@ class UserActionService:
         from src.services.action_execution_policy import ActionExecutionPolicyService
 
         action = self._get_action_for_user(action_id, user_id, for_update=True)
+        self._require_user_fit_allows(user_id, action)
+        CommitmentGateService().require_confirmation(user_id, action)
 
         if action.is_stale:
             raise ValueError(
