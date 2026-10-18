@@ -142,9 +142,9 @@ function phaseGateHint(phaseNumber, gateStatus) {
 function MiniProgress({ pct }) {
   if (pct == null) return null;
   return (
-    <div className="mt-0.5 w-full bg-slate-700 rounded-full h-1">
+    <div className="mt-0.5 w-full bg-card rounded-full h-1">
       <div
-        className="h-1 rounded-full bg-indigo-500 transition-all"
+        className="h-1 rounded-full bg-primary transition-all"
         style={{ width: `${Math.min(100, pct)}%` }}
       />
     </div>
@@ -208,22 +208,22 @@ export default function AppSidebar({ onClose }) {
 
   const route = (founderMatrix?.recommended_route || '').toUpperCase()
   const ROUTE_BADGE = {
-    CONTINUE: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
-    PAUSE:    'bg-yellow-500/10 border-yellow-500/20 text-yellow-400',
-    STOP:     'bg-red-500/10 border-red-500/20 text-red-400',
-    PIVOT:    'bg-orange-500/10 border-orange-500/20 text-orange-400',
+    CONTINUE: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700',
+    PAUSE:    'bg-yellow-500/10 border-yellow-500/20 text-amber-800',
+    STOP:     'bg-red-500/10 border-red-500/20 text-red-700',
+    PIVOT:    'bg-primary/10 border-primary/20 text-primary',
   }
 
   return (
-    <aside className="flex flex-col h-full bg-[#0f0f14] border-r border-white/5 text-white w-60 shrink-0 select-none">
+    <aside className="flex flex-col h-full bg-background border-r border-border text-foreground w-60 shrink-0 select-none">
       {/* Brand */}
-      <div className="flex items-center justify-between px-4 py-4 border-b border-white/5">
+      <div className="flex items-center justify-between px-4 py-4 border-b border-border">
         <Link to="/dashboard" className="flex items-center gap-2" onClick={onClose}>
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm">C</div>
+          <div className="w-7 h-7 rounded-lg bg-primary   flex items-center justify-center text-foreground font-bold text-sm">C</div>
           <span className="font-semibold text-sm tracking-tight">Changepreneurship</span>
         </Link>
         {onClose && (
-          <button onClick={onClose} className="lg:hidden text-slate-400 hover:text-white">
+          <button onClick={onClose} className="lg:hidden text-muted-foreground hover:text-foreground">
             <X className="h-4 w-4" />
           </button>
         )}
@@ -232,21 +232,21 @@ export default function AppSidebar({ onClose }) {
       {/* Venture context strip */}
       {venture && (
         <Link to="/venture-profile" onClick={onClose}
-          className="flex flex-col gap-1 px-4 py-3 border-b border-white/5 hover:bg-white/[0.03] transition-colors group">
+          className="flex flex-col gap-1 px-4 py-3 border-b border-border hover:bg-muted transition-colors group">
           <div className="flex items-center gap-1.5">
-            <Activity className="h-3 w-3 text-slate-600 shrink-0" />
-            <span className="text-[9px] font-bold text-slate-600 uppercase tracking-widest">Active Venture</span>
+            <Activity className="h-3 w-3 text-muted-foreground shrink-0" />
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Active Venture</span>
             {route && (
-              <span className={`ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 ${ROUTE_BADGE[route] || 'bg-white/5 border-white/10 text-slate-400'}`}>
+              <span className={`ml-auto text-xs font-bold px-1.5 py-0.5 rounded-full border shrink-0 ${ROUTE_BADGE[route] || 'bg-muted border-border text-muted-foreground'}`}>
                 {route}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-400 leading-snug group-hover:text-slate-200 transition-colors truncate">
+          <p className="text-xs text-muted-foreground leading-snug group-hover:text-foreground transition-colors truncate">
             {(venture.idea_clarified || venture.idea_raw || 'Untitled venture').slice(0, 50)}
           </p>
           {venture.status && (
-            <span className="text-[9px] text-slate-600">{venture.status}</span>
+            <span className="text-xs text-muted-foreground">{venture.status}</span>
           )}
         </Link>
       )}
@@ -258,7 +258,7 @@ export default function AppSidebar({ onClose }) {
             return (
               <div key={section.label} className="mb-1">
                 <div className="px-4 py-1.5">
-                  <span className="text-[10px] font-semibold text-slate-500 tracking-widest uppercase">
+                  <span className="text-xs font-semibold text-muted-foreground tracking-widest uppercase">
                     {section.label}
                   </span>
                 </div>
@@ -289,16 +289,16 @@ export default function AppSidebar({ onClose }) {
                 onClick={() => toggleCollapse(section.phaseKey)}
                 className="w-full flex items-center gap-2 px-4 py-1.5 group"
               >
-                <span className={`text-[10px] font-semibold tracking-widest uppercase flex-1 text-left ${accessible ? 'text-slate-400' : 'text-slate-600'}`}>
+                <span className={`text-xs font-semibold tracking-widest uppercase flex-1 text-left ${accessible ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
                   {section.label}
                 </span>
                 {phaseNum === 1 && Object.keys(gateStatus).length === 0 && (
-                  <span className="text-[9px] font-bold text-indigo-400 bg-indigo-500/15 px-1.5 py-0.5 rounded-full mr-1 shrink-0">START</span>
+                  <span className="text-xs font-bold text-primary bg-primary/15 px-1.5 py-0.5 rounded-full mr-1 shrink-0">START</span>
                 )}
                 <PhaseStatusBadge status={status} accessible={accessible} pct={pct} />
                 {isOpen
-                  ? <ChevronDown className="h-3 w-3 text-slate-600 shrink-0" />
-                  : <ChevronRight className="h-3 w-3 text-slate-600 shrink-0" />
+                  ? <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+                  : <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />
                 }
               </button>
 
@@ -311,7 +311,7 @@ export default function AppSidebar({ onClose }) {
 
               {/* Locked gate hint */}
               {isOpen && !accessible && (
-                <p className="px-6 py-1 text-[10px] text-slate-700 italic">
+                <p className="px-6 py-1 text-xs text-muted-foreground italic">
                   {phaseGateHint(phaseNum, gateStatus) || `Locked`}
                 </p>
               )}
@@ -336,7 +336,7 @@ export default function AppSidebar({ onClose }) {
       </nav>
 
       {/* Bottom actions */}
-      <div className="border-t border-white/5 py-2">
+      <div className="border-t border-border py-2">
         <NavItem
           item={{ label: 'Profile & Privacy', icon: Settings, path: '/profile' }}
           active={isActive('/profile')}
@@ -354,7 +354,7 @@ export default function AppSidebar({ onClose }) {
         />
         <button
           onClick={handleSignOut}
-          className="w-full flex items-center gap-3 px-4 py-2 text-sm text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors"
+          className="w-full flex items-center gap-3 px-4 py-2 text-sm text-red-700 hover:bg-red-500/10 hover:text-red-700 transition-colors"
         >
           <LogOut className="h-4 w-4 shrink-0" />
           <span>Sign Out</span>
@@ -373,7 +373,7 @@ function NavItem({ item, active, locked, onClick, indent, badge }) {
 
   if (locked) {
     return (
-      <div className={`${base} ${px} text-slate-600 cursor-not-allowed`}>
+      <div className={`${base} ${px} text-muted-foreground cursor-not-allowed`}>
         <Lock className="h-4 w-4 shrink-0" />
         <span>{label}</span>
       </div>
@@ -386,14 +386,14 @@ function NavItem({ item, active, locked, onClick, indent, badge }) {
       onClick={onClick}
       className={`${base} ${px} ${
         active
-          ? 'bg-indigo-600/20 text-indigo-300 border-r-2 border-indigo-500'
-          : 'text-slate-400 hover:bg-white/5 hover:text-white'
+          ? 'bg-primary/20 text-primary border-r-2 border-primary'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
       }`}
     >
       <Icon className="h-4 w-4 shrink-0" />
       <span className="truncate flex-1">{label}</span>
       {badge > 0 && (
-        <span className="ml-auto flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-white text-[10px] font-bold shrink-0">
+        <span className="ml-auto flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-success text-foreground text-xs font-bold shrink-0">
           {badge > 99 ? '99+' : badge}
         </span>
       )}
@@ -404,18 +404,18 @@ function NavItem({ item, active, locked, onClick, indent, badge }) {
 // ─── Phase status badge ───────────────────────────────────────────────────────
 function PhaseStatusBadge({ status, accessible, pct }) {
   if (!accessible) {
-    return <Lock className="h-3 w-3 text-slate-600 shrink-0" />;
+    return <Lock className="h-3 w-3 text-muted-foreground shrink-0" />;
   }
   // T1-fix: canonical status — VALIDATED_COMPLETE = green, DRAFT_COMPLETE = amber
   if (status === 'VALIDATED_COMPLETE') {
-    return <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />;
+    return <CheckCircle2 className="h-3 w-3 text-emerald-700 shrink-0" />;
   }
   if (status === 'DRAFT_COMPLETE') {
     // Form done but missing evidence — amber partial-check, NOT green done
-    return <CheckCircle2 className="h-3 w-3 text-amber-400 shrink-0" />;
+    return <CheckCircle2 className="h-3 w-3 text-amber-800 shrink-0" />;
   }
   if (status === 'IN_PROGRESS' && pct > 0) {
-    return <span className="text-[10px] text-indigo-400 font-medium shrink-0">{Math.round(pct)}%</span>;
+    return <span className="text-xs text-primary font-medium shrink-0">{Math.round(pct)}%</span>;
   }
   return null;
 }

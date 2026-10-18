@@ -48,7 +48,6 @@ RETIRED_ENDPOINTS = {
     "/api/analytics/dashboard/recommendations",
     "/api/dashboard/insights",
     "/api/dashboard/metrics",
-    "/api/mvp/mentor-sources/sources",
     "/api/v1/growth-strategy/evaluate",
     "/api/v1/llm/status",
     "/api/v1/progress/dashboard",

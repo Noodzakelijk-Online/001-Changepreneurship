@@ -76,6 +76,7 @@ class VentureRecord(db.Model):
 
     # Typing
     venture_type = db.Column(db.String(20))
+    sector = db.Column(db.String(80), nullable=True)
     founder_motivation_summary = db.Column(db.Text)
 
     # Working lists
@@ -165,6 +166,7 @@ class VentureRecord(db.Model):
             'target_user_hypothesis': self.target_user_hypothesis,
             'value_proposition': self.value_proposition,
             'venture_type': self.venture_type,
+            'sector': self.sector,
             'founder_motivation_summary': self.founder_motivation_summary,
             'assumptions': self.assumptions or [],
             'open_questions': self.open_questions or [],

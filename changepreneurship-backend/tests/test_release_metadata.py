@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -61,6 +62,65 @@ def test_release_metadata_checker_uses_only_standard_library_imports():
 
 def test_repository_release_metadata_is_valid_and_synchronized():
     assert CHECKER.validate_release_metadata(REPO_ROOT) == []
+
+
+def test_release_metadata_accepts_release_please_heading_format():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        _write_metadata_fixture(
+            root,
+            version="0.2.0",
+            package_version="0.2.0",
+            changelog_version="0.2.0",
+        )
+        changelog = root / "CHANGELOG.md"
+        changelog.write_text(
+            "# Changelog\n\n"
+            "## [Unreleased]\n\n"
+            "## 0.2.0 (2026-10-17)\n\n"
+            "### Added\n\n"
+            "- Generated release note.\n",
+            encoding="utf-8",
+        )
+
+        errors = CHECKER.validate_release_metadata(root)
+
+    assert errors == []
+
+
+def test_release_please_configuration_matches_repository_release_contract():
+    config = json.loads(
+        (REPO_ROOT / "release-please-config.json").read_text(encoding="utf-8")
+    )
+    manifest = json.loads(
+        (REPO_ROOT / ".release-please-manifest.json").read_text(encoding="utf-8")
+    )
+    workflow = (REPO_ROOT / ".github/workflows/release-please.yml").read_text(
+        encoding="utf-8"
+    )
+    package = config["packages"]["."]
+    version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+
+    assert manifest == {".": version}
+    assert re.fullmatch(r"[0-9a-f]{40}", config["bootstrap-sha"])
+    assert config["release-type"] == package["release-type"] == "simple"
+    assert config["skip-github-release"] is True
+    assert config["skip-labeling"] is True
+    assert config["draft-pull-request"] is True
+    assert package["version-file"] == "VERSION"
+    assert package["changelog-path"] == "CHANGELOG.md"
+    assert package["extra-files"] == [
+        {
+            "type": "json",
+            "path": "changepreneurship-enhanced/package.json",
+            "jsonpath": "$.version",
+        }
+    ]
+    assert "branches: [main]" in workflow
+    assert re.search(
+        r"uses: googleapis/release-please-action@[0-9a-f]{40}", workflow
+    )
+    assert "secrets.RELEASE_PLEASE_TOKEN" in workflow
 
 
 def test_release_metadata_checker_rejects_invalid_semver():

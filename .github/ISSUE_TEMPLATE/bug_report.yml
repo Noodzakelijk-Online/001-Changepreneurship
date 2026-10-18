@@ -1,7 +1,6 @@
 name: Bug report
 description: Report a reproducible problem without sharing private or production data.
 title: "[Bug]: "
-labels: ["bug"]
 body:
   - type: markdown
     attributes:
@@ -10,26 +9,39 @@ body:
     id: summary
     attributes:
       label: What happened?
-      description: Describe the issue and what you expected instead.
+      description: Describe the issue, impact, and what you expected instead.
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
       label: Steps to reproduce
-      description: Use a local or synthetic account and data.
+      description: Use a local or synthetic account and data; include the smallest safe example.
+      placeholder: "1. ...\n2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Version or commit
-      description: Include the app version or commit if known.
+      description: Include the app version or commit if known; omit private identifiers.
   - type: textarea
     id: environment
     attributes:
       label: Environment
-      description: Include relevant operating system, browser, or deployment details. Remove identifiers and secrets.
+      description: Include relevant operating system, browser, or deployment details without identifiers or secrets.
   - type: textarea
     id: logs
     attributes:

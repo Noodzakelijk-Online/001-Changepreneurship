@@ -44,12 +44,47 @@ def test_python312_constraints_pin_every_runtime_and_test_requirement():
     assert {"flask", "pytest", "pip-audit"} <= constrained_names
 
 
+def test_exact_direct_pins_match_the_supported_python312_constraint():
+    constraints = {}
+    for line in _requirement_lines(BACKEND / "constraints-py312.txt"):
+        match = re.match(r"^([A-Za-z0-9_.-]+)==([^\s;]+)", line)
+        if match:
+            constraints[_canonical_name(match.group(1))] = match.group(2)
+
+    for filename in ("requirements.txt", "requirements-test.txt"):
+        for requirement in _requirement_lines(BACKEND / filename):
+            match = re.match(
+                r"^([A-Za-z0-9_.-]+)(?:\[[^\]]+\])?==([^\s;]+)", requirement
+            )
+            if match:
+                name = _canonical_name(match.group(1))
+                assert constraints.get(name) == match.group(2), (
+                    f"{filename} pins {name}=={match.group(2)}, but the Python 3.12 "
+                    f"constraint pins {constraints.get(name)!r}"
+                )
+
+
 def test_idna_is_a_direct_pinned_runtime_dependency():
     runtime_requirements = _requirement_lines(BACKEND / "requirements.txt")
     constraints = _requirement_lines(BACKEND / "constraints-py312.txt")
 
     assert "idna==3.18" in runtime_requirements
     assert "idna==3.18" in constraints
+
+
+def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
+    from importlib.metadata import version
+
+    assert version('pypdf') == '6.19.0'
+    assert 'pypdf==6.19.0' in _requirement_lines(BACKEND / 'requirements.txt')
+    assert 'pypdf==6.19.0' in _requirement_lines(BACKEND / 'constraints-py312.txt')
+    assert 'pip==26.2.1' in _requirement_lines(BACKEND / 'constraints-py312.txt')
+    dockerfile = (BACKEND / 'Dockerfile').read_text(encoding='utf-8')
+    builder, runtime = dockerfile.split(' AS app-runtime', 1)
+    assert 'pip install --upgrade pip==26.2.1' in builder
+    assert 'pip==26.2.1 -r requirements.txt' in builder
+    assert 'PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels' in runtime
+    assert 'pip install --upgrade pip==26.2.1' in runtime
 
 
 def test_every_backend_install_consumer_uses_python312_constraints():

@@ -1,0 +1,3 @@
+export { TECHNOLOGY_ARCHITECTURE_AREAS } from './technologyArchitectureContract.js'
+export const TECHNOLOGY_ARCHITECTURE_SOURCE_FIELDS=['purpose_and_scope','design_and_dependencies','data_and_integration','delivery_and_operation','review_and_connections'].map(area=>`${area}_evidence_links`)
+export function technologyArchitectureEvidenceOccurrences(register){return Array.isArray(register?.items)?register.items.reduce((sum,item)=>sum+TECHNOLOGY_ARCHITECTURE_SOURCE_FIELDS.reduce((count,key)=>count+(Array.isArray(item?.[key])?item[key].length:0),Array.isArray(item?.evidence_links)?item.evidence_links.length:0),0):0}

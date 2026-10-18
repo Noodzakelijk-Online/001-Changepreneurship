@@ -103,6 +103,8 @@ test('phases two through four opt into the durable required-response gate', () =
   }
 
   const shell = readFileSync(new URL('./AssessmentShell.jsx', import.meta.url), 'utf8')
-  assert.match(shell, /disabled=\{!currentQuestionCanAdvance\}/)
-  assert.match(shell, /disabled=\{!resultsCanAdvance \|\| isAdvancing\}/)
+  assert.match(shell, /guidedAdvanceState\(\{/)
+  assert.match(shell, /requireCompleteResponses, sections: effectiveSections, responses, skippedQuestions, saveState/)
+  assert.match(shell, /if \(!canContinue \|\| isAdvancing\) return/)
+  assert.match(shell, /disabled=\{!section \|\| !canContinue \|\| isAdvancing\}/)
 })

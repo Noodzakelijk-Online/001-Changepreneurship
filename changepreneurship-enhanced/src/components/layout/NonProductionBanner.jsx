@@ -11,7 +11,7 @@ const MODE_LABEL_KEYS = Object.freeze({
   [NON_PRODUCTION_MODE.TEST_HELPER]: 'environment.nonProduction.mode.testHelper',
 })
 
-export default function NonProductionBanner({ withSidebarOffset = false }) {
+export default function NonProductionBanner() {
   const { t } = useI18n()
   const mode = resolveNonProductionMode(import.meta.env)
 
@@ -22,17 +22,15 @@ export default function NonProductionBanner({ withSidebarOffset = false }) {
       role="status"
       aria-label={t('environment.nonProduction.title')}
       data-environment-mode={mode}
-      className={`sticky top-0 z-30 w-full border-b border-amber-400/35 bg-amber-950/95 py-2 text-amber-100 shadow-sm backdrop-blur md:px-6 ${
-        withSidebarOffset ? 'pl-14 pr-4' : 'px-4'
-      }`}
+      className="w-full border-y border-amber-200 bg-amber-50 px-5 py-2 text-amber-800"
     >
       <div className="mx-auto flex max-w-7xl items-start gap-2.5">
-        <TestTube2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+        <TestTube2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
         <p className="min-w-0 text-xs leading-5 sm:text-sm">
           <span className="font-semibold">
             {t(MODE_LABEL_KEYS[mode])}: {t('environment.nonProduction.title')}
           </span>{' '}
-          <span className="text-amber-100/85">
+          <span className="text-amber-800">
             {t('environment.nonProduction.description')}
           </span>
         </p>

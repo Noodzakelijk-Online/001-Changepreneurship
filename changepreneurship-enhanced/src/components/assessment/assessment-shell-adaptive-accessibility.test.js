@@ -14,9 +14,10 @@ const sliderSource = readFileSync(
 test('a fully skipped adaptive section remains explicit and navigable', () => {
   assert.match(shellSource, /const isSkippedSection =/)
   assert.match(shellSource, /assessment\.shell\.skippedSectionTitle/)
-  assert.match(shellSource, /if \(isSkippedSection\) \{/)
-  assert.match(shellSource, /onSectionChange\(effectiveSections\[nextSectionIdx\]\.id\)/)
-  assert.match(shellSource, /\) : isSkippedSection \? \(/)
+  assert.match(shellSource, /!isSkippedSection && !isLastQuestion/)
+  assert.match(shellSource, /adjacentSectionPosition\(effectiveSections, currentSection, 1, skippedQuestions\)/)
+  assert.match(shellSource, /onSectionChange\(next\.sectionId\)/)
+  assert.match(shellSource, /: isSkippedSection \? <>/)
 })
 
 test('assessment sliders and matrix ratings expose useful accessible names', () => {
@@ -24,5 +25,7 @@ test('assessment sliders and matrix ratings expose useful accessible names', () 
   assert.match(shellSource, /aria-label=\{`\$\{question\.question\} \(\$\{min\} to \$\{max\}\)`\}/)
   assert.match(shellSource, /aria-label=\{`\$\{row\.label\}, \$\{col\.label\}: \$\{n\} of 5`\}/)
   assert.match(shellSource, /aria-pressed=\{current === n\}/)
-  assert.match(shellSource, /<th scope="row"/)
+  assert.match(shellSource, /<fieldset key=\{row\.id\} className="cp-guided-matrix-row"/)
+  assert.match(shellSource, /<legend>\{row\.label\}<\/legend>/)
+  assert.match(shellSource, /role="group" aria-label=\{col\.label\}/)
 })

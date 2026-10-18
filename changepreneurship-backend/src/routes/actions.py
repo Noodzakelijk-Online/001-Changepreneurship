@@ -21,7 +21,12 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from src.services.user_action_service import (
     ActionPayloadAcknowledgementError,
+    UserFitActionBlocked,
     UserActionService,
+)
+from src.services.commitment_gate_service import (
+    COMMITMENT_DISCLOSURE_VERSION,
+    CommitmentConfirmationRequired,
 )
 from src.services.micromentor_integration import (
     MicroMentorIntegration,
@@ -394,6 +399,11 @@ def propose_action():
             external_platform=external_platform,
         )
         created = True
+    except UserFitActionBlocked:
+        return jsonify({
+            'error': 'This action is paused by your current venture guidance.',
+            'error_code': 'USER_FIT_ACTION_BLOCKED',
+        }), 409
     except ValueError as exc:
         # Idempotent duplicate: return the existing proposed action instead of
         # breaking repeated UI clicks or retrying E2E flows.
@@ -454,6 +464,18 @@ def approve_action(action_id):
                 'before approving'
             ),
             'error_code': 'ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED',
+        }), 409
+    except CommitmentConfirmationRequired as exc:
+        return jsonify({
+            'error': 'Confirm this high-consequence decision before approval.',
+            'error_code': 'COMMITMENT_CONFIRMATION_REQUIRED',
+            'commitment_type': exc.commitment_type,
+            'disclosure_version': COMMITMENT_DISCLOSURE_VERSION,
+        }), 409
+    except UserFitActionBlocked:
+        return jsonify({
+            'error': 'This action is paused by your current venture guidance.',
+            'error_code': 'USER_FIT_ACTION_BLOCKED',
         }), 409
     except ValueError as exc:
         logger.warning(
@@ -1240,6 +1262,18 @@ def execute_action(action_id):
                 'Review it again before execution.'
             ),
             'error_code': 'ACTION_PAYLOAD_ACKNOWLEDGEMENT_REQUIRED',
+        }), 409
+    except CommitmentConfirmationRequired as exc:
+        return jsonify({
+            'error': 'Confirm this high-consequence decision before execution.',
+            'error_code': 'COMMITMENT_CONFIRMATION_REQUIRED',
+            'commitment_type': exc.commitment_type,
+            'disclosure_version': COMMITMENT_DISCLOSURE_VERSION,
+        }), 409
+    except UserFitActionBlocked:
+        return jsonify({
+            'error': 'This action is paused by your current venture guidance.',
+            'error_code': 'USER_FIT_ACTION_BLOCKED',
         }), 409
     except ValueError as exc:
         logger.warning(

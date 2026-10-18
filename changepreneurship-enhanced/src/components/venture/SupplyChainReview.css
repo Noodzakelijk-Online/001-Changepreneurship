@@ -1,0 +1,16 @@
+.cp-supply-chain-review details > section { margin-top: 1.1rem; }
+.cp-supply-chain-review h4 { color: #12354a; font-size: .9rem; font-weight: 700; margin: 0 0 .65rem; }
+.cp-supply-chain-review .cp-supply-chain-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .8rem 1.4rem; font-size: .85rem; }
+.cp-supply-chain-review .cp-supply-chain-facts > div { min-width: 0; }
+.cp-supply-chain-review .cp-supply-chain-facts dt { color: #526c7d; font-weight: 600; }
+.cp-supply-chain-review .cp-supply-chain-facts dd { color: #17394b; margin: .25rem 0 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cp-supply-chain-review ul { margin: .6rem 0; padding-left: 1.2rem; list-style: disc; font-size: .85rem; line-height: 1.65; }
+.cp-supply-chain-review .cp-supply-chain-attention { border-left: 3px solid #956811; padding-left: .75rem; color: #694c13; }
+.cp-supply-chain-review .cp-supply-chain-boundary { color: #526c7d; border-block: 1px solid #dbe5eb; padding: .8rem 0; margin-top: 1.2rem; }
+
+
+.cp-supply-chain-area { border-top: 1px solid #dbe5eb; padding-block: .8rem; }
+.cp-supply-chain-area > summary { font-weight: 600; color: #12354a; }
+.cp-supply-chain-area h4 { margin-top: 1rem; }
+[data-testid="supply_chain-register"] .cp-discovery-scoped-sources { grid-column: 1 / -1; padding-block: .5rem; }
+[data-testid="supply_chain-register"] .cp-discovery-scoped-sources > summary { color: #087e82; font-weight: 600; }

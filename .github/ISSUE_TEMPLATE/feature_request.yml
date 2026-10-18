@@ -1,7 +1,6 @@
 name: Feature request
 description: Suggest a product or developer experience improvement.
 title: "[Feature]: "
-labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
@@ -10,7 +9,7 @@ body:
     id: problem
     attributes:
       label: Problem to solve
-      description: What is difficult or missing today?
+      description: What need or limitation would this address?
     validations:
       required: true
   - type: textarea
@@ -18,6 +17,8 @@ body:
     attributes:
       label: Proposed approach
       description: Describe a possible improvement, if you have one.
+    validations:
+      required: true
   - type: textarea
     id: impact
     attributes:
@@ -27,4 +28,8 @@ body:
     id: considerations
     attributes:
       label: Privacy, security, or operational considerations
-      description: Note relevant data, access, external service, or deployment effects.
+      description: Note relevant data, access, external service, deployment, and rollback effects.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

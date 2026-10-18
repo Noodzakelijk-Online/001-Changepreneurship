@@ -19,8 +19,8 @@ assert.match(fetchReportSource, /billingUrl: result\.billingUrl \|\| '\/billing'
 assert.doesNotMatch(fetchReportSource, /401\|unauthorized\|not authenticated\|session/);
 assert.match(fetchReportSource, /fallbackKey: 'insights\.error\.fetch'/);
 assert.match(fetchReportSource, /fallbackKey: 'insights\.error\.network'/);
-assert.match(source, /error\.fallbackKey \? t\(error\.fallbackKey\) : null/);
-assert.match(source, /<Link to=\{billingUrl\}>\{t\('insights\.error\.addCredits'\)\}<\/Link>/);
+assert.match(source, /message=\{error\.fallbackKey \? t\(error\.fallbackKey\) : error\.message\}/);
+assert.match(source, /<Link to=\{billingUrl\}>\{t\(requiresCredits \? 'insights\.error\.addCredits' : 'insights\.cost\.billingSettings'\)\}<\/Link>/);
 
 for (const locale of ['en', 'nl']) {
   assert.ok(messages[locale]['insights.error.creditsTitle']);

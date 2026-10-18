@@ -1,0 +1,15 @@
+# Explicit opt-in overlay. Never named docker-compose.override.yml: the default
+# deployment must not grant company-document access or mount private files.
+# Validate the existing target account's immutable ID before supplying values.
+services:
+  backend:
+    environment:
+      CHANGEPRENEURSHIP_RESOURCE_USER_IDS: ${CHANGEPRENEURSHIP_RESOURCE_USER_IDS:?Verify and configure authorized target user IDs}
+      CHANGEPRENEURSHIP_RESOURCE_CATALOGUE: /run/changepreneurship/project-resources.json
+    volumes:
+      - type: bind
+        source: ${CHANGEPRENEURSHIP_RESOURCE_CATALOGUE_FILE:?Set the absolute private catalogue file path}
+        target: /run/changepreneurship/project-resources.json
+        read_only: true
+        bind:
+          create_host_path: false

@@ -26,6 +26,7 @@ from src.utils.production_config import (
   is_usable_provider_configuration_value,
   is_valid_llm_model,
 )
+from src.services.ai_guardrails import AIGuardrails
 from src.utils.redis_client import get_redis_client
 from src.services.personal_cache_service import (
   PersonalCacheState,
@@ -773,7 +774,7 @@ class InsightsReportService:
     if not self.ENABLE_CACHE:
       return None
     cached = self._get_cache(self._cache_key(user_id, prompt))
-    if not self._is_usable_report(cached, cached=True):
+    if not self._is_usable_report(cached, cached=True, user_id=user_id):
       return None
     return dict(cached)
 
@@ -790,7 +791,7 @@ class InsightsReportService:
     )
     if not available:
       return False, None
-    if not self._is_usable_report(cached, cached=True):
+    if not self._is_usable_report(cached, cached=True, user_id=user_id):
       return True, None
     return True, dict(cached)
 
@@ -852,7 +853,11 @@ class InsightsReportService:
         "_from_cache",
       }
     }
-    if not self._is_usable_report(cached_report, cached=True):
+    if not self._is_usable_report(
+      cached_report,
+      cached=True,
+      user_id=user_id,
+    ):
       return False
     return self._set_cache(
       self._cache_key(user_id, prompt),
@@ -906,7 +911,7 @@ class InsightsReportService:
     report = self._call_groq(final_prompt)
 
     # A provider outage is an unavailable result, not a synthetic report.
-    if not self._is_usable_report(report):
+    if not self._is_usable_report(report, user_id=user_id):
       fallback = self._fallback_report()
       if (
         isinstance(report, dict)
@@ -1106,6 +1111,22 @@ class InsightsReportService:
       if not self._is_usable_report(report):
         logger.error("[InsightsReport] Groq returned an invalid report schema")
         return self._fallback_report()
+      output_text = json.dumps(
+        report,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+      )
+      output_allowed, guardrail_flags = AIGuardrails().check_output(
+        output_text,
+        task_type="insights_report",
+      )
+      if not output_allowed:
+        logger.warning(
+          "[InsightsReport] Provider output blocked by guardrails flags=%s",
+          guardrail_flags,
+        )
+        return self._fallback_report()
       usage = getattr(completion, "usage", None)
       input_tokens = getattr(usage, "prompt_tokens", None)
       output_tokens = getattr(usage, "completion_tokens", None)
@@ -1227,7 +1248,13 @@ class InsightsReportService:
     completed = sum(1 for p in phases if p.get("completed"))
     return round(min(1.0, completed / max(1, len(phases))), 2)
 
-  def _is_usable_report(self, report, *, cached: bool = False) -> bool:
+  def _is_usable_report(
+    self,
+    report,
+    *,
+    cached: bool = False,
+    user_id: Optional[int] = None,
+  ) -> bool:
     if not isinstance(report, dict) or report.get("_fallback"):
       return False
 
@@ -1242,6 +1269,21 @@ class InsightsReportService:
           expected_model=self.groq_model,
         )
       ):
+        return False
+      try:
+        cached_output = json.dumps(
+          report,
+          ensure_ascii=False,
+          separators=(",", ":"),
+          allow_nan=False,
+        )
+      except (TypeError, ValueError, OverflowError):
+        return False
+      output_allowed, _guardrail_flags = AIGuardrails().check_output(
+        cached_output,
+        task_type="insights_report_cache",
+      )
+      if not output_allowed:
         return False
     else:
       allowed_keys = section_keys | {"_metering"}
@@ -1258,12 +1300,47 @@ class InsightsReportService:
       ):
         return False
 
-    return (
+    structurally_valid = (
       _is_entrepreneur(report["entrepreneur"])
       and _is_venture(report["venture"])
       and _is_alignment(report["alignment"])
       and _is_readiness(report["readiness"])
     )
+    if not structurally_valid or user_id is None:
+      return structurally_valid
+
+    # Apply the evidence-aware policy to both fresh provider results and cache
+    # reads. Otherwise a previously stored response could bypass the current
+    # claim and professional-advice boundary.
+    try:
+      from src.services.mvp_policies import AIBoundaryPolicy
+
+      decision = AIBoundaryPolicy().evaluate_generated_action(
+        user_id=int(user_id),
+        action_payload=report,
+        # Insights aggregate assessments across phases and do not yet carry a
+        # canonical Venture id. Never guess an evidence scope; without that
+        # association, evidence-backed validation claims are blocked.
+        venture_id=None,
+      )
+    except Exception as exc:
+      logger.error(
+        "[InsightsReport] AI boundary evaluation unavailable "
+        "error_type=%s",
+        type(exc).__name__,
+      )
+      return False
+
+    if not isinstance(decision, dict) or decision.get("allowed") is not True:
+      logger.warning(
+        "[InsightsReport] generated report blocked by AI boundary "
+        "violations=%s",
+        (decision or {}).get("violations", [])
+        if isinstance(decision, dict)
+        else ["invalid_policy_result"],
+      )
+      return False
+    return True
 
   @staticmethod
   def _fallback_report() -> dict:

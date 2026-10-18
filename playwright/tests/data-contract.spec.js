@@ -105,14 +105,14 @@ test('@contract [phase3] Venture Profile renders backend Market Validity Report'
   const { report } = await apiGet(page, '/v1/phase3/report')
   expect(report, 'demo_full must have a Phase 3 report').toBeTruthy()
   expectNoSyntheticMarkers(report, 'Phase 3 report')
+  const verdict = firstTruthy(report.final_recommendation, report.verdict)
+  expect(verdict, 'demo_full Phase 3 report must expose a verdict').toBeTruthy()
 
   await page.goto('/venture-profile')
   const body = await visibleBodyText(page)
 
-  expectTextContains(body, `${report.validity_score || 0}/100`, 'market validity score')
-  if (report.verdict) {
-    expectTextContains(body, report.verdict, 'market verdict')
-  }
+  expectTextContains(body, `${report.validity_score}/100`, 'market validity score')
+  expectTextContains(body, verdict, 'market verdict')
 })
 
 test('@contract [phase7] Dashboard and Value Zone render backend viability decision', async ({ page }) => {
@@ -178,8 +178,42 @@ test('@contract [venture] Venture Profile renders backend venture and founder ma
   expect(profile.completed_phases, 'profile must expose completed phase count').toBeGreaterThan(0)
   expectNoSyntheticMarkers(profile, 'venture profile')
 
+  const phase2 = profile.deliverables?.phase2
+  expect(phase2, 'profile must expose the saved Phase 2 concept').toBeTruthy()
+  for (const field of ['problem_statement', 'target_user_hypothesis', 'value_proposition']) {
+    expect(typeof phase2[field], `Phase 2 ${field} must be persisted`).toBe('string')
+    expect(phase2[field].trim(), `Phase 2 ${field} must not be empty`).toBeTruthy()
+  }
+  expect(Array.isArray(phase2.assumptions), 'Phase 2 assumptions must be persisted as a list').toBeTruthy()
+  expect(Array.isArray(phase2.open_questions), 'Phase 2 open questions must be persisted as a list').toBeTruthy()
+  expect(phase2.assumptions.length, 'demo_full must provide an assumption for the UI contract').toBeGreaterThan(0)
+  expect(phase2.open_questions.length, 'demo_full must provide an open question for the UI contract').toBeGreaterThan(0)
+
   await page.goto('/venture-profile')
-  const body = await visibleBodyText(page)
+  let body = await visibleBodyText(page)
+
+  expectTextContains(body, phase2.problem_statement, 'Phase 2 problem statement')
+  expectTextContains(body, phase2.target_user_hypothesis, 'Phase 2 target user')
+  expectTextContains(body, phase2.value_proposition, 'Phase 2 value proposition')
+
+  if (phase2.assumptions.length > 0) {
+    await page.getByText(new RegExp(`${phase2.assumptions.length} assumptions to test`, 'i')).click()
+    body = await visibleBodyText(page)
+    for (const assumption of phase2.assumptions) {
+      const text = firstTruthy(assumption.claim, assumption.text)
+      expect(text, 'Phase 2 assumption must include displayable text').toBeTruthy()
+      expectTextContains(body, text, 'Phase 2 assumption')
+    }
+  }
+  if (phase2.open_questions.length > 0) {
+    await page.getByText(new RegExp(`${phase2.open_questions.length} open questions`, 'i')).click()
+    body = await visibleBodyText(page)
+    for (const question of phase2.open_questions) {
+      const text = firstTruthy(question.question, question.text)
+      expect(text, 'Phase 2 open question must include displayable text').toBeTruthy()
+      expectTextContains(body, text, 'Phase 2 open question')
+    }
+  }
 
   const ventureText = firstTruthy(
     active.venture?.idea_clarified,

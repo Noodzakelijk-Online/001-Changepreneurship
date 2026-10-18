@@ -23,7 +23,7 @@ import apiService from '../../services/api'
 const SEVERITY_STYLE = {
   5: 'border-red-500/20 bg-red-500/6',
   4: 'border-red-500/20 bg-red-500/6',
-  3: 'border-orange-500/20 bg-orange-500/6',
+  3: 'border-primary/20 bg-primary/6',
   2: 'border-yellow-500/20 bg-yellow-500/5',
   1: 'border-sky-500/20 bg-sky-500/5',
 }
@@ -64,28 +64,28 @@ export default function ChangeImpactBanner() {
   return (
     <div className={`rounded-xl border p-4 ${severityStyle}`}>
       <div className="flex items-start gap-3">
-        <AlertTriangle className="h-4 w-4 text-orange-400 mt-0.5 shrink-0" />
+        <AlertTriangle className="h-4 w-4 text-primary mt-0.5 shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap mb-1">
-            <span className="text-sm font-semibold text-white">
+            <span className="text-sm font-semibold text-foreground">
               {parsedImpacts.length === 1
                 ? '1 change requires your attention'
                 : `${parsedImpacts.length} changes require your attention`}
             </span>
           </div>
 
-          <p className="text-xs text-gray-400 mb-2">
+          <p className="text-xs text-muted-foreground mb-2">
             {topImpact.decision_text}
           </p>
 
           {topImpact.detail.recommendation && (
-            <p className="text-xs text-orange-300 mb-2">{topImpact.detail.recommendation}</p>
+            <p className="text-xs text-primary mb-2">{topImpact.detail.recommendation}</p>
           )}
 
           {parsedImpacts.length > 1 && (
             <button
               onClick={() => setExpanded(v => !v)}
-              className="flex items-center gap-1 text-[11px] text-gray-500 hover:text-gray-300 mb-2"
+              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mb-2"
             >
               {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
               {expanded ? 'Hide' : 'Show'} all {parsedImpacts.length} impacts
@@ -95,11 +95,11 @@ export default function ChangeImpactBanner() {
           {expanded && (
             <div className="space-y-2 mt-1">
               {parsedImpacts.slice(1).map(imp => (
-                <div key={imp.id} className="flex items-center justify-between text-xs text-gray-400 py-1 border-t border-gray-700/40">
+                <div key={imp.id} className="flex items-center justify-between text-xs text-muted-foreground py-1 border-t border-border">
                   <span>{imp.decision_text}</span>
                   <button
                     onClick={() => dismiss(imp.id)}
-                    className="text-gray-600 hover:text-gray-400 ml-3"
+                    className="text-muted-foreground hover:text-muted-foreground ml-3"
                     title="Dismiss"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
@@ -112,7 +112,7 @@ export default function ChangeImpactBanner() {
           <div className="flex items-center gap-3 mt-1">
             <Link
               to="/strategy-engine"
-              className="text-xs text-orange-400 hover:text-orange-300 flex items-center gap-1"
+              className="text-xs text-primary hover:text-primary flex items-center gap-1"
             >
               Review in Strategy Engine <ArrowRight className="h-3 w-3" />
             </Link>
@@ -121,7 +121,7 @@ export default function ChangeImpactBanner() {
 
         <button
           onClick={() => dismiss(topImpact.id)}
-          className="shrink-0 text-gray-600 hover:text-gray-400 transition-colors"
+          className="shrink-0 text-muted-foreground hover:text-muted-foreground transition-colors"
           title="Acknowledge"
         >
           <X className="h-4 w-4" />

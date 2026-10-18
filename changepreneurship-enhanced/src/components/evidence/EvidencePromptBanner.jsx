@@ -19,13 +19,13 @@ import apiService from '../../services/api'
 import { useVentureState } from '../../contexts/VentureStateContext'
 
 const STRENGTH_COLORS = {
-  BEHAVIORAL: 'text-emerald-400',
-  DIRECT:     'text-blue-400',
-  INDIRECT:   'text-cyan-400',
-  AI_RESEARCH:'text-slate-400',
-  DESK_RESEARCH: 'text-yellow-400',
-  OPINION:    'text-orange-400',
-  BELIEF:     'text-red-400',
+  BEHAVIORAL: 'text-emerald-700',
+  DIRECT:     'text-primary',
+  INDIRECT:   'text-primary',
+  AI_RESEARCH:'text-muted-foreground',
+  DESK_RESEARCH: 'text-amber-800',
+  OPINION:    'text-primary',
+  BELIEF:     'text-red-700',
 }
 
 export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phase', minDirect = 0, collapsed = false }) {
@@ -80,41 +80,41 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
         onClick={() => setOpen(o => !o)}
         className="w-full flex items-center gap-3 px-4 py-3 text-left"
       >
-        <FlaskConical className={`h-4 w-4 shrink-0 ${!gapMet ? 'text-amber-400' : 'text-emerald-400'}`} />
+        <FlaskConical className={`h-4 w-4 shrink-0 ${!gapMet ? 'text-amber-800' : 'text-emerald-700'}`} />
         <div className="flex-1 min-w-0">
-          <span className="text-sm font-semibold text-slate-200">
+          <span className="text-sm font-semibold text-foreground">
             Evidence for {phaseLabel}
           </span>
-          <span className="ml-2 text-xs text-slate-500">
+          <span className="ml-2 text-xs text-muted-foreground">
             {loading ? '…' : `${evidenceTotal} item${evidenceTotal !== 1 ? 's' : ''} recorded`}
             {minDirect > 0 && !loading && (
-              <span className={`ml-2 ${gapMet ? 'text-emerald-400' : 'text-amber-400'}`}>
+              <span className={`ml-2 ${gapMet ? 'text-emerald-700' : 'text-amber-800'}`}>
                 · {directCount}/{minDirect} direct
               </span>
             )}
           </span>
         </div>
         {!gapMet && (
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 uppercase tracking-wide shrink-0">
+          <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-800 uppercase tracking-wide shrink-0">
             Needed for gate
           </span>
         )}
         {gapMet && evidenceTotal > 0 && (
-          <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+          <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
         )}
         {open
-          ? <ChevronUp className="h-4 w-4 text-slate-600 shrink-0" />
-          : <ChevronDown className="h-4 w-4 text-slate-600 shrink-0" />
+          ? <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
+          : <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
         }
       </button>
 
       {/* Body */}
       {open && (
-        <div className="px-4 pb-4 border-t border-white/5 pt-3 space-y-3">
+        <div className="px-4 pb-4 border-t border-border pt-3 space-y-3">
 
           {/* Evidence requirement context */}
           {minDirect > 0 && (
-            <p className={`text-xs leading-relaxed ${!gapMet ? 'text-amber-300' : 'text-slate-400'}`}>
+            <p className={`text-xs leading-relaxed ${!gapMet ? 'text-amber-800' : 'text-muted-foreground'}`}>
               {!gapMet
                 ? `Phase ${phaseNum + 1 === 5 ? 4 : phaseNum} gate requires at least ${minDirect} DIRECT or BEHAVIORAL evidence item${minDirect > 1 ? 's' : ''} (customer interview, survey, payment, pilot).`
                 : `Gate evidence requirement met. ${hasStale ? 'Some items may be stale — consider refreshing.' : 'Keep adding more to strengthen your case.'}`
@@ -124,7 +124,7 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
 
           {/* Stale alert */}
           {hasStale && (
-            <div className="flex items-start gap-2 text-xs text-yellow-400">
+            <div className="flex items-start gap-2 text-xs text-amber-800">
               <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <span>Some evidence for this phase is stale and may weaken your gate status.</span>
             </div>
@@ -135,34 +135,34 @@ export default function EvidencePromptBanner({ phaseNum, phaseLabel = 'this phas
             <div className="space-y-1.5">
               {evidence.slice(0, 3).map(e => (
                 <div key={e.id} className="flex items-start gap-2 text-xs">
-                  <span className={`font-semibold shrink-0 ${STRENGTH_COLORS[e.strength] || 'text-slate-400'}`}>
+                  <span className={`font-semibold shrink-0 ${STRENGTH_COLORS[e.strength] || 'text-muted-foreground'}`}>
                     {e.strength}
                   </span>
-                  <span className="text-slate-400 truncate">{e.description}</span>
+                  <span className="text-muted-foreground truncate">{e.description}</span>
                 </div>
               ))}
               {evidenceTotal > evidence.length && (
-                <p className="text-[11px] text-slate-600">+{evidenceTotal - evidence.length} more in ledger</p>
+                <p className="text-xs text-muted-foreground">+{evidenceTotal - evidence.length} more in ledger</p>
               )}
             </div>
           )}
 
           {!loading && evidenceTotal === 0 && (
-            <p className="text-xs text-slate-600 italic">No evidence recorded for this phase yet.</p>
+            <p className="text-xs text-muted-foreground italic">No evidence recorded for this phase yet.</p>
           )}
 
           {/* Actions */}
           <div className="flex gap-2 pt-1">
             <Link
               to={ledgerUrl}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600/15 border border-cyan-500/25 text-cyan-400 hover:bg-cyan-600/25 transition-colors text-xs font-medium"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 border border-primary/25 text-primary hover:bg-primary/25 transition-colors text-xs font-medium"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Evidence
             </Link>
             <Link
               to="/evidence-ledger"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-400 hover:text-slate-300 transition-colors text-xs"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted border border-border text-muted-foreground hover:text-foreground transition-colors text-xs"
             >
               View Ledger
               <ArrowRight className="h-3.5 w-3.5" />

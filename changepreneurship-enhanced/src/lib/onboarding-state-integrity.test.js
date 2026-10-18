@@ -99,7 +99,18 @@ test('legacy users with phase progress skip destructive re-onboarding', async ()
   assert.deepEqual(endpoints, ['/v1/onboarding/state', '/v1/venture/state'])
 })
 
+test('sequential locks are not evidence that a new founder already completed intake', () => {
+  const phase_gates = {
+    self_discovery: { status: 'NOT_STARTED', assessment_id: null },
+    idea_discovery: { status: 'BLOCKED', assessment_id: null },
+  }
+  assert.equal(ventureProgressStatusFromResult({ success: true, data: { phase_gates } }), VENTURE_PROGRESS_STATUS.NONE)
+  phase_gates.idea_discovery.assessment_id = 42
+  assert.equal(ventureProgressStatusFromResult({ success: true, data: { phase_gates } }), VENTURE_PROGRESS_STATUS.EXISTS)
+})
+
 test('onboarding state fails closed when a successful response is malformed', () => {
+  assert.equal(ventureProgressStatusFromResult({ success: true, data: { phase_gates: { self_discovery: { status: 'UNRECOGNIZED' } } } }), VENTURE_PROGRESS_STATUS.UNKNOWN)
   assert.equal(
     onboardingStatusFromResult({ success: true, data: {} }),
     ONBOARDING_STATUS.UNKNOWN,

@@ -85,28 +85,12 @@ class FounderReadinessProfile(db.Model):
     def strategic_position_level(self, v):
         self.legal_employment_level = v
 
-    @property
-    def evidence_quality_score(self):
-        return self.health_energy_score
-
-    @evidence_quality_score.setter
-    def evidence_quality_score(self, v):
-        self.health_energy_score = v
-
     # Sprint E1: deliverable lifecycle
     deliverable_status = db.Column(db.String(20), nullable=False, default='DRAFT')
     confidence_score = db.Column(db.Integer, nullable=True)
     evidence_count_at_generation = db.Column(db.Integer, nullable=True)
     invalidated_at = db.Column(db.DateTime, nullable=True)
     invalidated_reason = db.Column(db.String(500), nullable=True)
-
-    @property
-    def evidence_quality_level(self):
-        return self.health_energy_level
-
-    @evidence_quality_level.setter
-    def evidence_quality_level(self, v):
-        self.health_energy_level = v
 
     network_mentorship_score = db.Column(db.SmallInteger)
     network_mentorship_level = db.Column(db.SmallInteger)
@@ -121,6 +105,8 @@ class FounderReadinessProfile(db.Model):
     # Blockers/compensation (JSON)
     active_blockers = db.Column(db.JSON, nullable=False, default=list)
     compensation_rules_applied = db.Column(db.JSON, nullable=False, default=list)
+    # Internal brain evidence; intentionally omitted from founder-facing to_dict.
+    macro_dimension_assessments = db.Column(db.JSON, nullable=False, default=dict)
 
     # AI Layer 3 output (written after rule engine)
     ai_narrative = db.Column(db.Text)
@@ -258,8 +244,12 @@ class FounderReadinessProfile(db.Model):
                     'level': self.strategic_position_level,
                 },
                 'evidence_quality': {
-                    'score': self.evidence_quality_score,
-                    'level': self.evidence_quality_level,
+                    'score': (self.macro_dimension_assessments or {}).get('evidence_quality', {}).get('score'),
+                    'level': (self.macro_dimension_assessments or {}).get('evidence_quality', {}).get('level'),
+                },
+                'health_energy': {
+                    'score': self.health_energy_score,
+                    'level': self.health_energy_level,
                 },
                 'network_mentorship': {
                     'score': self.network_mentorship_score,
@@ -278,6 +268,9 @@ class FounderReadinessProfile(db.Model):
             'legal_employment_level': self.strategic_position_level,
             'idea_clarity_level': self.idea_clarity_level,
             'market_validity_level': self.market_validity_level,
+            'business_model_level': self.business_model_level,
+            'network_mentorship_level': self.network_mentorship_level,
+            'health_energy_level': self.health_energy_level,
             'overload_signal': self.overload_signal_detected,
             'burnout_signal': self.burnout_signal_detected,
             'ai_narrative': self.ai_narrative,

@@ -34,14 +34,16 @@ export default defineConfig({
   },
 
   // Global setup: authenticate once and save session state
-  globalSetup: './global-setup.js',
+  globalSetup: process.env.PLAYWRIGHT_SKIP_GLOBAL_SETUP === 'true' ? undefined : './global-setup.js',
 
   projects: [
     {
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        storageState: '/tmp/playwright-auth.json',
+        storageState: process.env.PLAYWRIGHT_SKIP_GLOBAL_SETUP === 'true'
+          ? { cookies: [], origins: [] }
+          : '/tmp/playwright-auth.json',
       },
     },
   ],

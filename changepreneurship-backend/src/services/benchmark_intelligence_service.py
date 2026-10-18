@@ -7,11 +7,10 @@ CEO (Section 13.1):
 
 Design constraints:
   - User ID is NEVER stored in benchmark table (GDPR, CEO Section 7.2.N)
-  - cohort_key = SHA-256 of "{founder_type}:{venture_type}:{phase_id}"
+  - cohort_key = SHA-256 of "{sector}:{founder_type}:{venture_type}:{phase_id}"
   - Min sample size = 10 before benchmark message is shown
   - Every benchmark message includes "Based on X founders" for transparency
-  - Founder can opt out of contributing to benchmarks (benchmark_opt_out=True
-    in their profile ΓÇö if not set, default is to contribute)
+  - A founder contributes only while explicit BENCHMARK_SHARING consent is active
 """
 import hashlib
 import logging
@@ -43,15 +42,55 @@ class BenchmarkIntelligenceService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _build_cohort_key(founder_type: str, venture_type: str, phase_id: str) -> str:
+    def _build_cohort_key(
+        founder_type: str,
+        venture_type: str,
+        phase_id: str,
+        sector: Optional[str] = None,
+    ) -> str:
         """SHA-256 of canonical cohort string ΓÇö irreversible."""
-        raw = f"{(founder_type or 'UNKNOWN').upper()}:{(venture_type or 'UNKNOWN').upper()}:{phase_id or 'UNKNOWN'}"
+        founder = (founder_type or 'UNKNOWN').strip().upper()
+        venture = (venture_type or 'UNKNOWN').strip().upper()
+        phase = (phase_id or 'UNKNOWN').strip().upper()
+        if sector is None or not str(sector).strip():
+            # Keep legacy cohort lookup/write compatibility where no sector is
+            # known. Do not silently merge these rows into a specific sector.
+            raw = f'{founder}:{venture}:{phase}'
+        else:
+            raw = f'{str(sector).strip().upper()}:{founder}:{venture}:{phase}'
         return hashlib.sha256(raw.encode()).hexdigest()
 
     @staticmethod
-    def _build_cohort_label(founder_type: str, venture_type: str, phase_id: str) -> str:
+    def _build_cohort_label(
+        founder_type: str,
+        venture_type: str,
+        phase_id: str,
+        sector: Optional[str] = None,
+    ) -> str:
         """Human-readable label (not a PK, not used for joins)."""
-        return f"{(founder_type or 'UNKNOWN').upper()}:{(venture_type or 'UNKNOWN').upper()}:{phase_id or 'UNKNOWN'}"
+        founder = (founder_type or 'UNKNOWN').strip().upper()
+        venture = (venture_type or 'UNKNOWN').strip().upper()
+        phase = (phase_id or 'UNKNOWN').strip().upper()
+        if sector is None or not str(sector).strip():
+            return f'{founder}:{venture}:{phase}'
+        return f'{str(sector).strip().upper()}:{founder}:{venture}:{phase}'
+
+    @staticmethod
+    def _confidence_label(sample_size: int, *, general_cohort: bool = False) -> str:
+        """Describe benchmark maturity without weakening the privacy gate.
+
+        The existing minimum sample size remains the visibility threshold. Once
+        visible, labels progress through the CEO's data-maturity bands.
+        """
+        if sample_size < 20:
+            return 'Insufficient'
+        if general_cohort:
+            return 'General'
+        if sample_size < 100:
+            return 'Directional'
+        if sample_size < 500:
+            return 'Moderate'
+        return 'Strong'
 
     # ------------------------------------------------------------------
     # Write: record outcome (anonymised)
@@ -65,6 +104,7 @@ class BenchmarkIntelligenceService:
         founder_type: str = 'UNKNOWN',
         venture_type: str = 'UNKNOWN',
         phase_id: str = 'UNKNOWN',
+        sector: Optional[str] = None,
     ) -> bool:
         """
         Increment cohort benchmark aggregate.
@@ -75,13 +115,14 @@ class BenchmarkIntelligenceService:
             logger.warning('[Benchmark] Unknown metric_type=%s ΓÇö ignored', metric_type)
             return False
 
-        # Check opt-out ΓÇö query profile, check field if it exists
+        # Consent is explicit and fail-closed: missing or unreadable consent is
+        # not permission to add the founder's outcome to an aggregate.
         if self._is_opted_out(user_id):
             logger.debug('[Benchmark] user_id=%d opted out ΓÇö not recording', user_id)
             return False
 
-        cohort_key   = self._build_cohort_key(founder_type, venture_type, phase_id)
-        cohort_label = self._build_cohort_label(founder_type, venture_type, phase_id)
+        cohort_key   = self._build_cohort_key(founder_type, venture_type, phase_id, sector)
+        cohort_label = self._build_cohort_label(founder_type, venture_type, phase_id, sector)
 
         try:
             existing = BenchmarkData.query.filter_by(
@@ -132,12 +173,13 @@ class BenchmarkIntelligenceService:
         phase_id: str,
         metric_type: str,
         founder_type: str = 'UNKNOWN',
+        sector: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Returns aggregate benchmark for a cohort+metric, or None if
         sample_size < BENCHMARK_MIN_SAMPLE (10).
         """
-        cohort_key = self._build_cohort_key(founder_type, venture_type, phase_id)
+        cohort_key = self._build_cohort_key(founder_type, venture_type, phase_id, sector)
         row = BenchmarkData.query.filter_by(
             cohort_key=cohort_key,
             metric_type=metric_type,
@@ -149,8 +191,17 @@ class BenchmarkIntelligenceService:
         return {
             'cohort_label': row.cohort_label,
             'metric_type':  metric_type,
-            'metric_value': row.metric_value,
+            # The binary privacy threshold remains 10, but the CEO's 0–20
+            # data-maturity band does not permit a peer comparison yet.
+            'metric_value': row.metric_value if row.sample_size >= 20 else None,
             'sample_size':  row.sample_size,
+            'confidence_label': self._confidence_label(
+                row.sample_size,
+                general_cohort=(
+                    (founder_type or 'UNKNOWN').upper() == 'UNKNOWN'
+                    or (venture_type or 'UNKNOWN').upper() == 'UNKNOWN'
+                ),
+            ),
             'last_updated': row.last_updated.isoformat() if row.last_updated else None,
         }
 
@@ -161,42 +212,53 @@ class BenchmarkIntelligenceService:
         founder_type: str = 'UNKNOWN',
         venture_type: str = 'UNKNOWN',
         phase_id: str = 'UNKNOWN',
+        sector: Optional[str] = None,
     ) -> Optional[str]:
         """
         Returns a human-readable benchmark message, or None if no data yet.
         Always includes "Based on X founders" for transparency (CEO Section 7.2).
         """
-        benchmark = self.get_cohort_benchmark(venture_type, phase_id, metric_type, founder_type)
+        benchmark = self.get_cohort_benchmark(
+            venture_type, phase_id, metric_type, founder_type, sector
+        )
         if not benchmark:
             return None
 
         n = benchmark['sample_size']
         val = benchmark['metric_value']
+        confidence = benchmark['confidence_label']
+        confidence_note = f" Sample-size maturity: {confidence}."
+
+        if confidence == 'Insufficient':
+            return (
+                f"There is not enough comparable benchmark data for a responsible "
+                f"peer comparison yet ({n} founders). No peer result is shown."
+            )
 
         if metric_type == METRIC_PHASE_COMPLETION:
             pct = val.get('completion_rate_pct', 0)
-            return f"Based on {n} similar founders, {pct:.0f}% successfully completed this phase."
+            return f"Based on {n} similar founders, {pct:.0f}% successfully completed this phase.{confidence_note}"
 
         if metric_type == METRIC_TIME_TO_COMPLETE:
             days = val.get('median_days', 0)
-            return f"Based on {n} similar founders, this phase typically takes {days:.0f} days."
+            return f"Based on {n} similar founders, this phase typically takes {days:.0f} days.{confidence_note}"
 
         if metric_type == METRIC_MENTOR_RESPONSE:
             attempts = val.get('mean_attempts', 0)
             return (
                 f"Based on {n} similar founders, getting a useful mentor reply "
-                f"typically takes {attempts:.1f} outreach attempts."
+                f"typically takes {attempts:.1f} outreach attempts.{confidence_note}"
             )
 
         if metric_type == METRIC_BLOCKER_RESOLVED:
             days = val.get('median_resolution_days', 0)
             return (
                 f"Based on {n} similar founders, this type of blocker "
-                f"is typically resolved in {days:.0f} days."
+                f"is typically resolved in {days:.0f} days.{confidence_note}"
             )
 
         # Generic fallback
-        return f"Benchmark data available from {n} similar founders."
+        return f"Benchmark data available from {n} similar founders.{confidence_note}"
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -205,19 +267,16 @@ class BenchmarkIntelligenceService:
     @staticmethod
     def _is_opted_out(user_id: int) -> bool:
         """
-        Checks if user opted out of benchmark contribution.
-        Default: opted IN (False = not opted out).
-        Safe if profile doesn't exist or column doesn't exist.
+        Return True unless explicit benchmark-sharing consent is active.
         """
         try:
-            from src.models.assessment import EntrepreneurProfile
-            profile = EntrepreneurProfile.query.filter_by(user_id=user_id).first()
-            if profile is None:
-                return False
-            # benchmark_opt_out field may not exist yet; getattr with default False
-            return bool(getattr(profile, 'benchmark_opt_out', False))
+            from src.models.data_consent_log import CATEGORY_BENCHMARK, has_consent
+            return not has_consent(user_id, CATEGORY_BENCHMARK)
         except Exception:
-            return False
+            logger.warning(
+                '[Benchmark] Consent lookup failed; contribution denied',
+            )
+            return True
 
     @staticmethod
     def _merge_metrics(
