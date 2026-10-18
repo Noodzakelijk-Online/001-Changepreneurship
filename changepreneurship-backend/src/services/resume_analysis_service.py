@@ -285,6 +285,23 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
                     width_cache[character] = width
             return widths
 
+        def bounded_text_width(characters, font) -> float:
+            """Match pypdf width semantics with a small, bounded character cache."""
+            widths = 0.0
+            width_cache = {}
+            for character in characters:
+                if character == font.space_char:
+                    widths += font.space_width
+                    continue
+                if character in width_cache:
+                    widths += width_cache[character]
+                    continue
+                width = font.get_text_width(character)
+                widths += width
+                if len(width_cache) < 256:
+                    width_cache[character] = width
+            return widths
+
         def guarded_get_text_operands(operands, cm_matrix, tm_matrix, font, orientations):
             """Bound font decoding before pypdf allocates mapped text."""
             matrix = _text_extraction.mult(tm_matrix, cm_matrix)
