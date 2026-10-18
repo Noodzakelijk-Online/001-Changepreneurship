@@ -2,6 +2,7 @@ import json
 import fnmatch
 import threading
 import time
+from fractions import Fraction
 from contextlib import contextmanager
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +25,17 @@ from src.services.insights_report_service import (
 )
 from src.services.personal_cache_service import PersonalCacheState
 from src.utils import redis_client
+
+
+def _numeric_balance(user_id):
+    # Conservation assertions consume the API's integer/decimal-string amounts
+    # without reintroducing binary-float approximation. Wire types are checked
+    # separately by the exact billing API regression.
+    account = ai_routes.credit_service.get_balance(user_id)
+    return {
+        key: Fraction(str(value)) if key in {'balance', 'monthly_spend'} else value
+        for key, value in account.items()
+    }
 
 
 class _FakeRedisLock:
@@ -2291,7 +2303,7 @@ def test_prewrite_publication_failure_refunds_settled_attempt_before_retry(
     monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
 
     with app.app_context():
-        starting_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+        starting_balance = _numeric_balance(user_id)['balance']
 
     headers = {
         'Authorization': f"Bearer {registration['session_token']}",
@@ -2324,7 +2336,7 @@ def test_prewrite_publication_failure_refunds_settled_attempt_before_retry(
         entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
         entry_statuses = [entry.status for entry in entries]
         charged_credits = entries[1].billed_credits
-        ending_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+        ending_balance = _numeric_balance(user_id)['balance']
 
     assert len(entries) == 2
     assert entry_statuses == ['REFUNDED', 'CHARGED']
@@ -2366,7 +2378,7 @@ def test_missing_publication_contract_refunds_without_returning_provider_output(
     _patch_metered_insights_dependencies(monkeypatch, Provider)
     _count_generation_boundaries(monkeypatch, counters)
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
 
     response = client.post(
         '/api/ai/insights-report',
@@ -2382,7 +2394,7 @@ def test_missing_publication_contract_refunds_without_returning_provider_output(
     with app.app_context():
         entry = CreditLedgerEntry.query.one()
         entry_state = (entry.status, entry.refunded_at)
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     assert entry_state[0] == 'REFUNDED'
     assert entry_state[1] is not None
@@ -2495,7 +2507,7 @@ def test_resolution_failure_refunds_settlement_before_cache_expiry_retry(
     monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
 
     with app.app_context():
-        starting_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+        starting_balance = _numeric_balance(user_id)['balance']
 
     headers = {
         'Authorization': f"Bearer {registration['session_token']}",
@@ -2527,7 +2539,7 @@ def test_resolution_failure_refunds_settlement_before_cache_expiry_retry(
         entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
         entry_statuses = [entry.status for entry in entries]
         charged_credits = entries[1].billed_credits
-        ending_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+        ending_balance = _numeric_balance(user_id)['balance']
 
     assert len(entries) == 2
     assert entry_statuses == ['REFUNDED', 'CHARGED']
@@ -2626,7 +2638,7 @@ def test_serialization_failure_refunds_settlement_before_identical_retry(
     monkeypatch.setattr(ai_routes, '_insights_success_response', serialize)
 
     with app.app_context():
-        starting_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+        starting_balance = _numeric_balance(user_id)['balance']
 
     headers = {
         'Authorization': f"Bearer {registration['session_token']}",
@@ -2656,7 +2668,7 @@ def test_serialization_failure_refunds_settlement_before_identical_retry(
         entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
         entry_statuses = [entry.status for entry in entries]
         charged_credits = entries[1].billed_credits
-        ending_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+        ending_balance = _numeric_balance(user_id)['balance']
 
     assert len(entries) == 2
     assert entry_statuses == ['REFUNDED', 'CHARGED']
@@ -2758,7 +2770,7 @@ def test_failed_compensation_without_exact_cache_recovers_under_generation_bound
     monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
 
     with app.app_context():
-        starting_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+        starting_balance = _numeric_balance(user_id)['balance']
 
     headers = {
         'Authorization': f"Bearer {registration['session_token']}",
@@ -2795,7 +2807,7 @@ def test_failed_compensation_without_exact_cache_recovers_under_generation_bound
         entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
         entry_statuses = [entry.status for entry in entries]
         charged_credits = entries[1].billed_credits
-        ending_balance = ai_routes.credit_service.get_balance(user_id)['balance']
+        ending_balance = _numeric_balance(user_id)['balance']
 
     assert len(entries) == 2
     assert entry_statuses == ['REFUNDED', 'CHARGED']
@@ -2881,7 +2893,7 @@ def test_failed_compensation_with_exact_cache_resolves_without_redispatch(
     monkeypatch.setattr(ai_routes.credit_service, 'resolve_attempt', resolve)
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
 
     headers = {
         'Authorization': f"Bearer {registration['session_token']}",
@@ -2933,7 +2945,7 @@ def test_failed_compensation_with_exact_cache_resolves_without_redispatch(
         entry_status = entry.status
         entry_description = entry.description
         billed_credits = entry.billed_credits
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     assert entry_status == 'CHARGED'
     assert entry_description == 'AI Insights Report token usage'
@@ -2985,7 +2997,7 @@ def test_exact_cache_serialization_failure_preserves_recoverable_marker(
         prompt,
     )
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         entry_id = _reserve_insights_attempt(
             user_id,
             attempt_key,
@@ -3068,7 +3080,7 @@ def test_exact_cache_serialization_failure_preserves_recoverable_marker(
         entry_status = entry.status
         entry_description = entry.description
         billed_credits = entry.billed_credits
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     assert len(entries) == 1
     assert entry_status == 'CHARGED'
@@ -3164,7 +3176,7 @@ def test_changed_exact_identity_reconciles_all_prior_attempts_before_dispatch(
             return True
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         old_entry_id = _reserve_insights_attempt(
             user_id,
             old_attempt_key,
@@ -3189,7 +3201,7 @@ def test_changed_exact_identity_reconciles_all_prior_attempts_before_dispatch(
 
     with app.app_context():
         entries = CreditLedgerEntry.query.order_by(CreditLedgerEntry.id).all()
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
         entry_records = [
             {
                 'status': entry.status,
@@ -3294,7 +3306,7 @@ def test_cached_identity_refunds_non_current_settled_attempt_before_success(
             return pytest.fail('a validated cache hit must not dispatch')
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         old_entry_id = _reserve_insights_attempt(
             user_id,
             old_attempt_key,
@@ -3346,7 +3358,7 @@ def test_cached_identity_refunds_non_current_settled_attempt_before_success(
 
     with app.app_context():
         entries = CreditLedgerEntry.query.all()
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
         old_entry = CreditLedgerEntry.query.filter_by(id=old_entry_id).one()
 
     assert len(entries) == 1
@@ -3705,7 +3717,7 @@ def test_final_configured_redis_outage_hides_fresh_report_and_refunds_charge(
 
     _patch_metered_insights_dependencies(monkeypatch, Provider)
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
 
     response = client.post(
         '/api/ai/insights-report',
@@ -3718,7 +3730,7 @@ def test_final_configured_redis_outage_hides_fresh_report_and_refunds_charge(
     _assert_insights_privacy_unavailable(response)
     with app.app_context():
         entry = CreditLedgerEntry.query.filter_by(user_id=user_id).one()
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
         assert entry.status == 'REFUNDED'
         assert entry.refunded_at is not None
         assert ending_account['balance'] == starting_account['balance']
@@ -3923,7 +3935,7 @@ def test_exact_reconciliation_final_fence_hides_cache_and_refunds_charge(
         prompt,
     )
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         entry_id = _reserve_insights_attempt(
             user_id,
             attempt_key,
@@ -3952,7 +3964,7 @@ def test_exact_reconciliation_final_fence_hides_cache_and_refunds_charge(
     assert provider_calls == []
     with app.app_context():
         entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
         assert entry.status == 'REFUNDED'
         assert entry.refunded_at is not None
         assert ending_account['balance'] == starting_account['balance']
@@ -3994,7 +4006,7 @@ def test_cache_appearing_after_reservation_is_refunded_then_hidden_by_final_fenc
 
     _patch_metered_insights_dependencies(monkeypatch, Provider)
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
 
     response = client.post(
         '/api/ai/insights-report',
@@ -4009,7 +4021,7 @@ def test_cache_appearing_after_reservation_is_refunded_then_hidden_by_final_fenc
     assert provider_calls == []
     with app.app_context():
         entry = CreditLedgerEntry.query.filter_by(user_id=user_id).one()
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
         assert entry.status == 'REFUNDED'
         assert entry.refunded_at is not None
         assert ending_account['balance'] == starting_account['balance']
@@ -4058,7 +4070,7 @@ def test_cached_identity_waits_for_live_non_current_settlement(
             return pytest.fail('live settlement must block cache reuse')
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         entry_id = _reserve_insights_attempt(
             user_id,
             old_attempt_key,
@@ -4077,8 +4089,8 @@ def test_cached_identity_waits_for_live_non_current_settlement(
             reconciliation_publication_lease_expires_at=lease_expires_at,
         )
         assert receipt is not None
-        billed_credits = receipt['billed_credits']
-        account_while_live = ai_routes.credit_service.get_balance(user_id)
+        billed_credits = Fraction(str(receipt['billed_credits']))
+        account_while_live = _numeric_balance(user_id)
 
     _patch_metered_insights_dependencies(monkeypatch, Provider)
     _count_generation_boundaries(monkeypatch, counters)
@@ -4100,7 +4112,7 @@ def test_cached_identity_waits_for_live_non_current_settlement(
         live_entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
         assert live_entry.status == 'CHARGED'
         assert live_entry.refunded_at is None
-        assert ai_routes.credit_service.get_balance(user_id) == account_while_live
+        assert _numeric_balance(user_id) == account_while_live
 
         if release_mode == 'publication':
             assert ai_routes.credit_service.resolve_attempt(
@@ -4131,7 +4143,7 @@ def test_cached_identity_waits_for_live_non_current_settlement(
         entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
         entry_status = entry.status
         entry_refunded = entry.refunded_at is not None
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     assert len(entries) == 1
     if release_mode == 'publication':
@@ -4193,7 +4205,7 @@ def test_exact_identity_waits_for_live_settlement_before_cache_recovery(
             return pytest.fail('exact cache recovery must not redispatch')
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         entry_id = _reserve_insights_attempt(
             user_id,
             attempt_key,
@@ -4212,8 +4224,8 @@ def test_exact_identity_waits_for_live_settlement_before_cache_recovery(
             reconciliation_publication_lease_expires_at=lease_expires_at,
         )
         assert receipt is not None
-        billed_credits = receipt['billed_credits']
-        account_while_live = ai_routes.credit_service.get_balance(user_id)
+        billed_credits = Fraction(str(receipt['billed_credits']))
+        account_while_live = _numeric_balance(user_id)
 
     _patch_metered_insights_dependencies(monkeypatch, Provider)
     _count_generation_boundaries(monkeypatch, counters)
@@ -4236,7 +4248,7 @@ def test_exact_identity_waits_for_live_settlement_before_cache_recovery(
         live_entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
         assert live_entry.status == 'CHARGED'
         assert live_entry.refunded_at is None
-        assert ai_routes.credit_service.get_balance(user_id) == account_while_live
+        assert _numeric_balance(user_id) == account_while_live
 
         if release_mode == 'publication':
             assert ai_routes.credit_service.resolve_attempt(
@@ -4281,7 +4293,7 @@ def test_exact_identity_waits_for_live_settlement_before_cache_recovery(
             entry.refunded_at,
             entry.description,
         )
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     assert len(entries) == 1
     assert entry_state == (
@@ -4317,7 +4329,7 @@ def test_publication_lease_renewal_before_expiry_extends_then_refunds_once(
     )
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         entry_id = _reserve_insights_attempt(
             user_id,
             old_attempt_key,
@@ -4336,7 +4348,7 @@ def test_publication_lease_renewal_before_expiry_extends_then_refunds_once(
             reconciliation_publication_lease_expires_at=clock['now'] + 2,
         )
         assert receipt is not None
-        billed_credits = receipt['billed_credits']
+        billed_credits = Fraction(str(receipt['billed_credits']))
 
         original_expiry = clock['now'] + 2
         clock['now'] += 1
@@ -4362,7 +4374,7 @@ def test_publication_lease_renewal_before_expiry_extends_then_refunds_once(
             id=entry_id,
         ).one()
         assert entry_while_renewed.status == 'CHARGED'
-        account_while_renewed = ai_routes.credit_service.get_balance(user_id)
+        account_while_renewed = _numeric_balance(user_id)
 
         clock['now'] = renewed_expiry + 1
         assert ai_routes.credit_service.renew_attempt_publication_lease(
@@ -4386,7 +4398,7 @@ def test_publication_lease_renewal_before_expiry_extends_then_refunds_once(
 
         entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
         entry_state = (entry.status, entry.refunded_at)
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     assert account_while_renewed['balance'] == (
         starting_account['balance'] - billed_credits
@@ -4514,7 +4526,7 @@ def test_publication_lease_loss_forces_settled_charge_compensation(
         ),
     )
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
 
     response = client.post(
         '/api/ai/insights-report',
@@ -4537,7 +4549,7 @@ def test_publication_lease_loss_forces_settled_charge_compensation(
     with app.app_context():
         entry = CreditLedgerEntry.query.one()
         entry_state = (entry.status, entry.refunded_at)
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
         history = ai_routes.credit_service.get_history(user_id)
 
     assert entry_state[0] == 'REFUNDED'
@@ -4587,7 +4599,7 @@ def test_operator_stop_flip_immediately_before_dispatch_refunds_reservation(
         lambda _capability: stop_state['active'],
     )
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
 
     response = client.post(
         '/api/ai/insights-report',
@@ -4609,7 +4621,7 @@ def test_operator_stop_flip_immediately_before_dispatch_refunds_reservation(
             (entry.status, entry.refunded_at)
             for entry in entries
         ]
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     assert len(entries) == 1
     assert entry_state[0][0] == 'REFUNDED'
@@ -4665,7 +4677,7 @@ def test_provider_disabled_success_refunds_non_current_settled_attempt(
     assert current_attempt_key != old_attempt_key
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         old_entry_id = _reserve_insights_attempt(
             user_id,
             old_attempt_key,
@@ -4703,7 +4715,7 @@ def test_provider_disabled_success_refunds_non_current_settled_attempt(
 
     with app.app_context():
         entries = CreditLedgerEntry.query.all()
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
         old_entry = CreditLedgerEntry.query.filter_by(id=old_entry_id).one()
 
     assert len(entries) == 1
@@ -4764,7 +4776,7 @@ def test_malformed_redis_cache_with_settled_marker_is_refunded_truthfully(
     _insights_redis.set(cache_key, '{invalid-json')
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         entry_id = _reserve_insights_attempt(
             user_id,
             marker_attempt_key,
@@ -4806,7 +4818,7 @@ def test_malformed_redis_cache_with_settled_marker_is_refunded_truthfully(
         entries = CreditLedgerEntry.query.all()
         entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
         entry_state = (entry.status, entry.refunded_at)
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     if marker_identity == 'exact':
         assert marker_attempt_key == current_attempt_key
@@ -4855,7 +4867,7 @@ def test_stale_raw_reservation_requires_manual_reconciliation(
             return pytest.fail('a stale raw reservation must not dispatch')
 
     with app.app_context():
-        starting_account = ai_routes.credit_service.get_balance(user_id)
+        starting_account = _numeric_balance(user_id)
         entry_id = _reserve_insights_attempt(
             user_id,
             attempt_key,
@@ -4895,7 +4907,7 @@ def test_stale_raw_reservation_requires_manual_reconciliation(
         entries = CreditLedgerEntry.query.all()
         entry = CreditLedgerEntry.query.filter_by(id=entry_id).one()
         entry_state = (entry.status, entry.description, entry.refunded_at)
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
 
     assert len(entries) == 1
     assert entry_state == ('CHARGED', attempt_key, None)
@@ -4965,7 +4977,7 @@ def test_cached_identity_blocks_ambiguous_non_current_attempt(
             ai_routes.db.session.commit()
         description_before = old_entry.description
         billed_credits_before = old_entry.billed_credits
-        account_before = ai_routes.credit_service.get_balance(user_id)
+        account_before = _numeric_balance(user_id)
 
     _patch_metered_insights_dependencies(monkeypatch, Provider)
     _count_generation_boundaries(monkeypatch, counters)
@@ -4991,7 +5003,7 @@ def test_cached_identity_blocks_ambiguous_non_current_attempt(
 
     with app.app_context():
         entries = CreditLedgerEntry.query.all()
-        ending_account = ai_routes.credit_service.get_balance(user_id)
+        ending_account = _numeric_balance(user_id)
         old_entry = CreditLedgerEntry.query.filter_by(id=old_entry_id).one()
 
     assert len(entries) == 1
@@ -5070,7 +5082,7 @@ def test_reconciliation_lookup_failure_never_serves_stale_cache_or_dispatches(
             model,
             settled_report=settled_report,
         )
-        account_before = ai_routes.credit_service.get_balance(user_id)
+        account_before = _numeric_balance(user_id)
         marker_before = CreditLedgerEntry.query.filter_by(
             id=marker_entry_id,
         ).one()
@@ -5117,7 +5129,7 @@ def test_reconciliation_lookup_failure_never_serves_stale_cache_or_dispatches(
 
     with app.app_context():
         entries = CreditLedgerEntry.query.all()
-        account_after = ai_routes.credit_service.get_balance(user_id)
+        account_after = _numeric_balance(user_id)
         marker_after = CreditLedgerEntry.query.filter_by(
             id=marker_entry_id,
         ).one()

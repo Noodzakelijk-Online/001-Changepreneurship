@@ -1,28 +1,59 @@
 import React, { useState } from "react";
 import { useAuth } from "../../contexts/AuthContext";
-import { TrendingUp } from "lucide-react";
+import { useI18n } from "../../contexts/I18nContext.jsx";
+import { ArrowUpRight, Eye, EyeOff, Loader2 } from "lucide-react";
+
+const COPY = {
+  en: {
+    title: 'Welcome back.',
+    intro: 'Sign in to continue building your venture, one step at a time.',
+    username: 'Username or Email',
+    usernamePlaceholder: 'Your username or email address',
+    password: 'Password',
+    passwordPlaceholder: 'Your password',
+    usernameRequired: 'Enter your username or email address.',
+    passwordRequired: 'Enter your password.',
+    failed: 'Sign-in failed. Please try again.',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    signIn: 'Sign In',
+    signingIn: 'Signing in…',
+    newHere: 'New to Changepreneurship?',
+    createAccount: 'Create an account',
+  },
+  nl: {
+    title: 'Welkom terug.',
+    intro: 'Log in en bouw stap voor stap verder aan jouw venture.',
+    username: 'Gebruikersnaam of e-mailadres',
+    usernamePlaceholder: 'Je gebruikersnaam of e-mailadres',
+    password: 'Wachtwoord',
+    passwordPlaceholder: 'Je wachtwoord',
+    usernameRequired: 'Vul je gebruikersnaam of e-mailadres in.',
+    passwordRequired: 'Vul je wachtwoord in.',
+    failed: 'Inloggen is niet gelukt. Probeer het opnieuw.',
+    showPassword: 'Wachtwoord tonen',
+    hidePassword: 'Wachtwoord verbergen',
+    signIn: 'Inloggen',
+    signingIn: 'Bezig met inloggen…',
+    newHere: 'Nieuw bij Changepreneurship?',
+    createAccount: 'Maak een account aan',
+  },
+};
 
 const LoginForm = ({ onSwitchToRegister, onClose }) => {
   const { login } = useAuth();
-  const [formData, setFormData] = useState({
-    username: "",
-    password: "",
-  });
+  const { locale } = useI18n();
+  const copy = COPY[locale] || COPY.en;
+  const [formData, setFormData] = useState({ username: "", password: "" });
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-    // Clear error when user starts typing
+    setFormData((prev) => ({ ...prev, [name]: value }));
     if (errors[name]) {
-      setErrors((prev) => ({
-        ...prev,
-        [name]: "",
-      }));
+      setErrors((prev) => ({ ...prev, [name]: "" }));
     }
   };
 
@@ -31,15 +62,9 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
     setIsLoading(true);
     setErrors({});
 
-    // Basic validation
     const newErrors = {};
-    if (!formData.username.trim()) {
-      newErrors.username = "Username or email is required";
-    }
-    if (!formData.password) {
-      newErrors.password = "Password is required";
-    }
-
+    if (!formData.username.trim()) newErrors.username = copy.usernameRequired;
+    if (!formData.password) newErrors.password = copy.passwordRequired;
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       setIsLoading(false);
@@ -50,101 +75,85 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
       ? { email: formData.username.trim(), password: formData.password }
       : { username: formData.username.trim(), password: formData.password };
 
-    const result = await login(credentials);
-
-    if (result.success) {
-      onClose();
-    } else {
-      setErrors({ general: result.error });
+    try {
+      const result = await login(credentials);
+      if (result.success) {
+        onClose();
+      } else {
+        setErrors({ general: result.error || copy.failed });
+      }
+    } catch (error) {
+      setErrors({ general: error.message || copy.failed });
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   return (
-    <div className="w-full">
-      {/* Logo */}
-      <div className="flex items-center justify-center gap-2 mb-8">
-        <div className="relative">
-          <div className="absolute inset-0 bg-cyan-500 blur-lg opacity-40"></div>
-          <TrendingUp className="h-6 w-6 text-cyan-400 relative" />
-        </div>
-        <span className="text-lg font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-          Changepreneurship
-        </span>
+    <div className="auth-form">
+      <div className="login-brand">
+        <span className="login-logo"><ArrowUpRight aria-hidden="true" /></span>
+        <span className="login-brand-name">Changepreneurship</span>
       </div>
-
-      <h2 id="login-dialog-title" className="text-2xl font-bold text-white text-center mb-1">Welcome back</h2>
-      <p className="text-gray-500 text-sm text-center mb-8">Continue your founder journey</p>
+      <p className="login-motto">Venture-building simplified.</p>
+      <h2 id="login-dialog-title" className="login-title">{copy.title}</h2>
+      <p id="login-dialog-description" className="login-sub">{copy.intro}</p>
 
       {errors.general && (
-        <div className="mb-5 p-3 bg-red-500/10 border border-red-500/30 rounded-xl">
-          <p className="text-red-400 text-sm text-center">{errors.general}</p>
-        </div>
+        <div id="modal-login-error" className="login-error" role="alert">{errors.general}</div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label htmlFor="username" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">
-            Username or Email
-          </label>
+      <form onSubmit={handleSubmit} className="login-form" noValidate aria-busy={isLoading} aria-describedby={errors.general ? 'modal-login-error' : undefined}>
+        <div className="login-field">
+          <label htmlFor="username" className="login-label">{copy.username}</label>
           <input
-            type="text"
-            id="username"
-            name="username"
-            autoComplete="username"
-            value={formData.username}
-            onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="your_username or email@example.com"
-            disabled={isLoading}
+            type="text" id="username" name="username" autoComplete="username"
+            autoCapitalize="none" spellCheck={false}
+            value={formData.username} onChange={handleChange}
+            className="login-input" placeholder={copy.usernamePlaceholder}
+            disabled={isLoading} required
+            aria-invalid={Boolean(errors.username)}
+            aria-describedby={errors.username ? 'modal-login-username-error' : undefined}
           />
-          {errors.username && <p className="mt-1.5 text-xs text-red-400">{errors.username}</p>}
+          {errors.username && <p id="modal-login-username-error" className="login-field-error" role="alert">{errors.username}</p>}
         </div>
 
-        <div>
-          <label htmlFor="password" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">
-            Password
-          </label>
-          <input
-            type="password"
-            id="password"
-            name="password"
-            autoComplete="current-password"
-            value={formData.password}
-            onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="••••••••"
-            disabled={isLoading}
-          />
-          {errors.password && <p className="mt-1.5 text-xs text-red-400">{errors.password}</p>}
+        <div className="login-field">
+          <label htmlFor="password" className="login-label">{copy.password}</label>
+          <div className="login-pass-wrap">
+            <input
+              type={showPassword ? 'text' : 'password'} id="password" name="password"
+              autoComplete="current-password"
+              value={formData.password} onChange={handleChange}
+              className="login-input" placeholder={copy.passwordPlaceholder}
+              disabled={isLoading} required
+              aria-invalid={Boolean(errors.password)}
+              aria-describedby={errors.password ? 'modal-login-password-error' : undefined}
+            />
+            <button
+              type="button" className="login-eye" disabled={isLoading}
+              onClick={() => setShowPassword((previous) => !previous)}
+              aria-label={showPassword ? copy.hidePassword : copy.showPassword}
+              aria-pressed={showPassword} aria-controls="password"
+            >
+              {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </button>
+          </div>
+          {errors.password && <p id="modal-login-password-error" className="login-field-error" role="alert">{errors.password}</p>}
         </div>
 
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="w-full mt-2 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center shadow-lg shadow-cyan-500/20"
-        >
-          {isLoading ? (
-            <>
-              <svg className="animate-spin -ml-1 mr-3 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
-              Signing In...
-            </>
-          ) : (
-            'Sign In'
-          )}
+        <button type="submit" disabled={isLoading} className="login-btn">
+          {isLoading && <Loader2 className="login-spinner" aria-hidden="true" />}
+          {isLoading ? copy.signingIn : copy.signIn}
         </button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-500">
-        No account yet?{' '}
-        <button onClick={onSwitchToRegister} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
-          Create one free
+      <div className="login-footer">
+        <p>{copy.newHere}</p>
+        <button type="button" onClick={onSwitchToRegister} disabled={isLoading} className="login-btn login-btn-secondary">
+          {copy.createAccount}
         </button>
-      </p>
+      </div>
     </div>
   );
 };

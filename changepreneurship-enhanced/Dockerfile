@@ -18,6 +18,13 @@ COPY . .
 ARG VITE_APP_MODE
 ENV VITE_APP_MODE=${VITE_APP_MODE}
 
+# Public notice contact details only: these values are included in browser JS.
+# Missing values stay visibly unconfirmed; never put secrets in VITE_ values.
+ARG VITE_PRIVACY_OPERATOR
+ARG VITE_PRIVACY_EMAIL
+ENV VITE_PRIVACY_OPERATOR=${VITE_PRIVACY_OPERATOR}
+ENV VITE_PRIVACY_EMAIL=${VITE_PRIVACY_EMAIL}
+
 # Build the application
 RUN pnpm build
 
@@ -26,13 +33,13 @@ RUN pnpm build
 FROM nginx:1.29-alpine-slim@sha256:c9366b8c560169b101ca0e5422ed063b20779e6454c2326b9c9704225c9b0c08
 
 RUN apk add --no-cache --upgrade \
-        alpine-release=3.23.5-r0 \
-        apk-tools=3.0.7-r0 \
-        ca-certificates-bundle=20260611-r0 \
-        libapk=3.0.7-r0 \
-        libcrypto3=3.5.7-r0 \
-        libssl3=3.5.7-r0 \
-        tzdata=2026c-r0
+        alpine-release=3.23.6-r0 \
+        apk-tools=3.0.8-r0 \
+        ca-certificates-bundle=20260909-r0 \
+        libapk=3.0.8-r0 \
+        libcrypto3=3.5.9-r0 \
+        libssl3=3.5.9-r0 \
+        tzdata=2026e-r0
 
 # Copy custom nginx config
 COPY nginx.conf /etc/nginx/conf.d/default.conf

@@ -24,14 +24,14 @@ import {
 
 // Priority level → display style
 const PRIORITY_META = {
-  0: { label: 'Graduated',          cls: 'border-emerald-500/40 bg-emerald-500/5 text-emerald-300' },
-  1: { label: 'Hard Blocker',       cls: 'border-red-500/40    bg-red-500/5    text-red-300'    },
-  2: { label: 'Stale Item',         cls: 'border-orange-500/40 bg-orange-500/5 text-orange-300' },
-  3: { label: 'Needs Approval',     cls: 'border-amber-500/40  bg-amber-500/5  text-amber-300'  },
+  0: { label: 'Graduated',          cls: 'border-emerald-500/40 bg-emerald-500/5 text-emerald-700' },
+  1: { label: 'Hard Blocker',       cls: 'border-red-500/40    bg-red-500/5    text-red-700'    },
+  2: { label: 'Stale Item',         cls: 'border-primary/40 bg-primary/5 text-primary' },
+  3: { label: 'Needs Approval',     cls: 'border-amber-500/40  bg-amber-500/5  text-amber-800'  },
   4: { label: 'Awaiting Outcome',   cls: 'border-sky-500/40    bg-sky-500/5    text-sky-300'    },
   5: { label: 'Missing Evidence',   cls: 'border-violet-500/40 bg-violet-500/5 text-violet-300' },
-  6: { label: 'Next Phase Task',    cls: 'border-indigo-500/40 bg-indigo-500/5 text-indigo-300' },
-  7: { label: 'Review',             cls: 'border-slate-500/40  bg-slate-500/5  text-slate-400'  },
+  6: { label: 'Next Phase Task',    cls: 'border-primary/40 bg-primary/5 text-primary' },
+  7: { label: 'Review',             cls: 'border-border/40  bg-muted/5  text-muted-foreground'  },
 }
 
 const ACTION_TYPE_ICONS = {
@@ -81,13 +81,13 @@ export default function VentureGuidancePanel({ compact = false }) {
   useEffect(() => { fetchGuidance() }, [fetchGuidance])
 
   if (loading) return (
-    <div className="flex items-center gap-2 text-slate-500 text-xs py-2">
+    <div className="flex items-center gap-2 text-muted-foreground text-xs py-2">
       <Loader2 className="h-3 w-3 animate-spin" />
       Loading guidance…
     </div>
   )
   if (error) return (
-    <div className="text-xs text-red-400/70 py-1">{error}</div>
+    <div className="text-xs text-red-700 py-1">{error}</div>
   )
   if (!guidance) return null
 
@@ -102,15 +102,15 @@ export default function VentureGuidancePanel({ compact = false }) {
   const warnCount    = (guidance.do_not_do_yet || []).length
 
   return (
-    <div className="rounded-xl border border-white/8 bg-white/[0.02] p-4 space-y-3" data-testid="venture-guidance-panel">
+    <div className="rounded-xl border border-border bg-muted p-4 space-y-3" data-testid="venture-guidance-panel">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
           Next Responsible Action
         </span>
         <button
           onClick={fetchGuidance}
-          className="text-slate-600 hover:text-slate-400 transition-colors"
+          className="text-muted-foreground hover:text-muted-foreground transition-colors"
           aria-label="Refresh guidance"
         >
           <RefreshCw className="h-3 w-3" />
@@ -125,21 +125,21 @@ export default function VentureGuidancePanel({ compact = false }) {
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap mb-0.5">
                 <span className="text-xs font-semibold">{nextAction.title}</span>
-                <span className="text-[10px] opacity-60 border border-current/20 px-1.5 py-px rounded-full">
+                <span className="text-xs opacity-60 border border-current/20 px-1.5 py-px rounded-full">
                   {pmeta.label}
                 </span>
               </div>
               {nextAction.why_now && (
-                <p className="text-[11px] opacity-80 leading-snug mb-1">{nextAction.why_now}</p>
+                <p className="text-xs opacity-80 leading-snug mb-1">{nextAction.why_now}</p>
               )}
               {!compact && nextAction.expected_effect && (
-                <p className="text-[10px] opacity-60 leading-snug">{nextAction.expected_effect}</p>
+                <p className="text-xs opacity-60 leading-snug">{nextAction.expected_effect}</p>
               )}
               {!compact && nextAction.unlocks?.length > 0 && (
                 <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-                  <span className="text-[10px] opacity-50">Unlocks:</span>
+                  <span className="text-xs opacity-50">Unlocks:</span>
                   {nextAction.unlocks.map((u, i) => (
-                    <span key={i} className="text-[10px] bg-white/5 border border-white/10 px-1.5 py-px rounded-full">
+                    <span key={i} className="text-xs bg-muted border border-border px-1.5 py-px rounded-full">
                       {u}
                     </span>
                   ))}
@@ -148,9 +148,9 @@ export default function VentureGuidancePanel({ compact = false }) {
               {nextAction.blocked_by?.length > 0 && (
                 <div className="flex items-center gap-1 mt-1 flex-wrap">
                   <Lock className="h-2.5 w-2.5 opacity-50" />
-                  <span className="text-[10px] opacity-50">Blocked by:</span>
+                  <span className="text-xs opacity-50">Blocked by:</span>
                   {nextAction.blocked_by.map((b, i) => (
-                    <span key={i} className="text-[10px] text-red-400/70">{b}</span>
+                    <span key={i} className="text-xs text-red-700">{b}</span>
                   ))}
                 </div>
               )}
@@ -162,7 +162,7 @@ export default function VentureGuidancePanel({ compact = false }) {
       {/* Graduation modes — shown when priority === 0 (all 7 phases validated) */}
       {!compact && nextAction?.type === 'CHOOSE_GRADUATION_MODE' && nextAction?.graduation_modes?.length > 0 && (
         <div>
-          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-2">Choose Your Next Mode</p>
+          <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-2">Choose Your Next Mode</p>
           <div className="grid grid-cols-1 gap-1.5">
             {nextAction.graduation_modes.map(m => {
               // Each mode links to the most relevant existing page
@@ -180,14 +180,14 @@ export default function VentureGuidancePanel({ compact = false }) {
                 <Link
                   key={m.id}
                   to={to}
-                  className="flex items-start gap-2 rounded-lg border border-white/6 bg-white/[0.02] hover:bg-white/[0.04] px-3 py-2 transition-colors group"
+                  className="flex items-start gap-2 rounded-lg border border-border bg-muted hover:bg-muted px-3 py-2 transition-colors group"
                 >
-                  <Trophy className="h-3.5 w-3.5 text-emerald-400/70 mt-0.5 shrink-0" />
+                  <Trophy className="h-3.5 w-3.5 text-emerald-700 mt-0.5 shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-slate-300 group-hover:text-white transition-colors">{m.label}</p>
-                    <p className="text-[10px] text-slate-600 leading-snug">{m.description}</p>
+                    <p className="text-xs font-semibold text-foreground group-hover:text-foreground transition-colors">{m.label}</p>
+                    <p className="text-xs text-muted-foreground leading-snug">{m.description}</p>
                   </div>
-                  <ArrowRight className="h-3 w-3 text-slate-600 group-hover:text-slate-400 mt-0.5 shrink-0" />
+                  <ArrowRight className="h-3 w-3 text-muted-foreground group-hover:text-muted-foreground mt-0.5 shrink-0" />
                 </Link>
               )
             })}
@@ -197,9 +197,9 @@ export default function VentureGuidancePanel({ compact = false }) {
 
       {/* Counters row */}
       {!compact && (pendingCount > 0 || waitingCount > 0 || staleCount > 0) && (
-        <div className="flex items-center gap-3 flex-wrap text-[11px]">
+        <div className="flex items-center gap-3 flex-wrap text-xs">
           {pendingCount > 0 && (
-            <Link to="/action-center" className="flex items-center gap-1 text-amber-400/70 hover:text-amber-400 transition-colors">
+            <Link to="/action-center" className="flex items-center gap-1 text-amber-800 hover:text-amber-800 transition-colors">
               <CheckCircle2 className="h-3 w-3" />
               {pendingCount} pending approval{pendingCount !== 1 ? 's' : ''}
             </Link>
@@ -211,7 +211,7 @@ export default function VentureGuidancePanel({ compact = false }) {
             </Link>
           )}
           {staleCount > 0 && (
-            <span className="flex items-center gap-1 text-orange-400/70">
+            <span className="flex items-center gap-1 text-primary">
               <AlertTriangle className="h-3 w-3" />
               {staleCount} stale item{staleCount !== 1 ? 's' : ''}
             </span>
@@ -224,7 +224,7 @@ export default function VentureGuidancePanel({ compact = false }) {
         <div>
           <button
             onClick={() => setShowWarnings(v => !v)}
-            className="flex items-center gap-1 text-[11px] text-orange-400/60 hover:text-orange-400/80 transition-colors"
+            className="flex items-center gap-1 text-xs text-primary hover:text-primary transition-colors"
           >
             <ShieldAlert className="h-3 w-3" />
             {warnCount} do-not-do-yet warning{warnCount !== 1 ? 's' : ''}
@@ -233,12 +233,12 @@ export default function VentureGuidancePanel({ compact = false }) {
           {showWarnings && (
             <ul className="mt-1.5 space-y-1">
               {guidance.do_not_do_yet.slice(0, 3).map((w, i) => (
-                <li key={i} className="text-[11px] text-orange-400/70 bg-orange-500/5 border border-orange-500/15 rounded px-2 py-1">
+                <li key={i} className="text-xs text-primary bg-primary/5 border border-primary/15 rounded px-2 py-1">
                   {w.reason || w.code || String(w)}
                 </li>
               ))}
               {warnCount > 3 && (
-                <li className="text-[10px] text-slate-500">+{warnCount - 3} more warnings</li>
+                <li className="text-xs text-muted-foreground">+{warnCount - 3} more warnings</li>
               )}
             </ul>
           )}
@@ -247,7 +247,7 @@ export default function VentureGuidancePanel({ compact = false }) {
 
       {/* Position hint (compact) */}
       {guidance.current_position && (
-        <div className="text-[10px] text-slate-600 border-t border-white/5 pt-2 flex items-center gap-2">
+        <div className="text-xs text-muted-foreground border-t border-border pt-2 flex items-center gap-2">
           <span className="capitalize">{guidance.current_position.phase_id?.replace(/_/g, ' ') || 'Phase unknown'}</span>
           <span>·</span>
           <span>{guidance.current_position.phase_status}</span>
@@ -263,7 +263,7 @@ export default function VentureGuidancePanel({ compact = false }) {
       {/* TASK-11: Mentor CTA when action type suggests it */}
       {nextAction?.type === 'FIND_MENTOR' && (
         <Link to="/action-center"
-          className="flex items-center gap-2 text-xs text-indigo-400 hover:text-indigo-300 bg-indigo-500/5 border border-indigo-500/15 rounded-lg px-3 py-2 transition-colors">
+          className="flex items-center gap-2 text-xs text-primary hover:text-primary bg-primary/5 border border-primary/15 rounded-lg px-3 py-2 transition-colors">
           <Users className="h-3.5 w-3.5 flex-shrink-0" />
           <span>Start mentor search in Action Center</span>
           <ArrowRight className="h-3 w-3 ml-auto" />

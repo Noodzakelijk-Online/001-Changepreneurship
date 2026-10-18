@@ -50,8 +50,8 @@ export default function PhasePage() {
   }, [phaseId, navigate]);
 
   if (!phase || !tab) return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center">
-      <p className="text-gray-400">Loading...</p>
+    <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
+      <p className="text-muted-foreground">Loading...</p>
     </div>
   );
   if (!phase.tabs) return <Navigate to="/" replace />;
@@ -62,13 +62,13 @@ export default function PhasePage() {
   const isDraftComplete = gate?.status === 'DRAFT_COMPLETE';
 
   return (
-    <div className="min-h-screen bg-black text-white p-4 space-y-4">
-      <h1 className="text-xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
+    <div className="min-h-screen bg-background text-foreground p-4 space-y-4">
+      <h1 className="text-xl font-bold     text-primary">
         {phase.title} / {tab.title}
       </h1>
       {/* TASK-22: Evidence gate warning — visible when phase is DRAFT_COMPLETE (form done, evidence missing) */}
       {isDraftComplete && validationMissing.length > 0 && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300" data-testid="gate-warning">
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800" data-testid="gate-warning">
           ⚠ {validationMissing[0]}
         </div>
       )}
@@ -84,9 +84,9 @@ export default function PhasePage() {
 /** TASK-15: Inline routing decision card for non-CONTINUE decisions */
 function RoutingDecisionCard({ decision, onDismiss }) {
   const STYLE_MAP = {
-    VALIDATE: { border: 'border-blue-500/30', bg: 'bg-blue-500/10', text: 'text-blue-300', icon: 'ℹ' },
-    REFER:    { border: 'border-amber-500/30', bg: 'bg-amber-500/10', text: 'text-amber-300', icon: '→' },
-    PAUSE:    { border: 'border-orange-500/30', bg: 'bg-orange-500/10', text: 'text-orange-300', icon: '⏸' },
+    VALIDATE: { border: 'border-primary/30', bg: 'bg-primary/10', text: 'text-primary', icon: 'ℹ' },
+    REFER:    { border: 'border-amber-500/30', bg: 'bg-amber-500/10', text: 'text-amber-800', icon: '→' },
+    PAUSE:    { border: 'border-primary/30', bg: 'bg-primary/10', text: 'text-primary', icon: '⏸' },
   };
   const style = STYLE_MAP[decision.category] || STYLE_MAP.VALIDATE;
   const msg = decision.reroute_message?.full_text || decision.next_action?.description || 'Review your progress before continuing.';

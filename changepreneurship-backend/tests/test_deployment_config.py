@@ -406,13 +406,13 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     )
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
-        'alpine-release=3.23.5-r0',
-        'apk-tools=3.0.7-r0',
-        'ca-certificates-bundle=20260611-r0',
-        'libapk=3.0.7-r0',
-        'libcrypto3=3.5.7-r0',
-        'libssl3=3.5.7-r0',
-        'tzdata=2026c-r0',
+        'alpine-release=3.23.6-r0',
+        'apk-tools=3.0.8-r0',
+        'ca-certificates-bundle=20260909-r0',
+        'libapk=3.0.8-r0',
+        'libcrypto3=3.5.9-r0',
+        'libssl3=3.5.9-r0',
+        'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
     assert 'npm install -g pnpm@10.4.1' in dockerfile
@@ -794,7 +794,7 @@ def test_compliance_gate_uses_wheel_backed_python_and_audits_all_lockfiles():
     assert 'Flask-Limiter==3.9.2' in requirements.splitlines()
     assert 'Flask-Limiter==3.9.0' not in requirements
     assert '--only-binary=:all:' in workflow
-    assert 'pip==26.1.2' in workflow
+    assert 'pip==26.2.1' in workflow
     assert 'pip-audit==2.10.1' in workflow
     assert (
         '--path "$RUNNER_TEMP/compliance-venv/lib/python3.12/site-packages"'
@@ -922,12 +922,28 @@ def test_e2e_wrapper_invokes_only_the_locked_local_playwright_cli():
     assert 'npm test' not in runtime_section
     assert 'npx playwright' not in runtime_section
     assert (
-        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical`" && '
+        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value`" && '
         in runtime_section
     )
     assert runtime_section.count(
         '$playwrightCli test --config=compat.config.js'
     ) >= 2
+
+
+def test_real_first_value_journey_is_in_the_isolated_ci_gate():
+    package = json.loads((ROOT / 'playwright/package.json').read_text(encoding='utf-8'))
+    assert '@first-value' in package['scripts']['test:ci']
+    services = _resolved_production_compose()['services']
+    # Profile resolution excludes Playwright by default. Inspect the declared
+    # E2E service and ensure no regular service gains the opt-in flag.
+    import yaml
+    declared = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
+    browser = declared['services']['playwright']
+    assert browser['profiles'] == ['e2e']
+    assert browser['environment']['BASE_URL'] == 'http://frontend-e2e'
+    assert browser['environment']['CP_FIRST_VALUE_QA_DISPOSABLE'] == 'true'
+    assert all('CP_FIRST_VALUE_QA_DISPOSABLE' not in service.get('environment', {})
+               for name, service in services.items() if name != 'playwright')
 
 
 def test_e2e_wrapper_supplies_and_restores_all_compose_interpolation_values():

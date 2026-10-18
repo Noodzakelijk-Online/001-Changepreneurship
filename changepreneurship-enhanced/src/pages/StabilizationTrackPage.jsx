@@ -28,49 +28,49 @@ import { Button } from '@/components/ui/button.jsx'
 import apiService from '@/services/api.js'
 
 const TYPE_STYLES = {
-  INCOME_RESTORATION: { border: 'border-amber-500/25', badge: 'bg-amber-500/15 text-amber-400 border-amber-500/20', icon: '💰' },
-  DEBT_OVERVIEW:      { border: 'border-red-500/25',   badge: 'bg-red-500/15 text-red-400 border-red-500/20',   icon: '🧾' },
-  RUNWAY_PLANNING:    { border: 'border-cyan-500/25',  badge: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/20',  icon: '🛫' },
-  TIME_RESTORATION:   { border: 'border-purple-500/25',badge: 'bg-purple-500/15 text-purple-400 border-purple-500/20',icon: '⏰' },
-  BURNOUT_RECOVERY:   { border: 'border-pink-500/25',  badge: 'bg-pink-500/15 text-pink-400 border-pink-500/20',  icon: '🌿' },
+  INCOME_RESTORATION: { border: 'border-amber-500/25', badge: 'bg-amber-500/15 text-amber-800 border-amber-500/20', icon: '💰' },
+  DEBT_OVERVIEW:      { border: 'border-red-500/25',   badge: 'bg-red-500/15 text-red-700 border-red-500/20',   icon: '🧾' },
+  RUNWAY_PLANNING:    { border: 'border-primary/25',  badge: 'bg-primary/15 text-primary border-primary/20',  icon: '🛫' },
+  TIME_RESTORATION:   { border: 'border-primary/25',badge: 'bg-primary/15 text-primary border-primary/20',icon: '⏰' },
+  BURNOUT_RECOVERY:   { border: 'border-primary/25',  badge: 'bg-primary/15 text-primary border-primary/20',  icon: '🌿' },
 }
 
 function TaskCard({ task }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="bg-white/[0.02] border border-white/[0.06] rounded-xl overflow-hidden">
+    <div className="bg-muted border border-border rounded-xl overflow-hidden">
       <button
         onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-white/[0.04] transition-colors"
+        className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-muted transition-colors"
       >
         <div className="flex items-center gap-3">
-          <CheckCircle2 className="h-4.5 w-4.5 text-slate-600 flex-shrink-0" />
-          <span className="text-sm text-white font-medium">{task.title}</span>
+          <CheckCircle2 className="h-4.5 w-4.5 text-muted-foreground flex-shrink-0" />
+          <span className="text-sm text-foreground font-medium">{task.title}</span>
         </div>
         <div className="flex items-center gap-3 flex-shrink-0 ml-4">
-          <span className="text-xs text-slate-500 flex items-center gap-1">
+          <span className="text-xs text-muted-foreground flex items-center gap-1">
             <Clock className="h-3.5 w-3.5" />~{task.estimated_weeks}w
           </span>
-          {open ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
+          {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
         </div>
       </button>
       {open && (
-        <div className="px-5 pb-5 border-t border-white/[0.05] space-y-4 pt-4">
-          <p className="text-sm text-slate-300 leading-relaxed">{task.why_it_matters}</p>
+        <div className="px-5 pb-5 border-t border-border space-y-4 pt-4">
+          <p className="text-sm text-foreground leading-relaxed">{task.why_it_matters}</p>
           <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Steps</p>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Steps</p>
             <ol className="space-y-2">
               {(task.concrete_steps || []).map((step, i) => (
-                <li key={i} className="flex gap-2.5 text-sm text-slate-300">
-                  <span className="flex-shrink-0 text-cyan-400 font-semibold">{i + 1}.</span>
+                <li key={i} className="flex gap-2.5 text-sm text-foreground">
+                  <span className="flex-shrink-0 text-primary font-semibold">{i + 1}.</span>
                   <span>{step}</span>
                 </li>
               ))}
             </ol>
           </div>
-          <div className="flex items-start gap-2 bg-cyan-500/5 border border-cyan-500/15 rounded-lg px-4 py-3">
-            <Target className="h-4 w-4 text-cyan-400 flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-cyan-300"><span className="font-semibold">Unlock condition: </span>{task.unlock_condition}</p>
+          <div className="flex items-start gap-2 bg-primary/5 border border-primary/15 rounded-lg px-4 py-3">
+            <Target className="h-4 w-4 text-primary flex-shrink-0 mt-0.5" />
+            <p className="text-sm text-primary"><span className="font-semibold">Unlock condition: </span>{task.unlock_condition}</p>
           </div>
         </div>
       )}
@@ -102,23 +102,23 @@ function RunwayCalculator({ onSave }) {
   }
 
   return (
-    <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-5" data-testid="runway-calculator">
+    <div className="rounded-xl border border-primary/20 bg-primary/5 p-5" data-testid="runway-calculator">
       <div className="flex items-center gap-2 mb-3">
-        <TrendingUp className="h-4 w-4 text-cyan-400" />
-        <p className="text-xs font-bold text-cyan-400 uppercase tracking-wider">Runway Calculator</p>
+        <TrendingUp className="h-4 w-4 text-primary" />
+        <p className="text-xs font-bold text-primary uppercase tracking-wider">Runway Calculator</p>
       </div>
-      <p className="text-xs text-slate-400 mb-4 leading-relaxed">
+      <p className="text-xs text-muted-foreground mb-4 leading-relaxed">
         Enter how many months of expenses you currently have covered. This updates your financial
         profile and may resolve stabilization blockers.
       </p>
       {saved ? (
         <div className="space-y-2">
-          <div className="flex items-center gap-2 text-sm text-emerald-300">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+          <div className="flex items-center gap-2 text-sm text-emerald-700">
+            <CheckCircle2 className="h-4 w-4 text-emerald-700" />
             {saved.message}
           </div>
           {saved.blocker_resolved && (
-            <p className="text-xs text-emerald-400/80">
+            <p className="text-xs text-emerald-700">
               Re-run Phase 1 Assessment to confirm blocker resolution.
             </p>
           )}
@@ -126,7 +126,7 @@ function RunwayCalculator({ onSave }) {
       ) : (
         <div className="flex items-end gap-3">
           <div className="flex-1">
-            <label className="text-xs text-slate-500 block mb-1">Months of runway</label>
+            <label className="text-xs text-muted-foreground block mb-1">Months of runway</label>
             <input
               type="number"
               min="0"
@@ -134,13 +134,13 @@ function RunwayCalculator({ onSave }) {
               value={months}
               onChange={e => setMonths(e.target.value)}
               placeholder="e.g. 4"
-              className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500/40"
+              className="w-full bg-muted border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary/40"
             />
           </div>
           <button
             onClick={submit}
             disabled={saving || !months}
-            className="px-4 py-2 bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-sm font-medium rounded-lg hover:bg-cyan-500/30 transition-colors disabled:opacity-40"
+            className="px-4 py-2 bg-primary/20 border border-primary/30 text-primary text-sm font-medium rounded-lg hover:bg-primary/30 transition-colors disabled:opacity-40"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
           </button>
@@ -184,23 +184,23 @@ export default function StabilizationTrackPage() {
   const reviewChecklist = data?.review_checklist || []
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       {/* Header */}
-      <div className="bg-[#0a0a0f] border-b border-amber-500/20">
+      <div className="bg-background border-b border-amber-500/20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 flex items-center gap-4">
-          <Link to="/dashboard" className="text-slate-400 hover:text-white transition-colors">
+          <Link to="/dashboard" className="text-muted-foreground hover:text-foreground transition-colors">
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <div className="flex items-center gap-3">
             <div className="bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-lg">
-              <ShieldAlert className="h-5 w-5 text-amber-400" />
+              <ShieldAlert className="h-5 w-5 text-amber-800" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-white">Preparation Track</h1>
-              <p className="text-sm text-slate-400">Build a stable foundation before building a venture</p>
+              <h1 className="text-xl font-bold text-foreground">Preparation Track</h1>
+              <p className="text-sm text-muted-foreground">Build a stable foundation before building a venture</p>
             </div>
           </div>
-          <button onClick={load} disabled={loading} className="ml-auto text-slate-500 hover:text-slate-300 transition-colors disabled:opacity-40">
+          <button type="button" aria-label="Refresh preparation plan" onClick={load} disabled={loading} className="cp-icon-button ml-auto disabled:opacity-40">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
@@ -209,17 +209,17 @@ export default function StabilizationTrackPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         {loading && (
           <div className="flex items-center justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin text-amber-400 mr-3" />
-            <span className="text-slate-400">Building your plan…</span>
+            <Loader2 className="h-6 w-6 animate-spin text-amber-800 mr-3" />
+            <span className="text-muted-foreground">Building your plan…</span>
           </div>
         )}
 
         {!loading && error && (
           <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-5 flex items-start gap-3">
-            <ShieldAlert className="h-5 w-5 text-red-400 flex-shrink-0 mt-0.5" />
+            <ShieldAlert className="h-5 w-5 text-red-700 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="text-red-300 font-medium">{error}</p>
-              <button onClick={load} className="mt-2 text-red-400 hover:text-red-300 text-sm flex items-center gap-1">
+              <p className="text-red-700 font-medium">{error}</p>
+              <button onClick={load} className="mt-2 text-red-700 hover:text-red-700 text-sm flex items-center gap-1">
                 <RefreshCw className="h-3.5 w-3.5" /> Retry
               </button>
             </div>
@@ -227,14 +227,14 @@ export default function StabilizationTrackPage() {
         )}
 
         {!loading && !error && !data?.stabilization_needed && (
-          <div className="bg-white/[0.02] border border-white/[0.06] rounded-xl p-8 text-center">
-            <CheckCircle2 className="h-10 w-10 text-cyan-400 mx-auto mb-4" />
-            <p className="text-white font-semibold text-lg mb-2">No blockers found</p>
-            <p className="text-slate-400 text-sm mb-5">
+          <div className="bg-muted border border-border rounded-xl p-8 text-center">
+            <CheckCircle2 className="h-10 w-10 text-primary mx-auto mb-4" />
+            <p className="text-foreground font-semibold text-lg mb-2">No blockers found</p>
+            <p className="text-muted-foreground text-sm mb-5">
               Your Phase 1 assessment didn't identify any stabilization requirements.
             </p>
             <Link to="/assessment/self-discovery-assessment">
-              <Button className="bg-cyan-500 hover:bg-cyan-600 text-white">Go to Phase 1 Assessment</Button>
+              <Button className="bg-primary hover:bg-primary text-foreground">Go to Phase 1 Assessment</Button>
             </Link>
           </div>
         )}
@@ -244,34 +244,34 @@ export default function StabilizationTrackPage() {
             {/* Intro */}
             {plan?.intro_message && (
               <div className="bg-amber-500/5 border border-amber-500/15 rounded-xl px-5 py-4">
-                <p className="text-amber-200 text-sm leading-relaxed">{plan.intro_message}</p>
+                <p className="text-amber-800 text-sm leading-relaxed">{plan.intro_message}</p>
               </div>
             )}
 
             {/* S8-1: Diagnosis panel */}
             {diagnosis && (
-              <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5" data-testid="stabilization-diagnosis">
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Diagnosis</p>
+              <div className="rounded-xl border border-border bg-muted p-5" data-testid="stabilization-diagnosis">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">Diagnosis</p>
                 <div className="flex flex-wrap gap-3 mb-3">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-slate-500">Runway</span>
+                    <span className="text-xs text-muted-foreground">Runway</span>
                     <span className={`text-xs font-bold ${
-                      diagnosis.runway_status === 'CRITICAL' ? 'text-red-400' :
-                      diagnosis.runway_status === 'LOW' ? 'text-orange-400' :
-                      diagnosis.runway_status === 'MODERATE' ? 'text-yellow-400' :
-                      'text-emerald-400'
+                      diagnosis.runway_status === 'CRITICAL' ? 'text-red-700' :
+                      diagnosis.runway_status === 'LOW' ? 'text-primary' :
+                      diagnosis.runway_status === 'MODERATE' ? 'text-amber-800' :
+                      'text-emerald-700'
                     }`}>{diagnosis.runway_months_estimated}mo — {diagnosis.runway_status}</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-slate-500">Blockers</span>
-                    <span className="text-xs font-bold text-amber-400">{diagnosis.active_blocker_count}</span>
+                    <span className="text-xs text-muted-foreground">Blockers</span>
+                    <span className="text-xs font-bold text-amber-800">{diagnosis.active_blocker_count}</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-slate-500">Route</span>
-                    <span className="text-xs text-slate-400">{diagnosis.route}</span>
+                    <span className="text-xs text-muted-foreground">Route</span>
+                    <span className="text-xs text-muted-foreground">{diagnosis.route}</span>
                   </div>
                 </div>
-                <p className="text-xs text-slate-400 leading-relaxed">{diagnosis.summary}</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">{diagnosis.summary}</p>
               </div>
             )}
 
@@ -286,7 +286,7 @@ export default function StabilizationTrackPage() {
                     </span>
                   )
                 })}
-                <span className="text-xs text-slate-500 flex items-center gap-1 ml-auto">
+                <span className="text-xs text-muted-foreground flex items-center gap-1 ml-auto">
                   <Clock className="h-3.5 w-3.5" />Estimated {plan.estimated_weeks} weeks
                 </span>
               </div>
@@ -296,16 +296,16 @@ export default function StabilizationTrackPage() {
             {allowedActions.length > 0 && (
               <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-5" data-testid="allowed-actions">
                 <div className="flex items-center gap-2 mb-3">
-                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                  <p className="text-xs font-bold text-emerald-400 uppercase tracking-wider">Allowed Safe Activities</p>
+                  <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                  <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider">Allowed Safe Activities</p>
                 </div>
                 <div className="space-y-2">
                   {allowedActions.map(act => (
                     <div key={act.id} className="flex items-start gap-2">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 mt-0.5 shrink-0" />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 mt-0.5 shrink-0" />
                       <div>
-                        <span className="text-xs font-medium text-white">{act.label}</span>
-                        <span className="text-xs text-slate-500 ml-1.5">— {act.description}</span>
+                        <span className="text-xs font-medium text-foreground">{act.label}</span>
+                        <span className="text-xs text-muted-foreground ml-1.5">— {act.description}</span>
                       </div>
                     </div>
                   ))}
@@ -317,16 +317,16 @@ export default function StabilizationTrackPage() {
             {blockedActions.length > 0 && (
               <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-5" data-testid="blocked-actions">
                 <div className="flex items-center gap-2 mb-3">
-                  <Lock className="h-4 w-4 text-red-400" />
-                  <p className="text-xs font-bold text-red-400 uppercase tracking-wider">Blocked Until Runway ≥ 3 Months</p>
+                  <Lock className="h-4 w-4 text-red-700" />
+                  <p className="text-xs font-bold text-red-700 uppercase tracking-wider">Blocked Until Runway ≥ 3 Months</p>
                 </div>
                 <div className="space-y-2">
                   {blockedActions.map(act => (
                     <div key={act.id} className="flex items-start gap-2">
-                      <Lock className="h-3.5 w-3.5 text-red-400/60 mt-0.5 shrink-0" />
+                      <Lock className="h-3.5 w-3.5 text-red-700 mt-0.5 shrink-0" />
                       <div>
-                        <span className="text-xs font-medium text-red-300">{act.label}</span>
-                        <span className="text-xs text-slate-600 ml-1.5">— {act.reason}</span>
+                        <span className="text-xs font-medium text-red-700">{act.label}</span>
+                        <span className="text-xs text-muted-foreground ml-1.5">— {act.reason}</span>
                       </div>
                     </div>
                   ))}
@@ -339,22 +339,22 @@ export default function StabilizationTrackPage() {
 
             {/* S8-1: Low-cost validation route */}
             {lowCostSteps.length > 0 && (
-              <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-5" data-testid="low-cost-validation">
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-5" data-testid="low-cost-validation">
                 <div className="flex items-center gap-2 mb-3">
-                  <Zap className="h-4 w-4 text-indigo-400" />
-                  <p className="text-xs font-bold text-indigo-400 uppercase tracking-wider">Low-Cost Validation Route</p>
+                  <Zap className="h-4 w-4 text-primary" />
+                  <p className="text-xs font-bold text-primary uppercase tracking-wider">Low-Cost Validation Route</p>
                 </div>
-                <p className="text-xs text-slate-400 mb-3">These validation steps require zero capital and can be done during stabilization.</p>
+                <p className="text-xs text-muted-foreground mb-3">These validation steps require zero capital and can be done during stabilization.</p>
                 <div className="space-y-3">
                   {lowCostSteps.map(step => (
                     <div key={step.order} className="flex items-start gap-3">
-                      <span className="flex-shrink-0 w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 text-[10px] font-bold flex items-center justify-center">
+                      <span className="flex-shrink-0 w-5 h-5 rounded-full bg-primary/20 text-primary text-xs font-bold flex items-center justify-center">
                         {step.order}
                       </span>
                       <div>
-                        <p className="text-xs font-medium text-white">{step.title}</p>
-                        <p className="text-xs text-slate-500 leading-relaxed">{step.what}</p>
-                        <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-1.5 rounded mt-0.5 inline-block">{step.cost}</span>
+                        <p className="text-xs font-medium text-foreground">{step.title}</p>
+                        <p className="text-xs text-muted-foreground leading-relaxed">{step.what}</p>
+                        <span className="text-xs text-emerald-700 bg-emerald-500/10 px-1.5 rounded mt-0.5 inline-block">{step.cost}</span>
                       </div>
                     </div>
                   ))}
@@ -365,7 +365,7 @@ export default function StabilizationTrackPage() {
             {/* Stabilization tasks */}
             {plan?.tasks?.length > 0 && (
               <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
                   {plan.total_tasks} stabilization task{plan.total_tasks !== 1 ? 's' : ''} to complete
                 </p>
                 <div className="space-y-3">
@@ -376,15 +376,15 @@ export default function StabilizationTrackPage() {
 
             {/* S8-1: Review checklist */}
             {reviewChecklist.length > 0 && (
-              <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5" data-testid="review-checklist">
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+              <div className="rounded-xl border border-border bg-muted p-5" data-testid="review-checklist">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
                   Before Re-running Phase 1 — Review Checklist
                 </p>
                 <div className="space-y-2">
                   {reviewChecklist.map(item => (
                     <div key={item.id} className="flex items-start gap-2">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-slate-600 mt-0.5 shrink-0" />
-                      <span className="text-xs text-slate-400">{item.item}</span>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-muted-foreground mt-0.5 shrink-0" />
+                      <span className="text-xs text-muted-foreground">{item.item}</span>
                     </div>
                   ))}
                 </div>
@@ -392,10 +392,10 @@ export default function StabilizationTrackPage() {
             )}
 
             {/* Unlock / re-run */}
-            <div className="bg-white/[0.02] border border-white/[0.05] rounded-xl px-5 py-4">
-              <p className="text-sm text-slate-400 mb-3">{plan?.unlock_summary}</p>
+            <div className="bg-muted border border-border rounded-xl px-5 py-4">
+              <p className="text-sm text-muted-foreground mb-3">{plan?.unlock_summary}</p>
               <Link to="/assessment/self-discovery-assessment">
-                <Button variant="outline" className="border-cyan-500/25 text-cyan-400 hover:bg-cyan-500/10 text-sm">
+                <Button variant="outline" className="border-primary/25 text-primary hover:bg-primary/10 text-sm">
                   Re-run Phase 1 Assessment
                 </Button>
               </Link>

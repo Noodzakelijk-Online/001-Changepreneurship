@@ -154,58 +154,58 @@ export default function AccountDeletionConfirmationPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#0a0a0f] px-4 py-12 text-white">
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">
       <section
         aria-labelledby="account-deletion-result-title"
-        className="w-full max-w-lg rounded-2xl border border-white/10 bg-white/[0.03] p-6 shadow-2xl shadow-black/30 sm:p-8"
+        className="w-full max-w-lg rounded-2xl border border-border bg-muted p-6 shadow-2xl shadow-black/30 sm:p-8"
         data-testid="account-deletion-confirmation"
       >
         {receipt ? (
           <>
-            <CheckCircle2 aria-hidden="true" className="h-9 w-9 text-emerald-300" />
+            <CheckCircle2 aria-hidden="true" className="h-9 w-9 text-emerald-700" />
             <h1 id="account-deletion-result-title" className="mt-5 text-2xl font-bold">
               Account deleted
             </h1>
-            <p className="mt-3 text-sm leading-6 text-slate-300">
+            <p className="mt-3 text-sm leading-6 text-foreground">
               Your session has ended. Direct identifying founder data was removed or anonymized.
             </p>
             <dl
-              className="mt-6 space-y-4 rounded-xl border border-white/10 bg-black/20 p-4 text-sm"
+              className="mt-6 space-y-4 rounded-xl border border-border bg-background p-4 text-sm"
               data-testid="deletion-receipt"
             >
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Receipt ID</dt>
-                <dd className="mt-1 break-all font-mono text-xs text-slate-200 sm:text-sm">{receipt.receipt_id}</dd>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Receipt ID</dt>
+                <dd className="mt-1 break-all font-mono text-xs text-foreground sm:text-sm">{receipt.receipt_id}</dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Deleted at</dt>
-                <dd className="mt-1 text-slate-200">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deleted at</dt>
+                <dd className="mt-1 text-foreground">
                   <time dateTime={receipt.deleted_at}>{new Date(receipt.deleted_at).toLocaleString()}</time>
                 </dd>
               </div>
             </dl>
-            <p className="mt-4 text-xs leading-5 text-slate-500">{RETAINED_RECEIPT_NOTE}</p>
+            <p className="mt-4 text-xs leading-5 text-muted-foreground">{RETAINED_RECEIPT_NOTE}</p>
             <button
               type="button"
               onClick={finish}
-              className="mt-7 min-h-11 w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+              className="mt-7 min-h-11 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-foreground transition hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Clear browser copy
             </button>
           </>
         ) : checking ? (
           <>
-            <Loader2 aria-hidden="true" className="h-9 w-9 animate-spin text-indigo-300" />
+            <Loader2 aria-hidden="true" className="h-9 w-9 animate-spin text-primary" />
             <h1 id="account-deletion-result-title" className="mt-5 text-2xl font-bold">
               Checking account deletion
             </h1>
-            <p className="mt-3 text-sm leading-6 text-slate-300" role="status" aria-live="polite">
+            <p className="mt-3 text-sm leading-6 text-foreground" role="status" aria-live="polite">
               Verifying the saved deletion receipt for this browser tab…
             </p>
             <button
               type="button"
               onClick={finish}
-              className="mt-7 min-h-11 w-full rounded-lg border border-white/15 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+              className="mt-7 min-h-11 w-full rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Return home
             </button>
@@ -215,7 +215,7 @@ export default function AccountDeletionConfirmationPage() {
             <h1 id="account-deletion-result-title" className="text-2xl font-bold">
               {recovery?.title || 'Deletion confirmation unavailable'}
             </h1>
-            <div role="alert" className="mt-3 space-y-2 text-sm leading-6 text-slate-300">
+            <div role="alert" className="mt-3 space-y-2 text-sm leading-6 text-foreground">
               <p>
                 {recovery?.message
                   || 'This page does not contain a valid deletion receipt. Contact support if you need confirmation.'}
@@ -228,7 +228,7 @@ export default function AccountDeletionConfirmationPage() {
                   type="button"
                   onClick={recoverDeletion}
                   disabled={recoveryRetryCooldownSeconds > 0}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-foreground transition hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <RefreshCw aria-hidden="true" className="h-4 w-4" />
                   {recoveryRetryCooldownSeconds > 0
@@ -239,7 +239,7 @@ export default function AccountDeletionConfirmationPage() {
               <button
                 type="button"
                 onClick={finish}
-                className="min-h-11 flex-1 rounded-lg border border-white/15 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+                className="min-h-11 flex-1 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Return home
               </button>

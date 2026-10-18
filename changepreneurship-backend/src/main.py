@@ -87,6 +87,7 @@ from src.routes.mvp_logic import mvp_logic_bp
 from src.routes.notifications import notifications_bp
 from src.routes.review_queue import review_queue_bp
 from src.routes.workspaces import workspaces_bp
+from src.routes.project_resources import project_resources_bp
 
 _flask_env = os.getenv("FLASK_ENV", "development").strip().lower()
 _test_helpers_enabled = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
@@ -183,7 +184,10 @@ def set_security_headers(response):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-XSS-Protection"] = "1; mode=block"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    # Blueprint responses carrying private document metadata opt into the
+    # stricter policy. The app hook runs afterward and must not weaken it.
+    if response.headers.get("Referrer-Policy") != "no-referrer":
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     # This process is API-only; the catch-all returns JSON 404s and the SPA is
     # served by the separate frontend/reverse-proxy deployment.
     response.headers["Content-Security-Policy"] = (
@@ -364,6 +368,7 @@ app.register_blueprint(mvp_logic_bp, url_prefix="/api/mvp/logic")
 app.register_blueprint(notifications_bp, url_prefix="/api/v1")
 app.register_blueprint(review_queue_bp, url_prefix="/api/v1")
 app.register_blueprint(workspaces_bp, url_prefix="/api/v1")
+app.register_blueprint(project_resources_bp, url_prefix="/api/v1")
 if _sandbox_executor_enabled or _test_helpers_enabled:
     try:
         app.register_blueprint(_sandbox_bp, url_prefix='/api/v1')  # P2-2 sandbox executor

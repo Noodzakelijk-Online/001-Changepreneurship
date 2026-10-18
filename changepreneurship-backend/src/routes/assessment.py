@@ -305,7 +305,7 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
         phase_name=PHASE_NAMES[phase_id],
         started_at=datetime.utcnow(),
     )
-    for attempt in range(4):
+    for attempt in range(8):
         candidate = Assessment(**candidate_values)
         try:
             with session.begin_nested():
@@ -334,15 +334,18 @@ def _get_or_create_assessment(*, user_id, phase_id, db_session=None):
             if (
                 session.get_bind().dialect.name != 'sqlite'
                 or 'locked' not in str(exc.orig).lower()
-                or attempt == 3
+                or attempt == 7
             ):
                 raise
 
             # WAL readers cannot upgrade a stale snapshot to a writer after a
-            # concurrent insert. End that snapshot; subsequent attempts insert
-            # directly, so the unique constraint resolves creator vs. winner.
+            # concurrent insert. End that snapshot, let the competing writer
+            # commit, then check for its row before trying another insert.
             session.rollback()
-            sleep(0.01 * (attempt + 1))
+            sleep(0.025 * (2 ** attempt))
+            assessment = session.scalar(lookup)
+            if assessment is not None:
+                return assessment
 
 
 def recompute_assessment_status(

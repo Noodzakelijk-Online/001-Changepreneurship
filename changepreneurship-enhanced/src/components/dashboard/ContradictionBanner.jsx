@@ -23,11 +23,11 @@ import apiService from '../../services/api'
 import { AlertTriangle, ChevronDown, ChevronUp, X, RefreshCw } from 'lucide-react'
 
 const LEVEL_STYLE = {
-  5: { bar: 'bg-red-500',    border: 'border-red-500/40',    bg: 'bg-red-950/40',    text: 'text-red-300',    badge: 'bg-red-500/15 text-red-400 border-red-500/20',    icon: 'text-red-400'    },
-  4: { bar: 'bg-red-400',    border: 'border-red-400/30',    bg: 'bg-red-950/30',    text: 'text-red-300',    badge: 'bg-red-400/15 text-red-400 border-red-400/20',    icon: 'text-red-400'    },
-  3: { bar: 'bg-orange-500', border: 'border-orange-500/40', bg: 'bg-orange-950/30', text: 'text-orange-300', badge: 'bg-orange-500/15 text-orange-400 border-orange-500/20', icon: 'text-orange-400' },
-  2: { bar: 'bg-yellow-500', border: 'border-yellow-500/30', bg: 'bg-yellow-950/20', text: 'text-yellow-300', badge: 'bg-yellow-500/15 text-yellow-400 border-yellow-500/20', icon: 'text-yellow-400' },
-  1: { bar: 'bg-yellow-400', border: 'border-yellow-400/20', bg: 'bg-yellow-950/10', text: 'text-yellow-200', badge: 'bg-yellow-400/10 text-yellow-400 border-yellow-400/20', icon: 'text-yellow-400' },
+  5: { bar: 'bg-destructive',    border: 'border-red-500/40',    bg: 'bg-red-50',    text: 'text-red-700',    badge: 'bg-red-500/15 text-red-700 border-red-500/20',    icon: 'text-red-700'    },
+  4: { bar: 'bg-destructive',    border: 'border-red-400/30',    bg: 'bg-red-50',    text: 'text-red-700',    badge: 'bg-red-400/15 text-red-700 border-red-400/20',    icon: 'text-red-700'    },
+  3: { bar: 'bg-primary', border: 'border-primary/40', bg: 'bg-accent', text: 'text-primary', badge: 'bg-primary/15 text-primary border-primary/20', icon: 'text-primary' },
+  2: { bar: 'bg-yellow-500', border: 'border-yellow-500/30', bg: 'bg-yellow-50', text: 'text-amber-800', badge: 'bg-yellow-500/15 text-amber-800 border-yellow-500/20', icon: 'text-amber-800' },
+  1: { bar: 'bg-yellow-400', border: 'border-yellow-400/20', bg: 'bg-yellow-50', text: 'text-amber-800', badge: 'bg-yellow-400/10 text-amber-800 border-yellow-400/20', icon: 'text-amber-800' },
 }
 
 function ContradictionCard({ c }) {
@@ -49,28 +49,28 @@ function ContradictionCard({ c }) {
               {c.dimension_a} ↔ {c.dimension_b}
             </span>
           </div>
-          <p className="text-sm text-gray-300 mt-1 leading-snug">{c.explanation}</p>
+          <p className="text-sm text-foreground mt-1 leading-snug">{c.explanation}</p>
         </div>
         {open
-          ? <ChevronUp className="h-4 w-4 text-gray-500 shrink-0 mt-0.5" />
-          : <ChevronDown className="h-4 w-4 text-gray-500 shrink-0 mt-0.5" />
+          ? <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+          : <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
         }
       </button>
 
       {open && (
-        <div className="px-4 pb-3 pt-1 border-t border-white/5 space-y-2">
+        <div className="px-4 pb-3 pt-1 border-t border-border space-y-2">
           {c.recommendation && (
             <div>
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Recommendation</p>
-              <p className="text-xs text-gray-400 leading-relaxed">{c.recommendation}</p>
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Recommendation</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">{c.recommendation}</p>
             </div>
           )}
           {c.affected_actions?.length > 0 && (
             <div>
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Affected Actions</p>
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Affected Actions</p>
               <div className="flex flex-wrap gap-1">
                 {c.affected_actions.map((a, i) => (
-                  <span key={i} className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-400 border border-white/10">
+                  <span key={i} className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border">
                     {a}
                   </span>
                 ))}
@@ -150,7 +150,7 @@ export default function ContradictionBanner() {
       {/* Dismiss */}
       <button
         onClick={() => setDismissed(true)}
-        className="absolute top-4 right-4 text-gray-600 hover:text-gray-400 transition-colors"
+        className="absolute top-4 right-4 text-muted-foreground hover:text-muted-foreground transition-colors"
         aria-label="Dismiss"
       >
         <X className="h-4 w-4" />
@@ -158,20 +158,20 @@ export default function ContradictionBanner() {
 
       {/* Header */}
       <div className="flex items-start gap-3 mb-4 pr-6">
-        <div className={`p-1.5 rounded-lg bg-white/5 shrink-0`}>
+        <div className={`p-1.5 rounded-lg bg-muted shrink-0`}>
           <AlertTriangle className={`h-4 w-4 ${s.icon}`} />
         </div>
         <div className="flex-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-white font-semibold text-sm">
+            <p className="text-foreground font-semibold text-sm">
               {isBlocking ? 'Blocking Contradiction Detected' : 'Cross-Phase Contradictions'}
             </p>
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${s.badge}`}>
+            <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${s.badge}`}>
               {result.contradictions.length} issue{result.contradictions.length > 1 ? 's' : ''}
               {isBlocking ? ' · BLOCKING' : ''}
             </span>
           </div>
-          <p className="text-gray-400 text-xs mt-0.5 leading-snug">
+          <p className="text-muted-foreground text-xs mt-0.5 leading-snug">
             {result.summary || 'Conflicting signals detected across your phase responses.'}
           </p>
         </div>
@@ -188,7 +188,7 @@ export default function ContradictionBanner() {
       {result.contradictions.length > 2 && (
         <button
           onClick={() => setExpanded(e => !e)}
-          className="mt-3 flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-300 transition-colors"
+          className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           {expanded
             ? <><ChevronUp className="h-3 w-3" /> Show less</>
@@ -200,7 +200,7 @@ export default function ContradictionBanner() {
       {/* Re-run */}
       <button
         onClick={check}
-        className="mt-3 flex items-center gap-1.5 text-[10px] text-gray-600 hover:text-gray-400 transition-colors"
+        className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-muted-foreground transition-colors"
       >
         <RefreshCw className="h-3 w-3" /> Re-analyse contradictions
       </button>

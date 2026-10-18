@@ -24,6 +24,9 @@ MIGRATIONS = (
     "20260801_03_assumption_provenance_truth.py",
     "20260801_04_assumption_provenance_forward.py",
     "20260808_01_credit_purchase_reversals.py",
+    "20260905_01_exact_usage_amounts.py",
+    "20260905_02_exact_credit_reversals.py",
+    "20260906_01_component_identity.py",
 )
 
 
@@ -41,6 +44,16 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
     sa.Table("user", metadata, sa.Column("id", sa.Integer, primary_key=True))
     sa.Table("workspace", metadata, sa.Column("id", sa.Integer, primary_key=True))
     sa.Table("user_action", metadata, sa.Column("id", sa.Integer, primary_key=True))
+    sa.Table('venture_component_record', metadata, sa.Column('id', sa.Integer, primary_key=True),
+             sa.Column('user_id', sa.Integer, nullable=False), sa.Column('venture_id', sa.Integer),
+             sa.Column('component_id', sa.String(100), nullable=False))
+    sa.Table(
+        'credit_account', metadata,
+        sa.Column('id', sa.Integer, primary_key=True),
+        sa.Column('balance', sa.Integer, nullable=False),
+        sa.Column('monthly_cap', sa.Integer),
+        sa.Column('monthly_spend', sa.Integer, nullable=False),
+    )
     sa.Table(
         "workspace_membership",
         metadata,
@@ -54,6 +67,8 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
         "credit_ledger_entry",
         metadata,
         sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column('billed_credits', sa.Integer, nullable=False),
+        sa.Column('balance_after', sa.Integer, nullable=False),
         sa.Column("user_id", sa.Integer),
         sa.Column("created_at", sa.DateTime),
     )
@@ -142,7 +157,7 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert get_head_revision() == "credit_purchase_reversals"
+        assert get_head_revision() == "component_identity"
         assert "workspace_id" in {
             column["name"] for column in inspector.get_columns("user_action")
         }

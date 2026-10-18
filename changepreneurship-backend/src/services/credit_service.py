@@ -16,6 +16,7 @@ import hashlib
 import math
 import time
 from typing import Optional
+from src.utils.exact_amount import exact_amount, public_amount
 
 from src.models.assessment import db, User, lock_user_rows_for_update
 from src.models.credits import (
@@ -26,6 +27,7 @@ from src.models.credits import (
     CreditAccount, CreditCheckoutIntent, CreditLedgerEntry,
     CreditPurchaseAdjustment, INTRODUCTORY_CREDITS, STATUS_CHARGED,
     STATUS_CREDITED, STATUS_REFUNDED,
+    REVERSAL_LEGACY, REVERSAL_CENT_EXACT,
     billed_credits_for,
 )
 
@@ -321,24 +323,24 @@ def _reconcile_attempts_locked(
     if non_current_ambiguous_attempts:
         return {
             'error': 'ACTION_MANUAL_RECONCILIATION_REQUIRED',
-            'balance': account.balance,
-            'required': required,
+            'balance': public_amount(account.balance),
+            'required': public_amount(required),
             'pending_entry_id': non_current_ambiguous_attempts[0].id,
         }
 
     if current_stale_raw_attempts:
         return {
             'error': 'ACTION_MANUAL_RECONCILIATION_REQUIRED',
-            'balance': account.balance,
-            'required': required,
+            'balance': public_amount(account.balance),
+            'required': public_amount(required),
             'pending_entry_id': current_stale_raw_attempts[0].id,
         }
 
     if non_current_live_attempts:
         return {
             'error': 'ACTION_IN_PROGRESS',
-            'balance': account.balance,
-            'required': required,
+            'balance': public_amount(account.balance),
+            'required': public_amount(required),
             'pending_entry_id': non_current_live_attempts[0].id,
         }
 
@@ -359,8 +361,8 @@ def _reconcile_attempts_locked(
             if reconciliation_required
             else 'ACTION_IN_PROGRESS'
         ),
-        'balance': account.balance,
-        'required': required,
+        'balance': public_amount(account.balance),
+        'required': public_amount(required),
         'pending_entry_id': pending_attempt.id,
     }
 
@@ -415,13 +417,20 @@ def charge(
     """
     Attempt to charge a metered action. Returns (allowed, info).
 
-    info on success: {'entry': dict, 'balance': int}
-    info on rejection: {'error': str, 'balance': int, 'required': int}
+    Whole credit amounts serialize as integers; fractional amounts are exact
+    decimal strings on both success and rejection paths.
 
     CEO §8.1 "No incurred cost means no passed-on cost" (19980-19983): if
     actual_cost_eur is 0, the action is logged but never blocks or costs credits.
     """
     credits_needed = billed_credits_for(actual_cost_eur)
+    precise_cost = exact_amount(actual_cost_eur)
+    try:
+        approximate_cost = float(precise_cost)
+    except OverflowError as exc:
+        raise ValueError('Actual usage cost must be finite and non-negative') from exc
+    if not math.isfinite(approximate_cost):
+        raise ValueError('Actual usage cost must be finite and non-negative')
     account = get_or_create_account(user_id, for_update=True)
 
     if attempt_key is not None:
@@ -444,17 +453,17 @@ def charge(
             db.session.commit()
             return False, {
                 'error': 'INSUFFICIENT_CREDITS',
-                'balance': account.balance,
-                'required': credits_needed,
+                'balance': public_amount(account.balance),
+                'required': public_amount(credits_needed),
             }
         if account.monthly_cap is not None and account.monthly_spend + credits_needed > account.monthly_cap:
             db.session.commit()
             return False, {
                 'error': 'MONTHLY_CAP_REACHED',
-                'balance': account.balance,
-                'required': credits_needed,
-                'monthly_cap': account.monthly_cap,
-                'monthly_spend': account.monthly_spend,
+                'balance': public_amount(account.balance),
+                'required': public_amount(credits_needed),
+                'monthly_cap': public_amount(account.monthly_cap),
+                'monthly_spend': public_amount(account.monthly_spend),
             }
 
     account.balance -= credits_needed
@@ -467,7 +476,9 @@ def charge(
         action_type=action_type,
         category=category,
         description=attempt_key or description,
-        actual_cost_eur=actual_cost_eur,
+        actual_cost_eur=approximate_cost,
+        actual_cost_eur_exact=precise_cost,
+        calculation_version='attributable_v2',
         input_tokens=max(0, int(input_tokens or 0)),
         output_tokens=max(0, int(output_tokens or 0)),
         provider=provider,
@@ -481,7 +492,7 @@ def charge(
 
     return True, {
         'entry': entry.to_dict(),
-        'balance': account.balance,
+        'balance': public_amount(account.balance),
         'attempt_key': attempt_key,
     }
 
@@ -705,6 +716,8 @@ def settle_quote(
     db.session.refresh(entry)
     if entry.status != STATUS_CHARGED:
         return None
+    if entry.calculation_version != 'attributable_v2':
+        raise ValueError('Legacy usage requires explicit reconciliation, not repricing')
     reconciliation_description = None
     if reconciliation_attempt_key is not None:
         # Build and validate the absolute deadline only after the account lock.
@@ -723,12 +736,14 @@ def settle_quote(
     if isinstance(actual_cost_eur, bool):
         raise ValueError("Actual usage cost must be finite and non-negative")
     actual_credits = billed_credits_for(actual_cost_eur)
-    actual_cost_eur = float(actual_cost_eur)
-    if not math.isfinite(actual_cost_eur) or actual_cost_eur < 0:
-        raise ValueError("Actual usage cost must be finite and non-negative")
+    precise_cost = exact_amount(actual_cost_eur)
     if input_tokens > entry.input_tokens or output_tokens > entry.output_tokens:
         raise ValueError("Actual token usage exceeds the approved usage quote")
-    if actual_cost_eur > entry.actual_cost_eur:
+    reserved_cost = (
+        entry.actual_cost_eur_exact if entry.actual_cost_eur_exact is not None
+        else exact_amount(entry.actual_cost_eur)
+    )
+    if precise_cost > reserved_cost:
         raise ValueError("Actual usage cost exceeds the approved usage quote")
     if actual_credits > entry.billed_credits:
         raise ValueError("Actual usage exceeds the approved usage quote")
@@ -744,7 +759,9 @@ def settle_quote(
         account.balance += refund_credits
         account.monthly_spend = max(0, account.monthly_spend - refund_credits)
 
-    entry.actual_cost_eur = actual_cost_eur
+    entry.actual_cost_eur = float(precise_cost)
+    entry.actual_cost_eur_exact = precise_cost
+    entry.calculation_version = 'attributable_v2'
     entry.input_tokens = max(0, int(input_tokens or 0))
     entry.output_tokens = max(0, int(output_tokens or 0))
     entry.provider = provider or entry.provider
@@ -769,6 +786,7 @@ def grant_paid_credits(
     provider_reference: str,
     *,
     commit: bool = True,
+    reversal_calculation_version: str = REVERSAL_LEGACY,
 ) -> tuple[dict, bool]:
     """Credit a verified payment exactly once.
 
@@ -778,6 +796,8 @@ def grant_paid_credits(
     """
     if credits <= 0 or amount_eur <= 0 or not provider_reference:
         raise ValueError("A positive credit purchase with a provider reference is required")
+    if reversal_calculation_version not in {REVERSAL_LEGACY, REVERSAL_CENT_EXACT}:
+        raise ValueError('Unknown purchase reversal calculation version')
 
     def existing_receipt(entry: CreditLedgerEntry) -> dict:
         if (
@@ -787,6 +807,7 @@ def grant_paid_credits(
             or round(entry.actual_cost_eur * 100)
             != round(amount_eur * 100)
             or entry.status != STATUS_CREDITED
+            or entry.reversal_calculation_version != reversal_calculation_version
         ):
             raise ValueError(
                 "Provider reference does not match this credit purchase"
@@ -826,6 +847,7 @@ def grant_paid_credits(
         # the founder.  The receipt remains in the same immutable ledger.
         billed_credits=-credits,
         reversed_credits=0,
+        reversal_calculation_version=reversal_calculation_version,
         reversed_amount_cents=0,
         balance_after=account.balance,
         status=STATUS_CREDITED,
@@ -871,15 +893,16 @@ def sync_paid_credit_reversal(
             and adjustment.status == 'succeeded'
         ),
     )
-    # Credits are an integer balance. Never round a fractional-credit refund
-    # up, because even a one-cent Refund would then revoke ten cents of paid
-    # value and could deepen a spent account's negative liability. The exact
-    # provider amount remains durable below while whole credits are revoked as
-    # cumulative adjustments cross each complete credit-value boundary.
-    reversed_credits = (
-        intent.credits * effective_amount_cents
-    ) // intent.amount_cents
-    reversed_credits = min(intent.credits, reversed_credits)
+    # Preserve each purchase's policy; never retrospectively reprice a legacy
+    # receipt. New purchases reverse exactly the value returned/held in cents.
+    if intent.reversal_calculation_version == REVERSAL_LEGACY:
+        reversed_credits = (intent.credits * effective_amount_cents) // intent.amount_cents
+    elif intent.reversal_calculation_version == REVERSAL_CENT_EXACT:
+        reversed_credits = exact_amount(
+            exact_amount(intent.credits) * effective_amount_cents / intent.amount_cents
+        )
+    else:
+        raise ValueError('Unknown purchase reversal calculation version')
 
     entry = None
     account = None
@@ -902,6 +925,8 @@ def sync_paid_credit_reversal(
         )
         if entry is not None and account is None:
             raise ValueError('Paid credit receipt has no credit account')
+        if entry is not None and entry.reversal_calculation_version != intent.reversal_calculation_version:
+            raise ValueError('Purchase reversal calculation versions do not match')
 
     previous_status = intent.status
     previous_reconciliation_required = intent.reconciliation_required

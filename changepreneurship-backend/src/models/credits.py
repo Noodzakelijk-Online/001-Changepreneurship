@@ -14,12 +14,15 @@ Pricing constants (CEO §8.1, worked examples 19883-19908):
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal, DecimalException, ROUND_HALF_UP
+from fractions import Fraction
 
 from src.models.assessment import db
+from src.utils.exact_amount import ExactAmount, decimal_amount, exact_amount, public_amount
 
 MARKUP_MULTIPLIER = 2.5
 CREDIT_VALUE_EUR = 0.10  # 1 credit = EUR 0.10 of billed price
+REVERSAL_LEGACY = 'legacy_whole_credit'
+REVERSAL_CENT_EXACT = 'cent_exact_v2'
 
 # CEO §8.1 action-type categories (19443-19530).
 CATEGORY_AI_REASONING = 'AI_REASONING'
@@ -71,39 +74,17 @@ def public_credit_description(description: str | None) -> str | None:
     return description
 
 
-def billed_credits_for(actual_cost_eur: float) -> int:
-    """Convert attributable EUR cost to credits with deterministic rounding.
-
-    Exact zero remains free.  Every positive finite provider cost consumes at
-    least one credit so small calls cannot silently bypass metering.  String
-    conversion avoids importing binary-float artifacts into the commercial
-    rounding boundary.
-    """
-    if isinstance(actual_cost_eur, bool):
-        raise ValueError('Actual usage cost must be finite and non-negative')
+def billed_credits_for(actual_cost_eur) -> Fraction:
+    """Exact attributable cost x2.5 / EUR0.10; no per-action rounding or floor."""
     try:
-        cost = Decimal(str(actual_cost_eur))
-    except (DecimalException, TypeError, ValueError) as exc:
+        cost = exact_amount(actual_cost_eur)
+    except (TypeError, ValueError) as exc:
         raise ValueError(
             'Actual usage cost must be finite and non-negative'
         ) from exc
-    if not cost.is_finite() or cost < 0:
+    if cost < 0:
         raise ValueError('Actual usage cost must be finite and non-negative')
-    if cost == 0:
-        return 0
-    try:
-        raw_credits = (
-            cost * Decimal(str(MARKUP_MULTIPLIER))
-            / Decimal(str(CREDIT_VALUE_EUR))
-        )
-        rounded = int(
-            raw_credits.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
-        )
-    except (DecimalException, OverflowError, ValueError) as exc:
-        raise ValueError(
-            'Actual usage cost must be finite and non-negative'
-        ) from exc
-    return max(1, rounded)
+    return cost * exact_amount(MARKUP_MULTIPLIER) / exact_amount(CREDIT_VALUE_EUR)
 
 
 class CreditAccount(db.Model):
@@ -112,18 +93,18 @@ class CreditAccount(db.Model):
 
     id            = db.Column(db.Integer, primary_key=True)
     user_id       = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, unique=True, index=True)
-    balance       = db.Column(db.Integer, nullable=False, default=0)
-    monthly_cap   = db.Column(db.Integer, nullable=True)  # None = no cap
-    monthly_spend = db.Column(db.Integer, nullable=False, default=0)
+    balance       = db.Column(ExactAmount(), nullable=False, default=0)
+    monthly_cap   = db.Column(ExactAmount(), nullable=True)  # None = no cap
+    monthly_spend = db.Column(ExactAmount(), nullable=False, default=0)
     cycle_started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     created_at    = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at    = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     def to_dict(self) -> dict:
         return {
-            'balance': self.balance,
-            'monthly_cap': self.monthly_cap,
-            'monthly_spend': self.monthly_spend,
+            'balance': public_amount(self.balance),
+            'monthly_cap': public_amount(self.monthly_cap),
+            'monthly_spend': public_amount(self.monthly_spend),
             'cycle_started_at': self.cycle_started_at.isoformat() if self.cycle_started_at else None,
         }
 
@@ -154,7 +135,7 @@ class CreditCheckoutIntent(db.Model):
             name='ck_credit_checkout_intent_reversed_amount',
         ),
         db.CheckConstraint(
-            'reversed_credits >= 0 AND reversed_credits <= credits',
+            'CAST(reversed_credits AS NUMERIC) >= 0 AND CAST(reversed_credits AS NUMERIC) <= credits',
             name='ck_credit_checkout_intent_reversed_credits',
         ),
         db.CheckConstraint(
@@ -209,9 +190,15 @@ class CreditCheckoutIntent(db.Model):
         default=0,
     )
     reversed_credits = db.Column(
-        db.Integer,
+        ExactAmount(),
         nullable=False,
         default=0,
+    )
+    # Historical purchases retain their original policy, including late events.
+    # Only creation of a new hosted checkout explicitly selects cent_exact_v2.
+    reversal_calculation_version = db.Column(
+        db.String(32), nullable=False, default=REVERSAL_LEGACY,
+        server_default=REVERSAL_LEGACY,
     )
     reconciliation_required = db.Column(
         db.Boolean,
@@ -341,7 +328,7 @@ class CreditLedgerEntry(db.Model):
             'id',
         ),
         db.CheckConstraint(
-            'reversed_credits >= 0',
+            'CAST(reversed_credits AS NUMERIC) >= 0',
             name='ck_credit_ledger_entry_reversed_credits',
         ),
         db.CheckConstraint(
@@ -357,16 +344,22 @@ class CreditLedgerEntry(db.Model):
     category         = db.Column(db.String(40), nullable=False)   # one of ALL_CATEGORIES
     description      = db.Column(db.String(255), nullable=True)
     actual_cost_eur  = db.Column(db.Float, nullable=False, default=0.0)
+    actual_cost_eur_exact = db.Column(ExactAmount(), nullable=True)
+    calculation_version = db.Column(db.String(32), nullable=False, default='legacy_whole_credit')
     input_tokens     = db.Column(db.Integer, nullable=False, default=0)
     output_tokens    = db.Column(db.Integer, nullable=False, default=0)
     provider         = db.Column(db.String(80), nullable=True)
     model            = db.Column(db.String(160), nullable=True)
     payment_provider = db.Column(db.String(40), nullable=True)
     provider_reference = db.Column(db.String(255), nullable=True, unique=True, index=True)
-    billed_credits   = db.Column(db.Integer, nullable=False, default=0)
-    reversed_credits = db.Column(db.Integer, nullable=False, default=0)
+    billed_credits   = db.Column(ExactAmount(), nullable=False, default=0)
+    reversed_credits = db.Column(ExactAmount(), nullable=False, default=0)
+    reversal_calculation_version = db.Column(
+        db.String(32), nullable=False, default=REVERSAL_LEGACY,
+        server_default=REVERSAL_LEGACY,
+    )
     reversed_amount_cents = db.Column(db.Integer, nullable=False, default=0)
-    balance_after    = db.Column(db.Integer, nullable=False)
+    balance_after    = db.Column(ExactAmount(), nullable=False)
     status           = db.Column(db.String(20), nullable=False, default=STATUS_CHARGED)
     created_at       = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
     refunded_at      = db.Column(db.DateTime, nullable=True)
@@ -390,22 +383,28 @@ class CreditLedgerEntry(db.Model):
             'category': self.category,
             'description': public_credit_description(self.description),
             'actual_cost_eur': self.actual_cost_eur,
+            'actual_cost_eur_exact': (
+                decimal_amount(self.actual_cost_eur_exact)
+                if self.actual_cost_eur_exact is not None else None
+            ),
+            'calculation_version': self.calculation_version,
             'input_tokens': self.input_tokens,
             'output_tokens': self.output_tokens,
             'provider': self.provider,
             'model': self.model,
             'payment_provider': self.payment_provider,
             'provider_reference': self.provider_reference,
-            'billed_credits': self.billed_credits,
-            'reversed_credits': self.reversed_credits,
+            'billed_credits': public_amount(self.billed_credits),
+            'reversed_credits': public_amount(self.reversed_credits),
+            'reversal_calculation_version': self.reversal_calculation_version,
             'reversed_amount_eur': self.reversed_amount_cents / 100,
             'net_credited_credits': (
-                purchased_credits - self.reversed_credits
+                public_amount(purchased_credits - self.reversed_credits)
                 if purchased_credits is not None
                 else None
             ),
             'reversal_status': reversal_status,
-            'balance_after': self.balance_after,
+            'balance_after': public_amount(self.balance_after),
             'status': self.status,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'refunded_at': self.refunded_at.isoformat() if self.refunded_at else None,

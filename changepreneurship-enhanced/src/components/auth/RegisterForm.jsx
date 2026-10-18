@@ -1,9 +1,81 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { TrendingUp } from 'lucide-react';
+import { useI18n } from '../../contexts/I18nContext.jsx';
+import { ArrowUpRight, Eye, EyeOff, Loader2 } from 'lucide-react';
+
+const COPY = {
+  en: {
+    title: 'Start with your idea.',
+    intro: 'Create your free account. We will help you find your starting point, then guide you step by step.',
+    username: 'Username',
+    usernamePlaceholder: 'Choose a username',
+    usernameHint: 'At least 3 characters.',
+    email: 'Email address',
+    emailPlaceholder: 'Your email address',
+    password: 'Password',
+    passwordPlaceholder: 'Choose a password',
+    confirmPassword: 'Confirm password',
+    confirmPlaceholder: 'Enter your password again',
+    passwordHint: 'At least 8 characters, including a letter and a number.',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    showConfirmation: 'Show password confirmation',
+    hideConfirmation: 'Hide password confirmation',
+    usernameRequired: 'Enter a username.',
+    usernameTooShort: 'Your username must be at least 3 characters.',
+    emailRequired: 'Enter your email address.',
+    emailInvalid: 'Enter a valid email address.',
+    passwordRequired: 'Enter a password.',
+    passwordTooShort: 'Your password must be at least 8 characters.',
+    passwordCharacters: 'Use at least one letter and one number.',
+    confirmationRequired: 'Enter your password again.',
+    confirmationMismatch: 'The passwords do not match.',
+    failed: 'Your account could not be created. Please try again.',
+    submit: 'Create free account',
+    creating: 'Creating your account…',
+    existing: 'Already have an account?',
+    signIn: 'Sign In',
+    free: 'No credit card required. Optional paid services are separate.',
+  },
+  nl: {
+    title: 'Begin met jouw idee.',
+    intro: 'Maak je gratis account aan. We helpen je jouw startpunt te vinden en begeleiden je stap voor stap.',
+    username: 'Gebruikersnaam',
+    usernamePlaceholder: 'Kies een gebruikersnaam',
+    usernameHint: 'Minimaal 3 tekens.',
+    email: 'E-mailadres',
+    emailPlaceholder: 'Je e-mailadres',
+    password: 'Wachtwoord',
+    passwordPlaceholder: 'Kies een wachtwoord',
+    confirmPassword: 'Bevestig je wachtwoord',
+    confirmPlaceholder: 'Vul je wachtwoord opnieuw in',
+    passwordHint: 'Minimaal 8 tekens, met een letter en een cijfer.',
+    showPassword: 'Wachtwoord tonen',
+    hidePassword: 'Wachtwoord verbergen',
+    showConfirmation: 'Wachtwoordbevestiging tonen',
+    hideConfirmation: 'Wachtwoordbevestiging verbergen',
+    usernameRequired: 'Vul een gebruikersnaam in.',
+    usernameTooShort: 'Je gebruikersnaam moet minimaal 3 tekens bevatten.',
+    emailRequired: 'Vul je e-mailadres in.',
+    emailInvalid: 'Vul een geldig e-mailadres in.',
+    passwordRequired: 'Vul een wachtwoord in.',
+    passwordTooShort: 'Je wachtwoord moet minimaal 8 tekens bevatten.',
+    passwordCharacters: 'Gebruik minimaal één letter en één cijfer.',
+    confirmationRequired: 'Vul je wachtwoord opnieuw in.',
+    confirmationMismatch: 'De wachtwoorden komen niet overeen.',
+    failed: 'Je account kon niet worden aangemaakt. Probeer het opnieuw.',
+    submit: 'Gratis account aanmaken',
+    creating: 'Je account wordt aangemaakt…',
+    existing: 'Heb je al een account?',
+    signIn: 'Inloggen',
+    free: 'Geen betaalkaart nodig. Optionele betaalde diensten staan hier los van.',
+  },
+};
 
 const RegisterForm = ({ onSwitchToLogin, onClose }) => {
   const { register } = useAuth();
+  const { locale } = useI18n();
+  const copy = COPY[locale] || COPY.en;
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -12,55 +84,44 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
   });
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
-    // Clear error when user starts typing
+    setFormData(prev => ({ ...prev, [name]: value }));
     if (errors[name]) {
-      setErrors(prev => ({
-        ...prev,
-        [name]: ''
-      }));
+      setErrors(prev => ({ ...prev, [name]: '' }));
     }
   };
 
   const validateForm = () => {
     const newErrors = {};
-
-    // Username validation
     if (!formData.username.trim()) {
-      newErrors.username = 'Username is required';
+      newErrors.username = copy.usernameRequired;
     } else if (formData.username.length < 3) {
-      newErrors.username = 'Username must be at least 3 characters long';
+      newErrors.username = copy.usernameTooShort;
     }
 
-    // Email validation
     if (!formData.email.trim()) {
-      newErrors.email = 'Email is required';
+      newErrors.email = copy.emailRequired;
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
-      newErrors.email = 'Please enter a valid email address';
+      newErrors.email = copy.emailInvalid;
     }
 
-    // Password validation
     if (!formData.password) {
-      newErrors.password = 'Password is required';
+      newErrors.password = copy.passwordRequired;
     } else if (formData.password.length < 8) {
-      newErrors.password = 'Password must be at least 8 characters long';
+      newErrors.password = copy.passwordTooShort;
     } else if (!/(?=.*[a-zA-Z])(?=.*\d)/.test(formData.password)) {
-      newErrors.password = 'Password must contain at least one letter and one number';
+      newErrors.password = copy.passwordCharacters;
     }
 
-    // Confirm password validation
     if (!formData.confirmPassword) {
-      newErrors.confirmPassword = 'Please confirm your password';
+      newErrors.confirmPassword = copy.confirmationRequired;
     } else if (formData.password !== formData.confirmPassword) {
-      newErrors.confirmPassword = 'Passwords do not match';
+      newErrors.confirmPassword = copy.confirmationMismatch;
     }
-
     return newErrors;
   };
 
@@ -76,116 +137,138 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
       return;
     }
 
-    const result = await register({
-      username: formData.username.trim(),
-      email: formData.email.trim().toLowerCase(),
-      password: formData.password
-    });
-    
-    if (result.success) {
-      onClose();
-    } else {
-      setErrors({ general: result.error });
+    try {
+      const result = await register({
+        username: formData.username.trim(),
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password
+      });
+      if (result.success) {
+        onClose();
+      } else {
+        setErrors({ general: result.error || copy.failed });
+      }
+    } catch (error) {
+      setErrors({ general: error.message || copy.failed });
+    } finally {
+      setIsLoading(false);
     }
-    
-    setIsLoading(false);
   };
 
   return (
-    <div className="w-full">
-      {/* Logo */}
-      <div className="flex items-center justify-center gap-2 mb-8">
-        <div className="relative">
-          <div className="absolute inset-0 bg-cyan-500 blur-lg opacity-40"></div>
-          <TrendingUp className="h-6 w-6 text-cyan-400 relative" />
-        </div>
-        <span className="text-lg font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-          Changepreneurship
-        </span>
+    <div className="auth-form">
+      <div className="login-brand">
+        <span className="login-logo"><ArrowUpRight aria-hidden="true" /></span>
+        <span className="login-brand-name">Changepreneurship</span>
       </div>
-
-      <h2 id="register-dialog-title" className="text-2xl font-bold text-white text-center mb-1">Start your journey</h2>
-      <p className="text-gray-500 text-sm text-center mb-8">Free account — no credit card required</p>
+      <p className="login-motto">Venture-building simplified.</p>
+      <h2 id="register-dialog-title" className="login-title">{copy.title}</h2>
+      <p id="register-dialog-description" className="login-sub">{copy.intro}</p>
 
       {errors.general && (
-        <div className="mb-5 p-3 bg-red-500/10 border border-red-500/30 rounded-xl">
-          <p className="text-red-400 text-sm text-center">{errors.general}</p>
-        </div>
+        <div id="modal-register-error" className="login-error" role="alert">{errors.general}</div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label htmlFor="username" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Username</label>
+      <form onSubmit={handleSubmit} className="login-form" noValidate aria-busy={isLoading} aria-describedby={errors.general ? 'modal-register-error' : undefined}>
+        <div className="login-field">
+          <label htmlFor="username" className="login-label">{copy.username}</label>
           <input
             type="text" id="username" name="username" autoComplete="username"
+            autoCapitalize="none" spellCheck={false}
             value={formData.username} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="choose_a_username" disabled={isLoading}
+            className="login-input" placeholder={copy.usernamePlaceholder}
+            disabled={isLoading} required
+            aria-invalid={Boolean(errors.username)}
+            aria-describedby={errors.username ? 'register-username-error' : 'register-username-hint'}
           />
-          {errors.username && <p className="mt-1.5 text-xs text-red-400">{errors.username}</p>}
+          {errors.username
+            ? <p id="register-username-error" className="login-field-error" role="alert">{errors.username}</p>
+            : <p id="register-username-hint" className="login-hint">{copy.usernameHint}</p>}
         </div>
 
-        <div>
-          <label htmlFor="email" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Email Address</label>
+        <div className="login-field">
+          <label htmlFor="email" className="login-label">{copy.email}</label>
           <input
             type="email" id="email" name="email" autoComplete="email"
+            autoCapitalize="none" spellCheck={false}
             value={formData.email} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="email@example.com" disabled={isLoading}
+            className="login-input" placeholder={copy.emailPlaceholder}
+            disabled={isLoading} required
+            aria-invalid={Boolean(errors.email)}
+            aria-describedby={errors.email ? 'register-email-error' : undefined}
           />
-          {errors.email && <p className="mt-1.5 text-xs text-red-400">{errors.email}</p>}
+          {errors.email && <p id="register-email-error" className="login-field-error" role="alert">{errors.email}</p>}
         </div>
 
-        <div>
-          <label htmlFor="password" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Password</label>
-          <input
-            type="password" id="password" name="password" autoComplete="new-password"
-            value={formData.password} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="••••••••" disabled={isLoading}
-          />
-          {errors.password
-            ? <p className="mt-1.5 text-xs text-red-400">{errors.password}</p>
-            : <p className="mt-1 text-xs text-gray-600">Min 8 characters, letters and numbers</p>
-          }
+        <div className="login-field">
+          <label htmlFor="password" className="login-label">{copy.password}</label>
+          <div className="login-pass-wrap">
+            <input
+              type={showPassword ? 'text' : 'password'} id="password" name="password"
+              autoComplete="new-password"
+              value={formData.password} onChange={handleChange}
+              className="login-input" placeholder={copy.passwordPlaceholder}
+              disabled={isLoading} required
+              aria-invalid={Boolean(errors.password)}
+              aria-describedby={errors.password ? 'register-password-error register-password-hint' : 'register-password-hint'}
+            />
+            <button
+              type="button" className="login-eye" disabled={isLoading}
+              onClick={() => setShowPassword((previous) => !previous)}
+              aria-label={showPassword ? copy.hidePassword : copy.showPassword}
+              aria-pressed={showPassword} aria-controls="password"
+            >
+              {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </button>
+          </div>
+          <p id="register-password-hint" className="login-hint">{copy.passwordHint}</p>
+          {errors.password && <p id="register-password-error" className="login-field-error" role="alert">{errors.password}</p>}
         </div>
 
-        <div>
-          <label htmlFor="confirmPassword" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">Confirm Password</label>
-          <input
-            type="password" id="confirmPassword" name="confirmPassword" autoComplete="new-password"
-            value={formData.confirmPassword} onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
-            placeholder="••••••••" disabled={isLoading}
-          />
-          {errors.confirmPassword && <p className="mt-1.5 text-xs text-red-400">{errors.confirmPassword}</p>}
+        <div className="login-field">
+          <label htmlFor="confirmPassword" className="login-label">{copy.confirmPassword}</label>
+          <div className="login-pass-wrap">
+            <input
+              type={showConfirmation ? 'text' : 'password'} id="confirmPassword" name="confirmPassword"
+              autoComplete="new-password"
+              value={formData.confirmPassword} onChange={handleChange}
+              className="login-input" placeholder={copy.confirmPlaceholder}
+              disabled={isLoading} required
+              aria-invalid={Boolean(errors.confirmPassword)}
+              aria-describedby={errors.confirmPassword ? 'register-confirmation-error' : undefined}
+            />
+            <button
+              type="button" className="login-eye" disabled={isLoading}
+              onClick={() => setShowConfirmation((previous) => !previous)}
+              aria-label={showConfirmation ? copy.hideConfirmation : copy.showConfirmation}
+              aria-pressed={showConfirmation} aria-controls="confirmPassword"
+            >
+              {showConfirmation ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </button>
+          </div>
+          {errors.confirmPassword && <p id="register-confirmation-error" className="login-field-error" role="alert">{errors.confirmPassword}</p>}
         </div>
 
-        <button
-          type="submit" disabled={isLoading}
-          className="w-full mt-2 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center shadow-lg shadow-cyan-500/20"
-        >
-          {isLoading ? (
-            <>
-              <svg className="animate-spin -ml-1 mr-3 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
-              Creating Account...
-            </>
-          ) : 'Create Free Account'}
+        <p className="login-hint">
+          <a href="/privacy-notice" target="_blank" rel="noopener noreferrer" className="underline">
+            {locale === 'nl' ? 'Lees de privacyinformatie vóór registratie (nieuw tabblad).' : 'Read the privacy information before registering (new tab).'}
+          </a>
+        </p>
+        <button type="submit" disabled={isLoading} className="login-btn">
+          {isLoading && <Loader2 className="login-spinner" aria-hidden="true" />}
+          {isLoading ? copy.creating : copy.submit}
         </button>
+        <p className="login-hint">{copy.free}</p>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-500">
-        Already have an account?{' '}
-        <button onClick={onSwitchToLogin} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
-          Sign in
+      <div className="login-footer">
+        <p>{copy.existing}</p>
+        <button type="button" onClick={onSwitchToLogin} disabled={isLoading} className="login-btn login-btn-secondary">
+          {copy.signIn}
         </button>
-      </p>
+      </div>
     </div>
   );
 };
 
 export default RegisterForm;
-

@@ -1,28 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import AssessmentShell from './AssessmentShell'
-import { Lightbulb, Target, Star, TrendingUp, Heart, Search, Sparkles } from 'lucide-react'
+import { needsProgressUpdate, sectionProgressFromResponses } from './assessmentProgress.js'
+import { Lightbulb, Target, Star, TrendingUp, Heart, Search } from 'lucide-react'
 import { useAssessment } from '../../contexts/AssessmentContext'
-import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
+import ProfileDetectionBadge from './AdaptiveProfileDisclosure.jsx'
 
-const PROFILE_DISPLAY = {
-  [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
-  [USER_PROFILE_TYPES.EXPERIENCED_PROFESSIONAL]: { label: 'Experienced Professional', color: 'text-indigo-400', bg: 'bg-indigo-500/10 border-indigo-500/30' },
-  [USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR]:      { label: 'Serial Entrepreneur',      color: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/30' },
-  [USER_PROFILE_TYPES.INDUSTRY_SPECIALIST]:      { label: 'Industry Specialist',      color: 'text-amber-400',  bg: 'bg-amber-500/10 border-amber-500/30' },
-  [USER_PROFILE_TYPES.CREATIVE_INNOVATOR]:       { label: 'Creative Innovator',       color: 'text-pink-400',   bg: 'bg-pink-500/10 border-pink-500/30' },
-}
-
-const ProfileDetectionBadge = ({ profileType, confidence }) => {
-  if (!profileType) return null
-  const cfg = PROFILE_DISPLAY[profileType] || { label: profileType, color: 'text-gray-400', bg: 'bg-gray-800 border-gray-700' }
-  return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium ${cfg.bg} ${cfg.color}`}>
-      <Sparkles className="h-3 w-3 flex-shrink-0" />
-      <span>Profile detected: <strong>{cfg.label}</strong></span>
-      {confidence >= 0.7 && <span className="opacity-60">({Math.round(confidence * 100)}%)</span>}
-    </div>
-  )
-}
 
 const IdeaDiscoveryAssessment = () => {
   const {
@@ -45,7 +27,6 @@ const IdeaDiscoveryAssessment = () => {
   const profileDetected = isProfileDetected()
   
   const [currentSection, setCurrentSection] = useState('core-alignment')
-  const [sectionProgress, setSectionProgress] = useState({})
   
   const responses = useMemo(
     () => assessmentData.idea_discovery?.responses || {},
@@ -104,31 +85,20 @@ const IdeaDiscoveryAssessment = () => {
     }
   ], [])
 
-  // Update section progress when responses change
+  const sectionProgress = useMemo(() => sectionProgressFromResponses(sections, responses), [sections, responses])
+  const totalSections = sections.length - 1
+  const completedSections = Object.values(sectionProgress).filter(progress => progress >= 100).length
+  const overallProgress = totalSections > 0 ? Math.round((completedSections / totalSections) * 100) : 0
+  const storedProgress = assessmentData.idea_discovery?.progress
+  // Context callbacks can change identity. Do not dispatch identical progress again.
   useEffect(() => {
-    const newProgress = {}
-    sections.forEach(section => {
-      if (section.questions) {
-        const answeredQuestions = Object.keys(responses[section.id] || {}).length
-        const totalQuestions = section.questions.length
-        newProgress[section.id] = totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
-      }
-    })
-    setSectionProgress(newProgress)
-    
-    const totalSections = sections.length - 1
-    const completedSections = Object.values(newProgress).filter(progress => progress >= 100).length
-    const overallProgress = Math.round((completedSections / totalSections) * 100)
-    updateProgress('idea_discovery', overallProgress)
-  }, [responses, sections, updateProgress])
+    if (needsProgressUpdate(storedProgress, overallProgress)) {
+      void updateProgress('idea_discovery', overallProgress)
+    }
+  }, [overallProgress, storedProgress, updateProgress])
 
   const handleResponse = (sectionId, questionId, answer) => {
     updateResponse('idea_discovery', questionId, answer, sectionId)
-    const section = sections.find(s => s.id === sectionId)
-    const total = section?.questions?.length || 1
-    const updated = { ...(responses[sectionId] || {}), [questionId]: answer }
-    const progress = Math.round((Object.keys(updated).length / total) * 100)
-    setSectionProgress(prev => ({ ...prev, [sectionId]: progress }))
   }
 
   return (

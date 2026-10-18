@@ -21,13 +21,13 @@ import apiService from '../services/api'
 // Constants
 // ---------------------------------------------------------------------------
 const STRENGTH_META = {
-  BELIEF:       { label: 'Belief',        color: 'bg-red-500/70',     text: 'text-red-400',    ring: 'border-red-500/30',    weight: 0 },
-  OPINION:      { label: 'Opinion',       color: 'bg-orange-500/70',  text: 'text-orange-400', ring: 'border-orange-500/30', weight: 1 },
-  DESK_RESEARCH:{ label: 'Desk Research', color: 'bg-yellow-500/70',  text: 'text-yellow-400', ring: 'border-yellow-500/30', weight: 2 },
-  AI_RESEARCH:  { label: 'AI Research',   color: 'bg-slate-500/70',   text: 'text-slate-400',  ring: 'border-slate-500/30',  weight: 3 },
-  INDIRECT:     { label: 'Indirect',      color: 'bg-cyan-500/70',    text: 'text-cyan-400',   ring: 'border-cyan-500/30',   weight: 4 },
-  DIRECT:       { label: 'Direct',        color: 'bg-blue-500/70',    text: 'text-blue-400',   ring: 'border-blue-500/30',   weight: 5 },
-  BEHAVIORAL:   { label: 'Behavioral',    color: 'bg-emerald-500/70', text: 'text-emerald-400',ring: 'border-emerald-500/30',weight: 6 },
+  BELIEF:       { label: 'Belief',        color: 'bg-red-500/70',     text: 'text-red-700',    ring: 'border-red-500/30',    weight: 0 },
+  OPINION:      { label: 'Opinion',       color: 'bg-primary/70',  text: 'text-primary', ring: 'border-primary/30', weight: 1 },
+  DESK_RESEARCH:{ label: 'Desk Research', color: 'bg-yellow-500/70',  text: 'text-amber-800', ring: 'border-yellow-500/30', weight: 2 },
+  AI_RESEARCH:  { label: 'AI Research',   color: 'bg-muted/70',   text: 'text-muted-foreground',  ring: 'border-border/30',  weight: 3 },
+  INDIRECT:     { label: 'Indirect',      color: 'bg-primary/70',    text: 'text-primary',   ring: 'border-primary/30',   weight: 4 },
+  DIRECT:       { label: 'Direct',        color: 'bg-primary/70',    text: 'text-primary',   ring: 'border-primary/30',   weight: 5 },
+  BEHAVIORAL:   { label: 'Behavioral',    color: 'bg-emerald-500/70', text: 'text-emerald-700',ring: 'border-emerald-500/30',weight: 6 },
 }
 const STRENGTH_ORDER = ['BELIEF','OPINION','DESK_RESEARCH','AI_RESEARCH','INDIRECT','DIRECT','BEHAVIORAL']
 
@@ -54,9 +54,9 @@ const TYPE_LABELS = {
 }
 
 const STRENGTH_FEEDBACK_COLOR = {
-  BELIEF: 'text-red-400', OPINION: 'text-orange-400', DESK_RESEARCH: 'text-yellow-400',
-  AI_RESEARCH: 'text-slate-400', INDIRECT: 'text-cyan-400', DIRECT: 'text-blue-400',
-  BEHAVIORAL: 'text-emerald-400',
+  BELIEF: 'text-red-700', OPINION: 'text-primary', DESK_RESEARCH: 'text-amber-800',
+  AI_RESEARCH: 'text-muted-foreground', INDIRECT: 'text-primary', DIRECT: 'text-primary',
+  BEHAVIORAL: 'text-emerald-700',
 }
 
 // ---------------------------------------------------------------------------
@@ -65,7 +65,7 @@ const STRENGTH_FEEDBACK_COLOR = {
 function StrengthBadge({ strength }) {
   const meta = STRENGTH_META[strength] || STRENGTH_META.BELIEF
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide border ${meta.ring} ${meta.text} bg-black/30`}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wide border ${meta.ring} ${meta.text} bg-background`}>
       {meta.label}
     </span>
   )
@@ -81,11 +81,11 @@ function StrengthBar({ distribution, total }) {
         return (
           <div key={key} className="flex items-center gap-3">
             <div className="w-28 shrink-0">
-              <span className={`text-[11px] font-medium ${count > 0 ? meta.text : 'text-slate-700'}`}>
+              <span className={`text-xs font-medium ${count > 0 ? meta.text : 'text-muted-foreground'}`}>
                 {meta.label}
               </span>
             </div>
-            <div className="flex-1 h-2.5 bg-slate-800 rounded-full overflow-hidden">
+            <div className="flex-1 h-2.5 bg-card rounded-full overflow-hidden">
               {count > 0 && (
                 <div
                   className={`h-full rounded-full transition-all duration-500 ${meta.color}`}
@@ -93,7 +93,7 @@ function StrengthBar({ distribution, total }) {
                 />
               )}
             </div>
-            <span className={`w-6 text-right text-xs tabular-nums ${count > 0 ? 'text-slate-300' : 'text-slate-700'}`}>
+            <span className={`w-6 text-right text-xs tabular-nums ${count > 0 ? 'text-foreground' : 'text-muted-foreground'}`}>
               {count}
             </span>
           </div>
@@ -120,13 +120,13 @@ function AddEvidenceForm({ onAdded }) {
   const [error, setError] = useState(null)
 
   const STRENGTH_HINT = {
-    BELIEF:        { color: 'text-red-400',    msg: 'Personal belief — weakest form. Seek confirmation.' },
-    OPINION:       { color: 'text-orange-400', msg: 'Someone else agrees. Consider a formal survey.' },
-    DESK_RESEARCH: { color: 'text-yellow-400', msg: 'Secondary research. Good start, validate directly.' },
-    AI_RESEARCH:   { color: 'text-slate-400',  msg: 'AI-generated. Does NOT unlock Phase 4 gates.' },
-    INDIRECT:      { color: 'text-cyan-400',   msg: 'Indirect signal. Consider direct customer contact.' },
-    DIRECT:        { color: 'text-blue-400',   msg: 'Direct evidence — unlocks Phase 4 (Business Pillars).' },
-    BEHAVIORAL:    { color: 'text-emerald-400',msg: 'Behavioral signal — strongest form. Carries maximum weight.' },
+    BELIEF:        { color: 'text-red-700',    msg: 'Personal belief — weakest form. Seek confirmation.' },
+    OPINION:       { color: 'text-primary', msg: 'Someone else agrees. Consider a formal survey.' },
+    DESK_RESEARCH: { color: 'text-amber-800', msg: 'Secondary research. Good start, validate directly.' },
+    AI_RESEARCH:   { color: 'text-muted-foreground',  msg: 'AI-generated. Does NOT unlock Phase 4 gates.' },
+    INDIRECT:      { color: 'text-primary',   msg: 'Indirect signal. Consider direct customer contact.' },
+    DIRECT:        { color: 'text-primary',   msg: 'Direct evidence — unlocks Phase 4 (Business Pillars).' },
+    BEHAVIORAL:    { color: 'text-emerald-700',msg: 'Behavioral signal — strongest form. Carries maximum weight.' },
   }
 
   const hint = STRENGTH_HINT[form.strength]
@@ -163,12 +163,12 @@ function AddEvidenceForm({ onAdded }) {
       {/* Type + Strength */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="evidence-type" className="block text-xs font-medium text-slate-400 mb-1">Evidence Type *</label>
+          <label htmlFor="evidence-type" className="block text-xs font-medium text-muted-foreground mb-1">Evidence Type *</label>
           <select
             id="evidence-type"
             value={form.evidence_type}
             onChange={e => setForm(f => ({ ...f, evidence_type: e.target.value }))}
-            className="w-full rounded-lg bg-slate-900 border border-white/10 text-slate-200 text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            className="w-full rounded-lg bg-card border border-border text-foreground text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-primary"
           >
             {EVIDENCE_TYPES.map(t => (
               <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>
@@ -176,12 +176,12 @@ function AddEvidenceForm({ onAdded }) {
           </select>
         </div>
         <div>
-          <label htmlFor="evidence-strength" className="block text-xs font-medium text-slate-400 mb-1">Evidence Strength *</label>
+          <label htmlFor="evidence-strength" className="block text-xs font-medium text-muted-foreground mb-1">Evidence Strength *</label>
           <select
             id="evidence-strength"
             value={form.strength}
             onChange={e => setForm(f => ({ ...f, strength: e.target.value }))}
-            className="w-full rounded-lg bg-slate-900 border border-white/10 text-slate-200 text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            className="w-full rounded-lg bg-card border border-border text-foreground text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-primary"
           >
             {STRENGTH_ORDER.map(s => (
               <option key={s} value={s}>{STRENGTH_META[s]?.label || s}</option>
@@ -200,7 +200,7 @@ function AddEvidenceForm({ onAdded }) {
 
       {/* Description */}
       <div>
-        <label htmlFor="evidence-description" className="block text-xs font-medium text-slate-400 mb-1">Description * <span className="text-slate-600">(what did you learn?)</span></label>
+        <label htmlFor="evidence-description" className="block text-xs font-medium text-muted-foreground mb-1">Description * <span className="text-muted-foreground">(what did you learn?)</span></label>
         <textarea
           id="evidence-description"
           value={form.description}
@@ -208,48 +208,48 @@ function AddEvidenceForm({ onAdded }) {
           required
           rows={3}
           placeholder="e.g. 30-min call with Maria, confirmed pain point. She currently uses spreadsheets and pays $200/mo for a competitor."
-          className="w-full rounded-lg bg-slate-900 border border-white/10 text-slate-200 text-sm px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-cyan-500 placeholder:text-slate-700"
+          className="w-full rounded-lg bg-card border border-border text-foreground text-sm px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
         />
       </div>
 
       {/* Optional fields */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label htmlFor="evidence-phase" className="block text-xs font-medium text-slate-400 mb-1">Phase <span className="text-slate-600">(1–7)</span></label>
+          <label htmlFor="evidence-phase" className="block text-xs font-medium text-muted-foreground mb-1">Phase <span className="text-muted-foreground">(1–7)</span></label>
           <input
             id="evidence-phase"
             type="number" min={1} max={7}
             value={form.phase}
             onChange={e => setForm(f => ({ ...f, phase: e.target.value }))}
-            className="w-full rounded-lg bg-slate-900 border border-white/10 text-slate-200 text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            className="w-full rounded-lg bg-card border border-border text-foreground text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-primary"
             placeholder="3"
           />
         </div>
         <div>
-          <label htmlFor="evidence-collected-at" className="block text-xs font-medium text-slate-400 mb-1">Date collected</label>
+          <label htmlFor="evidence-collected-at" className="block text-xs font-medium text-muted-foreground mb-1">Date collected</label>
           <input
             id="evidence-collected-at"
             type="date"
             value={form.collected_at}
             onChange={e => setForm(f => ({ ...f, collected_at: e.target.value }))}
-            className="w-full rounded-lg bg-slate-900 border border-white/10 text-slate-200 text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            className="w-full rounded-lg bg-card border border-border text-foreground text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
         <div>
-          <label htmlFor="evidence-source-url" className="block text-xs font-medium text-slate-400 mb-1">Source URL</label>
+          <label htmlFor="evidence-source-url" className="block text-xs font-medium text-muted-foreground mb-1">Source URL</label>
           <input
             id="evidence-source-url"
             type="url"
             value={form.source_url}
             onChange={e => setForm(f => ({ ...f, source_url: e.target.value }))}
-            className="w-full rounded-lg bg-slate-900 border border-white/10 text-slate-200 text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            className="w-full rounded-lg bg-card border border-border text-foreground text-sm px-3 py-2 focus:outline-none focus:ring-1 focus:ring-primary"
             placeholder="https://..."
           />
         </div>
       </div>
 
       {error && (
-        <p role="alert" className="text-xs text-red-400 flex items-center gap-1.5">
+        <p role="alert" className="text-xs text-red-700 flex items-center gap-1.5">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           {error}
         </p>
@@ -257,12 +257,12 @@ function AddEvidenceForm({ onAdded }) {
 
       {feedback && (
         <div className="p-3 rounded-lg bg-emerald-500/8 border border-emerald-500/20 space-y-1">
-          <p className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+          <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5" /> Evidence saved
           </p>
-          <p className="text-xs text-slate-400">{feedback.strength_feedback}</p>
+          <p className="text-xs text-muted-foreground">{feedback.strength_feedback}</p>
           {feedback.changes_decision?.would_change && (
-            <p className="text-xs text-cyan-400 font-medium mt-1">
+            <p className="text-xs text-primary font-medium mt-1">
               ✦ {feedback.changes_decision.reason}
             </p>
           )}
@@ -272,7 +272,7 @@ function AddEvidenceForm({ onAdded }) {
       <button
         type="submit"
         disabled={saving || !form.description.trim()}
-        className="flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
+        className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary hover:bg-primary disabled:opacity-50 disabled:cursor-not-allowed text-foreground text-sm font-semibold transition-colors"
       >
         {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
         {saving ? 'Saving…' : 'Add Evidence'}
@@ -289,10 +289,10 @@ function GapPanel({ gaps }) {
   if (!gaps.has_gaps) {
     return (
       <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-500/8 border border-emerald-500/20">
-        <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
+        <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
         <div>
-          <p className="text-sm font-semibold text-emerald-400">Evidence base looks good</p>
-          <p className="text-xs text-slate-400 mt-0.5">No critical gaps detected. Continue building stronger evidence.</p>
+          <p className="text-sm font-semibold text-emerald-700">Evidence base looks good</p>
+          <p className="text-xs text-muted-foreground mt-0.5">No critical gaps detected. Continue building stronger evidence.</p>
         </div>
       </div>
     )
@@ -302,8 +302,8 @@ function GapPanel({ gaps }) {
     <div className="space-y-3">
       {/* Recommendation */}
       <div className="flex items-start gap-3 p-3 rounded-lg bg-yellow-500/8 border border-yellow-500/20">
-        <AlertTriangle className="h-4 w-4 text-yellow-400 shrink-0 mt-0.5" />
-        <p className="text-xs text-yellow-200">{gaps.recommendation}</p>
+        <AlertTriangle className="h-4 w-4 text-amber-800 shrink-0 mt-0.5" />
+        <p className="text-xs text-amber-800">{gaps.recommendation}</p>
       </div>
 
       {/* Per-phase gaps */}
@@ -311,29 +311,29 @@ function GapPanel({ gaps }) {
         <div key={gap.phase} className={`p-3 rounded-lg border ${
           gap.block_level === 'HARD_BLOCK'
             ? 'bg-red-500/5 border-red-500/20'
-            : 'bg-orange-500/5 border-orange-500/20'
+            : 'bg-primary/5 border-primary/20'
         }`}>
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-200">Phase {gap.phase}: {gap.phase_label}</span>
-            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
-              gap.block_level === 'HARD_BLOCK' ? 'bg-red-500/20 text-red-400' : 'bg-orange-500/20 text-orange-400'
+            <span className="text-xs font-semibold text-foreground">Phase {gap.phase}: {gap.phase_label}</span>
+            <span className={`text-xs font-bold px-1.5 py-0.5 rounded uppercase ${
+              gap.block_level === 'HARD_BLOCK' ? 'bg-red-500/20 text-red-700' : 'bg-primary/20 text-primary'
             }`}>
               {gap.block_level === 'HARD_BLOCK' ? 'Hard Block' : 'Warning'}
             </span>
           </div>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-muted-foreground">
             {gap.direct_gap > 0
               ? `Need ${gap.direct_gap} more direct evidence — ${gap.what_counts}`
               : `Need ${gap.any_gap} more evidence — ${gap.what_counts}`}
           </p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-muted-foreground mt-1">
             Current: {gap.current_evidence_count} items, {gap.current_direct_count} direct
           </p>
           {gap.examples?.length > 0 && (
             <ul className="mt-2 space-y-0.5">
               {gap.examples.map((ex, i) => (
-                <li key={i} className="text-xs text-slate-500 flex items-start gap-1.5">
-                  <span className="text-slate-700 mt-0.5">→</span>
+                <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
+                  <span className="text-muted-foreground mt-0.5">→</span>
                   {ex}
                 </li>
               ))}
@@ -354,36 +354,36 @@ function EvidenceRow({ entry }) {
 
   return (
     <div className={`p-3 rounded-lg border transition-colors ${
-      isStale ? 'border-yellow-500/20 bg-yellow-500/5' : 'border-white/8 bg-white/[0.02]'
+      isStale ? 'border-yellow-500/20 bg-yellow-500/5' : 'border-border bg-muted'
     }`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <StrengthBadge strength={entry.strength} />
-            <span className="text-[10px] text-slate-500 font-medium uppercase tracking-wide">
+            <span className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
               {TYPE_LABELS[entry.evidence_type] || entry.evidence_type}
             </span>
             {entry.phase && (
-              <span className="text-[10px] text-slate-600">Phase {entry.phase}</span>
+              <span className="text-xs text-muted-foreground">Phase {entry.phase}</span>
             )}
             {isStale && (
-              <span className="text-[10px] text-yellow-500">⚠ Stale</span>
+              <span className="text-xs text-amber-800">⚠ Stale</span>
             )}
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">{entry.description}</p>
+          <p className="text-xs text-foreground leading-relaxed">{entry.description}</p>
           {entry.source_url && (
             <a
               href={entry.source_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[10px] text-cyan-600 hover:text-cyan-400 mt-0.5 inline-block truncate max-w-[300px]"
+              className="text-xs text-primary hover:text-primary mt-0.5 inline-block truncate max-w-[300px]"
             >
               {entry.source_url}
             </a>
           )}
         </div>
         <div className="shrink-0 text-right">
-          <p className="text-[10px] text-slate-600">{dateStr}</p>
+          <p className="text-xs text-muted-foreground">{dateStr}</p>
         </div>
       </div>
     </div>
@@ -467,17 +467,17 @@ export default function EvidenceLedgerPage() {
   const hasActiveFilters = Boolean(search || filterStrength || filterPhase || filterType)
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
+    <div className="min-h-screen bg-background text-foreground">
       {/* Header */}
-      <div className="border-b border-white/8 bg-black/40 px-6 py-5">
+      <div className="border-b border-border bg-background px-6 py-5">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
-              <FlaskConical className="h-5 w-5 text-cyan-400" />
+            <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center">
+              <FlaskConical className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-white">Evidence Ledger</h1>
-              <p className="text-xs text-slate-500">Separate observed market signals from assumptions</p>
+              <h1 className="text-lg font-bold text-foreground">Evidence Ledger</h1>
+              <p className="text-xs text-muted-foreground">Separate observed market signals from assumptions</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -485,14 +485,14 @@ export default function EvidenceLedgerPage() {
               onClick={load}
               disabled={loading}
               aria-label="Refresh evidence ledger"
-              className="p-2 rounded-lg hover:bg-white/5 text-slate-500 hover:text-slate-300 transition-colors"
+              className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
               title="Refresh"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
               onClick={() => setShowForm(v => !v)}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-semibold transition-colors"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-primary hover:bg-primary text-foreground text-sm font-semibold transition-colors"
             >
               <Plus className="h-4 w-4" />
               Add Evidence
@@ -505,15 +505,15 @@ export default function EvidenceLedgerPage() {
 
         {listError && (
           <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/5 p-4">
-            <p className="text-sm font-semibold text-red-300">
+            <p className="text-sm font-semibold text-red-700">
               {hasSnapshot ? 'Evidence could not be refreshed' : 'Evidence could not be loaded'}
             </p>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-muted-foreground">
               {listError}. {hasSnapshot
                 ? 'The existing ledger snapshot and guidance may be out of date.'
                 : 'Ledger totals, entries, and guidance are unavailable.'}
             </p>
-            <button onClick={load} className="mt-3 text-xs font-semibold text-cyan-400 hover:text-cyan-300">
+            <button onClick={load} className="mt-3 text-xs font-semibold text-primary hover:text-primary">
               Try again
             </button>
           </div>
@@ -522,16 +522,16 @@ export default function EvidenceLedgerPage() {
         {/* Stats row */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
-            { label: 'Ledger total', value: summary?.total ?? '—', icon: FileText, color: 'text-slate-300' },
-            { label: 'Direct/Behavioral', value: summary?.direct_count ?? '—', icon: Users, color: 'text-blue-400' },
-            { label: 'Fresh items', value: summary?.fresh_count ?? '—', icon: CheckCircle2, color: 'text-emerald-400' },
-            { label: 'Stale items', value: summary?.stale_count ?? '—', icon: AlertTriangle, color: 'text-yellow-400' },
+            { label: 'Ledger total', value: summary?.total ?? '—', icon: FileText, color: 'text-foreground' },
+            { label: 'Direct/Behavioral', value: summary?.direct_count ?? '—', icon: Users, color: 'text-primary' },
+            { label: 'Fresh items', value: summary?.fresh_count ?? '—', icon: CheckCircle2, color: 'text-emerald-700' },
+            { label: 'Stale items', value: summary?.stale_count ?? '—', icon: AlertTriangle, color: 'text-amber-800' },
           ].map(({ label, value, icon: Icon, color }) => (
-            <div key={label} className="rounded-xl border border-white/8 bg-white/[0.02] p-4 flex items-center gap-3">
+            <div key={label} className="rounded-xl border border-border bg-muted p-4 flex items-center gap-3">
               <Icon className={`h-5 w-5 shrink-0 ${color}`} />
               <div>
-                <p className="text-lg font-bold text-white">{value}</p>
-                <p className="text-xs text-slate-500">{label}</p>
+                <p className="text-lg font-bold text-foreground">{value}</p>
+                <p className="text-xs text-muted-foreground">{label}</p>
               </div>
             </div>
           ))}
@@ -540,10 +540,10 @@ export default function EvidenceLedgerPage() {
         {/* Phase 4 gate banner */}
         {!hasDirectEvidence && ledgerTotal > 0 && (
           <div className="flex items-start gap-3 p-4 rounded-xl bg-red-500/8 border border-red-500/20">
-            <AlertTriangle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
+            <AlertTriangle className="h-5 w-5 text-red-700 shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-semibold text-red-400">Phase 4 is blocked</p>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-sm font-semibold text-red-700">Phase 4 is blocked</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
                 You need at least 1 DIRECT or BEHAVIORAL evidence to unlock Business Pillars.
                 AI research does not count. Add a customer interview, survey, or payment record.
               </p>
@@ -553,8 +553,8 @@ export default function EvidenceLedgerPage() {
 
         {/* Add form */}
         {showForm && (
-          <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-5">
-            <h3 className="text-sm font-semibold text-cyan-400 mb-4 flex items-center gap-2">
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-5">
+            <h3 className="text-sm font-semibold text-primary mb-4 flex items-center gap-2">
               <Plus className="h-4 w-4" /> Add New Evidence
             </h3>
             <AddEvidenceForm onAdded={() => { setShowForm(false); load() }} />
@@ -565,25 +565,25 @@ export default function EvidenceLedgerPage() {
           {/* Left: Strength distribution + Gaps */}
           <div className="space-y-5">
             {/* Strength distribution */}
-            <div className="rounded-xl border border-white/8 bg-white/[0.02] p-5">
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">
+            <div className="rounded-xl border border-border bg-muted p-5">
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-4">
                 Evidence Quality
               </p>
               {dist ? (
                 <StrengthBar distribution={dist.by_strength} total={ledgerTotal ?? 0} />
               ) : (
-                <p className="text-xs text-slate-600">Evidence data unavailable</p>
+                <p className="text-xs text-muted-foreground">Evidence data unavailable</p>
               )}
             </div>
 
             {/* Gap panel */}
-            <div className="rounded-xl border border-white/8 bg-white/[0.02] p-5">
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">
+            <div className="rounded-xl border border-border bg-muted p-5">
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-4">
                 What's Missing
               </p>
               {gaps
                 ? <GapPanel gaps={gaps} />
-                : <p className="text-xs text-slate-600">Guidance unavailable</p>}
+                : <p className="text-xs text-muted-foreground">Guidance unavailable</p>}
             </div>
           </div>
 
@@ -591,23 +591,23 @@ export default function EvidenceLedgerPage() {
           <div className="lg:col-span-2 space-y-4">
             {/* Filters */}
             <div className="flex items-center gap-2 flex-wrap">
-              <Filter className="h-3.5 w-3.5 text-slate-600" />
+              <Filter className="h-3.5 w-3.5 text-muted-foreground" />
               <label className="sr-only" htmlFor="evidence-search">Search evidence</label>
               <div className="relative">
-                <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-600" />
+                <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input
                   id="evidence-search"
                   value={search}
                   onChange={e => { setSearch(e.target.value); setPage(1) }}
                   placeholder="Search evidence"
-                  className="w-40 rounded bg-slate-900 border border-white/10 py-1.5 pl-7 pr-2 text-xs text-slate-300 placeholder:text-slate-600 focus:outline-none"
+                  className="w-40 rounded bg-card border border-border py-1.5 pl-7 pr-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
                 />
               </div>
               <select
                 value={filterStrength}
                 aria-label="Filter evidence by strength"
                 onChange={e => { setFilterStrength(e.target.value); setPage(1) }}
-                className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
+                className="rounded bg-card border border-border text-foreground text-xs px-2 py-1.5 focus:outline-none"
               >
                 <option value="">All strengths</option>
                 {STRENGTH_ORDER.map(s => (
@@ -618,7 +618,7 @@ export default function EvidenceLedgerPage() {
                 value={filterPhase}
                 aria-label="Filter evidence by phase"
                 onChange={e => { setFilterPhase(e.target.value); setPage(1) }}
-                className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
+                className="rounded bg-card border border-border text-foreground text-xs px-2 py-1.5 focus:outline-none"
               >
                 <option value="">All phases</option>
                 {[1,2,3,4,5,6,7].map(p => (
@@ -629,7 +629,7 @@ export default function EvidenceLedgerPage() {
                 value={filterType}
                 aria-label="Filter evidence by type"
                 onChange={e => { setFilterType(e.target.value); setPage(1) }}
-                className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
+                className="rounded bg-card border border-border text-foreground text-xs px-2 py-1.5 focus:outline-none"
               >
                 <option value="">All types</option>
                 {EVIDENCE_TYPES.map(type => (
@@ -640,7 +640,7 @@ export default function EvidenceLedgerPage() {
                 value={sort}
                 aria-label="Sort evidence"
                 onChange={e => { setSort(e.target.value); setPage(1) }}
-                className="rounded bg-slate-900 border border-white/10 text-slate-300 text-xs px-2 py-1.5 focus:outline-none"
+                className="rounded bg-card border border-border text-foreground text-xs px-2 py-1.5 focus:outline-none"
               >
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>
@@ -650,27 +650,27 @@ export default function EvidenceLedgerPage() {
               {(search || filterStrength || filterPhase || filterType || sort !== 'newest') && (
                 <button
                   onClick={() => { setSearch(''); setFilterStrength(''); setFilterPhase(''); setFilterType(''); setSort('newest'); setPage(1) }}
-                  className="text-xs text-slate-500 hover:text-slate-300"
+                  className="text-xs text-muted-foreground hover:text-foreground"
                 >
                   Clear
                 </button>
               )}
-              <span className="ml-auto text-xs text-slate-600">
+              <span className="ml-auto text-xs text-muted-foreground">
                 {hasSnapshot ? `${entries.length} of ${total} results` : 'Results unavailable'}
               </span>
             </div>
 
             {loading ? (
               <div className="flex items-center justify-center py-12">
-                <RefreshCw className="h-5 w-5 text-slate-600 animate-spin" />
+                <RefreshCw className="h-5 w-5 text-muted-foreground animate-spin" />
               </div>
             ) : !listError && entries.length === 0 ? (
-              <div className="rounded-xl border border-white/8 bg-white/[0.02] p-8 text-center">
-                <FlaskConical className="h-8 w-8 text-slate-700 mx-auto mb-3" />
-                <p className="text-sm text-slate-500">
+              <div className="rounded-xl border border-border bg-muted p-8 text-center">
+                <FlaskConical className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
+                <p className="text-sm text-muted-foreground">
                   {hasActiveFilters ? 'No evidence matches these filters' : 'No evidence items yet'}
                 </p>
-                <p className="text-xs text-slate-600 mt-1">
+                <p className="text-xs text-muted-foreground mt-1">
                   {hasActiveFilters
                     ? 'Adjust or clear the filters to see other evidence.'
                     : 'Add your first customer interview or market signal above.'}
@@ -684,11 +684,11 @@ export default function EvidenceLedgerPage() {
               </div>
             ) : null}
             {pageInfo.pages > 1 && (
-              <div className="flex items-center justify-between pt-2 text-xs text-slate-500">
+              <div className="flex items-center justify-between pt-2 text-xs text-muted-foreground">
                 <button
                   onClick={() => setPage(current => Math.max(current - 1, 1))}
                   disabled={!pageInfo.has_previous}
-                  className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded border border-border px-2.5 py-1.5 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Previous
                 </button>
@@ -696,7 +696,7 @@ export default function EvidenceLedgerPage() {
                 <button
                   onClick={() => setPage(current => current + 1)}
                   disabled={!pageInfo.has_next}
-                  className="rounded border border-white/10 px-2.5 py-1.5 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded border border-border px-2.5 py-1.5 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Next
                 </button>

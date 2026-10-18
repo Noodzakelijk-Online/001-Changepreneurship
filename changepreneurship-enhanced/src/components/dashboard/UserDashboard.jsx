@@ -153,16 +153,16 @@ const UserDashboard = () => {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <Card className="w-full max-w-md bg-gray-800 border-gray-700">
+      <div className="min-h-screen bg-card flex items-center justify-center">
+        <Card className="w-full max-w-md bg-card border-border">
           <CardHeader className="text-center">
-            <CardTitle className="text-white">Sign In Required</CardTitle>
-            <CardDescription className="text-gray-400">
+            <CardTitle className="text-foreground">Sign In Required</CardTitle>
+            <CardDescription className="text-muted-foreground">
               Please sign in to view your dashboard and assessment progress.
             </CardDescription>
           </CardHeader>
           <CardContent className="text-center">
-            <Button className="bg-orange-600 hover:bg-orange-700">
+            <Button className="bg-primary hover:bg-primary">
               Sign In to Continue
             </Button>
           </CardContent>
@@ -173,8 +173,8 @@ const UserDashboard = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="flex items-center space-x-2 text-white">
+      <div className="min-h-screen bg-card flex items-center justify-center">
+        <div className="flex items-center space-x-2 text-foreground">
           <RefreshCw className="h-6 w-6 animate-spin" />
           <span>Loading your dashboard...</span>
         </div>
@@ -183,26 +183,26 @@ const UserDashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-900 text-white">
+    <div className="min-h-screen bg-card text-foreground">
       {/* Header */}
-      <div className="bg-gray-800 border-b border-gray-700">
+      <div className="bg-card border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-4">
-              <div className="bg-orange-600 p-3 rounded-lg">
-                <User className="h-6 w-6 text-white" />
+              <div className="bg-primary p-3 rounded-lg">
+                <User className="h-6 w-6 text-foreground" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold text-white">Welcome back, {user?.username}!</h1>
-                <p className="text-gray-400">Track your entrepreneurial journey progress</p>
+                <h1 className="text-2xl font-bold text-foreground">Welcome back, {user?.username}!</h1>
+                <p className="text-muted-foreground">Track your entrepreneurial journey progress</p>
               </div>
             </div>
             <div className="flex items-center space-x-3">
-              <Button variant="outline" onClick={exportData} className="border-gray-600 text-gray-300 hover:bg-gray-700">
+              <Button variant="outline" onClick={exportData} className="border-border text-foreground hover:bg-card">
                 <Download className="h-4 w-4 mr-2" />
                 Export Data
               </Button>
-              <Button variant="outline" className="border-gray-600 text-gray-300 hover:bg-gray-700">
+              <Button variant="outline" className="border-border text-foreground hover:bg-card">
                 <Share2 className="h-4 w-4 mr-2" />
                 Share Progress
               </Button>
@@ -213,86 +213,86 @@ const UserDashboard = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Tabs defaultValue="overview" className="space-y-6">
-          <TabsList className="bg-gray-800 border-gray-700">
-            <TabsTrigger value="overview" className="data-[state=active]:bg-orange-600">Overview</TabsTrigger>
-            <TabsTrigger value="progress" className="data-[state=active]:bg-orange-600">Progress</TabsTrigger>
-            <TabsTrigger value="insights" className="data-[state=active]:bg-orange-600">Insights</TabsTrigger>
-            <TabsTrigger value="achievements" className="data-[state=active]:bg-orange-600">Achievements</TabsTrigger>
+          <TabsList className="bg-card border-border">
+            <TabsTrigger value="overview" className="data-[state=active]:bg-primary">Overview</TabsTrigger>
+            <TabsTrigger value="progress" className="data-[state=active]:bg-primary">Progress</TabsTrigger>
+            <TabsTrigger value="insights" className="data-[state=active]:bg-primary">Insights</TabsTrigger>
+            <TabsTrigger value="achievements" className="data-[state=active]:bg-primary">Achievements</TabsTrigger>
           </TabsList>
 
           {/* Overview Tab */}
           <TabsContent value="overview" className="space-y-6">
             {/* Key Metrics */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              <Card className="bg-gray-800 border-gray-700">
+              <Card className="bg-card border-border">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-gray-400">Overall Progress</CardTitle>
-                  <TrendingUp className="h-4 w-4 text-orange-600" />
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Overall Progress</CardTitle>
+                  <TrendingUp className="h-4 w-4 text-primary" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-white">{dashboardData?.overallProgress || 0}%</div>
+                  <div className="text-2xl font-bold text-foreground">{dashboardData?.overallProgress || 0}%</div>
                   <Progress value={dashboardData?.overallProgress || 0} className="mt-2" />
                 </CardContent>
               </Card>
 
-              <Card className="bg-gray-800 border-gray-700">
+              <Card className="bg-card border-border">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-gray-400">Completed Phases</CardTitle>
-                  <CheckCircle className="h-4 w-4 text-green-600" />
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Completed Phases</CardTitle>
+                  <CheckCircle className="h-4 w-4 text-green-700" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-white">
+                  <div className="text-2xl font-bold text-foreground">
                     {dashboardData?.completedPhases || 0}/{dashboardData?.totalPhases || 7}
                   </div>
-                  <p className="text-xs text-gray-400 mt-1">phases completed</p>
+                  <p className="text-xs text-muted-foreground mt-1">phases completed</p>
                 </CardContent>
               </Card>
 
-              <Card className="bg-gray-800 border-gray-700">
+              <Card className="bg-card border-border">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-gray-400">Estimated Time</CardTitle>
-                  <Clock className="h-4 w-4 text-blue-600" />
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Estimated Time</CardTitle>
+                  <Clock className="h-4 w-4 text-primary" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-white">{dashboardData?.timeSpent || 0}m</div>
-                  <p className="text-xs text-gray-400 mt-1">minutes estimated from completed phases</p>
+                  <div className="text-2xl font-bold text-foreground">{dashboardData?.timeSpent || 0}m</div>
+                  <p className="text-xs text-muted-foreground mt-1">minutes estimated from completed phases</p>
                 </CardContent>
               </Card>
 
-              <Card className="bg-gray-800 border-gray-700">
+              <Card className="bg-card border-border">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-gray-400">Current Phase</CardTitle>
-                  <Target className="h-4 w-4 text-purple-600" />
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Current Phase</CardTitle>
+                  <Target className="h-4 w-4 text-primary" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-lg font-bold text-white">{dashboardData?.currentPhase?.name || 'Not Started'}</div>
-                  <p className="text-xs text-gray-400 mt-1">{dashboardData?.currentPhase?.category || ''}</p>
+                  <div className="text-lg font-bold text-foreground">{dashboardData?.currentPhase?.name || 'Not Started'}</div>
+                  <p className="text-xs text-muted-foreground mt-1">{dashboardData?.currentPhase?.category || ''}</p>
                 </CardContent>
               </Card>
             </div>
 
             {/* Current Phase Focus */}
             {dashboardData?.currentPhase && (
-              <Card className="bg-gray-800 border-gray-700">
+              <Card className="bg-card border-border">
                 <CardHeader>
-                  <CardTitle className="text-white flex items-center">
-                    <Target className="h-5 w-5 mr-2 text-orange-600" />
+                  <CardTitle className="text-foreground flex items-center">
+                    <Target className="h-5 w-5 mr-2 text-primary" />
                     Continue Your Journey
                   </CardTitle>
-                  <CardDescription className="text-gray-400">
+                  <CardDescription className="text-muted-foreground">
                     Your next step in the entrepreneurial assessment
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-lg font-semibold text-white">{dashboardData.currentPhase.name}</h3>
-                      <p className="text-gray-400">Estimated time: {dashboardData.currentPhase.duration}</p>
-                      <Badge variant="outline" className="mt-2 border-orange-600 text-orange-600">
+                      <h3 className="text-lg font-semibold text-foreground">{dashboardData.currentPhase.name}</h3>
+                      <p className="text-muted-foreground">Estimated time: {dashboardData.currentPhase.duration}</p>
+                      <Badge variant="outline" className="mt-2 border-primary text-primary">
                         {dashboardData.currentPhase.category}
                       </Badge>
                     </div>
-                    <Button className="bg-orange-600 hover:bg-orange-700">
+                    <Button className="bg-primary hover:bg-primary">
                       Continue Assessment
                     </Button>
                   </div>
@@ -302,10 +302,10 @@ const UserDashboard = () => {
 
             {/* Recent Insights */}
             {dashboardData?.insights && dashboardData.insights.length > 0 && (
-              <Card className="bg-gray-800 border-gray-700">
+              <Card className="bg-card border-border">
                 <CardHeader>
-                  <CardTitle className="text-white flex items-center">
-                    <BarChart3 className="h-5 w-5 mr-2 text-orange-600" />
+                  <CardTitle className="text-foreground flex items-center">
+                    <BarChart3 className="h-5 w-5 mr-2 text-primary" />
                     Insights & Recommendations
                   </CardTitle>
                 </CardHeader>
@@ -313,17 +313,17 @@ const UserDashboard = () => {
                   {dashboardData.insights.map((insight, index) => (
                     <div key={index} className="flex items-start space-x-3">
                       <div className={`p-2 rounded-lg ${
-                        insight.type === 'success' ? 'bg-green-900 text-green-400' :
-                        insight.type === 'warning' ? 'bg-yellow-900 text-yellow-400' :
-                        'bg-blue-900 text-blue-400'
+                        insight.type === 'success' ? 'bg-green-50 text-green-700' :
+                        insight.type === 'warning' ? 'bg-yellow-50 text-amber-800' :
+                        'bg-accent text-primary'
                       }`}>
                         {insight.type === 'success' ? <CheckCircle className="h-4 w-4" /> :
                          insight.type === 'warning' ? <AlertCircle className="h-4 w-4" /> :
                          <BarChart3 className="h-4 w-4" />}
                       </div>
                       <div>
-                        <h4 className="font-semibold text-white">{insight.title}</h4>
-                        <p className="text-gray-400 text-sm">{insight.description}</p>
+                        <h4 className="font-semibold text-foreground">{insight.title}</h4>
+                        <p className="text-muted-foreground text-sm">{insight.description}</p>
                       </div>
                     </div>
                   ))}
@@ -334,10 +334,10 @@ const UserDashboard = () => {
 
           {/* Progress Tab */}
           <TabsContent value="progress" className="space-y-6">
-            <Card className="bg-gray-800 border-gray-700">
+            <Card className="bg-card border-border">
               <CardHeader>
-                <CardTitle className="text-white">Assessment Progress</CardTitle>
-                <CardDescription className="text-gray-400">
+                <CardTitle className="text-foreground">Assessment Progress</CardTitle>
+                <CardDescription className="text-muted-foreground">
                   Track your progress through all 7 phases of the entrepreneurial journey
                 </CardDescription>
               </CardHeader>
@@ -348,21 +348,21 @@ const UserDashboard = () => {
                       <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-3">
                           <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
-                            phase.completed ? 'bg-green-600 text-white' : 
-                            phase.progress > 0 ? 'bg-orange-600 text-white' : 
-                            'bg-gray-600 text-gray-400'
+                            phase.completed ? 'bg-success text-foreground' :
+                            phase.progress > 0 ? 'bg-primary text-foreground' :
+                            'bg-muted text-muted-foreground'
                           }`}>
                             {phase.completed ? '✓' : index + 1}
                           </div>
                           <div>
-                            <h3 className="font-semibold text-white">{phase.name}</h3>
-                            <p className="text-sm text-gray-400">{phase.duration} • {phase.category}</p>
+                            <h3 className="font-semibold text-foreground">{phase.name}</h3>
+                            <p className="text-sm text-muted-foreground">{phase.duration} • {phase.category}</p>
                           </div>
                         </div>
                         <div className="text-right">
-                          <div className="text-sm font-semibold text-white">{phase.progress}%</div>
+                          <div className="text-sm font-semibold text-foreground">{phase.progress}%</div>
                           {phase.lastUpdated && (
-                            <div className="text-xs text-gray-400">
+                            <div className="text-xs text-muted-foreground">
                               {new Date(phase.lastUpdated).toLocaleDateString()}
                             </div>
                           )}
@@ -379,32 +379,32 @@ const UserDashboard = () => {
           {/* Insights Tab */}
           <TabsContent value="insights" className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <Card className="bg-gray-800 border-gray-700">
+              <Card className="bg-card border-border">
                 <CardHeader>
-                  <CardTitle className="text-white">Entrepreneur Profile</CardTitle>
+                  <CardTitle className="text-foreground">Entrepreneur Profile</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {assessmentData['self_discovery']?.archetype ? (
                     <div className="space-y-4">
                       <div className="text-center">
-                        <div className="text-2xl font-bold text-orange-600">
+                        <div className="text-2xl font-bold text-primary">
                           {assessmentData['self_discovery'].archetype.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}
                         </div>
-                        <p className="text-gray-400 mt-2">Your Entrepreneur Archetype</p>
+                        <p className="text-muted-foreground mt-2">Your Entrepreneur Archetype</p>
                       </div>
                       {/* Add more archetype details here */}
                     </div>
                   ) : (
-                    <div className="text-center text-gray-400">
+                    <div className="text-center text-muted-foreground">
                       <p>Complete the Self Discovery assessment to see your entrepreneur profile</p>
                     </div>
                   )}
                 </CardContent>
               </Card>
 
-              <Card className="bg-gray-800 border-gray-700">
+              <Card className="bg-card border-border">
                 <CardHeader>
-                  <CardTitle className="text-white">Journey Timeline</CardTitle>
+                  <CardTitle className="text-foreground">Journey Timeline</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-3">
@@ -413,10 +413,10 @@ const UserDashboard = () => {
                         const phase = PHASES.find(p => p.id === phaseId)
                         return (
                           <div key={phaseId} className="flex items-center space-x-3">
-                            <Calendar className="h-4 w-4 text-orange-600" />
+                            <Calendar className="h-4 w-4 text-primary" />
                             <div>
-                              <div className="text-sm font-semibold text-white">{phase?.name}</div>
-                              <div className="text-xs text-gray-400">
+                              <div className="text-sm font-semibold text-foreground">{phase?.name}</div>
+                              <div className="text-xs text-muted-foreground">
                                 {new Date(data.lastUpdated).toLocaleDateString()}
                               </div>
                             </div>
@@ -433,29 +433,29 @@ const UserDashboard = () => {
 
           {/* Achievements Tab */}
           <TabsContent value="achievements" className="space-y-6">
-            <Card className="bg-gray-800 border-gray-700">
+            <Card className="bg-card border-border">
               <CardHeader>
-                <CardTitle className="text-white flex items-center">
-                  <Award className="h-5 w-5 mr-2 text-orange-600" />
+                <CardTitle className="text-foreground flex items-center">
+                  <Award className="h-5 w-5 mr-2 text-primary" />
                   Your Achievements
                 </CardTitle>
-                <CardDescription className="text-gray-400">
+                <CardDescription className="text-muted-foreground">
                   Milestones you've reached on your entrepreneurial journey
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {dashboardData?.achievements?.map((achievement, index) => (
-                    <div key={index} className="bg-gray-700 p-4 rounded-lg border border-gray-600">
+                    <div key={index} className="bg-card p-4 rounded-lg border border-border">
                       <div className="text-2xl mb-2">{achievement.icon}</div>
-                      <h3 className="font-semibold text-white">{achievement.name}</h3>
-                      <p className="text-sm text-gray-400 mt-1">{achievement.description}</p>
+                      <h3 className="font-semibold text-foreground">{achievement.name}</h3>
+                      <p className="text-sm text-muted-foreground mt-1">{achievement.description}</p>
                     </div>
                   ))}
                   
                   {(!dashboardData?.achievements || dashboardData.achievements.length === 0) && (
-                    <div className="col-span-full text-center text-gray-400 py-8">
-                      <Star className="h-12 w-12 mx-auto mb-4 text-gray-600" />
+                    <div className="col-span-full text-center text-muted-foreground py-8">
+                      <Star className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
                       <p>Complete assessment phases to unlock achievements!</p>
                     </div>
                   )}
@@ -470,4 +470,3 @@ const UserDashboard = () => {
 }
 
 export default UserDashboard
-
