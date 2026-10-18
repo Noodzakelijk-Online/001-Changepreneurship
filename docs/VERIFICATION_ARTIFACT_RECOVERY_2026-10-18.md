@@ -39,3 +39,6 @@ The [final verification report](FINAL_VERIFICATION_REPORT.md), [acceptance-test 
 ## Conclusion
 
 Useful verification evidence was partly recoverable from GitHub Actions and is now summarized here. The deleted local database contents and any local-only build/test detail not represented by tracked documentation or retained CI artifacts remain **unrecovered and unverified**. This audit does not claim complete restoration.
+
+
+The three PostgreSQL JUnit XML reports have since been preserved, unchanged, under [`docs/evidence/ci/2026-10-15-main-24af5de/`](evidence/ci/2026-10-15-main-24af5de/README.md) on this branch. The HTML Playwright report and screenshots remain generated CI artifacts and are not checked into Git.
