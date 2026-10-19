@@ -12,12 +12,13 @@ that candidate's evidence or full-assignment completion.
 
 ## Current inspection candidate — 2026-10-19
 
-The current `inspection` SHA is `e5df1a7aff91b9d12e4b5cb5702fb37032793a2e`.
+The current `inspection` SHA is `91cbcaac635d9d2f8ea20443f7fa1fce77facc83`.
 PRs #109–#112, #114 and #116 are merged there; `main` remains separate. The
-exact-SHA hosted Actions run reports failed jobs, but the API shows no runner
-assignment and no executed steps; a representative log fetch returned an
-account egress-limit error. Treat hosted verification as unavailable and
-undetermined, not as a code pass or a reproduced code failure. See the
+exact-SHA hosted Actions run and the immediately preceding run both report
+failed jobs, but the API shows no runner assignment and no executed steps; a
+representative log fetch returned an account egress-limit error. Treat hosted
+verification as unavailable and undetermined, not as a code pass or a
+reproduced code failure. See the
 [release-plan hosted-runner follow-up](PRODUCT_RELEASE_PLAN.md#inspection-branch-and-hosted-runner-follow-up--2026-10-19).
 
 The preceding local verification of PR #116 on the candidate reported 697
