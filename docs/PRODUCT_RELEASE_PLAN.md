@@ -34,6 +34,26 @@ verification, retained-backup restore, hosted CI, and independent operator and
 founder acceptance are still open. This increment does not mark the product
 production-ready or authorize promotion to `main`.
 
+## Inspection-only branch consolidation — 2026-10-19
+
+The requested branch set was consolidated through squash merges into
+`inspection`; the public screenshot's PRs #109–#112 and the runtime/access/
+billing increment in PR #114 are merged there. PR #114's hosted jobs did not
+start because GitHub reported failed recent account payments or an exceeded
+Actions spending limit. Its exact candidate passed the full local backend suite
+before merge. The branch-protection/ruleset API remains unavailable for this
+private repository, so a merge is not evidence of enforced branch protection.
+
+`main` was not changed: it remains at
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`, while `inspection` is at
+`aa93a10b2b5ea873cca0448864fcf000d17d0b0a`. A separate open PR #115 still
+targets `main` from `codex/security-governance-baseline`. That branch is not
+part of the screenshot set and its comparison against the existing inspection
+versions weakens established privacy, review and contribution safeguards; it
+was not retargeted, merged, closed or deleted. Resolve that independent PR
+separately, preserving the rule that only Nicolai promotes reviewed
+`inspection` work to `main`.
+
 ## Public website language continuity — 2026-10-15
 
 The landing page provides a visible EN/NL language switch and localized page

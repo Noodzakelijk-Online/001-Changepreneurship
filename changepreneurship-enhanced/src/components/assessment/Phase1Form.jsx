@@ -12,8 +12,11 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import { CheckCircle, Check, ArrowLeft, ArrowRight, ChevronDown, AlertTriangle, ShieldAlert, Zap, ClipboardList, Users, RefreshCw, Cloud, Lightbulb, Clock } from 'lucide-react'
 import { Link } from 'react-router'
+import { useI18n } from '../../contexts/I18nContext.jsx'
+import UnsavedDraftGuard from '../layout/UnsavedDraftGuard.jsx'
 import apiService from '../../services/api'
 import { readinessStatusLabel } from '../../lib/readinessStatus.js'
+import { phase1Progress, phase1ResultDestination, phase1ReviewAnswer } from './phase1GuidedExperience.js'
 import {
   BURNOUT_SIGNAL_OPTIONS,
   LIFE_CHAOS_SIGNAL_OPTIONS,
@@ -276,6 +279,24 @@ function BooleanQuestionGroup({ id, legend, description, value, onChange }) {
 
 // ─── Result screen ─────────────────────────────────────────────────────────────
 
+const ROUTE_STYLE = {
+  CONTINUE: { badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
+  STABILIZE: { badge: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30' },
+  HARD_STOP: { badge: 'bg-red-500/15 text-red-300 border-red-500/30' },
+  LOW_CAPITAL: { badge: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
+  OPERATIONS_CLEANUP: { badge: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
+  IMPACT_SOCIAL: { badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
+  DEEP_TECH: { badge: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' },
+  DEBT_CONSCIOUS: { badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
+  CORPORATE_TRANSITION: { badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+  ACCELERATE: { badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
+}
+
+const STATUS_COLORS = {
+  Strong: 'text-emerald-400', Adequate: 'text-sky-400', Watch: 'text-yellow-400',
+  'Soft Block': 'text-orange-400', 'Hard Block': 'text-red-400', 'Hard Stop': 'text-red-500',
+}
+
 function ResultScreen({ result, onContinue }) {
   const { locale } = useI18n()
   const nl = locale === 'nl'
@@ -284,8 +305,10 @@ function ResultScreen({ result, onContinue }) {
   const recommendation = matrix.operating_recommendation || result?.ai_narrative?.next_step_explanation || ''
   const activeBlockers = result?.active_blockers || []
   const firstAction = result?.first_action || null
-  const route = result?.recommended_route
+  const route = result?.recommended_route || 'CONTINUE'
   const destination = phase1ResultDestination(result)
+  const style = ROUTE_STYLE[route] || ROUTE_STYLE.CONTINUE
+  const aiNarrative = result?.ai_narrative?.narrative || ''
   const routeLabels = {
     CONTINUE: nl ? 'Verder opbouwen' : 'Continue building',
     STABILIZE: nl ? 'Eerst ruimte creëren' : 'Stabilize first',
@@ -333,7 +356,7 @@ function ResultScreen({ result, onContinue }) {
       <div className={`rounded-xl border p-5 ${style.badge}`}>
         <div className="flex items-center gap-3 mb-2">
           <span className={`text-xs font-bold uppercase tracking-widest px-2 py-0.5 rounded border ${style.badge}`}>
-            {route}
+            {routeLabels[route] || route}
           </span>
           <span className="text-white font-semibold text-sm">Recommended Path</span>
         </div>
@@ -394,7 +417,7 @@ function ResultScreen({ result, onContinue }) {
           <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Founder Health Snapshot</h3>
           {dimEntries.map(([key, d]) => (
             <div key={key} className="flex items-center justify-between">
-              <span className="text-sm text-gray-300">{DIM_LABELS[key] || key.replace(/_/g, ' ')}</span>
+              <span className="text-sm text-gray-300">{dimensionLabels[key] || key.replace(/_/g, ' ')}</span>
               <span className={`text-xs font-medium ${STATUS_COLORS[d.status_label] || STATUS_COLORS[d.level] || 'text-gray-400'}`}>
                 {d.status_label || readinessStatusLabel(d.level)}
               </span>
@@ -447,13 +470,19 @@ function ResultScreen({ result, onContinue }) {
       {/* CTA */}
       <div className="space-y-3">
         <button
-          onClick={onContinue}
+          onClick={() => onContinue(destination)}
           className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-cyan-500 hover:bg-cyan-400 text-black font-bold rounded-xl transition-colors text-sm"
         >
-          Continue to Phase 2: Idea Discovery
+          {destination === '/prepare'
+            ? (nl ? 'Bekijk eerst je voorbereiding' : 'Review your preparation first')
+            : destination === '/dashboard'
+              ? (nl ? 'Open je venture-overzicht' : 'Open your venture overview')
+              : (nl ? 'Verder naar fase 2: Idee ontdekken' : 'Continue to Phase 2: Idea Discovery')}
           <ArrowRight className="w-4 h-4" />
         </button>
-        <p className="text-center text-xs text-gray-600">Phase 2 is now unlocked in your dashboard</p>
+        <p className="text-center text-xs text-gray-600">
+          {nl ? 'Je volgende stap blijft afhankelijk van je routeadvies.' : 'Your next step still depends on your route guidance.'}
+        </p>
       </div>
     </div>
   )
@@ -664,9 +693,9 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
     finally { actionInFlight.current = false; setLoading(false) }
   }
 
-  if (result) return <ResultScreen result={result} onContinue={() => {
-    if (onContinueToNextPhase) onContinueToNextPhase()
-    else navigate('/assessment/idea-discovery')
+  if (result) return <ResultScreen result={result} onContinue={destination => {
+    if (onContinueToNextPhase) onContinueToNextPhase(destination)
+    else navigate(destination)
   }} />
 
   return <section className="cp-guided-assessment cp-phase1" aria-label={nl ? 'Jouw vertrekpunt' : 'Your starting point'} aria-busy={busy}>
@@ -947,8 +976,6 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
             />
           </div>
         )}
-      </div>
-
           </fieldset>
           {current.hint && <details className="cp-guided-help" key={current.id + '-hint'}><summary><ChevronDown size={18} aria-hidden="true" />{nl ? 'Waarom vragen we dit?' : 'Why do we ask this?'}</summary><p>{current.hint}</p></details>}
           <details className="cp-guided-question-jump"><summary>{nl ? 'Een eerder antwoord bekijken' : 'Review an earlier answer'}</summary><div>{STEPS.map((item, index) => <button className="cp-guided-question-number" type="button" key={item.id} disabled={busy || index > furthestStep} aria-current={index === step ? 'step' : undefined} aria-label={(nl ? 'Vraag ' : 'Question ') + (index + 1) + ': ' + item.title} onClick={() => visitQuestion(index)}>{isPhase1StepAnswered(item, formData) ? <Check size={17} aria-hidden="true" /> : index + 1}</button>)}</div></details>

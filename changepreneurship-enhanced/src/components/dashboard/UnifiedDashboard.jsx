@@ -1,12 +1,13 @@
-import React, { useCallback, useState, useEffect } from 'react'
+import React, { useCallback, useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../contexts/AuthContext'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P1
 import { useI18n } from '../../contexts/I18nContext'
 import useDashboardData from '../../hooks/useDashboardData'
 import { getEvidenceReviewSummary } from './evidenceReviewSummary.js'
-import { phaseIdToSlug, resolveActionPath } from '../../lib/assessmentPhases'
+import { resolveActionPath } from '../../lib/assessmentPhases'
 import { macroDimensionLabel } from '../../lib/macroDimensionLabels.js'
+import { displayText } from '../../lib/experienceNavigation.js'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
 import { Progress } from '../ui/progress'
 import { Badge } from '../ui/badge'
@@ -689,8 +690,9 @@ function DashboardDataFailureNotice({ error, failedSources, fullFailure = false,
 }
 
 const UnifiedDashboard = () => {
-  const { t } = useI18n()
-  const { user, isAuthenticated } = useAuth()
+  const { t, locale } = useI18n()
+  const text = (nl, en) => displayText(locale, nl, en)
+  const { user } = useAuth()
   const {
     metrics,
     profile,
@@ -705,7 +707,7 @@ const UnifiedDashboard = () => {
     hasData,
   } = useDashboardData()
   // Sprint P1: single source of truth from VentureStateContext
-  const { ventureState, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary, refresh: refreshVentureState } = useVentureState()
+  const { ventureState, isLoading: ventureLoading, gatesLoading, phaseGates, blockers, nextAction, missingEvidence, staleEvidence, deliverables, ventureMode, phaseSummary, refresh: refreshVentureState } = useVentureState()
   const [pendingActions, setPendingActions] = useState(null)
   const handlePendingActionsChange = useCallback((actions) => {
     setPendingActions(Array.isArray(actions) ? actions : [])
@@ -749,8 +751,13 @@ const UnifiedDashboard = () => {
   
   // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
   const completedPhasesCount = phaseSummary?.validated_complete_count ?? metrics?.completed_phases ?? 0
+  const hasHardBlock = blockers?.some(blocker => blocker.type === 'HARD_BLOCK') || false
+  const gatesLoaded = Object.keys(phaseGates).length > 0 && !gatesLoading
+  const actionTitle = nextAction?.message || text('Je venture heeft nog geen bevestigde volgende stap.', 'Your venture has no confirmed next step yet.')
+  const nextStage = { id: nextAction?.phase_id || nextAction?.phase || nextAction?.phase_slug }
+  const nextPath = resolveActionPath(nextAction, null)
 
-  return <div className="cp-page cp-dashboard">
+  if (hasData) return <div className="cp-page cp-dashboard">
     <header className="cp-page-heading">
       <div><h1>{text('Jouw venture, stap voor stap.', 'Your venture, step by step.')}</h1><p>{text('Houd het overzicht. Werk aan wat nu belangrijk is.', 'Keep the bigger picture. Focus on what matters now.')}</p>{ventureState?.venture_name && <span className="text-sm text-muted-foreground">{ventureState.venture_name}</span>}</div>
       <div className="cp-page-actions">
@@ -783,8 +790,8 @@ const UnifiedDashboard = () => {
           <p><BarChart3 size={24} aria-hidden="true" />{text('Een concrete volgende stap', 'A concrete next step')}</p>
         </section>
       </div>
-    )
-  }
+      </>}
+    </div>
 
   if (!loading && !hasData && hasFailedSources) {
     return (
@@ -856,7 +863,7 @@ const UnifiedDashboard = () => {
               </Button>
             </div>
           </div>
-        </section>
+        </div>
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-4">
@@ -1016,8 +1023,8 @@ const UnifiedDashboard = () => {
           </div>
         </details>
       </div>
-    </>}
   </div>
+  )
 }
 
 export default UnifiedDashboard

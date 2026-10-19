@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Coins, ReceiptText, WalletCards } from "lucide-react";
 import apiService from "../services/api.js";
 import { formatReceiptCost } from "../lib/billingAmounts.js";
-import { isBillingSnapshot } from "../lib/billingSnapshot.js";
 
 const euros = (value) => new Intl.NumberFormat("en-IE", {
   style: "currency", currency: "EUR", minimumFractionDigits: 2,
@@ -66,7 +65,6 @@ export default function BillingPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const session = apiService.captureSession();
     apiService.get("/v1/billing/usage", { signal: controller.signal })
       .then((response) => {
         if (response?.success) {
@@ -80,6 +78,13 @@ export default function BillingPage() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [loadAttempt]);
+
+  const retryUsage = () => {
+    setLoadError(false);
+    setError(null);
+    setLoading(true);
+    setLoadAttempt((attempt) => attempt + 1);
+  };
 
   useEffect(() => {
     apiService.get("/v1/credits/institutional-verification")
