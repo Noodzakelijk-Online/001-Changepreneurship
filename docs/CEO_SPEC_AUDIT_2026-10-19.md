@@ -71,14 +71,15 @@ are implemented on the inspection candidate:
   25-family taxonomy, validated Phase 2 persistence and required UI selection
   are present. Focused tests cover taxonomy, persistence, validation, and UI.
 
-Verification on `bd57c14437de892a8c0e5160897892403dfc3f75`: **24 backend
-tests passed** (`test_readiness_message_contracts.py`,
-`test_deliverable_status_taxonomy.py`, `test_sector_taxonomy.py`, and
-`test_phase2_idea_service.py`) and **8 frontend tests passed** (deliverable
-taxonomy and Phase 2 submission). Existing `datetime.utcnow()` deprecation
-warnings remain. These focused regressions support closing #52, #55, #59, and
-#61 as completed on inspection; they do not establish hosted CI or production
-acceptance.
+Verification against code at `636e5ede2411f4644defb9996e127bb3e05113f4`
+(documentation-only changes since the prior code candidate): **31 backend
+tests passed** across readiness-message contracts, deliverable-status
+taxonomy, sector taxonomy, Phase 2 persistence, migration-chain inclusion, and
+canonical sector selection/rejection; **11 frontend tests passed** across
+readiness labels, deliverable status, and Phase 2 submission. Existing
+`datetime.utcnow()` deprecation warnings remain. These focused regressions
+support closing #52, #55, #59, and #61 as completed on inspection; they do not
+establish hosted CI or production acceptance.
 
 ## Candidate verification and limits
 
