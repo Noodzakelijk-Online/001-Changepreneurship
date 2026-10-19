@@ -28,6 +28,20 @@ from src.services.personal_cache_service import PersonalCacheState
 from src.utils import redis_client
 
 
+def _numeric_balance(user_id):
+    """Return exact account amounts for financial invariance assertions."""
+    account = ai_routes.credit_service.get_or_create_account(user_id)
+    return {
+        'balance': Fraction(account.balance),
+        'monthly_spend': Fraction(account.monthly_spend),
+        'monthly_cap': (
+            Fraction(account.monthly_cap)
+            if account.monthly_cap is not None
+            else None
+        ),
+    }
+
+
 @pytest.fixture(autouse=True)
 def _explicitly_approve_metered_insights_in_legacy_scenarios(monkeypatch):
     """Keep provider-failure tests focused on post-approval behavior.

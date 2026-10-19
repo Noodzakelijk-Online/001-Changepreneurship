@@ -12,6 +12,7 @@ monthly cap — no hidden meter, no surprise debt.
 from __future__ import annotations
 
 from datetime import datetime
+from fractions import Fraction
 import hashlib
 import math
 import time
@@ -56,11 +57,15 @@ def _roll_monthly_cycle(account: CreditAccount, now: datetime | None = None) -> 
         return
 
     account.cycle_started_at = month_start
-    account.monthly_spend = (
-        db.session.query(db.func.coalesce(db.func.sum(CreditLedgerEntry.billed_credits), 0))
+    ledger_amounts = (
+        db.session.query(CreditLedgerEntry.billed_credits)
         .filter_by(account_id=account.id, status=STATUS_CHARGED)
         .filter(CreditLedgerEntry.created_at >= month_start)
-        .scalar()
+        .all()
+    )
+    account.monthly_spend = sum(
+        (exact_amount(amount) for (amount,) in ledger_amounts),
+        Fraction(0),
     )
 
 
@@ -294,7 +299,7 @@ def estimate_credits(
     *,
     user_id: int | None = None,
     markup_multiplier: float | None = None,
-) -> int:
+) -> Fraction:
     if markup_multiplier is None:
         markup_multiplier = (
             markup_multiplier_for_user(user_id)
@@ -490,6 +495,8 @@ def charge(
     else:
         # Validate cost before account creation.
         billed_credits_for(actual_cost_eur)
+    precise_cost = exact_amount(actual_cost_eur)
+    approximate_cost = float(precise_cost)
     markup_multiplier = current_multiplier
     account = get_or_create_account(user_id, for_update=True)
     credits_needed = billed_credits_for(actual_cost_eur, markup_multiplier)
@@ -799,11 +806,12 @@ def settle_quote(
         raise ValueError("Actual token usage must not be negative")
     if isinstance(actual_cost_eur, bool):
         raise ValueError("Actual usage cost must be finite and non-negative")
+    precise_cost = exact_amount(actual_cost_eur)
     actual_credits = billed_credits_for(
-        actual_cost_eur,
+        precise_cost,
         float(entry.markup_multiplier or MARKUP_MULTIPLIER),
     )
-    actual_cost_eur = float(actual_cost_eur)
+    actual_cost_eur = float(precise_cost)
     if not math.isfinite(actual_cost_eur) or actual_cost_eur < 0:
         raise ValueError("Actual usage cost must be finite and non-negative")
     if input_tokens > entry.input_tokens or output_tokens > entry.output_tokens:

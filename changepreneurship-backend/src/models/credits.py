@@ -91,22 +91,21 @@ def public_credit_description(description: str | None) -> str | None:
 def billed_credits_for(
     actual_cost_eur: float,
     markup_multiplier: float = MARKUP_MULTIPLIER,
-) -> int:
+) -> Fraction:
     """Convert attributable EUR cost to credits with deterministic rounding.
 
-    Exact zero remains free.  Every positive finite provider cost consumes at
-    least one credit so small calls cannot silently bypass metering.  String
-    conversion avoids importing binary-float artifacts into the commercial
-    rounding boundary.
+    Exact zero remains free. Positive costs are billed proportionally, without
+    imposing a minimum whole-credit charge. Fraction arithmetic preserves the
+    exact decimal input across the pricing boundary.
     """
     if isinstance(markup_multiplier, bool):
         raise ValueError('Markup multiplier is not an approved pricing tier')
     try:
-        multiplier = Decimal(str(markup_multiplier))
-    except (DecimalException, TypeError, ValueError) as exc:
+        multiplier = exact_amount(markup_multiplier)
+    except (TypeError, ValueError) as exc:
         raise ValueError('Markup multiplier is not an approved pricing tier') from exc
-    if not multiplier.is_finite() or multiplier not in {
-        Decimal(str(value)) for value in ALLOWED_MARKUP_MULTIPLIERS
+    if multiplier not in {
+        exact_amount(value) for value in ALLOWED_MARKUP_MULTIPLIERS
     }:
         raise ValueError('Markup multiplier is not an approved pricing tier')
     if isinstance(actual_cost_eur, bool):
@@ -121,19 +120,16 @@ def billed_credits_for(
         raise ValueError('Actual usage cost must be finite and non-negative')
     if cost == 0:
         return 0
-    try:
-        raw_credits = (
-            cost * multiplier
-            / Decimal(str(CREDIT_VALUE_EUR))
+    credits = cost * multiplier / exact_amount(CREDIT_VALUE_EUR)
+    if multiplier == exact_amount(LEGACY_INSTITUTIONAL_MARKUP_MULTIPLIER):
+        # Historical quotes under the retired rate were settled in whole
+        # credits. Preserve that contract only for those stored snapshots;
+        # current 2.5x pricing remains exact and proportional.
+        return Fraction(
+            (credits.numerator + credits.denominator - 1) // credits.denominator,
+            1,
         )
-        rounded = int(
-            raw_credits.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
-        )
-    except (DecimalException, OverflowError, ValueError) as exc:
-        raise ValueError(
-            'Actual usage cost must be finite and non-negative'
-        ) from exc
-    return max(1, rounded)
+    return credits
 
 
 class InstitutionalVerificationRequest(db.Model):
@@ -197,20 +193,20 @@ class CreditAccount(db.Model):
 
     id            = db.Column(db.Integer, primary_key=True)
     user_id       = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, unique=True, index=True)
-    balance       = db.Column(db.Integer, nullable=False, default=0)
-    monthly_cap   = db.Column(db.Integer, nullable=True)  # None = no cap
+    balance       = db.Column(ExactAmount(), nullable=False, default=0)
+    monthly_cap   = db.Column(ExactAmount(), nullable=True)  # None = no cap
     monthly_cap_user_set = db.Column(db.Boolean, nullable=False, default=False)
-    monthly_spend = db.Column(db.Integer, nullable=False, default=0)
+    monthly_spend = db.Column(ExactAmount(), nullable=False, default=0)
     cycle_started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     created_at    = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at    = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     def to_dict(self) -> dict:
         return {
-            'balance': self.balance,
-            'monthly_cap': self.monthly_cap,
+            'balance': public_amount(self.balance),
+            'monthly_cap': public_amount(self.monthly_cap),
             'monthly_cap_user_set': self.monthly_cap_user_set,
-            'monthly_spend': self.monthly_spend,
+            'monthly_spend': public_amount(self.monthly_spend),
             'cycle_started_at': self.cycle_started_at.isoformat() if self.cycle_started_at else None,
         }
 
@@ -458,9 +454,13 @@ class CreditLedgerEntry(db.Model):
     model            = db.Column(db.String(160), nullable=True)
     payment_provider = db.Column(db.String(40), nullable=True)
     provider_reference = db.Column(db.String(255), nullable=True, unique=True, index=True)
-    billed_credits   = db.Column(db.Integer, nullable=False, default=0)
+    billed_credits   = db.Column(ExactAmount(), nullable=False, default=0)
     markup_multiplier = db.Column(db.Numeric(4, 2), nullable=False, default=MARKUP_MULTIPLIER)
-    reversed_credits = db.Column(db.Integer, nullable=False, default=0)
+    reversed_credits = db.Column(ExactAmount(), nullable=False, default=0)
+    reversal_calculation_version = db.Column(
+        db.String(32), nullable=False, default=REVERSAL_LEGACY,
+        server_default=REVERSAL_LEGACY,
+    )
     reversed_amount_cents = db.Column(db.Integer, nullable=False, default=0)
     balance_after    = db.Column(ExactAmount(), nullable=False)
     status           = db.Column(db.String(20), nullable=False, default=STATUS_CHARGED)
@@ -497,9 +497,9 @@ class CreditLedgerEntry(db.Model):
             'model': self.model,
             'payment_provider': self.payment_provider,
             'provider_reference': self.provider_reference,
-            'billed_credits': self.billed_credits,
+            'billed_credits': public_amount(self.billed_credits),
             'markup_multiplier': float(self.markup_multiplier or MARKUP_MULTIPLIER),
-            'reversed_credits': self.reversed_credits,
+            'reversed_credits': public_amount(self.reversed_credits),
             'reversed_amount_eur': self.reversed_amount_cents / 100,
             'net_credited_credits': (
                 public_amount(purchased_credits - self.reversed_credits)

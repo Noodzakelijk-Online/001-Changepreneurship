@@ -2,9 +2,9 @@ name: Container images
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, inspection]
   push:
-    branches: [main]
+    branches: [main, inspection]
 
 permissions:
   contents: read

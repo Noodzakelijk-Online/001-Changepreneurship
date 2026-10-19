@@ -10,6 +10,21 @@ plus bounded Builder-loading/recovery work.
 The dated architecture increment below is historical, not a replacement for
 that candidate's evidence or full-assignment completion.
 
+## Current local increment — 2026-10-19
+
+The backend imports successfully with the resource blueprint registered once.
+The private project-resource API is denied without a verified immutable-ID
+allowlist and private catalogue file; configured synthetic IDs/catalogues pass
+the focused access tests. Full backend verification on Python 3.12 passes
+**6,256 tests**, with **75 skipped** and **42 subtests passed**. The credit
+calculation/storage/receipt selection passes **201/201**, and the
+provider-failure suite passes **120/120**. `git diff --check` passes.
+
+This is local repository evidence only. Hosted PR checks have not yet run for
+this candidate; the skipped tests, PostgreSQL/retained-backup/operator proofs,
+live account-ID verification, external service permissions, deployment,
+independent user acceptance, and full 44-component scope remain separate gates.
+
 ## Current local increment — 2026-10-14
 
 ### People, environment and intended impact — 2026-10-14

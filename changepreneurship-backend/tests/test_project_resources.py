@@ -21,10 +21,11 @@ def _session_for(client, username):
     db.session.add(session)
     db.session.commit()
     client.set_cookie("session_token", session.session_token)
+    return user.id
 
 
 def _catalogue(**overrides):
-    item = {
+    return [{
         "id": "business-plan",
         "title": "Changepreneurship business plan",
         "description": "Current strategy and operating plan.",
@@ -32,9 +33,14 @@ def _catalogue(**overrides):
         "kind": "Google Docs",
         "status": "current",
         "url": "https://docs.google.com/document/d/example/edit",
-    }
-    item.update(overrides)
-    return json.dumps([item])
+    } | overrides]
+
+
+def _configure_private_catalogue(monkeypatch, tmp_path, allowed_ids):
+    catalogue_path = tmp_path / "project-resources.json"
+    catalogue_path.write_text(json.dumps(_catalogue()), encoding="utf-8")
+    monkeypatch.setenv("CHANGEPRENEURSHIP_RESOURCE_USER_IDS", allowed_ids)
+    monkeypatch.setenv("CHANGEPRENEURSHIP_RESOURCE_CATALOGUE", str(catalogue_path))
 
 
 def test_project_resources_requires_a_valid_session(client):
@@ -44,10 +50,16 @@ def test_project_resources_requires_a_valid_session(client):
     assert "resources" not in response.get_json()
 
 
-def test_project_resources_restricts_access_to_exact_configured_username(app, client, monkeypatch):
-    monkeypatch.setenv("PROJECT_RESOURCES_ALLOWED_USERNAMES", "Noodzakelijk Online")
-    monkeypatch.setenv("PROJECT_RESOURCES_CATALOG_JSON", _catalogue())
-    _session_for(client, "another founder")
+def test_project_resources_is_registered_once(app):
+    routes = [rule for rule in app.url_map.iter_rules() if rule.rule == "/api/v1/project-resources"]
+
+    assert len(routes) == 1
+
+
+def test_project_resources_is_closed_without_verified_id_allowlist(client, monkeypatch):
+    monkeypatch.delenv("CHANGEPRENEURSHIP_RESOURCE_USER_IDS", raising=False)
+    monkeypatch.delenv("CHANGEPRENEURSHIP_RESOURCE_CATALOGUE", raising=False)
+    _session_for(client, "Noodzakelijk Online")
 
     response = client.get("/api/v1/project-resources")
 
@@ -55,10 +67,11 @@ def test_project_resources_restricts_access_to_exact_configured_username(app, cl
     assert "resources" not in response.get_json()
 
 
-def test_project_resources_returns_only_validated_catalogue_without_caching(app, client, monkeypatch):
-    monkeypatch.setenv("PROJECT_RESOURCES_ALLOWED_USERNAMES", "Noodzakelijk Online")
-    monkeypatch.setenv("PROJECT_RESOURCES_CATALOG_JSON", _catalogue())
-    _session_for(client, "Noodzakelijk Online")
+def test_project_resources_returns_private_catalogue_for_configured_immutable_id(
+    app, client, monkeypatch, tmp_path
+):
+    user_id = _session_for(client, "Noodzakelijk Online")
+    _configure_private_catalogue(monkeypatch, tmp_path, str(user_id))
 
     response = client.get("/api/v1/project-resources")
 
@@ -68,34 +81,38 @@ def test_project_resources_returns_only_validated_catalogue_without_caching(app,
     assert "Cookie" in response.headers["Vary"]
 
 
-def test_project_resources_default_owner_allow_list_serves_curated_catalogue(client, monkeypatch):
-    monkeypatch.delenv("PROJECT_RESOURCES_ALLOWED_USERNAMES", raising=False)
-    monkeypatch.delenv("PROJECT_RESOURCES_CATALOG_JSON", raising=False)
-    _session_for(client, "Noodzakelijk Online")
-
-    response = client.get("/api/v1/project-resources")
-
-    assert response.status_code == 200
-    ids = {item["id"] for item in response.get_json()["resources"]}
-    assert {"business-plan", "financial-model", "project-intranet", "source-repository"} <= ids
-
-
-def test_project_resources_owner_match_is_exact(client, monkeypatch):
-    monkeypatch.setenv("PROJECT_RESOURCES_ALLOWED_USERNAMES", "Noodzakelijk Online")
-    _session_for(client, "noodzakelijk online")
+def test_project_resources_denies_user_id_not_on_allowlist(client, monkeypatch, tmp_path):
+    allowed_id = _session_for(client, "Noodzakelijk Online")
+    monkeypatch.setenv("CHANGEPRENEURSHIP_RESOURCE_USER_IDS", str(allowed_id + 1))
+    catalogue_path = tmp_path / "project-resources.json"
+    catalogue_path.write_text(json.dumps(_catalogue()), encoding="utf-8")
+    monkeypatch.setenv("CHANGEPRENEURSHIP_RESOURCE_CATALOGUE", str(catalogue_path))
 
     response = client.get("/api/v1/project-resources")
 
     assert response.status_code == 403
+    assert "resources" not in response.get_json()
 
 
-def test_project_resources_fails_closed_when_catalogue_is_missing_or_invalid(client, monkeypatch):
-    monkeypatch.setenv("PROJECT_RESOURCES_ALLOWED_USERNAMES", "Noodzakelijk Online")
-    _session_for(client, "Noodzakelijk Online")
+def test_project_resources_fails_closed_when_private_catalogue_is_missing(client, monkeypatch):
+    user_id = _session_for(client, "Noodzakelijk Online")
+    monkeypatch.setenv("CHANGEPRENEURSHIP_RESOURCE_USER_IDS", str(user_id))
+    monkeypatch.delenv("CHANGEPRENEURSHIP_RESOURCE_CATALOGUE", raising=False)
 
-    for value in ("not-json", _catalogue(url="http://docs.google.com/document/d/example"),
-                  _catalogue(url="https://example.com/private")):
-        monkeypatch.setenv("PROJECT_RESOURCES_CATALOG_JSON", value)
-        response = client.get("/api/v1/project-resources")
-        assert response.status_code == 503
-        assert "resources" not in response.get_json()
+    response = client.get("/api/v1/project-resources")
+
+    assert response.status_code == 503
+    assert "resources" not in response.get_json()
+
+
+def test_project_resources_fails_closed_when_private_catalogue_is_invalid(client, monkeypatch, tmp_path):
+    user_id = _session_for(client, "Noodzakelijk Online")
+    monkeypatch.setenv("CHANGEPRENEURSHIP_RESOURCE_USER_IDS", str(user_id))
+    catalogue_path = tmp_path / "project-resources.json"
+    catalogue_path.write_text(json.dumps(_catalogue(url="https://example.com/private")), encoding="utf-8")
+    monkeypatch.setenv("CHANGEPRENEURSHIP_RESOURCE_CATALOGUE", str(catalogue_path))
+
+    response = client.get("/api/v1/project-resources")
+
+    assert response.status_code == 503
+    assert "resources" not in response.get_json()

@@ -1,8 +1,38 @@
 # Product, website and business-plan alignment
 
-Updated 2026-10-15: recovered instructions remain active. Status: in progress,
+Updated 2026-10-19: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
+
+## Runtime, access and billing integrity — 2026-10-19
+
+The current local candidate repairs a duplicate Flask blueprint registration
+that prevented application startup, and aligns the project-resource endpoint
+with its documented fail-closed boundary: only an explicitly configured
+immutable user ID can read an existing privately mounted catalogue. No live ID
+or catalogue was added, so the endpoint remains closed by default. CI,
+compliance and container-scan workflows now include `inspection`; container
+publication remains explicitly limited to `main`.
+
+The exact-usage model and service now match the already-present exact-value
+migrations. Credit estimation, account/ledger values, signed approval quotes,
+monthly totals, settlement and reversal receipts preserve exact decimal values
+and serialize founder-facing amounts consistently. The retired 1.75x quote
+retains its historical whole-credit settlement behavior. A stale migration-head
+guard and missing numeric-balance test helper were also corrected.
+
+Local verification on Python 3.12: full backend suite **6,256 passed, 75
+skipped, 42 subtests passed**; focused resource/billing/AI-failure suites also
+passed; `git diff --check` passed. The skipped tests and existing UTC-naive
+datetime deprecations remain visible; this local run is not hosted CI, live
+PostgreSQL/operator acceptance, deployment proof or production approval.
+
+The broader release remains in progress: component-level evidence and
+knowledge coverage, source completeness, the authoritative Phase 7/8 decision,
+privacy/legal approvals, intended deployment and immutable owner-ID
+verification, retained-backup restore, hosted CI, and independent operator and
+founder acceptance are still open. This increment does not mark the product
+production-ready or authorize promotion to `main`.
 
 ## Public website language continuity — 2026-10-15
 
