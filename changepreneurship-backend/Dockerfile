@@ -1,20 +1,20 @@
 # Resolve the locked runtime wheel set separately so build tooling and test
 # dependencies cannot leak into the production image.
-FROM python:3.15.0-alpine3.24@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2 AS wheels
+FROM python:3.12.15-alpine3.24@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4 AS wheels
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
 
 WORKDIR /build
-COPY requirements.txt constraints-py315.txt ./
-RUN python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt && \
+COPY requirements.txt constraints-py312.txt ./
+RUN python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
     python -m pip wheel \
         --only-binary=:all: \
         --wheel-dir /wheels \
         pip==26.2.1 -r requirements.txt \
-        -c constraints-py315.txt
+        -c constraints-py312.txt
 
-FROM python:3.15.0-alpine3.24@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2 AS app-runtime
+FROM python:3.12.15-alpine3.24@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4 AS app-runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -34,12 +34,12 @@ RUN apk add --no-cache \
 
 WORKDIR /app
 
-COPY requirements.txt constraints-py315.txt ./
+COPY requirements.txt constraints-py312.txt ./
 COPY --from=wheels /wheels /wheels
 RUN PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
-    python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt && \
+    python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
     PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
-    python -m pip install -r requirements.txt -c constraints-py315.txt && \
+    python -m pip install -r requirements.txt -c constraints-py312.txt && \
     rm -rf /wheels
 
 # Create non-root user for security

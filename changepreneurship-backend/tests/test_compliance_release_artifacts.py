@@ -55,7 +55,7 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         "nginx:1.31-alpine-slim@sha256:1c6f9a6ebf234291f397dad90ce3c65099656f629532b584b16c8650f4684a69",
         "node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5",
         "postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873",
-        "python:3.15.0-alpine3.24@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2",
+        "python:3.12.15-alpine3.24@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4",
         "redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84",
         "redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0",
     }
@@ -236,7 +236,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         "architecture": "x86_64",
         "libc": {"name": "musl", "version": "1.2.6"},
         "os_release": {"id": "alpine", "version_id": "3.24.1"},
-        "python_version": "3.15.0",
+        "python_version": "3.12.15",
         "release_platform": {
             "os": "linux",
             "architecture": "amd64",
@@ -279,8 +279,8 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
     release_python = {
         **python_runtime,
         "base_image": (
-            "python:3.15.0-alpine3.24@sha256:"
-            "2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2"
+            "python:3.12.15-alpine3.24@sha256:"
+            "1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4"
         ),
         "container_image": "changepreneurship-backend:candidate-a",
         "container_image_id": "sha256:" + "b" * 64,
@@ -289,7 +289,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         release_python,
         node_runtime,
         expected_python_runtime="changepreneurship-backend:candidate-a",
-        expected_python_version_prefix="3.15.",
+        expected_python_version_prefix="3.12.",
         expected_node_version="v26.12.0",
         expected_pnpm_version="12.13.0",
         expected_release_platform="linux/amd64",

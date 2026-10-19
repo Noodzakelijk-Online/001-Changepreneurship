@@ -31,6 +31,23 @@ passed. The release plan remains in progress; hosted CI, supported-runtime,
 PostgreSQL/backup restore, privacy/legal approval, deployment and operator/
 founder acceptance remain open.
 
+### Supported Python container and Phase 3 browser contract — 2026-10-19
+
+The backend Docker build had been pinned to Python 3.15.0 while its locked
+binary-only runtime dependency set did not contain compatible wheels (including
+`pydantic-core` and `brotli`). The runtime image and its wheel-builder stage now
+use the project's supported Python 3.12.15 Alpine image, pinned by digest, with
+the existing `constraints-py312.txt`; the obsolete Python 3.15 constraint file
+was removed. The complete locked runtime wheel set built successfully under
+`--only-binary=:all:`. README, compliance fixture expectations, and dependency
+lock tests now describe that one supported container runtime.
+
+Added a focused `run-e2e.ps1 -Suite phase3` selector and an API-to-venture-profile
+browser contract assertion. The isolated Docker E2E run passed, including the
+Phase 3 verdict display, and the script removed its uniquely named containers,
+network, volumes, and locally built images. `git diff --check` passed. These
+checks do not replace the full test matrix or the unavailable hosted CI checks.
+
 ## Runtime, access and billing integrity — 2026-10-19
 
 The current local candidate repairs a duplicate Flask blueprint registration

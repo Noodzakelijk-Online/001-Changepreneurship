@@ -138,7 +138,7 @@ assets; do not copy its `dist/` directory into the backend.
 
 ### Focused development checks
 
-Backend (Python 3.12 for contributor checks; the container uses Python 3.15):
+Backend (Python 3.12 for contributor checks and the pinned runtime container):
 
 ```powershell
 Set-Location changepreneurship-backend

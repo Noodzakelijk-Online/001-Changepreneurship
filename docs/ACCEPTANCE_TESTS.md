@@ -32,6 +32,16 @@ outreach/sensitive-context/commitment tests (29 backend plus 4 frontend),
 regulated export/review tests (195), and Phase 6 document/workspace tests (5).
 These issue-scoped checks do not substitute for the full release gate suite.
 
+The backend runtime image has now been moved back from Python 3.15.0 to the
+project's supported Python 3.12 line, pinned to Python 3.12.15 Alpine. The
+Python 3.15 binary-only dependency build failed because locked runtime packages
+do not provide compatible wheels; the full locked runtime wheel set built
+successfully on Python 3.12.15. The focused Phase 3 browser contract test also
+passed against the isolated Docker stack, confirming the seeded backend verdict
+is displayed in the venture profile. The isolated stack and its volumes were
+removed after the run. These focused checks do not establish full-system or
+hosted acceptance.
+
 ## Current local increment — 2026-10-19
 
 The backend imports successfully with the resource blueprint registered once.

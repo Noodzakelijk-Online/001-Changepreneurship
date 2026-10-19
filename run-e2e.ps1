@@ -12,6 +12,7 @@
     Which test suite to run:
         all     — full suite (default)
         smoke   — @smoke tagged tests only (fast, ~2 min)
+        phase3  — focused backend-to-UI Phase 3 verdict contract
         phase116 — focused Phase 116 browser acceptance tests
         compat  — focused Chromium, Firefox, and WebKit compatibility smoke
         ci      — @smoke, @phase116, @queue, @critical, @first-value and @compat in one isolated stack
@@ -23,10 +24,11 @@
 .EXAMPLE
     .\run-e2e.ps1
     .\run-e2e.ps1 -Suite smoke
+    .\run-e2e.ps1 -Suite phase3
     .\run-e2e.ps1 -Suite visual -UpdateSnapshots
 #>
 param(
-    [ValidateSet('all', 'smoke', 'phase116', 'compat', 'ci', 'visual')]
+    [ValidateSet('all', 'smoke', 'phase3', 'phase116', 'compat', 'ci', 'visual')]
     [string]$Suite = 'all',
     [switch]$UpdateSnapshots
 )
@@ -191,6 +193,7 @@ try {
     $playwrightCli = 'node node_modules/@playwright/test/cli.js'
     $cmd = switch ($Suite) {
         'smoke'  { "$playwrightCli test --grep @smoke" }
+        'phase3' { "$playwrightCli test tests/data-contract.spec.js --grep phase3" }
         'phase116' { "$playwrightCli test --grep @phase116" }
         'compat' { "$playwrightCli test --config=compat.config.js" }
         'ci' {
@@ -208,6 +211,7 @@ try {
         } elseif ($Suite -ne 'all') {
             $grep = switch ($Suite) {
                 'smoke' { '@smoke' }
+                'phase3' { 'phase3' }
                 'phase116' { '@phase116' }
                 'ci' { '@smoke|@phase116|@queue|@critical|@first-value' }
                 default { '@visual' }
