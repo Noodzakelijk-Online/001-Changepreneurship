@@ -33,7 +33,7 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 | 5. GTM/mentorship | Mentor discovery/ranking exists; provider OAuth, external matching/contact send, and reply/meeting/advice tracking are not connected. Channel attribution/funnel reporting is absent. Business Plan schedules OAuth/channel work for months 6–12, so these are roadmap items, not launch regressions. Related #62/#63/#68. |
 | 6. Outcomes/docs/exports | Longitudinal capture and consent follow-up exist, but the KPI calculator has no production API/report caller. Six audience drafts are temporary UI state and Markdown-only. PDF infrastructure exists; current-head authenticated acceptance remains unverified. Existing #63/#65/#67 remain open for their respective acceptance. The Business Plan §§9.5, 12.2, 15.3–15.4 define Meaningful Action Outcome (MAO) as an approved action executed with verifiable status/response that changes the venture record, and specify an initial target of ≥40% of activated users plus evidence/state-change guardrails. The composite MAO is not yet computed/reported; #118 now tracks the remaining operational definition (activation event, provenance/verification and reliable joins), not a missing target or denominator. |
 | 7. Architecture/privacy | Active versioned user-level Phase-1 and venture-scoped JSON MVP readiness stores are both read/written by adapters/routes; they can diverge. Filed #119 to select canonical ownership and plan provenance-preserving migration. No export/erasure omission was proven. The Venture/VentureRecord split is already tracked; privacy, retention, legal review, and restore drill remain operational gates. |
-| 8. Release/governance | PRs #109–112, #114, #116 merged to `inspection`. PR #113 is a `main`-only deployment wording commit and remains separate. A newer branch `codex/main-runtime-db-current-stable-20261019` has open PR #120 targeting `main`; it changes the supported runtime/dependencies and adds a PostgreSQL 16→18 migration procedure, so it is not folded into inspection or main. Its current checks are failing and the operator restore/cutover is unverified. Old matrix/checkpoint/worklog pages falsely described stale main/detached revisions as current; their pointers are corrected. Hosted Actions failures on the audited inspection head occurred before job steps from account spending/billing limits—not an application test result. |
+| 8. Release/governance | PRs #109–112, #114, #116 merged to `inspection`; PR #113 was a main-only deployment wording change. On 2026-10-20 the relevant runtime commit from PR #120 was consolidated onto `inspection` as `3cb4f4c`; the substantive PG18/runtime work was already present, and the port adds the exact Alpine 3.24.2 labels plus README clarification. PR #120 was closed and its source branch deleted after preserving head `c5e22a4` at an archive tag. `main` was not changed. PR #120 Actions failed before any steps ran, so they provide no code-test result. |
 
 ## Source interpretation
 
@@ -62,17 +62,20 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
   route redirected to auth because no authenticated backend session was
   available. No authenticated UI acceptance is claimed.
 - Backend tests ran in an isolated Python 3.12 virtual environment
-  against this HEAD, using the repository test requirements and in-memory
+  against `b3aedb5` (corrected analytics-test candidate), using the repository test requirements and in-memory
   SQLite fixtures; no database or Compose stack was started. Targeted API
   retention, policy, migration-contract, action-state, and execution-policy
   tests passed (**70 passed**). The first full backend run found a brittle
   analytics test expecting four token checks although all three analytics
   route handlers are authenticated. The test now discovers route handlers
-  and checks each for session verification. On the corrected candidate, the
-  full backend suite passed: **6,274 passed, 75 skipped, 42 subtests passed**.
-  It ran in an isolated Python 3.12 environment with in-memory SQLite
-  fixtures; no database or Compose stack was started. The development-key
-  warning is expected in the test environment, not a production-secret check.
+  and checks each for session verification. The full backend suite passed:
+  **6,274 passed, 75 skipped, 42 subtests passed**. The subsequent `3cb4f4c`
+  commit only changes the pinned Alpine patch label and README wording; its
+  focused compliance/deployment/dependency tests passed (**52 passed**) and
+  `docker compose config --quiet` passed with validation-only environment
+  values. No Docker image build, database, or Compose stack was started. The
+  development-key warning is expected in the test environment, not a
+  production-secret check.
 - Exact-head hosted Actions failed before job steps due the account spending/
   billing limit. No billing setting was changed; CI is unavailable, not passed.
 - Issues #54/#56/#58/#60, #61/#62, #63–#65, #67/#68 and #117–#119 remain open
@@ -82,10 +85,12 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 
 ## Branch evidence
 
-At audit time local and `origin/inspection` were
+At the original audit snapshot, local and `origin/inspection` were
 `57dd0104ebf2594ae5b8f3c4d32e5a149bc711b5`; `origin/main` was
-`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. PR #113 and the newer PR #120
-target `main` and remain separate. PR #120's source branch is preserved pending
-its own failing-check and database-migration review. This audit and any
-resulting push target only `inspection`; promotion to `main` remains a separate
-co-founder-controlled step.
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. The 2026-10-20 follow-up pushed
+`3cb4f4c` to `inspection`; `main` remains at `693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`.
+PR #120 is closed and its original source head is preserved by
+`archive/consolidation-20261020/codex-main-runtime-db-current-stable-20261019`.
+Remote branch cleanup leaves only `inspection` and `main`. Promotion to `main`
+remains a separate co-founder-controlled step. The PostgreSQL restore rehearsal,
+Docker image build, and deployed acceptance remain unverified.
