@@ -49,6 +49,7 @@ from src.models.data_consent_log import (
 )
 from src.utils.limiter import limiter, authenticated_user_or_ip
 from src.utils.operator_safety_stop import AI_PROVIDER, is_capability_stopped
+from src.utils.exact_amount import public_amount
 import logging
 
 logger = logging.getLogger(__name__)
@@ -370,7 +371,7 @@ def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quo
         'input_tokens': usage_quote['input_tokens'],
         'output_tokens': usage_quote['output_tokens'],
         'actual_cost_eur': usage_quote['actual_cost_eur'],
-        'billed_credits': credits,
+        'billed_credits': public_amount(credits),
         'markup_multiplier': markup_multiplier,
         'per_action_cap_id': cap.get('id'),
         'per_action_cap_amount': cap.get('amount'),
@@ -383,7 +384,7 @@ def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quo
         'refresh': force_refresh,
         'expires_in_seconds': INSIGHTS_QUOTE_MAX_AGE_SECONDS,
         'currency': 'EUR',
-        'max_billed_credits': credits,
+        'max_billed_credits': public_amount(credits),
         'markup_multiplier': markup_multiplier,
         'max_billed_price_eur': billed_price_eur,
         'max_actual_cost_eur': usage_quote['actual_cost_eur'],
