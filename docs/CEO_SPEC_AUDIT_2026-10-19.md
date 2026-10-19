@@ -27,7 +27,7 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 | Track | Evidence and disposition |
 |---|---|
 | 1. Brain/components/flow | 44 component records and private knowledge bindings exist. The ignored `next_focus` recommendation is now exposed as an opt-in CTA. Existing phase routing and draft preservation remain. |
-| 2. Readiness/safeguards | 16 founder labels exist in a classifier, but canonical Phase 1 does not call it; profile/response contains no classified founder type. The UI exposes 9 score/level pairs versus 22 source macro-dimensions; further scoring is internal/provisional and not calibrated outcome evidence. Founder-type follow-up is #58; benchmark confidence tiers are #60. Market validity/business model have later-phase gates; no canonical Phase 1 bypass was demonstrated. |
+| 2. Readiness/safeguards | 16 founder labels exist in a classifier, but canonical Phase 1 does not call it; profile/response contains no classified founder type. The UI exposes 9 score/level pairs versus 22 source macro-dimensions; further scoring is internal/provisional and not calibrated outcome evidence. Founder-type follow-up remains #58; #60's benchmark maturity tiers are implemented on inspection, with sample-size and privacy caveats below. Market validity/business model have later-phase gates; no canonical Phase 1 bypass was demonstrated. |
 | 3. Finance/billing | Prepaid credits and individual Stripe Checkout exist. Institutional pooled budgets, invoices, cohort operations, and privacy-safe usage reporting do not. The financial sheet is a planning model, not actual cash, signed financing, or validated runway. No unsupported prices/commitments added; #64/#68 remain. |
 | 4. Actions/consent | Canonical action lifecycle is substantially implemented. Two authenticated legacy MVP POST routes still write policy/outcome records, but the executable API retention manifest explicitly keeps them until canonical policy equivalence and outcome-history visibility are proven. The ADR retires other legacy edit/approve/reject/cancel routes; it does not prove these two prerequisites are met. Filed #117 to track those migration gates; do not tombstone these routes or alter history prematurely. |
 | 5. GTM/mentorship | Mentor discovery/ranking exists; provider OAuth, external matching/contact send, and reply/meeting/advice tracking are not connected. Channel attribution/funnel reporting is absent. Business Plan schedules OAuth/channel work for months 6–12, so these are roadmap items, not launch regressions. Related #62/#63/#68. |
@@ -55,7 +55,7 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 
 ## Backlog reconciliation — 2026-10-20
 
-Focused source and acceptance-test review confirmed six previously open issues
+Focused source and acceptance-test review confirmed seven previously open issues
 are implemented on the inspection candidate:
 
 - **#54:** the agreed 25/20/20/25/10 overperformance verification is scored
@@ -82,6 +82,13 @@ are implemented on the inspection candidate:
   only a non-blocking warning, and the Phase 1 response omits internal
   framework/component details. This is component-record coverage, not a
   calibrated venture-quality or success score.
+- **#60:** benchmark outputs preserve the existing visibility gate of 10;
+  specific cohorts remain Insufficient and disclose no metric below 20, then
+  progress through Directional (20–99), Moderate (100–499), and Strong (500+).
+  Broad/unknown cohorts with at least 20 cases are labelled General; those
+  below 20 remain Insufficient and show no peer metric. These are
+  sample-maturity labels, not statistical confidence
+  intervals or guarantees of representativeness.
 
 Verification against code at `0197d725fe6ad563a1b1d2b30f9f10efa2b768e6`
 (documentation-only commits since the code candidate): **37 backend
@@ -102,6 +109,12 @@ composite behavior, Phase 1 persistence/privacy, and migration round-trip, plus
 **2 frontend tests** confirming founder-friendly labels and that unknown
 internal keys are not exposed. Existing `datetime.utcnow()` deprecation
 warnings remain in the backend tests.
+
+For **#60**, verification on code at
+`0f53c352cb682adffcbb5724d35555b6c8f49020` passed **14 focused backend tests**
+covering threshold boundaries, preservation of the minimum-sample visibility
+gate, safe omission of peer metrics below 20, message labels, sector cohort
+separation, and consent-gated contribution.
 
 ## Candidate verification and limits
 
@@ -128,7 +141,7 @@ warnings remain in the backend tests.
   production-secret check.
 - Exact-head hosted Actions failed before job steps due the account spending/
   billing limit. No billing setting was changed; CI is unavailable, not passed.
-- Issues #58/#60, #62–#65, #67/#68 and #117–#119 remain open for their own
+- Issues #58, #62–#65, #67/#68 and #117–#119 remain open for their own
   implementation/acceptance. Issues #52/#54/#55/#56/#59/#61 are verified
   complete by the 2026-10-20 focused regressions above. Backend exact-head
   regression,
