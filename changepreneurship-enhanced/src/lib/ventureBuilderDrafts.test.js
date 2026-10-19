@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyComposedDraft, applyCoverageToDraft, createComponentDrafts, draftFromComponent,
-  editComponentDraft, failComponentDraft, isBuilderCatalogue, isComponentDraftDirty,
+  editComponentDraft, failComponentDraft, getSuggestedComponent, isBuilderCatalogue, isComponentDraftDirty,
   reconcileComponentDrafts, unsavedComponentCount,
 } from './ventureBuilderDrafts.js'
 
@@ -11,6 +11,16 @@ const component = (id = 'identity', version = 1) => ({
   state: { version, current_state: 'Saved situation', accountable_owner: 'Founder' },
   draft_inputs: { current_state: 'Saved situation', accountable_owner: 'Founder', desired_state: 'Saved outcome' },
   last_result: { status: 'ready_for_review', decision: 'Review the evidence' },
+})
+
+test('recommended next component resolves only to a known, different component', () => {
+  const first = component('first')
+  const second = component('second')
+  assert.equal(getSuggestedComponent([first, second], 'second', 'first'), second)
+  assert.equal(getSuggestedComponent([first, second], 'first', 'first'), null)
+  assert.equal(getSuggestedComponent([first, second], 'missing', 'first'), null)
+  assert.equal(getSuggestedComponent([first], null, 'first'), null)
+  assert.equal(getSuggestedComponent(null, 'second', 'first'), null)
 })
 
 test('opening a saved component does not create an unsaved draft', () => {

@@ -28,6 +28,11 @@ export function createComponentDrafts(components) {
   return Object.fromEntries(components.map(component => [component.id, draftFromComponent(component)]))
 }
 
+export function getSuggestedComponent(components, suggestedId, selectedId) {
+  if (typeof suggestedId !== 'string' || !suggestedId || suggestedId === selectedId || !Array.isArray(components)) return null
+  return components.find(component => component?.id === suggestedId) || null
+}
+
 export function isComponentDraftDirty(draft) {
   return Boolean(draft) && !sameValue(draft.values, draft.savedValues)
 }

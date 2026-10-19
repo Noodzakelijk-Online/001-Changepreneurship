@@ -2,9 +2,10 @@
 
 > Historical checkpoint ledger. Branches, gaps, and numeric test results below
 > describe the date of each checkpoint, not the current Phase-116 candidate.
-> Use `GOAL_COMPLETION_MATRIX.md` and
-> `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` for current
-> status.
+> Use [`CEO_SPEC_AUDIT_2026-10-19.md`](CEO_SPEC_AUDIT_2026-10-19.md) and its
+> linked GitHub issues for current status. `GOAL_COMPLETION_MATRIX.md` and
+> `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` are historical
+> evidence only, not current release status.
 >
 > Ledger boundary: `c73e7dd99cbc637279903b442c6bc0fcfbefaad2` and its CI are
 > historical. Checkpoint 17 is the superseded pre-aggregate state; Checkpoint
@@ -107,9 +108,9 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
 
 - Candidate at this checkpoint: `codex/phase-116-reliability-closeout` /
   `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`.
-- Use `GOAL_COMPLETION_MATRIX.md` as the current per-phase source of truth;
-  `PDF_PHASE_EXECUTION_REPORT.md` is historical detail only and contains
-  point-in-time branch/test facts.
+- This checkpoint's matrix reference was current only at its recorded date;
+  `GOAL_COMPLETION_MATRIX.md` and `PDF_PHASE_EXECUTION_REPORT.md` are historical
+  detail and contain point-in-time branch/test facts.
 - Keep the four user-excluded proofs explicit: real LLM/provider connection,
   deployed external-environment proof, independent non-technical-user result,
   and real Stripe event where applicable. Do not convert an exception into a

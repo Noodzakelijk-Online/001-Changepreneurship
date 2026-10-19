@@ -3,9 +3,9 @@
 **Status: CLOSED / SUPERSEDED.** This file is a notice only; it is not an
 active sprint tracker and contains no completion checklist.
 
-The current CEO-spec comparison, evidence, remaining gaps, and local
-verification are maintained in
-[`docs/CEO_SPEC_AUDIT_2026-10-15.md`](docs/CEO_SPEC_AUDIT_2026-10-15.md).
+The current eight-track CEO-spec comparison, evidence, remaining gaps, and
+candidate verification are maintained in
+[`docs/CEO_SPEC_AUDIT_2026-10-19.md`](docs/CEO_SPEC_AUDIT_2026-10-19.md).
 The historical sprint record remains in [`SPRINT_TASKS.md`](SPRINT_TASKS.md).
 For current work, use the
 [GitHub issue tracker](https://github.com/Noodzakelijk-Online/001-Changepreneurship/issues)

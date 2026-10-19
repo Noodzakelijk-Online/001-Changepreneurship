@@ -3,7 +3,9 @@
 > Historical, append-only work evidence. Earlier architecture statements,
 > environment limitations, and numeric test totals are point-in-time facts, not
 > the current completion verdict. Current status lives in
-> `GOAL_COMPLETION_MATRIX.md` and the Phase-116 verification ledger.
+> [`CEO_SPEC_AUDIT_2026-10-19.md`](CEO_SPEC_AUDIT_2026-10-19.md) and its linked
+> GitHub issues. `GOAL_COMPLETION_MATRIX.md` and the Phase-116 verification
+> ledger are historical evidence only.
 >
 > Current boundary: `c73e7dd99cbc637279903b442c6bc0fcfbefaad2` and its CI are
 > historical. The final section records a 2026-10-14 pre-freeze local status;

@@ -14,7 +14,7 @@ import VentureComponentConnections from '../components/venture/VentureComponentC
 import VentureAnalysisInputs from '../components/venture/VentureAnalysisInputs'
 import { DiscoveryReview } from '../components/venture/VentureDiscovery'
 import EconomicScenarioReview from '../components/venture/EconomicScenarioReview'
-import { applyComposedDraft, applyCoverageToDraft, createComponentDrafts, draftFromComponent, editComponentDraft, failComponentDraft, isBuilderCatalogue, isComponentDraftDirty, reconcileComponentDrafts, unsavedComponentCount } from '../lib/ventureBuilderDrafts'
+import { applyComposedDraft, applyCoverageToDraft, createComponentDrafts, draftFromComponent, editComponentDraft, failComponentDraft, getSuggestedComponent, isBuilderCatalogue, isComponentDraftDirty, reconcileComponentDrafts, unsavedComponentCount } from '../lib/ventureBuilderDrafts'
 import { applyConnectionsToAnalysis } from '../lib/componentConnections'
 import { INDUSTRY_COMPONENT_PRESENTATION } from '../lib/industryModulesCopy.js'
 import './VentureBuilderPage.css'
@@ -22,6 +22,7 @@ import './VentureBuilderPage.css'
 const COPY = {
   nl: {
     title: 'Bouw aan je venture.', subtitle: 'Eén component tegelijk. De samenhang blijft in beeld.',
+    suggestedTitle: 'Aanbevolen volgende stap', suggestedDetail: 'Op basis van wat al is vastgelegd, kun je hierna dit onderdeel bekijken.', suggestedCta: 'Bekijk component',
     refresh: 'Vernieuwen', refreshing: 'Vernieuwen…', components: 'Componenten', foundations: 'Samenhang & fundamenten',
     domain: 'Gebied', allDomains: 'Alle gebieden', search: 'Zoek een component', component: 'Component', choose: 'Kies een component',
     noMatches: 'Geen componenten gevonden.', clearSearch: 'Wis de zoekopdracht', filters: 'Zoeken & filteren', draft: 'Concept', notApplicable: 'Niet van toepassing',
@@ -57,6 +58,7 @@ const COPY = {
   },
   en: {
     title: 'Build your venture.', subtitle: 'One component at a time. Keep the connections in view.',
+    suggestedTitle: 'Suggested next step', suggestedDetail: 'Based on what is already recorded, this is the next component to review.', suggestedCta: 'Review component',
     refresh: 'Refresh', refreshing: 'Refreshing…', components: 'Components', foundations: 'Connections & foundations',
     domain: 'Area', allDomains: 'All areas', search: 'Find a component', component: 'Component', choose: 'Choose a component',
     noMatches: 'No components found.', clearSearch: 'Clear search', filters: 'Search & filter', draft: 'Draft', notApplicable: 'Not applicable',
@@ -146,6 +148,7 @@ function BuilderWorkspace() {
   const { locale } = useI18n()
   const copy = locale === 'nl' ? COPY.nl : COPY.en
   const [catalogue, setCatalogue] = useState(null)
+  const [nextFocusId, setNextFocusId] = useState(null)
   const [selectedId, setSelectedId] = useState(null)
   const [selectedDomain, setSelectedDomain] = useState('')
   const [query, setQuery] = useState('')
@@ -186,7 +189,7 @@ function BuilderWorkspace() {
       if (controller.signal.aborted || !live.current) return
       if (response.success && isBuilderCatalogue(response.data)) {
         const first = response.data.components[0]
-        setCatalogue(response.data); setDrafts(createComponentDrafts(response.data.components))
+        setCatalogue(response.data); setNextFocusId(response.data.summary?.next_focus || null); setDrafts(createComponentDrafts(response.data.components))
         setSelectedId(first?.id || null); setSelectedDomain(first?.phase || '')
       } else setLoadError(response.error || 'unavailable')
       setLoading(false)
@@ -195,6 +198,7 @@ function BuilderWorkspace() {
   }, [loadAttempt])
 
   const selected = useMemo(() => localizeComponent(catalogue?.components.find(component => component.id === selectedId) || null), [catalogue, selectedId, localizeComponent])
+  const suggestedComponent = useMemo(() => localizeComponent(getSuggestedComponent(catalogue?.components, nextFocusId, selectedId)), [catalogue, nextFocusId, selectedId, localizeComponent])
   const domains = useMemo(() => [...new Set((catalogue?.components || []).map(component => component.phase))], [catalogue])
   const visibleComponents = useMemo(() => {
     const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
@@ -268,6 +272,7 @@ function BuilderWorkspace() {
     if (response.success && response.data?.component?.id === componentId) {
       setDrafts(current => ({ ...current, [componentId]: applyComposedDraft(current[componentId], response.data, formRevision.current === submittedRevision) }))
       setCatalogue(current => ({ ...current, components: current.components.map(component => component.id === componentId ? response.data.component : component) }))
+      setNextFocusId(response.data.next_focus || null)
       setFoundationRevision(current => current + 1)
     } else setDrafts(current => ({ ...current, [componentId]: failComponentDraft(current[componentId], response.error || copy.buildError, response.status, response.data?.conflict_kind) }))
     setBuilding(false)
@@ -282,7 +287,7 @@ function BuilderWorkspace() {
     const valid = response.success && isBuilderCatalogue(response.data)
     const component = valid && response.data.components.find(item => item.id === componentId)
     if (component) {
-      setCatalogue(response.data)
+      setCatalogue(response.data); setNextFocusId(response.data.summary?.next_focus || null)
       setDrafts(current => ({ ...reconcileComponentDrafts(current, response.data.components), [componentId]: { ...draftFromComponent(component), notice: 'loaded' } }))
       setFoundationRevision(current => current + 1)
     } else setDrafts(current => ({ ...current, [componentId]: failComponentDraft(current[componentId], response.error || copy.reloadError, response.status) }))
@@ -294,7 +299,7 @@ function BuilderWorkspace() {
     const response = await apiService.get('/v1/venture-builder/components')
     if (!live.current) return
     if (response.success && isBuilderCatalogue(response.data)) {
-      setCatalogue(response.data); setDrafts(current => reconcileComponentDrafts(current, response.data.components))
+      setCatalogue(response.data); setNextFocusId(response.data.summary?.next_focus || null); setDrafts(current => reconcileComponentDrafts(current, response.data.components))
       if (!selectedId && response.data.components.length) { setSelectedId(response.data.components[0].id); setSelectedDomain(response.data.components[0].phase) }
       setPageNotice('refreshed'); setFoundationRevision(current => current + 1)
     } else setLoadError(response.error || 'unavailable')
@@ -320,6 +325,12 @@ function BuilderWorkspace() {
     {loadError && <p className="cp-builder-error" role="alert">{loadError === 'unavailable' ? copy.loadError : loadError}</p>}
     {pageNotice && <p className="cp-builder-notice" role="status">{copy.notices[pageNotice]}</p>}
     {unsavedCount > 0 && <p className="cp-builder-draft-notice"><span className="cp-builder-draft-dot" aria-hidden="true" />{copy.pageDrafts(unsavedCount)} <span>{copy.localOnly}</span></p>}
+    {suggestedComponent && <section className="cp-builder-recommendation" aria-label={copy.suggestedTitle}>
+      <div><h2>{copy.suggestedTitle}</h2><p>{copy.suggestedDetail}</p></div>
+      <button type="button" className="cp-builder-button cp-builder-button-secondary" disabled={navigationPaused} onClick={() => { selectComponent(suggestedComponent); setSelectedDomain(suggestedComponent.phase); setQuery('') }}>
+        {copy.suggestedCta}: {suggestedComponent.title}<ArrowRight aria-hidden="true" />
+      </button>
+    </section>}
     <div className="cp-builder-tabs" role="tablist" aria-label={copy.component}>
       {['components', 'foundations'].map(tab => <button key={tab} id={`builder-tab-${tab}`} role="tab" type="button" aria-controls={`builder-panel-${tab}`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1} disabled={navigationPaused} onKeyDown={handleTabKey} onClick={() => changeTab(tab)}>{copy[tab]}</button>)}
     </div>

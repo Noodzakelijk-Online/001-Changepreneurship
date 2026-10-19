@@ -5,7 +5,7 @@
 > backlog. The canonical active work list is the repository's [GitHub issue
 > tracker](https://github.com/Noodzakelijk-Online/001-Changepreneurship/issues)
 > and its linked pull requests. Use
-> [`docs/CEO_SPEC_AUDIT_2026-10-15.md`](docs/CEO_SPEC_AUDIT_2026-10-15.md) for
+> [`docs/CEO_SPEC_AUDIT_2026-10-19.md`](docs/CEO_SPEC_AUDIT_2026-10-19.md) for
 > the latest recorded CEO-spec comparison and unresolved contradictions; the
 > CEO requirements document remains authoritative for product requirements.
 > This audit supersedes the older sprint-end audit process for current gap

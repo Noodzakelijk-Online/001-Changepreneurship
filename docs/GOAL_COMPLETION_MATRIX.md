@@ -1,5 +1,12 @@
 # Goal Completion Matrix
 
+> **Historical archive, not current status.** This 116-phase matrix describes
+> an older `main`/detached checkout and is retained for provenance only. Its
+> historical counts, branch claims, and “current” wording must not be applied
+> to the 2026-10-19 `inspection` candidate. Use
+> [`CEO_SPEC_AUDIT_2026-10-19.md`](CEO_SPEC_AUDIT_2026-10-19.md) and the linked
+> GitHub issues for the current CEO-spec comparison and open acceptance gates.
+
 ## Repository state checked — 2026-10-15
 
 GitHub `main` is `340b256490c57aa8fbbb17781ccfda9b57acd616`. PR #77
@@ -38,7 +45,7 @@ SHA, exact-head CI, or post-push independent review. PR #77 and the final
 response must record those gates out-of-band so the ledger does not
 self-reference its commit.
 
-This is the current closeout index for the 116 phases in
+At the time it was written, this was the closeout index for the 116 phases in
 `D:/001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf`. It supersedes the
 older grouped status table and the point-in-time test counts in prior reports.
 The authoritative file has SHA-256
