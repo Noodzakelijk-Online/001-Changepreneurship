@@ -34,7 +34,7 @@ from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
 from src.models.email_send_log import EmailSendLog  # noqa: F401 Sprint 3
 from src.utils.api_auth_contract import anonymous_access_reason
 from src.utils.auth import get_session_token
-from src.utils.limiter import limiter
+from src.utils.limiter import init_limiter, limiter
 from src.utils.operator_safety_stop import operator_safety_stop_status
 from src.utils.production_config import is_production_environment, validate_production_environment
 from src.utils.redis_client import get_redis_client
@@ -420,7 +420,7 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
 }
 db.init_app(app)
 migrate = Migrate(app, db)
-limiter.init_app(app)
+init_limiter(app)
 
 
 @app.cli.command('doctor')
