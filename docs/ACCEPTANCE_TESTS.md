@@ -10,21 +10,21 @@ plus bounded Builder-loading/recovery work.
 The dated architecture increment below is historical, not a replacement for
 that candidate's evidence or full-assignment completion.
 
-## Hosted-runner status and focused follow-ups — 2026-10-19
+## Latest inspection regression status — 2026-10-19
 
-PRs #109–#112, #114 and #116 are consolidated into `inspection`; `main` remains
-separate. The latest Actions run inspected during this update targeted exact
-inspection head `fce59776f6988947855b6ef20eb7e2d036a54de3`. All six CI jobs
-completed as failed with an empty runner name and no recorded steps. Treat
-hosted verification as unavailable and undetermined, not as a code pass or a
-reproduced code failure. The inspection follow-up commits after the last
-code-bearing merge are documentation-only. See the
-[release-plan hosted-runner follow-up](PRODUCT_RELEASE_PLAN.md#inspection-branch-and-hosted-runner-follow-up--2026-10-19).
+The exact inspection source `1d2d1de9ebcb4af38ad1a5d52e532d910a9bdf2a` passed
+the complete backend suite on Python 3.12 Alpine: **6,259 passed, 74 skipped,
+42 subtests passed** (four pytest workers; 1,561 seconds). Frontend lint, 697
+tests, production build, and 27/27 isolated Playwright smoke tests passed at
+the preceding inspection commit `00514ec`; the only later code change is
+backend test-mode limiter initialization. The full details and scope limits
+are in the [release plan](PRODUCT_RELEASE_PLAN.md#inspection-branch-regression-and-hosted-runner-status--2026-10-19).
 
-The preceding local verification of PR #116 reported 697
-frontend tests passed, lint clean and a Vite production build successful to an
-isolated temporary directory. This does not prove backend, hosted CI, deployment,
-PostgreSQL, privacy/legal, or founder/operator acceptance.
+All three hosted workflows for the exact current head failed before executing
+any job steps; there are no logs. Treat hosted validation as unavailable and
+unverified, not as a code pass or a reproduced code failure. Deployment,
+PostgreSQL/retained-backup restore, privacy/legal review, and independent
+operator/founder acceptance remain separate gates.
 
 Additional targeted local checks in this follow-up passed: phase/post-journey
 tests (51), AI guardrail/benchmark-consent/provider tests (128),

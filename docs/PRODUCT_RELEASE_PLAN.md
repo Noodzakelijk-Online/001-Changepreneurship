@@ -4,32 +4,38 @@ Updated 2026-10-19: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
-## Inspection branch and hosted-runner follow-up — 2026-10-19
+## Inspection branch, regression and hosted-runner status — 2026-10-19
 
-The authoritative remote branch list currently contains exactly `inspection`
-and `main`. Immediately before this documentation-only follow-up,
-`inspection` was at `fce59776f6988947855b6ef20eb7e2d036a54de3`; `main` remains
-separate and unchanged at
-`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. PRs #109–#112, #114 and #116 are
-merged into inspection. There are no open pull requests. PR #115, which targeted
-`main`, is closed without merging because its governance files were already
-present on inspection in stronger forms. The old local `pr-110-caddy` pointer
-was removed after verifying its squash merge is in inspection; its original
-commit remains recoverable by the local tag
-`archive/consolidation-20261019/pr-110-caddy`.
+The verified remote branch list contains exactly `inspection` and `main`;
+the code under test on `inspection` was
+`1d2d1de9ebcb4af38ad1a5d52e532d910a9bdf2a`, while the separate `main` remained
+unchanged at `693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. There are no open
+pull requests. The Changepreneurship branch policy remains that
+reviewed work lands on `inspection`; promotion to `main` is a separate
+co-founder-controlled step.
 
-Hosted checks for the exact inspection SHA are **not verified**. Both the run
-created at 14:17:53 UTC for `e5df1a7` and the run created at 14:26:48 UTC for
-`91cbcaac` show all six CI jobs failing within seconds, with no runner name and
-no steps recorded. GitHub's job-log endpoint returned an account egress-limit
-error for a representative job; other logs were not available. This evidence
-does not distinguish an account/runner service failure from a code failure, so
-do not count these checks as passing or as diagnosed application failures.
-Local PR #116 verification remains scoped evidence only:
-697 frontend tests, lint and a Vite build to an isolated temporary directory
-passed. The release plan remains in progress; hosted CI, supported-runtime,
-PostgreSQL/backup restore, privacy/legal approval, deployment and operator/
-founder acceptance remain open.
+On the exact inspection source, the complete backend suite passed in a
+read-only Python 3.12 Alpine container with the repository's locked runtime and
+test requirements plus required CLI tools: **6,259 passed, 74 skipped, and 42
+subtests passed**. The run used four pytest workers and took 1,561 seconds;
+the pytest-benchmark plugin warned that benchmark timings are not reliable in
+parallel, so this run is regression evidence, not performance evidence.
+The limiter test-mode initialization fix is included in this run. Frontend
+lint, 697 tests, and the production build, plus 27/27 isolated Playwright smoke
+checks, passed on the preceding inspection commit `00514ec`; the later commit
+changes only backend limiter test-mode initialization, not frontend or
+production limiter behavior.
+
+GitHub CI, Container images, and Dependency Licenses & SBOM for exact head
+`1d2d1de9ebcb4af38ad1a5d52e532d910a9bdf2a` each failed before any job step was
+recorded. The CI run has empty step lists and `gh run view --log-failed` returns
+`log not found`. Hosted checks are therefore unavailable and unverified, not
+evidence of an application failure or a passing result. This observation does
+not identify the underlying account/runner cause.
+
+The release remains in progress: the CEO-document audit and multiple product
+issues remain open, as do hosted CI, PostgreSQL/retained-backup restore proof,
+privacy/legal review, deployment, and independent operator/founder acceptance.
 
 ### Supported Python container and Phase 3 browser contract — 2026-10-19
 
