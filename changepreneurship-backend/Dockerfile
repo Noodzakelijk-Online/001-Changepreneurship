@@ -25,6 +25,7 @@ ENV PYTHONUNBUFFERED=1 \
 # shaping and font libraries in the runtime image, not the build-only wheel stage.
 RUN apk add --no-cache \
     font-dejavu \
+    zlib=1.3.2-r1 \
     so:libgobject-2.0.so.0 \
     so:libpango-1.0.so.0 \
     so:libharfbuzz.so.0 \
