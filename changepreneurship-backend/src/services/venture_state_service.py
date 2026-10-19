@@ -181,7 +181,7 @@ class VentureStateService:
         deliverables = self._get_deliverable_statuses(user_id, venture_id)
 
         # Venture mode
-        venture_mode = self._determine_venture_mode(phase_gates, blockers)
+        venture_mode = self._determine_venture_mode(phase_gates, blockers, user_id, venture_id)
 
         # Next required action
         next_action = self._compute_next_action(
@@ -961,31 +961,55 @@ class VentureStateService:
     # ------------------------------------------------------------------
 
     def _determine_venture_mode(
-        self, phase_gates: Dict[str, Any], blockers: List[Dict[str, Any]]
+        self,
+        phase_gates: Dict[str, Any],
+        blockers: List[Dict[str, Any]],
+        user_id: int,
+        venture_id: Optional[int],
     ) -> str:
         """
         CONTINUE | PAUSE | PIVOT | STOP | SCALE
-        Determined by Phase 5/7 decisions and active hard blockers.
+        Determined by the Phase 7 decision and active hard blockers.
         """
         # HARD_STOP blocker → PAUSE immediately
         hard_stop = any(b['level'] >= 5 for b in blockers)
         if hard_stop:
             return 'PAUSE'
 
-        # Phase 7 result
+        # Phase 7 result. A reviewed report's decision, not phase completion
+        # alone, determines whether the venture should scale.
         phase7 = phase_gates.get('business_prototype_testing', {})
-        # T4-fix: SCALE only after Phase 7 VALIDATED_COMPLETE.
-        # DRAFT_COMPLETE = form done but evidence/validation pending — still CONTINUE.
         if phase7.get('status') == 'VALIDATED_COMPLETE':
-            return 'SCALE'
-
-        # Phase 5 pivot/stop signal (check ConceptTestResult.decision)
-        try:
-            from src.models.concept_testing import ConceptTestResult
-            # Get the most recent result — we can't easily filter by user here
-            # without venture_id, so rely on the deliverables dict instead.
-        except Exception:
-            pass
+            try:
+                from src.models.prototype_testing import PrototypeTestResult
+                result = None
+                if venture_id is not None:
+                    result = (
+                        PrototypeTestResult.query
+                        .filter_by(user_id=user_id, venture_id=venture_id)
+                        .order_by(PrototypeTestResult.generated_at.desc())
+                        .first()
+                    )
+                decision_modes = {
+                    'SCALE_CAREFULLY': 'SCALE',
+                    'PIVOT': 'PIVOT',
+                    'PAUSE': 'PAUSE',
+                    'STOP': 'STOP',
+                    'FIX_OPERATIONS': 'CONTINUE',
+                    'REVISE_PRICING': 'CONTINUE',
+                    'REVISE_CUSTOMER': 'CONTINUE',
+                    'REVISE_PRODUCT': 'CONTINUE',
+                    'SEEK_FUNDING': 'CONTINUE',
+                    'REMAIN_STABLE': 'CONTINUE',
+                }
+                if (result and result.invalidated_at is None
+                        and result.deliverable_status == 'APPROVED'):
+                    return decision_modes.get(result.decision, 'CONTINUE')
+            except Exception as exc:
+                logger.warning(
+                    '[VentureState] phase 7 decision lookup failed '
+                    'user_id=%d error_type=%s', user_id, type(exc).__name__
+                )
 
         return 'CONTINUE'
 

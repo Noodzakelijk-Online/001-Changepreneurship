@@ -4,6 +4,29 @@ Updated 2026-10-19: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
+## Phase artifact gate alignment — 2026-10-19
+
+The current business plan's §4.2 exit artifacts were compared with the
+`PhaseGateEvaluator` and the persisted phase-state contract. The former gates
+could mark Phases 5–7 complete based on the preceding phase's artifact, and
+could label any completed Phase 7 as `SCALE`. The evaluator now associates
+Phases 4–7 with their own expected artifacts, scopes those outputs to the
+active venture, rejects invalidated latest outputs, and requires an approved
+Phase 4 blueprint and reviewed Phase 6 environment. An explicit Phase 5 `NONE`
+signal completes the recorded test but blocks Phase 6. Phase 7's explicit
+decision now maps to `SCALE`, `PIVOT`, `PAUSE`, `STOP`, or `CONTINUE` rather than
+inferring scale from completion alone. The canonical phase contract and the
+real Phase 1–7 journey test were updated accordingly.
+
+Read-only Docker verification on the exact working tree passed **74 focused
+tests** covering the new artifact rules, invalidation and venture scoping,
+fail-safe gates, journey regressions, and the real Phase 1–7 flow. Existing
+`datetime.utcnow()` deprecation warnings remain; this is local test evidence,
+not hosted CI, deployment or operator acceptance. The source business plan is
+available in Google Drive; no unsupported knowledge-framework binding was
+added for venture identity because the inspected source does not define an
+evaluator mapping.
+
 ## Inspection branch, regression and hosted-runner status — 2026-10-19
 
 The verified remote branch list contains exactly `inspection` and `main`;

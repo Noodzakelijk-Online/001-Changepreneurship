@@ -19,10 +19,10 @@ Phase gate rules:
             validated = form 100% + non-hard-stop FounderReadinessProfile exists
   Phase 2 — validated = form 100% + VentureRecord exists + problem_statement + target_user_hypothesis + value_proposition
   Phase 3 — validated = form 100% + market segment + ≥1 competitor + ≥2 evidence + ≥1 DIRECT/BEHAVIORAL
-  Phase 4 — blocked = no DIRECT/BEHAVIORAL evidence; validated = not blocked
-  Phase 5 — blocked = Blueprint not APPROVED; validated = not blocked
-  Phase 6 — blocked = adoption_signal == NONE; validated = not blocked
-  Phase 7 — blocked = VentureEnvironment not APPROVED; validated = not blocked
+  Phase 4 — direct evidence + current approved Business Pillars Blueprint
+  Phase 5 — current ConceptTestResult with an explicit adoption signal
+  Phase 6 — positive Phase 5 adoption + current approved VentureEnvironment
+  Phase 7 — current PrototypeTestResult with scale readiness and an explicit decision
 
 DoD: COMPLETED = compat alias for VALIDATED_COMPLETE.
 """
@@ -117,9 +117,9 @@ class PhaseGateEvaluator:
                 2: self._gate_phase2(user_id),
                 3: self._gate_phase3_market(user_id, venture_id),
                 4: self._gate_phase4_evidence(user_id, venture_id),
-                5: self._gate_phase5_blueprint(user_id),
-                6: self._gate_phase6_adoption(user_id),
-                7: self._gate_phase7_environment(user_id),
+                5: self._gate_phase5_concept_test(user_id, venture_id),
+                6: self._gate_phase6_environment(user_id, venture_id),
+                7: self._gate_phase7_prototype_test(user_id, venture_id),
             }
         except Exception as exc:
             logger.error(
@@ -316,16 +316,40 @@ class PhaseGateEvaluator:
         self, user_id: int, venture_id: Optional[int]
     ) -> Dict[str, Any]:
         """
-        Phase 4 requires ≥1 DIRECT or BEHAVIORAL evidence.
-        Uses EvidenceAnalysisService which reads from EvidenceLedgerEntry only.
+        Phase 4 requires ≥1 DIRECT or BEHAVIORAL evidence and the active venture's
+        approved Business Pillars Blueprint. EvidenceAnalysisService reads from
+        EvidenceLedgerEntry only.
 
         AI research (AI_RESEARCH strength) does NOT count.
         """
+        missing: List[str] = []
         try:
             from src.services.evidence_analysis_service import EvidenceAnalysisService
             dist = EvidenceAnalysisService().strength_distribution(user_id)
-            if dist['has_direct']:
-                return _validated()
+            if not dist['has_direct']:
+                return _hard_block(
+                    reason=(
+                        'Phase 4 requires at least one direct customer evidence. '
+                        'AI research alone is not sufficient for Phase 4 unlock.'
+                    ),
+                    unlock_conditions=[
+                        'Add at least 1 evidence item with strength DIRECT or BEHAVIORAL',
+                        'Examples: customer interview, paid pre-order, signed LOI, pilot sign-up, survey',
+                    ],
+                )
+
+            from src.models.business_pillars import BusinessPillarsBlueprint
+            blueprint = None
+            if venture_id is not None:
+                blueprint = (
+                    BusinessPillarsBlueprint.query
+                    .filter_by(user_id=user_id, venture_id=venture_id)
+                    .order_by(BusinessPillarsBlueprint.generated_at.desc())
+                    .first()
+                )
+            if (not blueprint or blueprint.invalidated_at is not None
+                    or blueprint.deliverable_status != 'APPROVED'):
+                missing.append('Generate and approve the current venture Business Pillars Blueprint')
         except Exception:
             logger.warning(
                 '[PhaseGateEvaluator] evidence check failed for user_id=%d, failing safe',
@@ -333,119 +357,136 @@ class PhaseGateEvaluator:
             )
             return _error('Phase 4 gate check error — verify your evidence items are saved')
 
-        return _hard_block(
-            reason=(
-                'Phase 4 requires at least one direct customer evidence. '
-                'AI research alone is not sufficient for Phase 4 unlock.'
-            ),
-            unlock_conditions=[
-                'Add at least 1 evidence item with strength DIRECT or BEHAVIORAL',
-                'Examples: customer interview, paid pre-order, signed LOI, pilot sign-up, survey',
-            ],
-        )
+        return _draft(missing) if missing else _validated()
 
     # ------------------------------------------------------------------
-    # Phase 5 — Phase 4 blueprint approved gate
+    # Phase 5 — Product concept test result
     # ------------------------------------------------------------------
 
-    def _gate_phase5_blueprint(self, user_id: int) -> Dict[str, Any]:
+    def _gate_phase5_concept_test(
+        self, user_id: int, venture_id: Optional[int]
+    ) -> Dict[str, Any]:
         """
-        Phase 5 requires the Phase 4 Business Pillars Blueprint to be APPROVED.
-        Status DRAFT means the AI generated it but a human has not yet reviewed and approved it.
-        """
-        try:
-            from src.models.business_pillars import BusinessPillarsBlueprint
-            blueprint = (
-                BusinessPillarsBlueprint.query
-                .filter_by(user_id=user_id)
-                .order_by(BusinessPillarsBlueprint.generated_at.desc())
-                .first()
-            )
-            if blueprint and blueprint.deliverable_status == 'APPROVED':
-                return _validated()
-        except Exception:
-            logger.warning(
-                '[PhaseGateEvaluator] Phase 5 blueprint check failed for user_id=%d, failing safe',
-                user_id,
-            )
-            return _error('Phase 5 gate check error — verify your Business Pillars Blueprint')
-
-        return _hard_block(
-            reason='Phase 5 requires the Phase 4 Business Pillars Blueprint to be approved.',
-            unlock_conditions=[
-                'Review and approve your Phase 4 Business Pillars Blueprint',
-                'Open the Venture Profile page and click Approve on the Blueprint deliverable',
-            ],
-        )
-
-    # ------------------------------------------------------------------
-    # Phase 6 — Phase 5 concept test adoption signal gate
-    # ------------------------------------------------------------------
-
-    def _gate_phase6_adoption(self, user_id: int) -> Dict[str, Any]:
-        """
-        Phase 6 requires a Phase 5 Concept Test with adoption_signal ≠ NONE.
-        A NONE signal means the concept was tested and showed zero adoption intent —
-        the user must revise or pivot before building business infrastructure.
+        Phase 5 is complete only when the current venture has a generated concept-test
+        result with an explicit outcome (including NONE). NONE records a completed
+        test but the Phase 6 gate still prevents proceeding without adoption.
         """
         try:
             from src.models.concept_testing import ConceptTestResult
-            result = (
-                ConceptTestResult.query
-                .filter_by(user_id=user_id)
-                .order_by(ConceptTestResult.generated_at.desc())
-                .first()
+            result = None
+            if venture_id is not None:
+                result = (
+                    ConceptTestResult.query
+                    .filter_by(user_id=user_id, venture_id=venture_id)
+                    .order_by(ConceptTestResult.generated_at.desc())
+                    .first()
+                )
+            if (result and result.invalidated_at is None
+                    and result.adoption_signal in {'STRONG', 'MODERATE', 'WEAK', 'NONE'}):
+                return _validated()
+        except Exception:
+            logger.warning(
+                '[PhaseGateEvaluator] Phase 5 concept-test check failed for user_id=%d, failing safe',
+                user_id,
             )
-            if result and result.adoption_signal and result.adoption_signal != 'NONE':
+            return _error('Phase 5 gate check error — verify your Product Concept Test Result')
+
+        return _draft(['Complete the current venture Product Concept Test Result with an adoption signal'])
+
+    # ------------------------------------------------------------------
+    # Phase 6 — Personalized Venture Environment
+    # ------------------------------------------------------------------
+
+    def _gate_phase6_environment(
+        self, user_id: int, venture_id: Optional[int]
+    ) -> Dict[str, Any]:
+        """
+        Phase 6 requires a positive, approved Phase 5 test and the current venture's
+        reviewed environment with an explicit decision.
+        """
+        try:
+            concept = None
+            env = None
+            if venture_id is not None:
+                from src.models.concept_testing import ConceptTestResult
+                concept = (
+                    ConceptTestResult.query
+                    .filter_by(user_id=user_id, venture_id=venture_id)
+                    .order_by(ConceptTestResult.generated_at.desc())
+                    .first()
+                )
+                from src.models.business_development import VentureEnvironment
+                env = (
+                    VentureEnvironment.query
+                    .filter_by(user_id=user_id, venture_id=venture_id)
+                    .order_by(VentureEnvironment.generated_at.desc())
+                    .first()
+                )
+            if (concept and concept.invalidated_at is None
+                    and concept.adoption_signal in {'STRONG', 'MODERATE', 'WEAK'}
+                    and env and env.invalidated_at is None
+                    and env.deliverable_status == 'APPROVED'
+                    and bool(env.decision)):
                 return _validated()
         except Exception:
             logger.warning(
                 '[PhaseGateEvaluator] Phase 6 adoption check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _error('Phase 6 gate check error — verify your Concept Test results')
+            return _error('Phase 6 gate check error — verify your adoption evidence and Venture Environment')
 
-        return _hard_block(
-            reason=(
-                'Phase 6 requires Phase 5 Concept Test to show an adoption signal '
-                '(STRONG, MODERATE, or WEAK). A NONE signal means the concept needs revision.'
-            ),
-            unlock_conditions=[
-                'Complete Phase 5 Concept Testing with a positive adoption signal',
-                'If adoption is NONE: revise your concept and retest before proceeding',
-            ],
-        )
+        if (concept and concept.invalidated_at is None
+                and concept.adoption_signal == 'NONE'):
+            return _hard_block(
+                reason='Phase 6 requires a positive Phase 5 adoption signal. The concept needs revision or a new test.',
+                unlock_conditions=['Revise the concept and complete a new test with a positive adoption signal'],
+            )
+        return _draft(['Approve a positive Phase 5 concept-test result and the current venture environment'])
 
     # ------------------------------------------------------------------
-    # Phase 7 — Phase 6 environment approved gate
+    # Phase 7 — Business Prototype Test Report
     # ------------------------------------------------------------------
 
-    def _gate_phase7_environment(self, user_id: int) -> Dict[str, Any]:
+    def _gate_phase7_prototype_test(
+        self, user_id: int, venture_id: Optional[int]
+    ) -> Dict[str, Any]:
         """
-        Phase 7 requires the Phase 6 Venture Environment to be APPROVED.
-        The environment plan must be reviewed before prototype testing begins.
+        Phase 7 completes only when the current venture has an approved Phase 6
+        environment and a prototype report with scale readiness and a recognized decision.
         """
         try:
-            from src.models.business_development import VentureEnvironment
-            env = (
-                VentureEnvironment.query
-                .filter_by(user_id=user_id)
-                .order_by(VentureEnvironment.generated_at.desc())
-                .first()
-            )
-            if env and env.deliverable_status == 'APPROVED':
+            env = result = None
+            if venture_id is not None:
+                from src.models.business_development import VentureEnvironment
+                env = (
+                    VentureEnvironment.query
+                    .filter_by(user_id=user_id, venture_id=venture_id)
+                    .order_by(VentureEnvironment.generated_at.desc())
+                    .first()
+                )
+                from src.models.prototype_testing import PrototypeTestResult
+                result = (
+                    PrototypeTestResult.query
+                    .filter_by(user_id=user_id, venture_id=venture_id)
+                    .order_by(PrototypeTestResult.generated_at.desc())
+                    .first()
+                )
+            valid_decisions = {
+                'SCALE_CAREFULLY', 'FIX_OPERATIONS', 'REVISE_PRICING',
+                'REVISE_CUSTOMER', 'REVISE_PRODUCT', 'SEEK_FUNDING',
+                'REMAIN_STABLE', 'PIVOT', 'PAUSE', 'STOP',
+            }
+            if (env and env.invalidated_at is None
+                    and env.deliverable_status == 'APPROVED' and bool(env.decision)
+                    and result and result.invalidated_at is None
+                    and bool(result.scale_readiness)
+                    and result.decision in valid_decisions):
                 return _validated()
         except Exception:
             logger.warning(
                 '[PhaseGateEvaluator] Phase 7 environment check failed for user_id=%d, failing safe',
                 user_id,
             )
-            return _error('Phase 7 gate check error — verify your Venture Environment')
+            return _error('Phase 7 gate check error — verify your Business Prototype Test Report')
 
-        return _hard_block(
-            reason='Phase 7 requires the Phase 6 Venture Environment plan to be approved.',
-            unlock_conditions=[
-                'Review and approve your Phase 6 Venture Environment',
-                'Open the Venture Profile page and click Approve on the Environment deliverable',
-            ],
-        )
+        return _draft(['Approve the current venture environment and complete a prototype test report'])
