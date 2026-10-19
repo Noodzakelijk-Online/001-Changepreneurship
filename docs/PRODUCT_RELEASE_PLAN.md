@@ -4,6 +4,31 @@ Updated 2026-10-19: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
+## Inspection branch and hosted-runner follow-up — 2026-10-19
+
+The authoritative remote branch list currently contains exactly `inspection`
+and `main`. `inspection` is at `e5df1a7aff91b9d12e4b5cb5702fb37032793a2e`;
+`main` remains separate and unchanged at
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. PRs #109–#112, #114 and #116 are
+merged into inspection. There are no open pull requests. PR #115, which targeted
+`main`, is closed without merging because its governance files were already
+present on inspection in stronger forms. The old local `pr-110-caddy` pointer
+was removed after verifying its squash merge is in inspection; its original
+commit remains recoverable by the local tag
+`archive/consolidation-20261019/pr-110-caddy`.
+
+Hosted checks for the exact inspection SHA are **not verified**. The run created
+at 2026-10-19 14:17:53 UTC shows all six jobs failing within seconds, with no
+runner name and no steps recorded. GitHub's job-log endpoint returned an
+account egress-limit error for a representative job; other logs were not
+available. This evidence does not distinguish an account/runner service failure
+from a code failure, so do not count these checks as passing or as diagnosed
+application failures. Local PR #116 verification remains scoped evidence only:
+697 frontend tests, lint and a Vite build to an isolated temporary directory
+passed. The release plan remains in progress; hosted CI, supported-runtime,
+PostgreSQL/backup restore, privacy/legal approval, deployment and operator/
+founder acceptance remain open.
+
 ## Runtime, access and billing integrity — 2026-10-19
 
 The current local candidate repairs a duplicate Flask blueprint registration

@@ -10,6 +10,21 @@ plus bounded Builder-loading/recovery work.
 The dated architecture increment below is historical, not a replacement for
 that candidate's evidence or full-assignment completion.
 
+## Current inspection candidate — 2026-10-19
+
+The current `inspection` SHA is `e5df1a7aff91b9d12e4b5cb5702fb37032793a2e`.
+PRs #109–#112, #114 and #116 are merged there; `main` remains separate. The
+exact-SHA hosted Actions run reports failed jobs, but the API shows no runner
+assignment and no executed steps; a representative log fetch returned an
+account egress-limit error. Treat hosted verification as unavailable and
+undetermined, not as a code pass or a reproduced code failure. See the
+[release-plan hosted-runner follow-up](PRODUCT_RELEASE_PLAN.md#inspection-branch-and-hosted-runner-follow-up--2026-10-19).
+
+The preceding local verification of PR #116 on the candidate reported 697
+frontend tests passed, lint clean and a Vite production build successful to an
+isolated temporary directory. This does not prove backend, hosted CI, deployment,
+PostgreSQL, privacy/legal, or founder/operator acceptance.
+
 ## Current local increment — 2026-10-19
 
 The backend imports successfully with the resource blueprint registered once.
