@@ -9,6 +9,8 @@ import { USER_PROFILE_TYPES } from '../../contexts/AdaptiveAssessmentEngine'
 import { buildPhase2Submission, getPhase2StrategicChanges } from './phase2Submission.js'
 import { SECTOR_FAMILIES } from './sectorTaxonomy.js'
 import useChangeImpact from '../../hooks/useChangeImpact.js'
+import { needsProgressUpdate, sectionProgressFromResponses } from './assessmentProgress.js'
+import ProfileDetectionBadge from './AdaptiveProfileDisclosure.jsx'
 
 
 const IdeaDiscoveryAssessment = () => {
@@ -35,7 +37,6 @@ const IdeaDiscoveryAssessment = () => {
   const profileDetected = isProfileDetected()
   
   const [currentSection, setCurrentSection] = useState('core-alignment')
-  const [sectionProgress, setSectionProgress] = useState({})
   const [phase2SubmitError, setPhase2SubmitError] = useState('')
   const [phase2Submitting, setPhase2Submitting] = useState(false)
   const [impactAnalysisError, setImpactAnalysisError] = useState('')

@@ -8,7 +8,7 @@ const viteRequire = createRequire(require.resolve('vite/package.json'));
 const postcssRequire = createRequire(viteRequire.resolve('postcss/package.json'));
 
 test('PostCSS resolves the patched Nano ID release and preserves generated IDs', { timeout: 2000 }, () => {
-  assert.equal(postcssRequire('nanoid/package.json').version, '3.3.18');
+  assert.equal(postcssRequire('nanoid/package.json').version, '3.3.20');
   const { nanoid } = postcssRequire('nanoid/non-secure');
   assert.equal(nanoid(6).length, 6);
   assert.equal(nanoid(0), '');

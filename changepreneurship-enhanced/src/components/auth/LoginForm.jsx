@@ -1,18 +1,22 @@
 import React, { useState } from "react";
 import { useAuth } from "../../contexts/AuthContext";
-import { TrendingUp } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useI18n } from '../../contexts/I18nContext.jsx';
 
 const LoginForm = ({ onSwitchToRegister, onClose }) => {
   const { login } = useAuth();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = {
+    failed: locale === 'nl'
+      ? 'Inloggen is niet gelukt. Controleer je gegevens en probeer het opnieuw.'
+      : 'Sign-in failed. Check your details and try again.',
+  };
   const [formData, setFormData] = useState({
     username: "",
     password: "",
   });
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -134,7 +138,7 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
         <button onClick={onSwitchToRegister} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
           {t('auth.login.createAccount')}
         </button>
-      </div>
+      </p>
     </div>
   );
 };

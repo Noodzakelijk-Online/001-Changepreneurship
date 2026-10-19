@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { ArrowLeft, X } from 'lucide-react';
-import { useI18n } from '../../contexts/I18nContext.jsx';
 import { canonicalInternalPath } from '../../lib/internalNavigation.js';
 import { hasPendingWorkspaceInvitation, WORKSPACE_INVITATION_STORAGE_KEY } from '../../lib/workspaceInvitationState.js';
 import LoginForm from './LoginForm';
@@ -9,13 +8,12 @@ import RegisterForm from './RegisterForm';
 import { useI18n } from '../../contexts/I18nContext.jsx';
 
 const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
-  const { t } = useI18n();
+  const { t, locale, setLocale } = useI18n();
   const [mode, setMode] = useState(initialMode);
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const { locale, setLocale } = useI18n();
   const copy = locale === 'nl'
     ? { close: 'Inlogvenster sluiten', back: 'Terug naar de website', language: 'Weergavetaal' }
     : { close: 'Close authentication dialog', back: 'Back to the website', language: 'Display language' };

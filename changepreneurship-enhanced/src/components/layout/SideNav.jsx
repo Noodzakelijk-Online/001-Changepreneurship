@@ -1,16 +1,10 @@
 /** Task-oriented navigation: four primary tasks and optional supporting tools. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { ArrowUpRight, Building2, CheckSquare2, ChevronDown, CircleHelp, Compass, ExternalLink, Files, Flag, History, House, Layers, Lightbulb, LogOut, Map, Menu, Network, Settings, Sparkles, UserRound, UsersRound, X } from 'lucide-react'
+import { ArrowUpRight, Bell, Blocks, Brain, Building2, CheckSquare2, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Compass, ExternalLink, Files, Flag, FlaskConical, History, House, LayoutDashboard, Layers, Lightbulb, ListChecks, LogOut, Map, Menu, Network, Plug, Settings, Shield, Sparkles, Target, TrendingUp, Trophy, UserRound, Users, UsersRound, Wallet, X, Zap } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useI18n } from '../../contexts/I18nContext.jsx'
 import { useVentureState } from '../../contexts/VentureStateContext' // Sprint E5
-import {
-  LayoutDashboard, ClipboardList, TrendingUp, Users, Map,
-  Brain, Settings, LogOut, ChevronRight, Menu, X,
-  Compass, Lightbulb, Target, Plug, Shield, Zap, FlaskConical,
-  Trophy, ListChecks, Building2, Blocks, Bell, CircleHelp, UsersRound, Wallet,
-} from 'lucide-react'
 
 const NAV_GROUPS = [
   {
@@ -50,6 +44,20 @@ const NAV_GROUPS = [
   },
 ]
 
+const [journeyGroup, toolsGroup, accountGroup] = NAV_GROUPS
+const primaryNavigation = journeyGroup.items
+const toolNavigation = toolsGroup.items
+const supportNavigation = accountGroup.items
+const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+function displayText(locale, nl, en) {
+  return locale === 'nl' ? nl : en
+}
+
+function navigationIsActive(item, pathname) {
+  return pathname === item.path || pathname.startsWith(`${item.path}/`)
+}
+
 export function ExperienceBrand({ compact = false }) {
   return <Link to="/dashboard" className="cp-experience-brand" aria-label="Changepreneurship">
     <span className="cp-brand-symbol"><ArrowUpRight size={23} strokeWidth={1.8} aria-hidden="true" /></span>
@@ -57,13 +65,13 @@ export function ExperienceBrand({ compact = false }) {
   </Link>
 }
 
-function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasBlockers, moreOpen, setMoreOpen, mobile = false }) {
+function NavigationContents({ onNavigate, onLogout, user, locale, t, pathname, hasBlockers, moreOpen, setMoreOpen, mobile = false }) {
   const renderItem = (item) => {
-    const Icon = icons[item.icon] || UserRound
+    const Icon = item.icon || UserRound
     const active = navigationIsActive(item, pathname)
     return <Link key={item.path} to={item.path} className="cp-nav-item" aria-current={active ? 'page' : undefined} onClick={onNavigate}>
       <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
-      <span>{displayText(locale, item.nl, item.en)}</span>
+      <span>{t(item.labelKey)}</span>
       {hasBlockers && ['/assessment', '/action-center'].includes(item.path) && <span className="cp-nav-attention" aria-label={displayText(locale, 'Aandacht nodig', 'Needs attention')} />}
     </Link>
   }
@@ -92,7 +100,7 @@ function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasB
 
 export default function SideNav() {
   const { user, logout } = useAuth()
-  const { locale } = useI18n()
+  const { locale, t } = useI18n()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { blockers } = useVentureState()
@@ -153,7 +161,7 @@ export default function SideNav() {
     const request = new CustomEvent('cp:request-sign-out', { cancelable: true, detail: { proceed } })
     if (window.dispatchEvent(request)) await proceed()
   }
-  const navProps = { onNavigate: closeMobile, onLogout: handleLogout, user, locale, pathname, hasBlockers: blockers.length > 0, moreOpen, setMoreOpen: toggleMore }
+  const navProps = { onNavigate: closeMobile, onLogout: handleLogout, user, locale, t, pathname, hasBlockers: blockers.length > 0, moreOpen, setMoreOpen: toggleMore }
 
   return <>
     <aside className="cp-desktop-navigation"><NavigationContents {...navProps} /></aside>

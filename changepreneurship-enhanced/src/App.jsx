@@ -343,7 +343,7 @@ const AssessmentPage = () => {
               <div className="animate-pulse text-sm text-muted-foreground">{t('assessment.loading')}</div>
             </div>
           }>
-            <CurrentComponent onContinueToNextPhase={() => handlePhaseSelect('idea_discovery')} />
+            <CurrentComponent onContinueToNextPhase={destination => navigate(destination || phaseIdToAssessmentPath('idea_discovery'))} />
             </React.Suspense>
           ) : assessmentHydration.status === 'error' ? (
             <section

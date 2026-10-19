@@ -1,11 +1,24 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { TrendingUp } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { useI18n } from '../../contexts/I18nContext.jsx';
 
 const RegisterForm = ({ onSwitchToLogin, onClose }) => {
   const { register } = useAuth();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = locale === 'nl'
+    ? {
+        failed: 'Registreren is niet gelukt. Controleer je gegevens en probeer het opnieuw.',
+        usernameHint: 'Kies een gebruikersnaam van minimaal 3 tekens.',
+        emailPlaceholder: 'naam@voorbeeld.nl',
+        accountNote: 'Je gegevens worden gebruikt om je account aan te maken.',
+      }
+    : {
+        failed: 'Registration failed. Check your details and try again.',
+        usernameHint: 'Choose a username with at least 3 characters.',
+        emailPlaceholder: 'name@example.com',
+        accountNote: 'Your details are used to create your account.',
+      };
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -14,8 +27,6 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
   });
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmation, setShowConfirmation] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -167,7 +178,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
             </>
           ) : t('auth.register.submit')}
         </button>
-        <p className="login-hint">{copy.free}</p>
+        <p className="login-hint">{copy.accountNote}</p>
       </form>
 
       <p className="mt-6 text-center text-sm text-gray-500">
@@ -175,7 +186,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         <button onClick={onSwitchToLogin} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
           {t('auth.register.signIn')}
         </button>
-      </div>
+      </p>
     </div>
   );
 };

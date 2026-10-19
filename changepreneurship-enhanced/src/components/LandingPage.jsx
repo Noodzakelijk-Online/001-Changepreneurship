@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { ArrowDown, ArrowRight, ArrowUpRight, Box, Euro, Menu, Plus, ShieldCheck, SquareArrowRight, UserRound, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowDown, ArrowRight, ArrowUpRight, Bell, Box, CheckCircle2, Compass, Database, Euro, FileText, Layers, Lightbulb, Map, Menu, Network, Plus, Rocket, Route, Search, ShieldCheck, Sparkles, SquareArrowRight, Target, UserRound, Users, X, Zap } from 'lucide-react';
+import { Button } from '@/components/ui/button.jsx';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../contexts/I18nContext.jsx';
 import AuthModal from './auth/AuthModal';
@@ -13,6 +14,13 @@ const COMPONENT_ICONS = {
   economics: Euro,
   action: ArrowRight,
 };
+
+const animatedNodes = [
+  { id: 'a', left: '12%', top: '24%', delay: '0s', duration: '5s' },
+  { id: 'b', left: '82%', top: '18%', delay: '1s', duration: '6s' },
+  { id: 'c', left: '74%', top: '72%', delay: '2s', duration: '5.5s' },
+  { id: 'd', left: '22%', top: '78%', delay: '0.5s', duration: '6.5s' },
+];
 
 const PAGE_COPY = {
   en: {
@@ -158,11 +166,20 @@ function LandingPage() {
   const { isAuthenticated } = useAuth();
   const { locale, setLocale } = useI18n();
   const copy = landingCopy[locale] || landingCopy.en;
+  const heroSignals = [
+    { icon: Network, tone: 'text-cyan-300' }, { icon: Target, tone: 'text-emerald-300' },
+    { icon: Activity, tone: 'text-amber-300' }, { icon: ShieldCheck, tone: 'text-rose-300' },
+  ].map((item, index) => ({ ...item, label: copy.signalLabels[index], value: copy.signalValues[index] }));
+  const previewIcons = [Compass, Users, Database, Target];
+  const previewTones = ['border-cyan-300/25 bg-cyan-300/10 text-cyan-100', 'border-emerald-300/25 bg-emerald-300/10 text-emerald-100', 'border-amber-300/25 bg-amber-300/10 text-amber-100', 'border-indigo-300/25 bg-indigo-300/10 text-indigo-100'];
+  const previewPanels = copy.panelTitles.map((title, index) => ({ icon: previewIcons[index], tone: previewTones[index], title }));
+  const loopIcons = [Lightbulb, Users, Box, Search, Database, ArrowRight];
+  const loopAccents = ['from-cyan-300 to-blue-400', 'from-emerald-300 to-cyan-400', 'from-amber-300 to-orange-400', 'from-indigo-300 to-cyan-400', 'from-rose-300 to-amber-400', 'from-cyan-300 to-emerald-400'];
+  const ecosystemLoop = copy.loopTitles.map((title, index) => ({ icon: loopIcons[index], accent: loopAccents[index] }));
+  const impactChain = [Users, Box, Network, Target].map(icon => ({ icon }));
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login');
-  const [menuOpen, setMenuOpen] = useState(false);
   const openAuth = (mode) => {
-    setMenuOpen(false);
     setAuthModalMode(mode);
     setAuthModalOpen(true);
   };
@@ -256,7 +273,7 @@ function LandingPage() {
               )}
             </div>
           </div>
-        </header>
+        </nav>
 
         <div className="relative z-10 mx-auto flex max-w-7xl flex-col items-center px-4 pb-24 pt-20 text-center sm:px-6 lg:px-8 lg:pt-28">
           <div className="mb-7 inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-sm text-cyan-100">
@@ -351,43 +368,14 @@ function LandingPage() {
               <p className="cp-founder-control">{copy.founderControl}</p>
             </div>
             <VentureConnections copy={copy} />
-          </section>
+          </div>
+        </section>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+        <section className="cp-container py-16">
+          <div className="grid gap-4 sm:grid-cols-2">
               {previewPanels.map((panel, index) => (
                 <PreviewPanel key={copy.panelLabels[index]} {...panel} label={copy.panelLabels[index]} title={copy.panelTitles[index]} detail={copy.panelDetails[index]} status={copy.panelStatuses[index]} />
               ))}
-            </div>
-          </section>
-
-          <section className="cp-faq cp-container" id="vragen" aria-labelledby="faq-title">
-            <div><h2 id="faq-title">{copy.faqTitle}<br /><span>{copy.faqTitleAccent}</span></h2><p>{copy.faqLead}</p></div>
-            <div className="cp-questions">
-              {copy.questions.map((question, index) => <details key={question.title} open={index === 0 ? true : undefined}>
-                <summary>{question.title}<Plus aria-hidden="true" /></summary>
-                <p>{question.answer}</p>
-              </details>)}
-            </div>
-          </section>
-
-          <section className="cp-closing" aria-label={copy.startIdea}>
-            <div className="cp-container cp-closing-inner">
-              <h2>{copy.closingTitle}<br />{copy.closingAccent}</h2>
-              {startButton('cp-button-white')}
-            </div>
-          </section>
-        </main>
-
-        <footer className="cp-footer cp-container">
-          <div className="cp-footer-top">
-            <div><Brand copy={copy} /><p lang="en">Venture-building <span>simplified.</span></p></div>
-            <nav aria-label={copy.footerNavigation}>
-              <a href="#zo-werkt-het">{copy.howLink}</a>
-              <a href="#vragen">{copy.faqLink}</a>
-              <Link to="/resources">{copy.resources}</Link>
-              <Link to="/privacy-notice">{copy.privacy}</Link>
-              <a href="https://github.com/Noodzakelijk-Online/001-Changepreneurship">{copy.source}</a>
-            </nav>
           </div>
         </section>
 
@@ -505,6 +493,23 @@ function LandingPage() {
             </div>
           </div>
         </section>
+
+        <section className="cp-faq cp-container" id="vragen" aria-labelledby="faq-title">
+          <div><h2 id="faq-title">{copy.faqTitle}<br /><span>{copy.faqTitleAccent}</span></h2><p>{copy.faqLead}</p></div>
+          <div className="cp-questions">
+            {copy.questions.map((question, index) => <details key={question.title} open={index === 0 ? true : undefined}>
+              <summary>{question.title}<Plus aria-hidden="true" /></summary>
+              <p>{question.answer}</p>
+            </details>)}
+          </div>
+        </section>
+
+        <section className="cp-closing" aria-label={copy.startIdea}>
+          <div className="cp-container cp-closing-inner">
+            <h2>{copy.closingTitle}<br />{copy.closingAccent}</h2>
+            {startButton('cp-button-white')}
+          </div>
+        </section>
       </main>
 
       <footer className="border-t border-white/10 bg-[#04070f] px-4 py-7 text-sm text-slate-400 sm:px-6 lg:px-8">
@@ -546,6 +551,22 @@ function HeroBackdrop({ nodes }) {
       ))}
     </div>
   );
+}
+
+function VentureConnections({ copy }) {
+  const items = [
+    { icon: Users, pair: copy.mapNodes.slice(0, 2) },
+    { icon: Search, pair: copy.mapNodes.slice(2, 4) },
+    { icon: Database, pair: copy.mapNodes.slice(4, 6) },
+    { icon: Box, pair: copy.mapNodes.slice(6, 8) },
+  ];
+  return <div className="grid grid-cols-2 gap-3" aria-label={copy.mindMapTitle}>
+    {items.map(({ icon: Icon, pair }, index) => <div key={pair[0]} className="relative rounded-xl border border-white/10 bg-white/[0.04] p-4">
+      <Icon className="mb-3 h-5 w-5 text-cyan-200" aria-hidden="true" />
+      <p className="font-semibold text-white">{pair[0]}</p><p className="mt-1 text-sm text-slate-400">{pair[1]}</p>
+      {index < items.length - 1 && <span className="absolute -right-2 top-1/2 z-10 hidden h-3 w-3 rounded-full border border-cyan-300/60 bg-[#071019] lg:block" aria-hidden="true" />}
+    </div>)}
+  </div>;
 }
 
 function SignalTile({ icon, label, value, tone }) {

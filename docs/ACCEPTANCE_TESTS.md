@@ -20,8 +20,11 @@ the focused access tests. Full backend verification on Python 3.12 passes
 calculation/storage/receipt selection passes **201/201**, and the
 provider-failure suite passes **120/120**. `git diff --check` passes.
 
-This is local repository evidence only. Hosted PR checks have not yet run for
-this candidate; the skipped tests, PostgreSQL/retained-backup/operator proofs,
+This is local repository evidence only. Hosted PR checks for PR #114 were
+triggered, but GitHub did not start the jobs because of the account's payment
+or Actions spending-limit state; those checks are unavailable, not passing.
+The PR was squash-merged to `inspection` under the explicit branch-consolidation
+authorization. The skipped tests, PostgreSQL/retained-backup/operator proofs,
 live account-ID verification, external service permissions, deployment,
 independent user acceptance, and full 44-component scope remain separate gates.
 

@@ -11,7 +11,7 @@ test('dashboard renders distinct full and partial failure notices with retry', (
   assert.match(source, /No empty results are shown/)
   assert.match(source, /Available sections remain visible/)
   assert.match(source, /onRetry=\{refreshDashboard\}/)
-  assert.match(source, /refresh\(\);\s*refreshVentureState\(\)/)
+  assert.match(source, /refresh\(\);?\s*refreshVentureState\(\);?/)
 })
 
 test('dashboard export fails closed until every source succeeds', () => {

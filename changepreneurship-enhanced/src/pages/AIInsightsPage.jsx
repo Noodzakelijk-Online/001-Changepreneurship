@@ -540,7 +540,6 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
     const requestSession = apiService.captureSession();
     if (requestSession.token !== sessionToken) return;
 
-    setRequested(true);
     const persistedRetryAt = readRetryDeadline(retryStorageKey);
     if (persistedRetryAt) {
       reportRequestSequence.current += 1;
