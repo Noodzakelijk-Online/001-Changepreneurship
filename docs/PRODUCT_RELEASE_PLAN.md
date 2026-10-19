@@ -7,8 +7,9 @@ conversation index.
 ## Inspection branch and hosted-runner follow-up — 2026-10-19
 
 The authoritative remote branch list currently contains exactly `inspection`
-and `main`. `inspection` is at `91cbcaac635d9d2f8ea20443f7fa1fce77facc83`;
-`main` remains separate and unchanged at
+and `main`. Immediately before this documentation-only follow-up,
+`inspection` was at `f17efb88934d8942fce2cf4f832c8bdfdeb0c94b`; `main` remains
+separate and unchanged at
 `693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. PRs #109–#112, #114 and #116 are
 merged into inspection. There are no open pull requests. PR #115, which targeted
 `main`, is closed without merging because its governance files were already
@@ -101,6 +102,19 @@ Focused disposable-container verification passed **128 tests** across the AI
 guardrail, benchmark-consent and insights-provider suites. This is local
 regression evidence, not hosted CI or legal/privacy approval; those remain open.
 
+## Consent gates and high-consequence actions — verified 2026-10-19
+
+S1 issues #28 and #29 were also verified and closed. Live outreach execution
+fails closed unless `EXTERNAL_OUTREACH` consent is active. Sensitive AI context
+is protected before context reads by `SENSITIVE_DATA` consent checks, with
+rechecks at sensitive endpoints/dispatch. High-consequence actions require an
+owner-scoped confirmation bound to the action fingerprint and disclosure
+version; the Action Center provides the corresponding confirmation modal.
+Targeted disposable-container verification passed **29 backend tests** across
+consent/context, live dispatch and commitment gates; the focused frontend
+commitment/safety suite passed **4 tests**. This does not substitute for
+hosted CI or legal/privacy approval.
+
 ## Inspection-only branch consolidation — 2026-10-19
 
 The requested branch set was consolidated through squash merges into
@@ -112,14 +126,10 @@ before merge. The branch-protection/ruleset API remains unavailable for this
 private repository, so a merge is not evidence of enforced branch protection.
 
 `main` was not changed: it remains at
-`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`, while `inspection` is at
-`aa93a10b2b5ea873cca0448864fcf000d17d0b0a`. A separate open PR #115 still
-targets `main` from `codex/security-governance-baseline`. That branch is not
-part of the screenshot set and its comparison against the existing inspection
-versions weakens established privacy, review and contribution safeguards; it
-was not retargeted, merged, closed or deleted. Resolve that independent PR
-separately, preserving the rule that only Nicolai promotes reviewed
-`inspection` work to `main`.
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. PR #115, which targeted `main`,
+was closed without merging after confirming its governance files were already
+present on inspection in stronger forms. There are now no open pull requests.
+Only Nicolai promotes reviewed `inspection` work to `main`.
 
 ## Public website language continuity — 2026-10-15
 
