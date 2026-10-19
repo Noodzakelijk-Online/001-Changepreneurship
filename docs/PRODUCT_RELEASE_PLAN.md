@@ -54,11 +54,36 @@ datetime deprecations remain visible; this local run is not hosted CI, live
 PostgreSQL/operator acceptance, deployment proof or production approval.
 
 The broader release remains in progress: component-level evidence and
-knowledge coverage, source completeness, the authoritative Phase 7/8 decision,
-privacy/legal approvals, intended deployment and immutable owner-ID
-verification, retained-backup restore, hosted CI, and independent operator and
-founder acceptance are still open. This increment does not mark the product
+knowledge coverage, source completeness, privacy/legal approvals, intended
+deployment and immutable owner-ID verification, retained-backup restore,
+hosted CI, and independent operator and founder acceptance are still open.
+The Phase 7/8 terminology and routing decision was resolved on 2026-10-19; see
+the phase-model decision record below. This increment does not mark the product
 production-ready or authorize promotion to `main`.
+
+## Seven-phase journey and post-journey operations — resolved 2026-10-19
+
+The current business plan and the older platform questionnaire were reconciled
+against the implemented journey. There are **seven sequential core phases**;
+the Venture Operating System / Personalized Business Operations is a continuing
+post-journey layer, not Phase 8. Founder profile, experience, self-report and
+generated assessments do not skip core phases. Phase gates determine access;
+when upstream evidence or assumptions invalidate downstream work, the earliest
+affected phase becomes actionable, downstream phases remain blocked, and prior
+answers/artifacts are retained and marked stale for review. Routine operations
+do not reopen the core journey unless a relevant gate or assumption is
+invalidated.
+
+The business plan's §4.2.1 is the canonical source. The older platform
+questionnaire's stale “Phase 8” labels were replaced with post-journey wording;
+readback confirmed no “Phase 8” labels remain. In the repository, phase access
+is fail-closed against live venture gates, adaptive profile routing returns no
+phase skips, and the post-journey decision service is separate from seven-phase
+completion. A disposable Docker test run passed **51 focused tests** covering
+phase access/gates, no-skipping policy and post-journey decisions. This resolves
+GitHub issue #106's acceptance criteria for source alignment, UI/navigation,
+backend gates and completion semantics. Hosted CI and full independent
+acceptance remain separate release gates.
 
 ## Inspection-only branch consolidation — 2026-10-19
 
