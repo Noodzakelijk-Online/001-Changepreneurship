@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Activity, AlertTriangle, ArrowDown, ArrowRight, ArrowUpRight, Bell, Box, CheckCircle2, Compass, Database, Euro, FileText, Layers, Lightbulb, Map, Menu, Network, Plus, Rocket, Route, Search, ShieldCheck, Sparkles, SquareArrowRight, Target, UserRound, Users, X, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowDown, ArrowRight, ArrowUpRight, Bell, Box, CheckCircle2, Compass, Database, Euro, FileText, Layers, Lightbulb, Lock, Map, Menu, Network, Plus, Rocket, Route, Search, ShieldCheck, Sparkles, SquareArrowRight, Target, UserRound, Users, X, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../contexts/I18nContext.jsx';
@@ -165,7 +165,7 @@ function LanguageSwitch({ copy, locale, setLocale }) {
 function LandingPage() {
   const { isAuthenticated } = useAuth();
   const { locale, setLocale } = useI18n();
-  const copy = landingCopy[locale] || landingCopy.en;
+  const copy = { ...PAGE_COPY.en, ...PAGE_COPY[locale], ...(landingCopy[locale] || landingCopy.en) };
   const heroSignals = [
     { icon: Network, tone: 'text-cyan-300' }, { icon: Target, tone: 'text-emerald-300' },
     { icon: Activity, tone: 'text-amber-300' }, { icon: ShieldCheck, tone: 'text-rose-300' },
@@ -282,7 +282,7 @@ function LandingPage() {
           </div>
 
           <h1 className="max-w-5xl break-words text-4xl font-black leading-tight tracking-normal text-white sm:text-6xl lg:text-7xl">
-            Changepreneurship
+            Changepreneurship — Venture-building simplified.
           </h1>
           <p className="mt-6 max-w-3xl text-lg leading-8 text-slate-200 sm:text-xl">
             {copy.heroDescription}

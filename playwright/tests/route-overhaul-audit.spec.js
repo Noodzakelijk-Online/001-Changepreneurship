@@ -1,9 +1,8 @@
 // @ts-check
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { test, expect } from '@playwright/test'
 
-const appSource = readFileSync(resolve(process.cwd(), '../changepreneurship-enhanced/src/App.jsx'), 'utf8')
+const appSource = readFileSync('/workspace/changepreneurship-enhanced/src/App.jsx', 'utf8')
 const staticRoutes = [...appSource.matchAll(/<Route path="([^"]+)"/g)]
   .map(match => match[1]).filter(path => !path.includes(':') && path !== '*')
 const phaseRoutes = [
