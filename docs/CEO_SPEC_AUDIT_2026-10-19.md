@@ -129,9 +129,10 @@ selection keys, free-text non-inference, and preservation of phase-skip policy.
 
 ## Candidate verification and limits
 
-- Frontend focused recommendation tests: **17 passed**. Full frontend suite:
-  **698 passed**; lint passed; production build succeeded with the existing
-  large-chunk warning. Generated `dist/` files were restored and excluded.
+- Frontend focused recommendation tests: **17 passed**. The full frontend
+  suite was rerun on the current inspection candidate: **698 passed**; lint
+  passed; production build succeeded with the existing large-chunk warning.
+  Generated `dist/` files were restored and excluded.
 - Browser inspection reached the public landing page; the authenticated Builder
   route redirected to auth because no authenticated backend session was
   available. No authenticated UI acceptance is claimed.
@@ -150,8 +151,12 @@ selection keys, free-text non-inference, and preservation of phase-skip policy.
   values. No Docker image build, database, or Compose stack was started. The
   development-key warning is expected in the test environment, not a
   production-secret check.
-- Exact-head hosted Actions failed before job steps due the account spending/
-  billing limit. No billing setting was changed; CI is unavailable, not passed.
+- A privacy regression test now explicitly covers owner-scoped export of MVP
+  readiness rows, including dimension evidence and exclusion of another user's
+  row. The test file passes Python syntax compilation, but pytest is not
+  installed in this local runtime, so this new test has not run here. On exact
+  head `df60c2e`, all GitHub Actions jobs failed before any job steps ran; this
+  is not a test result. No billing setting was changed; hosted CI is unavailable.
 - Issues #62–#65, #67/#68 and #117–#119 remain open for their own
   implementation/acceptance. Issues #52/#54/#55/#56/#59/#61 are verified
   complete by the 2026-10-20 focused regressions above. Backend exact-head
@@ -161,12 +166,13 @@ selection keys, free-text non-inference, and preservation of phase-skip policy.
 
 ## Branch evidence
 
-At the original audit snapshot, local and `origin/inspection` were
-`57dd0104ebf2594ae5b8f3c4d32e5a149bc711b5`; `origin/main` was
-`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. The 2026-10-20 follow-up pushed
-`3cb4f4c` to `inspection`; `main` remains at `693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`.
+At the current audit update, `origin/inspection` is
+`df60c2ef84ada0fc7226fdeb6c870f6a03ac239b`; `origin/main` remains at
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`.
 PR #120 is closed and its original source head is preserved by
 `archive/consolidation-20261020/codex-main-runtime-db-current-stable-20261019`.
-Remote branch cleanup leaves only `inspection` and `main`. Promotion to `main`
-remains a separate co-founder-controlled step. The PostgreSQL restore rehearsal,
-Docker image build, and deployed acceptance remain unverified.
+Remote branch cleanup leaves only `inspection` and `main`. PRs #109–#112 are
+merged into `inspection`; #109–#111 are squash commits, while #112 is a regular
+two-parent merge commit. Promotion to `main` remains a separate
+co-founder-controlled step. The PostgreSQL restore rehearsal, Docker image
+build, and deployed acceptance remain unverified.
