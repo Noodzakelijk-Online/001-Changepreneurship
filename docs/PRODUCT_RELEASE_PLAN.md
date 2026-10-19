@@ -184,6 +184,32 @@ was closed without merging after confirming its governance files were already
 present on inspection in stronger forms. There are now no open pull requests.
 Only Nicolai promotes reviewed `inspection` work to `main`.
 
+## Billing backlog reconciliation — 2026-10-19
+
+Issues #42 and #45 are complete for the currently live metered provider path:
+Insights first returns a user-/prompt-/model-bound signed maximum-cost quote,
+does not charge or dispatch before approval, checks the configured per-action
+spending cap, and presents a manual alternative. Focused backend policy,
+consent, and cost-approval checks passed **43 tests**; the frontend approval
+contract test passed **1 test**. Issue #41 remains open: legacy consensus
+endpoints are retired and phase summaries are deterministic, but real outbound
+action metering still needs an explicit action-pricing and consent policy.
+No new fee was invented or enabled.
+
+Issue #47 is complete: owners can set or clear a bounded monthly credit cap in
+Billing, and charges that exceed it fail without a partial debit. Backend cap
+and ledger checks passed **38 tests** in a disposable Python 3.12 Alpine
+container; frontend cap checks passed **3 tests**. Issue #49 is complete: both
+readiness and routing use `capacity_thresholds.py`; the regression was included
+in the **6,259-test** full backend run on the current source commit.
+
+Subscription entitlements are retired; legacy subscription rows remain only
+for account-erasure safety and historical financial retention. See
+[`ADR-20261019-subscription-tier-retirement.md`](adr/ADR-20261019-subscription-tier-retirement.md).
+Named credit packages (#44) and institutional verification/discounts (#43)
+remain open rather than inventing commercial terms. The exact-head hosted CI
+and release limitations above are unchanged.
+
 ## Public website language continuity — 2026-10-15
 
 The landing page provides a visible EN/NL language switch and localized page
