@@ -4,6 +4,11 @@ Thank you for helping improve Changepreneurship. Contributions should preserve f
 
 `main` is the canonical production branch. Submit feature branches to `inspection` for review and consolidation. Only Nicolai may promote the reviewed `inspection` branch to `main`; do not push directly to `main`. Keep `inspection` as the review branch; feature branches can be removed after their changes are represented there and reviewed.
 
+This is a governance policy, not a technically enforced restriction yet. As of
+2026-10-19, GitHub reports that Nicolai has no repository permission, and this
+private repository's current plan rejects branch-protection/ruleset access.
+Do not treat CODEOWNERS or this document as proof that `main` is locked.
+
 ## Before you start
 
 - For substantial changes, open an issue or discussion first so scope and acceptance criteria are clear.
@@ -32,6 +37,14 @@ For documentation-only changes, state that explicitly. For code or infrastructur
 - Do not include secrets, local databases, generated build output, or real founder/customer data.
 - Keep generated files and unrelated formatting changes out of the diff.
 - Be responsive to review feedback and update the pull request description when the scope changes.
+
+## Test quality
+
+Every new or materially changed test must identify the observable behavior or
+failure it is meant to catch and must fail when that behavior regresses. A test
+that only repeats implementation details, asserts a constant, or cannot
+distinguish correct from broken behavior must not be counted as coverage. Review
+the test itself as part of the change, not only the implementation it exercises.
 
 ## Verification
 

@@ -142,13 +142,20 @@ hosted CI or legal/privacy approval.
 
 S0 issues #15, #17 and #18 are complete: the PR template and contribution
 policy are present, and the remote branch inventory contains only `inspection`
-and `main` with no open PRs. The older S0-01 request to create `develop` is
+and `main` with no open PRs. Issues #23 and #24 are complete: the contribution
+guide now defines test-quality expectations, and the PR template asks what
+failure each test would catch and whether a proposed system duplicates an
+existing one. The older S0-01 request to create `develop` is
 superseded by the current policy: work is consolidated on `inspection`, and
-only Nicolai promotes reviewed work to `main`. Issue #14 remains open because
-GitHub's branch-protection endpoint returns HTTP 403 for this repository plan
-(upgrade to GitHub Pro or make the repository public); no settings were changed
-and enforcement is not claimed. The code-review owner list in CODEOWNERS does
-not itself block direct pushes.
+only Nicolai may promote reviewed work to `main`. This is currently a policy,
+not an enforced control: GitHub reports HTTP 403 for the branch-protection and
+ruleset endpoints under the current repository plan, and reports Nicolai has
+`permission: none` on this repository. No plan or access changes were made.
+Issue #14 remains open until a technically enforceable, owner-approved release
+path exists. Issue #16 remains open: CODEOWNERS rules are present and cover
+sensitive code plus governance files, but review-request behavior has not been
+verified in a test PR, and Nicolai is not currently able to review here. The
+CODEOWNERS list does not itself block direct pushes.
 
 ## Regulated exports and Phase 6 document drafts — verified 2026-10-19
 

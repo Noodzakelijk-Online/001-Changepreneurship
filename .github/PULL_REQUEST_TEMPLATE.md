@@ -24,5 +24,7 @@ Link the issue, or explain why the change has no issue.
 ## Checklist
 
 - [ ] The change follows `AGENTS.md` and is scoped to the stated goal.
+- [ ] Each new or changed test names the behavior/regression it would catch and would fail if that behavior broke; trivial assertions are not counted as coverage.
+- [ ] This does not add a second implementation of an existing system. If it does, name the existing system and explain why it cannot be extended or reused.
 - [ ] Documentation is updated where behavior or operations changed.
 - [ ] Generated files and unrelated formatting changes are excluded.
