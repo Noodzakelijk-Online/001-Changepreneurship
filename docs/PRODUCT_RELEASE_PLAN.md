@@ -206,9 +206,14 @@ in the **6,259-test** full backend run on the current source commit.
 Subscription entitlements are retired; legacy subscription rows remain only
 for account-erasure safety and historical financial retention. See
 [`ADR-20261019-subscription-tier-retirement.md`](adr/ADR-20261019-subscription-tier-retirement.md).
-Named credit packages (#44) and institutional verification/discounts (#43)
-remain open rather than inventing commercial terms. The exact-head hosted CI
-and release limitations above are unchanged.
+Issues #43 and #44 are superseded by the owner-approved business plan, read
+from Drive on 2026-10-19 (document updated 2026-10-17): one 2.5x attributable
+token-cost formula for founders and institutions, no institutional discount
+or feature packages, and optional prepaid wallet budgets rather than tiered
+access. Preserve the custom wallet top-up; do not introduce discounts or named
+tiers without a new explicit commercial decision. The exact-head hosted CI and
+release limitations above are unchanged. Source: [Changepreneurship Business
+Plan, §§1.3 and 8.1–8.4](https://docs.google.com/document/d/11IDYXsJEbr3uaI7Mmz6pYQop78KOH9JnDmhc3M0uZ50/edit).
 
 ## Public website language continuity — 2026-10-15
 
