@@ -7,6 +7,7 @@ import json
 from datetime import datetime
 import time
 
+from src.models.assessment import db, EntrepreneurProfile, User
 from tests.assessment_test_data import (
     authoritative_phase1_payload,
     complete_phase_responses,
@@ -248,6 +249,32 @@ class TestDashboard:
         headers = {'Authorization': f'Bearer {auth_token}'}
         response = client.get('/api/analytics/dashboard/entrepreneur-profile', headers=headers)
         assert response.status_code in [200, 404]
+
+    def test_legacy_profile_is_exportable_but_recommendation_route_is_absent(
+        self, app, client, auth_token,
+    ):
+        """Retain archived profile values without exposing the retired engine."""
+        headers = {'Authorization': f'Bearer {auth_token}'}
+        with app.app_context():
+            user = User.query.filter_by(email='dashboard@test.com').one()
+            profile = EntrepreneurProfile.query.filter_by(user_id=user.id).one()
+            profile.entrepreneur_archetype = 'legacy-test-archetype'
+            profile.opportunity_score = 72.5
+            db.session.commit()
+
+        profile = client.get(
+            '/api/analytics/dashboard/entrepreneur-profile',
+            headers=headers,
+        )
+        assert profile.status_code == 200
+        assert profile.json['data']['entrepreneur_archetype'] == 'legacy-test-archetype'
+        assert profile.json['data']['opportunity_score'] == 72.5
+
+        recommendations = client.get(
+            '/api/analytics/dashboard/personalized-recommendations',
+            headers=headers,
+        )
+        assert recommendations.status_code == 404
         
     def test_progress_history(self, client, auth_token):
         """Should get progress history"""

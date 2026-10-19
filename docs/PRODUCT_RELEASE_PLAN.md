@@ -222,6 +222,19 @@ tiers without a new explicit commercial decision. The exact-head hosted CI and
 release limitations above are unchanged. Source: [Changepreneurship Business
 Plan, §§1.3 and 8.1–8.4](https://docs.google.com/document/d/11IDYXsJEbr3uaI7Mmz6pYQop78KOH9JnDmhc3M0uZ50/edit).
 
+## Legacy founder archetype retirement — 2026-10-19
+
+Issue #39 is complete for the dead UI/scoring-engine scope. The old
+`UserDashboard` and client archetype calculator are absent; the unregistered,
+unused backend personalized-recommendation pipeline has now also been removed.
+Historical founder profile values remain available only through the owner's
+existing export-compatible profile endpoint; they are not used for current
+phase access, readiness, or routing. A regression confirms archived values
+remain exportable and the retired recommendation URL is not registered. The
+versioned retirement of those historical fields from the export/API contract
+remains a separate future decision. See
+[`ADR-20261019-legacy-entrepreneur-profile-export.md`](adr/ADR-20261019-legacy-entrepreneur-profile-export.md).
+
 ## Public website language continuity — 2026-10-15
 
 The landing page provides a visible EN/NL language switch and localized page
