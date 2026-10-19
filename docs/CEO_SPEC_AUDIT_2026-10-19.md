@@ -138,6 +138,15 @@ Commit guidance, pinned Release Please configuration and metadata tests. The
 workflow prepares a draft release PR only when its token is configured; no tag
 or public release is claimed.
 
+Two older backlog entries were also reconciled to current policy. **#14** was
+closed as superseded because its proposed `develop` branch conflicts with the
+owner-selected `inspection` → Nicolai-controlled `main` workflow; this does not
+claim that GitHub enforces branch protection. **#41** was closed as not planned
+for non-LLM token charges: consensus is retired, phase summaries are deterministic,
+and mentor drafts are template-based. The live generative insights path remains
+metered; charging external actions would require a separately approved cost
+policy.
+
 For **#56**, verification on code at
 `8b175344df91788ab02d6f206601b0e72ba4ad93` additionally passed **19 focused
 backend tests** covering all component-mapped dimensions, Evidence Quality,
@@ -185,13 +194,13 @@ selection keys, free-text non-inference, and preservation of phase-skip policy.
   readiness rows, including dimension evidence and exclusion of another user's
   row. The test file passes Python syntax compilation, but pytest is not
   installed in this local runtime, so this new test has not run here. On exact
-  head `df60c2e`, all GitHub Actions jobs failed before any job steps ran; this
+  head `f3e75dc`, all GitHub Actions jobs failed before any job steps ran; this
   is not a test result. No billing setting was changed; hosted CI is unavailable.
-- Issues #62/#63/#65/#67 and #117–#119 remain open for their own
+- Issues #1, #16, #19, #48, #62, #63, #65, #67 and #117–#119 remain open for their own
   implementation/acceptance. Issues #52/#54/#55/#56/#59/#61 are verified
   complete by the 2026-10-20 focused regressions above. Issues #51/#53/#57/
-  #64/#68 and #21 were reconciled on 2026-10-20 against the unchanged files in
-  the full-suite candidate or tracked release configuration. Backend exact-head
+  #64/#68, #21, #14 and #41 were reconciled on 2026-10-20 against the unchanged
+  files in the full-suite candidate or tracked release configuration. Backend exact-head
   regression,
   migrations/restore rehearsal, deployment, provider/Stripe, privacy/legal, and
   authenticated-founder acceptance remain unverified or outstanding.
@@ -199,7 +208,7 @@ selection keys, free-text non-inference, and preservation of phase-skip policy.
 ## Branch evidence
 
 At the current audit update, `origin/inspection` is
-`df60c2ef84ada0fc7226fdeb6c870f6a03ac239b`; `origin/main` remains at
+`f3e75dce1ed037ff1999ec7daff60b5937b7ce76`; `origin/main` remains at
 `693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`.
 PR #120 is closed and its original source head is preserved by
 `archive/consolidation-20261020/codex-main-runtime-db-current-stable-20261019`.
