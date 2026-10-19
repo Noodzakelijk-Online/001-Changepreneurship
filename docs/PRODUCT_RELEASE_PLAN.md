@@ -85,6 +85,22 @@ GitHub issue #106's acceptance criteria for source alignment, UI/navigation,
 backend gates and completion semantics. Hosted CI and full independent
 acceptance remain separate release gates.
 
+## AI-output and benchmark-consent safeguards — verified 2026-10-19
+
+The previously open S1 issues #25–#27 were checked against current code and
+closed with test evidence. AI guardrails reject flagged provider output before
+it is cached or returned, and recheck cached insights. The live
+`POST /api/ai/insights-report` route has regression cases for fabricated-fact
+and legal-advice-shaped outputs. `AIBoundaryPolicy` gates fresh and cached
+reports and fails closed when evaluation is unavailable. Benchmark cohorts
+accept contributions only when the append-only consent log has active
+`BENCHMARK_SHARING` consent; grant/revoke controls are available in consent
+settings, and missing/unreadable/revoked consent denies contribution.
+
+Focused disposable-container verification passed **128 tests** across the AI
+guardrail, benchmark-consent and insights-provider suites. This is local
+regression evidence, not hosted CI or legal/privacy approval; those remain open.
+
 ## Inspection-only branch consolidation — 2026-10-19
 
 The requested branch set was consolidated through squash merges into
