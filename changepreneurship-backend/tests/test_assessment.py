@@ -19,6 +19,7 @@ from src.models.market_research import MarketContext, MarketValidityReport
 from src.models.owner_audit_event import OwnerAuditEvent
 from src.models.venture import STATUS_ACTIVE, Venture
 from src.models.venture_record import VentureRecord
+from src.models.user_action import UserAction
 from src.routes import assessment as assessment_routes
 from src.routes import phase1 as phase1_routes
 from src.services import assessment_to_canonical_artifact_sync as artifact_sync
@@ -1545,6 +1546,40 @@ def test_authoritative_phase1_expired_receipt_is_claimed_and_resumed_once(
         ).one()
         receipt = phase1_routes._phase1_submission_metadata(profile)
         assert receipt["state"] == phase1_routes._PHASE1_RECEIPT_FINAL
+
+
+def test_phase1_action_insert_integrity_error_does_not_abort_assessment(
+    app,
+    client,
+    monkeypatch,
+):
+    token = "phase1-action-integrity-is-nonfatal"
+    user_id = create_user_session(app, token)
+    headers = phase1_headers(token)
+
+    def fail_action_insert(action_user_id, _result, _profile):
+        db.session.add(UserAction(user_id=action_user_id, action_type=None))
+        db.session.flush()
+
+    monkeypatch.setattr(phase1_routes, "_create_first_action", fail_action_insert)
+
+    response = client.post(
+        "/api/v1/phase1/submit",
+        headers=headers,
+        json=authoritative_phase1_payload(),
+    )
+
+    assert response.status_code == 200, response.json
+    assert response.json["idempotent_replay"] is False
+    assert response.json["first_action"] is None
+    with app.app_context():
+        profile = FounderReadinessProfile.query.filter_by(
+            user_id=user_id,
+            is_latest=True,
+        ).one()
+        receipt = phase1_routes._phase1_submission_metadata(profile)
+        assert receipt["state"] == phase1_routes._PHASE1_RECEIPT_FINAL
+        assert UserAction.query.filter_by(user_id=user_id).count() == 0
 
 
 def test_authoritative_phase1_retry_resumes_in_progress_receipt_once(

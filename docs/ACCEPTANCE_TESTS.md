@@ -42,6 +42,23 @@ is displayed in the venture profile. The isolated stack and its volumes were
 removed after the run. These focused checks do not establish full-system or
 hosted acceptance.
 
+The focused Phase 2 browser flow now verifies more than a successful submit:
+it reads the same authenticated user's newly saved Phase 2 concept from the
+venture-profile endpoint and checks the target, value proposition, assumptions,
+and open questions, then confirms the founder-facing profile renders submitted
+content. It also verifies Phase 1 unlocks Phase 2 and exercises the guided
+journey's current founder-facing labels. The run passed in the isolated Docker
+stack on 2026-10-19; its containers, network, volumes and temporary images were
+removed afterward. Run with `./run-e2e.ps1 -Suite phase2` in PowerShell. This
+closes the previous test gap where submission and profile display were only
+covered by separate seeded-state checks.
+
+The Phase 1 optional first-action insert now rolls back its failed transaction
+before finalizing the already-committed assessment receipt. A focused regression
+test forces an integrity error in that optional insert and verifies the founder
+still receives a finalized successful Phase 1 response; this test passed in an
+isolated Python 3.12 Docker environment on 2026-10-19.
+
 ## Current local increment — 2026-10-19
 
 The backend imports successfully with the resource blueprint registered once.

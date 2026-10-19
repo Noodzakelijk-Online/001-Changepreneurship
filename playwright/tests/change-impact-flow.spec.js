@@ -43,6 +43,14 @@ test('@critical Phase 2 reviews a strategic answer change before saving the phas
     data: canonicalPhase1Payload(),
   })
   expect(phase1.status(), await phase1.text()).toBeLessThan(300)
+  const ventureStateResponse = await page.request.get('/api/v1/venture/state', { headers: auth })
+  expect(ventureStateResponse.status(), await ventureStateResponse.text()).toBe(200)
+  const ventureState = await ventureStateResponse.json()
+  const phase2Gate = ventureState.phase_gates?.idea_discovery
+  expect(
+    phase2Gate?.locked,
+    `Phase 2 must be unlocked after a valid Phase 1 submission: ${JSON.stringify({ phase1: ventureState.phase_gates?.self_discovery, phase2: phase2Gate })}`,
+  ).toBe(false)
 
   const started = await page.request.post('/api/assessment/start/idea_discovery', {
     headers: auth,
@@ -122,7 +130,7 @@ test('@critical Phase 2 reviews a strategic answer change before saving the phas
     sessionStorage.setItem('changepreneurship_session_token', sessionToken)
   }, token)
   await page.goto('/assessment/idea-discovery')
-  await page.getByRole('button', { name: 'Market Promise' }).click()
+  await page.getByRole('button', { name: 'Your customer promise' }).click()
   await expect(page.getByPlaceholder('What would make customers choose you over alternatives?')).toHaveValue(
     'Reduce stock reconciliation time with a focused weekly workflow.',
   )
@@ -139,12 +147,12 @@ test('@critical Phase 2 reviews a strategic answer change before saving the phas
   await targetCustomer.fill('Independent health clinics with one to five locations')
   expect((await saveChangedAnswer).status()).toBe(200)
 
-  await page.getByRole('button', { name: 'Opportunity Evaluation' }).click()
+  await page.getByRole('button', { name: 'What matters to you' }).click()
   await expect(page.getByText('Rate the importance of these factors for your ideal business opportunity')).toBeVisible()
   await page.getByRole('button', { name: /Next question/i }).click()
   await expect(page.getByText('Which sector family best fits your primary venture direction?')).toBeVisible()
   await page.getByRole('button', { name: /Next Section/i }).click()
-  await expect(page.getByRole('heading', { name: 'Phase 2 Complete' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Review your answers' })).toBeVisible()
 
   const impactAnalysis = page.waitForResponse(response => (
     response.url().includes('/api/v1/routing/change-impact')
@@ -163,6 +171,22 @@ test('@critical Phase 2 reviews a strategic answer change before saving the phas
     && response.request().method() === 'POST'
   ))
   await dialog.getByRole('button', { name: 'Continue and save phase' }).click()
-  expect((await phase2Submit).status()).toBe(200)
+  const phase2Response = await phase2Submit
+  expect(phase2Response.status()).toBe(200)
   await expect(dialog).toBeHidden()
+
+  const profileResponse = await page.request.get('/api/v1/ventures/profile', { headers: auth })
+  expect(profileResponse.status(), await profileResponse.text()).toBe(200)
+  const profile = await profileResponse.json()
+  const phase2 = profile.deliverables?.phase2
+  expect(phase2, "Phase 2 submission must appear in the owner's venture profile").toBeTruthy()
+  expect(phase2.problem_statement).toContain('Independent shops lose time reconciling stock')
+  expect(phase2.target_user_hypothesis).toBe('Independent health clinics with one to five locations')
+  expect(phase2.value_proposition).toBe('Reduce stock reconciliation time with a focused weekly workflow.')
+  expect(phase2.assumptions.length).toBeGreaterThan(0)
+  expect(phase2.open_questions.length).toBeGreaterThan(0)
+
+  await page.goto('/venture-profile')
+  await expect(page.getByText('Independent health clinics with one to five locations', { exact: true })).toBeVisible()
+  await expect(page.getByText('Reduce stock reconciliation time with a focused weekly workflow.', { exact: true })).toBeVisible()
 })

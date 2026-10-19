@@ -752,6 +752,11 @@ def submit_phase1():
         if result.overall_level < LEVEL_HARD_STOP:
             first_action = _create_first_action(user_id, result, profile)
     except Exception as exc:
+        # Phase 1's assessment, gate state, and replay claim were committed
+        # before this optional recommendation is attempted. Restore the scoped
+        # session after an action insert/trigger failure so the receipt can
+        # still be finalized and the founder can continue the journey.
+        db.session.rollback()
         logger.warning(
             "Action loop failed user_id=%s error_type=%s — skipping",
             user_id,
