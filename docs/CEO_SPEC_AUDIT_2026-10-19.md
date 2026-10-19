@@ -118,6 +118,26 @@ unchanged since `b3aedb5`, the full backend-suite candidate above; the current
 exact-head backend test remains unrun because pytest is unavailable locally and
 hosted Actions did not start jobs.
 
+**#51** was also closed after confirming that Phase 1 leaves market validity
+and business-model readiness unassessed until current Phase 3/4 artifacts
+exist. Authenticated routing then uses owner-scoped persisted validity scores
+and structural-coherence decisions, while stale or absent artifacts do not
+produce a blocker. The corresponding routing regressions are included in the
+same audited backend-suite candidate.
+
+Tickets **#64** and **#68** were subsequently closed against source and test
+coverage: Phase 4 uses structured inputs for explicitly qualified financial
+projections and typed risks that appear in the venture profile, while the five
+CEO record types are represented by distinct records/history with append-only
+guards where required. Their relevant implementation/test files are unchanged
+since `b3aedb5`. #68's scoped completion does not resolve the separate
+readiness-store ownership decision in #119.
+
+**#21** was closed after reconfirming the tracked first changelog, Conventional
+Commit guidance, pinned Release Please configuration and metadata tests. The
+workflow prepares a draft release PR only when its token is configured; no tag
+or public release is claimed.
+
 For **#56**, verification on code at
 `8b175344df91788ab02d6f206601b0e72ba4ad93` additionally passed **19 focused
 backend tests** covering all component-mapped dimensions, Evidence Quality,
@@ -167,9 +187,11 @@ selection keys, free-text non-inference, and preservation of phase-skip policy.
   installed in this local runtime, so this new test has not run here. On exact
   head `df60c2e`, all GitHub Actions jobs failed before any job steps ran; this
   is not a test result. No billing setting was changed; hosted CI is unavailable.
-- Issues #62–#65, #67/#68 and #117–#119 remain open for their own
+- Issues #62/#63/#65/#67 and #117–#119 remain open for their own
   implementation/acceptance. Issues #52/#54/#55/#56/#59/#61 are verified
-  complete by the 2026-10-20 focused regressions above. Backend exact-head
+  complete by the 2026-10-20 focused regressions above. Issues #51/#53/#57/
+  #64/#68 and #21 were reconciled on 2026-10-20 against the unchanged files in
+  the full-suite candidate or tracked release configuration. Backend exact-head
   regression,
   migrations/restore rehearsal, deployment, provider/Stripe, privacy/legal, and
   authenticated-founder acceptance remain unverified or outstanding.
