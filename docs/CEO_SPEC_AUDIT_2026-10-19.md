@@ -53,6 +53,33 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 - Duplicate readiness stores indicate consistency/canonicalization risk, not a
   proven privacy export or deletion failure.
 
+## Backlog reconciliation — 2026-10-20
+
+Focused source and acceptance-test review confirmed four previously open issues
+are implemented on the inspection candidate:
+
+- **#52:** readiness communications use the CEO's canonical six-label status
+  vocabulary; focused contract tests cover the vocabulary and both message
+  paths.
+- **#55:** safety guidance and low-score communications expose blocked and
+  allowed paths; the focused readiness-message contracts exercise these
+  fields, including fail-closed unknown warnings.
+- **#59:** all ten deliverable lifecycle statuses are represented in backend
+  effective-status handling and dashboard styling; tests cover professional-
+  review gating and API effective status.
+- **#61:** the nullable venture sector field and reversible Alembic migration,
+  25-family taxonomy, validated Phase 2 persistence and required UI selection
+  are present. Focused tests cover taxonomy, persistence, validation, and UI.
+
+Verification on `bd57c14437de892a8c0e5160897892403dfc3f75`: **24 backend
+tests passed** (`test_readiness_message_contracts.py`,
+`test_deliverable_status_taxonomy.py`, `test_sector_taxonomy.py`, and
+`test_phase2_idea_service.py`) and **8 frontend tests passed** (deliverable
+taxonomy and Phase 2 submission). Existing `datetime.utcnow()` deprecation
+warnings remain. These focused regressions support closing #52, #55, #59, and
+#61 as completed on inspection; they do not establish hosted CI or production
+acceptance.
+
 ## Candidate verification and limits
 
 - Frontend focused recommendation tests: **17 passed**. Full frontend suite:
@@ -78,8 +105,9 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
   production-secret check.
 - Exact-head hosted Actions failed before job steps due the account spending/
   billing limit. No billing setting was changed; CI is unavailable, not passed.
-- Issues #54/#56/#58/#60, #61/#62, #63–#65, #67/#68 and #117–#119 remain open
-  for their own implementation/acceptance. Backend exact-head regression,
+- Issues #54/#56/#58/#60, #62–#65, #67/#68 and #117–#119 remain open for their
+  own implementation/acceptance. Issues #52/#55/#59/#61 are verified complete
+  by the 2026-10-20 focused regression above. Backend exact-head regression,
   migrations/restore rehearsal, deployment, provider/Stripe, privacy/legal, and
   authenticated-founder acceptance remain unverified or outstanding.
 
