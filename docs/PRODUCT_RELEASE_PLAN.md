@@ -8,7 +8,7 @@ conversation index.
 
 The authoritative remote branch list currently contains exactly `inspection`
 and `main`. Immediately before this documentation-only follow-up,
-`inspection` was at `f17efb88934d8942fce2cf4f832c8bdfdeb0c94b`; `main` remains
+`inspection` was at `fce59776f6988947855b6ef20eb7e2d036a54de3`; `main` remains
 separate and unchanged at
 `693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. PRs #109–#112, #114 and #116 are
 merged into inspection. There are no open pull requests. PR #115, which targeted
@@ -126,6 +126,24 @@ GitHub's branch-protection endpoint returns HTTP 403 for this repository plan
 (upgrade to GitHub Pro or make the repository public); no settings were changed
 and enforcement is not claimed. The code-review owner list in CODEOWNERS does
 not itself block direct pushes.
+
+## Regulated exports and Phase 6 document drafts — verified 2026-10-19
+
+Issue #30 is complete: one canonical regulated-domain `ProfessionalReviewService`
+is used by readiness and export checks; the MVP action-requirement module has a
+distinct name. HTML/PDF export denies regulated ventures until professional
+review is cleared and fails closed if the detector is unavailable. The focused
+current-checkout selection passed **195 tests** across export, status, policy
+and owner-scoped review contracts. No reviewer approval is fabricated; the
+export gate remains closed until an accountable qualified review is recorded.
+
+Issues #31 and #66 are complete. The selected resolution was to build the
+already-promised Phase 6 pitch deck, financial overview and SOP as structured,
+source-linked founder-review drafts, not a new venture-composition engine.
+They project existing Phase 6 answers and computed Phase 4 financial values;
+they do not derive numeric forecasts from narrative text. Drafts are
+owner-scoped, persisted and marked stale when relevant inputs change. The
+current focused generation/workspace tests passed **5 tests**.
 
 ## Inspection-only branch consolidation — 2026-10-19
 
@@ -2771,9 +2789,11 @@ The older plan ID remains unavailable (404) and was not acted on.
    acceptance. Publication, Git commits/merges, paid provider/payment activity,
    account grants and production recovery require their applicable authorization.
 
-No commit, push, merge, production deployment, provider/payment operation or
-live access grant was performed. Local verification does not complete all
-assignments or establish that the application is production-ready.
+At the historical checkpoint recorded in this release-plan entry, no commit,
+push, merge, production deployment, provider/payment operation or live access
+grant was performed. Subsequent branch consolidation and documentation commits
+are recorded above. Local verification does not complete all assignments or
+establish that the application is production-ready.
 
 ## Recovered instruction register — 2026-09-13
 
@@ -3164,7 +3184,8 @@ readiness is implied by this plan. Research proposals and forecasts are not fact
   browser/API test was run for this editor. The earlier 5,910-test backend
   aggregate predates this increment and must not be described as validating it.
   Native PostgreSQL, hosted CI, provider-account, live-deployment and operator
-  acceptance remain open. No commit, push, merge or deployment was performed.
+  acceptance remain open at that historical checkpoint; no commit, push, merge
+  or deployment was performed in that specific increment.
 
 ## Follow-up verification — 2026-10-14: risk, controls and response
 

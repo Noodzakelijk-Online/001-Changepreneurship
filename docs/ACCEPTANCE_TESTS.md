@@ -10,21 +10,27 @@ plus bounded Builder-loading/recovery work.
 The dated architecture increment below is historical, not a replacement for
 that candidate's evidence or full-assignment completion.
 
-## Current inspection candidate — 2026-10-19
+## Hosted-runner status and focused follow-ups — 2026-10-19
 
-The current `inspection` SHA is `91cbcaac635d9d2f8ea20443f7fa1fce77facc83`.
-PRs #109–#112, #114 and #116 are merged there; `main` remains separate. The
-exact-SHA hosted Actions run and the immediately preceding run both report
-failed jobs, but the API shows no runner assignment and no executed steps; a
-representative log fetch returned an account egress-limit error. Treat hosted
-verification as unavailable and undetermined, not as a code pass or a
-reproduced code failure. See the
+PRs #109–#112, #114 and #116 are consolidated into `inspection`; `main` remains
+separate. The latest Actions run inspected during this update targeted exact
+inspection head `fce59776f6988947855b6ef20eb7e2d036a54de3`. All six CI jobs
+completed as failed with an empty runner name and no recorded steps. Treat
+hosted verification as unavailable and undetermined, not as a code pass or a
+reproduced code failure. The inspection follow-up commits after the last
+code-bearing merge are documentation-only. See the
 [release-plan hosted-runner follow-up](PRODUCT_RELEASE_PLAN.md#inspection-branch-and-hosted-runner-follow-up--2026-10-19).
 
-The preceding local verification of PR #116 on the candidate reported 697
+The preceding local verification of PR #116 reported 697
 frontend tests passed, lint clean and a Vite production build successful to an
 isolated temporary directory. This does not prove backend, hosted CI, deployment,
 PostgreSQL, privacy/legal, or founder/operator acceptance.
+
+Additional targeted local checks in this follow-up passed: phase/post-journey
+tests (51), AI guardrail/benchmark-consent/provider tests (128),
+outreach/sensitive-context/commitment tests (29 backend plus 4 frontend),
+regulated export/review tests (195), and Phase 6 document/workspace tests (5).
+These issue-scoped checks do not substitute for the full release gate suite.
 
 ## Current local increment — 2026-10-19
 
