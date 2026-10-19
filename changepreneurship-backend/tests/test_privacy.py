@@ -413,6 +413,45 @@ def test_privacy_export_contains_the_authenticated_users_profile_and_evidence(ap
     assert 'encrypted_access_token' in connection['_redacted_fields']
 
 
+def test_privacy_export_includes_only_the_owners_mvp_readiness_profiles(app, client):
+    registration = _register(client, 'privacy_mvp_readiness_export_owner')
+    other_registration = _register(client, 'privacy_mvp_readiness_export_other')
+    with app.app_context():
+        owner_profile = MvpFounderReadinessProfile(
+            user_id=registration['user']['id'],
+            venture_readiness_status='ready_with_gaps',
+            summary='Owner readiness summary.',
+        )
+        owner_profile.set_dimension('financial_readiness', {
+            'status': 'strong',
+            'evidence_note': 'Owner-private financial evidence.',
+        })
+        other_profile = MvpFounderReadinessProfile(
+            user_id=other_registration['user']['id'],
+            venture_readiness_status='not_ready',
+            summary='Other user readiness summary.',
+        )
+        db.session.add_all((owner_profile, other_profile))
+        db.session.commit()
+        owner_profile_id = owner_profile.id
+
+    exported = client.get(
+        '/api/v1/privacy/export',
+        headers=_headers(registration),
+    )
+
+    assert exported.status_code == 200
+    rows = exported.json['resources'][MvpFounderReadinessProfile.__tablename__]
+    assert len(rows) == 1
+    assert rows[0]['id'] == owner_profile_id
+    assert rows[0]['user_id'] == registration['user']['id']
+    assert rows[0]['venture_readiness_status'] == 'ready_with_gaps'
+    assert json.loads(rows[0]['financial_readiness']) == {
+        'status': 'strong',
+        'evidence_note': 'Owner-private financial evidence.',
+    }
+
+
 def test_privacy_export_and_list_include_only_the_owners_canonical_connections(app, client):
     registration = _register(client, 'privacy_connection_owner')
     other_registration = _register(client, 'privacy_connection_other')
