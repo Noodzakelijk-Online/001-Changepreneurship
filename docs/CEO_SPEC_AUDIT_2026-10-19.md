@@ -3,7 +3,7 @@
 ## Scope
 
 Fresh eight-track source comparison of inspection snapshot
-`696d27dd7c31671e2045ab30d6ee766d73585380` against the CEO requirements and
+`57dd0104ebf2594ae5b8f3c4d32e5a149bc711b5` against the CEO requirements and
 current Business Plan in connected Google Drive, with code, tests, issues, PRs,
 branch refs, and hosted CI checked. Independent read-only reviews covered
 product/components, readiness/safeguards, finance/billing, actions/consent,
@@ -29,11 +29,11 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 | 1. Brain/components/flow | 44 component records and private knowledge bindings exist. The ignored `next_focus` recommendation is now exposed as an opt-in CTA. Existing phase routing and draft preservation remain. |
 | 2. Readiness/safeguards | 16 founder labels exist in a classifier, but canonical Phase 1 does not call it; profile/response contains no classified founder type. The UI exposes 9 score/level pairs versus 22 source macro-dimensions; further scoring is internal/provisional and not calibrated outcome evidence. Related #54/#56/#58/#60. Market validity/business model have later-phase gates; no canonical Phase 1 bypass was demonstrated. |
 | 3. Finance/billing | Prepaid credits and individual Stripe Checkout exist. Institutional pooled budgets, invoices, cohort operations, and privacy-safe usage reporting do not. The financial sheet is a planning model, not actual cash, signed financing, or validated runway. No unsupported prices/commitments added; #64/#68 remain. |
-| 4. Actions/consent | Canonical action lifecycle is substantially implemented, but two authenticated legacy MVP POST routes still mutate permission-policy/outcome records contrary to the canonical-lifecycle ADR. No in-repo frontend caller was found. Filed #117; check external-client compatibility before retirement and preserve history. |
+| 4. Actions/consent | Canonical action lifecycle is substantially implemented. Two authenticated legacy MVP POST routes still write policy/outcome records, but the executable API retention manifest explicitly keeps them until canonical policy equivalence and outcome-history visibility are proven. The ADR retires other legacy edit/approve/reject/cancel routes; it does not prove these two prerequisites are met. Filed #117 to track those migration gates; do not tombstone these routes or alter history prematurely. |
 | 5. GTM/mentorship | Mentor discovery/ranking exists; provider OAuth, external matching/contact send, and reply/meeting/advice tracking are not connected. Channel attribution/funnel reporting is absent. Business Plan schedules OAuth/channel work for months 6–12, so these are roadmap items, not launch regressions. Related #62/#63/#68. |
-| 6. Outcomes/docs/exports | Longitudinal capture and consent follow-up exist, but the KPI calculator has no production API/report caller. Six audience drafts are temporary UI state and Markdown-only. PDF infrastructure exists; current-head authenticated acceptance remains unverified. Existing #63/#65/#67 remain open for their respective acceptance. The separate “Meaningful Action Outcome” composite is not computed/reported; filed #118. |
+| 6. Outcomes/docs/exports | Longitudinal capture and consent follow-up exist, but the KPI calculator has no production API/report caller. Six audience drafts are temporary UI state and Markdown-only. PDF infrastructure exists; current-head authenticated acceptance remains unverified. Existing #63/#65/#67 remain open for their respective acceptance. The Business Plan §§9.5, 12.2, 15.3–15.4 define Meaningful Action Outcome (MAO) as an approved action executed with verifiable status/response that changes the venture record, and specify an initial target of ≥40% of activated users plus evidence/state-change guardrails. The composite MAO is not yet computed/reported; #118 now tracks the remaining operational definition (activation event, provenance/verification and reliable joins), not a missing target or denominator. |
 | 7. Architecture/privacy | Active versioned user-level Phase-1 and venture-scoped JSON MVP readiness stores are both read/written by adapters/routes; they can diverge. Filed #119 to select canonical ownership and plan provenance-preserving migration. No export/erasure omission was proven. The Venture/VentureRecord split is already tracked; privacy, retention, legal review, and restore drill remain operational gates. |
-| 8. Release/governance | Remote refs contain only `inspection` and `main`; no open PRs. PRs #109–112, #114, #116 merged to `inspection`. PR #113 is a `main`-only deployment wording commit and is deliberately separate. Old matrix/checkpoint/worklog pages falsely described stale main/detached revisions as current; their pointers are corrected. Hosted Actions were blocked before job steps by account spending/billing limits—not an application test result. |
+| 8. Release/governance | PRs #109–112, #114, #116 merged to `inspection`. PR #113 is a `main`-only deployment wording commit and remains separate. A newer branch `codex/main-runtime-db-current-stable-20261019` has open PR #120 targeting `main`; it changes the supported runtime/dependencies and adds a PostgreSQL 16→18 migration procedure, so it is not folded into inspection or main. Its current checks are failing and the operator restore/cutover is unverified. Old matrix/checkpoint/worklog pages falsely described stale main/detached revisions as current; their pointers are corrected. Hosted Actions failures on the audited inspection head occurred before job steps from account spending/billing limits—not an application test result. |
 
 ## Source interpretation
 
@@ -43,9 +43,13 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 - The Business Plan's institutional operations and financial targets are not
   shipped capabilities. Y5 revenue/EBITDA and Y3 funding need remain model
   assumptions; no evidence establishes actual cash or secured funding.
-- “Meaningful Action Outcome” requires approved and executed action, verifiable
-  status/response, and a changed venture record. Proposal, approval, or
-  unverified self-report alone do not qualify; this is distinct from #63.
+- The Business Plan §§9.5, 12.2, 15.3–15.4 define the MAO event and initial
+  ≥40%-of-activated-users target. The repository has action/outcome and evidence
+  primitives plus simpler activity metrics, but no composite MAO computation
+  or report. Activation semantics, trusted evidence provenance/verification,
+  and event-to-venture joins still need operational definition. Proposal,
+  approval, or unverified self-report alone do not qualify. This is distinct
+  from #63.
 - Duplicate readiness stores indicate consistency/canonicalization risk, not a
   proven privacy export or deletion failure.
 
@@ -57,10 +61,18 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 - Browser inspection reached the public landing page; the authenticated Builder
   route redirected to auth because no authenticated backend session was
   available. No authenticated UI acceptance is claimed.
-- Backend pytest was not run on this HEAD: host Python lacks pytest and
-  read-only Compose inspection showed `POSTGRES_PASSWORD` unset. No database or
-  stack was started. Earlier backend results on another SHA are not attributed
-  to this candidate.
+- Backend tests ran in an isolated Python 3.12 virtual environment
+  against this HEAD, using the repository test requirements and in-memory
+  SQLite fixtures; no database or Compose stack was started. Targeted API
+  retention, policy, migration-contract, action-state, and execution-policy
+  tests passed (**70 passed**). The first full backend run found a brittle
+  analytics test expecting four token checks although all three analytics
+  route handlers are authenticated. The test now discovers route handlers
+  and checks each for session verification. On the corrected candidate, the
+  full backend suite passed: **6,274 passed, 75 skipped, 42 subtests passed**.
+  It ran in an isolated Python 3.12 environment with in-memory SQLite
+  fixtures; no database or Compose stack was started. The development-key
+  warning is expected in the test environment, not a production-secret check.
 - Exact-head hosted Actions failed before job steps due the account spending/
   billing limit. No billing setting was changed; CI is unavailable, not passed.
 - Issues #54/#56/#58/#60, #61/#62, #63–#65, #67/#68 and #117–#119 remain open
@@ -71,7 +83,9 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 ## Branch evidence
 
 At audit time local and `origin/inspection` were
-`696d27dd7c31671e2045ab30d6ee766d73585380`; `origin/main` was
-`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. PR #113 targets `main` and is
-excluded. This audit and any resulting push target only `inspection`; promotion
-to `main` remains a separate co-founder-controlled step.
+`57dd0104ebf2594ae5b8f3c4d32e5a149bc711b5`; `origin/main` was
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. PR #113 and the newer PR #120
+target `main` and remain separate. PR #120's source branch is preserved pending
+its own failing-check and database-migration review. This audit and any
+resulting push target only `inspection`; promotion to `main` remains a separate
+co-founder-controlled step.
