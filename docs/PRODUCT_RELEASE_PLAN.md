@@ -115,6 +115,18 @@ consent/context, live dispatch and commitment gates; the focused frontend
 commitment/safety suite passed **4 tests**. This does not substitute for
 hosted CI or legal/privacy approval.
 
+## Branch and contribution governance — verified 2026-10-19
+
+S0 issues #15, #17 and #18 are complete: the PR template and contribution
+policy are present, and the remote branch inventory contains only `inspection`
+and `main` with no open PRs. The older S0-01 request to create `develop` is
+superseded by the current policy: work is consolidated on `inspection`, and
+only Nicolai promotes reviewed work to `main`. Issue #14 remains open because
+GitHub's branch-protection endpoint returns HTTP 403 for this repository plan
+(upgrade to GitHub Pro or make the repository public); no settings were changed
+and enforcement is not claimed. The code-review owner list in CODEOWNERS does
+not itself block direct pushes.
+
 ## Inspection-only branch consolidation — 2026-10-19
 
 The requested branch set was consolidated through squash merges into
