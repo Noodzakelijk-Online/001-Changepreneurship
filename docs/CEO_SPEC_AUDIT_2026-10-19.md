@@ -55,8 +55,13 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 
 ## Backlog reconciliation — 2026-10-20
 
-Focused source and acceptance-test review confirmed four previously open issues
+Focused source and acceptance-test review confirmed five previously open issues
 are implemented on the inspection candidate:
+
+- **#54:** the agreed 25/20/20/25/10 overperformance verification is scored
+  only when all components are present; the approved ≥75 total and ≥60
+  external-evidence thresholds are enforced. Routing requires verification for
+  apparent high readiness while preserving financial and other safety gates.
 
 - **#52:** readiness communications use the CEO's canonical six-label status
   vocabulary; focused contract tests cover the vocabulary and both message
@@ -71,14 +76,15 @@ are implemented on the inspection candidate:
   25-family taxonomy, validated Phase 2 persistence and required UI selection
   are present. Focused tests cover taxonomy, persistence, validation, and UI.
 
-Verification against code at `636e5ede2411f4644defb9996e127bb3e05113f4`
-(documentation-only changes since the prior code candidate): **31 backend
+Verification against code at `0197d725fe6ad563a1b1d2b30f9f10efa2b768e6`
+(documentation-only commits since the code candidate): **37 backend
 tests passed** across readiness-message contracts, deliverable-status
-taxonomy, sector taxonomy, Phase 2 persistence, migration-chain inclusion, and
-canonical sector selection/rejection; **11 frontend tests passed** across
-readiness labels, deliverable status, and Phase 2 submission. Existing
-`datetime.utcnow()` deprecation warnings remain. These focused regressions
-support closing #52, #55, #59, and #61 as completed on inspection; they do not
+taxonomy, sector taxonomy, Phase 2 persistence, migration-chain inclusion,
+canonical sector selection/rejection, and the overperformance formula and
+routing gate; **11 frontend tests passed** across readiness labels, deliverable
+status, and Phase 2 submission. Some backend suites emitted existing
+`datetime.utcnow()` deprecation warnings. These focused regressions support
+closing #52, #54, #55, #59, and #61 as completed on inspection; they do not
 establish hosted CI or production acceptance.
 
 ## Candidate verification and limits
@@ -106,8 +112,8 @@ establish hosted CI or production acceptance.
   production-secret check.
 - Exact-head hosted Actions failed before job steps due the account spending/
   billing limit. No billing setting was changed; CI is unavailable, not passed.
-- Issues #54/#56/#58/#60, #62–#65, #67/#68 and #117–#119 remain open for their
-  own implementation/acceptance. Issues #52/#55/#59/#61 are verified complete
+- Issues #56/#58/#60, #62–#65, #67/#68 and #117–#119 remain open for their own
+  implementation/acceptance. Issues #52/#54/#55/#59/#61 are verified complete
   by the 2026-10-20 focused regression above. Backend exact-head regression,
   migrations/restore rehearsal, deployment, provider/Stripe, privacy/legal, and
   authenticated-founder acceptance remain unverified or outstanding.
