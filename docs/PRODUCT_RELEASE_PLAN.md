@@ -31,6 +31,21 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Verification loading and ordering — 2026-10-20
+
+The [verification checkpoint](verification/2026-10-20-session-verification-ordering.md)
+repairs the previously open client loading race and same-token result ordering.
+Original11-case RED had8 failures/3 passes; service-only sequencing left5 UI
+failures. Service and UI invocation fences now keep old results from finishing
+newer loading or replacing newer profile/availability state. Accepted auth
+transitions finish loading independently; effect cleanup supersedes old UI
+continuations. Current-token401 invalidation remains authoritative, including
+an older request's401. Final native selections pass107 focused,180 state/helper
+and228 page/source cases, overlapping. Cleanup/replay checks execute actual
+callback/effect bodies, not mounted React or browser Strict Mode. All other
+browser/cookie/server, full build/integration and release gates remain open;
+main stays separate and the recurring version heartbeat stays paused.
+
 ## Client auth-result ownership and approved portable tools — 2026-10-20
 
 The [auth ownership checkpoint](verification/2026-10-20-auth-result-ownership.md)

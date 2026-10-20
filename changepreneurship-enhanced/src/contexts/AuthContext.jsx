@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState, useEffect } from "react";
+import React, { createContext, useCallback, useContext, useState, useEffect, useRef } from "react";
 import apiService, { SESSION_INVALIDATED_EVENT } from "../services/api";
 import { rotateDeletionSessionGeneration } from "../lib/accountDeletionState.js";
 import { resolveSessionVerification } from "./authSessionState.js";
@@ -18,8 +18,10 @@ export const AuthProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionVerificationError, setSessionVerificationError] = useState(false);
+  const verificationSequence = useRef(0);
 
   const verifyStoredSession = useCallback(async () => {
+    const requestSequence = ++verificationSequence.current;
     setIsLoading(true);
     setSessionVerificationError(false);
     if (!apiService.isAuthenticated()) {
@@ -42,6 +44,7 @@ export const AuthProvider = ({ children }) => {
     } catch {
       result = { success: false };
     }
+    if (requestSequence !== verificationSequence.current) return;
     if (
       result?.stale
       || !apiService.isSessionCurrent(verificationSession)
@@ -71,6 +74,7 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const handleSessionInvalidated = () => {
+      verificationSequence.current += 1;
       setSessionVerificationError(false);
       setUser(null);
       setIsAuthenticated(false);
@@ -83,17 +87,23 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   // Initialize authentication state.
-  useEffect(() => { verifyStoredSession() }, [verifyStoredSession]);
+  useEffect(() => {
+    verifyStoredSession();
+    // Ignore the old effect's continuation after unmount or Strict Mode replay.
+    return () => { verificationSequence.current += 1; };
+  }, [verifyStoredSession]);
 
   const register = async (userData) => {
     try {
       const result = await apiService.register(userData);
       if (result.success && result.data?.user) {
         if (!apiService.isSessionCurrent(result.authSession)) return { success: false, stale: true };
+        verificationSequence.current += 1;
         rotateDeletionSessionGeneration();
         setSessionVerificationError(false);
         setUser(result.data.user);
         setIsAuthenticated(true);
+        setIsLoading(false);
       }
       return result;
     } catch (error) {
@@ -108,10 +118,12 @@ export const AuthProvider = ({ children }) => {
 
       if (result.success && result.data?.user) {
         if (!apiService.isSessionCurrent(result.authSession)) return { success: false, stale: true };
+        verificationSequence.current += 1;
         rotateDeletionSessionGeneration();
         setSessionVerificationError(false);
         setUser(result.data.user);
         setIsAuthenticated(true);
+        setIsLoading(false);
       }
       return result;
     } catch (error) {
@@ -132,9 +144,11 @@ export const AuthProvider = ({ children }) => {
       // sign-in. Clear the UI only if no session remains or we still own it.
       stale = Boolean(apiService.getSessionToken()) && !apiService.isSessionCurrent(logoutSession);
       if (!stale) {
+        verificationSequence.current += 1;
         setSessionVerificationError(false);
         setUser(null);
         setIsAuthenticated(false);
+        setIsLoading(false);
       }
     }
     return { stale };

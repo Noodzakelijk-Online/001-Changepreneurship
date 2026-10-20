@@ -97,6 +97,12 @@ Raw reports remain outside Git. SHA-256:
 
 ## Remaining boundary
 
+Subsequent increment: the specific stored-verification loading/ordering race
+is now repaired at controlled service/callback seams. See the
+[ordering checkpoint](2026-10-20-session-verification-ordering.md) for the new
+RED/GREEN evidence and still-open browser/full-release boundary. The following
+paragraph describes the remaining boundary at this earlier checkpoint.
+
 Client fencing does not undo a dispatched server operation or revoke an issued
 session. Server Set-Cookie races, logout cookie deletion, actual browser remount/
 event behavior, external-storage changes without a React rerender and existing

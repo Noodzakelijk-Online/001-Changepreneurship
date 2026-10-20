@@ -87,6 +87,7 @@ class ApiService {
       this.sessionToken = null;
     }
     this.sessionGeneration = 0;
+    this.verificationSequence = 0;
     this.userData = null; // kept in memory only
   }
 
@@ -346,6 +347,7 @@ class ApiService {
   }
 
   async verifySession() {
+    const verificationSequence = ++this.verificationSequence;
     const verificationSession = this.captureSession();
     if (!verificationSession.token)
       return { success: false, error: "No authentication token", status: 401 };
@@ -356,6 +358,10 @@ class ApiService {
       return { success: false, error: "Session expired", status: 401 };
     }
     const result = await this.request('/auth/verify');
+    // Same-token retries also have an order: an older result cannot replace
+    // a newer verification's profile or availability outcome. Current-token
+    // 401 invalidation still runs in the common response handler.
+    if (verificationSequence !== this.verificationSequence) return { success: false, stale: true };
     if (result.success && result.data?.user) {
       if (!this.isSessionCurrent(verificationSession)) return { success: false, stale: true };
       this.setSession(

@@ -44,10 +44,11 @@ async function fixture(t) {
   // Execute the production callback body with controlled state setters. This
   // is callback-level proof, not a React render or browser interaction test.
   const providerLogout = new Function(
-    'apiService', 'setSessionVerificationError', 'setUser', 'setIsAuthenticated',
+    'apiService', 'setSessionVerificationError', 'setUser', 'setIsAuthenticated', 'verificationSequence', 'setIsLoading',
     `return async () => {${logoutBody}};`,
   )(api, value => mutations.push(['verification', value]),
-    value => mutations.push(['user', value]), value => mutations.push(['authenticated', value]));
+    value => mutations.push(['user', value]), value => mutations.push(['authenticated', value]),
+    { current: 0 }, value => mutations.push(['loading', value]));
   return {
     api, storage, events, mutations, providerLogout,
     sent: () => sent,
@@ -106,7 +107,7 @@ for (const outcome of ['success', 'unauthorized', 'network']) {
     assert.equal(state.storage.getItem(TOKEN_KEY), null);
     assert.equal(state.api.getUserData(), null);
     assert.deepEqual(state.mutations, [
-      ['verification', false], ['user', null], ['authenticated', false],
+      ['verification', false], ['user', null], ['authenticated', false], ['loading', false],
     ]);
     assert.equal(state.events.length, outcome === 'unauthorized' ? 1 : 0);
   });

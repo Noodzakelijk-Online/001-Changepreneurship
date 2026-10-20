@@ -9,9 +9,10 @@ function authCallback(name, parameter, api, mutations) {
   const body = authSource.match(new RegExp(`const ${name} = async \\(${parameter}\\) => \\{([\\s\\S]*?)\\n  \\};`))?.[1];
   assert.ok(body);
   return new Function('apiService', 'rotateDeletionSessionGeneration', 'setSessionVerificationError',
-    'setUser', 'setIsAuthenticated', `return async (${parameter}) => {${body}};`)(
+    'setUser', 'setIsAuthenticated', 'verificationSequence', 'setIsLoading', `return async (${parameter}) => {${body}};`)(
     api, () => mutations.push(['rotate']), value => mutations.push(['verification', value]),
     value => mutations.push(['user', value]), value => mutations.push(['authenticated', value]),
+    { current: 0 }, value => mutations.push(['loading', value]),
   );
 }
 
@@ -189,7 +190,7 @@ for (const method of ['login', 'register']) {
     state.resolve(0, authentication(2, 'session-b'));
     const result = await pending;
     assert.equal(result.success, true);
-    assert.deepEqual(mutations, [['rotate'], ['verification', false], ['user', user(2)], ['authenticated', true]]);
+    assert.deepEqual(mutations, [['rotate'], ['verification', false], ['user', user(2)], ['authenticated', true], ['loading', false]]);
   });
 }
 
