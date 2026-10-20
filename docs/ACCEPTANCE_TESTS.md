@@ -133,7 +133,7 @@ Sanitized evidence must be stored outside source control and validated with
 
 | Gate | Observed result |
 | --- | --- |
-| Historical backend aggregate | **PASS** on the previous Python 3.12 baseline: `2,260 passed / 70 skipped / 0 failed` in `342.41s`; focused retention/usage `19/19`, deployment configuration `34/34`, and prior AI/auth/retention/credit `168 passed`. Python 3.15 verification is pending CI for the new runtime baseline. |
+| Backend runtime aggregate | **PASS locally** on Python 3.15.0 / official Alpine 3.24: `2,262 passed / 69 skipped / 0 failed` in `371.15s`; `pip check` clean. This run exposed and then verified the pypdf 6.21 text-extraction compatibility fix. Hosted Actions failed before starting steps (`steps: []`), so hosted CI and production acceptance remain pending. Historical Python 3.12 baseline: `2,260 passed / 70 skipped / 0 failed` in `342.41s`. |
 | Python dependencies | **PASS**: `pip check` and strict `pip-audit` |
 | Frontend | **PASS**: `197/197` tests, lint `0`, production audit clean |
 | Deterministic host builds | **PASS**: two identical builds, `103` files and `9,362,755` bytes each; the existing `508.95 kB` chunk-size warning remains non-blocking |
