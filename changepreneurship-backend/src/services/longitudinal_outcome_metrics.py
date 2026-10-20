@@ -10,6 +10,9 @@ from src.models.mvp_metrics import HardBlockerMetric, PreventedHarmRecord
 from src.models.venture_outcomes import ExitSnapshotRecord, OutcomeFollowUpResponse
 
 
+MIN_LONGITUDINAL_METRIC_CELL = 10
+
+
 class LongitudinalOutcomeMetricsService:
     """Return aggregate-only metrics, never owner-level outcome data."""
 
@@ -118,34 +121,46 @@ class LongitudinalOutcomeMetricsService:
             )
         )
         activation_ids = activation_self_reported_ids | activation_platform_ids
-        activation_positive = len(activation_ids & eligible)
-        activation_observed = len(observed_ids & eligible)
+        activation_positive_ids = activation_ids & eligible
+        activation_observed_ids = observed_ids & eligible
+        activation_unknown_ids = eligible - activation_observed_ids
+        activation_nonpositive_ids = activation_observed_ids - activation_positive_ids
+        activation_positive = len(activation_positive_ids)
+        activation_observed = len(activation_observed_ids)
         activation_denominator = len(eligible)
         activation = {
             "formula": "eligible users with a recorded Level 4+ outcome / eligible users with aggregate-impact consent",
-            "rate_among_observed": (
-                round(activation_positive / activation_observed, 4)
-                if activation_observed
-                else None
-            ),
-            "lower_bound": (
-                round(activation_positive / activation_denominator, 4)
-                if activation_denominator
-                else None
-            ),
-            "upper_bound": (
-                round((activation_positive + activation_denominator - activation_observed) / activation_denominator, 4)
-                if activation_denominator
-                else None
-            ),
-            "eligible_consented_users": activation_denominator,
-            "users_with_outcome_observed": activation_observed,
-            "users_unknown": max(0, activation_denominator - activation_observed),
-            "users_level_4_or_higher": activation_positive,
-            "self_reported_level_4_or_higher": len(activation_self_reported_ids & eligible),
-            "platform_observed_level_4_or_higher": len(activation_platform_ids & eligible),
-            "evidence_source": "Self-reported and platform-observed sources are counted and reported separately.",
+            "minimum_cell_size": MIN_LONGITUDINAL_METRIC_CELL,
         }
+        activation_cells = (
+            activation_positive,
+            len(activation_nonpositive_ids),
+            len(activation_unknown_ids),
+        )
+        if min(activation_cells, default=0) < MIN_LONGITUDINAL_METRIC_CELL:
+            activation.update({
+                "available": False,
+                "suppressed": True,
+                "reason": "Outcome cells are withheld until each reported group reaches the minimum sample size.",
+            })
+        else:
+            activation.update({
+                "available": True,
+                "suppressed": False,
+                "rate_among_observed": round(activation_positive / activation_observed, 4),
+                "lower_bound": round(activation_positive / activation_denominator, 4),
+                "upper_bound": round(
+                    (activation_positive + len(activation_unknown_ids)) / activation_denominator,
+                    4,
+                ),
+                "eligible_consented_users": activation_denominator,
+                "users_with_outcome_observed": activation_observed,
+                "users_unknown": len(activation_unknown_ids),
+                "users_level_4_or_higher": activation_positive,
+                "evidence_source": (
+                    "Self-reported and platform-observed inputs are eligible; source-specific small cells are not exposed."
+                ),
+            })
 
         warnings = HardBlockerMetric.query.filter(
             HardBlockerMetric.user_id.in_(consented or {-1}),
@@ -155,19 +170,41 @@ class LongitudinalOutcomeMetricsService:
             PreventedHarmRecord.user_id.in_(consented or {-1}),
             PreventedHarmRecord.warning_id.in_(warning_ids or {-1}),
         ).all()
+        warning_owner_by_id = {row.id: row.user_id for row in warnings}
+        prevented = [
+            row for row in prevented
+            if warning_owner_by_id.get(row.warning_id) == row.user_id
+        ]
         self_reported = sum(row.source_kind == "SELF_REPORTED" for row in prevented)
         platform_observed = sum(row.source_kind == "PLATFORM_OBSERVED" for row in prevented)
         warning_count = len(warning_ids)
         numerator = self_reported + platform_observed
+        warning_user_ids = {row.user_id for row in warnings}
+        prevented_user_ids = {row.user_id for row in prevented}
         prevented_harm = {
             "formula": "warnings linked to a completed safer alternative / serious risk warnings",
-            "rate": round(numerator / warning_count, 4) if warning_count else None,
-            "serious_warnings": warning_count,
-            "linked_completed_alternatives": numerator,
-            "self_reported": self_reported,
-            "platform_observed": platform_observed,
-            "evidence_source": "SELF_REPORTED and PLATFORM_OBSERVED reported separately",
+            "minimum_cell_size": MIN_LONGITUDINAL_METRIC_CELL,
         }
+        if min((
+            len(prevented_user_ids),
+            len(warning_user_ids - prevented_user_ids),
+        ), default=0) < MIN_LONGITUDINAL_METRIC_CELL:
+            prevented_harm.update({
+                "available": False,
+                "suppressed": True,
+                "reason": "Outcome cells are withheld until each reported group reaches the minimum sample size.",
+            })
+        else:
+            prevented_harm.update({
+                "available": True,
+                "suppressed": False,
+                "rate": round(numerator / warning_count, 4) if warning_count else None,
+                "serious_warnings": warning_count,
+                "linked_completed_alternatives": numerator,
+                "evidence_source": (
+                    "Self-reported and platform-observed sources may contribute; source-specific small cells are not exposed."
+                ),
+            })
         return {
             "scope": "users with current aggregate-impact consent only",
             "activation_rate": activation,
@@ -177,5 +214,6 @@ class LongitudinalOutcomeMetricsService:
                 "Activation nonresponse is shown as unknown and bounded, not imputed.",
                 "Self-reported outcomes are not independent verification or causal proof.",
                 "Prevented harm requires both a hard-blocker warning and a completed safer action linked to it.",
+                f"Longitudinal metric cells below {MIN_LONGITUDINAL_METRIC_CELL} owners are suppressed.",
             ],
         }

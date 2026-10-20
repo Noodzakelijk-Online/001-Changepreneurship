@@ -31,7 +31,7 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 | 3. Finance/billing | Prepaid credits and individual Stripe Checkout exist. Institutional pooled budgets, invoices, cohort operations, and privacy-safe usage reporting do not. The financial sheet is a planning model, not actual cash, signed financing, or validated runway. No unsupported prices/commitments added; #64/#68 remain. |
 | 4. Actions/consent | Canonical action lifecycle is substantially implemented. Two authenticated legacy MVP POST routes still write policy/outcome records, but the executable API retention manifest explicitly keeps them until canonical policy equivalence and outcome-history visibility are proven. The ADR retires other legacy edit/approve/reject/cancel routes; it does not prove these two prerequisites are met. Filed #117 to track those migration gates; do not tombstone these routes or alter history prematurely. |
 | 5. GTM/mentorship | Mentor discovery/ranking exists; provider OAuth, external matching/contact send, and reply/meeting/advice tracking are not connected. Channel attribution/funnel reporting is absent. Business Plan schedules OAuth/channel work for months 6–12, so these are roadmap items, not launch regressions. Related #62/#63/#68. |
-| 6. Outcomes/docs/exports | Longitudinal capture and consent follow-up exist, but the KPI calculator has no production API/report caller. Six audience drafts are temporary UI state and Markdown-only. PDF infrastructure exists; current-head authenticated acceptance remains unverified. Existing #63/#65/#67 remain open for their respective acceptance. The Business Plan §§9.5, 12.2, 15.3–15.4 define Meaningful Action Outcome (MAO) as an approved action executed with verifiable status/response that changes the venture record, and specify an initial target of ≥40% of activated users plus evidence/state-change guardrails. The composite MAO is not yet computed/reported; #118 now tracks the remaining operational definition (activation event, provenance/verification and reliable joins), not a missing target or denominator. |
+| 6. Outcomes/docs/exports | At the 2026-10-19 baseline, longitudinal capture existed but its KPI calculator had no report caller. A later 2026-10-20 update adds an allowlisted, aggregate-only longitudinal endpoint with small-cell suppression; its report-owner list is blank by default and production acceptance remains open. Six audience drafts are temporary UI state and Markdown-only. PDF infrastructure exists; current-head authenticated acceptance remains unverified. Existing #63/#65/#67 remain open for their respective acceptance. The Business Plan §§9.5, 12.2, 15.3–15.4 define Meaningful Action Outcome (MAO) as an approved action executed with verifiable status/response that changes the venture record, and specify an initial target of ≥40% of activated users plus evidence/state-change guardrails. The composite MAO is now computed/reported conservatively; #118 remains open for other-channel, response, production-owner and field acceptance. |
 | 7. Architecture/privacy | The 2026-10-20 readiness ADR separates the versioned user-level Phase 1 result from the venture-scoped operational snapshot; no rows are merged or migrated. New MVP code uses `VentureReadinessSnapshot`, retaining the prior import as an alias. The inspection candidate now implements keyed source fingerprints and preserves owner-maintained state during bootstrap; #119 remains open pending review/acceptance. No export/erasure omission was proven. The Venture/VentureRecord split is already tracked; privacy, retention, legal review, and restore drill remain operational gates. |
 | 8. Release/governance | PRs #109–112, #114, #116 merged to `inspection`; PR #113 was a main-only deployment wording change. On 2026-10-20 the relevant runtime commit from PR #120 was consolidated onto `inspection` as `3cb4f4c`; the substantive PG18/runtime work was already present, and the port adds the exact Alpine 3.24.2 labels plus README clarification. PR #120 was closed and its source branch deleted after preserving head `c5e22a4` at an archive tag. `main` was not changed. PR #120 Actions failed before any steps ran, so they provide no code-test result. |
 
@@ -103,6 +103,23 @@ gap: #117 still requires production-data reconciliation, equivalent policy for
 all open legacy actions, stopping supported legacy writers, and demonstrated
 client compatibility before either legacy route can be retired. Production
 backfill must not run while legacy outcome writers can race the snapshot.
+
+## Longitudinal outcomes report and privacy gate — 2026-10-20
+
+The owner-scoped outcome records and checkpoint scheduler were connected to an
+aggregate-only report route at `/api/v1/metrics/platform-longitudinal-outcomes`.
+It is restricted to the explicit `LONGITUDINAL_OUTCOME_REPORT_USER_IDS`
+allowlist, which is blank by default in the example and Compose configuration.
+Activation and prevented-harm report cells are withheld unless every disclosed
+group has at least ten owners; source-specific small counts are not returned.
+Unknown follow-up remains separately bounded rather than imputed, current
+aggregate-impact consent is required, and self-report is not described as
+independent verification or causal impact. Regression tests cover fail-closed
+owner authorization, small-cell suppression, full-cell formulas, and consent
+coverage. This establishes repository implementation only: no production
+report owner, consented production cohort, deployment, or field acceptance was
+verified. Issue #63 remains open for those gates and remaining KPI definition
+review.
 
 ## Readiness record boundary update — 2026-10-20
 

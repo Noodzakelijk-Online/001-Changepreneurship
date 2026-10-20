@@ -155,19 +155,93 @@ def test_longitudinal_kpis_report_consent_coverage_unknowns_and_sources(app):
 
         result = LongitudinalOutcomeMetricsService().calculate()
         activation = result["activation_rate"]
-        assert activation["eligible_consented_users"] == 2
-        assert activation["users_with_outcome_observed"] == 1
-        assert activation["users_unknown"] == 1
-        assert activation["users_level_4_or_higher"] == 1
-        assert activation["self_reported_level_4_or_higher"] == 1
-        assert activation["platform_observed_level_4_or_higher"] == 0
-        assert activation["lower_bound"] == 0.5
-        assert activation["upper_bound"] == 1.0
+        assert activation["available"] is False
+        assert activation["suppressed"] is True
+        assert "eligible_consented_users" not in activation
         harm = result["prevented_harm_rate"]
-        assert harm["serious_warnings"] == 2
-        assert harm["linked_completed_alternatives"] == 1
-        assert harm["self_reported"] == 1
-        assert harm["platform_observed"] == 0
+        assert harm["available"] is False
+        assert harm["suppressed"] is True
+        assert "serious_warnings" not in harm
+
+
+def test_longitudinal_kpis_calculate_only_when_every_sensitive_cell_is_large_enough(app):
+    with app.app_context():
+        positive = []
+        negative = []
+        for index in range(30):
+            owner = _user(f"kpi_large_{index}")
+            _make_eligible(owner)
+            _grant_aggregate(owner)
+            if index < 10:
+                positive.append(owner)
+                snapshot = ExitSnapshotRecord(
+                    user_id=owner.id,
+                    outcome_status="ACTIVE",
+                    activation_level=4,
+                    source_kind="SELF_REPORTED" if index < 5 else "PLATFORM_EVENT",
+                    survey_version="outcome-v1",
+                )
+                db.session.add(snapshot)
+            elif index < 20:
+                negative.append(owner)
+                db.session.add(ExitSnapshotRecord(
+                    user_id=owner.id,
+                    outcome_status="ACTIVE",
+                    activation_level=2,
+                    source_kind="SELF_REPORTED",
+                    survey_version="outcome-v1",
+                ))
+            else:
+                continue
+
+        for owner in positive + negative:
+            warning = HardBlockerMetric(
+                user_id=owner.id,
+                blocker_type="serious_financial_risk",
+                controlled_by_platform=True,
+                blocked_action_type="unsafe_loan",
+                user_reported_external_proceeded=False,
+            )
+            db.session.add(warning)
+            if owner in positive:
+                action = MVPUserAction(
+                    user_id=owner.id,
+                    action_type="safer_alternative",
+                    title="Complete low-cost validation",
+                    status="executed",
+                    executed_at=datetime.utcnow(),
+                    proposed_content="{}",
+                )
+                db.session.add(action)
+                db.session.flush()
+                db.session.add(PreventedHarmRecord(
+                    user_id=owner.id,
+                    warning_id=warning.id,
+                    safer_action_id=action.id,
+                    source_kind="SELF_REPORTED",
+                ))
+        db.session.commit()
+
+        result = LongitudinalOutcomeMetricsService().calculate()
+
+        activation = result["activation_rate"]
+        assert activation["available"] is True
+        assert activation["eligible_consented_users"] == 30
+        assert activation["users_with_outcome_observed"] == 20
+        assert activation["users_unknown"] == 10
+        assert activation["users_level_4_or_higher"] == 10
+        assert activation["rate_among_observed"] == 0.5
+        assert round(activation["lower_bound"], 4) == 0.3333
+        assert round(activation["upper_bound"], 4) == 0.6667
+        assert "self_reported_level_4_or_higher" not in activation
+
+        harm = result["prevented_harm_rate"]
+        assert harm["available"] is True
+        assert harm["serious_warnings"] == 20
+        assert harm["linked_completed_alternatives"] == 10
+        assert harm["rate"] == 0.5
+        assert "self_reported" not in harm
+        assert "platform_observed" not in harm
 
 
 def test_prevented_harm_capture_requires_owner_warning_and_completed_action(app, client, monkeypatch):

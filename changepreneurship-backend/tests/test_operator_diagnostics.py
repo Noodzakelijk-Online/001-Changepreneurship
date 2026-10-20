@@ -66,3 +66,38 @@ def test_platform_mao_report_fails_closed_without_allowlisted_owner(client, app,
     assert report['suppressed'] is False
     assert 'user_id' not in allowed.json
     assert 'user_ids' not in allowed.json
+
+
+def test_longitudinal_outcome_report_is_allowlisted_and_suppresses_small_cells(
+    client, app, monkeypatch,
+):
+    assert client.get('/api/v1/metrics/platform-longitudinal-outcomes').status_code == 401
+
+    headers = _register(client, 'platform_longitudinal_report_reader')
+    with app.app_context():
+        from src.models.assessment import User
+
+        owner_id = User.query.filter_by(
+            username='platform_longitudinal_report_reader',
+        ).one().id
+
+    monkeypatch.setitem(app.config, 'LONGITUDINAL_OUTCOME_REPORT_USER_IDS', '')
+    denied = client.get(
+        '/api/v1/metrics/platform-longitudinal-outcomes', headers=headers,
+    )
+    assert denied.status_code == 403
+
+    monkeypatch.setitem(
+        app.config, 'LONGITUDINAL_OUTCOME_REPORT_USER_IDS', str(owner_id),
+    )
+    allowed = client.get(
+        '/api/v1/metrics/platform-longitudinal-outcomes', headers=headers,
+    )
+    assert allowed.status_code == 200
+    report = allowed.json['longitudinal_outcomes']
+    assert report['activation_rate']['available'] is False
+    assert report['activation_rate']['suppressed'] is True
+    assert report['prevented_harm_rate']['available'] is False
+    assert report['prevented_harm_rate']['suppressed'] is True
+    assert 'user_id' not in allowed.json
+    assert 'user_ids' not in allowed.json
