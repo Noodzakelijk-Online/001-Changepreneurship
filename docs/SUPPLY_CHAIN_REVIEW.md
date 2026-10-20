@@ -1,8 +1,13 @@
 # Supply-Chain And Dependency Review
 
-**Review date:** 2026-08-08
+**Review date:** 2026-10-20
 
-## Historical Dependency Results And Current Scope
+The dependency and image results below are retained as dated historical
+evidence. The current runtime candidate uses Python 3.15.0 and the shared
+`constraints-py315.txt` file; the older Python 3.12 results do not validate
+this candidate.
+
+## Dated Dependency Results
 
 The numerical image findings below retain the 2026-07-30 reference. Current
 dependency evidence is exact-head GitHub Actions at
@@ -21,9 +26,10 @@ License/SBOM `31232727899` both passed their locked dependency audits.
 - The frontend's complete development dependency graph initially reported 25
   advisories. The dated remediated lockfile reported **0 vulnerabilities** in
   both the production and complete development graphs.
-- The backend runtime and test graphs now resolve through the same universal
-  Python 3.12 constraints file. The reviewed `Flask-Limiter==3.9.2` release is
-  wheel-backed, so the compliance inventory can retain its binary-only gate.
+- At the 2026-08-08 review, the backend runtime and test graphs resolved through
+  the same universal Python 3.12 constraints file. The reviewed
+  `Flask-Limiter==3.9.2` release was wheel-backed, so that historical compliance
+  inventory retained its binary-only gate.
 
 ## Historical Partial Container Verification
 
@@ -80,7 +86,7 @@ documented to contain the matching Playwright browsers and system libraries
 candidate has not yet passed an image build, browser launch, or complete scan;
 exact-head hosted CI must provide that evidence before release.
 
-## Remediated Direct Pins
+## Historical Remediated Direct Pins (2026-10-15)
 
 | Package | Old | Current |
 | --- | --- | --- |
@@ -110,8 +116,8 @@ then passed in GitHub Actions.
 
 - Frontend dependencies are lockfile-based (`pnpm-lock.yaml`). Backend runtime
   declarations live in `requirements.txt`, test/tool declarations live in
-  `requirements-test.txt`, and every resolved Python 3.12 version is pinned in
-  `constraints-py312.txt`.
+  `requirements-test.txt`, and every resolved Python 3.15 version is pinned in
+  `constraints-py315.txt`.
 - The Python constraints are intentionally distribution-hash-free so one
   reviewed version graph works across Linux and Windows. CI, Docker, Render,
   local setup, and compliance installs must all pass the constraints file.

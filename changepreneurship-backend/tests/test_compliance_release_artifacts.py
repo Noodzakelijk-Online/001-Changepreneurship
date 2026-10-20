@@ -280,7 +280,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         **python_runtime,
         "base_image": (
             "python:3.15-alpine@sha256:"
-            "6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df"
+            "2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2"
         ),
         "container_image": "changepreneurship-backend:candidate-a",
         "container_image_id": "sha256:" + "b" * 64,
@@ -288,6 +288,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
     generator._validate_alpine_runtime(
         release_python,
         node_runtime,
+        expected_python_base=release_python["base_image"],
         expected_python_runtime="changepreneurship-backend:candidate-a",
         expected_python_version_prefix="3.15.",
         expected_node_version="v26.12.0",
