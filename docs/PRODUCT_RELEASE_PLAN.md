@@ -31,6 +31,22 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Business-plan alignment refresh — 2026-10-20
+
+The existing Google business plan was updated in place in five scoped areas
+with a required-revision guard and native readback. It now separates current
+development, earlier red full-suite results, limited compiled-route/restart
+evidence and still-open release gates. The full44-component/13-foundation
+assignment and paused version automation are unchanged. See the
+[alignment checkpoint](verification/2026-10-20-business-plan-alignment.md).
+
+The existing financial workbook was read-only: eight native tabs/seven chart
+definitions,218 independent formula-output comparisons, allocation checks and
+reciprocal links were verified. No model assumption or formula changed; this
+is not demand/accounting, whole-workbook or rendered-chart acceptance. Both
+files retain link-reader/non-discoverable sharing, without permission writes.
+Private document links, IDs and financial payloads remain outside Git.
+
 ## Backend stable migration follow-up — 2026-10-20
 
 The [PostgreSQL concurrency-diagnostic increment](verification/2026-10-20-postgres-concurrency-diagnostics.md)
@@ -3264,14 +3280,14 @@ and dated local evidence exist; **open** means follow-up or acceptance remains.
 | --- | --- | --- |
 | 1 | Continue the ongoing product development. | Continue the existing architecture scope; not a fresh duplicate website task. See [architecture audit](VENTURE_ARCHITECTURE_GOAL_AUDIT.md). |
 | 2 | Align a comprehensive business plan, professional website and genuinely working software; preserve progress and prove the release. | **Open umbrella assignment.** The full attachment remains authoritative for scope; the checklist below preserves its acceptance obligations. |
-| 3 | Allow the existing plan to remain viewable by anyone with its link, including approved confidential additions. | **Live metadata confirmed 2026-10-14:** anyone-with-link reader; `allowFileDiscovery: false`. Not permission to put its contents in public code or broaden other files' access. |
+| 3 | Allow the existing plan to remain viewable by anyone with its link, including approved confidential additions. | **Live metadata confirmed 2026-10-20:** anyone-with-link reader; `allowFileDiscovery: false`. Not permission to put its contents in public code or broaden other files' access. |
 | 4 | Continue updating the same business plan. | **Recorded complete for that increment.** Preserve the existing document identity; subsequent alignment remains ongoing. |
 | 5 | Replace dense plan tables with professional visuals. | **Recorded complete for that increment.** Later financial migration supersedes duplicated financial tables/charts in the plan. |
 | 6 | Keep the existing Changepreneurship visual style. | Navy/turquoise with calm white backgrounds remains the requirement; see [current UI design/evidence](UI_UX_OVERHAUL.md). |
-| 7 | Move detailed finances to a visual Google spreadsheet linked to the business plan. | **Recorded complete:** eight tabs, seven editable charts and reciprocal links; keep assumptions/calculations there and only a concise financial summary in the plan. Live identity and link-view permission were rechecked 2026-10-14; formulas and all visual elements were not refreshed. |
+| 7 | Move detailed finances to a visual Google spreadsheet linked to the business plan. | **Recorded migration, live bounded check 2026-10-20:** existing eight tabs, seven chart definitions, reciprocal links and218 arithmetic comparisons confirmed. Keep detailed calculations there and a concise summary in the plan. Assumption/accounting, whole-workbook and rendered-visual acceptance remain open; no model inputs/formulas changed. |
 | 8 | Approve the browser-import alternative for that spreadsheet. | Historical approval of that import, not a new upload request. |
 | 9 | Confirm the upload prerequisite was ready. | Historical continuation context; do not repeat the import. |
-| 10 | Let anyone with the financial spreadsheet link view it. | **Live metadata confirmed 2026-10-14:** anyone-with-link reader; `allowFileDiscovery: false`. Preserve viewer-only intent. |
+| 10 | Let anyone with the financial spreadsheet link view it. | **Live metadata confirmed 2026-10-20:** anyone-with-link reader; `allowFileDiscovery: false`. Preserve viewer-only intent. |
 | 11 | Continue after the financial migration. | Continue remaining product obligations; do not create a second model. |
 | 12 | One website containing the landing, access to the tool, and an overview of important company files using the supplied intranet as context. | **Local:** public website, authenticated app and `/resources` exist. Real private-catalogue acceptance remains open; see [hub contract](PROJECT_RESOURCE_HUB.md). |
 | 13 | Continue the document centre. | Same hub work, not a separate feature or duplicate catalogue. |
