@@ -89,6 +89,21 @@ claim; it still does not establish recipient response, causality, other-channel
 coverage, production configuration, or operational acceptance. Issue #118 stays
 open for those gaps.
 
+## Legacy action migration history preservation — 2026-10-20
+
+The bounded, owner-scoped legacy-action backfill now carries every associated
+MVP `ActionOutcome` into both canonical `outcome_data` and the preserved legacy
+provenance payload. The source fingerprint includes this outcome snapshot, and
+the owner history endpoint regression confirms migrated outcomes remain
+visible. Invalid or cross-owner/action/venture outcome references fail the
+whole batch before writes. Focused migration and migration-contract tests passed
+**20 tests** in an isolated Python 3.12 container. No production database was
+read or changed. This closes only the code-level outcome-history preservation
+gap: #117 still requires production-data reconciliation, equivalent policy for
+all open legacy actions, stopping supported legacy writers, and demonstrated
+client compatibility before either legacy route can be retired. Production
+backfill must not run while legacy outcome writers can race the snapshot.
+
 ## Readiness record boundary update — 2026-10-20
 
 The two readiness models were mapped to their different bounded contexts and

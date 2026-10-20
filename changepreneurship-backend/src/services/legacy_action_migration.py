@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from src.models.assessment import db
 from src.models.legacy_action_migration import LegacyActionMigrationMap
+from src.models.mvp_logic import ActionOutcome as LegacyActionOutcome
 from src.models.mvp_infrastructure import UserAction as LegacyUserAction
 from src.models.user_action import UserAction as CanonicalUserAction
 
@@ -90,10 +91,62 @@ def convert_legacy_action(row: Mapping[str, Any]) -> dict[str, Any]:
         row.get('approved_content'), field='approved_content', fallback=None,
     )
     audit_log = _json_value(row.get('audit_log'), field='audit_log', fallback=[])
+    raw_outcomes = row.get('outcomes', [])
     if not isinstance(proposed, dict) or (approved is not None and not isinstance(approved, dict)):
         raise LegacyActionMappingError('legacy action content must be JSON objects')
     if not isinstance(audit_log, list):
         raise LegacyActionMappingError('legacy action audit_log must be a JSON array')
+    if not isinstance(raw_outcomes, list):
+        raise LegacyActionMappingError('legacy action outcomes must be an array')
+
+    outcomes = []
+    for outcome in raw_outcomes:
+        if not isinstance(outcome, Mapping):
+            raise LegacyActionMappingError('legacy action outcome must be an object')
+        outcome_id = outcome.get('id')
+        if isinstance(outcome_id, bool) or not isinstance(outcome_id, int) or outcome_id < 1:
+            raise LegacyActionMappingError('legacy outcome id must be a positive integer')
+        outcome_action_id = outcome.get('action_id')
+        outcome_user_id = outcome.get('user_id')
+        if (
+            isinstance(outcome_action_id, bool)
+            or not isinstance(outcome_action_id, int)
+            or outcome_action_id != legacy_id
+            or isinstance(outcome_user_id, bool)
+            or not isinstance(outcome_user_id, int)
+            or outcome_user_id != user_id
+        ):
+            raise LegacyActionMappingError('legacy outcome owner or action does not match')
+        outcome_venture_id = outcome.get('venture_id')
+        if outcome_venture_id is not None and (
+            isinstance(outcome_venture_id, bool)
+            or not isinstance(outcome_venture_id, int)
+            or outcome_venture_id < 1
+        ):
+            raise LegacyActionMappingError('legacy outcome venture id is invalid')
+        if outcome_venture_id != row.get('venture_id'):
+            raise LegacyActionMappingError('legacy outcome venture does not match its action')
+        outcome_status = outcome.get('outcome_status')
+        if not isinstance(outcome_status, str) or not outcome_status.strip():
+            raise LegacyActionMappingError('legacy outcome status is required')
+        outcomes.append({
+            'legacy_outcome_id': outcome_id,
+            'action_id': legacy_id,
+            'user_id': user_id,
+            'venture_id': outcome.get('venture_id'),
+            'outcome_status': outcome_status,
+            'outcome_summary': outcome.get('outcome_summary'),
+            'next_follow_up_at': _iso_timestamp(_timestamp(
+                outcome.get('next_follow_up_at'), field='outcome.next_follow_up_at',
+            )),
+            'next_recommended_action_type': outcome.get('next_recommended_action_type'),
+            'created_at': _iso_timestamp(_timestamp(
+                outcome.get('created_at'), field='outcome.created_at',
+            )),
+            'updated_at': _iso_timestamp(_timestamp(
+                outcome.get('updated_at'), field='outcome.updated_at',
+            )),
+        })
 
     raw_type = row.get('action_type')
     if not isinstance(raw_type, str) or not raw_type.strip():
@@ -120,6 +173,7 @@ def convert_legacy_action(row: Mapping[str, Any]) -> dict[str, Any]:
         'approved_at': _iso_timestamp(_timestamp(row.get('approved_at'), field='approved_at')),
         'executed_at': _iso_timestamp(_timestamp(row.get('executed_at'), field='executed_at')),
         'updated_at': _iso_timestamp(_timestamp(row.get('updated_at'), field='updated_at')),
+        'outcomes': outcomes,
     }
     action_data = {
         'mvp_venture_id': row.get('venture_id'),
@@ -165,19 +219,30 @@ def convert_legacy_action(row: Mapping[str, Any]) -> dict[str, Any]:
         'rejection_reason': rejection_reason,
         'cost_credits': 0,
         'action_data': action_data,
+        'outcome_data': {'legacy_mvp_outcomes': outcomes} if outcomes else None,
+        'outcome_summary': outcomes[-1]['outcome_summary'] if outcomes else None,
+        'outcome_recorded_at': _timestamp(
+            outcomes[-1]['updated_at'] or outcomes[-1]['created_at'],
+            field='outcome.updated_at',
+        ) if outcomes else None,
         'rationale': row.get('description') or '',
         'audit_trail': audit_log,
     }
 
 
-def _legacy_fingerprint(row: LegacyUserAction) -> str:
-    encoded = json.dumps(_legacy_source_mapping(row), sort_keys=True, separators=(',', ':'), default=str)
+def _legacy_fingerprint(row: LegacyUserAction, *, outcomes=None) -> str:
+    encoded = json.dumps(
+        _legacy_source_mapping(row, outcomes=outcomes),
+        sort_keys=True,
+        separators=(',', ':'),
+        default=str,
+    )
     return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
 
 
-def _legacy_source_mapping(row: LegacyUserAction) -> dict[str, Any]:
+def _legacy_source_mapping(row: LegacyUserAction, *, outcomes=None) -> dict[str, Any]:
     """Read raw persisted JSON so malformed data cannot hide behind model fallbacks."""
-    return {
+    source = {
         key: getattr(row, key)
         for key in (
             'id', 'user_id', 'venture_id', 'action_type', 'status', 'title',
@@ -187,6 +252,8 @@ def _legacy_source_mapping(row: LegacyUserAction) -> dict[str, Any]:
             'created_at', 'proposed_at', 'approved_at', 'executed_at', 'updated_at',
         )
     }
+    source['outcomes'] = outcomes if outcomes is not None else []
+    return source
 
 
 def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[str, Any]:
@@ -208,11 +275,36 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
         .with_for_update(skip_locked=True)
         .all()
     )
+    outcomes_by_action = {}
+    if rows:
+        legacy_outcomes = (
+            LegacyActionOutcome.query
+            .filter(LegacyActionOutcome.action_id.in_([row.id for row in rows]))
+            .order_by(
+                LegacyActionOutcome.action_id,
+                LegacyActionOutcome.created_at,
+                LegacyActionOutcome.id,
+            )
+            .all()
+        )
+        for outcome in legacy_outcomes:
+            outcomes_by_action.setdefault(outcome.action_id, []).append({
+                key: getattr(outcome, key)
+                for key in (
+                    'id', 'action_id', 'user_id', 'venture_id', 'outcome_status',
+                    'outcome_summary', 'next_follow_up_at',
+                    'next_recommended_action_type', 'created_at', 'updated_at',
+                )
+            })
     converted_rows = []
     errors = []
     for row in rows:
         try:
-            converted_rows.append((row, convert_legacy_action(_legacy_source_mapping(row))))
+            source = _legacy_source_mapping(
+                row,
+                outcomes=outcomes_by_action.get(row.id, []),
+            )
+            converted_rows.append((row, source, convert_legacy_action(source)))
         except LegacyActionMappingError as exc:
             errors.append({
                 'legacy_action_id': row.id,
@@ -238,7 +330,7 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
 
     now = datetime.utcnow()
     try:
-        for source_row, converted in converted_rows:
+        for source_row, source, converted in converted_rows:
             converted['content_hash'] = CanonicalUserAction.compute_content_hash(
                 converted['action_type'], converted['action_data'],
             )
@@ -258,7 +350,10 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
                 legacy_action_id=source_row.id,
                 canonical_action_id=canonical.id,
                 user_id=source_row.user_id,
-                legacy_fingerprint=_legacy_fingerprint(source_row),
+                legacy_fingerprint=_legacy_fingerprint(
+                    source_row,
+                    outcomes=source['outcomes'],
+                ),
             ))
         db.session.commit()
     except Exception:
