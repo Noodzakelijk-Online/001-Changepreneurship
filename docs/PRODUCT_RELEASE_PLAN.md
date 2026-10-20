@@ -21,6 +21,39 @@ visibility, or collaborator-permission changes were made. Keep issue #14 open:
 the approved policy reduces ambiguity but does not technically prevent a
 writer from bypassing it.
 
+## Frontend build-tool refresh — 2026-10-20
+
+The frontend build toolchain was refreshed to npm 12.2.0, pnpm 12.14.0,
+Vite 8.3.4, `@vitejs/plugin-react` 6.1.2, and ESLint 10.13.0. The pnpm
+package-manager pin includes the registry integrity value, and the container
+build installs those exact npm/pnpm versions. npm registry metadata and the
+[official Vite release notes](https://vite.dev/releases) were checked on
+2026-10-20; Vite 8.3 is the supported release line. The official
+[Node.js release list](https://github.com/nodejs/node/releases) identifies
+26.12.0 as the newest Node 26 release on that date.
+The GitHub Actions used by this repository (checkout, setup-python,
+setup-node, pnpm/action-setup, Docker buildx/build-push/login, Trivy,
+upload-artifact, and release-please) matched their upstream latest stable
+release tags when checked through GitHub's releases API. Python test/security
+tools (pip 26.2.1, pytest 9.1.1, pip-audit 2.10.1, coverage 7.16.2,
+pytest-benchmark 5.3.0) and Playwright 1.64.1 also matched current PyPI/npm
+releases at review time.
+
+In an isolated container using Node 26.12.0, npm 12.2.0, and pnpm 12.14.0,
+the frozen-lockfile install, frontend lint, all **698 frontend tests**, and
+production build passed; the frontend Dockerfile also built successfully.
+Only the three backend route files inspected by frontend contract tests were
+mounted read-only into the test container; no backend database, environment
+file, or user data was copied. The build still reports a **572 kB** minified
+entry chunk above Vite's 500 kB advisory threshold; code-splitting/performance
+review remains open. No hosted CI result is claimed; the GitHub workflows for
+PR #134 failed before any steps ran. `pnpm audit --audit-level=high` reported
+no known vulnerabilities for the frontend lockfile. Dependabot checks npm, pip, Docker,
+Compose, and GitHub Actions weekly; package-manager/runtime freshness still
+needs review as new stable releases appear. The Node.js project announced a
+26.x security release for 2026-10-21, so rebuild and reverify against that
+release before any production promotion.
+
 ## Legacy-action PostgreSQL verification follow-up — 2026-10-20
 
 PR #131 (`643c1a6`) added an isolated PostgreSQL 18.6 backfill regression and
