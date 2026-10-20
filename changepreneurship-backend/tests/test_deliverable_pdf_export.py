@@ -46,6 +46,60 @@ def test_all_seven_phase_export_keys_resolve_to_a_model(app):
         assert all(_load_model(key)[0] is not None for key in _PHASE_MAP)
 
 
+def test_pdf_export_routes_all_seven_phase_deliverables(
+    app,
+    client,
+    monkeypatch,
+):
+    registration = _register(client)
+    _persist_venture(app, registration, 'A founder-owned workflow service')
+    user_id = registration['user']['id']
+    phase_models = {key: _load_model(key)[0] for key in _PHASE_MAP}
+    required_payloads = {
+        'phase_3': {'report_data': {'summary': 'Synthetic market report'}},
+        'phase_4': {'blueprint_data': {'summary': 'Synthetic business blueprint'}},
+        'phase_5': {'result_data': {'summary': 'Synthetic concept-test result'}},
+        'phase_6': {'environment_data': {'summary': 'Synthetic operating environment'}},
+        'phase_7': {'result_data': {'summary': 'Synthetic prototype-test result'}},
+    }
+    with app.app_context():
+        venture = VentureRecord.query.filter_by(user_id=user_id).one()
+        db.session.add(phase_models['phase_1'](user_id=user_id))
+        for phase_key, payload in required_payloads.items():
+            db.session.add(phase_models[phase_key](
+                user_id=user_id,
+                venture_id=venture.id,
+                **payload,
+            ))
+        db.session.commit()
+
+    rendered = []
+
+    def render(markup):
+        rendered.append(markup)
+        return b'%PDF-1.7\nfixture-pdf-bytes'
+
+    monkeypatch.setitem(
+        sys.modules,
+        'src.services.pdf_renderer',
+        SimpleNamespace(render_html_pdf=render),
+    )
+
+    for phase_key in _PHASE_MAP:
+        response = client.get(
+            f'/api/v1/export/{phase_key}?format=pdf',
+            headers=_headers(registration),
+        )
+
+        assert response.status_code == 200, phase_key
+        assert response.content_type == 'application/pdf'
+        assert response.headers['Content-Disposition'].endswith('.pdf"')
+        assert response.data.startswith(b'%PDF-')
+
+    assert len(rendered) == 7
+    assert all('CHANGEPRENEURSHIP PLATFORM' in markup for markup in rendered)
+
+
 def test_export_keeps_html_fallback_and_escapes_founder_content(app, client):
     registration = _register(client)
     attack = '<img src=x onerror="alert(1)"> & <script>alert(2)</script>'
