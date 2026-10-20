@@ -4,6 +4,30 @@ Updated 2026-10-20: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
+## Inspection readiness update — 2026-10-20
+
+The latest local candidate adds keyed assessment-source fingerprints to the
+venture-scoped operational readiness snapshot, avoids storing raw answer text
+as provenance, and prevents bootstrap from replacing owner-maintained or
+legacy snapshots. Legacy readiness endpoints now return only founder-facing
+summaries rather than serialized rule-engine diagnostics. Migration
+`readiness_snapshot_provenance` follows `component_identity` and marks existing
+rows owner-maintained because their provenance cannot be reconstructed.
+Focused provenance, readiness authorization, privacy, model-boundary,
+migration-head, and release-guard checks passed (**74 passed** across the six
+files). The broader backend run did not produce a usable final report and is
+not counted as a pass. Frontend lint, tests (**698 passed**), and build passed
+earlier; generated build output is not part of this working diff. Hosted CI,
+PostgreSQL upgrade/restore, deployment, and founder acceptance remain
+unverified.
+
+Before this candidate is pushed, remote `inspection` is at
+`6eef72b81a2f0f2c12ecc71aaf17867d53743e48`; `main` is at
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8` and is untouched. Open PRs #122–#126
+are Dependabot updates targeting `main`; they are being kept separate from
+inspection work. Issue #119 remains open pending review of the
+provenance/preservation implementation and operational acceptance.
+
 ## Branch consolidation refresh — 2026-10-20
 
 The remote repository now has exactly two branches: `inspection` and `main`.
@@ -31,12 +55,15 @@ lifecycles, and consumers; they are not losslessly interchangeable records.
 Phase 1's versioned `FounderReadinessProfile` remains canonical for assessment
 results/history. The venture-scoped operational table is now named
 `VentureReadinessSnapshot` in new code, with its old Python import retained as
-a compatibility alias; its database table and API payloads are unchanged. The
+a compatibility alias; the existing database records remain in place, while
+legacy readiness endpoints now return allowlisted summaries. The
 decision and inventory are in
 [`ADR-20261020-readiness-record-boundaries.md`](adr/ADR-20261020-readiness-record-boundaries.md).
-Issue #119 remains open: bootstrap refresh does not record the originating
-assessment version and may overwrite owner-maintained operational state. No
-rows were migrated, merged, or deleted. Eight focused model/routing/authorization
+Issue #119 remains open. The current inspection candidate records a keyed
+fingerprint of the source assessment without storing its answer text, tracks
+the latest observed source, and preserves explicitly owner-edited and legacy
+snapshots during bootstrap. No rows were migrated, merged, or deleted. Eight
+focused model/routing/authorization
 suites passed in a disposable Python 3.12.13 container (**80 passed**); the
 owner-scoped MVP-readiness privacy-export test and model-boundary test also
 passed (**2 passed**). The source was mounted read-only, package installation

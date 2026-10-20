@@ -136,6 +136,30 @@ def _propose_canonical_mvp_action(
         raise
 
 
+def _founder_action_summary(action):
+    """Return only the founder-visible action summary from an internal record."""
+    if action is None:
+        return None
+    data = action.to_dict()
+    return {
+        "id": data.get("id"),
+        "title": data.get("title"),
+        "approval_status": data.get("approval_status"),
+    }
+
+
+def _founder_next_step_summary(decision):
+    """Keep rule-engine diagnostics and framework outputs on the server."""
+    return {
+        "title": decision.recommended_action_title or "Review your next step",
+        "message": (
+            "Your latest information has been connected to your venture. "
+            "Review this suggestion before deciding whether to act."
+        ),
+        "blocked": decision.blocker_status != "open",
+    }
+
+
 def _paginate_collection(query, collection_key, *order_by):
     """Return the established bounded collection contract."""
     try:
@@ -281,10 +305,8 @@ def bootstrap_from_assessment():
         )
         response = {
             "success": True,
-            "venture": venture.to_dict(),
-            "readiness_profile": profile.to_dict(),
-            "decision": decision.to_dict(),
-            "phase_gate": gate.to_dict() if gate else None,
+            "venture": {"id": venture.id, "name": venture.venture_name},
+            "next_step": _founder_next_step_summary(decision),
         }
 
         if create_action:
@@ -297,7 +319,7 @@ def bootstrap_from_assessment():
                 proposed_content=decision.recommended_action_payload or {},
                 source='mvp_bootstrap',
             )
-            response["action"] = action.to_dict()
+            response["action"] = _founder_action_summary(action)
 
         return jsonify(response)
     except UserFitActionBlocked:
@@ -367,14 +389,21 @@ def upsert_readiness_profile():
         return error_response
     venture_id = venture.id if venture else None
 
-    profile = VentureReadinessSnapshot.query.filter_by(user_id=user.id, venture_id=venture_id).first()
+    profile = (
+        VentureReadinessSnapshot.query
+        .filter_by(user_id=user.id, venture_id=venture_id)
+        .with_for_update()
+        .first()
+    )
     if not profile:
         profile = VentureReadinessSnapshot(user_id=user.id, venture_id=venture_id)
         db.session.add(profile)
 
+    owner_changed_profile = False
     for dimension, payload in (data.get("dimensions") or {}).items():
         if dimension in VentureReadinessSnapshot.DIMENSIONS:
             profile.set_dimension(dimension, payload or {})
+            owner_changed_profile = True
 
     for field in [
         "venture_readiness_status",
@@ -391,9 +420,13 @@ def upsert_readiness_profile():
     ]:
         if field in data:
             setattr(profile, field, data.get(field))
+            owner_changed_profile = True
+
+    if owner_changed_profile:
+        profile.owner_modified_at = datetime.utcnow()
 
     db.session.commit()
-    return jsonify({"success": True, "readiness_profile": profile.to_dict()})
+    return jsonify({"success": True, "updated": True})
 
 
 @mvp_bp.route("/readiness-profile", methods=["GET"])
@@ -406,7 +439,11 @@ def get_readiness_profile():
     profile = VentureReadinessSnapshot.query.filter_by(user_id=user.id, venture_id=venture_id).first()
     if not profile:
         return jsonify({"error": "Readiness profile not found"}), 404
-    return jsonify({"success": True, "readiness_profile": profile.to_dict()})
+    return jsonify({
+        "success": True,
+        "available": True,
+        "message": "Your venture guidance is ready. Open your journey to review the next step.",
+    })
 
 
 @mvp_bp.route("/decide-next-step", methods=["POST"])
@@ -429,7 +466,10 @@ def decide_next_step():
         return jsonify({"error": "Readiness profile required before decision"}), 400
 
     decision = PathDecisionEngine().decide(profile)
-    response = {"success": True, "decision": decision.to_dict()}
+    response = {
+        "success": True,
+        "next_step": _founder_next_step_summary(decision),
+    }
 
     if create_action:
         try:
@@ -448,7 +488,7 @@ def decide_next_step():
                 "error": "This action is paused by your current venture guidance.",
                 "error_code": "USER_FIT_ACTION_BLOCKED",
             }), 409
-        response["action"] = action.to_dict()
+        response["action"] = _founder_action_summary(action)
 
     return jsonify(response)
 

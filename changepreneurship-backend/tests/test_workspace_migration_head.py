@@ -185,7 +185,7 @@ def test_sqlite_workspace_membership_baseline_upgrades_through_current_head():
             migrations.append(migration)
 
         inspector = sa.inspect(connection)
-        assert get_head_revision() == "component_identity"
+        assert get_head_revision() == "readiness_snapshot_provenance"
         assert "workspace_id" in {
             column["name"] for column in inspector.get_columns("user_action")
         }

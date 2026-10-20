@@ -73,6 +73,9 @@ class VentureReadinessSnapshot(db.Model, JsonTextMixin):
     founder_type = db.Column(db.String(8), nullable=True)  # Future A-P classifier
     routing_state = db.Column(db.String(80), nullable=False, default="needs_diagnosis")
     summary = db.Column(db.Text, nullable=True)
+    source_assessment_fingerprint = db.Column(db.String(64), nullable=True)
+    observed_assessment_fingerprint = db.Column(db.String(64), nullable=True)
+    owner_modified_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

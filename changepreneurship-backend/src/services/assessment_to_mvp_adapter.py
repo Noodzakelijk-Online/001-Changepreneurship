@@ -6,7 +6,12 @@ the rule-based PathDecisionEngine. It does not replace the versioned Phase 1
 FounderReadinessProfile or its assessment history.
 """
 
+import hashlib
+import hmac
+import json
 from typing import Any, Dict, List, Optional, Tuple
+
+from flask import current_app
 
 from src.models.assessment import db
 from src.models.mvp_infrastructure import PhaseGate, Venture, VentureReadinessSnapshot
@@ -46,10 +51,27 @@ class AssessmentToMVPAdapter:
         return venture
 
     def _upsert_profile(self, *, user_id: int, venture_id: int, assessment_data: Dict[str, Any]) -> VentureReadinessSnapshot:
-        profile = VentureReadinessSnapshot.query.filter_by(user_id=user_id, venture_id=venture_id).first()
+        observed_fingerprint = self._assessment_fingerprint(assessment_data)
+        profile = (
+            VentureReadinessSnapshot.query
+            .filter_by(user_id=user_id, venture_id=venture_id)
+            .with_for_update()
+            .first()
+        )
         if not profile:
             profile = VentureReadinessSnapshot(user_id=user_id, venture_id=venture_id)
             db.session.add(profile)
+        else:
+            profile.observed_assessment_fingerprint = observed_fingerprint
+            # Explicit owner edits and legacy snapshots always win. For
+            # adapter-owned rows, refresh only when the source assessment has
+            # actually changed; an unchanged bootstrap is read-only.
+            if profile.owner_modified_at is not None:
+                db.session.commit()
+                return profile
+            if profile.source_assessment_fingerprint == observed_fingerprint:
+                db.session.commit()
+                return profile
 
         responses = self._flatten_responses(assessment_data)
         phase_summary = self._phase_summary(assessment_data)
@@ -104,9 +126,45 @@ class AssessmentToMVPAdapter:
         profile.route_confidence = "medium" if len(responses) >= 15 else "low"
         profile.routing_state = profile.next_step_eligibility
         profile.summary = self._summary_text(assessment_data, dimensions)
+        profile.source_assessment_fingerprint = observed_fingerprint
+        profile.observed_assessment_fingerprint = observed_fingerprint
 
         db.session.commit()
         return profile
+
+    @staticmethod
+    def _assessment_fingerprint(assessment_data: Dict[str, Any]) -> str:
+        """Return a keyed digest without persisting assessment answer text."""
+        key = current_app.config.get("SECRET_KEY")
+        if isinstance(key, str):
+            key = key.encode("utf-8")
+        if not isinstance(key, bytes) or not key:
+            raise RuntimeError("A configured application secret is required for readiness provenance")
+        phases = sorted(
+            assessment_data.get("phases") or [],
+            key=lambda phase: str(phase.get("id", "")),
+        )
+        responses = {
+            phase_id: sorted(
+                phase_responses or [],
+                key=lambda response: (
+                    str(response.get("question_id", "")),
+                    str(response.get("section_id", "")),
+                ),
+            )
+            for phase_id, phase_responses in sorted(
+                (assessment_data.get("responses") or {}).items(),
+                key=lambda item: str(item[0]),
+            )
+        }
+        canonical = json.dumps(
+            {"phases": phases, "responses": responses},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            default=str,
+        ).encode("utf-8")
+        return hmac.new(key, canonical, hashlib.sha256).hexdigest()
 
     def _sync_phase_gate(self, *, user_id: int, venture_id: int, decision: PathDecision) -> Optional[PhaseGate]:
         if decision.blocker_status == "open":
