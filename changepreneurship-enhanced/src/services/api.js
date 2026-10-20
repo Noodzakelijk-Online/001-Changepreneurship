@@ -289,12 +289,15 @@ class ApiService {
   }
 
   async logout() {
+    const logoutSession = this.captureSession();
     try {
       await this.request('/auth/logout', { method: 'POST' });
     } catch {
       // ignore network errors during logout
     } finally {
-      this.clearSession();
+      // A delayed logout belongs only to the session that initiated it.
+      // Token + generation also protects a cleared/recreated identical token.
+      if (this.isSessionCurrent(logoutSession)) this.clearSession();
     }
     return { message: "Logout successful" };
   }

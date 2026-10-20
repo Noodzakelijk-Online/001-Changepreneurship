@@ -195,8 +195,9 @@ export default function AppSidebar({ onClose }) {
     load();
   }, [location.pathname]);
 
-  function handleSignOut() {
-    logout();
+  async function handleSignOut() {
+    const result = await logout();
+    if (result?.stale) return;
     navigate('/');
   }
 

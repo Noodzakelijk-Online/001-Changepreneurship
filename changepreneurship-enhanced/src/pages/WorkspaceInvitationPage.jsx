@@ -181,7 +181,8 @@ export default function WorkspaceInvitationPage({ storageKey }) {
 
   async function signInWithAnotherAccount() {
     setSwitchingAccount(true)
-    await logout()
+    const result = await logout()
+    if (result?.stale) { setSwitchingAccount(false); return }
     navigate('/login', { replace: true, state: { from: INVITATION_ROUTE } })
   }
 

@@ -119,15 +119,23 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    const logoutSession = apiService.captureSession();
+    let stale = false;
     try {
       await apiService.logout();
     } catch (error) {
       console.error("Logout error:", error.message);
     } finally {
-      setSessionVerificationError(false);
-      setUser(null);
-      setIsAuthenticated(false);
+      // The API may have finished logging out the old session after a new
+      // sign-in. Clear the UI only if no session remains or we still own it.
+      stale = Boolean(apiService.getSessionToken()) && !apiService.isSessionCurrent(logoutSession);
+      if (!stale) {
+        setSessionVerificationError(false);
+        setUser(null);
+        setIsAuthenticated(false);
+      }
     }
+    return { stale };
   };
 
   const getProfile = async () => {

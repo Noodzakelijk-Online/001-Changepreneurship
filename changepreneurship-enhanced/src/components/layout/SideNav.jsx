@@ -52,7 +52,7 @@ function NavigationContents({ onNavigate, onLogout, user, locale, pathname, hasB
 }
 
 export default function SideNav() {
-  const { user, logout } = useAuth()
+  const { user, logout, apiService } = useAuth()
   const { locale } = useI18n()
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -108,7 +108,14 @@ export default function SideNav() {
   }
   const handleLogout = async () => {
     closeMobile()
-    const proceed = async () => { await logout(); navigate('/login') }
+    const logoutSession = apiService.captureSession()
+    const proceed = async () => {
+      // Draft confirmation may outlive its initiating session.
+      if (!apiService.isSessionCurrent(logoutSession)) return
+      const result = await logout()
+      if (result?.stale) return
+      navigate('/login')
+    }
     // Draft-owning pages may defer this explicit sign-out until the founder
     // chooses to discard. Session expiry itself is never blocked.
     const request = new CustomEvent('cp:request-sign-out', { cancelable: true, detail: { proceed } })

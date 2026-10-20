@@ -31,6 +31,20 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Logout session-ownership repair — 2026-10-20
+
+The [client logout checkpoint](verification/2026-10-20-logout-session-ownership.md)
+repairs late logout clearing a replacement token/profile, UI auth state or
+navigating the newer session to login. Token/generation guards protect both
+cleanup boundaries; six callers respect stale completion, and deferred draft
+confirmation is bound to its original session. The original15-case loop had
+12 failures; service-only repair left6 UI failures. The expanded focused28
+cases now pass, followed separately by92 state/helper and228 page/source cases
+on Node26.12.0. These overlap and are not rendered/browser/server-cookie proof.
+No build/server/provider/DB, package installation, main promotion or deployment
+ran. Browser/cookie/storage and full release acceptance remain open; the daily
+version heartbeat stays paused.
+
 ## Bounded library / hosted gate refresh — 2026-10-20
 
 The later [snapshot path-safety increment](verification/2026-10-20-snapshot-path-collisions.md)
