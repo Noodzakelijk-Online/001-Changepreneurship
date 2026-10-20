@@ -24,7 +24,9 @@
 .cp-phase1-error { display: flex; align-items: flex-start; gap: 10px; color: #a1392b; border: 1px solid #ebc1b8; background: #fff1ed; padding: 16px; border-radius: 8px; margin: 24px 0 0; font-size: 14px; }
 .cp-phase1-error svg { flex-shrink: 0; margin-top: 3px; }
 .cp-phase1-error p { margin: 0; }
-.cp-phase1-result { max-width: 920px; margin: 0 auto; padding: 28px 32px; background: #fff; border: 1px solid #dce5e9; border-radius: 12px; }
+/* Shared guided styles can arrive after this lazy chunk. Keep result gutters
+   independent of stylesheet insertion order without changing form spacing. */
+.cp-guided-assessment.cp-phase1-result { max-width: 920px; margin: 0 auto; padding: 28px 32px; background: #fff; border: 1px solid #dce5e9; border-radius: 12px; }
 .cp-phase1-result h1 { font-size: 30px; line-height: 1.3; font-weight: 650; letter-spacing: -.025em; margin: 0 0 9px; scroll-margin-top: 110px; }
 .cp-phase1-result h1:focus { outline: none; }
 .cp-phase1-result h2 { font-size: 17px; line-height: 1.4; font-weight: 650; margin: 0 0 8px; }
@@ -69,7 +71,7 @@
 .cp-phase1-result-footer a { text-decoration: none; }
 @media (max-width: 720px) {
   .cp-phase1 .cp-guided-navigation { grid-template-columns: minmax(0, .65fr) minmax(0, 1.35fr); }
-  .cp-phase1-result { padding: 24px 20px; }
+  .cp-guided-assessment.cp-phase1-result { padding: 24px 20px; }
   .cp-phase1-result-heading { gap: 10px; }
   .cp-phase1-result-heading > svg { width: 24px; }
   .cp-phase1-result h1 { font-size: 25px; }

@@ -16,6 +16,12 @@ Its focused backend, source-contract and rendered-component checks do not
 replace the interrupted full Python 3.15/PostgreSQL/browser gate. The earlier
 license inventory also predates the subsequent frontend dependency refresh.
 
+The subsequent [canonical checkpoint](verification/2026-10-20-canonical-checkpoint-78dbf04.md)
+records LF/Linux reproducibility, actual browser-engine bootstrap, persisted
+compiled-app routes, a server-restart check, and newly discovered matrix-draft
+and presentation defects. Frozen snapshot results and working-tree repairs are
+kept separate; a complete passing final-candidate gate is still required.
+
 ## Compiled recovery follow-up — 2026-10-20
 
 After repairing public privacy links and conditional-import preloading, ten

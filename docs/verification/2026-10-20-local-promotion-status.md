@@ -4,6 +4,14 @@
 verification for Nicolai's one-time conditional promotion, not partial tests.
 The candidate remains in draft PR #136 targeting `inspection`.
 
+The newer [canonical checkpoint and follow-up repairs](2026-10-20-canonical-checkpoint-78dbf04.md)
+record the actual LF/Linux build, recoverable local asset regeneration,
+compiled-app persistence/restart checks and the defects those checks exposed.
+It distinguishes frozen `78dbf04` evidence from subsequent repairs and remaining
+final-candidate work. Earlier counts and open items below are historical snapshots,
+not an aggregate final-candidate pass. The daily version heartbeat remains
+**PAUSED** by Robert's choice.
+
 The [dependency record](2026-10-20-local-promotion-compliance.md) separately
 records the approved exact-version license refresh. Its historical 198-component
 gate passed before the subsequent frontend refresh; it is not the new

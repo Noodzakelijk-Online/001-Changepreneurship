@@ -6,6 +6,7 @@ import { useI18n } from '../../contexts/I18nContext'
 import useDashboardData from '../../hooks/useDashboardData'
 import { getEvidenceReviewSummary } from './evidenceReviewSummary.js'
 import { getDashboardProgressSummary } from './dashboardProgress.js'
+import { dashboardNextActionLabel, dashboardWarningLabel } from './dashboardPresentation.js'
 import { JourneyRoadmap } from '../assessment/JourneyRoadmap.jsx'
 import { resolveActionPath } from '../../lib/assessmentPhases'
 import { macroDimensionLabel } from '../../lib/macroDimensionLabels.js'
@@ -274,6 +275,7 @@ function PostJourneyHeroPanel({ action }) {
 
 // ── Sprint P1: Cockpit Hero (next required action) ───────────────────────────
 function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
+  const { locale } = useI18n()
   if (!nextAction && !blockers?.length) return null
 
   // P9: POST_JOURNEY users get a richer hero with operating mode context
@@ -307,7 +309,7 @@ function CockpitHeroPanel({ nextAction, ventureMode, blockers }) {
       </div>
       {nextAction ? (
         <>
-          <p className="text-sm font-semibold text-foreground mb-1">{nextAction.message}</p>
+          <p className="text-sm font-semibold text-foreground mb-1">{dashboardNextActionLabel(nextAction, locale)}</p>
           {nextAction.type && (
             <p className="text-xs text-muted-foreground mb-3">
               <span className="text-foreground">Type: </span>{nextAction.type.replace(/_/g, ' ')}
@@ -458,11 +460,6 @@ function SafetyWarningsCard({ warnings }) {
   const text = (nl, en) => displayText(locale, nl, en)
   const high = (warnings || []).filter(w => w.severity === 'HIGH' || (w.code || '').startsWith('DO_NOT_') || w.code === 'GET_PROFESSIONAL_ADVICE_FIRST')
   if (!high.length) return null
-  const activities = {
-    investor_pitch: ['Investeerders benaderen', 'Investor outreach'], product_build: ['Een product bouwen', 'Product build'],
-    branding_spend: ['Geld aan branding besteden', 'Branding spend'], complex_tech_build: ['Complexe technologie bouwen', 'Complex technology build'],
-    hiring: ['Mensen aannemen', 'Hiring'], scaling: ['Opschalen', 'Scaling'],
-  }
   return (
     <section className="cp-safety-guidance" data-testid="safety-warnings-card" aria-labelledby="safety-guidance-title">
       <h2 id="safety-guidance-title"><ShieldAlert size={18} aria-hidden="true" />{text('Nog niet doen — bouw eerst je basis', 'Not yet — build your foundation first')}</h2>
@@ -470,7 +467,7 @@ function SafetyWarningsCard({ warnings }) {
       <div className="cp-safety-topics">{high.map((w, i) => (
         <div key={w.code || i}>
           <details>
-            <summary>{activities[w.activity] ? text(...activities[w.activity]) : w.activity?.replace(/_/g, ' ') || w.code?.replace(/_/g, ' ')}</summary>
+            <summary>{dashboardWarningLabel(w, locale)}</summary>
             <p>{w.reason}</p>
             {w.cleared_by && <p className="text-muted-foreground">{w.cleared_by}</p>}
           </details>
@@ -754,7 +751,7 @@ const UnifiedDashboard = () => {
   // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
   const completedPhasesCount = progressSummary?.validated ?? '—'
   const hasHardBlock = blockers?.some(blocker => blocker.type === 'HARD_BLOCK') || false
-  const actionTitle = nextAction?.message || text('Je venture heeft nog geen bevestigde volgende stap.', 'Your venture has no confirmed next step yet.')
+  const actionTitle = dashboardNextActionLabel(nextAction, locale)
   const nextStage = { id: nextAction?.phase_id || nextAction?.phase || nextAction?.phase_slug }
   const nextPath = resolveActionPath(nextAction, null)
 

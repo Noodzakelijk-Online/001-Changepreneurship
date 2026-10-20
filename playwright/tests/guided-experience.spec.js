@@ -80,8 +80,10 @@ test('real first-run intake, reviewed atomic profile, persisted stage-two draft 
 
   const pageErrors = [];
   const updateDepthErrors = [];
+  const consoleErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   page.on('console', message => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
     if (message.type() === 'error' && /Maximum update depth exceeded/.test(message.text())) updateDepthErrors.push(message.text());
   });
   await page.addInitScript(() => localStorage.setItem('cp_locale', 'en'));
@@ -262,6 +264,9 @@ test('real first-run intake, reviewed atomic profile, persisted stage-two draft 
   expect(submittedKeys[0]).toBeTruthy();
   expect(submittedKeys[1]).toBe(submittedKeys[0]);
   await expect(page.locator('.cp-phase1-result')).toBeVisible();
+  const resultGutter = page.viewportSize().width <= 720 ? '20px' : '32px';
+  await expect(page.locator('.cp-phase1-result')).toHaveCSS('padding-left', resultGutter);
+  await expect(page.locator('.cp-phase1-result')).toHaveCSS('padding-right', resultGutter);
   await snapshot(page, testInfo, 'phase1-result');
 
   // API truth, not a UI claim, controls whether stage 2 is reachable.
@@ -278,7 +283,12 @@ test('real first-run intake, reviewed atomic profile, persisted stage-two draft 
   await expect(page.locator('.cp-guided-question-heading')).toHaveText('Rate your passion and skill level for different types of work');
   await expect(page.locator('.cp-guided-matrix-row')).toHaveCount(5);
   const lastRating = page.getByRole('button', { name: 'Creative Work (Design, Writing, Art), Growth Potential: 5 of 5', exact: true });
+  const savedCell = page.waitForResponse(response => /\/api\/assessment\/\d+\/response$/.test(new URL(response.url()).pathname) && response.request().postDataJSON()?.question_id === 'passion-work-matrix');
   await lastRating.click();
+  const matrixSaved = await savedCell;
+  expect(matrixSaved.status()).toBe(200);
+  expect(matrixSaved.request().postDataJSON().response_value).toEqual({ 'creative-work': { potential: 5 } });
+  expect((await matrixSaved.json()).assessment.is_completed).toBe(false);
   await expect(lastRating).toHaveAttribute('aria-pressed', 'true');
   const ratingBounds = await lastRating.boundingBox();
   expect(ratingBounds.x + ratingBounds.width).toBeLessThanOrEqual(testInfo.project.use.viewport.width);
@@ -311,6 +321,35 @@ test('real first-run intake, reviewed atomic profile, persisted stage-two draft 
   await snapshot(page, testInfo, 'phase2-draft');
   await page.reload();
   await expect(page.locator('.cp-guided-question-heading')).toBeVisible();
+  await selectSection('core-alignment');
+  await expect(page.getByRole('button', { name: 'Creative Work (Design, Writing, Art), Growth Potential: 5 of 5', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.cp-guided-matrix button[aria-pressed="true"]')).toHaveCount(1);
+  await snapshot(page, testInfo, 'phase2-single-cell-restored-with-no-inferred-ratings');
+  await selectSection('problem-identification');
+  await expect(page.locator('textarea.cp-guided-input')).toHaveValue(draft);
+
+  // A persisted partial answer is not phase completion or market readiness.
+  await page.goto('/dashboard');
+  const canonicalResponse = await apiJson(await request.get(`${API}/v1/venture/state`, { headers }));
+  const canonical = canonicalResponse.venture_state;
+  expect(canonical.phase_gates.idea_discovery.validated).toBe(false);
+  expect(canonical.phase_gates.market_research.locked).toBe(true);
+  const nextRoute = await page.locator('.cp-next-step a').getAttribute('href');
+  expect(nextRoute).toBe('/assessment/idea-discovery');
+  await expect(page.locator('#dashboard-next-title')).toHaveText('Continue phase 2: Your idea');
+  await expect(page.locator('.cp-safety-guidance summary').filter({ hasText: 'Hiring a team' })).toBeVisible();
+  await expect(page.locator('.cp-safety-guidance summary').filter({ hasText: 'Public launch' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('nl');
+  await expect(page.locator('#dashboard-next-title')).toHaveText('Ga verder met stap 2: Je idee');
+  await expect(page.locator('.cp-safety-guidance summary').filter({ hasText: 'Mensen aannemen' })).toBeVisible();
+  await expect(page.locator('.cp-safety-guidance summary').filter({ hasText: 'Publiek lanceren' })).toBeVisible();
+  await expect(page.locator('.cp-next-step a')).toHaveAttribute('href', nextRoute);
+  await snapshot(page, testInfo, 'dashboard-canonical-live-nl');
+  await page.getByRole('combobox', { name: 'Taal', exact: true }).selectOption('en');
+  await expect(page.locator('#dashboard-next-title')).toHaveText('Continue phase 2: Your idea');
+  await expect(page.locator('.cp-next-step a')).toHaveAttribute('href', nextRoute);
+  await page.goto('/assessment/idea-discovery');
+  await expect(page.locator('.cp-guided-question-heading')).toBeVisible();
   await selectSection('problem-identification');
   await expect(page.locator('textarea.cp-guided-input')).toHaveValue(draft);
   if (mobile) await page.locator('#phase-2-section').selectOption('results');
@@ -323,4 +362,7 @@ test('real first-run intake, reviewed atomic profile, persisted stage-two draft 
   await expect(page.getByRole('heading', { name: /Market Research is not yet accessible/i })).toBeVisible();
   expect(pageErrors).toEqual([]);
   expect(updateDepthErrors).toEqual([]);
+  // The two deliberate transport failures above are the only expected errors.
+  expect(consoleErrors.filter(message => !/status of 503\b/.test(message))).toEqual([]);
+  expect(consoleErrors.filter(message => /status of 503\b/.test(message))).toHaveLength(2);
 });
