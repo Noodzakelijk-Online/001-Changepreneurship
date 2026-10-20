@@ -10,6 +10,18 @@ plus bounded Builder-loading/recovery work.
 The dated architecture increment below is historical, not a replacement for
 that candidate's evidence or full-assignment completion.
 
+## Frontend toolchain refresh — 2026-10-20
+
+After upgrading npm to 12.2.0, pnpm to 12.14.0, Vite to 8.3.4,
+`@vitejs/plugin-react` to 6.1.2, and ESLint to 10.13.0, an isolated Node
+26.12.0 container passed the frozen-lockfile install, frontend lint, all
+**698 tests**, and production build. The exact frontend Dockerfile also built.
+The build still warns that its 572 kB entry chunk exceeds the 500 kB advisory
+threshold. These are local checks, not hosted CI or production acceptance.
+The Node.js project announced a 26.x security release for 2026-10-21; refresh
+this verification against that release before production promotion. Details and
+remaining maintenance limits are in the [release plan](PRODUCT_RELEASE_PLAN.md#frontend-build-tool-refresh--2026-10-20).
+
 ## Latest inspection regression status — 2026-10-19
 
 The exact inspection source `1d2d1de9ebcb4af38ad1a5d52e532d910a9bdf2a` passed
