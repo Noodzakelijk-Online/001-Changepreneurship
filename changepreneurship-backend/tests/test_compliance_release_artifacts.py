@@ -55,7 +55,7 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         "nginx:1.31-alpine-slim@sha256:1c6f9a6ebf234291f397dad90ce3c65099656f629532b584b16c8650f4684a69",
         "node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5",
         "postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777",
-        "python:3.12-alpine@sha256:6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df",
+        "python:3.15-alpine@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2",
         "redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84",
         "redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0",
     }
@@ -235,8 +235,8 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         "platform": "linux",
         "architecture": "x86_64",
         "libc": {"name": "musl", "version": "1.2.6"},
-        "os_release": {"id": "alpine", "version_id": "3.24.1"},
-        "python_version": "3.12.13",
+        "os_release": {"id": "alpine", "version_id": "3.24.2"},
+        "python_version": "3.15.0",
         "release_platform": {
             "os": "linux",
             "architecture": "amd64",
@@ -279,7 +279,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
     release_python = {
         **python_runtime,
         "base_image": (
-            "python:3.12-alpine@sha256:"
+            "python:3.15-alpine@sha256:"
             "6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df"
         ),
         "container_image": "changepreneurship-backend:candidate-a",
@@ -289,7 +289,7 @@ def test_alpine_runtime_provenance_fails_closed_for_host_resolution():
         release_python,
         node_runtime,
         expected_python_runtime="changepreneurship-backend:candidate-a",
-        expected_python_version_prefix="3.12.",
+        expected_python_version_prefix="3.15.",
         expected_node_version="v26.12.0",
         expected_pnpm_version="12.13.0",
         expected_release_platform="linux/amd64",

@@ -118,11 +118,11 @@ assets; do not copy its `dist/` directory into the backend.
 
 ### Focused development checks
 
-Backend (Python 3.12):
+Backend (Python 3.15):
 
 ```powershell
 Set-Location changepreneurship-backend
-python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py312.txt
+python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py315.txt
 $env:FLASK_SKIP_DOTENV = "1"
 python -m pytest tests -q
 ```

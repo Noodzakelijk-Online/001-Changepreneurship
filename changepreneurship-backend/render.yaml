@@ -8,7 +8,7 @@ envVarGroups:
   - name: changepreneurship-production
     envVars:
       - key: PYTHON_VERSION
-        value: "3.12.12"
+        value: "3.15.0"
       - key: FLASK_ENV
         value: production
       - key: ENABLE_TEST_HELPERS
@@ -31,7 +31,7 @@ services:
     plan: starter
     rootDir: changepreneurship-backend
     autoDeployTrigger: checksPass
-    buildCommand: "python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
+    buildCommand: "python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt && python -m pip install -r requirements.txt -c constraints-py315.txt"
     preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
     startCommand: "gunicorn src.main:app"
     healthCheckPath: /api/readiness
@@ -58,7 +58,7 @@ services:
     plan: starter
     rootDir: changepreneurship-backend
     autoDeployTrigger: checksPass
-    buildCommand: "python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
+    buildCommand: "python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt && python -m pip install -r requirements.txt -c constraints-py315.txt"
     preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
     startCommand: "python -m src.services.action_queue_worker"
     envVars:
@@ -84,7 +84,7 @@ services:
     plan: starter
     rootDir: changepreneurship-backend
     autoDeployTrigger: checksPass
-    buildCommand: "python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && python -m pip install -r requirements.txt -c constraints-py312.txt"
+    buildCommand: "python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt && python -m pip install -r requirements.txt -c constraints-py315.txt"
     preDeployCommand: "python migrate_upgrade.py && python -m flask --app src.main backfill-stripe-purchase-identities"
     startCommand: "python -m src.services.notification_reminder_worker"
     envVars:

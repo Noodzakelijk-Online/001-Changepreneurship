@@ -87,7 +87,7 @@
 
 **Security Enhancements:**
 - Non-root container execution
-- Minimal base image (`python:3.12-slim`)
+- Minimal base image (`python:3.15-alpine`)
 - Build tools removed after pip install
 
 ### 2.4 Environment Configuration

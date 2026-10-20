@@ -781,7 +781,7 @@ def test_compliance_gate_uses_wheel_backed_python_and_audits_all_lockfiles():
     assert 'pip==26.2.1' in workflow
     assert 'pip-audit==2.10.1' in workflow
     assert (
-        '--path "$RUNNER_TEMP/compliance-venv/lib/python3.12/site-packages"'
+        '--path "$RUNNER_TEMP/compliance-venv/lib/python3.15/site-packages"'
         in workflow
     )
     assert '--strict' in audit_step

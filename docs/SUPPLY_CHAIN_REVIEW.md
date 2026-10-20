@@ -342,9 +342,9 @@ pnpm --dir changepreneurship-enhanced audit --json |
   Tee-Object (Join-Path $evidenceRoot 'frontend-full-audit.json') | Out-Null
 npm --prefix playwright audit --json |
   Tee-Object (Join-Path $evidenceRoot 'playwright-audit.json') | Out-Null
-uvx --python 3.12 --from pip-audit==2.10.1 pip-audit --strict --no-deps `
-  -r changepreneurship-backend/constraints-py312.txt |
-  Tee-Object (Join-Path $evidenceRoot 'python312-audit.txt') | Out-Null
+uvx --python 3.15 --from pip-audit==2.10.1 pip-audit --strict --no-deps `
+  -r changepreneurship-backend/constraints-py315.txt |
+  Tee-Object (Join-Path $evidenceRoot 'python315-audit.txt') | Out-Null
 
 python -m pytest changepreneurship-backend/tests/test_supply_chain_pins.py changepreneurship-backend/tests/test_python_dependency_lock.py changepreneurship-backend/tests/test_deployment_config.py -q
 $hashLines = foreach ($hash in (
@@ -360,8 +360,8 @@ if ($gateFailures.Count -ne 0) {
 }
 ```
 
-Regenerate the Python constraints only with Python 3.12 compatibility:
+Regenerate the current Python constraints against the stable Python 3.15 runtime:
 
 ```powershell
-uv pip compile changepreneurship-backend/requirements.txt changepreneurship-backend/requirements-test.txt --python-version 3.12 --universal --upgrade --no-annotate --output-file changepreneurship-backend/constraints-py312.txt
+uv pip compile changepreneurship-backend/requirements.txt changepreneurship-backend/requirements-test.txt --python-version 3.15 --universal --upgrade --no-annotate --output-file changepreneurship-backend/constraints-py315.txt
 ```

@@ -23,8 +23,8 @@ def _canonical_name(value: str) -> str:
     return re.sub(r"[-_.]+", "-", value).lower()
 
 
-def test_python312_constraints_pin_every_runtime_and_test_requirement():
-    constraints = _requirement_lines(BACKEND / "constraints-py312.txt")
+def test_python315_constraints_pin_every_runtime_and_test_requirement():
+    constraints = _requirement_lines(BACKEND / "constraints-py315.txt")
 
     assert constraints
     assert all(PINNED_CONSTRAINT.fullmatch(line) for line in constraints)
@@ -46,13 +46,13 @@ def test_python312_constraints_pin_every_runtime_and_test_requirement():
 
 def test_idna_is_a_direct_pinned_runtime_dependency():
     runtime_requirements = _requirement_lines(BACKEND / "requirements.txt")
-    constraints = _requirement_lines(BACKEND / "constraints-py312.txt")
+    constraints = _requirement_lines(BACKEND / "constraints-py315.txt")
 
-    assert "idna==3.18" in runtime_requirements
-    assert "idna==3.18" in constraints
+    assert "idna==3.20" in runtime_requirements
+    assert "idna==3.20" in constraints
 
 
-def test_every_backend_install_consumer_uses_python312_constraints():
+def test_every_backend_install_consumer_uses_python315_constraints():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     mvp_ci = (
         ROOT / ".github" / "workflows" / "mvp-infra-checks.yml"
@@ -66,25 +66,28 @@ def test_every_backend_install_consumer_uses_python312_constraints():
 
     assert (
         "pip install -r requirements.txt -r requirements-test.txt "
-        "-c constraints-py312.txt"
+        "-c constraints-py315.txt"
     ) in ci
-    assert "pip_audit --strict --no-deps -r constraints-py312.txt" in ci
-    assert "pip install -r requirements.txt -c constraints-py312.txt" in mvp_ci
-    assert "COPY requirements.txt constraints-py312.txt ./" in dockerfile
-    assert "pip install -r requirements.txt -c constraints-py312.txt" in dockerfile
-    assert "pip install -r requirements.txt -c constraints-py312.txt" in render
+    assert "pip_audit --strict --no-deps -r constraints-py315.txt" in ci
+    assert "pip install -r requirements.txt -c constraints-py315.txt" in mvp_ci
+    assert "COPY requirements.txt constraints-py315.txt ./" in dockerfile
+    assert "pip install -r requirements.txt -c constraints-py315.txt" in dockerfile
+    assert "pip install -r requirements.txt -c constraints-py315.txt" in render
     assert (
         "pip install -r requirements.txt -r requirements-test.txt "
-        "-c constraints-py312.txt"
+        "-c constraints-py315.txt"
     ) in readme
-    assert compliance.count("-c changepreneurship-backend/constraints-py312.txt") >= 3
+    assert compliance.count("-c changepreneurship-backend/constraints-py315.txt") >= 3
+    assert "python-version: '3.15'" in ci
+    assert "python-version: '3.15'" in mvp_ci
+    assert "python-version: '3.15'" in compliance
 
 
 def test_backend_runtime_image_excludes_test_and_build_dependencies():
     dockerfile = (BACKEND / "Dockerfile").read_text(encoding="utf-8")
     dockerignore = (BACKEND / ".dockerignore").read_text(encoding="utf-8")
 
-    assert dockerfile.count("FROM python:3.12-alpine@sha256:") == 2
+    assert dockerfile.count("FROM python:3.15-alpine@sha256:") == 2
     assert " AS wheels" in dockerfile
     assert " AS runtime" in dockerfile
     assert "FROM app-runtime AS e2e-fixtures" in dockerfile
@@ -110,4 +113,4 @@ def test_compliance_artifacts_hash_the_python_constraints_input():
     ).read_text(encoding="utf-8")
 
     assert '"--constraints"' in generator
-    assert '"backend-constraints-py312": _sha256(constraints)' in generator
+    assert '"backend-constraints-py315": _sha256(constraints)' in generator
