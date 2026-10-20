@@ -370,7 +370,7 @@ deleting them as stale.
 
 | Gate | Observed result |
 | --- | --- |
-| Backend aggregate | **HISTORICAL PASS, not current-candidate proof**: `2,260 passed / 70 skipped / 0 failed` in `342.41s`; current aggregate reruns ended without pytest summaries at 84% and 27%. Current scoped Python 3.12 suites pass 479 tests plus 9 subtests; see the 2026-10-14 continuation below |
+| Backend aggregate | **PASS (2026-10-20, split across isolated Python 3.12 runners)**: broad run `6,296 passed / 74 skipped / 0 failed / 42 subtests`; the 3 tests invoking Docker Compose inside the runner passed separately with the Compose CLI installed. Across both runs, all `6,299` non-skipped tests passed; `177,617` warnings were reported. Hosted CI and PostgreSQL/production acceptance remain separate |
 | Python dependencies | **PASS**: `pip check` and strict `pip-audit` |
 | Frontend | **PASS**: `197/197` tests, lint `0`, production audit clean |
 | Deterministic host builds | **PASS**: two identical builds, `103` files and `9,362,755` bytes each; the existing `508.95 kB` chunk-size warning remains non-blocking |

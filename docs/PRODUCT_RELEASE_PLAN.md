@@ -39,11 +39,14 @@ summaries rather than serialized rule-engine diagnostics. Migration
 rows owner-maintained because their provenance cannot be reconstructed.
 Focused provenance, readiness authorization, privacy, model-boundary,
 migration-head, and release-guard checks passed (**74 passed** across the six
-files). The broader backend run did not produce a usable final report and is
-not counted as a pass. Frontend lint, tests (**698 passed**), and build passed
-earlier; generated build output is not part of this working diff. Hosted CI,
-PostgreSQL upgrade/restore, deployment, and founder acceptance remain
-unverified.
+files). A follow-up Python 3.12 backend run completed **6,296 passed, 74
+skipped, and 42 subtests**; the three tests requiring Docker Compose inside the
+runner then passed separately in an isolated runner with the Compose CLI
+installed. Across the two runs, all **6,299 non-skipped backend tests** passed;
+this was not one single-process aggregate. The run reported 177,617 warnings.
+Frontend lint, tests (**698 passed**), and build passed earlier; generated
+build output is not part of this working diff. Hosted CI, PostgreSQL
+upgrade/restore, deployment, and founder acceptance remain unverified.
 
 At readiness-update preparation, remote `inspection` was at
 `6eef72b81a2f0f2c12ecc71aaf17867d53743e48`; `main` was at
