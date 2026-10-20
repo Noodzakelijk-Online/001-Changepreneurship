@@ -46,7 +46,7 @@ They do not replace the out-of-band exact-candidate gates.
 
 | Phase | Current repository state | Remaining acceptance gate |
 | --- | --- | --- |
-| 068 — CI/CD quality gates | Fail-closed workflows, aggregate gate, declared policy, verifier, and monitor exist; latest baseline checks were green | GitHub returns HTTP `403` for both branch protection and rulesets on this private repository, explicitly requiring Pro or public visibility. The policy cannot be applied until an authorized plan/visibility choice is made; afterward the live verifier must exit `0`. |
+| 068 — CI/CD quality gates | Fail-closed workflows, aggregate gate, declared policy, verifier, monitor, and documented manual `main` promotion gate exist | Robert chose to keep the repository private and use a manual gate. As verified 2026-10-20, both branches remain unprotected and GitHub's branch-protection/ruleset API is unavailable on the current plan. The manual gate is procedural and can be bypassed by a writer; technical enforcement remains unresolved. |
 
 No phase is currently Blocked. The authoritative distribution is **114
 Implemented, 1 Partial, 0 Missing, 0 Blocked, and 1 Not applicable**. Phase 068
@@ -63,9 +63,10 @@ alone is Partial; Phase 081 alone is Not applicable.
 
 Live required checks are absent. The branch-protection and rulesets APIs return
 HTTP `403` because the private repository's current GitHub plan does not
-support those controls. This is the concrete Phase 068 gap, not a fifth
-exclusion. Merge, tag, release, deployment approval, and rollout remain
-separate workflow decisions; PR #77 itself is already merged.
+support those controls. The accepted manual `main` promotion gate is documented
+in `CONTRIBUTING.md`; it does not satisfy technical branch enforcement and is
+not a fifth exclusion. Merge, tag, release, deployment approval, and rollout
+remain separate workflow decisions; PR #77 itself is already merged.
 
 ## PostgreSQL Recovery Boundary
 

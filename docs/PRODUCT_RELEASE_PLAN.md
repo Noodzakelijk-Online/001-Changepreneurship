@@ -4,6 +4,23 @@ Updated 2026-10-20: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
+## Main promotion gate — 2026-10-20
+
+The repository remains private by decision. Routine work is consolidated on
+`inspection`; `main` stays separate. Only Nicolai (`@nikolaops`) may authorize
+and perform promotion to `main`, using a pull request that records and reviews
+the exact inspection head SHA and relevant test/CI evidence. If inspection
+advances, review and authorization must be repeated for the new SHA.
+
+This is a manual governance gate, not an enforced GitHub restriction. A live
+check on 2026-10-20 confirmed `@nikolaops` has `maintain` permission, while
+both branches report `protected: false`; GitHub's branch-protection/ruleset
+API is unavailable for the private repository on its current plan. The manual
+gate is documented in [`CONTRIBUTING.md`](../CONTRIBUTING.md). No plan,
+visibility, or collaborator-permission changes were made. Keep issue #14 open:
+the approved policy reduces ambiguity but does not technically prevent a
+writer from bypassing it.
+
 ## Legacy-action PostgreSQL verification follow-up — 2026-10-20
 
 PR #131 (`643c1a6`) added an isolated PostgreSQL 18.6 backfill regression and
@@ -306,7 +323,7 @@ consent/context, live dispatch and commitment gates; the focused frontend
 commitment/safety suite passed **4 tests**. This does not substitute for
 hosted CI or legal/privacy approval.
 
-## Branch and contribution governance — verified 2026-10-19
+## Branch and contribution governance — snapshot 2026-10-19, refreshed 2026-10-20
 
 S0 issues #15, #17 and #18 are complete: the PR template and contribution
 policy are present, and the remote branch inventory contains only `inspection`
@@ -315,15 +332,17 @@ guide now defines test-quality expectations, and the PR template asks what
 failure each test would catch and whether a proposed system duplicates an
 existing one. The older S0-01 request to create `develop` is
 superseded by the current policy: work is consolidated on `inspection`, and
-only Nicolai may promote reviewed work to `main`. This is currently a policy,
-not an enforced control: GitHub reports HTTP 403 for the branch-protection and
-ruleset endpoints under the current repository plan, and reports Nicolai has
-`permission: none` on this repository. No plan or access changes were made.
-Issue #14 remains open until a technically enforceable, owner-approved release
-path exists. Issue #16 remains open: CODEOWNERS rules are present and cover
-sensitive code plus governance files, but review-request behavior has not been
-verified in a test PR, and Nicolai is not currently able to review here. The
-CODEOWNERS list does not itself block direct pushes.
+only Nicolai may promote reviewed work to `main`. This is a policy, not an
+enforced control: GitHub reports HTTP 403 for the branch-protection and
+ruleset endpoints under the current repository plan. The 2026-10-19 snapshot
+incorrectly stated Nicolai had `permission: none`; a live collaborator check on
+2026-10-20 confirmed `@nikolaops` has `maintain` permission. Robert chose to
+keep the repository private and use a documented manual promotion gate; no
+plan, visibility, or access changes were made. Issue #14 remains open because
+the manual gate is not technically enforceable. Issue #16 remains open:
+CODEOWNERS rules are present and cover sensitive code plus governance files,
+but review-request behavior has not been verified in a test PR, and CODEOWNERS
+does not block direct pushes.
 
 ## Regulated exports and Phase 6 document drafts — verified 2026-10-19
 
