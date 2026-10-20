@@ -168,10 +168,14 @@ built and twelve source) remain mandatory. Deployment, supply-chain,
 compliance-generator and runner configuration checks passed **60 tests** on
 Python 3.12.14. That is source/configuration proof, not fresh image/SBOM scans.
 
-Docker Hub metadata also showed newer nginx `1.31-alpine-slim` and ClamAV
-`1.4-debian13-slim` digests than the candidate pins. ClamAV stable is now
-1.5.4: only refreshing the old-series digest would leave the major-version gap.
-Image rebuilding/scanning and actual upload-scanner behavior remain required.
+The [container-pin follow-up](2026-10-20-stable-container-pins.md) corrects
+the nginx channel selection: upstream designates 1.31.7 mainline and 1.30.6
+stable. The candidate now pins exact nginx 1.30.6/Alpine 3.24 and ClamAV 1.5.4
+indexes, rather than only refreshing the old-series digests. The nginx base
+binary/version probe passed; both changed source assertions passed, but the
+broader native selection had one reminder-worker import timeout and is not
+green. Full application-image rebuilding/scanning, actual upload-scanner
+behavior and current official signatures remain required.
 
 ## Maintenance is not yet operational
 

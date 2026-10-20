@@ -216,7 +216,10 @@ def test_production_compose_runs_clamav_and_the_action_worker_after_readiness():
     worker_block = compose.split('  action-worker:', 1)[1].split('  # The Playwright profile', 1)[0]
 
     assert 'clamav:' in compose
-    assert 'image: clamav/clamav:1.4-debian13-slim' in compose
+    assert (
+        'image: clamav/clamav:1.5.4-debian13-slim@sha256:'
+        'd7ede3cefeaf3b8a72ebcdee849d13f504bbca3f3b3cfade5bc7b6ee06a4f62c'
+    ) in compose
     assert 'clamav_data:/var/lib/clamav' in compose
     clamav_block = compose.split('  clamav:', 1)[1].split('  # Flask Backend', 1)[0]
     assert 'clamdscan --ping 1' in clamav_block
@@ -431,11 +434,13 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         dockerfile,
         re.MULTILINE,
     )
-    assert re.search(
-        r'^FROM nginx:1\.31-alpine-slim@sha256:[0-9a-f]{64} AS runtime$',
-        dockerfile,
-        re.MULTILINE,
-    )
+    # Upstream calls 1.31 mainline, not stable. Keep the reviewed stable
+    # release, Alpine series and verified multi-platform index together.
+    assert (
+        'FROM nginx:1.30.6-alpine3.24-slim@sha256:'
+        '3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6'
+        ' AS runtime'
+    ) in dockerfile.splitlines()
     assert 'apk upgrade --no-cache' not in dockerfile
     for package_pin in (
         'alpine-release=3.24.2-r0',

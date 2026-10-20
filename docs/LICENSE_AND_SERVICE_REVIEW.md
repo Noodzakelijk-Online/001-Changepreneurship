@@ -227,7 +227,9 @@ fails. Release approval must verify all `SHA256SUMS` entries and confirm:
   the exact Node base/build and Python base/runtime references, valid local
   image IDs, and a non-empty hashed wheel inventory;
 - `container-images.json` remains a `scan_status: required` plan containing all
-  four built roles and every digest-pinned base/service image; and
+  five built roles (backend runtime, backend E2E fixtures, frontend runtime,
+  frontend E2E and Playwright E2E) and every digest-pinned base/service image;
+  the complete inventory currently has 17 required targets; and
 - the complete per-image evidence procedure in `SUPPLY_CHAIN_REVIEW.md` was run
   separately. A passing application-license report does not satisfy image-layer
   scanning or third-party service approval.

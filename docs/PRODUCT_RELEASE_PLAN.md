@@ -33,6 +33,12 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 ## Backend stable migration follow-up — 2026-10-20
 
+The later [container-pin checkpoint](verification/2026-10-20-stable-container-pins.md)
+separately records nginx's corrected stable-channel selection, ClamAV 1.5.4
+metadata, passing changed pin assertions and the outstanding reminder-import
+timeout. Neither that source increment nor the still-running frozen full
+backend/PostgreSQL checks is a complete passing promotion gate.
+
 The [backend checkpoint](verification/2026-10-20-backend-stable-migration.md)
 records the current-stable dependency/lock refresh and actual Python 3.15
 compatibility repairs. Focused runs passed 80 SDK/guard tests, 87 Redis/queue
