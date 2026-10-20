@@ -32,7 +32,7 @@ def payload():
 
 
 @contextmanager
-def local_server(drip=False):
+def local_server(drip=False, *, status=200, stall=False, requests=None):
     started = threading.Event()
     stopped = threading.Event()
 
@@ -42,13 +42,20 @@ def local_server(drip=False):
 
         def do_POST(self):
             self.rfile.read(int(self.headers['Content-Length']))
+            if requests is not None:
+                requests.append(self.path)
             started.set()
             body = payload()
-            self.send_response(200)
+            self.send_response(status)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             try:
+                if stall:
+                    # Headers have arrived, but no body byte arrives within
+                    # the diagnostic's unchanged per-I/O timeout.
+                    stopped.wait(2)
+                    return
                 for offset in range(0, len(body), 20 if drip else len(body)):
                     if stopped.is_set():
                         break
@@ -96,13 +103,15 @@ def production_service(port, host='127.0.0.1'):
         or isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in constants for t in n.targets)
     )]
     no_log = lambda *args, **kwargs: None
+    errors = []
     namespace = {
         'InsightsPrompt': object, 'METERED_LLM_PROVIDER': 'groq', 'Groq': actual_sdk,
         'is_valid_llm_model': lambda _: True, 'is_usable_provider_configuration_value': lambda _: True,
         'require_capability_enabled': lambda _: None, 'AI_PROVIDER': 'ai_provider',
         'time': time, 'json': json,
         'AIGuardrails': lambda: SimpleNamespace(check_output=lambda *args, **kwargs: (True, [])),
-        'logger': SimpleNamespace(error=no_log, warning=no_log, info=no_log),
+        'logger': SimpleNamespace(error=lambda message, *args: errors.append((message, args)),
+                                  warning=no_log, info=no_log),
     }
     exec(compile(ast.Module(body=[cls], type_ignores=[]), str(SOURCE), 'exec'), namespace)
     service = namespace['InsightsReportService']()
@@ -111,6 +120,7 @@ def production_service(port, host='127.0.0.1'):
     service.groq_key = 'synthetic-test-key'
     service.PROVIDER_TIMEOUT = 0.25  # scaled diagnostic, not a production setting change
     service._is_usable_report = lambda _: True
+    service._probe_errors = errors
     prompt = SimpleNamespace(provider_messages=lambda: [{'role': 'user', 'content': 'synthetic'}])
     return service, prompt, transports, constructors
 
@@ -219,6 +229,36 @@ class DeadlineProbe(unittest.TestCase):
 
     def test_05_explicit_local_termination_is_confirmable_but_not_provider_cancellation(self):
         self.worker_probe(expect_join_to_cancel=False)
+
+    def test_06_server_failure_is_not_retried_and_transport_closes(self):
+        requests = []
+        with local_server(status=500, requests=requests) as (port, started):
+            service, prompt, transports, constructors = production_service(port)
+            result = service._call_groq(prompt)
+            self.assertTrue(started.is_set())
+        self.assertEqual(result, {'_fallback': True})
+        self.assertEqual(len(requests), 1)
+        self.assertTrue(requests[0].endswith('/chat/completions'))
+        self.assertEqual(service._probe_errors[-1][1], ('InternalServerError',))
+        self.assertEqual(len(constructors), 1)
+        self.assertEqual(constructors[0]['max_retries'], 0)
+        self.assertEqual(len(transports), 1)
+        self.assertTrue(transports[0].is_closed)
+
+    def test_07_stalled_body_is_not_retried_and_transport_closes(self):
+        requests = []
+        with local_server(stall=True, requests=requests) as (port, started):
+            service, prompt, transports, constructors = production_service(port)
+            result = service._call_groq(prompt)
+            self.assertTrue(started.is_set())
+        self.assertEqual(result, {'_fallback': True})
+        self.assertEqual(len(requests), 1)
+        self.assertTrue(requests[0].endswith('/chat/completions'))
+        self.assertEqual(service._probe_errors[-1][1], ('APITimeoutError',))
+        self.assertEqual(len(constructors), 1)
+        self.assertEqual(constructors[0]['max_retries'], 0)
+        self.assertEqual(len(transports), 1)
+        self.assertTrue(transports[0].is_closed)
 
 
 if __name__ == '__main__':

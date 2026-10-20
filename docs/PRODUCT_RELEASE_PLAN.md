@@ -45,8 +45,16 @@ After isolated ICU/socket/bootstrap corrections, one unmodified PG18.6 deletion-
 before-dispatch control passed in0.790s, with graceful database shutdown. This
 does not close the older broader PG16 failures or prove uncertain-dispatch
 ledger recovery. Two following serial cases did not start because host RAM
-was below the fixture preflight threshold. Earlier pending-answer notes below are historical. All full
-release gates, manual main gate and paused version heartbeat remain unchanged.
+was below the fixture preflight threshold. The subsequent two real SDK failure
+controls passed: HTTP500 and stalled body each made one observed server POST,
+returned the expected typed SDK failure/fallback, and closed the transport.
+The complete diagnostic still has3 failures/4 passes, not a deadline repair.
+A fresh PG launch preflight again stopped below700MiB free RAM before creating
+a container. Source review also confirms that the durable raw credit marker
+cannot itself stop a live child after owner/consent locks release; that privacy
+boundary must be solved together with the executor. Earlier pending-answer
+notes below are historical. All full release gates, manual main gate and paused
+version heartbeat remain unchanged.
 
 ## Hard AI deadline: uncertainty integration gate — 2026-10-20
 
@@ -57,8 +65,8 @@ assertion. The two-case probe is1 failed/1 passed, not deadline acceptance or
 proof of a live incident. Both actual route refund paths must be accounted for
 before wiring a cancellable executor. A generic timeout/exception wrapper could
 release the durable dedup fence while dispatched work remains uncertain.
-Real subprocess/offline-SDK and targeted PostgreSQL proof needs a separately
-requested exception to Robert's light-only limit; no answer is assumed. No
+Robert subsequently approved the bounded subprocess/offline-SDK and targeted
+PostgreSQL exception recorded above; no broader authority is inferred. No
 production timeout, executor, billing, main or deployment change was made.
 
 ## Verification loading and ordering — 2026-10-20
