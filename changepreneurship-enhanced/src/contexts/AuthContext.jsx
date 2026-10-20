@@ -89,6 +89,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const result = await apiService.register(userData);
       if (result.success && result.data?.user) {
+        if (!apiService.isSessionCurrent(result.authSession)) return { success: false, stale: true };
         rotateDeletionSessionGeneration();
         setSessionVerificationError(false);
         setUser(result.data.user);
@@ -106,6 +107,7 @@ export const AuthProvider = ({ children }) => {
       const result = await apiService.login(credentials);
 
       if (result.success && result.data?.user) {
+        if (!apiService.isSessionCurrent(result.authSession)) return { success: false, stale: true };
         rotateDeletionSessionGeneration();
         setSessionVerificationError(false);
         setUser(result.data.user);
@@ -143,13 +145,16 @@ export const AuthProvider = ({ children }) => {
       return { success: false, error: "Not authenticated" };
     }
 
+    const profileSession = apiService.captureSession();
     try {
       const result = await apiService.getProfile();
+      if (!apiService.isSessionCurrent(profileSession)) return { success: false, stale: true };
       if (result.success && result.data?.user) {
         setUser(result.data.user);
       }
       return result;
     } catch (error) {
+      if (!apiService.isSessionCurrent(profileSession)) return { success: false, stale: true };
       console.error("Profile fetch error:", error.message);
       return { success: false, error: error.message };
     }

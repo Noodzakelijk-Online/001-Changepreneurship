@@ -302,29 +302,33 @@ class ApiService {
     return !!(this.sessionToken && !this.isSessionExpired());
   }
 
+  acceptAuthenticationResponse(result, initiatingSession) {
+    if (result.success && result.data?.session_token) {
+      if (!this.isSessionCurrent(initiatingSession)) return { success: false, stale: true };
+      this.setSession(result.data.session_token, result.data.user, result.data.expires_at);
+      // Local provenance for consumers after their own await. Never persisted
+      // or sent to the server; returned auth data already contains this token.
+      return { ...result, authSession: Object.freeze(this.captureSession()) };
+    }
+    return result;
+  }
+
   async register(userData) {
+    const initiatingSession = this.captureSession();
     const result = await this.request('/auth/register', {
       method: 'POST',
       body: JSON.stringify(userData),
     });
-    if (result.success && result.data?.session_token)
-      this.setSession(result.data.session_token, result.data.user, result.data.expires_at);
-    return result;
+    return this.acceptAuthenticationResponse(result, initiatingSession);
   }
 
   async login(credentials) {
+    const initiatingSession = this.captureSession();
     const result = await this.request('/auth/login', {
       method: 'POST',
       body: JSON.stringify(credentials),
     });
-    if (result.success && result.data?.session_token) {
-      this.setSession(
-        result.data.session_token,
-        result.data.user,
-        result.data.expires_at
-      );
-    }
-    return result;
+    return this.acceptAuthenticationResponse(result, initiatingSession);
   }
 
   async logout() {
@@ -342,22 +346,26 @@ class ApiService {
   }
 
   async verifySession() {
-    this.syncSessionFromStorage();
-    if (!this.sessionToken)
+    const verificationSession = this.captureSession();
+    if (!verificationSession.token)
       return { success: false, error: "No authentication token", status: 401 };
     if (this.isSessionExpired()) {
-      this.invalidateSession("Session expired");
+      if (!this.invalidateSession("Session expired", verificationSession)) {
+        return { success: false, stale: true };
+      }
       return { success: false, error: "Session expired", status: 401 };
     }
     const result = await this.request('/auth/verify');
-    if (result.success && result.data?.user)
+    if (result.success && result.data?.user) {
+      if (!this.isSessionCurrent(verificationSession)) return { success: false, stale: true };
       this.setSession(
-        this.sessionToken,
+        verificationSession.token,
         result.data.user,
         result.data?.session?.expires_at
           || result.data?.session?.expiresAt
           || this.userData?.expiresAt
       );
+    }
     return result;
   }
 
@@ -369,6 +377,7 @@ class ApiService {
     });
 
     if (res.status === 404) {
+      if (!this.isSessionCurrent(requestSession)) return { success: false, stale: true, status: 404 };
       return { success: true, data: { user: null, profile: null } };
     }
 

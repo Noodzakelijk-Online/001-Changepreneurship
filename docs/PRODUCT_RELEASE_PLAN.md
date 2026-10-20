@@ -31,6 +31,26 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Client auth-result ownership and approved portable tools — 2026-10-20
+
+The [auth ownership checkpoint](verification/2026-10-20-auth-result-ownership.md)
+repairs stale verification/login/registration/profile results crossing a later
+await boundary and overwriting replacement client state. Original service RED
+had5 failures/2 passes; service-only repair still left6 consumer failures.
+Expiry cleanup now also carries its original session provenance. Final native
+selections pass89 focused,162 state/helper and228 page/source cases, with
+overlap. Profile state is keyed by owner/generation, never bearer token.
+These are not React rendering, browser/cookie/server-revocation or full receipt
+acceptance; the existing loading-state race and full release gates remain open.
+
+Robert subsequently explicitly approved the two exact temporary portable tools.
+The [tool checkpoint](verification/2026-10-20-approved-portable-tools.md) records
+official hash/size verification, safe fresh extraction and successful version
+probes for PowerShell7.6.7 and CLI2.102.0. No system installation/global PATH,
+full dependency restore or heavy gate was run. Earlier pending-answer notes
+below describe the prior checkpoint, not the current approval status. Main stays
+separate and the daily version heartbeat stays paused.
+
 ## API response confirmation and toolchain audit — 2026-10-20
 
 The [response checkpoint](verification/2026-10-20-api-response-confirmation.md)

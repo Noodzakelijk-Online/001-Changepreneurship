@@ -73,6 +73,11 @@ Raw reports remain outside Git. SHA-256:
 
 ## Toolchain and remaining release boundary
 
+Subsequent update: Robert explicitly approved the two exact temporary portable
+tools. Their completed hash/size/version checks are recorded in the
+[portable-tool checkpoint](2026-10-20-approved-portable-tools.md). The following
+paragraph retains the earlier checkpoint's pending-answer history.
+
 The same turn's read-only official release audit found Gitleaks8.30.1 current,
 but actual PowerShell7.6.5 behind stable7.6.7 and GitHub CLI2.96.0 behind2.102.0.
 Known local tool paths did not supply verified newer copies. An explicit human

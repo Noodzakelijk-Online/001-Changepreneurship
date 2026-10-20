@@ -22,7 +22,7 @@ const RESUME_FEEDBACK_STYLES = {
   error: 'border-red-500/20 bg-red-500/[0.07] text-red-700',
 };
 
-const ProfileSettings = () => {
+const ProfileSettingsContent = () => {
   const { userProfile } = useAssessment();
   const { user, apiService } = useAuth();
   const { locale } = useI18n();
@@ -40,15 +40,16 @@ const ProfileSettings = () => {
   useEffect(() => {
     let cancelled = false;
     const loadProfile = async () => {
+      const profileSession = apiService.captureSession();
       setProfileLoadError('');
       try {
         const result = await apiService.getProfile();
-        if (cancelled || result?.stale) return;
+        if (cancelled || result?.stale || !apiService.isSessionCurrent(profileSession)) return;
         if (!result.success) { setProfileLoadError(result.error || 'Background information is unavailable.'); return; }
         setResumeAnalysis(result.data?.profile?.resume_analysis || null);
         setResumeData(result.data?.profile?.resume_data || null);
       } catch {
-        if (!cancelled) setProfileLoadError('Background information could not be loaded. Please try again.');
+        if (!cancelled && apiService.isSessionCurrent(profileSession)) setProfileLoadError('Background information could not be loaded. Please try again.');
       }
     };
     loadProfile();
@@ -260,6 +261,14 @@ const ProfileSettings = () => {
       </div>
     </div>
   );
+};
+
+// A new owner/session must not inherit already-loaded private resume state or
+// selected files. Keys contain only owner ID/generation, never bearer tokens.
+const ProfileSettings = () => {
+  const { user, apiService } = useAuth();
+  const generation = apiService.captureSession().generation;
+  return <ProfileSettingsContent key={`${user?.id ?? "anonymous"}:${generation}`} />;
 };
 
 export default ProfileSettings;
