@@ -309,7 +309,7 @@ test('@phase116 delayed owner-A deletion response cannot affect replacement owne
   await page.getByRole('button', { name: 'Log in' }).click()
   await page.getByLabel('Username or Email').fill(USER_B.username)
   await page.getByLabel('Password').fill('test-only-password')
-  await page.getByRole('button', { name: /sign in/i }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /sign in/i }).click()
   await expect.poll(() => page.evaluate(
     () => sessionStorage.getItem('changepreneurship_session_token'),
   )).toBe(TOKEN_B)

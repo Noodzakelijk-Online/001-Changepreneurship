@@ -39,6 +39,8 @@ import pkgutil
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
+from src.utils.exact_amount import public_amount
 from typing import Any
 
 from sqlalchemy import case, select, text
@@ -364,6 +366,8 @@ class DataPrivacyService:
             return value.isoformat()
         if isinstance(value, Decimal):
             return str(value)
+        if isinstance(value, Fraction):
+            return public_amount(value)
         if isinstance(value, bytes):
             return '[binary data omitted]'
         if isinstance(value, list):
@@ -791,6 +795,27 @@ class DataPrivacyService:
                     text(
                         "SELECT set_config("
                         "'app.owner_audit_erasure_user_id', :user_id, true)"
+                    ),
+                    {'user_id': str(user_id)},
+                )
+                db.session.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.financial_record_erasure_user_id', :user_id, true)"
+                    ),
+                    {'user_id': str(user_id)},
+                )
+                db.session.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.idea_record_erasure_user_id', :user_id, true)"
+                    ),
+                    {'user_id': str(user_id)},
+                )
+                db.session.execute(
+                    text(
+                        "SELECT set_config("
+                        "'app.automation_job_erasure_user_id', :user_id, true)"
                     ),
                     {'user_id': str(user_id)},
                 )

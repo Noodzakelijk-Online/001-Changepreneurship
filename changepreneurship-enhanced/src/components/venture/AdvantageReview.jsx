@@ -1,0 +1,21 @@
+import { isAdvantageReview } from '../../lib/advantageReview'
+import { ADVANTAGE_LABELS } from '../../lib/advantageCopy'
+import { StrategyDependencyReview } from './StrategyDependencyLinks'
+const COPY = {
+  en: { title: 'Review the claimed advantage', unsafe: 'The advantage review could not be read safely. Your answers have not been replaced. Refresh the component review before relying on it.', intro: 'A described difference is a claim to examine, not a verified or durable advantage. Planned strengthening actions are not observations. No score, ranking or legal conclusion is produced.', unnamed: 'Untitled advantage claim', needs_input: 'More information needed', needs_review: 'Review needed — not a defensibility verdict', sources: 'Sources', current: 'Current recorded sources — not independent verification', unlinked: 'No sources linked', unavailable: 'Source unavailable', changed: 'Source changed since review', stale: 'Source is out of date', undated: 'Source dates need review', weak: 'Source does not establish direct support', next: 'Suggested next review', inspect: 'Inspect linked source records', dateUnknown: 'Date unknown', missing: 'Details to revisit', titleField: 'Short name', finding: 'Reported interpretation', finding_reason: 'Interpretation and its limits', observed_on: 'Observation date', review_on: 'Review date', evidence_links: 'Source references', dependency_relation_ids: 'Connection references' },
+  nl: { title: 'Beoordeel het veronderstelde voordeel', unsafe: 'De beoordeling van het voordeel kon niet veilig worden gelezen. Je antwoorden zijn niet vervangen. Vernieuw de componentbeoordeling voordat je erop vertrouwt.', intro: 'Een beschreven verschil is een te onderzoeken claim, geen geverifieerd of blijvend voordeel. Geplande versterkende acties zijn geen waarnemingen. Er wordt geen score, ranglijst of juridische conclusie gemaakt.', unnamed: 'Voordeelclaim zonder naam', needs_input: 'Meer informatie nodig', needs_review: 'Herbeoordeling nodig — geen oordeel over verdedigbaarheid', sources: 'Bronnen', current: 'Actuele vastgelegde bronnen — geen onafhankelijke verificatie', unlinked: 'Geen bronnen gekoppeld', unavailable: 'Bron niet beschikbaar', changed: 'Bron gewijzigd sinds beoordeling', stale: 'Bron is verouderd', undated: 'Brondata vragen herbeoordeling', weak: 'Bron toont geen directe ondersteuning aan', next: 'Voorgestelde volgende beoordeling', inspect: 'Gekoppelde brondossiers bekijken', dateUnknown: 'Datum onbekend', missing: 'Te herzien details', titleField: 'Korte naam', finding: 'Gerapporteerde interpretatie', finding_reason: 'Interpretatie en beperkingen', observed_on: 'Waarnemingsdatum', review_on: 'Herbeoordelingsdatum', evidence_links: 'Bronverwijzingen', dependency_relation_ids: 'Verwijzingen naar verbanden' },
+}
+export default function AdvantageReview({ review, locale, issueLabels }) {
+  const copy = COPY[locale === 'nl' ? 'nl' : 'en']
+  const index = locale === 'nl' ? 1 : 0
+  if (!isAdvantageReview(review)) return <section data-testid="advantage-review"><p role="alert">{copy.unsafe}</p></section>
+  return <section className="cp-discovery-review" data-testid="advantage-review"><h3>{copy.title}</h3><p>{copy.intro}</p>
+    {review.items.map((row, position) => <details key={row.id} data-testid={`advantage-review-${row.id}`}><summary>{row.title || `${copy.unnamed} ${position + 1}`} — {copy[row.status]}</summary>
+      <p>{copy.sources}: {copy[row.evidence_status]}.</p><StrategyDependencyReview value={row.dependency_review} locale={locale} context="advantage" />
+      {!!row.issues.length && <ul>{row.issues.map((issue, issueIndex) => <li key={`${issue}-${issueIndex}`}>{issueLabels[issue]?.[index] || copy.needs_review}</li>)}</ul>}
+      {!!row.linked_evidence.length && <details><summary>{copy.inspect}</summary><ul>{row.linked_evidence.map(source => <li key={source.id}>{source.description} — {source.collected_at || copy.dateUnknown} — {copy[source.condition]}</li>)}</ul></details>}
+      {!!Object.keys(row.field_errors).length && <div><h4>{copy.missing}</h4><ul>{Object.keys(row.field_errors).map(key => <li key={key}>{key === 'title' ? copy.titleField : ADVANTAGE_LABELS[key]?.[index] || copy[key] || copy.needs_input}</li>)}</ul></div>}
+      <p><strong>{copy.next}:</strong> {row.next_action}</p>
+    </details>)}
+  </section>
+}

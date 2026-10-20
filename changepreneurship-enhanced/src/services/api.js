@@ -460,12 +460,17 @@ class ApiService {
    * @param {boolean} refresh - Force AI regeneration (bypass Redis cache)
    * @returns {Promise<{success: boolean, report: Object}>}
    */
-  async getInsightsReport(refresh = false) {
+  async getInsightsReport(refresh = false, approvalToken = null) {
     const requestSession = this.captureSession();
+    const body = { refresh };
+    if (approvalToken) {
+      body.approved = true;
+      body.approval_token = approvalToken;
+    }
     const res = await fetch(`${API_BASE_URL}/ai/insights-report`, {
       method: 'POST',
       headers: this.getHeaders(requestSession),
-      body: JSON.stringify({ refresh }),
+      body: JSON.stringify(body),
     });
     return this.handleResponse(res, requestSession);
   }

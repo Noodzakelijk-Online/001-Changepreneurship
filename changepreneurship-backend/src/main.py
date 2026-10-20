@@ -34,7 +34,7 @@ from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
 from src.models.email_send_log import EmailSendLog  # noqa: F401 Sprint 3
 from src.utils.api_auth_contract import anonymous_access_reason
 from src.utils.auth import get_session_token
-from src.utils.limiter import limiter
+from src.utils.limiter import init_limiter, limiter
 from src.utils.operator_safety_stop import operator_safety_stop_status
 from src.utils.production_config import is_production_environment, validate_production_environment
 from src.utils.redis_client import get_redis_client
@@ -63,8 +63,10 @@ from src.routes.venture_profile import venture_profile_bp
 from src.routes.account import account_bp
 from src.routes.routing import routing_bp
 from src.routes.actions import actions_bp
+from src.routes.commitment_gate import commitment_gate_bp
 from src.routes.progress import progress_bp
 from src.routes.safety import safety_bp
+from src.routes.venture_outcomes import venture_outcomes_bp
 from src.routes.venture_state import venture_state_bp  # Sprint E2
 from src.routes.evidence import evidence_bp  # Sprint E3
 from src.routes.deliverables import deliverables_bp  # Sprint P2
@@ -80,10 +82,14 @@ from src.routes.metrics import metrics_bp  # P7-1
 from src.routes.billing import billing_bp  # TASK-17
 from src.routes.venture_builder import venture_builder_bp
 from src.routes.credits import credits_bp  # Sprint 2 — Venture Credits ledger
+from src.routes.project_resources import project_resources_bp
+from src.routes.institutional_verification import institutional_verification_bp
 from src.routes.professional_review import professional_review_bp  # S8-2
 from src.routes.privacy import privacy_bp  # S11-1
 from src.routes.mvp_infrastructure import mvp_bp
 from src.routes.mvp_logic import mvp_logic_bp
+from src.routes.mvp_success_metrics import prevented_harm_bp
+from src.routes.mentor_sources import mentor_sources_bp
 from src.routes.notifications import notifications_bp
 from src.routes.review_queue import review_queue_bp
 from src.routes.workspaces import workspaces_bp
@@ -128,6 +134,21 @@ app.config["SECRET_KEY"] = _secret_key
 # already requires ENCRYPTION_KEY to remain stable and recoverable.
 app.config["INVITATION_LOOKUP_KEY"] = os.getenv("ENCRYPTION_KEY") or _secret_key
 app.config["RATELIMIT_ENABLED"] = os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
+_reviewer_ids_raw = os.getenv("INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS", "").strip()
+try:
+    _reviewer_ids = frozenset(
+        int(value.strip()) for value in _reviewer_ids_raw.split(",")
+        if value.strip()
+    )
+except ValueError as exc:
+    raise RuntimeError(
+        "INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS must be comma-separated positive user IDs"
+    ) from exc
+if any(user_id <= 0 for user_id in _reviewer_ids):
+    raise RuntimeError(
+        "INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS must contain only positive user IDs"
+    )
+app.config["INSTITUTIONAL_VERIFICATION_REVIEWER_USER_IDS"] = _reviewer_ids
 app.config["UPLOAD_MALWARE_SCANNER"] = os.getenv("UPLOAD_MALWARE_SCANNER", "disabled").strip().lower()
 app.config["UPLOAD_MALWARE_SCANNER_HOST"] = os.getenv("UPLOAD_MALWARE_SCANNER_HOST", "").strip()
 app.config["UPLOAD_MALWARE_SCANNER_PORT"] = os.getenv("UPLOAD_MALWARE_SCANNER_PORT", "3310").strip()
@@ -183,7 +204,10 @@ def set_security_headers(response):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-XSS-Protection"] = "1; mode=block"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    # Blueprint responses carrying private document metadata opt into the
+    # stricter policy. The app hook runs afterward and must not weaken it.
+    if response.headers.get("Referrer-Policy") != "no-referrer":
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     # This process is API-only; the catch-all returns JSON 404s and the SPA is
     # served by the separate frontend/reverse-proxy deployment.
     response.headers["Content-Security-Policy"] = (
@@ -340,8 +364,10 @@ app.register_blueprint(venture_profile_bp, url_prefix="/api/v1")
 app.register_blueprint(account_bp, url_prefix="/api/v1")
 app.register_blueprint(routing_bp, url_prefix="/api/v1")
 app.register_blueprint(actions_bp, url_prefix="/api/v1")
+app.register_blueprint(commitment_gate_bp, url_prefix="/api/v1")
 app.register_blueprint(progress_bp, url_prefix="/api/v1")
 app.register_blueprint(safety_bp, url_prefix="/api/v1")
+app.register_blueprint(venture_outcomes_bp, url_prefix="/api/v1")
 app.register_blueprint(venture_state_bp, url_prefix="/api/v1")  # Sprint E2
 app.register_blueprint(evidence_bp, url_prefix="/api/v1")  # Sprint E3
 app.register_blueprint(deliverables_bp, url_prefix="/api/v1")  # Sprint P2
@@ -357,10 +383,14 @@ app.register_blueprint(metrics_bp, url_prefix="/api/v1")  # P7-1
 app.register_blueprint(professional_review_bp, url_prefix="/api/v1")  # S8-2
 app.register_blueprint(privacy_bp, url_prefix="/api/v1")  # S11-1
 app.register_blueprint(billing_bp, url_prefix="/api/v1")  # TASK-17
+app.register_blueprint(project_resources_bp, url_prefix="/api/v1")
 app.register_blueprint(venture_builder_bp, url_prefix="/api/v1")
 app.register_blueprint(credits_bp, url_prefix="/api/v1")  # Sprint 2 — Venture Credits ledger
+app.register_blueprint(institutional_verification_bp, url_prefix="/api/v1")
 app.register_blueprint(mvp_bp, url_prefix="/api/mvp")
 app.register_blueprint(mvp_logic_bp, url_prefix="/api/mvp/logic")
+app.register_blueprint(prevented_harm_bp, url_prefix="/api/v1")
+app.register_blueprint(mentor_sources_bp, url_prefix="/api/mvp/mentor-sources")
 app.register_blueprint(notifications_bp, url_prefix="/api/v1")
 app.register_blueprint(review_queue_bp, url_prefix="/api/v1")
 app.register_blueprint(workspaces_bp, url_prefix="/api/v1")
@@ -390,7 +420,7 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
 }
 db.init_app(app)
 migrate = Migrate(app, db)
-limiter.init_app(app)
+init_limiter(app)
 
 
 @app.cli.command('doctor')
@@ -685,6 +715,63 @@ def backfill_stripe_purchase_identities_command(apply: bool, confirm: str):
             'legacy Stripe purchase identity reconciliation required; '
             'run the explicitly confirmed backfill before release'
         )
+    click.echo('status: ok')
+
+
+@app.cli.command('migrate-legacy-mvp-actions')
+@click.option(
+    '--apply',
+    is_flag=True,
+    help='Persist one validated batch of historical MVP actions.',
+)
+@click.option(
+    '--confirm',
+    default='',
+    help='Required with --apply: MIGRATE_LEGACY_MVP_ACTIONS',
+)
+@click.option(
+    '--batch-size',
+    type=click.IntRange(1, 1000),
+    default=100,
+    show_default=True,
+)
+def migrate_legacy_mvp_actions_command(apply: bool, confirm: str, batch_size: int):
+    """Dry-run or migrate one bounded, idempotent legacy-action batch."""
+    if apply and confirm != 'MIGRATE_LEGACY_MVP_ACTIONS':
+        raise click.UsageError(
+            '--apply requires --confirm MIGRATE_LEGACY_MVP_ACTIONS'
+        )
+
+    from src.services.legacy_action_migration import backfill_legacy_actions
+
+    try:
+        result = backfill_legacy_actions(apply=apply, limit=batch_size)
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.error(
+            'Legacy MVP action migration batch failed error_type=%s',
+            type(exc).__name__,
+        )
+        raise click.ClickException(
+            f'legacy action batch failed ({type(exc).__name__}); no batch changes were committed'
+        ) from None
+
+    click.echo(f"scanned: {result['scanned']}")
+    click.echo(f"eligible: {result['eligible']}")
+    click.echo(f"migrated: {result['migrated']}")
+    click.echo(f"invalid_records: {len(result['errors'])}")
+    for error in result['errors']:
+        click.echo(
+            f"invalid_legacy_action_id: {error['legacy_action_id']} "
+            f"reason: {error['error_code']}"
+        )
+    click.echo(f"mode: {'apply' if apply else 'dry-run'}")
+    if result['errors']:
+        raise click.ClickException(
+            'no records in this batch were migrated; correct or explicitly quarantine invalid source rows first'
+        )
+    if result['scanned'] == batch_size:
+        click.echo('more_records_may_remain: rerun the command to process the next batch')
     click.echo('status: ok')
 
 

@@ -1,6 +1,6 @@
 # Resolve the locked runtime wheel set separately so build tooling and test
 # dependencies cannot leak into the production image.
-FROM python:3.12-alpine@sha256:6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df AS wheels
+FROM python:3.12.15-alpine3.24@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4 AS wheels
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
@@ -11,21 +11,35 @@ RUN python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
     python -m pip wheel \
         --only-binary=:all: \
         --wheel-dir /wheels \
-        -r requirements.txt \
+        pip==26.2.1 -r requirements.txt \
         -c constraints-py312.txt
 
-FROM python:3.12-alpine@sha256:6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df AS app-runtime
+FROM python:3.12.15-alpine3.24@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4 AS app-runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# WeasyPrint renders the server-side phase PDF exports. Keep the native text
+# shaping and font libraries in the runtime image, not the build-only wheel stage.
+RUN apk add --no-cache \
+    font-dejavu \
+    zlib=1.3.2-r1 \
+    so:libgobject-2.0.so.0 \
+    so:libpango-1.0.so.0 \
+    so:libharfbuzz.so.0 \
+    so:libharfbuzz-subset.so.0 \
+    so:libfontconfig.so.1 \
+    so:libpangoft2-1.0.so.0
+
 WORKDIR /app
 
 COPY requirements.txt constraints-py312.txt ./
 COPY --from=wheels /wheels /wheels
 RUN PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
+    python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt && \
+    PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels \
     python -m pip install -r requirements.txt -c constraints-py312.txt && \
     rm -rf /wheels
 

@@ -1,7 +1,6 @@
 """
 Venture Cockpit API — P3-1 + P4-1
 ===================================
-GET /api/v1/venture/cockpit
 GET /api/v1/venture/progress-summary  (P3-2)
 GET /api/v1/venture/guidance           (P4-1)
 
@@ -12,7 +11,6 @@ import logging
 
 from flask import Blueprint, jsonify
 
-from src.services.venture_cockpit_service import VentureCockpitService
 from src.services.venture_guidance_service import VentureGuidanceService
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
@@ -20,42 +18,7 @@ from src.utils.limiter import limiter
 logger = logging.getLogger(__name__)
 
 venture_cockpit_bp = Blueprint('venture_cockpit', __name__)
-_cockpit_svc = VentureCockpitService()
 _guidance_svc = VentureGuidanceService()
-
-
-@venture_cockpit_bp.route('/venture/cockpit', methods=['GET'])
-@limiter.limit('300 per hour')
-def get_venture_cockpit():
-    """
-    P3-1: CEO-grade venture cockpit.
-
-    Returns structured view with:
-      - current phase/mode
-      - validated vs draft phase counts
-      - top 3 blockers
-      - next responsible action
-      - evidence quality summary
-      - stale deliverables
-      - external-ready deliverables
-      - do-not-do-yet warnings
-
-    All data comes from VentureStateService + EvidenceLedgerEntry + UserAction.
-    """
-    user, session, error, status_code = verify_session_token()
-    if error:
-        return jsonify(error), status_code
-
-    try:
-        cockpit = _cockpit_svc.build(user.id)
-        return jsonify({'cockpit': cockpit}), 200
-    except Exception as exc:
-        logger.error(
-            '[Cockpit] failed to build cockpit user_id=%d error_type=%s',
-            user.id,
-            type(exc).__name__,
-        )
-        return jsonify({'error': 'cockpit_build_failed', 'message': 'Failed to build cockpit'}), 500
 
 
 # ---------------------------------------------------------------------------
@@ -256,15 +219,15 @@ def get_low_score_messages():
     """
     P6-2: Low Score Communication Contract — 6-part messages for all low/blocked dimensions.
 
-    Every item includes: status_label, dimension_name, reason, consequence,
-    allowed_path, unlock_action (CEO Section 6.1 six-part format).
+    Every item includes the canonical readiness status, dimension, reason,
+    consequence, allowed path, unlock action, and action-specific restrictions.
 
     Sensitive dimensions (financial, legal, health) do not show raw score prominently.
 
     Response:
       {
         messages: [ { status_label, dimension_name, reason, consequence,
-                      allowed_path, unlock_action, dimension, score,
+                      allowed_path, unlock_action, blocked_action, dimension, score,
                       is_sensitive, show_score_prominently,
                       freshness_state, confidence }, ... ],
         count: int,
@@ -285,49 +248,6 @@ def get_low_score_messages():
             type(exc).__name__,
         )
         return jsonify({'error': 'low_score_messages_failed'}), 500
-
-
-# ---------------------------------------------------------------------------
-# GET /api/v1/venture/founder-matrix  — P7-1
-# ---------------------------------------------------------------------------
-@venture_cockpit_bp.route('/venture/founder-matrix', methods=['GET'])
-@limiter.limit('120 per hour')
-def get_founder_matrix():
-    """
-    P7-1: Founder Operating Matrix — overlay classification and guidance modifiers.
-
-    Response:
-      {
-        founder_matrix: {
-          primary_overlay, secondary_overlays, all_overlays, confidence,
-          evidence_used, support_style, routing_modifiers, safety_modifiers,
-          benchmark_cohort_hints, user_confirmed, overlay_details
-        }
-      }
-    """
-    user, session, error, status_code = verify_session_token()
-    if error:
-        return jsonify(error), status_code
-
-    try:
-        from src.services.venture_state_service import VentureStateService
-        state = VentureStateService().get_or_compute(user.id)
-        matrix = state.get('founder_matrix')
-        if not matrix:
-            state = VentureStateService().compute(user.id)
-            matrix = state.get('founder_matrix')
-        return jsonify({
-            'founder_matrix': matrix,
-            'source_state_version': (state.get('source_version') or {}).get('inputs_hash'),
-            'source': 'venture_state',
-        }), 200
-    except Exception as exc:
-        logger.error(
-            '[FounderMatrix] failed user_id=%d error_type=%s',
-            user.id,
-            type(exc).__name__,
-        )
-        return jsonify({'error': 'founder_matrix_failed'}), 500
 
 
 # ---------------------------------------------------------------------------

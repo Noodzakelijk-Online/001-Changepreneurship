@@ -72,7 +72,8 @@ def validate_release_metadata(repo_root: Path) -> list[str]:
         unreleased_match = re.search(r"^## \[Unreleased\]$", changelog, re.MULTILINE)
         release_matches = list(
             re.finditer(
-                rf"^## \[{re.escape(version)}\] - (\d{{4}}-\d{{2}}-\d{{2}})$",
+                rf"^## (?:\[{re.escape(version)}\] - |{re.escape(version)} \()"
+                rf"(\d{{4}}-\d{{2}}-\d{{2}})\)?$",
                 changelog,
                 re.MULTILINE,
             )

@@ -12,7 +12,7 @@ const NavBar = () => {
   if (location.pathname === "/") return null;
 
   return (
-    <header className="sticky top-0 w-full z-40 bg-black/80 backdrop-blur-lg border-b border-cyan-500/20">
+    <header className="sticky top-0 w-full z-40 bg-background backdrop-blur-lg border-b border-primary/20">
       <div className="container mx-auto flex items-center justify-between gap-2 p-4">
         <div className="flex gap-2">
           <Button
@@ -20,7 +20,7 @@ const NavBar = () => {
             size="sm"
             onClick={() => navigate(-1)}
             aria-label="Go back"
-            className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
+            className="border-border text-foreground hover:bg-card hover:text-foreground"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back
@@ -30,7 +30,7 @@ const NavBar = () => {
             size="sm"
             onClick={() => navigate("/")}
             aria-label="Go home"
-            className="border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"
+            className="border-border text-foreground hover:bg-card hover:text-foreground"
           >
             <Home className="h-4 w-4 mr-2" />
             Home
@@ -43,9 +43,9 @@ const NavBar = () => {
               <Button
                 variant={location.pathname.includes('/ai-insights') || location.pathname.includes('/dashboard/executive-summary') ? "default" : "outline"}
                 size="sm"
-                className={location.pathname.includes('/ai-insights') || location.pathname.includes('/dashboard/executive-summary') 
-                  ? "bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white border-0" 
-                  : "border-gray-700 text-gray-300 hover:bg-gray-800 hover:text-white"}
+                className={location.pathname.includes('/ai-insights') || location.pathname.includes('/dashboard/executive-summary')
+                  ? "bg-primary hover:bg-primary/90 text-primary-foreground border-0"
+                  : "border-border text-foreground hover:bg-card hover:text-foreground"}
               >
                 <Brain className="h-4 w-4 mr-2" />
                 AI Insights

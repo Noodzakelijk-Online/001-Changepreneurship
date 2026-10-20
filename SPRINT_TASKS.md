@@ -1,4 +1,19 @@
-# Changepreneurship — Improvement Sprints
+# Changepreneurship — Historical Improvement Sprints
+
+> **Archived planning record (2026-10-15; clarified 2026-10-17).** This file is
+> retained as historical implementation context, not as an active or complete
+> backlog. The canonical active work list is the repository's [GitHub issue
+> tracker](https://github.com/Noodzakelijk-Online/001-Changepreneurship/issues)
+> and its linked pull requests. Use
+> [`docs/CEO_SPEC_AUDIT_2026-10-19.md`](docs/CEO_SPEC_AUDIT_2026-10-19.md) for
+> the latest recorded CEO-spec comparison and unresolved contradictions; the
+> CEO requirements document remains authoritative for product requirements.
+> This audit supersedes the older sprint-end audit process for current gap
+> tracking. [`SPRINT_START_END.md`](SPRINT_START_END.md) is a superseded-status
+> notice only, not a second active tracker.
+> Historical checkboxes and sprint labels below are not current completion
+> evidence. Revalidate the code, tests, and live acceptance before relying on
+> any status.
 
 > **Historical sprint record.** This file began on branch
 > `feat/improvements-v2`. The Sprint 2 pricing/credit and Sprint 3 email-safety
@@ -6,12 +21,10 @@
 > retain historical context. This is not the Phase 1–116 completion matrix or
 > release verdict.
 
-Source of truth for priorities: `FULL - CHANGEPRENEURSHIP PLATFORM (1).txt` (CEO business-requirements doc).
-Secondary/process reference: `001-Changepreneurship__Giant_Codex_Goal_Prompt.pdf` (generic audit template, not a feature spec).
-
-This file tracks the gap-closing work identified by a full codebase-vs-CEO-doc audit (2026-07-09). Each sprint is
-independently shippable. Check items off as they land; keep this file in sync with reality — a stale checklist is
-worse than no checklist.
+The sections below preserve the 2026-07-09 audit plan and follow-up notes. Do
+not use this historical checklist to set priorities, claim completion, or
+replace the linked issue tracker. The PDF mentioned in older entries is a
+generic audit-process reference, not a feature specification.
 
 ---
 
@@ -54,7 +67,7 @@ route and no credit ledger, no Stripe wiring despite the DB columns existing.
 - [ ] Meter or disable any other route that can still dispatch a paid provider call. The local rule-based `/api/ai/phase-summary` correctly incurs no provider charge; outreach/automation needs cost disclosure only when it has an attributable charge.
 - [ ] Add pre-execution cost estimate + manual-alternative surfacing to the `UserAction` propose flow (`actions.py`) per CEO §13.2/§8.1 (show "this will cost N credits" before the user approves an action).
 - [ ] Add institutional pricing path (cost × 1.75) for verified university/incubator/nonprofit accounts.
-- [ ] Reconcile the legacy `UserSubscription`/`SubscriptionService` feature-tier gates with the usage-only billing and pricing surfaces. Do not claim that tiers are fully retired while those backend paths remain.
+- [x] Retire subscription feature-tier gates: delete the unused `SubscriptionService` and tier matrix; retain the legacy subscription row only to block account erasure while an old recurring Stripe agreement is active and to preserve financial records. Current checkout remains pay-per-use; no feature entitlement is derived from the legacy `tier` column.
 - [x] Frontend `PricingPage` and `BillingPage` explain the usage model and show credit balance, spend, the pricing rule, receipts, and prepaid-credit replenishment state.
 - [x] Stripe-hosted one-time Checkout and signed-webhook reconciliation fund prepaid credits without creating a subscription. Verification against a real Stripe event remains external-environment evidence, not a missing local implementation.
 

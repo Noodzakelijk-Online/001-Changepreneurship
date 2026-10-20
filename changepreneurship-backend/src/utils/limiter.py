@@ -7,8 +7,14 @@ from src.utils.auth import get_session_token
 
 # In test mode (ENABLE_TEST_HELPERS=true) the E2E suite runs 500+ sequential
 # tests against the same IP. Redis counters accumulate across runs within the
-# same hour, causing spurious 429 failures. Disable rate limiting entirely.
+# same hour, causing spurious 429 failures. Keep the extension initialized
+# with a high default quota so focused rate-limit tests can temporarily enable
+# it and reset its storage; the shared test fixture disables it by default.
 _test_mode = os.getenv("ENABLE_TEST_HELPERS", "false").lower() in ("1", "true", "yes")
+_rate_limit_enabled = (
+    _test_mode
+    or os.getenv("RATELIMIT_ENABLED", "true").lower() not in ("0", "false", "no")
+)
 _defaults = (
     ["100000000 per day", "10000000 per hour"]
     if _test_mode
@@ -29,7 +35,22 @@ limiter = Limiter(
     key_func=get_remote_address,
     default_limits=_defaults,
     storage_uri=os.getenv("REDIS_URL", "memory://"),
-    enabled=not _test_mode,
+    enabled=_rate_limit_enabled,
     headers_enabled=True,
     retry_after="delta-seconds",
 )
+
+
+def init_limiter(app):
+    """Initialize reusable storage, then leave helper-mode throttling off."""
+    configured_enabled = app.config.get("RATELIMIT_ENABLED", True)
+    if _test_mode:
+        # Flask-Limiter skips storage setup when the app-level switch is false.
+        # Initialize its in-memory store so focused tests can enable/reset it.
+        app.config["RATELIMIT_ENABLED"] = True
+    try:
+        limiter.init_app(app)
+    finally:
+        app.config["RATELIMIT_ENABLED"] = configured_enabled
+    if _test_mode:
+        limiter.enabled = False

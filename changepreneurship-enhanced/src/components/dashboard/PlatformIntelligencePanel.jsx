@@ -34,19 +34,19 @@ const PHASE_PATHS = {
 }
 
 const PRIORITY_STYLE = {
-  CRITICAL: { border: 'border-red-500/30',    bg: 'bg-red-500/5',    icon: 'text-red-400',    badge: 'bg-red-500/10 border-red-500/20 text-red-400'    },
-  HIGH:     { border: 'border-indigo-500/25', bg: 'bg-indigo-500/5', icon: 'text-indigo-400', badge: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400' },
-  MEDIUM:   { border: 'border-yellow-500/25', bg: 'bg-yellow-500/5', icon: 'text-yellow-400', badge: 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400' },
-  NORMAL:   { border: 'border-cyan-500/20',   bg: 'bg-cyan-500/5',   icon: 'text-cyan-400',   badge: 'bg-cyan-500/10 border-cyan-500/20 text-cyan-400'   },
-  INFO:     { border: 'border-emerald-500/20', bg: 'bg-emerald-500/5', icon: 'text-emerald-400', badge: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
+  CRITICAL: { border: 'border-red-500/30',    bg: 'bg-red-500/5',    icon: 'text-red-700',    badge: 'bg-red-500/10 border-red-500/20 text-red-700'    },
+  HIGH:     { border: 'border-primary/25', bg: 'bg-primary/5', icon: 'text-primary', badge: 'bg-primary/10 border-primary/20 text-primary' },
+  MEDIUM:   { border: 'border-yellow-500/25', bg: 'bg-yellow-500/5', icon: 'text-amber-800', badge: 'bg-yellow-500/10 border-yellow-500/20 text-amber-800' },
+  NORMAL:   { border: 'border-primary/20',   bg: 'bg-primary/5',   icon: 'text-primary',   badge: 'bg-primary/10 border-primary/20 text-primary'   },
+  INFO:     { border: 'border-emerald-500/20', bg: 'bg-emerald-500/5', icon: 'text-emerald-700', badge: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700' },
 }
 
 const BLOCKER_LEVEL_STYLE = {
-  5: 'border-red-500/40    bg-red-500/5    text-red-400',
-  4: 'border-red-400/30    bg-red-400/5    text-red-300',
-  3: 'border-orange-500/30 bg-orange-500/5 text-orange-300',
-  2: 'border-yellow-500/30 bg-yellow-500/5 text-yellow-300',
-  1: 'border-yellow-400/20 bg-yellow-400/5 text-yellow-400',
+  5: 'border-red-500/40    bg-red-500/5    text-red-700',
+  4: 'border-red-400/30    bg-red-400/5    text-red-700',
+  3: 'border-primary/30 bg-primary/5 text-primary',
+  2: 'border-yellow-500/30 bg-yellow-500/5 text-amber-800',
+  1: 'border-yellow-400/20 bg-yellow-400/5 text-amber-800',
 }
 
 export default function PlatformIntelligencePanel() {
@@ -90,7 +90,7 @@ export default function PlatformIntelligencePanel() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 py-4 text-slate-700 text-sm">
+      <div className="flex items-center gap-2 py-4 text-muted-foreground text-sm">
         <Loader2 className="h-4 w-4 animate-spin" />
         <span>Loading platform intelligence...</span>
       </div>
@@ -119,20 +119,20 @@ export default function PlatformIntelligencePanel() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1 flex-wrap">
-                <span className="text-sm font-semibold text-white">Platform Recommendation</span>
-                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${pri.badge}`}>
+                <span className="text-sm font-semibold text-foreground">Platform Recommendation</span>
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${pri.badge}`}>
                   {nextAction.priority}
                 </span>
               </div>
-              <p className="text-sm text-slate-300 leading-relaxed mb-1">{nextAction.action}</p>
+              <p className="text-sm text-foreground leading-relaxed mb-1">{nextAction.action}</p>
               {nextAction.reason && (
-                <p className="text-xs text-slate-500 leading-relaxed">{nextAction.reason}</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">{nextAction.reason}</p>
               )}
             </div>
             {path && (
               <Link
                 to={path}
-                className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${pri.border} ${pri.icon} hover:bg-white/5`}
+                className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${pri.border} ${pri.icon} hover:bg-muted`}
               >
                 Go <ArrowRight className="h-3 w-3" />
               </Link>
@@ -154,14 +154,14 @@ export default function PlatformIntelligencePanel() {
                   <p className="text-xs font-semibold mb-0.5">{b.type?.replace(/_/g, ' ')}</p>
                   <p className="text-xs opacity-80 leading-relaxed">{b.reason}</p>
                   {b.unlock_condition && (
-                    <p className="text-[11px] opacity-60 mt-1">
+                    <p className="text-xs opacity-60 mt-1">
                       To unlock: {b.unlock_condition}
                     </p>
                   )}
                 </div>
                 {b.phase_id && PHASE_PATHS[b.phase_id] && (
                   <Link to={PHASE_PATHS[b.phase_id]}
-                    className="shrink-0 text-[11px] underline underline-offset-2 opacity-70 hover:opacity-100">
+                    className="shrink-0 text-xs underline underline-offset-2 opacity-70 hover:opacity-100">
                     Resolve
                   </Link>
                 )}
@@ -169,7 +169,7 @@ export default function PlatformIntelligencePanel() {
             )
           })}
           {blockers.length > 2 && (
-            <p className="text-[11px] text-slate-600 pl-1">
+            <p className="text-xs text-muted-foreground pl-1">
               +{blockers.length - 2} more blockers — view in <Link to="/venture-profile" className="underline">Venture Profile</Link>
             </p>
           )}
@@ -178,9 +178,9 @@ export default function PlatformIntelligencePanel() {
 
       {/* ── Benchmark insight ────────────────────────────────────────── */}
       {benchmark && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-white/8 bg-white/[0.02] p-3">
-          <Users className="h-4 w-4 text-slate-500 mt-0.5 shrink-0" />
-          <p className="text-xs text-slate-500 leading-relaxed">{benchmark}</p>
+        <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted p-3">
+          <Users className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
+          <p className="text-xs text-muted-foreground leading-relaxed">{benchmark}</p>
         </div>
       )}
 

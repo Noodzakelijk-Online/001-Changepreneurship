@@ -2,17 +2,28 @@
 
 > Historical checkpoint ledger. Branches, gaps, and numeric test results below
 > describe the date of each checkpoint, not the current Phase-116 candidate.
-> Use `GOAL_COMPLETION_MATRIX.md` and
-> `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` for current
-> status.
+> Use [`CEO_SPEC_AUDIT_2026-10-19.md`](CEO_SPEC_AUDIT_2026-10-19.md) and its
+> linked GitHub issues for current status. `GOAL_COMPLETION_MATRIX.md` and
+> `.planning/phases/116-reliability-closeout/116-VERIFICATION.md` are historical
+> evidence only, not current release status.
 >
 > Ledger boundary: `c73e7dd99cbc637279903b442c6bc0fcfbefaad2` and its CI are
 > historical. Checkpoint 17 is the superseded pre-aggregate state; Checkpoint
-> 18 records accumulated `0.1.0-rc.2` local results; Checkpoint 19 records the
-> current pre-freeze status. PR #77 remains draft and unmerged. Exact SHA,
-> final whole-candidate reviews, clean-clone verification, exact-head CI,
-> Oracle, and exact containing-commit Graphify evidence must be recorded after
-> freeze and push.
+> 18 records accumulated `0.1.0-rc.2` local results; Checkpoint 19's draft PR
+> statement was stale. PR #77 merged on 2026-08-20 at
+> `179b90b2f3805a8f420b118f78bff624b371edad`. As checked 2026-10-15, remote
+> `main` is `340b256490c57aa8fbbb17781ccfda9b57acd616`; the local checkout is
+> detached at `9344cfdeba972fe16908ac1c779d7556637bb0ad` with extensive dirty
+> changes. That does not establish release readiness or deployment.
+
+## Status reconciliation — 2026-10-15
+
+Checkpoint 19's draft/unmerged PR #77 state is superseded: GitHub confirms
+merge commit `179b90b2f3805a8f420b118f78bff624b371edad` (2026-08-20) and
+remote `main` `340b256490c57aa8fbbb17781ccfda9b57acd616`. The live branch
+protection/rulesets blocker is a GitHub Pro/public-visibility plan limitation
+(HTTP `403`), not the earlier non-admin `404`. Current detailed state is in
+[`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md).
 
 ## Checkpoint 1: Clean Start
 
@@ -97,9 +108,9 @@ Current release blockers: authorized browser/Playwright smoke, real provider/acc
 
 - Candidate at this checkpoint: `codex/phase-116-reliability-closeout` /
   `5f3da1fc87a6316a20986e9a7c71f3707dfa0536`.
-- Use `GOAL_COMPLETION_MATRIX.md` as the current per-phase source of truth;
-  `PDF_PHASE_EXECUTION_REPORT.md` is historical detail only and contains
-  point-in-time branch/test facts.
+- This checkpoint's matrix reference was current only at its recorded date;
+  `GOAL_COMPLETION_MATRIX.md` and `PDF_PHASE_EXECUTION_REPORT.md` are historical
+  detail and contain point-in-time branch/test facts.
 - Keep the four user-excluded proofs explicit: real LLM/provider connection,
   deployed external-environment proof, independent non-technical-user result,
   and real Stripe event where applicable. Do not convert an exception into a

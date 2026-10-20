@@ -268,7 +268,10 @@ def test_production_compose_runs_reminder_worker_after_migrated_backend_readines
         stdin=subprocess.DEVNULL,
         text=True,
         capture_output=True,
-        timeout=30,
+        # Importing the complete Flask application is intentionally exercised
+        # under the production Compose environment; allow slower Windows/CI
+        # workers more than the 15s local startup observed under load.
+        timeout=60,
         check=False,
     )
     assert result.returncode == 0, result.stderr + result.stdout
@@ -906,12 +909,28 @@ def test_e2e_wrapper_invokes_only_the_locked_local_playwright_cli():
     assert 'npm test' not in runtime_section
     assert 'npx playwright' not in runtime_section
     assert (
-        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical`" && '
+        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value`" && '
         in runtime_section
     )
     assert runtime_section.count(
         '$playwrightCli test --config=compat.config.js'
     ) >= 2
+
+
+def test_real_first_value_journey_is_in_the_isolated_ci_gate():
+    package = json.loads((ROOT / 'playwright/package.json').read_text(encoding='utf-8'))
+    assert '@first-value' in package['scripts']['test:ci']
+    services = _resolved_production_compose()['services']
+    # Profile resolution excludes Playwright by default. Inspect the declared
+    # E2E service and ensure no regular service gains the opt-in flag.
+    import yaml
+    declared = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
+    browser = declared['services']['playwright']
+    assert browser['profiles'] == ['e2e']
+    assert browser['environment']['BASE_URL'] == 'http://frontend-e2e'
+    assert browser['environment']['CP_FIRST_VALUE_QA_DISPOSABLE'] == 'true'
+    assert all('CP_FIRST_VALUE_QA_DISPOSABLE' not in service.get('environment', {})
+               for name, service in services.items() if name != 'playwright')
 
 
 def test_e2e_wrapper_supplies_and_restores_all_compose_interpolation_values():

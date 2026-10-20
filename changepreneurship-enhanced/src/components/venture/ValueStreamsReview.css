@@ -1,0 +1,9 @@
+.cp-value-streams-review details > section { margin-top: 1.1rem; }
+.cp-value-streams-review h4 { color: #12354a; font-size: .9rem; font-weight: 700; margin: 0 0 .65rem; }
+.cp-value-streams-review .cp-value-streams-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .8rem 1.4rem; font-size: .85rem; }
+.cp-value-streams-review .cp-value-streams-facts > div { min-width: 0; }
+.cp-value-streams-review .cp-value-streams-facts dt { color: #526c7d; font-weight: 600; }
+.cp-value-streams-review .cp-value-streams-facts dd { color: #17394b; margin: .25rem 0 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cp-value-streams-review ul { margin: .6rem 0; padding-left: 1.2rem; list-style: disc; font-size: .85rem; line-height: 1.65; }
+.cp-value-streams-review .cp-value-streams-attention { border-left: 3px solid #956811; padding-left: .75rem; color: #694c13; }
+.cp-value-streams-review .cp-value-streams-boundary { color: #526c7d; border-block: 1px solid #dbe5eb; padding: .8rem 0; margin-top: 1.2rem; }

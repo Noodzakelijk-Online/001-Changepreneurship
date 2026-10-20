@@ -3,7 +3,13 @@
 **PDF phase:** 099 — Roadmap and blocked items
 
 **PR state:** [#77](https://github.com/Noodzakelijk-Online/001-Changepreneurship/pull/77)
-is draft and unmerged.
+was merged on 2026-08-20 at `179b90b2f3805a8f420b118f78bff624b371edad`.
+
+**Repository state checked 2026-10-15:** GitHub `main` is
+`340b256490c57aa8fbbb17781ccfda9b57acd616`. The local checkout is detached at
+`9344cfdeba972fe16908ac1c779d7556637bb0ad` with extensive uncommitted and
+untracked work. None of the local verification below establishes that this
+workspace is a clean candidate or that its changes are in `main`.
 
 **Latest pre-closeout pushed baseline:**
 `3288b8070899e773ed79cf8386c494474bd3aa24`, whose exact-head backend `2,260 /
@@ -40,7 +46,7 @@ They do not replace the out-of-band exact-candidate gates.
 
 | Phase | Current repository state | Remaining acceptance gate |
 | --- | --- | --- |
-| 068 — CI/CD quality gates | Fail-closed workflows, aggregate gate, declared policy, verifier, and monitor exist; latest baseline checks were green | A repository administrator must apply `.github/repository-governance.json` to `main` and obtain live verifier exit `0`; the current PUT returned HTTP `404` |
+| 068 — CI/CD quality gates | Fail-closed workflows, aggregate gate, declared policy, verifier, and monitor exist; latest baseline checks were green | GitHub returns HTTP `403` for both branch protection and rulesets on this private repository, explicitly requiring Pro or public visibility. The policy cannot be applied until an authorized plan/visibility choice is made; afterward the live verifier must exit `0`. |
 
 No phase is currently Blocked. The authoritative distribution is **114
 Implemented, 1 Partial, 0 Missing, 0 Blocked, and 1 Not applicable**. Phase 068
@@ -55,10 +61,11 @@ alone is Partial; Phase 081 alone is Not applicable.
 | Independent non-technical-user result | Neutral exact 16-task protocol and result schema exist; automation cannot establish independence | This exclusion alone makes Phase 081 Not applicable |
 | Real Stripe event | Hosted Checkout, strict identity/mode checks, signed simulations, reconciliation, reversal controls, runbook, and sanitized evidence schema exist; real financial proof is excluded, unperformed, and unclaimed | No Blocked row is created |
 
-Live required checks are absent, and the exact branch-protection PUT returned
-HTTP `404` with the current non-admin credential. This is the concrete Phase
-068 gap, not a fifth exclusion. Merge, tag, release, deployment approval, and
-rollout remain later authorized workflow decisions.
+Live required checks are absent. The branch-protection and rulesets APIs return
+HTTP `403` because the private repository's current GitHub plan does not
+support those controls. This is the concrete Phase 068 gap, not a fifth
+exclusion. Merge, tag, release, deployment approval, and rollout remain
+separate workflow decisions; PR #77 itself is already merged.
 
 ## PostgreSQL Recovery Boundary
 
@@ -99,11 +106,12 @@ exclusion; the local recovery drill does not perform or claim that proof.
 
 ## Handoff State
 
-Do not call the current candidate released, merged, deployed, provider-
-verified, Stripe-verified, independently user-validated, or branch-protected.
-PR #77 remains draft and unmerged. Distinguish historical SHA/check/review
-evidence from the out-of-band containing-commit gates, the exactly four
-approved external exclusions, and separate workflow authority. The
+Do not call the current local workspace released, deployed, provider-verified,
+Stripe-verified, independently user-validated, or branch-protected. PR #77
+was merged at `179b90b2`; that does not merge the current dirty workspace or
+prove deployment. Distinguish historical SHA/check/review evidence from
+current local work, the exactly four approved external exclusions, and
+separate workflow authority. The
 authoritative matrix is **114 Implemented, 1 Partial, 0 Missing, 0 Blocked, and
 1 Not applicable**: Phase 068 awaits administrator-enforced `main` protection;
 Phase 081 alone is Not applicable solely under the independent non-technical-

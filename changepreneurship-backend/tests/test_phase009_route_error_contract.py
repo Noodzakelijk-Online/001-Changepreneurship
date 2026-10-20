@@ -16,7 +16,6 @@ from src.routes import (
     notifications,
     venture_builder,
 )
-from src.services.action_engine import ActionStateError
 from src.services.llm_client import LLMClient
 from src.services.stripe_checkout_service import StripeCheckoutError
 from src.services.venture_guidance_service import VentureGuidanceService
@@ -320,31 +319,17 @@ def test_policy_fault_does_not_escape(client, monkeypatch, caplog):
     assert "ValueError" in caplog.text
 
 
-def test_action_state_fault_does_not_escape(client, monkeypatch, caplog):
+def test_legacy_action_mutation_endpoint_is_retired(client, monkeypatch):
     _authenticated(monkeypatch, mvp_infrastructure)
-    monkeypatch.setattr(
-        mvp_infrastructure,
-        "_get_user_action_or_404",
-        lambda *_args: (SimpleNamespace(id=1), None),
-    )
-    monkeypatch.setattr(
-        mvp_infrastructure.ActionEngine,
-        "edit_action",
-        _fail(ActionStateError(PRIVATE_DETAIL)),
+    response = client.post(
+        "/api/mvp/actions/1/edit",
+        headers={"Authorization": "Bearer fault-injection"},
+        json={},
     )
 
-    with caplog.at_level(logging.WARNING, logger=mvp_infrastructure.__name__):
-        response = client.post(
-            "/api/mvp/actions/1/edit",
-            headers={"Authorization": "Bearer fault-injection"},
-            json={},
-        )
-
-    assert response.status_code == 409
-    assert response.get_json()["error_code"] == "ACTION_STATE_CONFLICT"
-    assert PRIVATE_DETAIL not in response.get_data(as_text=True)
-    assert PRIVATE_DETAIL not in caplog.text
-    assert "ActionStateError" in caplog.text
+    assert response.status_code == 410
+    assert response.get_json()["error_code"] == "LEGACY_ACTION_MUTATION_RETIRED"
+    assert "/api/v1/actions" in response.get_json()["error"]
 
 
 def test_reminder_validation_fault_does_not_escape(client, monkeypatch, caplog):

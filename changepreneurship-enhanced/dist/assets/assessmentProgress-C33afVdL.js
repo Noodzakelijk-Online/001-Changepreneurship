@@ -1,0 +1,1 @@
+function o(s,t={}){return Object.fromEntries(s.filter(e=>e.questions).map(e=>{const r=Object.keys(t[e.id]||{}).length,n=e.questions.length;return[e.id,n>0?Math.round(r/n*100):0]}))}function u(s,t){return s!==t}export{u as n,o as s};

@@ -2129,13 +2129,13 @@ test('@guard deliverables.py approve endpoint must require approval_confirmed in
   expect(content, "must store approval audit data").toMatch(/approval_audit|audit_record/)
 })
 
-// ── 112. P1-1 complete: vos.py must declare v1_structural and all 12 record types ────────
-test('@guard vos.py summary must declare v1_structural version and all 12 record types (P1-1 complete)', () => {
+// ── 112. P1-1 complete: vos.py must declare v1_structural and all 13 record families ────
+test('@guard vos.py summary must declare v1_structural version and all 13 record families (P1-1 complete)', () => {
   const f = path.join(BE_SRC, 'routes/vos.py')
   expect(fs.existsSync(f), 'routes/vos.py must exist').toBeTruthy()
   const content = readFile(f)
 
-  // P1-1: version label upgraded from v0_partial to v1_structural once all 12 record types have models + endpoints
+  // P1-1: version label upgraded from v0_partial to v1_structural once all 13 families have models + endpoints
   expect(content, "vos/summary must include version = v1_structural").toMatch(/v1_structural/)
   // P1-1: missing_record_types key must still exist (honest labeling) — list is now []
   expect(content, "vos/summary must declare missing_record_types").toMatch(/missing_record_types/)
@@ -2145,6 +2145,8 @@ test('@guard vos.py summary must declare v1_structural version and all 12 record
   expect(content, "implemented_record_types must include documents").toMatch(/documents/)
   expect(content, "implemented_record_types must include approvals").toMatch(/approvals/)
   expect(content, "implemented_record_types must include versions").toMatch(/versions/)
+  expect(content, "implemented_record_types must include opportunities").toMatch(/opportunities/)
+  expect(content, "opportunity pipeline endpoints must exist").toMatch(/list_opportunities/)
 })
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -3772,24 +3774,22 @@ test('@guard Guard-CV (212): LandingPage.jsx CTA contains "readiness" text (TASK
 
 // ── TASK-17: Subscription + pricing tier model ────────────────────────────────
 
-test('@guard Guard-CW (213): subscription.py model exists with tier constants (TASK-17)', () => {
+test('@guard Guard-CW (213): legacy subscription record has no feature entitlement behavior (TASK-17)', () => {
   const f = path.join(BE_SRC, 'models/subscription.py')
   expect(fs.existsSync(f), 'subscription.py must exist').toBeTruthy()
   const content = fs.readFileSync(f, 'utf8')
-  expect(content, 'must have TIER_FREE').toContain("TIER_FREE")
-  expect(content, 'must have UserSubscription model').toContain('UserSubscription')
-  expect(content, 'must have effective_tier method').toContain('effective_tier')
+  expect(content, 'must preserve the legacy UserSubscription row').toContain('UserSubscription')
+  expect(content, 'must retain legacy recurring-subscription status').toContain('stripe_subscription_id')
+  expect(content, 'must not contain a feature access matrix').not.toContain('_FEATURE_TIERS')
+  expect(content, 'must not derive entitlements from tier').not.toContain('effective_tier')
 })
 
-test('@guard Guard-CX (214): subscription_service.py exists with can_access() (TASK-17)', () => {
+test('@guard Guard-CX (214): subscription_service.py feature gates are retired (TASK-17)', () => {
   const f = path.join(BE_SRC, 'services/subscription_service.py')
-  expect(fs.existsSync(f), 'subscription_service.py must exist').toBeTruthy()
-  const content = fs.readFileSync(f, 'utf8')
-  expect(content, 'must have can_access method').toContain('can_access')
-  expect(content, 'must have ensure_access method').toContain('ensure_access')
+  expect(fs.existsSync(f), 'subscription tier enforcement must be removed').toBeFalsy()
 })
 
-test('@guard Guard-CY (215): PricingPage.jsx exists with 4 tier cards (TASK-17)', () => {
+test('@guard Guard-CY (215): PricingPage.jsx explains usage-based pricing, not feature tiers (TASK-17)', () => {
   const f = path.join(FE_SRC, 'pages/PricingPage.jsx')
   expect(fs.existsSync(f), 'PricingPage.jsx must exist').toBeTruthy()
   const content = fs.readFileSync(f, 'utf8')

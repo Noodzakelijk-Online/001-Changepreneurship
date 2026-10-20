@@ -44,10 +44,17 @@ _MAX_ACTIONS_HISTORY = 5
 _MAX_RISK_ITEMS      = 5
 
 
+class SensitiveDataConsentRequired(PermissionError):
+    """Founder context must not be read until sensitive-data consent is active."""
+
+
 class AIContextBuilder:
     """
     Builds structured canonical context for AI generation.
-    All fields are safe to include in prompts — no raw PII beyond username.
+
+    The context includes founder operating signals and user-authored evidence
+    descriptions, which may be sensitive. Enforce SENSITIVE_DATA consent here
+    as well as at provider routes so future internal callers cannot bypass it.
     """
 
     def build_venture_context(self, user_id: int) -> dict:
@@ -65,6 +72,17 @@ class AIContextBuilder:
             generated_at:    ISO,
           }
         """
+        from src.models.data_consent_log import (
+            CATEGORY_SENSITIVE,
+            get_user_consent_status,
+        )
+
+        consent = get_user_consent_status(user_id, for_update=True)
+        if not consent.get(CATEGORY_SENSITIVE, False):
+            raise SensitiveDataConsentRequired(
+                'SENSITIVE_DATA consent is required before reading founder AI context'
+            )
+
         ctx = {
             'source_version': None,
             'venture_state':  self._get_venture_state(user_id),
