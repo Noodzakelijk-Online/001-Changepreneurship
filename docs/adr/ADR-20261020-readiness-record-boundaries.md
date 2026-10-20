@@ -1,6 +1,6 @@
 # ADR: Separate Phase 1 assessment from venture readiness snapshots
 
-- Status: Accepted for the current product model; refresh provenance remains open
+- Status: Accepted; source-freshness and owner-preservation behavior implemented; deployment acceptance remains open
 - Date: 2026-10-20
 - Related: GitHub issue #119
 
@@ -52,18 +52,26 @@ No schema migration is required for this naming and ownership decision.
 
 ## Remaining gap
 
-The adapter currently refreshes an existing venture snapshot and the model
-does not retain the assessment profile/version or answer-set fingerprint that
-produced it. Therefore the product cannot reliably distinguish a freshly
-derived snapshot from owner-maintained operational state or prove source
-freshness. That overwrite/provenance contract remains open under #119. Do not
-close the issue or describe readiness drift as solved until a source/freshness
-policy is implemented and tested without discarding owner-entered data.
+The adapter now stores a keyed fingerprint of the assessment inputs and the
+latest observed fingerprint without persisting answer text. An unchanged source
+does not rewrite an adapter-owned snapshot; a changed source refreshes it. An
+owner edit marks the snapshot as owner-maintained, and bootstrap records the
+newly observed source while preserving those values. The schema migration
+classifies pre-existing snapshots with unknown provenance as owner-maintained
+instead of overwriting them on first bootstrap. Focused regression tests cover
+fingerprint order-independence, source-change refresh, owner-edit preservation,
+legacy-row classification, and the owner update route.
+
+The fingerprint is not a foreign key to a particular Phase 1 profile/version,
+and the migration has not been applied or restore-tested against the production
+database. These are provenance granularity and deployment-acceptance limits,
+not evidence that the two bounded contexts should be merged. Keep #119 open for
+review and environment acceptance; do not merge or delete the existing tables.
 
 ## Consequences
 
 - Existing table names and records remain stable; API payloads are unchanged.
 - The explicit Python name makes new call sites and type annotations
   unambiguous while compatibility imports continue to work.
-- A later provenance/freshness change must be append-only or backfillable,
-  preserve owner and venture scope, and include a safe downgrade strategy.
+- The provenance migration is nullable/backfillable and has a downgrade path;
+  production application still requires a reviewed backup/restore rehearsal.
