@@ -2,12 +2,41 @@
 
 Thank you for helping improve Changepreneurship. Contributions should preserve founder privacy, keep the product's claims evidence-based, and follow the repository guidance in `AGENTS.md`.
 
-`main` is the canonical production branch. Submit feature branches to `inspection` for review and consolidation. Only Nicolai may promote the reviewed `inspection` branch to `main`; do not push directly to `main`. Keep `inspection` as the review branch; feature branches can be removed after their changes are represented there and reviewed.
+`main` is the canonical production branch. All routine work and consolidation
+go to `inspection`; keep `main` separate. Only Nicolai (`@nikolaops`) may
+authorize and perform promotion from `inspection` to `main`. Do not push
+directly to `main`. Keep `inspection` as the review branch; feature branches
+can be removed after their changes are represented there and reviewed.
 
-This is a governance policy, not a technically enforced restriction yet. As of
-2026-10-19, GitHub reports that Nicolai has no repository permission, and this
-private repository's current plan rejects branch-protection/ruleset access.
-Do not treat CODEOWNERS or this document as proof that `main` is locked.
+## Manual promotion gate for `main`
+
+The repository remains private. Until GitHub branch rules are available and
+verified, this is a procedural gate, not technical access control: both
+branches are currently unprotected, and a user with write access could bypass
+it. CODEOWNERS and this document do not lock `main`.
+
+For each promotion:
+
+1. Open a pull request from `inspection` to `main`; do not promote a feature
+   branch directly to `main`.
+2. Record the exact `inspection` head SHA in the pull request. Review the
+   complete diff against `main`, confirm the intended candidate, and check the
+   relevant tests, security/privacy implications, and available CI results.
+   A failed or unavailable check is not a pass; document any accepted
+   exception before promotion.
+3. Nicolai (`@nikolaops`) independently reviews that exact SHA and the release
+   evidence, then records explicit authorization in the pull request.
+4. Only Nicolai merges the pull request. If `inspection` advances after review,
+   repeat the review and authorization for the new head SHA before merging.
+5. Record the resulting `main` merge SHA and any remaining release limitations
+   in the pull request. Keep the repository private; do not change visibility
+   or plan as part of this procedure.
+
+The current GitHub collaborator API reports `@nikolaops` has `maintain`
+permission. GitHub's branch-protection and ruleset controls are unavailable on
+the current plan for this private repository. Recheck both facts before any
+future governance change; this manual process relies on every writer honoring
+the policy.
 
 ## Before you start
 
