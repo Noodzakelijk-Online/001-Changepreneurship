@@ -5,6 +5,14 @@ Status: verified increments, **not production acceptance**. Base source is
 here. The final complete-candidate gate is still required. Main is unchanged;
 the daily version-monitor heartbeat remains **PAUSED** by Robert's decision.
 
+The later [exact matrix](2026-10-20-final-backend-matrix-98104d2.md) records
+the finished 98104d2 PostgreSQL result: **144 passed, 2 failed**, all 35
+supported migration transitions completed, and the independent logical
+restore passed. Final source/image inputs remained unchanged. The red result
+requires diagnosis and does not authorize promotion. The separate broad suite
+also finished red: **6475 passed, 6 failed**, plus 42 passed subtests. Its
+terminal failure classes and source-integrity evidence are in that checkpoint.
+
 ## Locked dependencies and actual environment
 
 Official PyPI metadata was checked again before changing pins: OpenAI 3.35.1,

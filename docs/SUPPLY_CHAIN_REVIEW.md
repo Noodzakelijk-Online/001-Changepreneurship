@@ -8,6 +8,16 @@ Current 2026-10-20 source work and verification limits are recorded in the
 package/image findings below are historical, not the refreshed candidate's
 current dependency versions or release acceptance.
 
+The new [offline container-evidence workflow](OFFLINE_CONTAINER_VERIFICATION.md)
+adds a read-only full-inventory planner/verifier and an explicitly invoked local
+Trivy adapter. It requires all 17 roles, exact image/source/build identities,
+fresh shared databases, native reports and successful stage receipts. Its
+synthetic contract tests are **not** a real container scan; the new adapter has
+not yet completed a real full-inventory run. No old waiver or historical scan
+is carried forward as acceptance. The separate [snapshot exporter](VERIFICATION_SNAPSHOTS.md)
+provides genuine sanitized Git context without copying host credentials or a
+dirty working tree. Both workflows retain explicit resource and trust limits.
+
 ## Current local candidate
 
 The fresh advisory queries identified the pinned Nano ID 3.3.17, pypdf 6.15.0

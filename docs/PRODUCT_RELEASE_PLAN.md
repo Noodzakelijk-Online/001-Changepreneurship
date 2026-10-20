@@ -33,10 +33,20 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 ## Backend stable migration follow-up — 2026-10-20
 
+The [exact backend matrix](verification/2026-10-20-final-backend-matrix-98104d2.md)
+now records the completed **144 passed / 2 failed** PostgreSQL selection,
+all 35 supported migration revisions and the independent 106-table logical
+restore. The final LF runtime image built; its fresh worker probe is pending.
+The separate broad result is **6475 passed / 6 failed**, plus 42 passed
+subtests, not green. Three failures expose runner Compose discovery, two
+require missing genuine Git metadata, and one is an SMTP process timeout.
+Robert chose light checks only during constrained RAM; no new heavy
+verification was started.
+
 The later [container-pin checkpoint](verification/2026-10-20-stable-container-pins.md)
 separately records nginx's corrected stable-channel selection, ClamAV 1.5.4
 metadata, passing changed pin assertions and the outstanding reminder-import
-timeout. Neither that source increment nor the still-running frozen full
+timeout. Neither that source increment nor the red frozen full
 backend/PostgreSQL checks is a complete passing promotion gate.
 
 The [backend checkpoint](verification/2026-10-20-backend-stable-migration.md)

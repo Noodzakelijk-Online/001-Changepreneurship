@@ -27,6 +27,14 @@ records the dependency refresh, actual SDK/queue/payment compatibility checks,
 cross-cutting regressions and real Gunicorn verification. These remain focused
 increments, not a complete final-candidate or production acceptance result.
 
+The subsequent [exact backend matrix](verification/2026-10-20-final-backend-matrix-98104d2.md)
+finished PostgreSQL with **144 passed and 2 failed**, while all 35 migration
+revisions and the independent logical restore passed. Those successes do not
+override the red native result or complete the remaining release gates.
+The separate broad run finished **6475 passed, 6 failed**, plus 42 passed
+subtests. Source integrity passed; runner-context failures and the SMTP
+process timeout remain explicitly red pending controlled verification.
+
 ## Compiled recovery follow-up — 2026-10-20
 
 After repairing public privacy links and conditional-import preloading, ten
