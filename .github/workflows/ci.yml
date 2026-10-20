@@ -51,16 +51,16 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: '3.12'
+          python-version: '3.15'
           cache: pip
           cache-dependency-path: |
             changepreneurship-backend/requirements.txt
             changepreneurship-backend/requirements-test.txt
-            changepreneurship-backend/constraints-py312.txt
-      - run: python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt
-      - run: python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py312.txt
+            changepreneurship-backend/constraints-py315.txt
+      - run: python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt
+      - run: python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py315.txt
       - run: python -m pip check
-      - run: python -m pip_audit --strict --no-deps -r constraints-py312.txt
+      - run: python -m pip_audit --strict --no-deps -r constraints-py315.txt
       - name: Verify onboarding taxonomy parity
         run: python ../scripts/check_onboarding_taxonomy_parity.py
       - name: Install PostgreSQL 16 client tools

@@ -32,15 +32,12 @@ outreach/sensitive-context/commitment tests (29 backend plus 4 frontend),
 regulated export/review tests (195), and Phase 6 document/workspace tests (5).
 These issue-scoped checks do not substitute for the full release gate suite.
 
-The backend runtime image has now been moved back from Python 3.15.0 to the
-project's supported Python 3.12 line, pinned to Python 3.12.15 Alpine. The
-Python 3.15 binary-only dependency build failed because locked runtime packages
-do not provide compatible wheels; the full locked runtime wheel set built
-successfully on Python 3.12.15. The focused Phase 3 browser contract test also
-passed against the isolated Docker stack, confirming the seeded backend verdict
-is displayed in the venture profile. The isolated stack and its volumes were
-removed after the run. These focused checks do not establish full-system or
-hosted acceptance.
+The reconciled Python 3.15 runtime candidate retains inspection's WeasyPrint
+and PostgreSQL 18.6 baseline. Its pinned Docker image built successfully,
+`pip check` passed, and the full backend suite passed in the isolated container:
+**6,299 passed, 74 skipped, 42 subtests passed** in 5,115.45 seconds, with
+177,617 warnings. This is local test evidence for the reconciled source, not
+hosted CI, deployment, or production acceptance.
 
 The focused Phase 2 browser flow now verifies more than a successful submit:
 it reads the same authenticated user's newly saved Phase 2 concept from the
@@ -211,7 +208,7 @@ candidate gates:
 # Backend, from changepreneurship-backend
 python -m pytest tests -q
 python -m pip check
-python -m pip_audit --strict --no-deps -r constraints-py312.txt
+python -m pip_audit --strict --no-deps -r constraints-py315.txt
 
 # Frontend, from changepreneurship-enhanced
 pnpm run test
@@ -364,13 +361,13 @@ GitHub readback on this date confirms PR #77 was merged by
 `179b90b2f3805a8f420b118f78bff624b371edad`, which is an ancestor of upstream
 `main` at `6ba0689bf2981f8f9b399a2a88e6ec55ccf9bb1d`. This is not hosted CI
 evidence for the current head; the combined-status endpoint returned no
-statuses for that SHA. Seven non-`main` remote branch refs currently exist and
-include seven open pull requests; preserve their work pending review rather than
-deleting them as stale.
+statuses for that SHA. Branch consolidation is being performed into
+`inspection`; `main` remains separate.
 
 | Gate | Observed result |
 | --- | --- |
 | Backend aggregate | **PASS (2026-10-20, split across isolated Python 3.12 runners)**: broad run `6,296 passed / 74 skipped / 0 failed / 42 subtests`; the 3 tests invoking Docker Compose inside the runner passed separately with the Compose CLI installed. Across both runs, all `6,299` non-skipped tests passed; `177,617` warnings were reported. Hosted CI and PostgreSQL/production acceptance remain separate |
+| Reconciled Python 3.15 runtime candidate | **PASS**: pinned Docker image build; `pip check`; backend suite `6,299 passed / 74 skipped / 42 subtests / 0 failed` in `5,115.45s`. Hosted exact-head CI, deployment, PostgreSQL retained-backup restore, and production acceptance remain separate. |
 | Python dependencies | **PASS**: `pip check` and strict `pip-audit` |
 | Frontend | **PASS**: `197/197` tests, lint `0`, production audit clean |
 | Deterministic host builds | **PASS**: two identical builds, `103` files and `9,362,755` bytes each; the existing `508.95 kB` chunk-size warning remains non-blocking |

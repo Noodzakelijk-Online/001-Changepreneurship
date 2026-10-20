@@ -269,23 +269,6 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
             original_text_setattr(extractor, name, value)
 
         def bounded_text_width(characters, font) -> float:
-            """Match pypdf width semantics with a bounded character cache."""
-            widths = 0.0
-            width_cache = {}
-            for character in characters:
-                if character == font.space_char:
-                    widths += font.space_width
-                    continue
-                if character in width_cache:
-                    widths += width_cache[character]
-                    continue
-                width = font.get_text_width(character)
-                widths += width
-                if len(width_cache) < 256:
-                    width_cache[character] = width
-            return widths
-
-        def bounded_text_width(characters, font) -> float:
             """Match pypdf width semantics with a small, bounded character cache."""
             widths = 0.0
             width_cache = {}
@@ -369,6 +352,8 @@ def _bounded_pdf_decode_context(max_decoded_bytes: int, max_text_chars: int | No
 
             for raw_character in text_operands:
                 mapped = font.character_map.get(raw_character, raw_character)
+                if completed_length + len(text) + len(mapped) > text_limit:
+                    raise ResumeFileTooLarge('Extracted resume text exceeds the processing limit')
                 if len(mapped) != 1 or _text_extraction.is_char_neutral(
                     mapped,
                     _text_extraction.CUSTOM_RTL_SPECIAL_CHARS,

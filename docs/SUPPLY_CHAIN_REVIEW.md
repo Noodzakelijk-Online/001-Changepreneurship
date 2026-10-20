@@ -37,8 +37,14 @@ installation from a malicious index, not a founder upload-to-pip path.
 Use [the release plan](PRODUCT_RELEASE_PLAN.md) for the final containing-candidate
 test results and remaining release gates. Existing image findings below are
 historical and must not be carried forward as current image-scan evidence.
+**Review date:** 2026-10-20
 
-## Historical Dependency Results And Current Scope
+The dependency and image results below are retained as dated historical
+evidence. The current runtime candidate uses Python 3.15.0 and the shared
+`constraints-py315.txt` file; the older Python 3.12 results do not validate
+this candidate.
+
+## Dated Dependency Results
 
 The numerical image findings below retain the 2026-07-30 reference. Earlier
 dependency evidence is exact-head GitHub Actions at
@@ -119,7 +125,7 @@ documented to contain the matching Playwright browsers and system libraries
 candidate has not yet passed an image build, browser launch, or complete scan;
 exact-head hosted CI must provide that evidence before release.
 
-## Remediated Direct Pins
+## Historical Remediated Direct Pins (2026-10-15)
 
 | Package | Old | Current |
 | --- | --- | --- |
@@ -149,8 +155,8 @@ then passed in GitHub Actions.
 
 - Frontend dependencies are lockfile-based (`pnpm-lock.yaml`). Backend runtime
   declarations live in `requirements.txt`, test/tool declarations live in
-  `requirements-test.txt`, and every resolved Python 3.12 version is pinned in
-  `constraints-py312.txt`.
+  `requirements-test.txt`, and every resolved Python 3.15 version is pinned in
+  `constraints-py315.txt`.
 - The Python constraints are intentionally distribution-hash-free so one
   reviewed version graph works across Linux and Windows. CI, Docker, Render,
   local setup, and compliance installs must all pass the constraints file.
@@ -381,9 +387,9 @@ pnpm --dir changepreneurship-enhanced audit --json |
   Tee-Object (Join-Path $evidenceRoot 'frontend-full-audit.json') | Out-Null
 npm --prefix playwright audit --json |
   Tee-Object (Join-Path $evidenceRoot 'playwright-audit.json') | Out-Null
-uvx --python 3.12 --from pip-audit==2.10.1 pip-audit --strict --no-deps `
-  -r changepreneurship-backend/constraints-py312.txt |
-  Tee-Object (Join-Path $evidenceRoot 'python312-audit.txt') | Out-Null
+uvx --python 3.15 --from pip-audit==2.10.1 pip-audit --strict --no-deps `
+  -r changepreneurship-backend/constraints-py315.txt |
+  Tee-Object (Join-Path $evidenceRoot 'python315-audit.txt') | Out-Null
 
 python -m pytest changepreneurship-backend/tests/test_supply_chain_pins.py changepreneurship-backend/tests/test_python_dependency_lock.py changepreneurship-backend/tests/test_deployment_config.py -q
 $hashLines = foreach ($hash in (
@@ -399,8 +405,8 @@ if ($gateFailures.Count -ne 0) {
 }
 ```
 
-Regenerate the Python constraints only with Python 3.12 compatibility:
+Regenerate the current Python constraints against the stable Python 3.15 runtime:
 
 ```powershell
-uv pip compile changepreneurship-backend/requirements.txt changepreneurship-backend/requirements-test.txt --python-version 3.12 --universal --upgrade --no-annotate --output-file changepreneurship-backend/constraints-py312.txt
+uv pip compile changepreneurship-backend/requirements.txt changepreneurship-backend/requirements-test.txt --python-version 3.15 --universal --upgrade --no-annotate --output-file changepreneurship-backend/constraints-py315.txt
 ```

@@ -138,13 +138,12 @@ assets; do not copy its `dist/` directory into the backend.
 
 ### Focused development checks
 
-Backend (Python 3.12 for contributor checks; the pinned container runtime is Python 3.12.15):
+Backend (Python 3.15):
 
 ```powershell
 Set-Location changepreneurship-backend
-# Use Python 3.12. Test tooling is separate from the production image.
-python -m pip install --upgrade pip==26.2.1 -c constraints-py312.txt
-python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py312.txt
+python -m pip install --upgrade pip==26.2.1 -c constraints-py315.txt
+python -m pip install -r requirements.txt -r requirements-test.txt -c constraints-py315.txt
 $env:FLASK_SKIP_DOTENV = "1"
 python -m pytest tests -q
 ```
