@@ -144,6 +144,12 @@ their content describes the same logical source manifest recorded above.
 
 ## Lightweight verification infrastructure
 
+The later [timeout-cleanup increment](2026-10-20-container-timeout-cleanup.md)
+resolves the unchecked cleanup-result limitation below with independently
+inspected terminal state and durable primary-error receipts. Its new 107-test
+native result is separate from this historical 83-test checkpoint and does
+not replace the remaining real image/application gates.
+
 The new [offline container-evidence workflow](../OFFLINE_CONTAINER_VERIFICATION.md)
 has **83 passing native synthetic tests**, zero failures/errors/skips, in
 13.22 seconds (JUnit 13.154 seconds), with 88% statement coverage. Python was

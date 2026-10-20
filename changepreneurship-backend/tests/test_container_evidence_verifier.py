@@ -568,13 +568,19 @@ def test_version_probe_timeout_stops_only_owned_name(verifier, fake_runner, monk
         if argv[:2] == ["docker", "stop"]:
             calls.append(argv)
             return subprocess.CompletedProcess(argv, 0, b"", b"")
+        if argv[:3] == ["docker", "inspect", "--type"]:
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, encoded({"Status": "exited", "Running": False,
+                "Paused": False, "Restarting": False}), b"")
         return original(argv, **kwargs)
     monkeypatch.setattr(verifier.subprocess, "run", timeout)
     with pytest.raises(verifier.EvidenceError, match="version probe timed out"):
         verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, "probe-timeout")
-    name = calls[-2][calls[-2].index("--name") + 1]
-    assert calls[-1] == ["docker", "stop", "--timeout", "15", name]
-    assert (folder / "probe-timeout/scanner-version-timeout.json").is_file()
+    name = calls[-3][calls[-3].index("--name") + 1]
+    assert calls[-2] == ["docker", "stop", "--timeout", "15", name]
+    assert calls[-1] == ["docker", "inspect", "--type", "container", "--format", "{{json .State}}", name]
+    receipt = json.loads((folder / "probe-timeout/scanner-version-timeout.json").read_bytes())
+    assert receipt["cleanup"]["status"] == "confirmed_stopped"
 
 
 def test_scan_failure_preserves_nonpassing_partial_bundle(verifier, fake_runner, monkeypatch):
@@ -636,3 +642,94 @@ def test_version_failure_cannot_inherit_previous_green_bundle(verifier, fake_run
     assert all("outputs" not in entry and "receipts" not in entry for entry in data["images"])
     with pytest.raises(verifier.EvidenceError, match="completed full-inventory"):
         verifier.verify_bundle(ROOT, partial, REVISION, now=NOW)
+
+
+@pytest.mark.parametrize("stage", ["probe", "raw"])
+@pytest.mark.parametrize("cleanup_failure", ["nonzero", "timeout", "oserror", "still_running",
+    "inspect_nonzero", "inspect_timeout", "inspect_oserror", "inspect_json", "inspect_fields", "restarting"])
+def test_timeout_preserves_primary_failure_and_reports_unconfirmed_stop(
+    verifier, fake_runner, monkeypatch, stage, cleanup_failure,
+):
+    folder, calls, original = fake_runner
+    def failed_cleanup(argv, **kwargs):
+        is_target = argv[-1] == "--version" if stage == "probe" else "--input" in argv
+        if is_target:
+            calls.append(argv)
+            raise subprocess.TimeoutExpired(argv, 30 if stage == "probe" else 1260)
+        if argv[:2] == ["docker", "stop"]:
+            calls.append(argv)
+            if cleanup_failure == "timeout":
+                raise subprocess.TimeoutExpired(argv, 30, stderr=b"private synthetic stderr")
+            if cleanup_failure == "oserror":
+                raise OSError("private synthetic daemon path")
+            return subprocess.CompletedProcess(argv, 1 if cleanup_failure == "nonzero" else 0, b"", b"")
+        if argv[:3] == ["docker", "inspect", "--type"]:
+            calls.append(argv)
+            if cleanup_failure == "inspect_timeout":
+                raise subprocess.TimeoutExpired(argv, 30)
+            if cleanup_failure == "inspect_oserror":
+                raise OSError("private synthetic inspection path")
+            if cleanup_failure == "inspect_nonzero":
+                return subprocess.CompletedProcess(argv, 1, b"private synthetic output", b"")
+            if cleanup_failure in ("inspect_json", "inspect_fields"):
+                return subprocess.CompletedProcess(argv, 0, b"{" if cleanup_failure == "inspect_json" else b'{}', b"")
+            state = {"Status": "running", "Running": True, "Paused": False, "Restarting": False}
+            if cleanup_failure == "restarting":
+                state.update(Status="exited", Running=False, Restarting=True)
+            return subprocess.CompletedProcess(argv, 0, encoded(state), b"")
+        return original(argv, **kwargs)
+    monkeypatch.setattr(verifier.subprocess, "run", failed_cleanup)
+    name = f"timeout-{stage}-{cleanup_failure}"
+    with pytest.raises(verifier.EvidenceError, match="stop not confirmed"):
+        verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, name)
+    receipt = folder / name / ("scanner-version-timeout.json" if stage == "probe" else "role-0/raw.timeout.json")
+    data = json.loads(receipt.read_bytes())
+    assert data["error"] == ("30-second timeout" if stage == "probe" else "1260-second timeout")
+    assert data["cleanup"]["status"] == "not_confirmed"
+    assert data["cleanup"]["stop"]["argv"] == ["docker", "stop", "--timeout", "15", data["container"]]
+    assert "private synthetic" not in receipt.read_text()
+    assert all(call[:2] not in (["docker", "rm"], ["docker", "kill"], ["docker", "system"]) for call in calls)
+    partial = json.loads((folder / (name + ".bundle.json")).read_bytes())
+    assert partial["execution"]["status"] != "complete"
+
+
+@pytest.mark.parametrize("status", ["exited", "dead"])
+def test_timeout_cleanup_confirmed_requires_stop_and_terminal_inspection(verifier, tmp_path, monkeypatch, status):
+    calls = []
+    path = tmp_path / "timeout.json"
+    name = "cp-evidence-123456789abc"
+    def run(argv, **kwargs):
+        # Original timeout must already be durable before any cleanup command.
+        before = json.loads(path.read_bytes())
+        assert before["error"] == "1260-second timeout"
+        assert before["cleanup"]["status"] == "not_confirmed"
+        assert kwargs == {"capture_output": True, "timeout": 30}
+        calls.append(argv)
+        state = {"Status": status, "Running": False, "Paused": False, "Restarting": False}
+        return subprocess.CompletedProcess(argv, 0, encoded(state), b"private synthetic stderr")
+    monkeypatch.setattr(verifier.subprocess, "run", run)
+    result = verifier.record_timeout_cleanup(path, name, ["docker", "run", "--name", name],
+                                             NOW.isoformat(), "1260-second timeout")
+    assert result == "stop confirmed"
+    receipt = json.loads(path.read_bytes())
+    assert receipt["cleanup"]["status"] == "confirmed_stopped"
+    assert receipt["cleanup"]["inspection"]["state"]["Status"] == status
+    assert len(calls) == 2 and all(call[-1] == name for call in calls)
+    assert "private synthetic" not in path.read_text()
+
+
+def test_timeout_cleanup_refuses_unowned_name_without_side_effect(verifier, tmp_path, monkeypatch):
+    monkeypatch.setattr(verifier.subprocess, "run", lambda *a, **k: pytest.fail("unowned Docker operation"))
+    path = tmp_path / "timeout.json"
+    with pytest.raises(verifier.EvidenceError, match="Invalid owned"):
+        verifier.record_timeout_cleanup(path, "production", [], NOW.isoformat(), "timeout")
+    assert not path.exists()
+
+
+def test_timeout_cleanup_never_overwrites_existing_receipt(verifier, tmp_path, monkeypatch):
+    monkeypatch.setattr(verifier.subprocess, "run", lambda *a, **k: pytest.fail("existing receipt started cleanup"))
+    path = tmp_path / "timeout.json"
+    path.write_bytes(b"preserved existing evidence")
+    with pytest.raises(FileExistsError):
+        verifier.record_timeout_cleanup(path, "cp-evidence-123456789abc", [], NOW.isoformat(), "timeout")
+    assert path.read_bytes() == b"preserved existing evidence"

@@ -580,6 +580,51 @@ def update_owned_bundle(path, bundle, identity):
     return owned_identity(path)
 
 
+def record_timeout_cleanup(path, name, argv, started, error):
+    """Retain the primary timeout before bounded cleanup of this exact name.
+
+    The Docker CLI timing out does not establish that its container stopped.
+    Never let cleanup failure replace the original timeout or imply success.
+    """
+    require(re.fullmatch(r"cp-evidence-[0-9a-f]{12}", name), "Invalid owned timeout container")
+    stop_argv = ["docker", "stop", "--timeout", "15", name]
+    inspect_argv = ["docker", "inspect", "--type", "container", "--format", "{{json .State}}", name]
+    cleanup = {"status": "not_confirmed", "stop": {"argv": stop_argv},
+               "inspection": {"argv": inspect_argv}}
+    receipt = {"container": name, "argv": argv, "started_at": started, "error": error,
+               "timed_out_at": datetime.now(timezone.utc).isoformat(), "cleanup": cleanup}
+    # Exclusive creation; preserve even if the daemon or cleanup subprocess fails.
+    with path.open("x", encoding="utf-8") as stream:
+        json.dump(receipt, stream, indent=2)
+        stream.write("\n")
+    identity = owned_identity(path)
+    for stage, command in (("stop", stop_argv), ("inspection", inspect_argv)):
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=30)
+            cleanup[stage]["exit_code"] = result.returncode
+            if stage == "inspection" and result.returncode == 0:
+                state = parse_json(result.stdout)
+                require(isinstance(state, dict), "Malformed container state")
+                # Do not retain arbitrary daemon Error strings or stderr/paths.
+                fields = {key: state.get(key) for key in ("Status", "Running", "Paused", "Restarting")}
+                require(isinstance(fields["Status"], str)
+                        and all(type(fields[key]) is bool for key in ("Running", "Paused", "Restarting")),
+                        "Malformed container state fields")
+                cleanup[stage]["state"] = fields
+        except (OSError, subprocess.SubprocessError, EvidenceError) as exc:
+            cleanup[stage]["error_type"] = type(exc).__name__
+        identity = update_owned_bundle(path, receipt, identity)
+    state = cleanup["inspection"].get("state", {})
+    if (cleanup["stop"].get("exit_code") == 0 and cleanup["inspection"].get("exit_code") == 0
+            and state.get("Status") in ("exited", "dead") and state.get("Running") is False
+            and state.get("Paused") is False and state.get("Restarting") is False):
+        cleanup["status"] = "confirmed_stopped"
+    cleanup["finished_at"] = datetime.now(timezone.utc).isoformat()
+    update_owned_bundle(path, receipt, identity)
+    return ("stop confirmed" if cleanup["status"] == "confirmed_stopped"
+            else "stop not confirmed; operator inspection required")
+
+
 def execute_bundle(root, bundle_path, revision, output_name):
     """Explicit serial runner. Prerequisites are already local; never fetches/builds."""
     now = datetime.now(timezone.utc)
@@ -620,10 +665,9 @@ def execute_bundle(root, bundle_path, revision, output_name):
     try:
         version = subprocess.run(version_argv(probe_name), capture_output=True, timeout=30)
     except subprocess.TimeoutExpired as exc:
-        subprocess.run(["docker", "stop", "--timeout", "15", probe_name], capture_output=True, timeout=30)
-        (output_root / "scanner-version-timeout.json").write_text(json.dumps({"container": probe_name,
-            "argv": version_argv(probe_name), "started_at": probe_start, "error": "30-second timeout"}), encoding="utf-8")
-        raise EvidenceError(f"Scanner version probe timed out; preserved {probe_name}") from exc
+        cleanup = record_timeout_cleanup(output_root / "scanner-version-timeout.json", probe_name,
+                                         version_argv(probe_name), probe_start, "30-second timeout")
+        raise EvidenceError(f"Scanner version probe timed out; {cleanup}; preserved {probe_name}") from exc
     version_file = output_root / "scanner-version.log"
     version_file.write_bytes(version.stdout + version.stderr)
     probe_receipt = output_root / "scanner-probe-receipt.json"
@@ -648,10 +692,9 @@ def execute_bundle(root, bundle_path, revision, output_name):
             except subprocess.TimeoutExpired as exc:
                 # Stop only this runner's exact named scanner, retain it and all
                 # files for diagnosis; never prune/remove unrelated resources.
-                subprocess.run(["docker", "stop", "--timeout", "15", name], capture_output=True, timeout=30)
-                (output / (stage + ".timeout.json")).write_text(json.dumps({"argv": argv, "started_at": started,
-                    "error": "1260-second timeout", "container": name}), encoding="utf-8")
-                raise EvidenceError(f"Scanner timed out; preserved {name}") from exc
+                cleanup = record_timeout_cleanup(output / (stage + ".timeout.json"), name,
+                                                 argv, started, "1260-second timeout")
+                raise EvidenceError(f"Scanner timed out; {cleanup}; preserved {name}") from exc
             finished = datetime.now(timezone.utc).isoformat()
             (output / (stage + ".log")).write_bytes(result.stdout + result.stderr)
             output_file = output / (stage + ".json")

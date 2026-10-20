@@ -75,12 +75,18 @@ Scan containers are limited to 1 CPU, 1 GiB and 128 PIDs, with 512 MiB tmpfs
 caches and a 21-minute process timeout per stage. The version probe uses
 0.5 CPU/128 MiB, non-root, no extra swap and a 30-second timeout. Timeout
 handling attempts to stop only the exact runner-owned container name. The
-adapter does not yet assert that this stop command succeeded. If Docker cleanup
-fails, a resource-bounded owned scanner may remain running and needs explicit
-operator inspection/cleanup; this never grants acceptance or triggers automatic
-pruning/removal. Validate this operational gap before a real adapter run.
-Containers, failed
-outputs and logs are retained; there is no prune or remove operation. The full
+adapter first writes the primary timeout receipt, then records the stop command
+result and independently inspects that exact container's state. Each cleanup
+command has its own 30-second bound. Only exit-zero stop/inspection plus a
+terminal, non-running/non-paused/non-restarting state confirms stopping.
+Cleanup errors, malformed state and a still-running scanner explicitly report
+`stop not confirmed; operator inspection required`. The original scan/probe
+timeout remains a failure even when stopping succeeds. Exception types and
+selected state fields are retained, not arbitrary daemon stderr/error paths.
+If Docker is unavailable a bounded owned scanner may remain running; there is
+no automatic broad cleanup, prune or remove operation. Containers, failed
+outputs and logs are retained. See the [cleanup regression evidence](verification/2026-10-20-container-timeout-cleanup.md).
+The full
 17-image set can take substantial time. A 1 GiB scanner allowance has **not**
 been demonstrated sufficient for the large Playwright image: OOM, timeout,
 unsupported archives and missing output must remain failures, not exceptions.

@@ -33,6 +33,12 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 ## Backend stable migration follow-up — 2026-10-20
 
+The subsequent [scan-timeout cleanup increment](verification/2026-10-20-container-timeout-cleanup.md)
+repairs ignored stop failures and loss of the primary timeout evidence. All
+107 lightweight native verifier tests pass; the new cleanup function has 100%
+measured statement/branch coverage. These are synthetic transport tests, not
+new real scans or application/PostgreSQL acceptance. Light-only work continues.
+
 The [exact backend matrix](verification/2026-10-20-final-backend-matrix-98104d2.md)
 now records the completed **144 passed / 2 failed** PostgreSQL selection,
 all 35 supported migration revisions and the independent 106-table logical
@@ -57,8 +63,9 @@ tests. These selections overlap and are not a unique aggregate or a complete
 new-candidate gate. Real Gunicorn bootstrap/health/authentication/shutdown and
 the canonical backend runtime image build were also exercised separately.
 
-Full PostgreSQL acceptance is being repeated for SQLAlchemy 2.1's psycopg 3
-default. Frozen red results, test-only assertion follow-ups and the final Redis
+The complete PostgreSQL selection for SQLAlchemy 2.1's psycopg 3 default
+finished red; controlled diagnosis remains pending. Frozen red results,
+test-only assertion follow-ups and the final Redis
 URL-policy increment retain separate provenance. No main promotion or live
 provider/payment/deployment acceptance follows from these focused results.
 The existing daily heartbeat remains **PAUSED**, as Robert explicitly chose.
