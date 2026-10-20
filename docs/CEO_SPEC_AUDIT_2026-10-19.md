@@ -239,6 +239,24 @@ two-parent merge commit. Promotion to `main` remains a separate
 co-founder-controlled step. The PostgreSQL restore rehearsal, Docker image
 build, and deployed acceptance remain unverified.
 
+## Branch consolidation refresh — 2026-10-20
+
+After PR #121, the verified remote heads are exactly `inspection` at
+`07f060d298b7c09bbf9067d35ae147a4676f5b91` and `main` at
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`. No pull requests are open. PR #121
+was squash-merged to `inspection` after its only remaining change was reviewed
+as deployment documentation; its original community-health and AGPL files were
+already represented there in stronger forms. PR #120 remains closed unmerged,
+and its original head is still recoverable from the archive tag. The approved
+runtime work is present on inspection; the separate dirty Python 3.15
+experiment was preserved locally and not promoted because it conflicts with
+the supported binary-only Python 3.12 runtime.
+
+PR #121's hosted workflows created jobs but recorded zero steps and returned
+no logs. Those checks are unavailable test evidence, not code failures or
+passes. The documentation-only PR diff passed local `git diff --check`. The
+repository remains in progress and `main` was not modified.
+
 ## Follow-up verification — 2026-10-20
 
 At inspection commit `a3e5b970fe9e9d51f95eb987c3b0213c8df79f5e`, the PDF

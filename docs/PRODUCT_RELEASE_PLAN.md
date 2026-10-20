@@ -1,8 +1,28 @@
 # Product, website and business-plan alignment
 
-Updated 2026-10-19: recovered instructions remain active. Status: in progress,
+Updated 2026-10-20: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
+
+## Branch consolidation refresh — 2026-10-20
+
+The remote repository now has exactly two branches: `inspection` and `main`.
+PR #121 was retargeted from `main` to `inspection` and squash-merged as
+`07f060d`; its only remaining diff clarified external-hosting and public-tunnel
+policy. Its AGPL-3.0 license and community-health files were already present
+on inspection in more complete forms. `main` remains at
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8`; it was not changed. There are no
+open pull requests.
+
+PR #120 remains closed unmerged because it targeted `main`; its supported
+Python 3.12/PostgreSQL runtime work was already represented on inspection.
+The separate local, uncommitted Python 3.15 experiment remains preserved but
+was not promoted: the release plan's binary-only dependency set supports the
+Python 3.12 container, not that experiment. The PostgreSQL 16-to-18 guide and
+volume preflight are already present on inspection. GitHub jobs for PR #121
+were created but all failed before recording a step, with no logs; this is
+unavailable hosted verification, not a test result. Its one-file documentation
+diff passed local `git diff --check`.
 
 ## Meaningful Action Outcome reporting — 2026-10-20
 
