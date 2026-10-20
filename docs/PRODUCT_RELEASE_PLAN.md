@@ -31,6 +31,18 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Bounded library / hosted gate refresh — 2026-10-20
+
+The [light regression checkpoint](verification/2026-10-20-light-library-and-hosted-gate.md)
+selected all81 source-library test files before running one64MiB-heap process:
+454 reported cases passed; one file loader failed because exact Zod4.6.7 is
+absent locally. Its questionnaire cases did not execute; no dependency install,
+old version, mock or skip was substituted. This is not a full frontend gate.
+Live CI at5b7a00b had six jobs with zero executed steps; the backend annotation
+still reports account billing/spending blocking startup, not a test assertion.
+There is no running job to wait on, and no rerun/spending change was made.
+The complete candidate/release gates and light-only restriction remain open.
+
 ## AI generation-lock cleanup — 2026-10-20
 
 The [lock-lifecycle checkpoint](verification/2026-10-20-ai-generation-lock-cleanup.md)
