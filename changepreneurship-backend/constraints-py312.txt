@@ -95,7 +95,7 @@ tree-sitter-javascript==0.25.0
 tree-sitter-typescript==0.23.2
 typing-extensions==4.14.0
 typing-inspection==0.4.2
-tzdata==2026.3 ; sys_platform == 'win32'
+tzdata==2026.5 ; sys_platform == 'win32'
 urllib3==2.8.0
 waitress==3.0.2
 werkzeug==3.1.9
