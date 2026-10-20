@@ -31,6 +31,19 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Hard AI deadline: uncertainty integration gate — 2026-10-20
+
+The [candidate-design probe](verification/2026-10-20-ai-deadline-uncertainty-probe.md)
+executes the actual provider helper AST with a controlled uncertainty sentinel:
+it becomes ordinary refundable fallback, failing the required distinct-outcome
+assertion. The two-case probe is1 failed/1 passed, not deadline acceptance or
+proof of a live incident. Both actual route refund paths must be accounted for
+before wiring a cancellable executor. A generic timeout/exception wrapper could
+release the durable dedup fence while dispatched work remains uncertain.
+Real subprocess/offline-SDK and targeted PostgreSQL proof needs a separately
+requested exception to Robert's light-only limit; no answer is assumed. No
+production timeout, executor, billing, main or deployment change was made.
+
 ## Verification loading and ordering — 2026-10-20
 
 The [verification checkpoint](verification/2026-10-20-session-verification-ordering.md)
