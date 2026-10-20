@@ -11,6 +11,7 @@ from src.models.mvp_infrastructure import UserAction as LegacyUserAction
 from src.models.mvp_logic import ActionOutcome, ActionPermissionPolicy
 from src.models.user_action import UserAction as CanonicalUserAction
 from src.services.legacy_action_migration import backfill_legacy_actions
+from src.services.user_action_service import UserActionService
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
 
 
@@ -133,6 +134,22 @@ def test_postgres_backfill_is_dry_run_idempotent_and_preserves_policy_history(
         assert owner_snapshot["permission_policies"][0]["record_type"] == (
             "historical_source_snapshot_not_active_authorization"
         )
+        # Legacy approval is provenance, not an execution queue grant. The
+        # canonical worker must refuse to claim it until the canonical queue
+        # path explicitly records queued_at after current review/safety checks.
+        assert owner_canonical.queued_at is None
+        assert UserActionService().claim_for_worker(
+            owner_canonical.id,
+            attempt=1,
+            idempotency_key=f"legacy-backfill-{suffix}",
+            claim_token=f"legacy-backfill-claim-{suffix}",
+        ) is None
+        db.session.expire_all()
+        owner_canonical = CanonicalUserAction.query.filter_by(
+            user_id=owner.id
+        ).one()
+        assert owner_canonical.approval_status == "APPROVED"
+        assert owner_canonical.queued_at is None
 
         other_canonical = CanonicalUserAction.query.filter_by(
             user_id=other.id
