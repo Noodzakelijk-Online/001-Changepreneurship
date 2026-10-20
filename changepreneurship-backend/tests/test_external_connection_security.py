@@ -439,13 +439,9 @@ def test_smtp_protocol_operations_use_only_remaining_absolute_budget(monkeypatch
     assert operations == ["ehlo", "login"]
 
 
-@pytest.mark.parametrize(
-    ("stage", "expected_data_started"),
-    (("tls_handshake", False), ("data_write", True)),
-)
+@pytest.mark.parametrize("stage", ("tls_handshake", "data_write"))
 def test_isolated_smtp_process_enforces_wall_clock_cutoff_for_any_blocking_stage(
     stage,
-    expected_data_started,
 ):
     timeout = 1.5
     started_at = time.monotonic()
@@ -462,7 +458,10 @@ def test_isolated_smtp_process_enforces_wall_clock_cutoff_for_any_blocking_stage
     elapsed = time.monotonic() - started_at
     assert elapsed < timeout + 2.0
     assert raised.value.error_code == "SMTP_DELIVERY_TIMEOUT"
-    assert raised.value.data_started is expected_data_started
+    # A forced stop cannot safely inspect a possibly poisoned Event lock.
+    # Even a pre-DATA stall must remain unknown rather than authorize retry.
+    assert raised.value.data_started is True
+    assert raised.value.proves_not_accepted is False
 
 
 def test_isolated_smtp_process_includes_dns_resolution_in_wall_clock_cutoff():
@@ -491,7 +490,8 @@ def test_isolated_smtp_process_includes_dns_resolution_in_wall_clock_cutoff():
     elapsed = time.monotonic() - started_at
     assert elapsed < timeout + 2.0
     assert raised.value.error_code == "SMTP_DELIVERY_TIMEOUT"
-    assert raised.value.data_started is False
+    assert raised.value.data_started is True
+    assert raised.value.proves_not_accepted is False
 
 
 def test_isolated_smtp_setup_validation_returns_normalized_public_literal():
@@ -560,7 +560,8 @@ def test_isolated_smtp_process_cuts_off_real_makefile_slow_drip():
     assert len(drips) >= 2
     assert elapsed < timeout + 2.0
     assert raised.value.error_code == "SMTP_DELIVERY_TIMEOUT"
-    assert raised.value.data_started is False
+    assert raised.value.data_started is True
+    assert raised.value.proves_not_accepted is False
 
 
 @pytest.mark.parametrize(
@@ -643,13 +644,9 @@ def test_isolated_smtp_process_round_trips_bounded_delivery_result(
     ) == expected_failure
 
 
-@pytest.mark.parametrize(
-    ("stage", "expected_data_started"),
-    (("tls_handshake", False), ("data_write", True)),
-)
+@pytest.mark.parametrize("stage", ("tls_handshake", "data_write"))
 def test_isolated_smtp_process_exit_without_result_is_conservative(
     stage,
-    expected_data_started,
 ):
     with pytest.raises(
         smtp_executor_module._SmtpDeliveryFailure,
@@ -663,7 +660,8 @@ def test_isolated_smtp_process_exit_without_result_is_conservative(
     assert raised.value.error_code == "SMTP_DELIVERY_FAILED"
     assert raised.value.error_type == "ChildProcessError"
     assert raised.value.proves_not_accepted is False
-    assert raised.value.data_started is expected_data_started
+    # Without a valid completion message there is no safe shared-lock read.
+    assert raised.value.data_started is True
 
 
 @pytest.mark.parametrize("event_readable", (True, False))
@@ -773,7 +771,8 @@ def test_smtp_process_start_error_cleans_up_partially_started_child(
             self.killed = True
             self.alive = False
 
-        def join(self):
+        def join(self, timeout=None):
+            assert timeout is not None and 0 <= timeout <= 1.0
             self.joined = True
 
         def close(self):
@@ -812,7 +811,7 @@ def test_smtp_process_start_error_cleans_up_partially_started_child(
     assert raised.value.error_code == "SMTP_DELIVERY_FAILED"
     assert raised.value.error_type == "OSError"
     assert raised.value.proves_not_accepted is False
-    assert raised.value.data_started is False
+    assert raised.value.data_started is True
     assert process.killed is True
     assert process.joined is True
     assert process.closed is True
@@ -830,7 +829,8 @@ def test_smtp_process_kill_tolerates_concurrent_child_exit():
         def is_alive(self):
             return self.alive
 
-        def join(self):
+        def join(self, timeout=None):
+            assert timeout is not None and 0 <= timeout <= 1.0
             self.joined = True
 
     process = ExitedDuringKillProcess()
@@ -838,6 +838,268 @@ def test_smtp_process_kill_tolerates_concurrent_child_exit():
     smtp_executor_module._kill_and_join_smtp_process(process)
 
     assert process.joined is True
+
+
+def test_smtp_termination_wait_is_bounded_when_child_ignores_kill(monkeypatch):
+    waits = []
+    monkeypatch.setattr(smtp_executor_module, "monotonic", lambda: 10.0)
+
+    class UnresponsiveProcess:
+        @staticmethod
+        def kill():
+            pass
+
+        @staticmethod
+        def is_alive():
+            return True
+
+        @staticmethod
+        def join(timeout=None):
+            assert timeout is not None, "SMTP cleanup must never join indefinitely"
+            assert 0 <= timeout <= 1.0
+            waits.append(timeout)
+
+    with pytest.raises(RuntimeError, match="termination"):
+        smtp_executor_module._kill_and_join_smtp_process(UnresponsiveProcess())
+    assert waits == [1.0]
+
+
+@pytest.mark.parametrize("partial_start", [False, True])
+def test_smtp_uncertain_termination_shares_one_cleanup_budget_and_blocks_retry(
+    monkeypatch, partial_start,
+):
+    clock = [0.0]
+    waits = []
+    pipes = []
+    monkeypatch.setattr(smtp_executor_module, "monotonic", lambda: clock[0])
+
+    class PipeEnd:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    class UnresponsiveProcess:
+        kills = 0
+
+        def start(self):
+            if partial_start:
+                clock[0] += 0.25
+                raise OSError("synthetic partial start")
+
+        @staticmethod
+        def is_alive():
+            return True
+
+        @staticmethod
+        def join(timeout=None):
+            assert timeout is not None, "SMTP cleanup must never join indefinitely"
+            assert timeout >= 0
+            waits.append(timeout)
+            clock[0] += timeout
+
+        def kill(self):
+            self.kills += 1
+
+        @staticmethod
+        def close():
+            pytest.fail("Do not close resources for a child that may still run")
+
+    process = UnresponsiveProcess()
+
+    class ProcessContext:
+        @staticmethod
+        def Event():
+            return SimpleNamespace(is_set=lambda: False)
+
+        @staticmethod
+        def Pipe(duplex):
+            assert duplex is False
+            pipes.extend([PipeEnd(), PipeEnd()])
+            return tuple(pipes)
+
+        @staticmethod
+        def Process(**_kwargs):
+            return process
+
+    monkeypatch.setattr(smtp_executor_module, "_smtp_process_context", ProcessContext)
+    with pytest.raises(smtp_executor_module._SmtpDeliveryFailure) as raised:
+        smtp_executor_module._run_smtp_delivery_with_deadline("synthetic delivery", 5.0)
+    cleanup_waits = waits if partial_start else waits[1:]
+    assert sum(cleanup_waits) <= 1.0
+    assert cleanup_waits == ([1.0] if partial_start else [1.0, 0.0])
+    assert process.kills == (1 if partial_start else 2)
+    assert all(pipe.closed for pipe in pipes)
+    assert raised.value.error_code == ("SMTP_DELIVERY_FAILED" if partial_start else "SMTP_DELIVERY_TIMEOUT")
+    assert raised.value.proves_not_accepted is False
+    assert raised.value.data_started is True
+
+
+@pytest.mark.parametrize("kill_error", (OSError, ValueError))
+def test_smtp_termination_preserves_kill_error_when_child_is_still_alive(kill_error):
+    def refused_kill():
+        raise kill_error("synthetic kill failure")
+
+    def forbidden_join(*_args):
+        pytest.fail("Do not join as though an unsuccessful kill confirmed exit")
+
+    process = SimpleNamespace(kill=refused_kill, is_alive=lambda: True, join=forbidden_join)
+    with pytest.raises(kill_error, match="synthetic kill failure"):
+        smtp_executor_module._kill_and_join_smtp_process(process)
+
+
+@pytest.mark.parametrize("event_error", (OSError, ValueError))
+def test_smtp_valid_result_with_unreadable_event_preserves_uncertainty(monkeypatch, event_error):
+    def unreadable_event():
+        raise event_error("synthetic Event read failure")
+
+    context = SimpleNamespace(
+        Event=lambda: SimpleNamespace(is_set=unreadable_event),
+        Pipe=lambda **_kwargs: (
+            SimpleNamespace(
+                poll=lambda: True,
+                recv=lambda: ("FAILED", "SMTP_DELIVERY_FAILED", "OSError", False),
+                close=lambda: None,
+            ),
+            SimpleNamespace(close=lambda: None),
+        ),
+        Process=lambda **_kwargs: SimpleNamespace(
+            start=lambda: None, join=lambda _timeout: None,
+            is_alive=lambda: False, close=lambda: None,
+        ),
+    )
+    monkeypatch.setattr(smtp_executor_module, "_smtp_process_context", lambda: context)
+    with pytest.raises(smtp_executor_module._SmtpDeliveryFailure) as raised:
+        smtp_executor_module._run_smtp_delivery_with_deadline("synthetic delivery", 5.0)
+    assert raised.value.data_started is True
+    assert raised.value.proves_not_accepted is False
+
+
+@pytest.mark.parametrize("outcome", ["hard_stop", "no_result", "partial_start"])
+def test_smtp_abnormal_termination_does_not_read_a_poisoned_shared_event(monkeypatch, outcome):
+    class PoisonedEvent:
+        @staticmethod
+        def is_set():
+            pytest.fail("An abnormally exited child may have left the Event lock held")
+
+    class PipeEnd:
+        @staticmethod
+        def poll():
+            return False
+
+        @staticmethod
+        def close():
+            pass
+
+    class ExitingProcess:
+        alive = outcome != "no_result"
+
+        def start(self):
+            if outcome == "partial_start":
+                raise OSError("synthetic partial start")
+
+        def is_alive(self):
+            return self.alive
+
+        def kill(self):
+            self.alive = False
+
+        @staticmethod
+        def join(timeout=None):
+            pass
+
+        @staticmethod
+        def close():
+            pass
+
+    process = ExitingProcess()
+    context = SimpleNamespace(Event=PoisonedEvent, Pipe=lambda **_kwargs: (PipeEnd(), PipeEnd()),
+                              Process=lambda **_kwargs: process)
+    monkeypatch.setattr(smtp_executor_module, "_smtp_process_context", lambda: context)
+    with pytest.raises(smtp_executor_module._SmtpDeliveryFailure) as raised:
+        smtp_executor_module._run_smtp_delivery_with_deadline("synthetic delivery", 5.0)
+    assert raised.value.error_code == ("SMTP_DELIVERY_TIMEOUT" if outcome == "hard_stop" else "SMTP_DELIVERY_FAILED")
+    assert raised.value.data_started is True
+    assert raised.value.proves_not_accepted is False
+
+
+def test_smtp_unconfirmed_termination_keeps_pending_receipt_and_blocks_duplicate(app, monkeypatch):
+    clock = [0.0]
+    starts = []
+    monkeypatch.setattr(smtp_executor_module, "monotonic", lambda: clock[0])
+
+    class UnresponsiveProcess:
+        @staticmethod
+        def start():
+            starts.append(True)
+
+        @staticmethod
+        def is_alive():
+            return True
+
+        @staticmethod
+        def join(timeout=None):
+            assert timeout is not None
+            clock[0] += timeout
+
+        @staticmethod
+        def kill():
+            pass
+
+        @staticmethod
+        def close():
+            pytest.fail("A possibly live child must not be closed")
+
+    def forbidden_event_read():
+        pytest.fail("An uncertain child may hold the Event lock")
+
+    def forbidden_smtp(*_args, **_kwargs):
+        pytest.fail("This fault-injection test must not contact an SMTP provider")
+
+    context = SimpleNamespace(
+        Event=lambda: SimpleNamespace(is_set=forbidden_event_read),
+        Pipe=lambda **_kwargs: (
+            SimpleNamespace(close=lambda: None), SimpleNamespace(close=lambda: None),
+        ),
+        Process=lambda **_kwargs: UnresponsiveProcess(),
+    )
+    monkeypatch.setattr(smtp_executor_module, "_smtp_process_context", lambda: context)
+    monkeypatch.setattr(smtp_executor_module.socket, "getaddrinfo", _safe_dns_answer)
+    monkeypatch.setattr(smtp_executor_module.smtplib, "SMTP", forbidden_smtp)
+    monkeypatch.setattr(smtp_executor_module.smtplib, "SMTP_SSL", forbidden_smtp)
+    monkeypatch.setattr(smtp_executor_module, "require_capability_enabled", lambda *_args: None)
+    monkeypatch.setenv("ENCRYPTION_KEY", TEST_FERNET_KEY)
+
+    with app.app_context():
+        assert db.engine.url.database == ":memory:"
+        user = User(username="smtp-uncertain-stop", email="uncertain@example.test", password_hash="hashed")
+        db.session.add(user)
+        db.session.flush()
+        _grant_smtp_consents(user.id)
+        connection = ExternalConnection(
+            user_id=user.id, platform="EMAIL", connection_status=STATUS_ACTIVE,
+            permission_level=PERM_SEND, smtp_host="smtp.example.test", smtp_port=587,
+            smtp_username="sender@example.test",
+        )
+        connection.access_token = "synthetic-test-password"
+        action = UserAction(
+            user_id=user.id, action_type="SEND_OUTREACH", approval_status="EXECUTING",
+            action_data={"recipient_email": "recipient@example.test", "subject": "Subject", "message_body": "Body"},
+            audit_trail=[],
+        )
+        db.session.add_all((connection, action))
+        db.session.commit()
+
+        with pytest.raises(RuntimeError, match="SMTP_DELIVERY_TIMEOUT"):
+            EmailSmtpExecutor().execute(action, user.id, connection_id=connection.id)
+        attempt = EmailSendLog.query.filter_by(action_id=action.id).one()
+        assert attempt.status == "PENDING"
+        assert attempt.smtp_response == "SMTP_DELIVERY_TIMEOUT (TimeoutError)"
+
+        with pytest.raises(RuntimeError, match="Email delivery is ambiguous"):
+            EmailSmtpExecutor().execute(action, user.id, connection_id=connection.id)
+        assert starts == [True]
+        assert EmailSendLog.query.filter_by(action_id=action.id).one().status == "PENDING"
 
 
 def test_smtp_process_payload_is_bounded_before_dispatch(monkeypatch):

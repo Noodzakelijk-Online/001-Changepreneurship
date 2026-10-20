@@ -35,6 +35,12 @@ The separate broad run finished **6475 passed, 6 failed**, plus 42 passed
 subtests. Source integrity passed; runner-context failures and the SMTP
 process timeout remain explicitly red pending controlled verification.
 
+The [SMTP cleanup increment](verification/2026-10-20-smtp-termination-safety.md)
+adds separate RED/GREEN evidence for bounded cleanup and avoiding poisoned
+shared Event locks. Forced/unknown termination must retain PENDING and block
+duplicate dispatch; confirmed normal pre-DATA rejection remains retryable.
+This does not close the earlier Linux round-trip failure or the full gate.
+
 ## Compiled recovery follow-up — 2026-10-20
 
 After repairing public privacy links and conditional-import preloading, ten

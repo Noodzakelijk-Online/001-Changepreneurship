@@ -33,6 +33,12 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 ## Backend stable migration follow-up — 2026-10-20
 
+The [SMTP termination-safety increment](verification/2026-10-20-smtp-termination-safety.md)
+separately bounds child cleanup waits and avoids potentially poisoned shared
+Event locks after abnormal exit. Uncertain delivery remains PENDING and cannot
+authorize an automatic duplicate. Focused native evidence is not a diagnosis
+or passing replacement for the original Linux SMTP failure.
+
 The [native context/current-CLI check](verification/2026-10-20-native-context-and-current-cli.md)
 passed all five prior deployment/context cases and all49 tiny exporter cases
 using isolated official Git2.56.0.windows.2/Compose5.6.0. The four SMTP result

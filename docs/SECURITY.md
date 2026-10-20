@@ -16,6 +16,10 @@
 - Live external actions are queue-only and recheck ownership, approval,
   connection policy, operator stop, claim fencing, idempotency, and receipt
   state before a side effect.
+- SMTP child cleanup shares a bounded termination grace. Abnormal/uncertain
+  exit avoids shared Event locks and preserves an ambiguous PENDING receipt,
+  blocking duplicate dispatch until reconciled; see the
+  [focused verification and limits](verification/2026-10-20-smtp-termination-safety.md).
 
 ## Operational Requirements
 
