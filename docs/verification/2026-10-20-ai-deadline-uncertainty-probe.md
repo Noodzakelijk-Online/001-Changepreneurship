@@ -49,6 +49,11 @@ paths and did not execute tests.
 
 ## Required next implementation/verification boundary
 
+Subsequent update: Robert explicitly approved those bounded probes. The first
+real Windows/Groq-SDK results and the still-open PostgreSQL fixture boundary
+are recorded in the [real-probe checkpoint](2026-10-20-ai-deadline-real-windows-probes.md).
+The pending-answer paragraph below preserves the earlier checkpoint's history.
+
 1. Use one absolute monotonic operation budget separately from the static
    provider-request/cache/quote/attempt fingerprint; remaining time must not
    change identity or introduce hidden retries.

@@ -31,6 +31,23 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Approved real AI-deadline probes — 2026-10-20
+
+Robert explicitly approved bounded real subprocess/offline-SDK and targeted
+PostgreSQL probes, one test/service at a time, without paid providers, production
+data or deployment. The [Windows checkpoint](verification/2026-10-20-ai-deadline-real-windows-probes.md)
+records two real Python3.15/Groq1.7 runs reproducing3 deadline-claim failures and2
+positive controls. A0.25s I/O timeout allowed a1.32s slow-drip result and0.66s
+controlled resolver delay; `join(timeout)` left actual SDK work active. Explicit
+local termination succeeded but proves no remote provider cancellation. The
+reusable diagnostic is not a green regression or a production executor repair.
+After isolated ICU/socket/bootstrap corrections, one unmodified PG18.6 deletion-
+before-dispatch control passed in0.790s, with graceful database shutdown. This
+does not close the older broader PG16 failures or prove uncertain-dispatch
+ledger recovery. Two following serial cases did not start because host RAM
+was below the fixture preflight threshold. Earlier pending-answer notes below are historical. All full
+release gates, manual main gate and paused version heartbeat remain unchanged.
+
 ## Hard AI deadline: uncertainty integration gate — 2026-10-20
 
 The [candidate-design probe](verification/2026-10-20-ai-deadline-uncertainty-probe.md)
