@@ -31,6 +31,17 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## AI quote consistency — 2026-10-20
+
+The [quote-consistency checkpoint](verification/2026-10-20-ai-quote-consistency.md)
+adds exact decimal checks against contradictory positive affordability/monthly
+flags and an exceeded action cap without blocking or an approval requirement.
+Server denials stay blocking; no backend, token, billing policy or settlement
+behavior changed. Three real function-level regressions first failed;21 focused
+source/unit cases then passed on native Node26.12.0, including precision and
+denial-preservation checks. This is defensive API-data validation, not evidence
+of unauthorized backend charging or passing browser/payment acceptance.
+
 ## Container-verifier attempt status — 2026-10-20
 
 The [terminal-attempt checkpoint](verification/2026-10-20-container-attempt-status.md)
