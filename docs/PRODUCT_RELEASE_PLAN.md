@@ -31,6 +31,19 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Browser-storage failure resilience — 2026-10-20
+
+The [storage checkpoint](verification/2026-10-20-storage-failure-resilience.md)
+repairs unguarded token-storage acquisition/read/write/removal and memory-only
+metadata cleanup, plus optional navigation/phase/reentry storage exceptions.
+The initial service loop had9 failures/1 pass; the effect loop had9 failures.
+Final native selections pass51 focused cases,115 state/helper cases and228
+page/source cases, with overlap. Failed token storage is not reattached during
+that module lifetime, and unrelated storage keys remain untouched. This does
+not guarantee erasure if removal is denied, durable logout after failed server
+revocation, reload safety or rendered/browser acceptance. No package/build,
+server/provider/DB, main promotion or deployment ran; full gates remain open.
+
 ## Logout session-ownership repair — 2026-10-20
 
 The [client logout checkpoint](verification/2026-10-20-logout-session-ownership.md)

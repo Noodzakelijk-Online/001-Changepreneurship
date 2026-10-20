@@ -25,7 +25,35 @@ export const SESSION_INVALIDATED_EVENT = 'cp:session-invalidated';
 
 // Use sessionStorage for the auth token (cleared on tab close; not readable
 // across origins). userData is kept in memory only — never written to storage.
-const _storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+let _storage = null;
+try { _storage = typeof window !== 'undefined' ? window.sessionStorage : null; } catch (_) {}
+
+function disableTokenStorage() {
+  const failedStorage = _storage;
+  // Stay in memory mode for this module lifetime. Reattaching later could
+  // restore a token whose replacement/removal failed. Remove only our key,
+  // best effort; never clear unrelated storage or move tokens to localStorage.
+  _storage = null;
+  try { failedStorage?.removeItem(SESSION_TOKEN_KEY); } catch (_) {}
+}
+
+function readStoredToken(fallback = null) {
+  if (!_storage) return fallback;
+  try { return _storage.getItem(SESSION_TOKEN_KEY); } catch (_) {
+    disableTokenStorage();
+    return fallback;
+  }
+}
+
+function writeStoredToken(token) {
+  if (!_storage) return;
+  try {
+    if (token) _storage.setItem(SESSION_TOKEN_KEY, token);
+    else _storage.removeItem(SESSION_TOKEN_KEY);
+  } catch (_) {
+    disableTokenStorage();
+  }
+}
 
 function mergeRequestHeaders(defaultHeaders, callerHeaders) {
   const merged = { ...defaultHeaders };
@@ -54,7 +82,7 @@ class ApiService {
       try { window.localStorage.removeItem(SESSION_TOKEN_KEY); } catch (_) {}
       try { window.localStorage.removeItem(USER_DATA_KEY); } catch (_) {}
 
-      this.sessionToken = _storage ? _storage.getItem(SESSION_TOKEN_KEY) : null;
+      this.sessionToken = readStoredToken();
     } else {
       this.sessionToken = null;
     }
@@ -187,30 +215,26 @@ class ApiService {
   }
 
   setSession(sessionToken, userData, expiresAt) {
+    if (!sessionToken) {
+      this.clearSession();
+      return;
+    }
     if (sessionToken !== this.sessionToken) {
       this.sessionGeneration += 1;
     }
     this.sessionToken = sessionToken;
     this.userData = userData ? { ...userData, expiresAt } : null;
-    if (_storage) {
-      if (sessionToken) {
-        _storage.setItem(SESSION_TOKEN_KEY, sessionToken);
-      } else {
-        this.clearSession();
-      }
-    }
+    writeStoredToken(sessionToken);
   }
 
   clearSession() {
-    const storedToken = _storage ? _storage.getItem(SESSION_TOKEN_KEY) : null;
+    const storedToken = readStoredToken(this.sessionToken);
     if (this.sessionToken !== null || storedToken !== null) {
       this.sessionGeneration += 1;
     }
     this.sessionToken = null;
     this.userData = null;
-    if (_storage) {
-      _storage.removeItem(SESSION_TOKEN_KEY);
-    }
+    writeStoredToken(null);
   }
 
   invalidateSession(
@@ -235,8 +259,7 @@ class ApiService {
   }
 
   syncSessionFromStorage() {
-    if (!_storage) return this.sessionToken;
-    const storedToken = _storage.getItem(SESSION_TOKEN_KEY);
+    const storedToken = readStoredToken(this.sessionToken);
     if (storedToken !== this.sessionToken) {
       this.sessionToken = storedToken;
       this.userData = null;

@@ -52,7 +52,7 @@ export default function StaleDataBanner() {
   useEffect(() => {
     // Only fetch once per session
     const key = `reentry_checked_${new Date().toDateString()}`
-    if (sessionStorage.getItem(key)) return
+    try { if (sessionStorage.getItem(key)) return } catch (_) {}
 
     apiService.request('/v1/routing/reentry').then(res => {
       if (res.success && res.data) {
@@ -63,7 +63,7 @@ export default function StaleDataBanner() {
       }
     }).catch(() => {})
 
-    sessionStorage.setItem(key, '1')
+    try { sessionStorage.setItem(key, '1') } catch (_) {}
   }, [])
 
   if (!snapshot || dismissed) return null
