@@ -22,6 +22,11 @@ from src.services import credit_service
 from src.services.data_privacy_service import DataPrivacyService
 from src.services.insights_report_service import InsightsPrompt, InsightsReportService
 from src.services.personal_cache_service import PersonalCacheState
+from tests.concurrency_probe import (
+    ConcurrencyBoundaryHoldExpired,
+    hold_concurrency_boundary,
+    wait_for_concurrency_boundary,
+)
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
 
 
@@ -183,14 +188,9 @@ def _request_report(app):
 
 
 def _wait_for_report_boundary(boundary, requesting):
-    reached = boundary.wait(timeout=10)
-    if not reached and requesting.done():
-        status, body = requesting.result()
-        pytest.fail(
-            f"AI request returned HTTP {status} / {body.get('error_code')} "
-            "before reaching the required concurrency boundary"
-        )
-    assert reached
+    wait_for_concurrency_boundary(
+        boundary, requesting, name="ai_report_dispatch", timeout=10,
+    )
 
 
 def _set_application_name(application_name):
@@ -292,11 +292,18 @@ def test_postgres_ai_account_deletion_before_final_boundary_skips_provider(
     provider_calls = []
     boundary_waiting = Event()
     release_boundary = Event()
+    boundary_hold_expired = Event()
     original_boundary = ai_routes._lock_metered_ai_dispatch
 
     def pause_before_boundary(boundary_user_id):
         boundary_waiting.set()
-        assert release_boundary.wait(timeout=10)
+        try:
+            hold_concurrency_boundary(
+                release_boundary, name="ai_pre_dispatch_deletion", timeout=10,
+            )
+        except ConcurrencyBoundaryHoldExpired:
+            boundary_hold_expired.set()
+            raise
         return original_boundary(boundary_user_id)
 
     _configure_live_report(
@@ -312,14 +319,23 @@ def test_postgres_ai_account_deletion_before_final_boundary_skips_provider(
 
     with ThreadPoolExecutor(max_workers=1) as executor:
         requesting = executor.submit(_request_report, app)
-        _wait_for_report_boundary(boundary_waiting, requesting)
-        with app.app_context():
-            receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
-            db.session.remove()
-        assert receipt["is_complete"] is True
-        release_boundary.set()
+        try:
+            _wait_for_report_boundary(boundary_waiting, requesting)
+            with app.app_context():
+                try:
+                    receipt = DataPrivacyService().delete_account(user_id, str(uuid4()))
+                finally:
+                    db.session.remove()
+            assert receipt["is_complete"] is True
+        finally:
+            # Release before executor.__exit__ waits, including assertion and
+            # deletion failures. Do not renew either existing wait budget.
+            release_boundary.set()
         status, payload = requesting.result(timeout=20)
 
+    assert not boundary_hold_expired.is_set(), (
+        "ai_pre_dispatch_deletion: injected ten-second hold expired"
+    )
     assert status == 401
     assert payload["error_code"] == "ACCOUNT_UNAVAILABLE"
     assert payload["credits_charged"] is False

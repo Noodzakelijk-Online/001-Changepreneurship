@@ -45,10 +45,11 @@ The two failures require separate controlled diagnosis:
 
 - `test_postgres_ai_account_deletion_before_final_boundary_skips_provider`
   expected HTTP401 but received503; native case duration 18.384 seconds.
-  The log records an `AssertionError` from the test's paused boundary, which
-  waits at most ten seconds for release. This is consistent with that test
-  synchronization limit expiring; it is not proof that account-deletion
-  behavior is correct or that an application defect is absent.
+  The route's captured log records `error_type=AssertionError` without its
+  traceback. The injected test boundary can raise this type if its ten-second
+  hold expires, but the old log does not identify that assertion's origin.
+  Hold expiry is a hypothesis, not a proven diagnosis or evidence that
+  account-deletion behavior is correct or an application defect is absent.
 - `test_postgres_phase_assumption_dedup_waits_and_stays_venture_scoped[phase4]`
   did not reach its observed lock event within ten seconds; native case
   duration 30.582 seconds. The first future's result/exception and lock-event

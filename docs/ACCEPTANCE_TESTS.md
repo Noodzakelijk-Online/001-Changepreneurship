@@ -41,6 +41,12 @@ shared Event locks. Forced/unknown termination must retain PENDING and block
 duplicate dispatch; confirmed normal pre-DATA rejection remains retryable.
 This does not close the earlier Linux round-trip failure or the full gate.
 
+The [PostgreSQL test-diagnostic follow-up](verification/2026-10-20-postgres-concurrency-diagnostics.md)
+preserves all original acceptance assertions and10/20-second budgets while
+releasing held workers before executor shutdown and reporting safe worker
+outcomes. Eleven pure checks pass on Python3.15; no PostgreSQL run occurred.
+The original two PostgreSQL failures still require controlled reproduction.
+
 ## Compiled recovery follow-up — 2026-10-20
 
 After repairing public privacy links and conditional-import preloading, ten

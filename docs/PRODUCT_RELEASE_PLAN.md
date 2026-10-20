@@ -33,6 +33,12 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 ## Backend stable migration follow-up — 2026-10-20
 
+The [PostgreSQL concurrency-diagnostic increment](verification/2026-10-20-postgres-concurrency-diagnostics.md)
+fixes test-worker release ordering and distinguishes expired injected holds
+from generic assertions, with11 pure-stdlib checks on actual Python3.15.
+It corrects an over-specific attribution in the old failure record; neither
+original PostgreSQL failure was rerun or solved by these lightweight checks.
+
 The [SMTP termination-safety increment](verification/2026-10-20-smtp-termination-safety.md)
 separately bounds child cleanup waits and avoids potentially poisoned shared
 Event locks after abnormal exit. Uncertain delivery remains PENDING and cannot
