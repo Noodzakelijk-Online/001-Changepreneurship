@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import unicodedata
 
 
 class SnapshotError(RuntimeError):
@@ -85,6 +86,7 @@ def _validate_portable_path(name):
 
 def _tree_entries(executable, repo, sha):
     entries = {}
+    portable_prefixes = {}
     raw = _git(executable, repo, "ls-tree", "-rz", "--full-tree", sha)
     for item in raw.split(b"\0"):
         if not item:
@@ -96,8 +98,22 @@ def _tree_entries(executable, repo, sha):
         except UnicodeDecodeError:
             raise SnapshotError("Non-UTF-8 tree paths are unsupported") from None
         _validate_portable_path(name)
+        if name in entries:
+            raise SnapshotError("Exact duplicate tree path is unsupported")
         if mode not in ("100644", "100755") or kind != "blob":
             raise SnapshotError(f"Unsupported tree mode {mode}; no symlink/submodule export")
+        # Compare directory prefixes too: Docs/a + docs/b, or Data + data/a,
+        # cannot preserve exact path identity on every supported consumer.
+        # This conservative portability guard never renames committed paths.
+        parts = PurePosixPath(name).parts
+        folded = tuple(unicodedata.normalize("NFC", part).casefold() for part in parts)
+        for depth in range(1, len(parts) + 1):
+            key = folded[:depth]
+            identity = (parts[:depth], depth == len(parts))
+            previous = portable_prefixes.get(key)
+            if previous is not None and previous != identity:
+                raise SnapshotError("Tree paths collide under portable normalization/case comparison")
+            portable_prefixes[key] = identity
         entries[name] = {"mode": mode, "git_blob": oid}
     if entries:
         attrs = _git(

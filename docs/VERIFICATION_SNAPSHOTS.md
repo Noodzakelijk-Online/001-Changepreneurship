@@ -81,8 +81,14 @@ backslashes, Windows drive/ADS colons, ASCII controls (including NUL/DEL),
 Windows-forbidden punctuation, trailing dots/spaces and DOS device components
 such as `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9` and `LPT1`–`LPT9` (including
 extensions and the Windows-recognized superscript digit variants). Ordinary
-Unicode paths remain allowed; host filesystem path-length limits and Unicode
-normalization/case-collision differences are not certified by the native tests.
+Unicode paths remain allowed. Tree-wide validation also rejects exact duplicate
+paths and ambiguous file/directory prefixes under NFC normalization followed by
+Unicode case folding. For example, `README.md`/`readme.md`, `Docs/a`/`docs/b`
+and `Data`/`data/child` fail before an archive is emitted. Committed names are
+never rewritten. This is a conservative portability policy, not an exact model
+of every filesystem's name equivalence; path-length limits, short-name aliases
+and all other platform-specific extraction behavior remain uncertified.
+See the [RED/GREEN collision checkpoint](verification/2026-10-20-snapshot-path-collisions.md).
 
 This is **not a secret scanner**. Any accidentally committed sensitive content
 would remain part of the exact committed blobs. Apply the existing secret/privacy

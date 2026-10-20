@@ -33,6 +33,17 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 ## Bounded library / hosted gate refresh — 2026-10-20
 
+The later [snapshot path-safety increment](verification/2026-10-20-snapshot-path-collisions.md)
+repairs portable exports accepting ambiguous filename/directory identities.
+Two tiny real-Git exports first failed the required rejection assertions; both
+now reject safely before emitting an archive. Prefix-aware NFC/case-fold and
+duplicate checks preserve exact names/bytes rather than silently renaming.
+The focused native selections passed46 pure checks and3 real-Git cases on
+Python3.15.0/Git2.56.0.windows.2. Read-only checks accept all1,817 baseline tree
+files. This is not a full exporter/backend/Linux gate or proof of actual user
+data loss. The original Linux/PostgreSQL failures, main gate and paused version
+heartbeat remain unchanged; no heavy build/export or application behavior change.
+
 The [light regression checkpoint](verification/2026-10-20-light-library-and-hosted-gate.md)
 selected all81 source-library test files before running one64MiB-heap process:
 454 reported cases passed; one file loader failed because exact Zod4.6.7 was

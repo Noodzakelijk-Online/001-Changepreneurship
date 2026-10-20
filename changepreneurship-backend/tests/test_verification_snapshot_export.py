@@ -255,3 +255,55 @@ def test_path_guard_rejects_nul(exporter):
 @pytest.mark.parametrize("name", ["ordinary.txt", "dir/café.py", "COM10.txt", "nul-prefix.txt"])
 def test_portable_unicode_and_nondevice_names_remain_allowed(exporter, name):
     exporter._validate_portable_path(name)
+
+
+@pytest.mark.parametrize("names", [
+    ["README.md", "readme.md"],
+    ["Docs/first.txt", "docs/second.txt"],
+    ["Data", "data/child.txt"],
+    ["caf\u00e9.txt", "cafe\u0301.txt"],
+    ["Stra\u00dfe.txt", "STRASSE.txt"],
+    ["same.txt", "same.txt"],
+])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_tree_rejects_portable_path_collisions(exporter, monkeypatch, tmp_path, names, reverse):
+    ordered = list(reversed(names)) if reverse else names
+    raw = b"".join(b"100644 blob " + b"a" * 40 + b"\t" + name.encode() + b"\0"
+                   for name in ordered)
+    monkeypatch.setattr(exporter, "_git", lambda _exe, _repo, command, *_args, **_kwargs:
+                        raw if command == "ls-tree" else b"")
+    with pytest.raises(exporter.SnapshotError, match="collid|duplicate"):
+        exporter._tree_entries("git", tmp_path, "b" * 40)
+
+
+def test_collision_guard_keeps_distinct_unicode_and_shared_directories(exporter, monkeypatch, tmp_path):
+    names = ["docs/caf\u00e9.txt", "docs/notes.txt", "other/CAF\u00c9.txt", "COM10.txt"]
+    raw = b"".join(b"100644 blob " + b"a" * 40 + b"\t" + name.encode() + b"\0"
+                   for name in names)
+    monkeypatch.setattr(exporter, "_git", lambda _exe, _repo, command, *_args, **_kwargs:
+                        raw if command == "ls-tree" else b"")
+    assert list(exporter._tree_entries("git", tmp_path, "b" * 40)) == names
+
+
+@pytest.mark.parametrize("names", [
+    ["README.md", "readme.md"], ["caf\u00e9.txt", "cafe\u0301.txt"],
+])
+def test_real_git_export_rejects_colliding_names_without_checkout(exporter, repository, tmp_path, names):
+    repo, sha = repository
+    oid = git(repo, "rev-parse", f"{sha}:app.py").strip()
+    # Build genuine case-sensitive Git objects without creating colliding files
+    # on the host's case-insensitive filesystem or editing the source checkout.
+    payload = b"".join(b"100644 blob " + oid + b"\t" + name.encode() + b"\0" for name in names)
+    tree = git(repo, "mktree", "-z", input=payload).decode().strip()
+    commit = git(repo, "commit-tree", tree, "-m", "Colliding fixture tree").decode().strip()
+    git(repo, "update-ref", "refs/heads/collision-fixture", commit)
+    output = tmp_path / "collision-export"
+    with pytest.raises(exporter.SnapshotError, match="collid"):
+        exporter.export_snapshot(repo, commit, output, include_git=True)
+    failure = json.loads((output / "failure.json").read_text())
+    assert failure["stage"] == "archive"
+    assert failure["error_type"] == "SnapshotError"
+    assert not (output / "source.tar").exists()
+    assert not (output / "manifest.json").exists()
+    assert git(repo, "rev-parse", "HEAD").decode().strip() == sha
+    assert not (repo / names[0]).exists() and not (repo / names[1]).exists()
