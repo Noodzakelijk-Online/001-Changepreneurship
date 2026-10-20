@@ -94,67 +94,94 @@ def _insights_generation_boundary(service, user_id, prompt):
         yield None
         return
 
-    extend = getattr(lock, 'extend', None)
-    if not callable(extend):
-        try:
-            lock.release()
-        except Exception:
-            pass
-        yield None
-        return
-
-    renewal_stop = Event()
-    renewal_failed = Event()
-    renewal_interval = max(
-        0.05,
-        min(float(service.GENERATION_LOCK_TTL) / 3, 30.0),
-    )
-
-    def renew_ownership():
-        if renewal_failed.is_set():
-            return False
-        try:
-            renewed = extend(
-                service.GENERATION_LOCK_TTL,
-                replace_ttl=True,
-            )
-        except Exception as exc:
-            renewal_failed.set()
-            logger.error(
-                "[InsightsReport] generation lock renewal failed "
-                "error_type=%s",
-                type(exc).__name__,
-            )
-            return False
-        if not renewed:
-            renewal_failed.set()
-            logger.error("[InsightsReport] generation lock renewal failed")
-            return False
-        return True
-
-    def renew_lock():
-        while not renewal_stop.wait(renewal_interval):
-            if not renew_ownership():
-                return
-
-    renewal_thread = Thread(
-        target=renew_lock,
-        name='insights-generation-lock-renewal',
-        daemon=True,
-    )
-    renewal_thread.start()
-
+    renewal_stop = None
+    renewal_thread = None
+    renewal_started = False
+    boundary_error = None
     try:
+        extend = getattr(lock, 'extend', None)
+        if not callable(extend):
+            yield None
+            return
+
+        renewal_stop = Event()
+        renewal_failed = Event()
+        renewal_interval = max(
+            0.05,
+            min(float(service.GENERATION_LOCK_TTL) / 3, 30.0),
+        )
+
+        def renew_ownership():
+            if renewal_failed.is_set():
+                return False
+            try:
+                renewed = extend(
+                    service.GENERATION_LOCK_TTL,
+                    replace_ttl=True,
+                )
+            except Exception as exc:
+                renewal_failed.set()
+                logger.error(
+                    "[InsightsReport] generation lock renewal failed "
+                    "error_type=%s",
+                    type(exc).__name__,
+                )
+                return False
+            if not renewed:
+                renewal_failed.set()
+                logger.error("[InsightsReport] generation lock renewal failed")
+                return False
+            return True
+
+        def renew_lock():
+            while not renewal_stop.wait(renewal_interval):
+                if not renew_ownership():
+                    return
+
+        renewal_thread = Thread(
+            target=renew_lock,
+            name='insights-generation-lock-renewal',
+            daemon=True,
+        )
+        renewal_thread.start()
+        renewal_started = True
         yield renew_ownership
+    except BaseException as exc:
+        boundary_error = exc
+        raise
     finally:
-        renewal_stop.set()
-        renewal_thread.join(timeout=1)
+        cleanup_error = None
         try:
-            lock.release()
-        except Exception as exc:
+            try:
+                if renewal_stop is not None:
+                    renewal_stop.set()
+            except Exception as exc:
+                cleanup_error = exc
+            finally:
+                try:
+                    if renewal_started:
+                        renewal_thread.join(timeout=1)
+                except Exception as exc:
+                    if cleanup_error is None:
+                        cleanup_error = exc
+        finally:
+            # Ownership cleanup covers failed setup and interrupted stop/join.
+            try:
+                lock.release()
+            except Exception as exc:
+                logger.error(
+                    "[InsightsReport] generation lock release failed error_type=%s",
+                    type(exc).__name__,
+                )
+        if cleanup_error is not None:
             logger.error(
-                "[InsightsReport] generation lock release failed error_type=%s",
-                type(exc).__name__,
+                "[InsightsReport] generation renewal cleanup failed error_type=%s",
+                type(cleanup_error).__name__,
+            )
+            if boundary_error is None:
+                raise cleanup_error
+            boundary_error.add_note(
+                "Generation renewal cleanup failed: " + type(cleanup_error).__name__
             )
 
 

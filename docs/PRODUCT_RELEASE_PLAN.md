@@ -31,6 +31,18 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## AI generation-lock cleanup — 2026-10-20
+
+The [lock-lifecycle checkpoint](verification/2026-10-20-ai-generation-lock-cleanup.md)
+repairs acquired locks missing their release attempt after renewal setup or
+stop/join failure. The original helper produced7 failures in9 tiny isolated
+tests; all18 expanded lifecycle cases now pass on Python3.15.0 without app,
+real-thread, Redis, DB or provider execution. Primary errors survive ordinary
+cleanup errors, with type-only diagnostics. Bounded best-effort cleanup is not
+proof of thread termination. Billing/consent/durable-fence behavior, including
+post-dispatch Redis-lease-loss handling, stays unchanged. The whole-operation
+AI deadline and its required route/process/PostgreSQL proof remain open.
+
 ## AI quote consistency — 2026-10-20
 
 The [quote-consistency checkpoint](verification/2026-10-20-ai-quote-consistency.md)
