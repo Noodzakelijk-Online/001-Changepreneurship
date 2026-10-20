@@ -117,6 +117,16 @@ is configured, and SMTP acceptance is not proof that a recipient read or
 responded. Manual and other-channel outcomes remain unmeasured, so issue #118
 stays open and this is not full MAO or production acceptance.
 
+Follow-up source check against the current Google Drive Business Plan KPI table
+confirmed its activation event: the user accepts the route and prepares an
+action. The metric response now states that exact definition and describes the
+current owner-approved prepared action as its measurable proxy. The verified
+numerator additionally requires the SMTP receipt and VOS outreach outcome to
+match on action, owner, and an existing venture owned by that user. Regression
+coverage rejects a receipt linked to a different venture. The report remains a
+conservative platform-observed lower bound; unresolved response, other-channel,
+production-owner, and field-acceptance gaps keep #118 open.
+
 ## Phase artifact gate alignment — 2026-10-19
 
 The current business plan's §4.2 exit artifacts were compared with the

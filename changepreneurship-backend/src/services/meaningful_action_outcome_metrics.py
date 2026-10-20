@@ -13,6 +13,7 @@ from src.models.assessment import db
 from src.models.data_consent_log import CATEGORY_OUTCOME_AGGREGATE, DataConsentLog
 from src.models.email_send_log import EmailSendLog
 from src.models.user_action import UserAction
+from src.models.venture_record import VentureRecord
 from src.models.vos_records import OutreachRecord
 
 
@@ -61,6 +62,16 @@ class MeaningfulActionOutcomeMetricsService:
             for event in trail
         )
 
+    @staticmethod
+    def _action_targets_venture(action: UserAction, venture_id: int) -> bool:
+        data = action.action_data if isinstance(action.action_data, dict) else {}
+        referenced_id = data.get("mvp_venture_id", data.get("venture_id"))
+        return (
+            isinstance(referenced_id, int)
+            and not isinstance(referenced_id, bool)
+            and referenced_id == venture_id
+        )
+
     def calculate(self) -> dict:
         """Return an all-time, consenting activated-cohort MAO report.
 
@@ -92,12 +103,14 @@ class MeaningfulActionOutcomeMetricsService:
             "target_rate": MAO_TARGET_RATE,
             "target_source": "Business Plan §§9.5, 12.2, 15.3–15.4",
             "activation_definition": (
-                "A unique user with current aggregate-impact consent who explicitly "
-                "approved a Venture-State-derived action with a server-generated source version."
+                "Business Plan activation: a qualified user accepts the route and prepares an action. "
+                "The measurable proxy is a unique user with current aggregate-impact consent who "
+                "explicitly approves a Venture-State-derived action with a server-generated source version."
             ),
             "mao_definition": (
                 "An approved, non-mock action with a server-recorded live SMTP SENT status "
-                "and a matching SENT Venture Operating System outreach record."
+                "and a matching SENT Venture Operating System outreach record, both linked to "
+                "the same venture owned by the action's user."
             ),
             "reporting_window": "All retained records; no rolling period is defined by the business plan.",
             "consent_scope": "Current CATEGORY_OUTCOME_AGGREGATE consent only.",
@@ -121,6 +134,7 @@ class MeaningfulActionOutcomeMetricsService:
             for user_id, action_ids in accepted_actions.items()
             for action_id in action_ids
         }
+        action_by_id = {action.id: action for action in candidates}
         action_ids = {
             action.id
             for action in candidates
@@ -135,26 +149,41 @@ class MeaningfulActionOutcomeMetricsService:
             action_id: owner_by_action[action_id] for action_id in action_ids
         }
         email_action_ids = {
-            row.action_id
+            (row.action_id, row.venture_id, row.user_id)
             for row in EmailSendLog.query.filter(
                 EmailSendLog.action_id.in_(action_ids),
                 EmailSendLog.status == "SENT",
                 EmailSendLog.sent_at.isnot(None),
             ).all()
-            if owner_by_action.get(row.action_id) == row.user_id
+            if row.venture_id is not None
+            and owner_by_action.get(row.action_id) == row.user_id
         }
         outreach_action_ids = {
-            row.source_action_id
+            (row.source_action_id, row.venture_id, row.user_id)
             for row in OutreachRecord.query.filter(
                 OutreachRecord.source_action_id.in_(action_ids),
                 OutreachRecord.status == "SENT",
                 OutreachRecord.outcome_type == "SENT",
                 OutreachRecord.sent_at.isnot(None),
             ).all()
-            if owner_by_action.get(row.source_action_id) == row.user_id
+            if row.venture_id is not None
+            and owner_by_action.get(row.source_action_id) == row.user_id
         }
 
-        verified_action_ids = email_action_ids & outreach_action_ids
+        shared_receipts = email_action_ids & outreach_action_ids
+        venture_ids = {venture_id for _action_id, venture_id, _user_id in shared_receipts}
+        venture_owners = set(
+            VentureRecord.query.filter(VentureRecord.id.in_(venture_ids))
+            .with_entities(VentureRecord.id, VentureRecord.user_id)
+            .all()
+        ) if venture_ids else set()
+        verified_action_ids = {
+            action_id
+            for action_id, venture_id, user_id in shared_receipts
+            for action in (action_by_id[action_id],)
+            if (venture_id, user_id) in venture_owners
+            and self._action_targets_venture(action, venture_id)
+        }
         mao_user_ids = {
             owner_by_action[action_id]
             for action_id in verified_action_ids
@@ -178,8 +207,9 @@ class MeaningfulActionOutcomeMetricsService:
                 else "INDETERMINATE_UNVERIFIED_OR_UNOBSERVED_OUTCOMES"
             ),
             "evidence_provenance": [
-                "EmailSendLog.status=SENT with server-recorded sent_at and matching action_id/user_id.",
-                "OutreachRecord.status=SENT with server-recorded sent_at and matching source_action_id/user_id.",
+                "EmailSendLog.status=SENT with server-recorded sent_at and matching action_id, user_id, and venture_id.",
+                "OutreachRecord.status=SENT with server-recorded sent_at and matching source_action_id, user_id, and venture_id.",
+                "The linked VentureRecord must exist and belong to the same user; the action's venture reference must match.",
                 "Owner approval is read from the immutable UserAction audit trail; client outcome_data/result_data is not used as proof.",
             ],
             "limitations": [

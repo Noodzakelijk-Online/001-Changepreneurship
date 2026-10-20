@@ -74,6 +74,21 @@ unobserved. The endpoint has no production owner configured by this change.
 Issue #118 remains open for broader operational coverage and acceptance. The
 earlier audit snapshot above remains a record of its 2026-10-19 state.
 
+## MAO definition and venture-link hardening — 2026-10-20
+
+The current Google Drive Business Plan's KPI table defines activation as a user
+accepting the route and preparing an action; its initial MAO gate is 40% of
+activated users. The report now names that source definition and treats a
+consented owner-approved, Venture-State-derived prepared action as the measurable
+proxy. For the observed numerator, the live SMTP receipt and VOS `SENT` outreach
+record must additionally agree on action, owner, and venture, and that venture
+must exist and belong to the owner. This prevents a correct action/user pair
+with a mismatched or missing venture record from counting. Focused tests cover
+the consent, approval, owner, and same-venture join. This narrows the candidate's
+claim; it still does not establish recipient response, causality, other-channel
+coverage, production configuration, or operational acceptance. Issue #118 stays
+open for those gaps.
+
 ## Readiness record boundary update — 2026-10-20
 
 The two readiness models were mapped to their different bounded contexts and
