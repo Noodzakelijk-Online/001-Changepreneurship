@@ -4,6 +4,12 @@ The latest-stable requirement is **not complete**. An upstream audit found
 material version gaps beyond the previously refreshed build tools. A passing
 vulnerability scan does not prove that every dependency is current.
 
+The later [native CLI checkpoint](2026-10-20-native-context-and-current-cli.md)
+refreshes and tests isolated official Git2.56.0.windows.2 and Compose5.6.0.
+It does not update system installations, Docker Desktop or the older native
+Python/backend environment. The paused recurring version check remains paused;
+this is a point-in-time verified increment, not automatic freshness coverage.
+
 ## Application dependencies
 
 The frontend direct-dependency refresh is implemented locally: React/React DOM

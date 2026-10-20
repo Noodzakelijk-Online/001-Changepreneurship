@@ -33,6 +33,14 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 ## Backend stable migration follow-up — 2026-10-20
 
+The [native context/current-CLI check](verification/2026-10-20-native-context-and-current-cli.md)
+passed all five prior deployment/context cases and all49 tiny exporter cases
+using isolated official Git2.56.0.windows.2/Compose5.6.0. The four SMTP result
+round trips also passed separately on native Python3.12. These checks do not
+close the original Python3.15/Linux failures; the native dependency environment
+is older. System installations, Docker Desktop and the paused heartbeat were
+not changed. No new containers, broad run or real provider/DB work was started.
+
 The subsequent [scan-timeout cleanup increment](verification/2026-10-20-container-timeout-cleanup.md)
 repairs ignored stop failures and loss of the primary timeout evidence. All
 107 lightweight native verifier tests pass; the new cleanup function has 100%

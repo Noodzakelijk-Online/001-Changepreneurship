@@ -146,6 +146,12 @@ Windows read-only file attributes are not proof of Linux UID/permission isolatio
 
 ## Verification boundary and primary sources
 
+The subsequent [current-CLI check](verification/2026-10-20-native-context-and-current-cli.md)
+reran all49 exporter cases with isolated official Git2.56.0.windows.2, alongside
+five real deployment/context cases: **54 passed**. This updates the native Git
+version evidence below without claiming Linux/full-repository acceptance or a
+system-wide Git upgrade.
+
 Focused tests use tiny synthetic local repositories, including a CRLF Windows
 checkout, intentional CRLF/binary blobs, poisoned host archive attributes, a
 synthetic credential-bearing remote, unsupported tree entries, non-overwrite

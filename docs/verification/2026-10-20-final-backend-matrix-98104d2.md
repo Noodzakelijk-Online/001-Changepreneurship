@@ -194,6 +194,11 @@ the light-only constraint; toolchain freshness is not declared complete.
 
 ## Remaining gate
 
+The later [native context/CLI check](2026-10-20-native-context-and-current-cli.md)
+passes the five context cases and four SMTP result cases in separate native
+checks, and verifies the exporter with current isolated Git/Compose. It is not
+the locked Python3.15/Linux run; this frozen matrix remains red.
+
 Next work is to provide genuine exact-commit Git metadata for future snapshots,
 correct the runner's Compose discovery, and then reproduce the failed cases
 without changing their code or acceptance criteria when heavier verification
