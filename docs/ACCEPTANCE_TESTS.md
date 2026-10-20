@@ -44,12 +44,14 @@ pnpm run build
 .\run-e2e.ps1 -Suite compat
 ```
 
-The PostgreSQL gates require a confirmed disposable PostgreSQL 16 database.
+The PostgreSQL gates require a confirmed disposable PostgreSQL 18.6 database.
 The recovery drill compares `pg_control_system().system_identifier` and always
 requires target-database and target-cluster confirmations. Same-cluster use is
 allowed only for literal-loopback disposable tests with additional source-
 cluster and same-cluster confirmations. Commands must not implicitly load a
-repository `.env` file.
+repository `.env` file. Historical PostgreSQL 16 results below do not validate
+the PostgreSQL 18 runtime or the 16-to-18 data migration; rerun the affected
+gates on the PostgreSQL 18.6 candidate before deployment.
 
 ## Acceptance Matrix
 

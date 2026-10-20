@@ -122,7 +122,26 @@ def test_production_postgres_healthcheck_uses_configured_database_identity():
 
     assert '$${POSTGRES_USER}' in postgres_block
     assert '$${POSTGRES_DB}' in postgres_block
+    assert (
+        'postgres:18.6-alpine@sha256:'
+        '77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873'
+    ) in postgres_block
+    assert 'PGDATA: /var/lib/postgresql/18/docker' in postgres_block
+    assert 'postgres18_data:/var/lib/postgresql' in postgres_block
+    assert '.changepreneurship-postgres18-ready' in postgres_block
     assert 'pg_isready -U admin -d changepreneurship' not in postgres_block
+
+
+def test_postgres16_volume_is_available_only_as_explicit_migration_source():
+    compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
+    source_block = compose.split('  postgres16-source:', 1)[1].split('  # Redis Cache', 1)[0]
+
+    assert 'profiles: ["postgres16-migration"]' in source_block
+    assert (
+        'image: postgres:16-alpine@sha256:'
+        '57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777'
+    ) in source_block
+    assert 'postgres_data:/var/lib/postgresql/data' in source_block
 
 
 def test_render_blocks_every_service_rollout_on_migrations_and_required_checks():
@@ -618,8 +637,8 @@ def test_ci_pins_postgres_clients_and_preserves_playwright_evidence():
     evidence_tail = ci.split('      - name: Upload Playwright evidence', 1)[1]
     evidence_block = evidence_tail.split('\n      - ', 1)[0]
 
-    assert 'postgresql-client-16' in ci
-    assert "pg_dump --version | grep -E '^pg_dump \\(PostgreSQL\\) 16\\.'" in ci
+    assert 'postgresql-client-18' in ci
+    assert "pg_dump --version | grep -E '^pg_dump \\(PostgreSQL\\) 18\\.6( |$)'" in ci
     assert 'if: always()' in evidence_block
     assert 'graphify-out/screenshots' in evidence_block
     assert 'if-no-files-found: error' in evidence_block

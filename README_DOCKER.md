@@ -2,8 +2,8 @@
 
 ## Services
 - Caddy terminates TLS on :80 and :443
-- Postgres 16 is bound only to `127.0.0.1:5432`
-- Redis 7 has no host port
+- Postgres 18.6 is bound only to `127.0.0.1:5432`
+- Redis 8 has no host port
 - Backend (Flask + Gunicorn) is bound only to `127.0.0.1:5000`
 - Frontend (NGINX serving the Vite build) is bound only to `127.0.0.1:3000`
 
@@ -15,6 +15,9 @@ cp .env.example .env  # adjust if needed
 # CADDY_ADMIN_HASH. Compose intentionally refuses blank values.
 # When GROQ_API_KEY (or another live LLM key) is set, also set
 # LLM_INPUT_EUR_PER_M_TOKEN and LLM_OUTPUT_EUR_PER_M_TOKEN.
+# For a genuinely fresh install, explicitly authorize the empty target first.
+docker compose up -d postgres
+docker compose exec -T -u postgres postgres sh -ec 'touch "$PGDATA/.changepreneurship-postgres18-ready"'
 docker compose build
 docker compose up -d
 
@@ -55,10 +58,21 @@ docker compose exec backend alembic upgrade head
 docker compose build frontend --no-cache
 ```
 
+## PostgreSQL 16 data migration
+
+Existing installs must preserve their old `postgres_data` volume and follow
+[`docs/POSTGRESQL_16_TO_18_MIGRATION.md`](docs/POSTGRESQL_16_TO_18_MIGRATION.md).
+Do not mark an empty PostgreSQL 18 database ready when the old volume contains
+data that must be retained.
+
 ## Cleanup
 ```bash
-docker compose down -v
+docker compose down
 ```
+
+This stops the stack and retains database volumes. Remove a named volume only
+after verifying a separate backup and obtaining the appropriate data-retention
+approval.
 
 ## Usage-price configuration
 

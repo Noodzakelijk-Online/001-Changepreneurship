@@ -153,7 +153,7 @@ hex characters, not already exist, and be repeated with
 and `BACKUP_DRILL_TARGET_CLUSTER_CONFIRMED_DISPOSABLE=true` are always
 required.
 
-The script compares source and target PostgreSQL 16 cluster identities through
+The script compares source and target PostgreSQL cluster identities through
 `pg_control_system().system_identifier`. A production-source drill requires a
 separately attested disposable target cluster; do not set the source-cluster or
 same-cluster test flags. Same-cluster execution is permitted only when both

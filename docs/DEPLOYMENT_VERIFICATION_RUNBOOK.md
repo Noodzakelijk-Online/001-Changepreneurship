@@ -17,7 +17,7 @@ headers and command transcripts outside the checkout (or under ignored
   source control or command-line arguments.
 - `ALLOWED_ORIGINS` and `PUBLIC_BASE_URL` are the exact HTTPS application
   origin; `CADDY_SITE_ADDRESS` is the hostname.
-- PostgreSQL 16, Redis 7 and ClamAV are reachable according to the canonical
+- PostgreSQL 18.6, Redis 8 and ClamAV are reachable according to the canonical
   production topology.
 - `ENABLE_TEST_HELPERS=false`; mock providers and sandbox-only shortcuts are
   disabled.

@@ -89,9 +89,18 @@ git clone https://github.com/Noodzakelijk-Online/001-Changepreneurship.git
 Set-Location 001-Changepreneurship
 Copy-Item .env.example .env
 # Replace every placeholder in .env. Never commit it.
+# For a genuinely fresh local database, start PostgreSQL first and confirm the
+# empty target explicitly. Existing installs must use the PG16-to-18 runbook.
+docker compose -f docker-compose.yml up -d postgres
+docker compose -f docker-compose.yml exec -T -u postgres postgres sh -ec 'touch "$PGDATA/.changepreneurship-postgres18-ready"'
 docker compose -f docker-compose.yml up -d --build
 docker compose -f docker-compose.yml ps
 ```
+
+The readiness marker keeps the application stopped until a restored or
+deliberately fresh PostgreSQL 18.6 database has been verified. For an existing
+PostgreSQL 16 volume, follow [the data migration runbook](docs/POSTGRESQL_16_TO_18_MIGRATION.md)
+before creating the marker. The old volume remains available for rollback.
 
 The stack exposes Caddy on ports 80/443, the frontend at
 `http://127.0.0.1:3000`, and the API at `http://127.0.0.1:5000`. PostgreSQL,
@@ -109,7 +118,7 @@ until the operational and privacy gates are complete.
 | --- | --- |
 | Frontend | React 19, Vite 6, Tailwind CSS 4, Radix UI, React Router; nginx serves the built SPA |
 | API | Flask 3, SQLAlchemy 2, Alembic; authenticated, owner-scoped routes |
-| Data and jobs | PostgreSQL 16, Redis 8, action-queue and notification-reminder workers |
+| Data and jobs | PostgreSQL 18.6, Redis 8, action-queue and notification-reminder workers |
 | Edge and uploads | Caddy routes API traffic; production uploads require a healthy ClamAV scanner |
 | Verification | Pytest, `node:test`, ESLint, Vite build, Playwright, Compose/PostgreSQL drills, GitHub Actions |
 
