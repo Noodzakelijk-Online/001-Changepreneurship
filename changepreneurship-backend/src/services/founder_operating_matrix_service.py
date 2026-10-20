@@ -106,6 +106,91 @@ OVERLAY_DEFINITIONS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+# CEO launch taxonomy: these are internal routing overlays, not fixed founder
+# identities. The source explicitly asks the platform to support these 30
+# profiles while adapting to mixed and changing users. Populate the same
+# explanation fields as dimension enrichment so downstream consumers have a
+# consistent, evidence-aware contract.
+_CEO_FOUNDER_OVERLAYS = {
+    'repeat_founder': ('Repeat Founder', 'reorientation', 'Has prior venture experience; revisit what changed rather than assuming either success or failure.', 'reorientation_review', None, 'repeat'),
+    'full_time_founder': ('Full-Time Founder', 'focused_execution', 'Works on the venture as a primary occupation; intensity still depends on runway and personal capacity.', None, 'check_runway_and_burnout', 'full_time'),
+    'necessity_entrepreneur': ('Necessity Entrepreneur', 'stability_first', 'Entrepreneurship may be driven by limited employment alternatives; protect income and avoid pressure-led commitments.', 'income_stability_first', 'protect_financial_stability', 'necessity'),
+    'opportunity_entrepreneur': ('Opportunity Entrepreneur', 'evidence_first', 'Pursues an identified opportunity; validate access, demand, and willingness to pay before scaling.', 'validate_opportunity_access', None, 'opportunity'),
+    'domain_expert_founder': ('Domain-Expert Founder', 'customer_translation', 'Brings relevant domain knowledge; translate expertise into independently tested customer value.', 'customer_validation_before_build', None, 'domain_expert'),
+    'technical_founder': ('Technical Founder', 'commercial_validation', 'Has technical capability; keep customer discovery and commercial proof visible alongside product work.', 'commercial_validation_before_buildout', None, 'technical'),
+    'commercial_founder': ('Commercial Founder', 'evidence_first', 'Has commercial or sales strengths; ground demand claims in recorded customer evidence.', 'record_customer_evidence', None, 'commercial'),
+    'operations_founder': ('Operations Founder', 'systems_first', 'Has operational strengths; validate customer demand before optimizing delivery systems.', 'validate_before_operational_scale', None, 'operations'),
+    'creative_founder': ('Creative Founder', 'prototype_first', 'Has creative or product strengths; pair concept development with direct problem validation.', 'test_concept_with_customers', None, 'creative'),
+    'impact_founder': ('Impact Founder', 'mission_and_viability', 'Builds around a social or environmental mission; test impact outcomes and financial sustainability together.', 'validate_impact_and_viability', 'impact_claims_need_evidence', 'impact'),
+    'academic_deep_tech_founder': ('Academic / Deep-Tech Founder', 'commercialisation_first', 'Builds on research or deep technology; surface IP, regulatory, buyer, and commercialization questions early.', 'professional_commercialisation_review', 'review_ip_and_regulatory_risk', 'academic_deep_tech'),
+    'accidental_entrepreneur': ('Accidental Entrepreneur', 'orientation_first', 'May have entered entrepreneurship without a deliberate transition plan; clarify goals, constraints, and desired commitment.', 'clarify_founder_intent', None, 'accidental'),
+    'solo_operator': ('Freelancer / Solo Operator', 'lean_progress', 'Operates independently; keep scope, capacity, and dependence on the founder explicit.', 'low_capacity_route', 'check_single_person_dependency', 'solo_operator'),
+    'team_founder': ('Team Founder', 'coordination_first', 'Builds with others; clarify ownership, decision rights, and complementary responsibilities.', 'clarify_team_roles', 'document_team_decisions', 'team'),
+    'overachiever_founder': ('Overachiever Founder', 'sustainable_pacing', 'May take on more than available capacity supports; limit work-in-progress and validate priorities.', 'limit_work_in_progress', 'monitor_overcommitment', 'overachiever'),
+    'cautious_over_analytical_founder': ('Cautious / Over-Analytical Founder', 'small_experiments', 'May delay action while seeking certainty; use small, reversible tests without lowering evidence standards.', 'timeboxed_low_cost_experiment', None, 'cautious_over_analytical'),
+    'portfolio_founder': ('Portfolio Founder', 'portfolio_prioritisation', 'Runs or explores multiple ventures; make time, capital, and attention trade-offs explicit.', 'prioritise_venture_portfolio', 'check_shared_resource_exposure', 'portfolio'),
+    'nonstandard_working_style_founder': ('Neurodiverse / Non-Standard Working-Style Founder', 'adaptable_structure', 'May benefit from a working rhythm tailored to individual needs; do not infer a diagnosis or prescribe a single style.', 'offer_adaptable_task_format', 'avoid_diagnostic_inference', 'nonstandard_working_style'),
+    'immigrant_cross_cultural_founder': ('Immigrant / Cross-Cultural Founder', 'context_aware', 'May navigate cross-cultural, language, work-status, or network constraints; ask rather than assume which apply.', 'check_user_selected_context_constraints', 'professional_review_for_status_questions', 'immigrant_cross_cultural'),
+    'socially_isolated_founder': ('Socially Isolated Founder', 'support_network_first', 'May have limited founder or professional support; offer optional human support and avoid treating isolation as a diagnosis.', 'identify_optional_support_network', 'check_support_before_high_stakes_steps', 'socially_isolated'),
+}
+
+for _overlay_key, (_label, _style, _description, _route, _safety, _cohort) in _CEO_FOUNDER_OVERLAYS.items():
+    OVERLAY_DEFINITIONS[_overlay_key] = {
+        'label': _label,
+        'support_style': _style,
+        'description': _description,
+        'routing_modifier': _route,
+        'safety_modifier': _safety,
+        'benchmark_cohort_hint': _cohort,
+    }
+
+
+def _overlay_explanation(key: str, definition: Dict[str, Any]) -> Dict[str, str]:
+    """Return a stable evidence-and-action contract for any active overlay."""
+    route = definition.get('routing_modifier')
+    safety = definition.get('safety_modifier')
+    return {
+        'status_label': 'Unclassified' if key == 'unknown_hybrid' else 'Active',
+        'meaning': definition['description'],
+        'impact_on_route': route or 'No route change unless a measured constraint or risk makes it relevant.',
+        'recommended_action': (
+            'Request relevant context only if it affects the next decision; do not infer a founder profile.'
+            if key == 'unknown_hybrid'
+            else route or safety or 'Keep the current route; refresh this context when it changes.'
+        ),
+        'evidence_basis': (
+            'No reliable profile classification signal is available.'
+            if key == 'unknown_hybrid'
+            else f"Explicit intake/profile signal for {key}; see evidence_used for the record-level basis."
+        ),
+    }
+
+
+def _explicit_profile_overlays(raw_intake: Dict[str, Any]) -> List[str]:
+    """Resolve only explicitly supplied founder-type selections; never infer identity."""
+    aliases = {key.replace('_', ' '): key for key in OVERLAY_DEFINITIONS}
+    aliases.update({value['label'].casefold(): key for key, value in OVERLAY_DEFINITIONS.items()})
+    aliases.update({
+        'failed/restart founder': 'failed_restart_founder',
+        'freelancer/solo operator': 'solo_operator',
+        'neurodiverse or non-standard working-style founder': 'nonstandard_working_style_founder',
+        'hybrid/unknown founder type': 'unknown_hybrid',
+    })
+    values: List[Any] = []
+    for field in ('founder_type', 'founder_types', 'founder_profile_types', 'operating_profile_overlays'):
+        value = raw_intake.get(field)
+        if isinstance(value, str):
+            values.append(value)
+        elif isinstance(value, (list, tuple, set)):
+            values.extend(item for item in value if isinstance(item, str))
+    resolved = []
+    for value in values:
+        normalized = ' '.join(value.casefold().replace('_', ' ').split())
+        key = aliases.get(normalized)
+        if key and key not in resolved:
+            resolved.append(key)
+    return resolved
+
 # ---------------------------------------------------------------------------
 # Signal keyword banks
 # ---------------------------------------------------------------------------
@@ -194,6 +279,15 @@ class FounderOperatingMatrixService:
         overlays: List[str] = []
         evidence_used: List[str] = []
 
+        # Structured profile selections are the only basis for the broader CEO
+        # founder-type taxonomy. Free text is deliberately not used to assign
+        # these personal/contextual overlays.
+        for profile_overlay in _explicit_profile_overlays(raw_intake):
+            if profile_overlay == 'unknown_hybrid':
+                continue
+            overlays.append(profile_overlay)
+            evidence_used.append(f'explicit founder profile selection={profile_overlay}')
+
         # ── Detect each overlay ───────────────────────────────────────
         # 1. Side-hustle
         if starting_point == 'side_hustle' or user_type == 'SIDE_HUSTLER':
@@ -244,15 +338,6 @@ class FounderOperatingMatrixService:
             overlays.append('returning_founder')
             evidence_used.append('starting_point=returning')
 
-        # 9. Team venture — not a separate overlay but influences first_time detection
-        is_team = starting_point == 'team_venture'
-
-        # 10. First-time founder (default when no other strong signal and not restart)
-        has_strong_overlay = bool(set(overlays) - {'regulated_sector_founder'})
-        if not has_strong_overlay and 'failed_restart_founder' not in overlays and 'returning_founder' not in overlays:
-            overlays.append('first_time_founder')
-            evidence_used.append('default — no prior experience signal detected')
-
         # Deduplicate while preserving order
         seen = set()
         unique_overlays = []
@@ -261,12 +346,19 @@ class FounderOperatingMatrixService:
                 seen.add(o)
                 unique_overlays.append(o)
 
+        # Missing founder-history evidence is not evidence of being a first-time
+        # founder. Preserve an explicit unclassified state instead.
+        if not unique_overlays:
+            unique_overlays.append('unknown_hybrid')
+
         # Primary = first detected overlay
         primary = unique_overlays[0] if unique_overlays else 'unknown_hybrid'
         secondary = unique_overlays[1:] if len(unique_overlays) > 1 else []
 
         # Determine confidence
-        if len(evidence_used) == 1 and primary == 'first_time_founder':
+        if primary == 'unknown_hybrid' or not evidence_used:
+            confidence = 'LOW'
+        elif len(evidence_used) == 1 and primary == 'first_time_founder':
             confidence = 'LOW'
         elif len(evidence_used) >= 2:
             confidence = 'HIGH'
@@ -342,6 +434,7 @@ class FounderOperatingMatrixService:
                 o: {
                     'label':       OVERLAY_DEFINITIONS[o]['label'],
                     'description': OVERLAY_DEFINITIONS[o]['description'],
+                    **_overlay_explanation(o, OVERLAY_DEFINITIONS[o]),
                 }
                 for o in unique_overlays
                 if o in OVERLAY_DEFINITIONS
@@ -827,6 +920,7 @@ class FounderOperatingMatrixService:
                 'unknown_hybrid': {
                     'label':       defn['label'],
                     'description': defn['description'],
+                    **_overlay_explanation('unknown_hybrid', defn),
                 }
             },
         }

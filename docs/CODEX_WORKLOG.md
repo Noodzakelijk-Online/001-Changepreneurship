@@ -3,13 +3,29 @@
 > Historical, append-only work evidence. Earlier architecture statements,
 > environment limitations, and numeric test totals are point-in-time facts, not
 > the current completion verdict. Current status lives in
-> `GOAL_COMPLETION_MATRIX.md` and the Phase-116 verification ledger.
+> [`CEO_SPEC_AUDIT_2026-10-19.md`](CEO_SPEC_AUDIT_2026-10-19.md) and its linked
+> GitHub issues. `GOAL_COMPLETION_MATRIX.md` and the Phase-116 verification
+> ledger are historical evidence only.
 >
 > Current boundary: `c73e7dd99cbc637279903b442c6bc0fcfbefaad2` and its CI are
-> historical. The final section records the current `0.1.0-rc.2` pre-freeze
-> status; PR #77 remains draft and unmerged. Exact SHA, final whole-candidate
-> reviews, clean-clone verification, exact-head CI, Oracle, and exact
-> containing-commit Graphify evidence must be recorded after freeze and push.
+> historical. The final section records a 2026-10-14 pre-freeze local status;
+> its statement that PR #77 was draft/unmerged was stale. PR #77 merged on
+> 2026-08-20 at `179b90b2f3805a8f420b118f78bff624b371edad`. As checked
+> 2026-10-15, remote `main` is `340b256490c57aa8fbbb17781ccfda9b57acd616`,
+> while this local checkout is detached at `9344cfdeba972fe16908ac1c779d7556637bb0ad`
+> with extensive uncommitted/untracked work. No release-candidate or
+> deployment acceptance is implied by either state.
+
+## Status reconciliation — 2026-10-15
+
+The 2026-10-14 pre-freeze section's PR #77 draft/unmerged wording was stale.
+GitHub confirms it merged on 2026-08-20 at
+`179b90b2f3805a8f420b118f78bff624b371edad`; remote `main` is
+`340b256490c57aa8fbbb17781ccfda9b57acd616`. Branch-protection and rulesets
+APIs return HTTP `403` with the explicit GitHub Pro/public-visibility
+limitation. The local release-candidate status is not resolved by that merge;
+see [`GOAL_COMPLETION_MATRIX.md`](GOAL_COMPLETION_MATRIX.md) and
+[`ROADMAP_AND_BLOCKERS.md`](ROADMAP_AND_BLOCKERS.md).
 
 ## 2026-07-10
 

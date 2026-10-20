@@ -54,7 +54,21 @@ test('keeps pending alerts lower priority and safely dismissible', () => {
   assert.equal(alert.message, 'You have 2 pending platform actions waiting for your review.');
 });
 
+test('ordinary future prerequisite locks stay on the roadmap without a global crisis alert', () => {
+  const phases = [
+    { id: 'self_discovery', order: 1, name: 'Self Discovery', status: 'NOT_STARTED' },
+    { id: 'idea_discovery', order: 2, status: 'BLOCKED', assessment_id: null, lock_reason: 'Complete Self Discovery first' },
+  ];
+  assert.equal(buildAlerts(phases, [], 0, []).length, 0);
+  phases[1].assessment_id = 9;
+  assert.equal(buildAlerts(phases, [], 0, [])[0].type, 'blocker');
+  phases[1].assessment_id = null;
+  phases[1].lock_reason = 'Gate could not be evaluated safely';
+  assert.equal(buildAlerts(phases, [], 0, [])[0].type, 'blocker');
+  assert.equal(buildAlerts(phases, [{ severity: 'HARD_STOP', id: 1 }], 0, [])[0].id, 'blocker_1');
+});
+
 test('announces asynchronously inserted blockers as alerts', () => {
   assert.match(source, /role=\{top\.type === 'blocker' \? 'alert' : 'status'\}/);
-  assert.match(source, /pl-14 pr-4 py-2\.5 md:px-4/);
+  assert.match(source, /px-4 py-2\.5 flex flex-wrap/);
 });

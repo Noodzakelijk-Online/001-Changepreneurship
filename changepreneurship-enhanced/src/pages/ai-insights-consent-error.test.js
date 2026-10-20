@@ -5,7 +5,7 @@ const source = readFileSync(new URL('./AIInsightsPage.jsx', import.meta.url), 'u
 
 assert.match(
   source,
-  /const ConsentRequiredState = \(\{ onGrant, granting, error \}\)/,
+  /const ConsentRequiredState = \(\{ onGrant, granting, error, sensitiveRequired \}\)/,
   'the consent state should receive its mutation error',
 );
 assert.match(
@@ -35,11 +35,22 @@ assert.match(
 );
 assert.match(
   source,
-  /t\(granting \? 'insights\.consent\.enabling' : 'insights\.consent\.enable'\)/,
+  /'insights\.consent\.enablingSensitive'[\s\S]*?'insights\.consent\.enableSensitive'/,
   'the consent grant action should announce its pending state',
 );
 assert.match(
   source,
   /<Button asChild className="min-h-11" variant="ghost"[\s\S]*?<Link to="\/consent-settings">/,
   'the privacy action should be a single accessible link target',
+);
+
+assert.match(
+  source,
+  /setRequiredConsents\([\s\S]*?result\.consentRequired[\s\S]*?SENSITIVE_DATA/,
+  'the page should preserve the exact sensitive-data category returned by the API',
+);
+assert.match(
+  source,
+  /apiService\.post\('\/v1\/consent\/grant', \{ categories \}\)/,
+  'the grant action should grant only the categories the API requested',
 );

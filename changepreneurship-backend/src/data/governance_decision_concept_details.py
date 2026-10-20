@@ -1,0 +1,66 @@
+"""Source-scoped internal context for venture governance and decision rights."""
+
+GOVERNANCE_DECISION_SOURCES = {
+    'oecd_corporate_governance_2023': {
+        'title': 'OECD: G20/OECD Principles of Corporate Governance 2023',
+        'url': 'https://www.oecd.org/en/publications/g20-oecd-principles-of-corporate-governance-2023_ed750b30-en/full-report/component-8.html',
+        'checked_on': '2026-10-14',
+        'access_scope': 'official_international_policy_guidance',
+    },
+}
+
+GOVERNANCE_DECISION_CONCEPT_DETAILS = [
+    {
+        'knowledge_id': 'venture_governance_design',
+        'concept': 'Governance',
+        'index_ids': [
+            'general_management_and_business_fundamentals__governance',
+        ],
+        'definition': 'A declared arrangement for how a venture allocates decision-making, oversight, accountability and review; appropriate structures vary by purpose, stage, ownership, legal form and jurisdiction.',
+        'formula': None,
+        'formula_status': 'not_applicable',
+        'formula_scope': 'No governance-quality, compliance, board-effectiveness or authority score is calculated. Prompts support a human review of the venture-reported design.',
+        'diagnostic_question': 'For each important decision, who proposes it, who is accountable for deciding, who must be consulted, how is it recorded and when can it be challenged or revisited?',
+        'venture_phase': 'governance',
+        'example': 'A small team records that a budget change is proposed by the project owner, decided by the founder role within a stated spending boundary, reviewed monthly and escalated when cash runway may be affected. This is a reported internal design, not proof of legal authority.',
+        'prerequisites': [],
+        'related_concepts': [],
+        'components': ['governance_decisions'],
+        'source_ids': ['oecd_corporate_governance_2023'],
+        'content_version': 1,
+    },
+    {
+        'knowledge_id': 'venture_decision_rights',
+        'concept': 'Decision right',
+        'index_ids': ['general_management_and_business_fundamentals__decision_right'],
+        'definition': 'A venture-reported allocation of who may propose, decide, carry out or review a defined decision, with its boundaries and escalation route; recording it does not grant legal authority.',
+        'formula': None,
+        'formula_status': 'not_applicable',
+        'formula_scope': 'No authority, ownership, fiduciary duty or legal enforceability is inferred from a recorded role or decision boundary.',
+        'diagnostic_question': 'Which role is accountable for this decision, what limit applies, who must be consulted and what condition requires escalation?',
+        'venture_phase': 'governance',
+        'example': 'A role may prepare a supplier-change recommendation while a separate role reports the decision; the record distinguishes the stated process from an executed contract or purchase.',
+        'prerequisites': [],
+        'related_concepts': [],
+        'components': ['governance_decisions'],
+        'source_ids': ['oecd_corporate_governance_2023'],
+        'content_version': 1,
+    },
+    {
+        'knowledge_id': 'venture_startup_governance',
+        'concept': 'Startup governance',
+        'index_ids': ['entrepreneurship_and_venture_building__startup_governance'],
+        'definition': 'Adaptable decision, oversight and accountability practices for a venture as its roles, ownership, risk and organizational complexity evolve; it is not a one-size-fits-all legal structure.',
+        'formula': None,
+        'formula_status': 'not_applicable',
+        'formula_scope': 'No universal stage model, legal entity requirement or readiness score is supplied.',
+        'diagnostic_question': 'Which decision or accountability boundary has become unclear as the venture changes, and what review would resolve it?',
+        'venture_phase': 'evolution',
+        'example': 'As a venture hires its first team members, it reviews spending boundaries and escalation routes without assuming that a particular board or committee is legally required.',
+        'prerequisites': [],
+        'related_concepts': [],
+        'components': ['governance_decisions'],
+        'source_ids': ['oecd_corporate_governance_2023'],
+        'content_version': 1,
+    },
+]

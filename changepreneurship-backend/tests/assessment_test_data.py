@@ -1,5 +1,7 @@
 """Current assessment payload builders shared by API tests."""
 
+from src.services.sector_taxonomy import SECTOR_IDS
+
 
 def _filled_matrix(rows, columns):
     return {
@@ -11,6 +13,8 @@ def _filled_matrix(rows, columns):
 def complete_phase_responses(phase_id, **overrides):
     if phase_id == "idea_discovery":
         responses = {
+            # Phase 2 now requires one canonical sector-family selection.
+            "sector_family": sorted(SECTOR_IDS)[0],
             "passion-work-matrix": _filled_matrix(
                 (
                     "creative-work",

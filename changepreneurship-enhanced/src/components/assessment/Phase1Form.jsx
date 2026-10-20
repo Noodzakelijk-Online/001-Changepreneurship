@@ -1,18 +1,22 @@
 /**
  * Phase1Form — Entrepreneur Discovery
  *
- * Dark-themed multi-step form that:
+ * Guided first-stage form that:
  *  1. Collects venture context + founder readiness data
  *  2. POSTs to /api/v1/phase1/submit → creates FounderReadinessProfile
  *  3. Receives the atomically completed assessment/profile result
  *  4. Shows the resulting route recommendation + readiness summary
  */
 
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router'
-import { CheckCircle, ArrowRight, ChevronRight, AlertTriangle, ShieldAlert, Zap, ClipboardList, Users, RefreshCw } from 'lucide-react'
+import { CheckCircle, Check, ArrowLeft, ArrowRight, ChevronDown, AlertTriangle, ShieldAlert, Zap, ClipboardList, Users, RefreshCw, Cloud, Lightbulb, Clock } from 'lucide-react'
 import { Link } from 'react-router'
+import { useI18n } from '../../contexts/I18nContext.jsx'
+import UnsavedDraftGuard from '../layout/UnsavedDraftGuard.jsx'
 import apiService from '../../services/api'
+import { readinessStatusLabel } from '../../lib/readinessStatus.js'
+import { phase1Progress, phase1ResultDestination, phase1ReviewAnswer } from './phase1GuidedExperience.js'
 import {
   BURNOUT_SIGNAL_OPTIONS,
   LIFE_CHAOS_SIGNAL_OPTIONS,
@@ -102,6 +106,18 @@ const STEPS = [
     ],
   },
   {
+    id: 'experience',
+    title: 'What experience can you build on?',
+    description: 'A practical snapshot helps us suggest a sensible first step. It is not a pass-or-fail score.',
+    type: 'skills-profile',
+  },
+  {
+    id: 'support',
+    title: 'What support or delivery route is already in place?',
+    description: 'Answer yes only when the support is real for this venture. Reported support may still need evidence before it clears a risk.',
+    type: 'skills-support',
+  },
+  {
     id: 'customers',
     title: 'Do you currently have any paying customers?',
     description: 'Answer for this venture or the work that directly became this venture.',
@@ -148,14 +164,12 @@ const STEPS = [
   },
 ]
 
-// ─── Route colours ─────────────────────────────────────────────────────────────
-
-const ROUTE_STYLE = {
-  CONTINUE: { bar: 'bg-emerald-500', badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-  PAUSE:    { bar: 'bg-yellow-500',  badge: 'bg-yellow-500/15  text-yellow-300  border-yellow-500/30'  },
-  STOP:     { bar: 'bg-red-500',     badge: 'bg-red-500/15     text-red-300     border-red-500/30'     },
-  PIVOT:    { bar: 'bg-orange-500',  badge: 'bg-orange-500/15  text-orange-300  border-orange-500/30'  },
-}
+const QUESTION_GROUPS = [
+  { id: 'idea', nl: 'Jouw idee', en: 'Your idea', start: 0, end: 2, icon: Lightbulb },
+  { id: 'capacity', nl: 'Ruimte om te bouwen', en: 'Room to build', start: 3, end: 6, icon: Clock },
+  { id: 'readiness', nl: 'Veilig en haalbaar', en: 'Safe and realistic', start: 7, end: 10, icon: ShieldAlert },
+]
+const ROUTING_TRIGGER_STEPS = new Set(['financial', 'validation', 'legal'])
 
 const WELLBEING_RATINGS = [0, 1, 2, 3, 4, 5]
 
@@ -163,16 +177,16 @@ function RatingGroup({ id, legend, description, value, onChange }) {
   const descriptionId = `${id}-description`
   return (
     <fieldset className="space-y-3" aria-describedby={descriptionId}>
-      <legend className="text-sm font-semibold text-gray-200">{legend}</legend>
-      <p id={descriptionId} className="text-xs leading-relaxed text-gray-400">{description}</p>
+      <legend className="text-sm font-semibold text-foreground">{legend}</legend>
+      <p id={descriptionId} className="text-xs leading-relaxed text-muted-foreground">{description}</p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         {WELLBEING_RATINGS.map(rating => (
           <label
             key={rating}
             className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
               value === rating
-                ? 'border-cyan-500/60 bg-cyan-500/10 text-white'
-                : 'border-white/10 bg-black/20 text-gray-300 hover:border-white/20'
+                ? 'border-primary/60 bg-primary/10 text-foreground'
+                : 'border-border bg-background text-foreground hover:border-border'
             }`}
           >
             <input
@@ -181,7 +195,7 @@ function RatingGroup({ id, legend, description, value, onChange }) {
               value={rating}
               checked={value === rating}
               onChange={() => onChange(rating)}
-              className="h-6 w-6 shrink-0 accent-cyan-500"
+              className="h-6 w-6 shrink-0 accent-primary"
             />
             <span className="font-semibold tabular-nums">{rating}</span>
           </label>
@@ -196,13 +210,13 @@ function SignalCheckboxGroup({ id, legend, description, options, value, onChange
   const answered = Array.isArray(value)
   return (
     <fieldset className="space-y-3" aria-describedby={descriptionId}>
-      <legend className="text-sm font-semibold text-gray-200">{legend}</legend>
-      <p id={descriptionId} className="text-xs leading-relaxed text-gray-400">{description}</p>
+      <legend className="text-sm font-semibold text-foreground">{legend}</legend>
+      <p id={descriptionId} className="text-xs leading-relaxed text-muted-foreground">{description}</p>
       <div className="space-y-2">
         {options.map(option => (
           <label
             key={option.value}
-            className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-gray-300 transition-colors hover:border-white/20"
+            className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:border-border"
           >
             <input
               type="checkbox"
@@ -212,18 +226,18 @@ function SignalCheckboxGroup({ id, legend, description, options, value, onChange
               onChange={event => onChange(
                 updateSignalSelection(value, option.value, event.target.checked),
               )}
-              className="h-6 w-6 shrink-0 accent-cyan-500"
+              className="h-6 w-6 shrink-0 accent-primary"
             />
             <span>{option.label}</span>
           </label>
         ))}
-        <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-cyan-500/30 bg-cyan-500/5 px-3 py-2 text-sm font-medium text-cyan-200 transition-colors hover:border-cyan-500/50">
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-sm font-medium text-primary transition-colors hover:border-primary/50">
           <input
             type="checkbox"
             name={`${id}-none`}
             checked={answered && value.length === 0}
             onChange={event => onChange(markNoSignals(event.target.checked))}
-            className="h-6 w-6 shrink-0 accent-cyan-500"
+            className="h-6 w-6 shrink-0 accent-primary"
           />
           <span>None apply</span>
         </label>
@@ -232,37 +246,93 @@ function SignalCheckboxGroup({ id, legend, description, options, value, onChange
   )
 }
 
+function BooleanQuestionGroup({ id, legend, description, value, onChange }) {
+  return (
+    <fieldset className="space-y-2 border-t border-white/10 pt-4">
+      <legend className="text-sm font-semibold text-gray-200">{legend}</legend>
+      <p className="text-xs text-gray-400">{description}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {[{ value: true, label: 'Yes' }, { value: false, label: 'Not currently' }].map(option => (
+          <label
+            key={String(option.value)}
+            className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm transition-colors ${
+              value === option.value
+                ? 'border-cyan-500/50 bg-cyan-500/8 text-white'
+                : 'border-white/10 bg-black/20 text-gray-300 hover:border-white/20'
+            }`}
+          >
+            <input
+              type="radio"
+              name={id}
+              value={String(option.value)}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+              className="h-6 w-6 shrink-0 accent-cyan-500"
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
 // ─── Result screen ─────────────────────────────────────────────────────────────
 
+const ROUTE_STYLE = {
+  CONTINUE: { badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
+  STABILIZE: { badge: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30' },
+  HARD_STOP: { badge: 'bg-red-500/15 text-red-300 border-red-500/30' },
+  LOW_CAPITAL: { badge: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
+  OPERATIONS_CLEANUP: { badge: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
+  IMPACT_SOCIAL: { badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
+  DEEP_TECH: { badge: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' },
+  DEBT_CONSCIOUS: { badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
+  CORPORATE_TRANSITION: { badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+  ACCELERATE: { badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
+}
+
+const STATUS_COLORS = {
+  Strong: 'text-emerald-400', Adequate: 'text-sky-400', Watch: 'text-yellow-400',
+  'Soft Block': 'text-orange-400', 'Hard Block': 'text-red-400', 'Hard Stop': 'text-red-500',
+}
+
 function ResultScreen({ result, onContinue }) {
-  const route = result?.recommended_route || 'CONTINUE'
-  const style = ROUTE_STYLE[route] || ROUTE_STYLE.CONTINUE
+  const { locale } = useI18n()
+  const nl = locale === 'nl'
   const matrix = result?.founder_matrix || {}
   const dims = matrix.dimensions || result?.dimensions || {}
   const recommendation = matrix.operating_recommendation || result?.ai_narrative?.next_step_explanation || ''
-  const aiNarrative = result?.ai_narrative?.narrative || ''
   const activeBlockers = result?.active_blockers || []
   const firstAction = result?.first_action || null
-
-  const DIM_LABELS = {
-    financial_readiness: 'Financial Readiness',
-    motivation_quality: 'Motivation Quality',
-    time_capacity: 'Time Capacity',
-    founder_market_fit: 'Founder–Market Fit',
-    legal_employment: 'Legal & Employment',
-    financial: 'Financial Readiness',
-    skills_experience: 'Skills & Experience',
-    idea_clarity: 'Idea Clarity',
-    health_energy: 'Energy & Wellbeing',
+  const route = result?.recommended_route || 'CONTINUE'
+  const destination = phase1ResultDestination(result)
+  const style = ROUTE_STYLE[route] || ROUTE_STYLE.CONTINUE
+  const aiNarrative = result?.ai_narrative?.narrative || ''
+  const routeLabels = {
+    CONTINUE: nl ? 'Verder opbouwen' : 'Continue building',
+    STABILIZE: nl ? 'Eerst ruimte creëren' : 'Stabilize first',
+    HARD_STOP: nl ? 'Eerst de blokkades oplossen' : 'Resolve blockers first',
+    LOW_CAPITAL: nl ? 'Opbouwen met beperkt kapitaal' : 'Build with limited capital',
+    OPERATIONS_CLEANUP: nl ? 'Organisatie op orde brengen' : 'Organize operations first',
+    IMPACT_SOCIAL: nl ? 'Maatschappelijke impact' : 'Social impact',
+    DEEP_TECH: nl ? 'Verdieping en technische validatie' : 'Technical validation',
+    DEBT_CONSCIOUS: nl ? 'Rekening houden met schulden' : 'Debt-conscious planning',
+    CORPORATE_TRANSITION: nl ? 'Zorgvuldige overstap' : 'A considered transition',
+    ACCELERATE: nl ? 'Gericht versnellen' : 'Focused acceleration',
   }
-
-  const STATUS_COLORS = {
-    'Strong':      'text-emerald-400',
-    'Adequate':    'text-sky-400',
-    'Watch':       'text-yellow-400',
-    'Soft Block':  'text-orange-400',
-    'Hard Block':  'text-red-400',
-    'Hard Stop':   'text-red-500',
+  const dimensionLabels = {
+    financial_readiness: nl ? 'Financiële ruimte' : 'Financial readiness',
+    financial: nl ? 'Financiële ruimte' : 'Financial readiness',
+    motivation_quality: nl ? 'Motivatie' : 'Motivation',
+    time_capacity: nl ? 'Beschikbare tijd' : 'Time capacity',
+    founder_market_fit: nl ? 'Aansluiting bij de markt' : 'Founder–market fit',
+    founder_idea_fit: nl ? 'Aansluiting bij jouw idee' : 'Founder–idea fit',
+    legal_employment: nl ? 'Juridisch en werk' : 'Legal and employment',
+    skills_experience: nl ? 'Vaardigheden en ervaring' : 'Skills and experience',
+    idea_clarity: nl ? 'Helderheid van je idee' : 'Idea clarity',
+    personal_stability: nl ? 'Persoonlijke omstandigheden' : 'Personal stability',
+    health_energy: nl ? 'Energie en welzijn' : 'Energy and wellbeing',
   }
 
   // Support both nested (founder_matrix.dimensions) and flat (result.dimensions) formats
@@ -286,7 +356,7 @@ function ResultScreen({ result, onContinue }) {
       <div className={`rounded-xl border p-5 ${style.badge}`}>
         <div className="flex items-center gap-3 mb-2">
           <span className={`text-xs font-bold uppercase tracking-widest px-2 py-0.5 rounded border ${style.badge}`}>
-            {route}
+            {routeLabels[route] || route}
           </span>
           <span className="text-white font-semibold text-sm">Recommended Path</span>
         </div>
@@ -326,15 +396,30 @@ function ResultScreen({ result, onContinue }) {
         </div>
       )}
 
+      {result?.compensation_rules?.length > 0 && (
+        <section className="space-y-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4" aria-labelledby="phase1-support-heading">
+          <div>
+            <h3 id="phase1-support-heading" className="text-sm font-semibold text-cyan-200">Support that may help</h3>
+            <p className="mt-1 text-xs leading-relaxed text-gray-400">These factors can shape a safer route. They do not clear a blocker until the listed evidence is reviewed.</p>
+          </div>
+          {result.compensation_rules.slice(0, 4).map(rule => (
+            <div key={rule.rule_id || `${rule.risk_compensated}-${rule.compensator}`} className="border-t border-white/8 pt-3">
+              <p className="text-xs font-medium text-white">{rule.note}</p>
+              {rule.condition && <p className="mt-1 text-xs text-gray-400">Next: {rule.condition}</p>}
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Dimension snapshot */}
       {dimEntries.length > 0 && (
         <div className="bg-white/3 border border-white/5 rounded-xl p-5 space-y-3">
           <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Founder Health Snapshot</h3>
           {dimEntries.map(([key, d]) => (
             <div key={key} className="flex items-center justify-between">
-              <span className="text-sm text-gray-300">{DIM_LABELS[key] || key.replace(/_/g, ' ')}</span>
+              <span className="text-sm text-gray-300">{dimensionLabels[key] || key.replace(/_/g, ' ')}</span>
               <span className={`text-xs font-medium ${STATUS_COLORS[d.status_label] || STATUS_COLORS[d.level] || 'text-gray-400'}`}>
-                {d.status_label || (typeof d.level === 'number' ? ['Strong','Adequate','Watch','Soft Block','Hard Block','Hard Stop'][d.level] : d.level)}
+                {d.status_label || readinessStatusLabel(d.level)}
               </span>
             </div>
           ))}
@@ -385,13 +470,19 @@ function ResultScreen({ result, onContinue }) {
       {/* CTA */}
       <div className="space-y-3">
         <button
-          onClick={onContinue}
+          onClick={() => onContinue(destination)}
           className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-cyan-500 hover:bg-cyan-400 text-black font-bold rounded-xl transition-colors text-sm"
         >
-          Continue to Phase 2: Idea Discovery
+          {destination === '/prepare'
+            ? (nl ? 'Bekijk eerst je voorbereiding' : 'Review your preparation first')
+            : destination === '/dashboard'
+              ? (nl ? 'Open je venture-overzicht' : 'Open your venture overview')
+              : (nl ? 'Verder naar fase 2: Idee ontdekken' : 'Continue to Phase 2: Idea Discovery')}
           <ArrowRight className="w-4 h-4" />
         </button>
-        <p className="text-center text-xs text-gray-600">Phase 2 is now unlocked in your dashboard</p>
+        <p className="text-center text-xs text-gray-600">
+          {nl ? 'Je volgende stap blijft afhankelijk van je routeadvies.' : 'Your next step still depends on your route guidance.'}
+        </p>
       </div>
     </div>
   )
@@ -400,28 +491,28 @@ function ResultScreen({ result, onContinue }) {
 // ─── TASK-15: Routing Decision Inline Card ────────────────────────────────────
 const ROUTE_TYPE_META = {
   STABILIZE: {
-    color: 'text-amber-300',
+    color: 'text-amber-800',
     bg: 'bg-amber-500/10 border-amber-500/25',
     icon: ShieldAlert,
     label: 'Stabilize First',
     cta: { text: 'View Preparation Track', to: '/prepare' },
   },
   VALIDATE: {
-    color: 'text-cyan-300',
-    bg: 'bg-cyan-500/10 border-cyan-500/25',
+    color: 'text-primary',
+    bg: 'bg-primary/10 border-primary/25',
     icon: ClipboardList,
     label: 'Validate Before Continuing',
     cta: null,
   },
   REFER: {
-    color: 'text-orange-300',
-    bg: 'bg-orange-500/10 border-orange-500/25',
+    color: 'text-primary',
+    bg: 'bg-primary/10 border-primary/25',
     icon: Users,
     label: 'Seek Professional Advice',
     cta: null,
   },
   PAUSE: {
-    color: 'text-yellow-300',
+    color: 'text-amber-800',
     bg: 'bg-yellow-500/10 border-yellow-500/25',
     icon: AlertTriangle,
     label: 'Take a Moment',
@@ -430,6 +521,8 @@ const ROUTE_TYPE_META = {
 }
 
 function RoutingDecisionCard({ decision, onDismiss }) {
+  const { locale } = useI18n()
+  const nl = locale === 'nl'
   const actionType = decision.next_action?.type || 'REVIEW_CURRENT_PHASE'
   const meta = ROUTE_TYPE_META[actionType] || null
   if (!meta) return null
@@ -438,216 +531,197 @@ function RoutingDecisionCard({ decision, onDismiss }) {
   const rmsg = decision.reroute_message
 
   return (
-    <div className={`rounded-xl border px-4 py-3 space-y-2 ${meta.bg}`}>
+    <aside className={`cp-phase1-routing rounded-xl border px-4 py-3 space-y-2 ${meta.bg}`} aria-label={nl ? 'Aandachtspunt bij je route' : 'Routing guidance'}>
       <div className="flex items-start gap-2.5">
         <IconComp className={`h-4 w-4 mt-0.5 flex-shrink-0 ${meta.color}`} />
         <div className="flex-1">
           <p className={`text-sm font-semibold ${meta.color}`}>{meta.label}</p>
           {rmsg?.full_text && (
-            <p className="text-xs text-gray-300 mt-1 leading-relaxed">{rmsg.full_text}</p>
+            <p className="text-xs text-foreground mt-1 leading-relaxed">{rmsg.full_text}</p>
           )}
           {rmsg?.unlock_condition && (
-            <p className="text-xs text-gray-400 mt-1">
-              <span className="font-semibold text-gray-300">Unlock condition: </span>
+            <p className="text-xs text-muted-foreground mt-1">
+              <span className="font-semibold text-foreground">Unlock condition: </span>
               {rmsg.unlock_condition}
             </p>
           )}
           <div className="flex items-center gap-3 mt-2.5 flex-wrap">
             {meta.cta && (
               <Link to={meta.cta.to}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 transition-colors ${meta.color}`}>
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg bg-muted hover:bg-muted transition-colors ${meta.color}`}>
                 {meta.cta.text}
               </Link>
             )}
-            <button onClick={onDismiss} className="text-xs text-gray-500 hover:text-gray-300 transition-colors">
-              Continue anyway
+            <button type="button" onClick={onDismiss} className="text-xs text-muted-foreground hover:text-foreground transition-colors">
+              {nl ? 'Verder met de vragen' : 'Continue answering'}
             </button>
+            <p className="cp-phase1-routing-note">{nl ? 'Dit sluit alleen deze melding. Het advies en eventuele toegangsvoorwaarden blijven gelden.' : 'This only closes the message. Guidance and any access requirements remain in effect.'}</p>
           </div>
         </div>
       </div>
-    </div>
+    </aside>
   )
 }
 
-// ─── Main component ────────────────────────────────────────────────────────────
 
 export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
   const navigate = useNavigate()
-
+  const { locale } = useI18n()
+  const nl = locale === 'nl'
   const [step, setStep] = useState(0)
+  const [furthestStep, setFurthestStep] = useState(0)
   const [formData, setFormData] = useState({})
+  const [reviewing, setReviewing] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
   const submissionAttemptRef = useRef(null)
-
-  // TASK-15: PathDecisionEngine routing state
+  const actionInFlight = useRef(false)
+  const savedRef = useRef(false)
+  const headingRef = useRef(null)
+  const previousView = useRef(null)
   const [routingDecision, setRoutingDecision] = useState(null)
   const [routingLoading, setRoutingLoading] = useState(false)
   const [routingDismissed, setRoutingDismissed] = useState(false)
+  const [routingError, setRoutingError] = useState(false)
+  const current = STEPS[step]
+  const totalSteps = STEPS.length
+  const progress = phase1Progress(STEPS, formData)
+  const currentGroup = QUESTION_GROUPS.find(group => step >= group.start && step <= group.end)
+  const stepTitleId = 'phase1-step-' + current.id + '-title'
+  const stepDescriptionId = 'phase1-step-' + current.id + '-description'
+  const busy = loading || routingLoading
+  const hasDraft = Object.keys(formData).length > 0
 
-  // Significant steps that trigger routing evaluation (financial, validation, legal)
-  const ROUTING_TRIGGER_STEPS = new Set(['financial', 'validation', 'legal'])
+  useEffect(() => {
+    const heading = headingRef.current
+    if (!heading) return
+    heading.focus({ preventScroll: true })
+    if (previousView.current) {
+      const bounds = heading.getBoundingClientRect()
+      if (bounds.top < 100 || bounds.bottom > window.innerHeight) heading.scrollIntoView({ block: 'start', behavior: 'instant' })
+    }
+    previousView.current = { step, reviewing }
+  }, [step, reviewing])
 
-  const evaluateRouting = useCallback(async (currentFormData) => {
+  useEffect(() => {
+    if (!hasDraft) return undefined
+    const warnBeforeLeaving = event => {
+      if (savedRef.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warnBeforeLeaving)
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
+  }, [hasDraft])
+
+  const evaluateRouting = useCallback(async currentFormData => {
     setRoutingLoading(true)
+    setRoutingError(false)
     try {
       const res = await apiService.request('/v1/routing/evaluate', {
         method: 'POST',
-        body: JSON.stringify({
-          responses: buildPhase1RoutingResponses(currentFormData),
-          current_phase: 1,
-        }),
+        body: JSON.stringify({ responses: buildPhase1RoutingResponses(currentFormData), current_phase: 1 }),
       })
-      if (res.success && res.data) {
-        // Only surface as a blocking card if it's a genuine reroute (not CONTINUE)
-        const decision = res.data
-        if (decision.is_reroute || (decision.next_action?.type && decision.next_action.type !== 'REVIEW_CURRENT_PHASE')) {
-          setRoutingDecision(decision)
-          setRoutingDismissed(false)
-        }
-      }
+      if (!res.success || !res.data) { setRoutingError(true); return }
+      const decision = res.data
+      if (decision.is_reroute || (decision.next_action?.type && decision.next_action.type !== 'REVIEW_CURRENT_PHASE')) {
+        setRoutingDecision(decision)
+        setRoutingDismissed(false)
+      } else setRoutingDecision(null)
     } catch (_) {
-      // Routing failure is non-blocking — swallow silently
-    } finally {
-      setRoutingLoading(false)
-    }
+      setRoutingError(true)
+    } finally { setRoutingLoading(false) }
   }, [])
 
+  const visitQuestion = index => {
+    if (actionInFlight.current || index < 0 || index > furthestStep || index >= totalSteps) return
+    setReviewing(false)
+    setError(null)
+    setStep(index)
+  }
   async function handleNext() {
-    // Evaluate routing on significant questions
-    if (ROUTING_TRIGGER_STEPS.has(current.id)) {
-      await evaluateRouting(formData)
-    }
-    setStep(s => s + 1)
+    if (actionInFlight.current || !isPhase1StepAnswered(current, formData)) return
+    actionInFlight.current = true
+    setError(null)
+    try {
+      if (ROUTING_TRIGGER_STEPS.has(current.id)) await evaluateRouting(formData)
+      if (step === totalSteps - 1) {
+        if (progress.complete) setReviewing(true)
+        else {
+          setStep(STEPS.findIndex(item => !isPhase1StepAnswered(item, formData)))
+          setError(nl ? 'Vul dit antwoord nog aan voordat je jouw overzicht bekijkt.' : 'Complete this answer before reviewing your summary.')
+        }
+      } else {
+        const nextStep = step + 1
+        setFurthestStep(previous => Math.max(previous, nextStep))
+        setStep(nextStep)
+      }
+    } finally { actionInFlight.current = false }
   }
-
-  const current = STEPS[step]
-  const totalSteps = STEPS.length
-  const progressPct = Math.round(((step + 1) / totalSteps) * 100)
-  const stepTitleId = `phase1-step-${current.id}-title`
-  const stepDescriptionId = `phase1-step-${current.id}-description`
-  const stepOwnsLegend = current.type === 'radio' || current.type === 'boolean-radio'
-
   function handleChange(field, value) {
-    setFormData(prev => ({ ...prev, [field]: value }))
+    if (actionInFlight.current) return
+    setFormData(previous => ({ ...previous, [field]: value }))
   }
-
-  function canProceed() {
-    return isPhase1StepAnswered(current, formData)
-  }
-
   async function handleSubmit() {
+    if (actionInFlight.current || !progress.complete || !reviewing) return
+    actionInFlight.current = true
     setLoading(true)
     setError(null)
-
     try {
       const payload = buildPhase1Payload(formData)
-      const submissionAttempt = resolvePhase1SubmissionAttempt(
-        submissionAttemptRef.current,
-        payload,
-      )
+      const submissionAttempt = resolvePhase1SubmissionAttempt(submissionAttemptRef.current, payload)
       submissionAttemptRef.current = submissionAttempt
       const res = await apiService.request('/v1/phase1/submit', {
         method: 'POST',
         headers: { 'Idempotency-Key': submissionAttempt.idempotencyKey },
         body: JSON.stringify(payload),
       })
-
       if (!res.success) {
-        // A metered request may be blocked before cost is incurred.
-        if (res.requiresCredits) {
-          navigate(res.billingUrl || '/billing')
-          return
-        }
-        throw new Error(res.error || 'Server error')
+        if (res.requiresCredits) { navigate(res.billingUrl || '/billing'); return }
+        throw new Error(res.error || (nl ? 'Opslaan is niet gelukt. Probeer het opnieuw.' : 'Saving failed. Please retry.'))
       }
-
       const data = res.data
+      if (!data || !Number.isInteger(data.profile_id) || data.profile_id < 1) throw new Error(nl ? 'De bevestiging ontbreekt. Probeer opnieuw met dezelfde antwoorden.' : 'The save confirmation is missing. Retry with the same answers.')
       submissionAttemptRef.current = null
-
-      // Phase 1 submit atomically creates the canonical profile and completes
-      // the assessment. Notify state providers only after that request succeeds.
-      window.dispatchEvent(new CustomEvent('cp:phase-complete', {
-        detail: { phase: 'self_discovery' },
-      }))
-
-      if (onSubmitSuccess) {
-        onSubmitSuccess(data)
-      }
+      savedRef.current = true
+      // This endpoint atomically owns profile and assessment completion.
+      window.dispatchEvent(new CustomEvent('cp:phase-complete', { detail: { phase: 'self_discovery' } }))
       setResult(data)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
+      if (onSubmitSuccess) onSubmitSuccess(data)
+    } catch (err) { setError(err.message) }
+    finally { actionInFlight.current = false; setLoading(false) }
   }
 
-  // ── Result screen ──────────────────────────────────────────────────────────
-  if (result) {
-    return (
-      <ResultScreen
-        result={result}
-        onContinue={() => {
-          if (onContinueToNextPhase) {
-            onContinueToNextPhase()
-          } else {
-            navigate('/assessment/idea-discovery')
-          }
-        }}
-      />
-    )
-  }
+  if (result) return <ResultScreen result={result} onContinue={destination => {
+    if (onContinueToNextPhase) onContinueToNextPhase(destination)
+    else navigate(destination)
+  }} />
 
-  // ── Form ───────────────────────────────────────────────────────────────────
-  return (
-    <div className="max-w-2xl mx-auto px-4 py-8 space-y-6" aria-busy={loading || routingLoading}>
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-white mb-1">Entrepreneur Discovery</h1>
-        <p className="text-gray-400 text-sm">
-          Answer honestly — this shapes your recommended path. Step {step + 1} of {totalSteps}.
-        </p>
-      </div>
-
-      {/* Progress bar */}
-      <div className="space-y-1.5">
-        <div className="flex justify-between text-xs text-gray-500">
-          <span>{current.title.split(' ').slice(0, 4).join(' ')}…</span>
-          <span>{progressPct}%</span>
-        </div>
-        <div
-          className="w-full bg-white/5 rounded-full h-1.5"
-          role="progressbar"
-          aria-label="Assessment progress"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={progressPct}
-        >
-          <div
-            className="bg-cyan-500 h-1.5 rounded-full transition-all duration-300"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Step card */}
-      <div className="bg-white/3 border border-white/8 rounded-2xl p-6 space-y-4">
-        {!stepOwnsLegend && (
-          <div>
-            <h2 id={stepTitleId} className="text-lg font-semibold text-white mb-1">{current.title}</h2>
-            <p id={stepDescriptionId} className="text-gray-400 text-sm">{current.description}</p>
-          </div>
-        )}
-
-        {/* Hint box */}
-        {current.hint && (
-          <div className="flex gap-2 bg-cyan-500/5 border border-cyan-500/15 rounded-lg px-4 py-3 text-sm text-cyan-200/80">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-cyan-400" />
-            <span>{current.hint}</span>
-          </div>
-        )}
-
+  return <section className="cp-guided-assessment cp-phase1" aria-label={nl ? 'Jouw vertrekpunt' : 'Your starting point'} aria-busy={busy}>
+    <UnsavedDraftGuard when={() => hasDraft && !savedRef.current} busy={busy} />
+    <div className="cp-guided-workspace">
+      <nav className="cp-guided-section-rail" aria-label={nl ? 'Onderdelen van je vertrekpunt' : 'Starting point sections'}>
+        <p className="cp-guided-rail-heading">{nl ? 'In deze stap' : 'In this step'}</p>
+        {QUESTION_GROUPS.map(group => {
+          const Icon = group.icon
+          const groupProgress = phase1Progress(STEPS.slice(group.start, group.end + 1), formData)
+          return <button className="cp-guided-section-button" type="button" key={group.id} disabled={busy || group.start > furthestStep} aria-current={!reviewing && currentGroup.id === group.id ? 'step' : undefined} onClick={() => visitQuestion(group.start)}><Icon size={19} strokeWidth={1.8} aria-hidden="true" /><span><strong>{nl ? group.nl : group.en}</strong><small>{groupProgress.answered}/{groupProgress.total} {nl ? 'beantwoord' : 'answered'}</small></span>{groupProgress.complete && <Check size={16} aria-hidden="true" />}</button>
+        })}
+        <button type="button" className="cp-guided-section-button" disabled={busy || !progress.complete} aria-current={reviewing ? 'step' : undefined} onClick={() => setReviewing(true)}><ClipboardList size={19} strokeWidth={1.8} aria-hidden="true" /><span><strong>{nl ? 'Controleren' : 'Review'}</strong></span></button>
+      </nav>
+      <div className="cp-guided-section-mobile"><label htmlFor="phase1-section">{nl ? 'Onderdeel' : 'Section'}</label><select id="phase1-section" disabled={busy} value={reviewing ? 'review' : currentGroup.id} onChange={event => event.target.value === 'review' ? setReviewing(true) : visitQuestion(QUESTION_GROUPS.find(group => group.id === event.target.value).start)}>{QUESTION_GROUPS.map(group => <option key={group.id} value={group.id} disabled={group.start > furthestStep}>{nl ? group.nl : group.en}</option>)}<option value="review" disabled={!progress.complete}>{nl ? 'Controleren' : 'Review'}</option></select></div>
+      <div className="cp-guided-question-area">
+        <div className="cp-guided-question-meta"><span>{reviewing ? (nl ? 'Je antwoorden controleren' : 'Review your answers') : (nl ? 'Vraag ' : 'Question ') + (step + 1) + (nl ? ' van ' : ' of ') + totalSteps}</span><span>{progress.answered}/{progress.total} {nl ? 'beantwoord' : 'answered'}</span></div>
+        <div className="cp-phase1-progress" role="progressbar" aria-label={nl ? 'Beantwoorde vragen' : 'Answered questions'} aria-valuemin={0} aria-valuemax={totalSteps} aria-valuenow={progress.answered}><span style={{ width: progress.percent + '%' }} /></div>
+        {reviewing ? <>
+          <h2 className="cp-guided-question-heading" ref={headingRef} tabIndex={-1}>{nl ? 'Klopt dit beeld van jouw situatie?' : 'Does this reflect your situation?'}</h2>
+          <p className="cp-guided-intro">{nl ? 'Controleer je antwoorden. Bij opslaan wordt je profiel bepaald en worden je antwoorden definitief vastgelegd.' : 'Review your answers. Saving creates your profile and stores these answers together.'}</p>
+          <dl className="cp-phase1-review">{STEPS.map((item, index) => <div key={item.id}><dt>{item.title}</dt><dd>{phase1ReviewAnswer(item, formData, locale)}</dd><button className="cp-guided-text-button" type="button" disabled={busy} aria-label={(nl ? 'Wijzig: ' : 'Edit: ') + item.title} onClick={() => visitQuestion(index)}>{nl ? 'Wijzigen' : 'Edit'}</button></div>)}</dl>
+        </> : <>
+          <h2 id={stepTitleId} className="cp-guided-question-heading" ref={headingRef} tabIndex={-1}>{current.title}</h2>
+          <p id={stepDescriptionId} className="cp-guided-intro">{current.description}</p>
+          <fieldset className="cp-phase1-controls" disabled={busy} aria-labelledby={stepTitleId}>
         {/* ── Textarea ── */}
         {current.type === 'textarea' && (
           <textarea
@@ -656,7 +730,7 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
             maxLength={4000}
             aria-labelledby={stepTitleId}
             aria-describedby={stepDescriptionId}
-            className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-colors"
+            className="cp-guided-input"
             placeholder={current.placeholder}
             value={formData[current.field] || ''}
             onChange={e => handleChange(current.field, e.target.value)}
@@ -684,24 +758,24 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
                 onChange={e => handleChange(current.field, Number(e.target.value))}
                 aria-labelledby={stepTitleId}
                 aria-describedby={stepDescriptionId}
-                className="flex-1 accent-cyan-500"
+                className="flex-1 accent-primary"
               />
-              <span className="text-2xl font-bold text-cyan-400 w-16 text-right tabular-nums">
+              <span className="text-2xl font-bold text-primary w-16 text-right tabular-nums">
                 {displayedValue}
-                <span className="text-sm font-normal text-gray-500 ml-0.5">{current.suffix}</span>
+                <span className="text-sm font-normal text-muted-foreground ml-0.5">{current.suffix}</span>
               </span>
             </div>
             {!answered && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2">
-                <p className="text-xs text-cyan-100/80">
-                  Move the slider or confirm the displayed value to record your answer.
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+                <p className="text-xs text-primary">
+                  {nl ? 'Verplaats de schuif of bevestig de getoonde waarde om te antwoorden.' : 'Move the slider or confirm the displayed value to record your answer.'}
                 </p>
                 <button
                   type="button"
                   onClick={() => handleChange(current.field, displayedValue)}
-                  className="min-h-11 rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-200 hover:border-cyan-400"
+                  className="min-h-11 rounded-lg border border-primary/40 px-3 py-2 text-xs font-semibold text-primary hover:border-primary"
                 >
-                  Use {displayedValue}{current.suffix}
+                  {nl ? 'Gebruik' : 'Use'} {displayedValue}{current.suffix}
                 </button>
               </div>
             )}
@@ -709,13 +783,13 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
               )
             })()}
             {current.additionalFields?.map(af => (
-              <fieldset key={af.field} className="space-y-2 border-t border-white/10 pt-4">
-                <legend className="text-sm font-semibold text-gray-200">{af.label}</legend>
+              <fieldset key={af.field} className="space-y-2 border-t border-border pt-4">
+                <legend className="text-sm font-semibold text-foreground">{af.label}</legend>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {af.options.map(option => (
                     <label
                       key={String(option.value)}
-                      className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-gray-300 hover:border-white/20"
+                      className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground hover:border-border"
                     >
                       <input
                         type="radio"
@@ -723,7 +797,7 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
                         value={String(option.value)}
                         checked={formData[af.field] === option.value}
                         onChange={() => handleChange(af.field, option.value)}
-                        className="h-6 w-6 shrink-0 accent-cyan-500"
+                        className="h-6 w-6 shrink-0 accent-primary"
                       />
                       <span>{option.label}</span>
                     </label>
@@ -737,10 +811,9 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
         {/* ── Radio ── */}
         {(current.type === 'radio' || current.type === 'boolean-radio') && (
           <fieldset className="space-y-3" aria-describedby={stepDescriptionId}>
-            <legend id={stepTitleId} className="text-lg font-semibold text-white">
+            <legend className="sr-only">
               {current.title}
             </legend>
-            <p id={stepDescriptionId} className="text-sm text-gray-400">{current.description}</p>
             <div className="space-y-2">
             {current.options.map(opt => {
               const selected = formData[current.field] === opt.value
@@ -749,8 +822,8 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
                   key={opt.value}
                   className={`w-full min-h-12 flex cursor-pointer items-center gap-3 p-3 rounded-xl border text-left transition-all duration-150 text-sm ${
                     selected
-                      ? 'border-cyan-500/50 bg-cyan-500/8 text-white'
-                      : 'border-white/8 bg-black/20 text-gray-400 hover:border-white/15 hover:text-gray-300'
+                      ? 'border-primary/50 bg-primary/8 text-foreground'
+                      : 'border-border bg-background text-muted-foreground hover:border-border hover:text-foreground'
                   }`}
                 >
                   <input
@@ -759,7 +832,7 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
                     value={String(opt.value)}
                     checked={selected}
                     onChange={() => handleChange(current.field, opt.value)}
-                    className="h-6 w-6 shrink-0 accent-cyan-500"
+                    className="h-6 w-6 shrink-0 accent-primary"
                   />
                   <span>{opt.label}</span>
                 </label>
@@ -791,7 +864,7 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
               value={formData.stress_level}
               onChange={value => handleChange('stress_level', value)}
             />
-            <div className="border-t border-white/10 pt-6">
+            <div className="border-t border-border pt-6">
               <RatingGroup
                 id="phase1-energy-level"
                 legend="Current energy level"
@@ -814,7 +887,7 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
               value={formData.burnout_signals}
               onChange={value => handleChange('burnout_signals', value)}
             />
-            <div className="border-t border-white/10 pt-6">
+            <div className="border-t border-border pt-6">
               <SignalCheckboxGroup
                 id="phase1-life-chaos-signals"
                 legend="Life disruptions"
@@ -826,66 +899,98 @@ export default function Phase1Form({ onSubmitSuccess, onContinueToNextPhase }) {
             </div>
           </div>
         )}
-      </div>
 
-      {/* Error */}
-      {error && (
-        <div role="alert" className="flex gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-sm text-red-300">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* TASK-15: Inline routing decision card */}
-      {routingDecision && !routingDismissed && (
-        <RoutingDecisionCard
-          decision={routingDecision}
-          onDismiss={() => setRoutingDismissed(true)}
-        />
-      )}
-
-      {/* Navigation */}
-      <div className="flex items-center justify-between pt-1">
-        <button
-          onClick={() => setStep(s => s - 1)}
-          disabled={step === 0}
-          className="px-4 py-2 text-sm text-gray-500 hover:text-gray-300 disabled:opacity-0 disabled:pointer-events-none transition-colors"
-        >
-          ← Back
-        </button>
-
-        {step < totalSteps - 1 ? (
-          <button
-            onClick={handleNext}
-            disabled={!canProceed() || routingLoading}
-            className="flex items-center gap-1.5 px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-black text-sm font-semibold rounded-xl disabled:opacity-30 disabled:pointer-events-none transition-colors"
-          >
-            {routingLoading ? (
-              <><RefreshCw className="w-4 h-4 animate-spin" /> Checking…</>
-            ) : (
-              <>Continue <ChevronRight className="w-4 h-4" /></>
-            )}
-          </button>
-        ) : (
-          <button
-            onClick={handleSubmit}
-            disabled={loading || !canProceed()}
-            className="flex items-center gap-1.5 px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-black text-sm font-semibold rounded-xl disabled:opacity-30 disabled:pointer-events-none transition-colors"
-          >
-            {loading ? (
-              <>
-                <span className="inline-block animate-spin w-4 h-4 border-2 border-black/30 border-t-black rounded-full" />
-                Analysing...
-              </>
-            ) : (
-              <>
-                See My Results
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
+        {current.type === 'skills-profile' && (
+          <div className="space-y-6" aria-labelledby={stepTitleId}>
+            <RatingGroup
+              id="phase1-domain-skill-level"
+              legend="How confident are you doing the core work this venture needs?"
+              description="0 means you have little experience with it today. 5 means you can do it independently and reliably."
+              value={formData.domain_skill_level}
+              onChange={value => handleChange('domain_skill_level', value)}
+            />
+            <div className="space-y-3 border-t border-white/10 pt-6">
+              <label htmlFor="phase1-relevant-experience-years" className="text-sm font-semibold text-gray-200">
+                Years of relevant experience in this field
+              </label>
+              <p className="text-xs text-gray-400">Count work, study, or hands-on experience that directly relates to the venture.</p>
+              <div className="flex items-center gap-4">
+                <input
+                  id="phase1-relevant-experience-years"
+                  type="range"
+                  min="0"
+                  max="30"
+                  step="1"
+                  value={Number.isInteger(formData.relevant_experience_years) ? formData.relevant_experience_years : 0}
+                  onChange={event => handleChange('relevant_experience_years', Number(event.target.value))}
+                  aria-describedby="phase1-experience-confirmation"
+                  className="flex-1 accent-cyan-500"
+                />
+                <span className="w-20 text-right text-xl font-bold tabular-nums text-cyan-400">
+                  {Number.isInteger(formData.relevant_experience_years) ? formData.relevant_experience_years : 0} yr
+                </span>
+              </div>
+              {!Number.isInteger(formData.relevant_experience_years) && (
+                <button
+                  id="phase1-experience-confirmation"
+                  type="button"
+                  onClick={() => handleChange('relevant_experience_years', 0)}
+                  className="min-h-11 rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-200 hover:border-cyan-400"
+                >
+                  Confirm 0 years
+                </button>
+              )}
+            </div>
+            <BooleanQuestionGroup
+              id="phase1-execution-history"
+              legend="Have you completed a similar project before?"
+              description="A completed project can show practical execution experience, even if it was not a business."
+              value={formData.execution_history}
+              onChange={value => handleChange('execution_history', value)}
+            />
+          </div>
         )}
+
+        {current.type === 'skills-support' && (
+          <div className="space-y-1" aria-labelledby={stepTitleId}>
+            <BooleanQuestionGroup
+              id="phase1-relevant-mentor"
+              legend="Do you have an actively involved mentor or adviser with relevant experience?"
+              description="Count someone who is already advising this venture, not a contact you might approach."
+              value={formData.has_relevant_mentor}
+              onChange={value => handleChange('has_relevant_mentor', value)}
+            />
+            <BooleanQuestionGroup
+              id="phase1-technical-cofounder"
+              legend="Is a technical co-founder or partner committed to this venture?"
+              description="A possible future collaborator does not count as committed support."
+              value={formData.has_technical_cofounder}
+              onChange={value => handleChange('has_technical_cofounder', value)}
+            />
+            <BooleanQuestionGroup
+              id="phase1-nocode-route"
+              legend="Will your first test use a manual or no-code route instead of custom development?"
+              description="This can reduce early technical exposure; it does not approve custom development or sensitive-data handling."
+              value={formData.using_nocode_tools}
+              onChange={value => handleChange('using_nocode_tools', value)}
+            />
+          </div>
+        )}
+          </fieldset>
+          {current.hint && <details className="cp-guided-help" key={current.id + '-hint'}><summary><ChevronDown size={18} aria-hidden="true" />{nl ? 'Waarom vragen we dit?' : 'Why do we ask this?'}</summary><p>{current.hint}</p></details>}
+          <details className="cp-guided-question-jump"><summary>{nl ? 'Een eerder antwoord bekijken' : 'Review an earlier answer'}</summary><div>{STEPS.map((item, index) => <button className="cp-guided-question-number" type="button" key={item.id} disabled={busy || index > furthestStep} aria-current={index === step ? 'step' : undefined} aria-label={(nl ? 'Vraag ' : 'Question ') + (index + 1) + ': ' + item.title} onClick={() => visitQuestion(index)}>{isPhase1StepAnswered(item, formData) ? <Check size={17} aria-hidden="true" /> : index + 1}</button>)}</div></details>
+        </>}
+        {routingLoading && <p role="status" className="cp-phase1-routing-status"><RefreshCw size={17} className="animate-spin" aria-hidden="true" />{nl ? 'We controleren welke route bij je antwoorden past…' : 'Checking which route fits your answers…'}</p>}
+        {routingError && <p role="status" className="cp-phase1-routing-status"><AlertTriangle size={18} aria-hidden="true" />{nl ? 'Het tussentijdse routeadvies is nu niet beschikbaar. Je kunt de vragen verder invullen; je antwoorden zijn nog niet definitief opgeslagen.' : 'The interim routing advice is unavailable. You can keep answering; your answers are not yet finally saved.'}</p>}
+        {routingDecision && !routingDismissed && <RoutingDecisionCard decision={routingDecision} onDismiss={() => setRoutingDismissed(true)} />}
+        {error && <div role="alert" className="cp-phase1-error"><AlertTriangle size={20} aria-hidden="true" /><p>{error}</p></div>}
       </div>
+      <footer className="cp-guided-footer">
+        <div className="cp-guided-save-area"><div className="cp-guided-save"><Cloud size={24} aria-hidden="true" /><div><strong>{loading ? (nl ? 'Bezig met opslaan' : 'Saving') : (nl ? 'Nog niet definitief opgeslagen' : 'Not finally saved yet')}</strong><p role="status">{loading ? (nl ? 'Je antwoorden en profiel worden samen verwerkt.' : 'Your answers and profile are being processed together.') : (nl ? 'Je antwoorden blijven hier staan. We slaan ze na jouw controle op.' : 'Your answers stay here. We save them after your review.')}</p></div></div>{!reviewing && !isPhase1StepAnswered(current, formData) && <p id="phase1-required" className="cp-guided-blocked">{nl ? 'Beantwoord deze vraag voordat je verdergaat.' : 'Answer this question before continuing.'}</p>}</div>
+        <div className="cp-guided-navigation"><button className="cp-guided-button cp-guided-button-secondary" type="button" disabled={busy || (!reviewing && step === 0)} onClick={() => reviewing ? setReviewing(false) : visitQuestion(step - 1)}><ArrowLeft size={18} aria-hidden="true" />{nl ? 'Vorige' : 'Previous'}</button>
+          {reviewing ? <button type="button" className="cp-guided-button cp-guided-button-primary" onClick={handleSubmit} disabled={busy || !progress.complete} aria-busy={loading}>{loading ? (nl ? 'Opslaan…' : 'Saving…') : error ? (nl ? 'Opnieuw opslaan' : 'Retry saving') : (nl ? 'Opslaan en mijn route bekijken' : 'Save and view my route')}{loading ? <RefreshCw size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}</button> : <button type="button" className="cp-guided-button cp-guided-button-primary" onClick={handleNext} disabled={busy || !isPhase1StepAnswered(current, formData)} aria-describedby={!isPhase1StepAnswered(current, formData) ? 'phase1-required' : undefined}>{routingLoading ? (nl ? 'Controleren…' : 'Checking…') : step === totalSteps - 1 ? (nl ? 'Controleer mijn antwoorden' : 'Review my answers') : (nl ? 'Volgende vraag' : 'Next question')}{routingLoading ? <RefreshCw size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}</button>}
+        </div>
+      </footer>
     </div>
-  )
+  </section>
 }

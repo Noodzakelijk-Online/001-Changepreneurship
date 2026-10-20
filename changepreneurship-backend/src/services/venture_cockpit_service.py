@@ -1,9 +1,9 @@
 """
-VentureCockpitService — P3-1
+VentureCockpitService — P3-1 shared snapshot helper
 ==============================
 Builds the CEO-grade cockpit snapshot from canonical backend sources.
 
-GET /api/v1/venture/cockpit
+Used by deliverable readiness checks; no public cockpit HTTP route is registered.
 
 Returns a structured view designed for 30-second situational awareness:
   - current state (phase, mode)

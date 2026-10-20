@@ -37,13 +37,28 @@ def _user(name, *, authenticated=False):
     return user, {"Authorization": f"Bearer {token}"}
 
 
-def _assert_collection_page(client, headers, path, collection_key, expected_ids):
+def _assert_collection_page(
+    client,
+    headers,
+    path,
+    collection_key,
+    expected_ids,
+    *,
+    pagination_key=None,
+):
+    def nested(payload, key):
+        for part in key.split("."):
+            payload = payload[part]
+        return payload
+
     first = client.get(f"{path}?per_page=2", headers=headers)
     assert first.status_code == 200
     assert first.json["success"] is True
-    assert [row["id"] for row in first.json[collection_key]] == expected_ids[:2]
+    first_collection = nested(first.json, collection_key)
+    first_page = first.json[pagination_key] if pagination_key else first.json
+    assert [row["id"] for row in first_collection] == expected_ids[:2]
     assert {
-        key: first.json[key]
+        key: first_page[key]
         for key in (
             "count",
             "page",
@@ -63,15 +78,17 @@ def _assert_collection_page(client, headers, path, collection_key, expected_ids)
 
     final = client.get(f"{path}?page=99&per_page=2", headers=headers)
     assert final.status_code == 200
-    assert [row["id"] for row in final.json[collection_key]] == expected_ids[2:]
-    assert final.json["page"] == 2
-    assert final.json["has_next"] is False
-    assert final.json["has_previous"] is True
+    final_page = final.json[pagination_key] if pagination_key else final.json
+    assert [row["id"] for row in nested(final.json, collection_key)] == expected_ids[2:]
+    assert final_page["page"] == 2
+    assert final_page["has_next"] is False
+    assert final_page["has_previous"] is True
 
     capped = client.get(f"{path}?per_page=1000", headers=headers)
     assert capped.status_code == 200
-    assert capped.json["per_page"] == 100
-    assert [row["id"] for row in capped.json[collection_key]] == expected_ids
+    capped_page = capped.json[pagination_key] if pagination_key else capped.json
+    assert capped_page["per_page"] == 100
+    assert [row["id"] for row in nested(capped.json, collection_key)] == expected_ids
 
 
 def test_mvp_infrastructure_collections_are_owner_scoped_bounded_and_stable(
@@ -171,8 +188,9 @@ def test_mvp_infrastructure_collections_are_owner_scoped_bounded_and_stable(
             ),
             (
                 "/api/mvp/actions",
-                "actions",
+                "legacy_history.actions",
                 sorted((row.id for row in actions), reverse=True),
+                "legacy_history",
             ),
             (
                 "/api/mvp/external-connections",
@@ -186,9 +204,15 @@ def test_mvp_infrastructure_collections_are_owner_scoped_bounded_and_stable(
             ),
         ]
 
-    for path, collection_key, expected_ids in routes:
+    for route in routes:
+        path, collection_key, expected_ids, *pagination = route
         _assert_collection_page(
-            client, headers, path, collection_key, expected_ids
+            client,
+            headers,
+            path,
+            collection_key,
+            expected_ids,
+            pagination_key=pagination[0] if pagination else None,
         )
 
 

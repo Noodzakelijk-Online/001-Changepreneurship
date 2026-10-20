@@ -712,6 +712,13 @@ class CompleteUserGenerator:
                 'title': f'Fixture {question_id}',
                 'description': 'Deterministic complete-user fixture entry.',
             }]
+        if kind == 'venture_financial_model':
+            return {
+                field: 0
+                for field in contract['fields']
+            }
+        if kind == 'risk_register':
+            return []
         raise ValueError(f'Unsupported active questionnaire contract: {kind}')
 
     def _replace_with_current_questionnaire_responses(self, user_id):

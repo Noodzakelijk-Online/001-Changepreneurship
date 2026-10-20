@@ -18,7 +18,7 @@ def test_phase1_rule_failure_does_not_leak_response_or_log_detail(
     monkeypatch.setattr(
         phase1._rule_engine,
         'evaluate_all',
-        lambda _data: (_ for _ in ()).throw(RuntimeError(private_detail)),
+        lambda _data, **_kwargs: (_ for _ in ()).throw(RuntimeError(private_detail)),
     )
     monkeypatch.setattr(phase1, 'lock_user_rows_for_update', lambda *_args: None)
     monkeypatch.setattr(

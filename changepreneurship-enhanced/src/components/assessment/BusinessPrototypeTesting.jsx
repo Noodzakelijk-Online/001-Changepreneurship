@@ -1,37 +1,18 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { BUSINESS_PROTOTYPE_TESTING_QUESTIONS } from "./ComprehensiveQuestionBank.jsx";
-import { Rocket, Target, Wrench, Wallet, Users, UserCheck, Sparkles, Loader2, AlertTriangle, Gauge } from "lucide-react";
+import { Rocket, Target, Wrench, Wallet, Users, UserCheck, Loader2, AlertTriangle, Gauge } from "lucide-react";
 import { useAssessment } from "../../contexts/AssessmentContext";
 import { useNavigate } from "react-router";
 import AssessmentShell from "./AssessmentShell";
-import { USER_PROFILE_TYPES } from "../../contexts/AdaptiveAssessmentEngine";
+import ProfileDetectionBadge from './AdaptiveProfileDisclosure.jsx'
 import usePhaseDeliverable from "../../hooks/usePhaseDeliverable";
 
-const PROFILE_DISPLAY = {
-  [USER_PROFILE_TYPES.BEGINNER_ENTREPRENEUR]:    { label: 'First-Time Founder',      color: 'text-cyan-400',   bg: 'bg-cyan-500/10 border-cyan-500/30' },
-  [USER_PROFILE_TYPES.EXPERIENCED_PROFESSIONAL]: { label: 'Experienced Professional', color: 'text-indigo-400', bg: 'bg-indigo-500/10 border-indigo-500/30' },
-  [USER_PROFILE_TYPES.SERIAL_ENTREPRENEUR]:      { label: 'Serial Entrepreneur',      color: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/30' },
-  [USER_PROFILE_TYPES.INDUSTRY_SPECIALIST]:      { label: 'Industry Specialist',      color: 'text-amber-400',  bg: 'bg-amber-500/10 border-amber-500/30' },
-  [USER_PROFILE_TYPES.CREATIVE_INNOVATOR]:       { label: 'Creative Innovator',       color: 'text-pink-400',   bg: 'bg-pink-500/10 border-pink-500/30' },
-}
-
-const ProfileDetectionBadge = ({ profileType, confidence }) => {
-  if (!profileType) return null
-  const cfg = PROFILE_DISPLAY[profileType] || { label: profileType, color: 'text-gray-400', bg: 'bg-gray-800 border-gray-700' }
-  return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium ${cfg.bg} ${cfg.color}`}>
-      <Sparkles className="h-3 w-3 flex-shrink-0" />
-      <span>Profile detected: <strong>{cfg.label}</strong></span>
-      {confidence >= 0.7 && <span className="opacity-60">({Math.round(confidence * 100)}%)</span>}
-    </div>
-  )
-}
 
 const SIGNAL_COLOR = {
-  STRONG: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
-  MODERATE: 'text-cyan-400 border-cyan-500/30 bg-cyan-500/10',
-  WEAK: 'text-amber-400 border-amber-500/30 bg-amber-500/10',
-  NONE: 'text-red-400 border-red-500/30 bg-red-500/10',
+  STRONG: 'text-emerald-700 border-emerald-500/30 bg-emerald-500/10',
+  MODERATE: 'text-primary border-primary/30 bg-primary/10',
+  WEAK: 'text-amber-800 border-amber-500/30 bg-amber-500/10',
+  NONE: 'text-red-700 border-red-500/30 bg-red-500/10',
 }
 
 const SECTION_ICONS = {
@@ -46,8 +27,8 @@ const SECTION_ICONS = {
 const ReportResultPanel = ({ status, deliverable, error, retry }) => {
   if (status === 'loading' || status === 'generating') {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-4 py-16 text-gray-400">
-        <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />
+      <div className="flex-1 flex flex-col items-center justify-center gap-4 py-16 text-muted-foreground">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
         <p className="text-sm">{status === 'generating' ? 'Generating your Business Prototype Test Report…' : 'Loading…'}</p>
       </div>
     )
@@ -55,9 +36,9 @@ const ReportResultPanel = ({ status, deliverable, error, retry }) => {
   if (status === 'error') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-4 py-16 text-center">
-        <AlertTriangle className="h-8 w-8 text-amber-400" />
-        <p className="text-sm text-gray-400 max-w-sm">{error || 'Could not generate your result yet.'}</p>
-        <button type="button" onClick={retry} className="text-xs text-cyan-400 hover:text-cyan-300 underline">
+        <AlertTriangle className="h-8 w-8 text-amber-800" />
+        <p className="text-sm text-muted-foreground max-w-sm">{error || 'Could not generate your result yet.'}</p>
+        <button type="button" onClick={retry} className="text-xs text-primary hover:text-primary underline">
           Try again
         </button>
       </div>
@@ -73,26 +54,26 @@ const ReportResultPanel = ({ status, deliverable, error, retry }) => {
           <Gauge className="h-4 w-4" />
           Scale Readiness: {signal} ({deliverable.scale_score ?? '—'}/100)
         </div>
-        <h2 className="text-xl font-bold text-white mb-1">Business Prototype Test Report</h2>
-        <p className="text-gray-500 text-sm">{deliverable.recommended_mode}</p>
+        <h2 className="text-xl font-bold text-foreground mb-1">Business Prototype Test Report</h2>
+        <p className="text-muted-foreground text-sm">{deliverable.recommended_mode}</p>
       </div>
-      <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-5 space-y-4">
+      <div className="bg-card border border-border rounded-xl p-5 space-y-4">
         {Array.isArray(deliverable.what_worked) && deliverable.what_worked.length > 0 && (
           <div>
-            <p className="text-xs uppercase tracking-wide text-gray-500 mb-1.5">What worked</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1.5">What worked</p>
             <ul className="space-y-1">
               {deliverable.what_worked.map((w, i) => (
-                <li key={i} className="text-sm text-emerald-300/90">• {w}</li>
+                <li key={i} className="text-sm text-emerald-700">• {w}</li>
               ))}
             </ul>
           </div>
         )}
         {Array.isArray(deliverable.what_broke) && deliverable.what_broke.length > 0 && (
           <div>
-            <p className="text-xs uppercase tracking-wide text-gray-500 mb-1.5">What broke</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1.5">What broke</p>
             <ul className="space-y-1">
               {deliverable.what_broke.map((w, i) => (
-                <li key={i} className="text-sm text-amber-300/90 flex items-start gap-2">
+                <li key={i} className="text-sm text-amber-800 flex items-start gap-2">
                   <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
                   {w}
                 </li>
@@ -102,10 +83,10 @@ const ReportResultPanel = ({ status, deliverable, error, retry }) => {
         )}
         {Array.isArray(deliverable.next_90_day_plan) && deliverable.next_90_day_plan.length > 0 && (
           <div>
-            <p className="text-xs uppercase tracking-wide text-gray-500 mb-1.5">Next 90 days</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1.5">Next 90 days</p>
             <ul className="space-y-1">
               {deliverable.next_90_day_plan.map((w, i) => (
-                <li key={i} className="text-sm text-gray-300">{i + 1}. {w}</li>
+                <li key={i} className="text-sm text-foreground">{i + 1}. {w}</li>
               ))}
             </ul>
           </div>

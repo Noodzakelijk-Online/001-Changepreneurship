@@ -1,5 +1,42 @@
 # Supply-Chain And Dependency Review
 
+**Latest local dependency review:** 2026-09-19
+
+## Current local candidate
+
+The fresh advisory queries identified the pinned Nano ID 3.3.17, pypdf 6.15.0
+and pip 26.1.2. The candidate now pins Nano ID **3.3.18**, pypdf **6.16.1** and
+pip **26.2.1**. Package declarations, the frontend lockfile, Python constraints,
+Docker builds, Render build commands and CI installation commands are aligned.
+The backend runtime also installs the patched pip from its offline wheelhouse;
+upgrading only the separate wheel-builder stage would not update runtime pip.
+
+The fresh frontend production and complete-graph audits, Playwright npm audit
+and Python constraints audit report **no known vulnerabilities**. These are
+point-in-time dependency-advisory checks, not a new container/OS scan, license
+acceptance, proof of exploit absence or a published release.
+
+The actual PostCSS build-tool caller uses a fixed six-character non-secure ID;
+no founder-controlled custom-generator call was found. The Nano ID dependency
+finding is therefore not a demonstrated remote application exploit. The
+[upstream patch](https://github.com/ai/nanoid/commit/e10f8d4) addresses the residual
+native async generator case. A new frontend regression follows the real
+Vite/PostCSS dependency resolution, checks the patched version, and exercises
+zero-size and ordinary Node generator behavior; it does not pretend to test a
+React Native application.
+
+Authenticated PDF uploads do reach `PdfReader` and `page.extract_text()` inside
+the application's scanner, size, page and decoded-content limits. That is
+relevant to the [upstream XForm extraction advisory](https://github.com/py-pdf/pypdf/security/advisories/GHSA-763m-79hh-57f2).
+No application outline-reading or PDF-writing path was found, and no working
+application exploit was demonstrated. Existing real valid/hostile PDF tests
+remain required because the extraction guard uses private pypdf helpers.
+The [pip correction](https://pip.pypa.io/en/stable/news/#v26-2) concerns package
+installation from a malicious index, not a founder upload-to-pip path.
+
+Use [the release plan](PRODUCT_RELEASE_PLAN.md) for the final containing-candidate
+test results and remaining release gates. Existing image findings below are
+historical and must not be carried forward as current image-scan evidence.
 **Review date:** 2026-10-20
 
 The dependency and image results below are retained as dated historical
@@ -9,7 +46,7 @@ this candidate.
 
 ## Dated Dependency Results
 
-The numerical image findings below retain the 2026-07-30 reference. Current
+The numerical image findings below retain the 2026-07-30 reference. Earlier
 dependency evidence is exact-head GitHub Actions at
 `3b09d49d881202f0ce5d2ddd891d9d6c1895ac8b`: CI `31232727902` and
 License/SBOM `31232727899` both passed their locked dependency audits.
@@ -26,10 +63,12 @@ License/SBOM `31232727899` both passed their locked dependency audits.
 - The frontend's complete development dependency graph initially reported 25
   advisories. The dated remediated lockfile reported **0 vulnerabilities** in
   both the production and complete development graphs.
-- At the 2026-08-08 review, the backend runtime and test graphs resolved through
-  the same universal Python 3.12 constraints file. The reviewed
-  `Flask-Limiter==3.9.2` release was wheel-backed, so that historical compliance
-  inventory retained its binary-only gate.
+- The backend runtime and test graphs resolve through the same universal Python
+  3.12 constraints file. The current local candidate uses
+  `Flask-Limiter==4.1.1`; its application tests and binary-only runtime package
+  installation passed in an isolated Python 3.12 container. Exact-head hosted
+  CI is currently unavailable, and the historical compliance-artifact results
+  below do not cover this dependency revision.
 
 ## Historical Partial Container Verification
 

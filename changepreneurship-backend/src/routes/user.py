@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
 from datetime import datetime
+import math
 from src.models.assessment import User, db
 from src.utils.auth import verify_session_token
 
@@ -98,7 +99,10 @@ def get_runway():
     if not profile:
         return jsonify({'runway': None}), 200
 
-    snapshot = (profile.raw_ai_analysis or {}).get('runway_snapshot') if profile.raw_ai_analysis else None
+    raw = profile.raw_ai_analysis
+    snapshot = raw.get('runway_snapshot') if isinstance(raw, dict) else None
+    if not isinstance(snapshot, dict):
+        snapshot = None
     return jsonify({
         'financial_readiness_score': profile.financial_readiness_score,
         'financial_readiness_level': profile.financial_readiness_level,
@@ -123,17 +127,27 @@ def update_runway():
         return jsonify(error), status_code
 
     data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Expected a JSON object'}), 422
+    if any(isinstance(data.get(field), bool) for field in ('current_savings', 'monthly_expenses')):
+        return jsonify({'error': 'current_savings, monthly_expenses must be numbers'}), 422
+    if not isinstance(data.get('has_income', False), bool):
+        return jsonify({'error': 'has_income must be a boolean'}), 422
     try:
-        savings = float(data.get('current_savings', 0) or 0)
-        expenses = float(data.get('monthly_expenses', 0) or 0)
-        has_income = bool(data.get('has_income', False))
-    except (TypeError, ValueError):
+        savings = float(data['current_savings'])
+        expenses = float(data['monthly_expenses'])
+        has_income = data.get('has_income', False)
+    except (KeyError, TypeError, ValueError, OverflowError):
         return jsonify({'error': 'current_savings, monthly_expenses must be numbers'}), 422
 
-    if expenses <= 0:
+    if not math.isfinite(savings) or savings < 0:
+        return jsonify({'error': 'current_savings must be finite and >= 0'}), 422
+    if not math.isfinite(expenses) or expenses <= 0:
         return jsonify({'error': 'monthly_expenses must be > 0'}), 422
 
     runway_months = round(savings / expenses, 1)
+    if not math.isfinite(runway_months):
+        return jsonify({'error': 'Calculated runway must be finite'}), 422
 
     # Recalculate financial readiness using rule engine
     from src.models.founder_profile import FounderReadinessProfile
@@ -155,9 +169,13 @@ def update_runway():
     if not profile:
         return jsonify({'error': 'Complete Phase 1 first to enable runway tracking.'}), 404
 
+    if profile.raw_ai_analysis is not None and not isinstance(profile.raw_ai_analysis, dict):
+        return jsonify({'error': 'Existing profile analysis needs review before updating runway.'}), 422
+
     profile.financial_readiness_score = dim.score
     profile.financial_readiness_level = dim.level
-    existing_raw = profile.raw_ai_analysis or {}
+    # A fresh dict is required: this is plain SQLAlchemy JSON, not MutableDict.
+    existing_raw = dict(profile.raw_ai_analysis or {})
     existing_raw['runway_snapshot'] = {
         'current_savings': savings,
         'monthly_expenses': expenses,

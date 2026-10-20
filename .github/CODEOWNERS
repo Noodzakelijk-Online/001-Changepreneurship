@@ -1,0 +1,17 @@
+# Security-sensitive code and build paths require review from a project maintainer.
+/changepreneurship-backend/ @Robert-Velhorst @nikolaops
+/changepreneurship-enhanced/ @Robert-Velhorst @nikolaops
+/.github/workflows/ @Robert-Velhorst @nikolaops
+
+# Keep sensitive backend domains explicit for discoverability and future policy changes.
+/changepreneurship-backend/src/routes/billing.py @Robert-Velhorst @nikolaops
+/changepreneurship-backend/src/routes/auth.py @Robert-Velhorst @nikolaops
+/changepreneurship-backend/src/routes/safety.py @Robert-Velhorst @nikolaops
+/changepreneurship-backend/src/routes/privacy.py @Robert-Velhorst @nikolaops
+/changepreneurship-backend/src/models/data_consent_log.py @Robert-Velhorst @nikolaops
+/changepreneurship-backend/src/services/data_privacy_service.py @Robert-Velhorst @nikolaops
+/changepreneurship-backend/src/services/data_retention_service.py @Robert-Velhorst @nikolaops
+
+# Governance policy and review checklists use the same maintainer review path.
+/CONTRIBUTING.md @Robert-Velhorst @nikolaops
+/.github/PULL_REQUEST_TEMPLATE.md @Robert-Velhorst @nikolaops

@@ -11,7 +11,7 @@ from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 from src.models.assessment import db
-from src.models.mvp_infrastructure import FounderReadinessProfile, UserAction
+from src.models.mvp_infrastructure import UserAction, VentureReadinessSnapshot
 from src.models.mvp_logic import (
     ActionOutcome,
     BenchmarkEvent,
@@ -31,7 +31,7 @@ from src.services.mvp_policies import (
     FounderTypeClassifier,
     OutcomeService,
     PermissionPolicyService,
-    ProfessionalReviewService,
+    ProfessionalReviewRequirementService,
     SpendingCapService,
     UserFitClassifier,
     venture_record_id_for,
@@ -60,11 +60,11 @@ _SPENDING_CAP_ERRORS = frozenset({
 })
 _PROFESSIONAL_REVIEW_ERRORS = frozenset({
     "text must be a string",
-    f"text must be at most {ProfessionalReviewService.MAX_TEXT_LENGTH} characters",
+    f"text must be at most {ProfessionalReviewRequirementService.MAX_TEXT_LENGTH} characters",
     "action_type must be a string",
     (
         "action_type must be at most "
-        f"{ProfessionalReviewService.MAX_ACTION_TYPE_LENGTH} characters"
+        f"{ProfessionalReviewRequirementService.MAX_ACTION_TYPE_LENGTH} characters"
     ),
 })
 _CONNECTION_MODE_ERRORS = frozenset({
@@ -351,7 +351,7 @@ def classify_founder_type():
     venture_id, error_response = _owned_venture_id_or_error(user.id, data.get("venture_id"))
     if error_response:
         return error_response
-    profile = FounderReadinessProfile.query.filter_by(
+    profile = VentureReadinessSnapshot.query.filter_by(
         user_id=user.id, venture_id=venture_id
     ).first()
     if not profile:
@@ -643,7 +643,7 @@ def detect_professional_review():
     if error_response:
         return error_response
     try:
-        requirements = ProfessionalReviewService().detect_and_create(
+        requirements = ProfessionalReviewRequirementService().detect_and_create(
             user_id=user.id,
             venture_id=venture_id,
             text=data.get("text", ""),
@@ -678,7 +678,7 @@ def check_professional_review():
     if error_response:
         return error_response
     try:
-        result = ProfessionalReviewService().is_satisfied_for_action(
+        result = ProfessionalReviewRequirementService().is_satisfied_for_action(
             user_id=user.id,
             venture_id=venture_id,
             action_type=data.get("action_type", "general"),

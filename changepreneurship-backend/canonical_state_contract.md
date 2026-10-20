@@ -161,10 +161,17 @@ No surface may invent its own completion semantics.
 | 1 — Self Discovery | 7/7 questions | `FounderReadinessProfile` | None |
 | 2 — Idea Discovery | 8/8 questions | `VentureRecord` with `problem_statement + target_user_hypothesis + value_proposition` | None |
 | 3 — Market Research | 13/13 questions | `MarketContext.target_segment` + ≥1 `CompetitorEntry` | ≥2 evidence items, ≥1 DIRECT/BEHAVIORAL |
-| 4 — Business Pillars | 13/13 questions | `BusinessPillarsBlueprint` | ≥1 DIRECT/BEHAVIORAL |
-| 5 — Product Concept Testing | 3/3 questions | `ConceptTestResult` with `adoption_signal` | None |
-| 6 — Business Development | 3/3 questions | `VentureEnvironment` with `decision` | None |
-| 7 — Business Prototype Testing | 3/3 questions | `PrototypeTestResult` with `scale_readiness` | None |
+| 4 — Business Pillars | 13/13 questions | Current-venture `BusinessPillarsBlueprint`, `APPROVED` and not invalidated | ≥1 DIRECT/BEHAVIORAL |
+| 5 — Product Concept Testing | 3/3 questions | Current-venture `ConceptTestResult` with explicit `adoption_signal`, not invalidated | None |
+| 6 — Business Development | 3/3 questions | Positive Phase 5 adoption signal plus current-venture `VentureEnvironment`, `APPROVED`, not invalidated, with `decision` | None |
+| 7 — Business Prototype Testing | 3/3 questions | Current-venture `PrototypeTestResult` with `scale_readiness` and recognized `decision`, not invalidated; current-venture approved environment | None |
+
+Phase 5 may be complete with an explicit `NONE` adoption signal because that records
+the observed test outcome; Phase 6 remains blocked until a later reviewed test has a
+positive signal. Phase 7 completion does not imply scaling: the report's
+decision determines `SCALE`, `PIVOT`, `PAUSE`, `STOP`, or `CONTINUE`. Phase 4–7
+deliverables must belong to the active venture; outputs from another venture or
+invalidated outputs cannot satisfy the gate.
 
 If form is 100% but artifact or evidence gate is missing → `DRAFT_COMPLETE` with `validation_missing`.
 

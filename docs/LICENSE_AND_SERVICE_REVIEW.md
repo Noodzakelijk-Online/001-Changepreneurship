@@ -30,7 +30,7 @@ isolated `.github/workflows/compliance.yml` job builds the backend `wheels` and
 Alpine base, runs the generator inside the built backend runtime, enforces the
 policy, and uploads the artifact bundle for 30 days. Host Ubuntu installs remain
 vulnerability-audit inputs only. The corrected dependency set uses
-the wheel-backed `Flask-Limiter==3.9.2`, so the binary-only Python install gate
+the wheel-backed `Flask-Limiter==4.1.1`, so the binary-only Python install gate
 now resolves.
 
 The ignored 2026-07-30 working-tree report under

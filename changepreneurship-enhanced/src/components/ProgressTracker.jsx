@@ -169,7 +169,7 @@ const ProgressTracker = ({
             <div className="text-xs text-muted-foreground">Time Spent</div>
           </div>
           <div className="text-center p-3 bg-muted/50 rounded-lg">
-            <Target className="h-5 w-5 mx-auto mb-1 text-orange-600" />
+            <Target className="h-5 w-5 mx-auto mb-1 text-primary" />
             <div className="text-sm font-medium">{timeRemaining} min</div>
             <div className="text-xs text-muted-foreground">Remaining</div>
           </div>
@@ -177,14 +177,14 @@ const ProgressTracker = ({
 
         {/* Optimization Status */}
         {isOptimized && (
-          <div className="p-3 bg-green-50 dark:bg-green-950/20 rounded-lg border border-green-200 dark:border-green-800">
+          <div className="p-3 bg-green-50 dark:bg-green-50 rounded-lg border border-green-200 dark:border-green-800">
             <div className="flex items-center gap-2 mb-2">
-              <Zap className="h-4 w-4 text-green-600" />
-              <span className="text-sm font-medium text-green-800 dark:text-green-200">
+              <Zap className="h-4 w-4 text-green-700" />
+              <span className="text-sm font-medium text-green-800 dark:text-green-700">
                 Assessment Optimized
               </span>
             </div>
-            <div className="text-xs text-green-600 dark:text-green-400">
+            <div className="text-xs text-green-700 dark:text-green-700">
               {connectedSources.length} data source
               {connectedSources.length !== 1 ? "s" : ""} connected
             </div>
@@ -209,25 +209,25 @@ const ProgressTracker = ({
                     isCurrent
                       ? "border-primary bg-primary/5"
                       : isCompleted
-                      ? "border-green-500 bg-green-50 dark:bg-green-950/20"
+                      ? "border-green-500 bg-green-50 dark:bg-green-50"
                       : "border-muted bg-muted/30"
                   }`}
                 >
                   <div
                     className={`w-8 h-8 rounded-full flex items-center justify-center ${
                       isCompleted
-                        ? "bg-green-500"
+                        ? "bg-success"
                         : isCurrent
                         ? "bg-primary"
                         : "bg-muted"
                     }`}
                   >
                     {isCompleted ? (
-                      <CheckCircle className="h-4 w-4 text-white" />
+                      <CheckCircle className="h-4 w-4 text-foreground" />
                     ) : (
                       <IconComponent
                         className={`h-4 w-4 ${
-                          isCurrent ? "text-white" : "text-muted-foreground"
+                          isCurrent ? "text-foreground" : "text-muted-foreground"
                         }`}
                       />
                     )}
@@ -240,7 +240,7 @@ const ProgressTracker = ({
                           isCurrent
                             ? "text-primary"
                             : isCompleted
-                            ? "text-green-700 dark:text-green-300"
+                            ? "text-green-700 dark:text-green-700"
                             : "text-muted-foreground"
                         }`}
                       >
@@ -273,11 +273,11 @@ const ProgressTracker = ({
         </div>
 
         {/* Completion Estimate */}
-        <div className="text-center p-3 bg-orange-50 dark:bg-orange-950/20 rounded-lg border border-orange-200 dark:border-orange-800">
-          <div className="text-sm font-medium text-orange-800 dark:text-orange-200">
+        <div className="text-center p-3 bg-accent dark:bg-accent rounded-lg border border-primary dark:border-primary">
+          <div className="text-sm font-medium text-primary dark:text-primary">
             Estimated Completion
           </div>
-          <div className="text-xs text-orange-600 dark:text-orange-400">
+          <div className="text-xs text-primary dark:text-primary">
             {new Date(Date.now() + timeRemaining * 60000).toLocaleTimeString(
               [],
               {

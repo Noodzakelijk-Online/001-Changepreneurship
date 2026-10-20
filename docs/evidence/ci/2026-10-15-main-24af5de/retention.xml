@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="2.984" timestamp="2026-10-15T16:59:14.177694+00:00" hostname="runnervm8k3b6"><testcase classname="tests.test_data_retention" name="test_retention_apply_and_hold_on_postgres" time="2.923" /></testsuite></testsuites>

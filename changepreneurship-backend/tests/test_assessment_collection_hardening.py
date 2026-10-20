@@ -123,7 +123,7 @@ def test_repeated_phase_submit_upserts_instead_of_appending(
         ),
     ),
 )
-def test_first_assessment_unique_race_recovers_without_500(
+def test_first_assessment_existing_row_is_reused_without_500(
     app,
     client,
     monkeypatch,
@@ -143,27 +143,11 @@ def test_first_assessment_unique_race_recovers_without_500(
         db.session.commit()
         winner_id = winner.id
 
-    original_scalar = Session.scalar
-    hidden_winner = False
-
-    def simulate_initial_miss(session, statement, *args, **kwargs):
-        nonlocal hidden_winner
-        entity = (
-            statement.column_descriptions[0].get("entity")
-            if getattr(statement, "column_descriptions", None)
-            else None
-        )
-        if entity is Assessment and not hidden_winner:
-            hidden_winner = True
-            return None
-        return original_scalar(session, statement, *args, **kwargs)
-
     monkeypatch.setattr(
         assessment_routes,
         "require_phase_unlocked",
         lambda *_args: None,
     )
-    monkeypatch.setattr(Session, "scalar", simulate_initial_miss)
     result = client.post(path, headers=headers, json=payload)
 
     assert result.status_code == expected_status
@@ -203,7 +187,7 @@ def test_first_assessment_race_recovers_across_two_connections(tmp_path):
         setup_session.commit()
         user_id = user.id
 
-    first_lookup_barrier = Barrier(2)
+    concurrent_insert_barrier = Barrier(2)
     thread_state = local()
 
     def synchronize_initial_lookup(
@@ -216,12 +200,11 @@ def test_first_assessment_race_recovers_across_two_connections(tmp_path):
     ):
         normalized = " ".join(statement.lower().split())
         if (
-            not getattr(thread_state, "initial_lookup_seen", False)
-            and " from assessment " in f" {normalized} "
-            and "assessment.phase_id" in normalized
+            not getattr(thread_state, "assessment_insert_seen", False)
+            and "insert into assessment " in f" {normalized} "
         ):
-            thread_state.initial_lookup_seen = True
-            first_lookup_barrier.wait(timeout=10)
+            thread_state.assessment_insert_seen = True
+            concurrent_insert_barrier.wait(timeout=10)
 
     def start_from_independent_session():
         with Session(engine, expire_on_commit=False) as session:
@@ -233,7 +216,7 @@ def test_first_assessment_race_recovers_across_two_connections(tmp_path):
             session.commit()
             return assessment.id
 
-    event.listen(engine, "after_cursor_execute", synchronize_initial_lookup)
+    event.listen(engine, "before_cursor_execute", synchronize_initial_lookup)
     try:
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = [
@@ -244,7 +227,7 @@ def test_first_assessment_race_recovers_across_two_connections(tmp_path):
     finally:
         event.remove(
             engine,
-            "after_cursor_execute",
+            "before_cursor_execute",
             synchronize_initial_lookup,
         )
 

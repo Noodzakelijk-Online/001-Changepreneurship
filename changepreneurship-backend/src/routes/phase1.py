@@ -51,6 +51,14 @@ _PHASE1_REQUIRED_BOOLEAN_FIELDS = (
     'problem_defined',
     'paying_customers_exist',
 )
+_PHASE1_SKILL_FIELDS = frozenset({
+    'domain_skill_level',
+    'relevant_experience_years',
+    'execution_history',
+    'has_relevant_mentor',
+    'has_technical_cofounder',
+    'using_nocode_tools',
+})
 _PHASE1_BURNOUT_SIGNALS = frozenset({
     'persistent-exhaustion',
     'sleep-disruption',
@@ -80,7 +88,7 @@ _PHASE1_VALID_MOTIVATION_TYPES = frozenset({
     'IMPACT',
     'MIXED',
 })
-_PHASE1_ALLOWED_FIELDS = frozenset({
+_PHASE1_REQUIRED_FIELDS = frozenset({
     *_PHASE1_REQUIRED_TEXT_FIELDS,
     *_PHASE1_REQUIRED_BOOLEAN_FIELDS,
     'weekly_available_hours',
@@ -92,6 +100,7 @@ _PHASE1_ALLOWED_FIELDS = frozenset({
     'burnout_signals',
     'life_chaos_signals',
 })
+_PHASE1_ALLOWED_FIELDS = _PHASE1_REQUIRED_FIELDS | _PHASE1_SKILL_FIELDS
 
 
 def _phase1_submission_validation_error(data):
@@ -99,7 +108,7 @@ def _phase1_submission_validation_error(data):
     unexpected = sorted(set(data) - _PHASE1_ALLOWED_FIELDS)
     if unexpected:
         return f"Unsupported Phase 1 fields: {', '.join(unexpected)}"
-    missing = sorted(_PHASE1_ALLOWED_FIELDS - set(data))
+    missing = sorted(_PHASE1_REQUIRED_FIELDS - set(data))
     if missing:
         return f"Missing required Phase 1 fields: {', '.join(missing)}"
 
@@ -134,6 +143,23 @@ def _phase1_submission_validation_error(data):
     for field_name in _PHASE1_REQUIRED_BOOLEAN_FIELDS:
         if type(data.get(field_name)) is not bool:
             return f'{field_name} must be a boolean'
+
+    supplied_skill_fields = _PHASE1_SKILL_FIELDS.intersection(data)
+    if supplied_skill_fields and supplied_skill_fields != _PHASE1_SKILL_FIELDS:
+        return 'Experience and support fields must be provided together'
+    if supplied_skill_fields:
+        for field_name, minimum, maximum in (
+            ('domain_skill_level', 0, 5),
+            ('relevant_experience_years', 0, 30),
+        ):
+            value = data.get(field_name)
+            if type(value) is not int or not minimum <= value <= maximum:
+                return f'{field_name} must be an integer from {minimum} to {maximum}'
+        for field_name in _PHASE1_SKILL_FIELDS - {
+            'domain_skill_level', 'relevant_experience_years'
+        }:
+            if type(data.get(field_name)) is not bool:
+                return f'{field_name} must be a boolean'
 
     if data.get('has_spoken_to_users') not in (
         _PHASE1_VALID_USER_CONVERSATION_STATES
@@ -558,9 +584,25 @@ def submit_phase1():
         )
         return jsonify({'error': 'Failed to establish submission boundary'}), 500
 
-    # --- Layer 1: Rule Engine (pure Python, no DB, no AI) ---
+    # --- Layer 1: Deterministic rules with owner-scoped component evidence ---
     try:
-        result = _rule_engine.evaluate_all(data)
+        from src.models.venture import STATUS_ACTIVE, Venture
+        from src.services.macro_dimension_scoring import assess_owner_venture
+
+        active_venture = Venture.query.filter_by(
+            user_id=user_id,
+            status=STATUS_ACTIVE,
+            is_primary=True,
+        ).order_by(Venture.id.desc()).first()
+        macro_dimension_assessments = assess_owner_venture(
+            user_id,
+            active_venture.id if active_venture else None,
+            active_venture.venture_record_id if active_venture else None,
+        )
+        result = _rule_engine.evaluate_all(
+            data,
+            macro_dimension_assessments=macro_dimension_assessments,
+        )
     except Exception as exc:
         db.session.rollback()
         logger.error(
@@ -710,6 +752,11 @@ def submit_phase1():
         if result.overall_level < LEVEL_HARD_STOP:
             first_action = _create_first_action(user_id, result, profile)
     except Exception as exc:
+        # Phase 1's assessment, gate state, and replay claim were committed
+        # before this optional recommendation is attempted. Restore the scoped
+        # session after an action insert/trigger failure so the receipt can
+        # still be finalized and the founder can continue the journey.
+        db.session.rollback()
         logger.warning(
             "Action loop failed user_id=%s error_type=%s — skipping",
             user_id,
@@ -732,8 +779,9 @@ def submit_phase1():
     if result.overall_level >= LEVEL_HARD_BLOCK:
         try:
             from src.services.stabilization_track_service import StabilizationTrackService
-            dims = {k: {'score': getattr(getattr(result, k, None), 'score', 50)} for k in (
-                'financial', 'time_capacity', 'personal_stability'
+            dims = {k: {'score': getattr(getattr(result, k, None), 'score', None)} for k in (
+                'financial', 'time_capacity', 'personal_stability', 'idea_clarity',
+                'founder_idea_fit', 'market_validity', 'network_mentorship',
             )}
             stabilization_plan = StabilizationTrackService().build_plan(
                 blockers=result.active_blockers,
@@ -868,9 +916,8 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
         # legal_employment maps to strategic_position column (pre-migration name)
         strategic_position_score=result.legal_employment.score,
         strategic_position_level=result.legal_employment.level,
-        # health_energy maps to evidence_quality column (pre-migration name)
-        evidence_quality_score=result.health_energy.score,
-        evidence_quality_level=result.health_energy.level,
+        health_energy_score=result.health_energy.score,
+        health_energy_level=result.health_energy.level,
         founder_market_fit_score=score(result.founder_market_fit),
         founder_market_fit_level=level(result.founder_market_fit),
         market_validity_score=score(result.market_validity),
@@ -886,6 +933,7 @@ def _upsert_profile(user_id: int, result, raw_responses: dict) -> FounderReadine
         founder_type=result.founder_type,
         active_blockers=result.active_blockers,
         compensation_rules_applied=result.compensation_rules,
+        macro_dimension_assessments=result.macro_dimension_assessments,
         burnout_signal_detected=result.burnout_signal,
         overload_signal_detected=result.overload_signal,
         detected_scenario=result.detected_scenario,
@@ -1106,9 +1154,13 @@ def get_stabilization_plan():
 
     from src.services.stabilization_track_service import StabilizationTrackService
     dims = {
-        'financial': {'score': profile.financial_readiness_score or 50},
-        'time_capacity': {'score': profile.time_capacity_score or 50},
-        'personal_stability': {'score': profile.personal_stability_score or 50},
+        'financial': {'score': profile.financial_readiness_score},
+        'time_capacity': {'score': profile.time_capacity_score},
+        'personal_stability': {'score': profile.personal_stability_score},
+        'idea_clarity': {'score': profile.idea_clarity_score},
+        'founder_idea_fit': {'score': profile.founder_idea_fit_score},
+        'market_validity': {'score': profile.market_validity_score},
+        'network_mentorship': {'score': profile.network_mentorship_score},
     }
     raw_blockers = [{'message': b, 'code': b} if isinstance(b, str) else b for b in blockers]
     plan = StabilizationTrackService().build_plan(

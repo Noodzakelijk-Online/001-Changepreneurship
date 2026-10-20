@@ -63,6 +63,113 @@ VALID_LEGAL_STRUCTURES = (
     'SOCIAL_ENTERPRISE', 'COOPERATIVE', 'UNDECIDED', 'OTHER',
 )
 
+_FINANCIAL_MODEL_FIELDS = (
+    'starting_cash_available',
+    'year_1_revenue', 'year_1_costs',
+    'year_2_revenue', 'year_2_costs',
+    'year_3_revenue', 'year_3_costs',
+)
+
+
+def _phase4_section_response(pillars: dict, question_id: str):
+    responses = pillars.get('_section_responses') if isinstance(pillars, dict) else None
+    if not isinstance(responses, dict):
+        return None
+    direct = responses.get(question_id)
+    if direct is not None:
+        return direct
+    for section in responses.values():
+        if isinstance(section, dict) and question_id in section:
+            return section[question_id]
+    return None
+
+
+def _amount(value):
+    if isinstance(value, bool) or value is None or value == '':
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if number < 0 or number != number or number in (float('inf'), float('-inf')):
+        return None
+    return number
+
+
+def _calculate_financial_model(pillars: dict) -> dict:
+    raw = _phase4_section_response(pillars, 'venture-financial-model')
+    if not isinstance(raw, dict):
+        return {'status': 'NOT_PROVIDED', 'missing_inputs': list(_FINANCIAL_MODEL_FIELDS)}
+
+    inputs = {key: _amount(raw.get(key)) for key in _FINANCIAL_MODEL_FIELDS}
+    missing = [key for key, value in inputs.items() if value is None]
+    if missing:
+        return {'status': 'INCOMPLETE', 'missing_inputs': missing}
+
+    projections = []
+    for year in range(1, 4):
+        revenue = inputs[f'year_{year}_revenue']
+        costs = inputs[f'year_{year}_costs']
+        operating_profit = revenue - costs
+        projections.append({
+            'year': year,
+            'revenue': round(revenue, 2),
+            'costs': round(costs, 2),
+            'operating_profit': round(operating_profit, 2),
+            'operating_margin_percent': (
+                round((operating_profit / revenue) * 100, 2)
+                if revenue > 0 else None
+            ),
+        })
+
+    first_break_even = next(
+        (projection['year'] for projection in projections
+         if projection['operating_profit'] >= 0),
+        None,
+    )
+    year_one_burn = max(0.0, inputs['year_1_costs'] - inputs['year_1_revenue']) / 12
+    runway_months = (
+        round(inputs['starting_cash_available'] / year_one_burn, 1)
+        if year_one_burn > 0 else None
+    )
+    return {
+        'status': 'COMPUTED',
+        'currency': 'EUR',
+        'starting_cash_available': round(inputs['starting_cash_available'], 2),
+        'projections': projections,
+        'break_even_year': first_break_even,
+        'estimated_runway_months': runway_months,
+        'runway_method': 'Starting venture cash divided by average monthly year-one operating burn; excludes seasonality, tax, financing timing, and working-capital changes.',
+    }
+
+
+def _risk_register(pillars: dict) -> list:
+    entries = _phase4_section_response(pillars, 'risk-register')
+    if not isinstance(entries, list):
+        return []
+    result = []
+    for entry in entries[:10]:
+        if not isinstance(entry, dict):
+            continue
+        risk = entry.get('risk')
+        mitigation = entry.get('mitigation')
+        if not isinstance(risk, str) or not risk.strip():
+            continue
+        try:
+            likelihood = int(entry.get('likelihood'))
+            impact = int(entry.get('impact'))
+        except (TypeError, ValueError):
+            continue
+        if likelihood not in range(1, 6) or impact not in range(1, 6):
+            continue
+        result.append({
+            'risk': risk.strip(),
+            'likelihood': likelihood,
+            'impact': impact,
+            'mitigation': mitigation.strip() if isinstance(mitigation, str) else '',
+        })
+    return result
+
 
 class Phase4PillarsService:
     """Core Phase 4 logic ΓÇö stateless, all data via arguments."""
@@ -189,6 +296,19 @@ class Phase4PillarsService:
                     'Revisit Phase 3 evidence before finalising pillars.'
                 )
 
+        financial_model = _calculate_financial_model(pillars)
+        risk_register = _risk_register(pillars)
+        raw_risk_register = _phase4_section_response(pillars, 'risk-register')
+        major_risks = (
+            '\n'.join(
+                f"{entry['risk']} (likelihood {entry['likelihood']}/5, "
+                f"impact {entry['impact']}/5)"
+                for entry in risk_register
+            )
+            if isinstance(raw_risk_register, list)
+            else pillars.get('strategic_risks', '')
+        )
+
         return {
             'generated_at': datetime.utcnow().isoformat(),
             'venture_id': venture_record.id if venture_record else None,
@@ -204,7 +324,9 @@ class Phase4PillarsService:
             'legal_ethical_notes': pillars.get('legal_structure', ''),
             'core_metrics': pillars.get('success_metrics', ''),
             'operational_requirements': pillars.get('operations', ''),
-            'major_risks': pillars.get('strategic_risks', ''),
+            'major_risks': major_risks,
+            'risk_register': risk_register,
+            'financial_model': financial_model,
             'market_positioning': pillars.get('market_positioning', ''),
 
             # Assessment

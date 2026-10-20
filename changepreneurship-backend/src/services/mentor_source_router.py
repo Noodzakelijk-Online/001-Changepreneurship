@@ -15,7 +15,7 @@ will not expose public OAuth/API access. The registry therefore distinguishes:
 
 from typing import Any, Dict, List, Optional
 
-from src.models.mvp_infrastructure import FounderReadinessProfile
+from src.models.mvp_infrastructure import VentureReadinessSnapshot
 
 
 MENTOR_SOURCES: List[Dict[str, Any]] = [
@@ -544,7 +544,7 @@ class MentorSourceRouter:
     def recommend(
         self,
         *,
-        profile: Optional[FounderReadinessProfile] = None,
+        profile: Optional[VentureReadinessSnapshot] = None,
         country: Optional[str] = None,
         region: Optional[str] = None,
         venture_type: Optional[str] = None,

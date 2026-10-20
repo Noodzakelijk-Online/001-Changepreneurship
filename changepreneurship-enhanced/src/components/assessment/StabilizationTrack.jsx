@@ -118,25 +118,25 @@ export default function StabilizationTrack({ blockerType, blockerNote, phaseId: 
   const allDone   = doneCount === total;
 
   return (
-    <div className="rounded-xl border border-orange-500/20 bg-orange-950/20 overflow-hidden">
+    <div className="rounded-xl border border-primary/20 bg-accent overflow-hidden">
 
       {/* Header */}
       <button
         onClick={() => setExpanded(e => !e)}
-        className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-white/[0.02] transition-colors"
+        className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-muted transition-colors"
       >
         <span className="text-xl">{track.icon}</span>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-orange-200">{track.title}</p>
-          <p className="text-xs text-orange-400/70 mt-0.5">{doneCount}/{total} steps completed</p>
+          <p className="text-sm font-semibold text-primary">{track.title}</p>
+          <p className="text-xs text-primary mt-0.5">{doneCount}/{total} steps completed</p>
         </div>
-        {expanded ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+        {expanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
       </button>
 
       {/* Progress bar */}
-      <div className="h-0.5 bg-slate-800">
+      <div className="h-0.5 bg-card">
         <div
-          className="h-full bg-gradient-to-r from-orange-500 to-amber-400 transition-all duration-500"
+          className="h-full bg-primary   transition-all duration-500"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -146,13 +146,13 @@ export default function StabilizationTrack({ blockerType, blockerNote, phaseId: 
 
           {/* Blocker note */}
           {blockerNote && (
-            <div className="rounded-lg bg-red-950/40 border border-red-500/20 px-4 py-3">
-              <p className="text-xs text-red-300 leading-relaxed"><strong>What the platform detected:</strong> {blockerNote}</p>
+            <div className="rounded-lg bg-red-50 border border-red-500/20 px-4 py-3">
+              <p className="text-xs text-red-700 leading-relaxed"><strong>What the platform detected:</strong> {blockerNote}</p>
             </div>
           )}
 
           {/* Intro */}
-          <p className="text-xs text-slate-400 leading-relaxed">{track.intro}</p>
+          <p className="text-xs text-muted-foreground leading-relaxed">{track.intro}</p>
 
           {/* Task checklist */}
           <ul className="space-y-2">
@@ -165,10 +165,10 @@ export default function StabilizationTrack({ blockerType, blockerNote, phaseId: 
                     className="flex items-start gap-2.5 w-full text-left group"
                   >
                     {done
-                      ? <CheckSquare className="h-4 w-4 text-green-500 shrink-0 mt-0.5" />
-                      : <Square className="h-4 w-4 text-slate-600 shrink-0 mt-0.5 group-hover:text-slate-400 transition-colors" />
+                      ? <CheckSquare className="h-4 w-4 text-green-700 shrink-0 mt-0.5" />
+                      : <Square className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5 group-hover:text-muted-foreground transition-colors" />
                     }
-                    <span className={`text-xs leading-relaxed transition-colors ${done ? 'text-slate-500 line-through' : 'text-slate-300 group-hover:text-white'}`}>
+                    <span className={`text-xs leading-relaxed transition-colors ${done ? 'text-muted-foreground line-through' : 'text-foreground group-hover:text-foreground'}`}>
                       {task.text}
                     </span>
                   </button>
@@ -180,14 +180,14 @@ export default function StabilizationTrack({ blockerType, blockerNote, phaseId: 
           {/* Resources */}
           {track.resources.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Resources</p>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Resources</p>
               {track.resources.map((r, i) => (
                 <a
                   key={i}
                   href={r.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
+                  className="flex items-center gap-1.5 text-xs text-primary hover:text-primary transition-colors"
                 >
                   <ExternalLink className="h-3 w-3" />
                   {r.label}
@@ -198,16 +198,16 @@ export default function StabilizationTrack({ blockerType, blockerNote, phaseId: 
 
           {/* CTA */}
           {allDone ? (
-            <div className="rounded-lg bg-green-950/30 border border-green-500/20 px-4 py-3 flex items-center gap-3">
+            <div className="rounded-lg bg-green-50 border border-green-500/20 px-4 py-3 flex items-center gap-3">
               <span className="text-lg">✅</span>
               <div>
-                <p className="text-xs font-semibold text-green-300">All steps completed</p>
-                <p className="text-xs text-green-500/70 mt-0.5">Return to the assessment and update your responses.</p>
+                <p className="text-xs font-semibold text-green-700">All steps completed</p>
+                <p className="text-xs text-green-700/70 mt-0.5">Return to the assessment and update your responses.</p>
               </div>
               {onDismiss && (
                 <button
                   onClick={onDismiss}
-                  className="ml-auto px-3 py-1.5 rounded-lg bg-green-500/20 hover:bg-green-500/30 text-green-300 text-xs font-medium transition-colors"
+                  className="ml-auto px-3 py-1.5 rounded-lg bg-green-500/20 hover:bg-green-500/30 text-green-700 text-xs font-medium transition-colors"
                 >
                   Continue
                 </button>
@@ -217,7 +217,7 @@ export default function StabilizationTrack({ blockerType, blockerNote, phaseId: 
             onDismiss && (
               <button
                 onClick={onDismiss}
-                className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-300 transition-colors"
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
               >
                 <ArrowLeft className="h-3 w-3" />
                 Back (I'll return when ready)

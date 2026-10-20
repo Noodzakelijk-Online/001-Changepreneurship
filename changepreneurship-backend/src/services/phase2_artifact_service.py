@@ -23,6 +23,7 @@ from src.services.assumption_tracker import (
     normalize_assumption_list,
 )
 from src.services.phase2_idea_service import Phase2IdeaService, Phase2Result
+from src.services.sector_taxonomy import SECTOR_IDS
 
 
 TEMPLATE_SOURCE_VERSION = 'phase2_cvc_template_v1'
@@ -174,6 +175,9 @@ class Phase2ArtifactService:
         phase_result: Phase2Result | None = None,
     ) -> Phase2ArtifactResult:
         normalized_responses = phase2_service_responses(responses)
+        sector = str(normalized_responses.get('sector_family') or '').strip()
+        if sector not in SECTOR_IDS:
+            sector = None
         result = phase_result or self.idea_service.evaluate_idea_clarity(
             normalized_responses
         )
@@ -196,6 +200,7 @@ class Phase2ArtifactService:
             target_user_hypothesis=result.target_user_hypothesis,
             value_proposition=result.value_proposition,
             venture_type=result.venture_type_hint,
+            sector=sector,
             assumptions=[],
             open_questions=result.open_questions,
             status=(
@@ -215,6 +220,8 @@ class Phase2ArtifactService:
             venture.value_proposition = result.value_proposition
         if result.venture_type_hint:
             venture.venture_type = result.venture_type_hint
+        if sector:
+            venture.sector = sector
         if result.open_questions:
             venture.open_questions = result.open_questions
         if result.cvc_generated:
@@ -290,6 +297,8 @@ class Phase2ArtifactService:
                 updated_count += 1
 
         db.session.flush()
+        from src.services.idea_record_service import append_idea_snapshot
+        append_idea_snapshot(venture, 'PHASE2_ASSESSMENT')
         return Phase2ArtifactResult(
             venture=venture,
             phase_result=result,

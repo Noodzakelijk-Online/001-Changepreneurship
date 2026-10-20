@@ -268,6 +268,42 @@ class HardBlockerMetric(db.Model, JsonTextMixin):
         }
 
 
+class PreventedHarmRecord(db.Model):
+    """Append-only self-report linking a serious warning to a completed safer action."""
+
+    __tablename__ = "mvp_metric_prevented_harm_record"
+    __table_args__ = (
+        db.UniqueConstraint("warning_id", name="uq_prevented_harm_warning"),
+        db.CheckConstraint(
+            "source_kind IN ('SELF_REPORTED', 'PLATFORM_OBSERVED')",
+            name="ck_prevented_harm_source_kind",
+        ),
+        db.Index("ix_prevented_harm_owner_created", "user_id", "created_at"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    warning_id = db.Column(
+        db.Integer,
+        db.ForeignKey("mvp_metric_hard_blocker_metric.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    safer_action_id = db.Column(
+        db.Integer, db.ForeignKey("mvp_user_action.id", ondelete="CASCADE"), nullable=False
+    )
+    source_kind = db.Column(db.String(24), nullable=False, default="SELF_REPORTED")
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "warning_id": self.warning_id,
+            "safer_action_id": self.safer_action_id,
+            "source_kind": self.source_kind,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
 class VentureContinuationStatus(db.Model, JsonTextMixin):
     """12-month continuation, pause, pivot, closure, or responsible stop tracking."""
 

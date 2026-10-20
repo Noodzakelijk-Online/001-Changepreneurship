@@ -35,8 +35,8 @@ test('public sensitive routes and the authenticated layout both own a warning su
   assert.match(bannerSource, /environment\.nonProduction\.description/)
   assert.match(appSource, /function PublicNonProductionLayout\(\)[\s\S]*<NonProductionBanner \/>[\s\S]*<Outlet \/>/)
   assert.match(appSource, /<Route element=\{<PublicNonProductionLayout \/>\}>[\s\S]*path="\/login"/)
-  assert.match(appSource, /<NonProductionBanner withSidebarOffset \/>/)
-  assert.match(bannerSource, /withSidebarOffset \? 'pl-14 pr-4' : 'px-4'/)
+  assert.match(appSource, /id="workspace-content"[\s\S]*<NonProductionBanner \/>/)
+  assert.doesNotMatch(bannerSource, /withSidebarOffset/)
 })
 
 test('the explicit E2E build label is allowlisted without enabling unknown labels', () => {

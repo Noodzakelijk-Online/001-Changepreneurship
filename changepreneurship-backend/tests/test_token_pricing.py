@@ -1,6 +1,31 @@
 import pytest
+from fractions import Fraction
 
 from src.services import token_pricing
+from src.models.credits import billed_credits_for
+
+
+@pytest.mark.parametrize(
+    ('input_rate', 'output_rate', 'input_tokens', 'output_tokens', 'cost', 'credits'),
+    [
+        ('4.6', '1', 100_000, 0, '0.46', '11.5'),
+        ('1', '8.2', 0, 100_000, '0.82', '20.5'),
+        ('4.6', '8.2', 100_000, 100_000, '1.28', '32'),
+        ('4.6', '1', 99_999, 0, '0.4599954', '11.499885'),
+        ('4.6', '1', 100_001, 0, '0.4600046', '11.500115'),
+    ],
+)
+def test_decimal_token_rates_produce_exact_fractional_credits(
+    monkeypatch, input_rate, output_rate, input_tokens, output_tokens, cost, credits,
+):
+    # Neither binary rounding nor the old whole-credit rule may change costs.
+    monkeypatch.setenv(token_pricing.INPUT_RATE_ENV, input_rate)
+    monkeypatch.setenv(token_pricing.OUTPUT_RATE_ENV, output_rate)
+
+    actual = token_pricing.cost_eur(input_tokens, output_tokens)
+
+    assert actual == Fraction(cost)
+    assert billed_credits_for(actual) == Fraction(credits)
 
 
 def test_token_quote_uses_configured_input_and_output_rates(monkeypatch):

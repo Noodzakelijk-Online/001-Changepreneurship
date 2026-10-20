@@ -25,7 +25,7 @@ from src.models.external_connection import (
 )
 from src.models.mvp_infrastructure import (
     ExternalConnection as LegacyExternalConnection,
-    FounderReadinessProfile,
+    VentureReadinessSnapshot,
     UserAction,
 )
 from src.models.mvp_logic import (
@@ -280,7 +280,7 @@ class AssumptionPolicy:
 class FounderTypeClassifier:
     """Rule-based first pass for dynamic Type A-P routing states."""
 
-    def classify(self, profile: FounderReadinessProfile) -> Dict[str, Any]:
+    def classify(self, profile: VentureReadinessSnapshot) -> Dict[str, Any]:
         dims = {name: profile.get_dimension(name) for name in profile.DIMENSIONS}
         evidence = dims.get("evidence_discipline", {}).get("status", "unknown")
         support = dims.get("support_network", {}).get("status", "unknown")
@@ -856,7 +856,10 @@ class AIBoundaryPolicy:
         action_payload: Dict[str, Any],
         venture_id: Optional[int],
     ) -> Dict[str, Any]:
-        text = str(action_payload).lower()
+        # Only inspect generated text, never field names or JSON structure.
+        # Keys such as ``competitors_validated`` describe metrics and must not
+        # themselves become an unsupported-claim violation.
+        text = " ".join(self._text_values(action_payload)).casefold()
         violations = []
         if any(term in text for term in self.VALIDATED_CLAIM_TERMS):
             asserted_claims = [
@@ -886,7 +889,7 @@ class AIBoundaryPolicy:
         }
 
 
-class ProfessionalReviewService:
+class ProfessionalReviewRequirementService:
     TRIGGER_TERMS = {
         "legal": ["legal", "lawsuit", "contract", "regulation", "permit", "non-compete"],
         "tax": ["tax", "vat", "belasting", "irs"],

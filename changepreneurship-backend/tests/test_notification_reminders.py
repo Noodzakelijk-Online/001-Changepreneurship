@@ -7,8 +7,13 @@ import pytest
 from sqlalchemy.orm import Query
 
 from src.models.assessment import User, UserSession, db
+from src.models.data_consent_log import (
+    CATEGORY_OUTCOME_FOLLOWUP,
+    record_consent,
+)
 from src.models.notification import Notification, NotificationReminder
 from src.models.owner_audit_event import OwnerAuditEvent
+from src.models.venture_outcomes import ExitSnapshotRecord, FollowUpRecord
 from src.routes.notifications import MAX_REMINDER_REQUEST_BYTES
 from src.services.data_retention_service import DataRetentionService
 from src.services.notification_reminder_worker import (
@@ -603,6 +608,84 @@ def test_reminder_worker_delivers_once_and_recovers_expired_claim(app):
         db.session.commit()
         assert worker.run_once() == "delivered"
         assert db.session.get(NotificationReminder, recovered.id).status == "DELIVERED"
+
+
+def test_outcome_reminder_delivery_rechecks_consent_and_marks_checkpoint_due(app):
+    with app.app_context():
+        owner = _user(username="outcome-worker-consented")
+        record_consent(owner.id, CATEGORY_OUTCOME_FOLLOWUP, given=True)
+        snapshot = ExitSnapshotRecord(
+            user_id=owner.id,
+            outcome_status="ACTIVE",
+            source_kind="SELF_REPORTED",
+            survey_version="outcome-v1",
+        )
+        db.session.add(snapshot)
+        db.session.flush()
+        now = datetime.utcnow()
+        follow_up = FollowUpRecord(
+            user_id=owner.id,
+            exit_snapshot_id=snapshot.id,
+            checkpoint="30D",
+            scheduled_for=now - timedelta(seconds=1),
+        )
+        db.session.add(follow_up)
+        db.session.flush()
+        reminder = NotificationReminder(
+            user_id=owner.id,
+            title="Outcome follow-up",
+            due_at=now - timedelta(seconds=1),
+            data={"purpose": "OUTCOME_FOLLOWUP", "follow_up_id": follow_up.id},
+        )
+        db.session.add(reminder)
+        db.session.commit()
+
+        assert NotificationReminderWorker().run_once(now=now) == "delivered"
+        db.session.refresh(reminder)
+        db.session.refresh(follow_up)
+        assert reminder.status == "DELIVERED"
+        assert follow_up.status == "DUE"
+        assert follow_up.sent_at == now
+        assert Notification.query.filter_by(user_id=owner.id, kind="REMINDER").count() == 1
+
+
+def test_outcome_reminder_is_cancelled_without_active_follow_up_consent(app):
+    with app.app_context():
+        owner = _user(username="outcome-worker-revoked")
+        record_consent(owner.id, CATEGORY_OUTCOME_FOLLOWUP, given=True)
+        record_consent(owner.id, CATEGORY_OUTCOME_FOLLOWUP, given=False)
+        snapshot = ExitSnapshotRecord(
+            user_id=owner.id,
+            outcome_status="ACTIVE",
+            source_kind="SELF_REPORTED",
+            survey_version="outcome-v1",
+        )
+        db.session.add(snapshot)
+        db.session.flush()
+        now = datetime.utcnow()
+        follow_up = FollowUpRecord(
+            user_id=owner.id,
+            exit_snapshot_id=snapshot.id,
+            checkpoint="90D",
+            scheduled_for=now - timedelta(seconds=1),
+        )
+        db.session.add(follow_up)
+        db.session.flush()
+        reminder = NotificationReminder(
+            user_id=owner.id,
+            title="Outcome follow-up",
+            due_at=now - timedelta(seconds=1),
+            data={"purpose": "OUTCOME_FOLLOWUP", "follow_up_id": follow_up.id},
+        )
+        db.session.add(reminder)
+        db.session.commit()
+
+        assert NotificationReminderWorker().run_once(now=now) == "cancelled"
+        db.session.refresh(reminder)
+        db.session.refresh(follow_up)
+        assert reminder.status == "CANCELLED"
+        assert follow_up.status == "CANCELLED"
+        assert Notification.query.filter_by(user_id=owner.id, kind="REMINDER").count() == 0
 
 
 def test_reminder_worker_retries_then_delivers_and_recurs(app, monkeypatch):

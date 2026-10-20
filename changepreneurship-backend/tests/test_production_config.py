@@ -92,7 +92,9 @@ def test_production_startup_rejects_an_invalid_encryption_key_without_disclosing
         stdin=subprocess.DEVNULL,
         text=True,
         capture_output=True,
-        timeout=30,
+        # The full application import can be slower under parallel suite load;
+        # retain a bounded startup-hang guard without a flaky short deadline.
+        timeout=60,
         check=False,
     )
 

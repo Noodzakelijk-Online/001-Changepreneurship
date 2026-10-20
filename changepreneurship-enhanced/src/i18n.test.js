@@ -25,8 +25,18 @@ try {
 }
 assert.equal(translate('nl', 'settings.language.title'), 'Taal');
 assert.equal(translate('en', 'settings.language.title'), 'Language');
+assert.equal(translate('nl', 'auth.register.title'), 'Account aanmaken');
+assert.equal(translate('nl', 'auth.login.title'), 'Welkom terug');
 assert.equal(translate('nl', 'action.delivered'), 'Bezorgd');
 assert.equal(translate('nl', 'assessment.save.retry'), 'Opnieuw opslaan');
+assert.match(translate('en', 'consent.followup.notice'), /When you start an outcome check-in/);
+assert.match(translate('nl', 'consent.followup.notice'), /Wanneer je een uitkomstcheck-in start/);
+assert.match(translate('en', 'consent.followup.notice'), /2, 3, 5, 7, and 10 years/);
+assert.match(translate('nl', 'consent.followup.notice'), /2, 3, 5, 7 en 10 jaar/);
+assert.match(translate('en', 'consent.insolvency.notice'), /separate from outcome follow-up/);
+assert.match(translate('nl', 'consent.insolvency.notice'), /los van vervolgmetingen/);
+assert.match(translate('en', 'outcomes.insolvency.notice'), /self-reported and is not independently verified/);
+assert.match(translate('nl', 'outcomes.insolvency.notice'), /zelfgerapporteerd en niet onafhankelijk geverifieerd/);
 assert.equal(translate('nl', 'action.time.minutesAgo', { count: 3 }), '3 min geleden');
 assert.equal(translate('en', 'common.pageOf', { page: 2, totalPages: 4 }), 'Page 2 of 4');
 assert.equal(translate('en', 'common.pageOf', { page: 2 }), 'Page 2 of {totalPages}');
@@ -42,6 +52,9 @@ assert.equal(applyDocumentLocale('en', fakeDocument), 'en');
 assert.equal(fakeDocument.documentElement.lang, 'en');
 
 const translatedSurfaces = [
+  './components/auth/AuthModal.jsx',
+  './components/auth/LoginForm.jsx',
+  './components/auth/RegisterForm.jsx',
   './components/assessment/AssessmentShell.jsx',
   './components/layout/SideNav.jsx',
   './pages/ActionCenterPage.jsx',
@@ -49,6 +62,8 @@ const translatedSurfaces = [
   './pages/ConnectedAccountsPage.jsx',
   './pages/HelpCenterPage.jsx',
   './pages/NotificationInboxPage.jsx',
+  './pages/OutcomeFollowUpPage.jsx',
+  './pages/FinancialRecordsPage.jsx',
   './pages/OnboardingPage.jsx',
   './pages/WorkspaceInvitationPage.jsx',
   './pages/WorkspaceTeamPage.jsx',

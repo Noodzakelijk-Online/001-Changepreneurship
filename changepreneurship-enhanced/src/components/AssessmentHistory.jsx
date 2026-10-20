@@ -1,5 +1,7 @@
 import React from "react";
 import { useVentureState } from "../contexts/VentureStateContext";
+import { useI18n } from "../contexts/I18nContext.jsx";
+import { journeyStages } from "../lib/journeyPresentation.js";
 import {
   Card,
   CardContent,
@@ -8,59 +10,51 @@ import {
 } from "@/components/ui/card.jsx";
 import { Progress } from "@/components/ui/progress.jsx";
 
-// Phase ID → display name (canonical order, matches CEO doc Section 3)
-const PHASES = [
-  { id: "self_discovery",               name: "Self Discovery" },
-  { id: "idea_discovery",               name: "Idea Discovery" },
-  { id: "market_research",              name: "Market Research" },
-  { id: "business_pillars",             name: "Business Pillars" },
-  { id: "product_concept_testing",      name: "Product Concept Testing" },
-  { id: "business_development",         name: "Business Development" },
-  { id: "business_prototype_testing",   name: "Business Prototype Testing" },
-];
-
 // QF-8: canonical status vocabulary — must match VentureStateService outputs
 const STATUS_LABEL = {
-  VALIDATED_COMPLETE: "Validated",
-  DRAFT_COMPLETE:     "Draft complete",
-  IN_PROGRESS:        "In progress",
-  STALE:              "Stale",
-  BLOCKED:            "Blocked",
-  NOT_STARTED:        "Not started",
+  VALIDATED_COMPLETE: ["Onderbouwd afgerond", "Validated complete"],
+  DRAFT_COMPLETE:     ["Concept klaar · bewijs nodig", "Draft ready · evidence needed"],
+  IN_PROGRESS:        ["In uitvoering", "In progress"],
+  STALE:              ["Opnieuw beoordelen", "Needs review"],
+  BLOCKED:            ["Nog vergrendeld", "Not unlocked yet"],
+  NOT_STARTED:        ["Nog te verkennen", "Not explored yet"],
 };
 
 const AssessmentHistory = () => {
-  const { phaseGates } = useVentureState();
+  const { phaseGates, isLoading, refresh } = useVentureState();
+  const { locale } = useI18n();
+  const text = (nl, en) => locale === 'nl' ? nl : en;
+  const loaded = Object.keys(phaseGates || {}).length > 0;
 
   return (
-    <div className="min-h-screen bg-gray-900 text-white flex items-center justify-center">
-      <Card className="w-full max-w-3xl">
+    <div className="cp-page">
+      <header className="cp-page-heading"><div><h1>{text('Je eerdere stappen', 'Journey history')}</h1><p>{text('Bekijk de vastgelegde status van iedere stap. Een concept is nog geen onderbouwd resultaat.', 'Review the recorded status of each step. A draft is not a validated completion.')}</p></div></header>
+      {!loaded ? <div role="status" className="cp-status-note"><p>{isLoading ? text('Je voortgang wordt geladen…', 'Loading your progress…') : text('Je voortgang kon niet worden gecontroleerd.', 'Your progress could not be verified.')}</p>{!isLoading && <button className="cp-text-action" type="button" onClick={refresh}>{text('Opnieuw proberen', 'Try again')}</button>}</div> : <Card className="w-full max-w-3xl bg-card">
         <CardHeader>
-          <CardTitle>Assessment History</CardTitle>
+          <CardTitle>{text('Vastgelegde voortgang', 'Recorded progress')}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            {PHASES.map((phase) => {
-              const gate = Object.values(phaseGates || {}).find(g => g.phase_id === phase.id) || {}
-              const status = gate.status || "NOT_STARTED"
-              const pct = gate.progress_percentage ?? 0
-              const label = STATUS_LABEL[status] ?? status.replace(/_/g, " ").toLowerCase()
+            {journeyStages.map((phase) => {
+              const gate = phaseGates[phase.id] || Object.values(phaseGates || {}).find(g => g.phase_id === phase.id)
+              const status = gate?.status
+              const pct = Number.isFinite(gate?.progress_percentage) ? Math.max(0, Math.min(100, gate.progress_percentage)) : null
+              const label = STATUS_LABEL[status] ? text(...STATUS_LABEL[status]) : text('Nog niet gecontroleerd', 'Not yet verified')
               return (
                 <div key={phase.id} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium">{phase.name}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">{text(phase.nl, phase.en)}</span>
                     <span className="text-sm">{label}</span>
                   </div>
-                  <Progress value={pct} className="h-2" />
+                  {pct !== null && <Progress value={pct} aria-label={text(phase.nl, phase.en)} className="h-2" />}
                 </div>
               );
             })}
           </div>
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   );
 };
 
 export default AssessmentHistory;
-

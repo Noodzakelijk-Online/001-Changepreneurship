@@ -7,7 +7,7 @@ CEO (Section 12.x): "User can delete own data ΓÇö benchmark aggregate survive
 
 GDPR Design:
   - user_id is NEVER stored in this table
-  - cohort_key is a hash of (founder_type + venture_type + phase_id)
+  - cohort_key is a hash of (sector + founder_type + venture_type + phase_id)
   - Individual rows are aggregate statistics, not individual records
   - is_anonymized is always True (enforced in service layer)
 """
@@ -49,7 +49,8 @@ class BenchmarkData(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
 
-    # cohort_key = SHA-256 of "{founder_type}:{venture_type}:{phase_id}"
+    # cohort_key = SHA-256 of "{sector}:{founder_type}:{venture_type}:{phase_id}"
+    # For legacy/cross-sector rows, sector is omitted rather than guessed.
     # Ensures no individual identification even via join
     cohort_key = db.Column(db.String(64), nullable=False, index=True)
 

@@ -13,6 +13,14 @@ CRITICAL INVARIANTS (CEO Section 4.2, 4.4, 7.1):
 """
 from dataclasses import dataclass, field
 from typing import List, Optional
+from src.services.capacity_thresholds import (
+    EARLY_STAGE_MAX_HOURS,
+    HARD_BLOCK_HOURS,
+    LIMITED_CAPACITY_MAX_HOURS,
+    MICRO_SPRINT_MAX_HOURS,
+    OVERLOAD_HOURS,
+    SUSTAINABLE_HOURS,
+)
 
 # ---------------------------------------------------------------------------
 # Level constants
@@ -91,6 +99,8 @@ class Phase1Result:
     allowed_actions: List[str]
     blocked_actions: List[dict]
     compensation_rules: List[dict]
+    # Source-labelled internal macro signals; not serialized to the founder.
+    macro_dimension_assessments: dict = field(default_factory=dict)
 
     # Signals
     burnout_signal: bool = False
@@ -241,7 +251,7 @@ class Phase1RuleEngine:
         burnout_risk = False
 
         # --- Overload signal (Scenario F) ---
-        if weekly_available_hours >= 60:
+        if weekly_available_hours >= OVERLOAD_HOURS:
             overload = True
             if paying_customers_exist:
                 # Scenario F: Accidental Entrepreneur
@@ -249,7 +259,7 @@ class Phase1RuleEngine:
                     'type': 'OPERATIONS_OVERLOAD',
                     'dimension': 'time_capacity',
                     'severity': LEVEL_HARD_BLOCK,
-                    'reason': 'You are working 60+ hours per week with existing customers. '
+                    'reason': f'You are working {OVERLOAD_HOURS}+ hours per week with existing customers. '
                                'Expanding further right now risks burnout and operational failure.',
                     'what_is_blocked': [
                         'new_market_expansion', 'fundraising', 'new_product_features',
@@ -263,7 +273,7 @@ class Phase1RuleEngine:
                     ],
                     'unlock_condition':
                         'Complete Operations Cleanup track: document 3 core processes and '
-                        'reduce weekly hours to under 50.',
+                        f'reduce weekly hours to under {SUSTAINABLE_HOURS}.',
                 })
                 result = DimensionResult(
                     score=20, level=LEVEL_HARD_BLOCK, blockers=blockers
@@ -273,7 +283,7 @@ class Phase1RuleEngine:
             else:
                 burnout_risk = True
                 warnings.append(
-                    'Working 60+ hours per week is a burnout risk. '
+                    f'Working {OVERLOAD_HOURS}+ hours per week is a burnout risk. '
                     'Sustainable building requires protecting your energy.'
                 )
                 result = DimensionResult(score=30, level=LEVEL_SOFT_BLOCK, warnings=warnings)
@@ -281,7 +291,7 @@ class Phase1RuleEngine:
                 return result
 
         # --- Level 4: Hard Block (< 2h/week) ---
-        if weekly_available_hours < 2:
+        if weekly_available_hours < HARD_BLOCK_HOURS:
             blockers.append({
                 'type': 'TIME_HARD_BLOCK',
                 'dimension': 'time_capacity',
@@ -296,7 +306,7 @@ class Phase1RuleEngine:
             return DimensionResult(score=10, level=LEVEL_HARD_BLOCK, blockers=blockers)
 
         # --- Level 3: Soft Block (3-5h/week) ---
-        if weekly_available_hours < 6:
+        if weekly_available_hours < MICRO_SPRINT_MAX_HOURS:
             score = int(20 + weekly_available_hours * 3)
             if schedule_flexibility is not None and schedule_flexibility >= 4:
                 # Micro-sprint track possible
@@ -318,12 +328,12 @@ class Phase1RuleEngine:
                     'idea_journaling',
                     'short_conversations',
                 ],
-                'unlock_condition': 'Increase available time to 6+ hours per week.',
+                'unlock_condition': f'Increase available time to {MICRO_SPRINT_MAX_HOURS}+ hours per week.',
             })
             return DimensionResult(score=score, level=LEVEL_SOFT_BLOCK, blockers=blockers)
 
         # --- Level 2: Warning (6-9h/week) ---
-        if weekly_available_hours < 10:
+        if weekly_available_hours < LIMITED_CAPACITY_MAX_HOURS:
             warnings.append(
                 f'{weekly_available_hours:.0f} hours/week ΓÇö limited but workable. '
                 'Milestones will take longer.'
@@ -331,7 +341,7 @@ class Phase1RuleEngine:
             return DimensionResult(score=50, level=LEVEL_WARNING, warnings=warnings)
 
         # --- Level 1: OK (10-19h/week) ---
-        if weekly_available_hours < 20:
+        if weekly_available_hours < EARLY_STAGE_MAX_HOURS:
             score = int(60 + (weekly_available_hours - 10) * 2)
             return DimensionResult(score=score, level=LEVEL_OK)
 
@@ -496,6 +506,7 @@ class Phase1RuleEngine:
         execution_history: bool,        # Has completed a project before
         has_technical_cofounder: bool = False,
         using_nocode_tools: bool = False,
+        has_relevant_mentor: bool = False,
     ) -> DimensionResult:
         warnings = []
         blockers = []
@@ -507,18 +518,39 @@ class Phase1RuleEngine:
             + (20 if execution_history else 0)
         )
 
-        # Low skill + no mitigation = Soft Block for specific actions
-        if domain_skill_level <= 1 and not has_technical_cofounder and not using_nocode_tools:
+        # A founder-reported support/tool claim is a hypothesis until its
+        # scope and evidence are checked; it must not erase the skill blocker.
+        if domain_skill_level <= 1:
+            claimed_support = any((
+                has_technical_cofounder,
+                using_nocode_tools,
+                has_relevant_mentor,
+                execution_history,
+            ))
             blockers.append({
                 'type': 'SKILLS_SOFT_BLOCK',
                 'dimension': 'skills_experience',
                 'severity': LEVEL_SOFT_BLOCK,
-                'reason': 'Low domain skill with no identified skill-gap mitigation.',
-                'what_is_blocked': ['technical_product_build', 'solo_execution_tasks'],
-                'what_is_allowed': ['idea_clarification', 'customer_research', 'co_founder_search'],
+                'reason': (
+                    'Low core-delivery skill is reported. Claimed support can shape a safer '
+                    'route, but does not clear this blocker until its scope is evidenced.'
+                    if claimed_support else
+                    'Low core-delivery skill with no identified support or scope adjustment.'
+                ),
+                'what_is_blocked': [
+                    'complex_technical_build',
+                    'high_cost_custom_development',
+                    'solo_execution_tasks',
+                ],
+                'what_is_allowed': [
+                    'idea_clarification',
+                    'customer_research',
+                    'mentor_or_partner_verification',
+                    'manual_or_no_code_pilot_planning',
+                ],
                 'unlock_condition':
-                    'Identify a technical co-founder, find a mentor, or commit to using '
-                    'no-code tools to bridge the skill gap.',
+                    'Provide evidence that the relevant mentor/partner is actively involved, '
+                    'or define and review a suitably narrow manual/no-code pilot.',
             })
             return DimensionResult(
                 score=max(15, base_score),
@@ -794,8 +826,18 @@ class Phase1RuleEngine:
         KEY INVARIANT: overall_level = MAX of all individual levels.
         Level 5 propagates immediately. Level 4 blocks everything below.
         """
-        # Collect levels
-        all_levels = {name: r.level for name, r in dim_results.items()}
+        # A missing result means that dimension has not been assessed yet. It
+        # must not be treated as a healthy score or prevent other dimensions
+        # from being evaluated.
+        assessed_dimensions = {
+            name: result
+            for name, result in dim_results.items()
+            if result is not None
+        }
+        all_levels = {
+            name: result.level
+            for name, result in assessed_dimensions.items()
+        }
 
         # Hard Stop propagates immediately
         if any(v == LEVEL_HARD_STOP for v in all_levels.values()):
@@ -805,10 +847,10 @@ class Phase1RuleEngine:
         overall = max(all_levels.values(), default=LEVEL_HEALTHY)
 
         # Determine route based on which dimensions are blocking
-        fin = dim_results.get('financial', DimensionResult(score=100, level=0))
-        time = dim_results.get('time_capacity', DimensionResult(score=100, level=0))
-        legal = dim_results.get('legal_employment', DimensionResult(score=100, level=0))
-        stability = dim_results.get('personal_stability', DimensionResult(score=100, level=0))
+        fin = assessed_dimensions.get('financial', DimensionResult(score=100, level=0))
+        time = assessed_dimensions.get('time_capacity', DimensionResult(score=100, level=0))
+        legal = assessed_dimensions.get('legal_employment', DimensionResult(score=100, level=0))
+        stability = assessed_dimensions.get('personal_stability', DimensionResult(score=100, level=0))
 
         # Detect overload signal (Scenario F)
         if getattr(time, 'overload', False):
@@ -842,7 +884,8 @@ class Phase1RuleEngine:
     # ------------------------------------------------------------------
     def get_compensation_rules(self, results: dict, raw_responses: dict) -> list:
         """
-        Identify compensations that CAN reduce level 2-3 risks.
+        Identify conditional supports that can shape a safer response to
+        level 2-3 risks. Claims remain unverified and never lower readiness.
         HARD RULE: Level 4-5 are NEVER compensable.
 
         Returns list of applied compensation objects.
@@ -851,29 +894,125 @@ class Phase1RuleEngine:
         financial = results.get('financial')
         skills = results.get('skills_experience')
 
-        # Low financial runway + income stable = slight mitigation
+        # Stable income can support exploration, but does not prove that
+        # personal runway is sufficient for venture spending or commitments.
         if financial and financial.level == LEVEL_SOFT_BLOCK:
-            if raw_responses.get('income_stable') and raw_responses.get('employed_part_time'):
+            if raw_responses.get('income_stable') is True:
                 applied.append({
+                    'rule_id': 'low_runway_stable_income',
                     'risk_compensated': 'short_runway',
                     'compensator': 'stable_part_time_income',
-                    'evidence_required': False,
-                    'note': 'Part-time income partially compensates short runway. '
-                            'Low-capital track still required.',
-                    'level_reduced_by': 0,  # Does not reduce level, only reduces severity of warning
+                    'evidence_required': True,
+                    'status': 'REQUIRES_EVIDENCE',
+                    'condition': 'Confirm stable income covers essential personal costs.',
+                    'still_blocked': ['loans', 'hiring', 'leases', 'high_cost_spending'],
+                    'note': 'Stable income may support low-cost exploration, but does not '
+                            'clear the short-runway warning or authorize venture spending.',
+                    'level_reduced_by': 0,  # Support claim; readiness is unchanged.
                 })
 
-        # Low skills + technical co-founder
-        if skills and skills.level == LEVEL_SOFT_BLOCK:
-            if raw_responses.get('has_technical_cofounder'):
-                applied.append({
-                    'risk_compensated': 'low_technical_skill',
-                    'compensator': 'technical_cofounder',
-                    'evidence_required': True,
-                    'note': 'Technical co-founder compensates skill gap. '
-                            'Evidence of co-founder commitment is required to fully clear block.',
-                    'level_reduced_by': 1,
-                })
+        skill_level = raw_responses.get('domain_skill_level')
+        experience_years = raw_responses.get('relevant_experience_years')
+        low_skill = type(skill_level) is int and skill_level <= 1
+        low_experience = type(experience_years) is int and experience_years <= 1
+
+        def add_claim(rule_id, risk, compensator, condition, still_blocked, note):
+            applied.append({
+                'rule_id': rule_id,
+                'risk_compensated': risk,
+                'compensator': compensator,
+                'evidence_required': True,
+                'status': 'REQUIRES_EVIDENCE',
+                'condition': condition,
+                'still_blocked': still_blocked,
+                'note': note,
+                'level_reduced_by': 0,
+            })
+
+        # Skills and experience are only assessed when the complete explicit
+        # Phase 1 skills/support contract is present.
+        if low_skill and skills and skills.level >= LEVEL_WARNING:
+            if raw_responses.get('has_relevant_mentor') is True:
+                add_claim(
+                    'low_skill_relevant_mentor', 'low_core_delivery_skill',
+                    'active_relevant_mentor',
+                    'Show relevant expertise and active involvement in this venture.',
+                    ['complex_technical_build', 'high_cost_custom_development'],
+                    'A relevant mentor may help cover the skill gap after their scope and '
+                    'involvement are checked; the gap remains open for now.',
+                )
+            if raw_responses.get('has_technical_cofounder') is True:
+                add_claim(
+                    'low_skill_technical_partner', 'low_core_delivery_skill',
+                    'committed_technical_cofounder',
+                    'Confirm the partner’s role, capability, and commitment to this venture.',
+                    ['complex_technical_build', 'high_cost_custom_development'],
+                    'A technical partner may cover part of the skill gap after commitment '
+                    'and capability are evidenced; the gap remains open for now.',
+                )
+            if raw_responses.get('using_nocode_tools') is True:
+                add_claim(
+                    'low_skill_manual_or_nocode_route', 'low_core_delivery_skill',
+                    'manual_or_no_code_pilot',
+                    'Keep the first test manual or no-code and review its scope before building.',
+                    ['complex_technical_build', 'high_cost_custom_development'],
+                    'A narrow manual/no-code pilot can reduce technical exposure, but does '
+                    'not justify custom development or sensitive-data handling.',
+                )
+            if raw_responses.get('execution_history') is True:
+                add_claim(
+                    'low_skill_prior_execution', 'low_core_delivery_skill',
+                    'completed_prior_project',
+                    'Use a relevant completed project to evidence practical execution skills.',
+                    ['complex_technical_build', 'high_cost_custom_development'],
+                    'A completed project is useful execution evidence, but does not by itself '
+                    'establish the specialist skills this venture requires.',
+                )
+        if (
+            low_experience
+            and raw_responses.get('has_spoken_to_users') == 'yes_multiple'
+            and raw_responses.get('target_user_specific') is True
+            and raw_responses.get('problem_defined') is True
+        ):
+            add_claim(
+                'limited_experience_structured_discovery',
+                'limited_relevant_experience',
+                'multiple_specific_customer_conversations',
+                'Retain evidence from multiple conversations with the specific target group.',
+                ['high_cost_scaling', 'external_demand_claims_without_evidence'],
+                'Multiple target-user conversations support the discovery step, but do not '
+                'replace relevant experience or prove demand.',
+            )
+
+        # Existing paying-customer evidence supports a low-cost validation route,
+        # not the founder's personal financial runway.
+        if financial and financial.level == LEVEL_SOFT_BLOCK:
+            if raw_responses.get('paying_customers_exist') is True:
+                add_claim(
+                    'low_runway_paying_customers', 'short_runway',
+                    'venture_revenue_signal',
+                    'Verify current customer payments and keep personal and venture finances separate.',
+                    ['loans', 'hiring', 'leases', 'high_cost_spending'],
+                    'Paying customers are a venture signal, not proof of personal runway; '
+                    'continue only with a low-capital path.',
+                )
+
+        # Low experience + relevant mentor + completed action combines
+        # support with evidence of learning-by-doing; it remains conditional.
+        if (
+            low_experience
+            and raw_responses.get('has_relevant_mentor') is True
+            and raw_responses.get('execution_history') is True
+        ):
+            add_claim(
+                'limited_experience_mentor_and_execution',
+                'limited_relevant_experience',
+                'active_mentor_and_prior_execution',
+                'Confirm mentor involvement and review the completed project for relevance.',
+                ['high_risk_scaling', 'major_financial_commitments'],
+                'Mentor access plus prior execution can support low-risk learning, but neither '
+                'proves readiness for high-risk scaling.',
+            )
 
         return applied
 
@@ -980,7 +1119,12 @@ class Phase1RuleEngine:
     # ------------------------------------------------------------------
     # MASTER EVALUATION
     # ------------------------------------------------------------------
-    def evaluate_all(self, responses: dict) -> Phase1Result:
+    def evaluate_all(
+        self,
+        responses: dict,
+        *,
+        macro_dimension_assessments: Optional[dict] = None,
+    ) -> Phase1Result:
         """
         Run all dimensions. Return typed Phase1Result.
 
@@ -1011,7 +1155,21 @@ class Phase1RuleEngine:
             motivation_type=r['motivation_type'],
         )
 
-        skills = None
+        skill_fields = {
+            'domain_skill_level', 'relevant_experience_years', 'execution_history',
+            'has_relevant_mentor', 'has_technical_cofounder', 'using_nocode_tools',
+        }
+        if skill_fields.issubset(r):
+            skills = self.evaluate_skills_experience(
+                domain_skill_level=r['domain_skill_level'],
+                relevant_experience_years=r['relevant_experience_years'],
+                execution_history=r['execution_history'],
+                has_technical_cofounder=r['has_technical_cofounder'],
+                using_nocode_tools=r['using_nocode_tools'],
+                has_relevant_mentor=r['has_relevant_mentor'],
+            )
+        else:
+            skills = None
 
         idea = self.evaluate_idea_clarity(
             problem_defined=r['problem_defined'],
@@ -1045,6 +1203,12 @@ class Phase1RuleEngine:
             'legal_employment': legal,
             'health_energy': health,
         }
+        if skills is not None:
+            all_dims['skills_experience'] = skills
+
+        if macro_dimension_assessments:
+            from src.services.macro_dimension_scoring import composite_inputs
+            all_dims.update(composite_inputs(macro_dimension_assessments))
 
         overall_level, recommended_route = self.compute_overall_readiness(all_dims)
 
@@ -1108,6 +1272,7 @@ class Phase1RuleEngine:
             allowed_actions=allowed_actions,
             blocked_actions=list(blocked_action_set.values()),
             compensation_rules=compensation_rules,
+            macro_dimension_assessments=macro_dimension_assessments or {},
             burnout_signal=getattr(stability, 'burnout_risk', False),
             overload_signal=getattr(time, 'overload', False),
             detected_scenario=scenario,

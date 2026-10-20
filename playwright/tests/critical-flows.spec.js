@@ -143,7 +143,14 @@ test.describe('@critical Suite CF-B — Routing evaluate (PathDecisionEngine Lay
     expect(res.ok(), `routing evaluate must return 2xx, got ${res.status()}`).toBe(true)
 
     const body = await res.json()
-    const VALID_CATEGORIES = ['CONTINUE', 'STABILIZE', 'VALIDATE', 'REFER', 'PAUSE']
+    const VALID_CATEGORIES = [
+      'CONTINUE',
+      'STABILIZE',
+      'VALIDATE',
+      'REFER',
+      'PAUSE',
+      'REAL_WORLD_TASK',
+    ]
     expect(body, 'must have category').toHaveProperty('category')
     expect(VALID_CATEGORIES, `category must be valid, got: ${body.category}`).toContain(body.category)
     expect(body, 'must have next_action').toHaveProperty('next_action')

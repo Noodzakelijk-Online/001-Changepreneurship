@@ -205,7 +205,7 @@ def get_progress_history():
 
 @analytics_bp.route('/dashboard/entrepreneur-profile', methods=['GET'])
 def get_entrepreneur_profile():
-    """Get detailed entrepreneur profile and archetype analysis"""
+    """Return owner-scoped legacy profile data for existing exports."""
     user, session, error, status_code = verify_session_token()
     if error:
         return jsonify(error), status_code
@@ -235,7 +235,8 @@ def get_entrepreneur_profile():
             'last_updated': profile.updated_at.isoformat() if profile and profile.updated_at else None
         }
         
-        # Add archetype details
+        # Preserve derived legacy fields in the owner's existing export
+        # contract. They are not used for current readiness or routing.
         if profile_data['entrepreneur_archetype']:
             archetype_details = get_archetype_details(profile_data['entrepreneur_archetype'])
             profile_data['archetype_details'] = archetype_details
@@ -248,33 +249,6 @@ def get_entrepreneur_profile():
     except Exception as exc:
         current_app.logger.error(
             "Entrepreneur profile retrieval failed (error_type=%s)",
-            type(exc).__name__,
-        )
-        return jsonify({'error': 'Internal server error'}), 500
-
-def get_personalized_recommendations():
-    """Get AI-powered personalized recommendations"""
-    user, session, error, status_code = verify_session_token()
-    if error:
-        return jsonify(error), status_code
-    user_id = user.id
-    
-    try:
-        # Get user's assessment data
-        assessments = Assessment.query.filter_by(user_id=user_id).all()
-        profile = EntrepreneurProfile.query.filter_by(user_id=user_id).first()
-        
-        # Generate recommendations based on progress and profile
-        recommendations = generate_recommendations(assessments, profile)
-        
-        return jsonify({
-            'success': True,
-            'data': recommendations
-        })
-        
-    except Exception as exc:
-        current_app.logger.error(
-            "Recommendation retrieval failed (error_type=%s)",
             type(exc).__name__,
         )
         return jsonify({'error': 'Internal server error'}), 500
@@ -469,166 +443,3 @@ def get_archetype_details(archetype):
         'strengths': [],
         'development_areas': []
     })
-
-def generate_recommendations(assessments, profile):
-    """Generate personalized recommendations based on user data"""
-    recommendations = []
-    completed_phases = [a.phase_id for a in assessments if a.is_completed]
-    
-    # Phase-specific recommendations
-    phase_order = ['self_discovery', 'idea_discovery', 'market_research', 'business_pillars', 
-                  'product_concept_testing', 'business_development', 'business_prototype_testing']
-    
-    for phase_id in phase_order:
-        if phase_id not in completed_phases:
-            phase_recommendations = get_phase_recommendations(phase_id)
-            recommendations.extend(phase_recommendations)
-            break  # Only recommend the next phase
-    
-    # Profile-based recommendations
-    if profile and profile.entrepreneur_archetype:
-        archetype_recommendations = get_archetype_recommendations(profile.entrepreneur_archetype)
-        recommendations.extend(archetype_recommendations)
-    
-    # Progress-based recommendations
-    if len(completed_phases) >= 4:
-        recommendations.append({
-            'type': 'milestone',
-            'title': 'Ready for Implementation',
-            'description': 'You\'ve completed the foundation. Time to test your concepts!',
-            'priority': 'high',
-            'estimated_time': '2-4 weeks',
-            'category': 'next_step'
-        })
-    
-    # Add learning resources
-    recommendations.extend(get_learning_resources(completed_phases, profile))
-    
-    return recommendations
-
-def get_phase_recommendations(phase_id):
-    """Get recommendations for specific assessment phase"""
-    phase_recommendations = {
-        'self_discovery': [
-            {
-                'type': 'next_step',
-                'title': 'Start with Self-Discovery',
-                'description': 'Begin your journey by understanding your entrepreneurial personality and motivations',
-                'priority': 'high',
-                'estimated_time': '60-90 minutes',
-                'category': 'assessment'
-            }
-        ],
-        'idea_discovery': [
-            {
-                'type': 'next_step',
-                'title': 'Explore Business Ideas',
-                'description': 'Transform your insights into concrete business opportunities',
-                'priority': 'high',
-                'estimated_time': '90-120 minutes',
-                'category': 'assessment'
-            }
-        ],
-        'market_research': [
-            {
-                'type': 'next_step',
-                'title': 'Validate Your Market',
-                'description': 'Research your target market and validate your business concepts',
-                'priority': 'high',
-                'estimated_time': '2-3 hours',
-                'category': 'assessment'
-            }
-        ],
-        'business_pillars': [
-            {
-                'type': 'next_step',
-                'title': 'Build Business Foundation',
-                'description': 'Develop the key pillars of your business strategy',
-                'priority': 'high',
-                'estimated_time': '2-4 hours',
-                'category': 'assessment'
-            }
-        ]
-    }
-    
-    return phase_recommendations.get(phase_id, [])
-
-def get_archetype_recommendations(archetype):
-    """Get recommendations specific to entrepreneur archetype"""
-    recommendations_map = {
-        'visionary_builder': [
-            {
-                'type': 'resource',
-                'title': 'Innovation Resources',
-                'description': 'Explore cutting-edge technologies and disruptive business models',
-                'priority': 'medium',
-                'category': 'learning'
-            },
-            {
-                'type': 'skill',
-                'title': 'Execution Focus',
-                'description': 'Develop skills in turning vision into actionable plans',
-                'priority': 'high',
-                'category': 'development'
-            }
-        ],
-        'practical_problem_solver': [
-            {
-                'type': 'resource',
-                'title': 'Customer Research Tools',
-                'description': 'Focus on understanding customer pain points and needs',
-                'priority': 'medium',
-                'category': 'learning'
-            },
-            {
-                'type': 'skill',
-                'title': 'Scaling Strategies',
-                'description': 'Learn how to scale practical solutions into larger businesses',
-                'priority': 'high',
-                'category': 'development'
-            }
-        ],
-        'lifestyle_freedom_seeker': [
-            {
-                'type': 'resource',
-                'title': 'Remote Business Models',
-                'description': 'Explore business models that support location independence',
-                'priority': 'medium',
-                'category': 'learning'
-            },
-            {
-                'type': 'skill',
-                'title': 'Systematic Processes',
-                'description': 'Develop systems that allow business growth without constant oversight',
-                'priority': 'high',
-                'category': 'development'
-            }
-        ]
-    }
-    
-    return recommendations_map.get(archetype, [])
-
-def get_learning_resources(completed_phases, profile):
-    """Get learning resources based on progress and profile"""
-    resources = []
-    
-    # Basic resources for all users
-    if len(completed_phases) >= 2:
-        resources.append({
-            'type': 'resource',
-            'title': 'Business Plan Templates',
-            'description': 'Access professional business plan templates and examples',
-            'priority': 'low',
-            'category': 'tool'
-        })
-    
-    if len(completed_phases) >= 4:
-        resources.append({
-            'type': 'resource',
-            'title': 'Market Validation Toolkit',
-            'description': 'Tools and techniques for validating your business concepts',
-            'priority': 'medium',
-            'category': 'tool'
-        })
-    
-    return resources
