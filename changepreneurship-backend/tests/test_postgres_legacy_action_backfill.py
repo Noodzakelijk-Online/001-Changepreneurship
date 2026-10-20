@@ -3,6 +3,7 @@ from datetime import datetime
 import importlib.util
 from pathlib import Path
 import re
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -21,6 +22,22 @@ from src.models.vos_records import AutomationJobRecord
 from src.services.legacy_action_migration import backfill_legacy_actions
 from src.services.user_action_service import UserActionService
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
+
+
+def _sqlstate(error):
+    """Keep exact server-state assertions across psycopg 3 and psycopg2."""
+    return getattr(error, "sqlstate", None) or getattr(error, "pgcode", None)
+
+
+@pytest.mark.parametrize("attributes,expected", [
+    ({"sqlstate": "55000"}, "55000"),
+    ({"pgcode": "23502"}, "23502"),
+    ({"sqlstate": None, "pgcode": "55000"}, "55000"),
+    ({"sqlstate": "23502", "pgcode": "55000"}, "23502"),
+    ({}, None),
+])
+def test_sqlstate_extraction_does_not_invent_or_weaken_server_codes(attributes, expected):
+    assert _sqlstate(SimpleNamespace(**attributes)) == expected
 
 
 @pytest.fixture
@@ -128,7 +145,7 @@ def test_postgres_create_all_sequences_appended_events_and_preserves_erasure_gua
         ):
             with pytest.raises(DBAPIError) as denied:
                 db.session.execute(text(statement), {"action_id": action_id})
-            assert denied.value.orig.pgcode == "55000"
+            assert _sqlstate(denied.value.orig) == "55000"
             db.session.rollback()
         db.session.execute(text(
             "SELECT set_config('app.automation_job_erasure_user_id', :owner, true)"
@@ -137,7 +154,7 @@ def test_postgres_create_all_sequences_appended_events_and_preserves_erasure_gua
             db.session.execute(text(
                 "DELETE FROM user_action WHERE id = :action_id"
             ), {"action_id": action_id})
-        assert denied.value.orig.pgcode == "55000"
+        assert _sqlstate(denied.value.orig) == "55000"
         db.session.rollback()
         assert AutomationJobRecord.query.filter_by(action_id=action_id).count() == 4
         db.session.execute(text(
@@ -188,7 +205,7 @@ def test_postgres_forward_repair_preserves_history_on_a_broken_stamped_database(
         }]
         with pytest.raises(DBAPIError) as failed:
             db.session.commit()
-        assert failed.value.orig.pgcode == "23502"
+        assert _sqlstate(failed.value.orig) == "23502"
         db.session.rollback()
 
         source = Path(__file__).resolve().parents[1] / "migrations/versions/20261020_02_automation_job_update_sequence.py"
@@ -214,7 +231,7 @@ def test_postgres_forward_repair_preserves_history_on_a_broken_stamped_database(
         ]
         with pytest.raises(DBAPIError) as denied:
             db.session.execute(text("DELETE FROM automation_job_record WHERE action_id = :id"), {"id": action_id})
-        assert denied.value.orig.pgcode == "55000"
+        assert _sqlstate(denied.value.orig) == "55000"
         db.session.rollback()
 
 

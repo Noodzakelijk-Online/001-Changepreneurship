@@ -1,4 +1,4 @@
-import sys
+import redis
 from types import SimpleNamespace
 
 import src.utils.redis_client as redis_client
@@ -9,7 +9,17 @@ def test_redis_client_uses_bounded_network_timeouts(monkeypatch):
     calls = {}
 
     class Client:
+        def __init__(self, kwargs):
+            self.connection_pool = SimpleNamespace(connection_kwargs=kwargs)
+
+        def get_retry(self):
+            return self.connection_pool.connection_kwargs['retry']
+
+        def close(self):
+            calls['closed'] = True
+
         def ping(self):
+            assert redis_client._redis_client is None
             calls['pinged'] = True
 
     class Redis:
@@ -17,10 +27,10 @@ def test_redis_client_uses_bounded_network_timeouts(monkeypatch):
         def from_url(url, **kwargs):
             calls['url'] = url
             calls['kwargs'] = kwargs
-            return Client()
+            return Client(kwargs)
 
     monkeypatch.setenv('REDIS_URL', 'redis://cache.example.test:6379/0')
-    monkeypatch.setitem(sys.modules, 'redis', SimpleNamespace(Redis=Redis))
+    monkeypatch.setattr(redis, 'Redis', Redis)
     monkeypatch.setattr(redis_client, '_redis_client', None)
 
     client = redis_client.get_redis_client()
@@ -30,6 +40,9 @@ def test_redis_client_uses_bounded_network_timeouts(monkeypatch):
     assert calls['kwargs']['socket_connect_timeout'] == 3
     assert calls['kwargs']['socket_timeout'] == 6
     assert calls['kwargs']['decode_responses'] is True
+    assert calls['kwargs']['protocol'] == 2
+    assert calls['kwargs']['legacy_responses'] is True
+    assert calls['kwargs']['retry'].get_retries() == 0
 
 
 def test_insights_cache_reuses_the_bounded_shared_redis_client(monkeypatch):

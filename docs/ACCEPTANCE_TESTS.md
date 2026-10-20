@@ -22,6 +22,11 @@ compiled-app routes, a server-restart check, and newly discovered matrix-draft
 and presentation defects. Frozen snapshot results and working-tree repairs are
 kept separate; a complete passing final-candidate gate is still required.
 
+The newer [backend stable migration](verification/2026-10-20-backend-stable-migration.md)
+records the dependency refresh, actual SDK/queue/payment compatibility checks,
+cross-cutting regressions and real Gunicorn verification. These remain focused
+increments, not a complete final-candidate or production acceptance result.
+
 ## Compiled recovery follow-up — 2026-10-20
 
 After repairing public privacy links and conditional-import preloading, ten

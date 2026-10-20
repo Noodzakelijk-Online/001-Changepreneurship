@@ -222,7 +222,8 @@ def _install_fake_stripe(monkeypatch, create):
     clients = []
 
     class FakeStripeClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, *, stripe_version):
+            assert stripe_version == "2026-02-25.clover"
             self.api_key = api_key
             clients.append(self)
 

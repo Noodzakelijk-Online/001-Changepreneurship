@@ -31,6 +31,22 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Backend stable migration follow-up — 2026-10-20
+
+The [backend checkpoint](verification/2026-10-20-backend-stable-migration.md)
+records the current-stable dependency/lock refresh and actual Python 3.15
+compatibility repairs. Focused runs passed 80 SDK/guard tests, 87 Redis/queue
+tests, 126 Stripe tests and 230 financial/privacy/migration/PDF/consent/draft
+tests. These selections overlap and are not a unique aggregate or a complete
+new-candidate gate. Real Gunicorn bootstrap/health/authentication/shutdown and
+the canonical backend runtime image build were also exercised separately.
+
+Full PostgreSQL acceptance is being repeated for SQLAlchemy 2.1's psycopg 3
+default. Frozen red results, test-only assertion follow-ups and the final Redis
+URL-policy increment retain separate provenance. No main promotion or live
+provider/payment/deployment acceptance follows from these focused results.
+The existing daily heartbeat remains **PAUSED**, as Robert explicitly chose.
+
 ## Compiled recovery and maintenance follow-up — 2026-10-20
 
 The follow-up verification found and repaired two application regressions:

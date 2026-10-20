@@ -73,6 +73,10 @@ class LLMClient:
         self.mistral_api_key = os.getenv("MISTRAL_API_KEY", "")
         self.azure_endpoint = os.getenv("AZURE_OPENAI_ENDPOINT", "")
         self.azure_api_key = os.getenv("AZURE_OPENAI_API_KEY", "")
+        self.azure_api_version = (
+            os.getenv("AZURE_OPENAI_API_VERSION")
+            or os.getenv("OPENAI_API_VERSION", "")
+        ).strip()
         self.ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
         # Use mock client if key is 'mock-' prefixed or provider is 'mock'
@@ -243,7 +247,9 @@ class LLMClient:
         if provider == "openai":
             return bool(self.api_key or self.openai_api_key)
         if provider == "azure-openai":
-            return bool(self.azure_endpoint and self.azure_api_key)
+            return bool(
+                self.azure_endpoint and self.azure_api_key and self.azure_api_version
+            )
         if provider == "anthropic":
             return bool(self.api_key or self.anthropic_api_key)
         if provider == "ollama":
@@ -287,71 +293,97 @@ class LLMClient:
         return (resp.choices[0].message.content or "").strip()
 
     # Provider implementations are minimal and import lazily to avoid hard deps
+    def _sdk_timeout(self) -> float:
+        """Bound SDK I/O; this is not a whole-operation monotonic deadline."""
+        if type(self.timeout) is not int or self.timeout <= 0:
+            raise RuntimeError("LLM_TIMEOUT_SECONDS must be a positive integer")
+        return float(self.timeout)
+
     def _generate_openai(self, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
         try:
             from openai import OpenAI
-        except Exception:
-            raise RuntimeError("OpenAI client not installed. Add 'openai' to requirements.txt.")
-        client = OpenAI(api_key=self.api_key or self.openai_api_key or None)
+        except ImportError as exc:
+            raise RuntimeError("OpenAI client not installed. Add 'openai' to requirements.txt.") from exc
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         temperature = (options or {}).get("temperature", self.temperature)
         max_tokens = (options or {}).get("max_tokens", self.max_tokens)
-        start = time.time()
-        resp = client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        if time.time() - start > self.timeout:
-            raise TimeoutError("LLM request exceeded timeout")
-        return (resp.choices[0].message.content or "").strip()
+        with OpenAI(
+            api_key=self.api_key or self.openai_api_key or None,
+            timeout=self._sdk_timeout(),
+            max_retries=0,
+        ) as client:
+            resp = client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            return (resp.choices[0].message.content or "").strip()
 
     def _generate_azure_openai(self, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
         try:
             from openai import AzureOpenAI
-        except Exception:
-            raise RuntimeError("Azure OpenAI client not installed. Add 'openai' to requirements.txt.")
-        if not self.azure_endpoint or not self.azure_api_key:
-            raise RuntimeError("Missing Azure OpenAI env: AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY")
-        client = AzureOpenAI(api_key=self.azure_api_key, azure_endpoint=self.azure_endpoint)
+        except ImportError as exc:
+            raise RuntimeError("Azure OpenAI client not installed. Add 'openai' to requirements.txt.") from exc
+        if not self.azure_endpoint or not self.azure_api_key or not self.azure_api_version:
+            raise RuntimeError(
+                "Missing Azure OpenAI env: AZURE_OPENAI_ENDPOINT, "
+                "AZURE_OPENAI_API_KEY, AZURE_OPENAI_API_VERSION (or OPENAI_API_VERSION)"
+            )
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         temperature = (options or {}).get("temperature", self.temperature)
         max_tokens = (options or {}).get("max_tokens", self.max_tokens)
-        resp = client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        return (resp.choices[0].message.content or "").strip()
+        with AzureOpenAI(
+            api_key=self.azure_api_key,
+            azure_endpoint=self.azure_endpoint,
+            api_version=self.azure_api_version,
+            timeout=self._sdk_timeout(),
+            max_retries=0,
+        ) as client:
+            resp = client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            return (resp.choices[0].message.content or "").strip()
 
     def _generate_anthropic(self, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
         try:
             import anthropic
-        except Exception:
-            raise RuntimeError("Anthropic client not installed. Add 'anthropic' to requirements.txt.")
-        client = anthropic.Anthropic(api_key=self.api_key or self.anthropic_api_key or None)
-        temperature = (options or {}).get("temperature", self.temperature)
+        except ImportError as exc:
+            raise RuntimeError("Anthropic client not installed. Add 'anthropic' to requirements.txt.") from exc
+        if (
+            any(name in (options or {}) for name in ("temperature", "top_p", "top_k"))
+            or "LLM_TEMPERATURE" in os.environ
+        ):
+            raise RuntimeError(
+                "Anthropic SDK 1.x does not support sampling options or "
+                "LLM_TEMPERATURE; remove the explicit setting for this provider"
+            )
         max_tokens = (options or {}).get("max_tokens", self.max_tokens)
         sys_msg = system or ""
-        resp = client.messages.create(
-            model=self.model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            system=sys_msg,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        # Anthropic returns content as a list of blocks
-        parts = resp.content or []
-        text = "\n".join([p.text for p in parts if hasattr(p, "text")])
-        return text.strip()
+        with anthropic.Anthropic(
+            api_key=self.api_key or self.anthropic_api_key or None,
+            timeout=self._sdk_timeout(),
+            max_retries=0,
+            open_telemetry=False,
+        ) as client:
+            resp = client.messages.create(
+                model=self.model,
+                max_tokens=max_tokens,
+                system=sys_msg,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            # Never expose reasoning/tool blocks as founder-facing text.
+            parts = resp.content or []
+            return "\n".join(p.text for p in parts if p.type == "text").strip()
 
     def _generate_ollama(self, prompt: str, system: Optional[str], options: Optional[Dict[str, Any]]) -> str:
         import json

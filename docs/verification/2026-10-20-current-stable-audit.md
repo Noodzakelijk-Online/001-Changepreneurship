@@ -50,10 +50,12 @@ MIT license files are actually present in input-otp 1.5.0 and panels 4.14.7;
 their older notice overrides are historical, not proof of a new policy failure
 or a new approval. Run the complete canonical inventory/notice gate again.
 
-The following backend gaps were checked against official PyPI metadata. These
-are a dated worklist, not completed upgrades:
+The following backend versions were rechecked against official PyPI metadata
+and the candidate pins/locks refreshed. The migration is verified incrementally
+in the [backend stable checkpoint](2026-10-20-backend-stable-migration.md);
+this is not a complete passing final-candidate release gate.
 
-| Package | Candidate pin | Upstream stable at audit |
+| Package | Previous pin | Refreshed candidate pin |
 | --- | --- | --- |
 | openai | 1.58.1 | 3.35.1 |
 | anthropic | 0.40.0 | 1.15.0 |
@@ -89,20 +91,27 @@ Groq 1.7 through `InsightsReportService`, and it still uses original HTTPX.
 HTTPX and HTTPX2 must coexist; never alias HTTPX2 over HTTPX globally.
 
 Anthropic 1.15 removes the explicit `temperature` argument from
-`messages.create`; the dormant helper must be migrated before its pin can be
-upgraded safely. Its new optional OpenTelemetry integration also requires an
-explicit privacy decision; preserve the no-new-egress policy with
-`open_telemetry=False` and exporter-spy tests. See the versioned
+`messages.create`. The dormant helper now omits unsupported sampling options
+and rejects explicit settings rather than silently ignoring them. Its new
+optional OpenTelemetry integration is explicitly disabled with
+`open_telemetry=False`, with offline tracing-spy regressions. See the versioned
 [migration guide](https://github.com/anthropics/anthropic-sdk-python/blob/v1.15.0/MIGRATION.md)
 and [SDK documentation](https://github.com/anthropics/anthropic-sdk-python/blob/v1.15.0/README.md).
 OpenAI's existing Chat Completions call remains supported; an unrelated
 Responses API migration is not required for this refresh.
 
-Constructor/request timeouts must be explicit and clients closed. A read
-inactivity timeout is not an absolute operation deadline. HTTPX2's OS trust
-store also needs Windows/Alpine certificate verification; do not compensate
-with disabled TLS checks. Dormant Azure construction needs an explicit API
-version test without changing configured models or enabling paid fallbacks.
+The three dormant SDK helpers now set explicit timeouts, disable retries and
+close clients on both success and failure. Azure requires an explicit API
+version. All **80** focused SDK/guard tests passed on Python 3.15, including
+**48** real-SDK offline transport cases; the old helper failed **43** of those
+48 cases in the same environment. No configured models or spending guards were
+changed. A read inactivity timeout is still not an absolute operation deadline.
+Actual HTTPX2 sync/async TLS verification now passed against public PyPI on
+native Windows and Alpine Python 3.15, with untrusted-certificate rejection
+and client-scoped CA controls. Native Windows' wrong-host request failed at
+chain validation, so its isolated hostname reason remains unproven; the
+separate strict OpenSSL hostname check passed. Details and limits are in the
+backend checkpoint. No TLS verification or global trust-store setting was weakened.
 
 The active Groq call separately inherited the SDK's default retries while
 quoting one generation. Real Groq 1.7.0/HTTPX 0.28.1 offline transports
@@ -147,8 +156,10 @@ Its browser/package version being current does not satisfy the runner's Node
 requirement. The candidate Dockerfile now imports a digest-pinned Node 26.12.0
 glibc binary and its license from the official Bookworm image, removes the
 inherited Node 24 package, and checks the exact Node/npm versions and retained
-browser libraries. This source repair has not been image-built or run. Copying
-Alpine's musl binary into Ubuntu is not a valid repair.
+browser libraries. The subsequent canonical checkpoint records the actual
+image build and three-engine bootstrap on Node 26.12.0; full application
+acceptance in every engine remains open. Copying Alpine's musl binary into
+Ubuntu is not a valid repair.
 
 The compliance inventory now retains both Node source images under distinct
 roles and resolves the canonical application Node base from its own Dockerfile,

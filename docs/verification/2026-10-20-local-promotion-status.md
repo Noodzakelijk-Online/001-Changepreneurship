@@ -4,6 +4,11 @@
 verification for Nicolai's one-time conditional promotion, not partial tests.
 The candidate remains in draft PR #136 targeting `inspection`.
 
+The [backend stable follow-up](2026-10-20-backend-stable-migration.md) records
+the later Python 3.15 dependency/SDK/Redis/Stripe repairs and their focused
+evidence. The newer dependencies and PostgreSQL driver require their own
+complete-candidate gate; do not reuse the earlier frozen full-suite results.
+
 The newer [canonical checkpoint and follow-up repairs](2026-10-20-canonical-checkpoint-78dbf04.md)
 record the actual LF/Linux build, recoverable local asset regeneration,
 compiled-app persistence/restart checks and the defects those checks exposed.

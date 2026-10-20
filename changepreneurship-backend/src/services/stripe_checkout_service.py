@@ -60,6 +60,9 @@ class StripeCheckoutReconciliationError(StripeCheckoutError):
 
 
 class StripeCheckoutService:
+    # Keep the stripe-python 14.4 payment contract across SDK upgrades. A new
+    # provider API version needs its own reviewed migration, not a dependency bump.
+    API_VERSION = "2026-02-25.clover"
     MIN_CREDITS = 10
     MAX_CREDITS = 10_000
     CURRENCY = "eur"
@@ -114,6 +117,13 @@ class StripeCheckoutService:
         except ImportError as exc:  # pragma: no cover - deployment dependency
             raise StripeCheckoutError("Stripe support is not installed") from exc
         return stripe
+
+    @staticmethod
+    def _plain_stripe_object(value: Any) -> Any:
+        # SDK 16 resources are no longer mappings. Its public to_dict() recurses
+        # into expanded resources so the existing strict domain checks still run.
+        to_dict = getattr(value, "to_dict", None)
+        return to_dict() if callable(to_dict) else value
 
     @classmethod
     def configured(cls) -> bool:
@@ -271,7 +281,9 @@ class StripeCheckoutService:
         configured_livemode = stripe_secret_key_mode(stripe_key)
         if configured_livemode is None:
             raise StripeCheckoutError("Stripe server key mode is invalid")
-        stripe_client = cls._stripe().StripeClient(stripe_key)
+        stripe_client = cls._stripe().StripeClient(
+            stripe_key, stripe_version=cls.API_VERSION,
+        )
 
         backfilled = 0
         failed = 0
@@ -294,6 +306,7 @@ class StripeCheckoutService:
                     preliminary.provider_session_id,
                     {"expand": ["payment_intent.latest_charge"]},
                 )
+                session = cls._plain_stripe_object(session)
                 cls._validate_legacy_backfill_session(
                     preliminary,
                     session,
@@ -387,7 +400,9 @@ class StripeCheckoutService:
         key_livemode = stripe_secret_key_mode(stripe_key)
         if key_livemode is None:
             raise StripeCheckoutError("Stripe server key mode is invalid")
-        stripe_client = stripe.StripeClient(stripe_key)
+        stripe_client = stripe.StripeClient(
+            stripe_key, stripe_version=cls.API_VERSION,
+        )
         cents = cls.price_cents(credits)
         retrying_ambiguous_intent = False
         try:
@@ -590,6 +605,7 @@ class StripeCheckoutService:
                     ),
                 },
             )
+            session = cls._plain_stripe_object(session)
             session_id = session.get("id")
             session_url = session.get("url")
             if not isinstance(session_id, str) or not session_id:
@@ -705,6 +721,7 @@ class StripeCheckoutService:
             signature,
             webhook_secret,
         )
+        event = cls._plain_stripe_object(event)
         cls._validated_event_envelope(event)
         return event
 
