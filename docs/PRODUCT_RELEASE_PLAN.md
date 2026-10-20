@@ -4,6 +4,25 @@ Updated 2026-10-20: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
+## Legacy-action PostgreSQL verification follow-up — 2026-10-20
+
+PR #131 (`643c1a6`) added an isolated PostgreSQL 18.6 backfill regression and
+aligned the SQLAlchemy `create_all` lifecycle trigger/schema defaults with the
+existing Alembic migration. PR #132 (`0c8c0ba`) extended that regression through
+the real canonical worker-claim path: a legacy `approved` status and its
+historical policy snapshot do not set `queued_at`, and the worker refuses to
+claim the action until the canonical queue path has run. The focused PostgreSQL
+backfill test plus SQLite legacy-backfill tests passed (**8 passed**) against a
+fresh disposable database; the container was removed afterward.
+
+This is synthetic local evidence only. No retained or production database was
+read or changed. Historical policy snapshots still do not establish canonical
+policy equivalence; production row reconciliation, an auditable equivalence
+contract for every open action, and supported-client confirmation remain
+required. Issue #117 therefore remains open and legacy routes must not be
+retired. Hosted workflows again failed before any job step (`steps: []`), so
+hosted CI remains unavailable rather than passed or code-failed.
+
 ## Dependency branch consolidation — 2026-10-20
 
 Dependabot PRs #122–#125 were reviewed and their exact pins were integrated in
