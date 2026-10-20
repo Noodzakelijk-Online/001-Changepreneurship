@@ -31,6 +31,18 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Landing pricing disclosure — 2026-10-20
+
+The [bilingual FAQ checkpoint](verification/2026-10-20-landing-pricing-disclosure.md)
+aligns the public cost explanation with the existing actual-token-cost × 2.5
+policy, no new-workflow minimum, and estimate/maximum-debit review with explicit
+approval. Only two copy strings changed; billing behavior is unchanged.
+Six new cases first produced four expected failures, then the focused
+source/unit selection passed13 cases on native Node26.12.0. No rendered UI,
+lint, build, full suite or live payment acceptance is claimed. Light-only
+work and the paused version heartbeat remain unchanged; main promotion is
+still conditional on a complete passing release gate.
+
 ## Business-plan alignment refresh — 2026-10-20
 
 The existing Google business plan was updated in place in five scoped areas

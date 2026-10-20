@@ -75,7 +75,7 @@ const PAGE_COPY = {
     questions: [
       { title: 'Do I need a fully developed idea?', answer: 'No. You can begin with your ambitions, resources and an initial direction. You will develop your idea step by step.' },
       { title: 'Does AI do all the work for me?', answer: 'No. Changepreneurship helps connect information and support better-grounded choices. You bring context and evidence, review the insights and decide. AI supports your judgment; it does not replace it or professional advice.' },
-      { title: 'What does it cost?', answer: 'Core features are not tied to a subscription. Optional AI insights use prepaid credits and require your consent. Check the current terms and rates in the app before starting paid use.' },
+      { title: 'What does it cost?', answer: 'Core features are not tied to a subscription. Optional AI insights use prepaid credits: actual attributable provider-token cost × 2.5, with no minimum charge per workflow. Before paid insights run, review the estimate and maximum debit and give explicit approval. Model rates can change; check the current quote and terms in the app.' },
       { title: 'What if my idea is not ready yet?', answer: 'Moving forward is not always the right next step. If evidence is missing or conflicting, Changepreneurship helps you see what needs attention. Revising, researching further or pausing are all part of venture-building.' },
     ],
     closingTitle: 'You do not need to know everything.',
@@ -137,7 +137,7 @@ const PAGE_COPY = {
     questions: [
       { title: 'Moet ik al een uitgewerkt idee hebben?', answer: 'Nee. Je kunt beginnen bij je ambities, mogelijkheden en een eerste richting. Je werkt je idee stap voor stap verder uit.' },
       { title: 'Doet AI al het werk voor mij?', answer: 'Nee. Changepreneurship helpt je om informatie te verbinden en keuzes te onderbouwen. Jij brengt context en bewijs in, beoordeelt de inzichten en beslist. AI is ondersteuning, geen vervanging voor je eigen oordeel of professioneel advies.' },
-      { title: 'Wat kost het gebruik?', answer: 'De kernfuncties zijn niet gekoppeld aan een abonnement. Optionele AI-inzichten gebruiken prepaid credits en vragen je toestemming. Bekijk de actuele voorwaarden en tarieven in de app voordat je betaald gebruik start.' },
+      { title: 'Wat kost het gebruik?', answer: 'De kernfuncties zijn niet gekoppeld aan een abonnement. Optionele AI-inzichten gebruiken prepaid credits: de werkelijke toerekenbare tokenkosten van de provider × 2,5, zonder minimumbedrag per workflow. Bekijk vooraf de raming en maximale afschrijving en geef expliciet toestemming voordat betaalde AI-inzichten starten. Modeltarieven kunnen wijzigen; controleer de actuele prijsopgave en voorwaarden in de app.' },
       { title: 'Wat als mijn idee nog niet klaar is?', answer: 'Verdergaan is niet altijd de beste volgende stap. Ontbreekt er bewijs of zijn er tegenstrijdigheden, dan helpt Changepreneurship je te zien wat aandacht nodig heeft. Bijstellen, extra onderzoek doen of pauzeren hoort ook bij venture-building.' },
     ],
     closingTitle: 'Je hoeft niet alles te weten.',
