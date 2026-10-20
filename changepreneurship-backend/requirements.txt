@@ -20,7 +20,7 @@ requests==2.33.0
 pypdf==6.19.0
 urllib3==2.8.0
 psycopg[binary]==3.2.10
-psycopg2-binary==2.9.11
+psycopg2-binary==2.9.13
 redis==5.0.8
 python-dotenv==1.2.2
 openai==1.58.1
