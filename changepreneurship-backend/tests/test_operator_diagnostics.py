@@ -39,3 +39,30 @@ def test_platform_benchmarks_are_authenticated_and_privacy_safe(client):
     assert benchmark['computed_at']
     assert 'user_id' not in benchmark
     assert 'user_ids' not in benchmark
+
+
+def test_platform_mao_report_fails_closed_without_allowlisted_owner(client, app, monkeypatch):
+    assert client.get('/api/v1/metrics/platform-mao').status_code == 401
+
+    headers = _register(client, 'platform_mao_report_reader')
+    with app.app_context():
+        from src.models.assessment import User
+
+        owner_id = User.query.filter_by(username='platform_mao_report_reader').one().id
+
+    monkeypatch.setitem(app.config, 'MAO_REPORT_USER_IDS', '')
+    denied = client.get('/api/v1/metrics/platform-mao', headers=headers)
+    assert denied.status_code == 403
+    assert denied.json == {
+        'error': 'Platform MAO reporting is not enabled for this account.',
+        'success': False,
+    }
+
+    monkeypatch.setitem(app.config, 'MAO_REPORT_USER_IDS', str(owner_id))
+    allowed = client.get('/api/v1/metrics/platform-mao', headers=headers)
+    assert allowed.status_code == 200
+    report = allowed.json['meaningful_action_outcome']
+    assert report['available'] is False
+    assert report['suppressed'] is False
+    assert 'user_id' not in allowed.json
+    assert 'user_ids' not in allowed.json

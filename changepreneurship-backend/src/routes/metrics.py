@@ -7,8 +7,9 @@ GET /api/v1/metrics/benchmark    — privacy-safe platform benchmark summary
 GET /api/v1/venture/safety       — "what not to do yet" deterministic warnings
 """
 import logging
+import os
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, current_app, jsonify
 
 from src.utils.auth import verify_session_token
 from src.utils.limiter import limiter
@@ -123,6 +124,49 @@ def get_platform_kpis():
     if error:
         return jsonify({'error': error}), code
     return jsonify({'error': 'Platform diagnostics require an administrator role.'}), 403
+
+
+def _configured_mao_report_user_ids() -> set[int]:
+    """Read the fail-closed owner allowlist; this app has no general admin role."""
+    configured = current_app.config.get('MAO_REPORT_USER_IDS')
+    if configured is None:
+        configured = os.getenv('MAO_REPORT_USER_IDS', '')
+    if isinstance(configured, (list, tuple, set)):
+        values = configured
+    else:
+        values = str(configured or '').split(',')
+    allowed = set()
+    for value in values:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            continue
+        if parsed > 0:
+            allowed.add(parsed)
+    return allowed
+
+
+@metrics_bp.route('/metrics/platform-mao', methods=['GET'])
+@limiter.limit('30 per hour')
+def get_platform_mao():
+    """Return aggregate MAO data only to explicitly configured report owners."""
+    user, _session, error, code = verify_session_token()
+    if error:
+        return jsonify(error), code
+
+    if user.id not in _configured_mao_report_user_ids():
+        return jsonify({
+            'error': 'Platform MAO reporting is not enabled for this account.',
+            'success': False,
+        }), 403
+
+    from src.services.meaningful_action_outcome_metrics import (
+        MeaningfulActionOutcomeMetricsService,
+    )
+
+    return jsonify({
+        'meaningful_action_outcome': MeaningfulActionOutcomeMetricsService().calculate(),
+    }), 200
 
 
 # ── TASK-12 / S10-1: User progress metrics ───────────────────────────────────

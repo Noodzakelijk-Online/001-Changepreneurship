@@ -53,6 +53,27 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 - Duplicate readiness stores indicate consistency/canonicalization risk, not a
   proven privacy export or deletion failure.
 
+## MAO reporting implementation update — 2026-10-20
+
+The inspection candidate now computes a deliberately conservative,
+consent-scoped MAO lower bound and exposes it at the authenticated
+`/api/v1/metrics/platform-mao` endpoint. Activation requires explicit owner
+approval of a Venture-State-derived action; the currently observed numerator
+requires a matching server-recorded SMTP `SENT` event and VOS outreach record.
+The report returns aggregate figures only, suppresses cohorts below five, and
+fails closed unless a numeric report-owner ID is configured. Unobserved
+outcomes remain unknown rather than being counted as failures. Focused local
+tests passed (18 tests across MAO reporting, operator diagnostics, action
+authorization, and longitudinal metrics); this is not hosted CI or deployment
+acceptance.
+
+This closes the initial computation/report-caller gap, but does not complete
+the business-plan metric: email-server acceptance does not prove recipient
+reading, response, or causality, and manual/other-channel outcomes remain
+unobserved. The endpoint has no production owner configured by this change.
+Issue #118 remains open for broader operational coverage and acceptance. The
+earlier audit snapshot above remains a record of its 2026-10-19 state.
+
 ## Backlog reconciliation — 2026-10-20
 
 Focused source and acceptance-test review confirmed eight previously open issues

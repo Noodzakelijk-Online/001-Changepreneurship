@@ -4,6 +4,27 @@ Updated 2026-10-19: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
+## Meaningful Action Outcome reporting — 2026-10-20
+
+Added an authenticated `/api/v1/metrics/platform-mao` aggregate report with a
+fail-closed numeric owner allowlist (`MAO_REPORT_USER_IDS`). The activation
+cohort follows the Business Plan's accepted-route/prepared-action intent by
+requiring current aggregate-impact consent and explicit owner approval of a
+Venture-State-derived action. The current observed numerator is intentionally
+narrow: a non-mock SMTP execution with matching server-side `EmailSendLog` and
+VOS `OutreachRecord` `SENT` receipts. The report does not trust client outcome
+payloads, returns no founder identifiers, suppresses cohorts below five, and
+keeps users without qualifying evidence in the unknown category. The 40%
+business-plan target is reported as met only by the observed lower bound;
+otherwise it remains indeterminate.
+
+Focused Python verification passed **18 tests** across MAO reporting, operator
+authorization, action authorization, and longitudinal outcomes; `git diff
+--check` also passed. This is local test evidence only. No production owner ID
+is configured, and SMTP acceptance is not proof that a recipient read or
+responded. Manual and other-channel outcomes remain unmeasured, so issue #118
+stays open and this is not full MAO or production acceptance.
+
 ## Phase artifact gate alignment — 2026-10-19
 
 The current business plan's §4.2 exit artifacts were compared with the
