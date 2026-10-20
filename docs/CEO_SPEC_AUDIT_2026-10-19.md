@@ -217,3 +217,23 @@ merged into `inspection`; #109–#111 are squash commits, while #112 is a regula
 two-parent merge commit. Promotion to `main` remains a separate
 co-founder-controlled step. The PostgreSQL restore rehearsal, Docker image
 build, and deployed acceptance remain unverified.
+
+## Follow-up verification — 2026-10-20
+
+At inspection commit `a3e5b970fe9e9d51f95eb987c3b0213c8df79f5e`, the PDF
+export coverage gap is closed in code. A new regression test exercises the
+authenticated PDF route for all seven phase deliverable models and passes in
+the isolated SQLite suite (**9 passed** in
+`tests/test_deliverable_pdf_export.py`). An additional in-memory route smoke
+used the current backend source mounted read-only inside the pre-existing
+`changepreneurship-backend:pdf-export-check` container, with network disabled
+and automatic container removal. All seven phase endpoints returned non-empty
+PDF attachments with a `%PDF-1.7` header. No Docker image was built or retained.
+
+The smoke-test image is dated 2026-10-16 and reports Python 3.12.13; the current
+Dockerfile pins Python 3.12.15. Therefore the all-phase route/render behavior is
+verified against the current source and a production-like Linux runtime, but an
+image built from the exact current Dockerfile, hosted Actions, PostgreSQL,
+deployment and production acceptance are still unverified. The live branch
+inventory after the test commit is `inspection` plus `main`; `main` remains at
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8` and was not modified.
