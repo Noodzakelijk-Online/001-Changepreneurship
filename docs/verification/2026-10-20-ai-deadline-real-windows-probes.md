@@ -1,4 +1,4 @@
-# Real Windows process / SDK deadline probes — 2026-10-20
+# Real Windows and Linux process / SDK deadline probes — 2026-10-20
 
 Status: **reproduced deadline gaps; no production deadline repair**.
 Runtime source baseline `771ceccc99a3bdb92fcc696d949a81690ef312b0`.
@@ -93,6 +93,36 @@ The official source was also checked through Context7. Termination can corrupt
 IPC and does not run child finally blocks, so production isolation must not
 inherit service, database, Redis or shared-lock objects.
 
+## Linux container cross-check
+
+The unchanged seven-case diagnostic subsequently ran serially on native Linux
+Python3.15.0 / Groq1.7.0 / HTTPX0.28.1, using only the two read-only bind-mounted
+diagnostic/helper files. The cached image's immutable identity was
+`sha256:b6d10bbccf83ca228ead9db1c75b961b2bf8fcd7e2fccc298e6f5fb0c97fc0ff`.
+No image build, package download, external network or application database ran.
+The observed helper source hash matched the Windows runs.
+
+Actual result: **7 cases,3 failures/4 passes**,8.965s, exit1. Slow-drip returned
+usable output after1.138648s; controlled resolver delay returned usable output
+after0.663184s. Both failed the unchanged0.40s operation-bound assertions.
+Timed join again left the real SDK child active; explicit local cleanup
+confirmed exitcode-15. Success, HTTP500 and stalled-body controls passed.
+Thus the reproduced gaps are not Windows-only and were not accompanied by
+failures of the positive SDK/cleanup controls. This still does not establish
+whole-route, parent-death, PostgreSQL, refund or remote-cancellation behavior.
+
+One nonroot, network-disabled, read-only container had256MiB memory/no swap,
+1CPU,64-process limit, dropped capabilities and a32MiB temporary mount. The
+SDK-only launch preflight required448MiB free host RAM and passed at760580KiB.
+This was a smaller workload, not a lowering of the separate700MiB PostgreSQL
+preflight. Post-run inspection confirmed exited/exit1/OOMKilled=false and no
+remaining running deadline container. All synthetic HTTP traffic was loopback.
+
+Raw log SHA-256:
+`a722b80cff1057ea1b46cfd4f9bd21aabcdee13c4185188547e30eb3a300fb62`.
+The next PostgreSQL launch preflight stopped at145124KiB free RAM before a
+report directory, container or test was created. No user program was closed.
+
 ## Isolated tooling and setup
 
 Only the SDK and13 transitive binary wheels were installed in a fresh temporary
@@ -173,8 +203,10 @@ dispatch-boundary cases remain unrun in this increment, not failed or passed.
 During the subsequent failure-control follow-up, a fresh atomic launch preflight
 again stopped at564848KiB available RAM; no new report directory or container was
 created. The safety threshold was not lowered and no user application was closed.
-Dedicated PostgreSQL uncertain-reservation/duplicate/refund variants and Linux
-SDK/deadline acceptance still remain required before production deadline wiring.
+Dedicated PostgreSQL uncertain-reservation/duplicate/refund variants and
+whole-route/kernel-lifetime acceptance still remain required before production
+deadline wiring. The Linux cross-check above is lower-level RED SDK evidence,
+not satisfaction of that acceptance gate.
 
 ### Uncertainty / privacy implementation boundary
 
@@ -196,6 +228,23 @@ bounded IPC, durable uncertainty handling and actual route/PG proof must be
 integrated together. No disconnected exception handler was activated. A
 read-only specialist reviewed both this boundary and the diagnostic diff;
 the specialist ran no tests or services.
+
+The reviewed next implementation boundary is a standalone network-only worker,
+with an OS lifetime guard established before admitting prompt/key material and
+owner/consent locks retained until observed child exit. Confirmed local exit
+with unknown remote outcome is distinct from unconfirmed local termination;
+only the former permits releasing those locks while retaining the raw credit
+marker. Candidate kernel guards still need parent-hardkill fault injection
+against actual PostgreSQL lock release; neither the existing SDK tests nor a
+guard's name establishes atomic privacy ordering. Do not activate a direct-SDK
+fallback when isolation cannot be established.
+
+Also, a bounded network worker alone cannot repair the whole request: Redis
+generation acquisition currently permits180s, initial owner locking can block
+before it, and settlement/cleanup can block afterwards. An absolute monotonic
+operation budget must cover these stages independently of the static signed
+provider-request/cache/quote identity. A safe integrated repair and its required
+native route/database proof remain unfinished.
 
 No production executor/timeout, billing/refund policy, main/inspection promotion
 or deployment was changed. The uncertain-dispatch/refund integration gap and

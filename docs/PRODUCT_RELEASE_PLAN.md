@@ -35,7 +35,7 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted
 PostgreSQL probes, one test/service at a time, without paid providers, production
-data or deployment. The [Windows checkpoint](verification/2026-10-20-ai-deadline-real-windows-probes.md)
+data or deployment. The [Windows/Linux checkpoint](verification/2026-10-20-ai-deadline-real-windows-probes.md)
 records two real Python3.15/Groq1.7 runs reproducing3 deadline-claim failures and2
 positive controls. A0.25s I/O timeout allowed a1.32s slow-drip result and0.66s
 controlled resolver delay; `join(timeout)` left actual SDK work active. Explicit
@@ -49,6 +49,12 @@ was below the fixture preflight threshold. The subsequent two real SDK failure
 controls passed: HTTP500 and stalled body each made one observed server POST,
 returned the expected typed SDK failure/fallback, and closed the transport.
 The complete diagnostic still has3 failures/4 passes, not a deadline repair.
+The subsequent Linux SDK-only container run reproduced the same3/4 outcome
+in8.965s, with exit1/OOMKilled=false and no remaining running test container;
+these gaps are not Windows-only. That256MiB test workload did not lower the
+separate PostgreSQL safety threshold. The following PG launch preflight stopped
+at145124KiB free RAM before any test began. The next proof must cover guarded
+worker lifetime and actual owner-lock release, not repeat SDK-only controls.
 A fresh PG launch preflight again stopped below700MiB free RAM before creating
 a container. Source review also confirms that the durable raw credit marker
 cannot itself stop a live child after owner/consent locks release; that privacy
