@@ -29,7 +29,7 @@ candidate gates:
 # Backend, from changepreneurship-backend
 python -m pytest tests -q
 python -m pip check
-python -m pip_audit --strict --no-deps -r constraints-py312.txt
+python -m pip_audit --strict --no-deps -r constraints-py315.txt
 
 # Frontend, from changepreneurship-enhanced
 pnpm run test
