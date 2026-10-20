@@ -119,7 +119,74 @@ No package was fetched/installed, real server/browser/DB/provider started,
 global setting changed, or real user storage touched. Missing dependency
 cases remain blocked; no whole-device cache-absence claim is made.
 
-## Live hosted status, not an application verdict
+## Offline exact-Zod diagnostic follow-up
+
+Tested head: `2b04ded4e02c241e7bf018a29dbdecf59bca2642`, clean tracked tree.
+The earlier cache search was incomplete: a subsequent scoped npm-cache lookup
+found the existing exact4.6.7 tarball. Its1,141,941 bytes match the SHA-512
+lockfile integrity above. No network fetch or package-manager install occurred;
+the unanswered fetch question was not treated as permission.
+
+The project's unpacked pnpm4.6.7 directory is **incomplete**, not a usable
+dependency: the comparison first fails on missing `LICENSE`; its `index.js`
+is absent too. Package metadata alone was insufficient. No files/links in that
+directory or in project `node_modules` were repaired, removed or substituted.
+
+For a bounded offline diagnostic, the already-cached archive was validated
+before staging it in a newly created OS-temporary directory outside Git:
+840 regular files,6,148,944 unpacked bytes, no archive links/nonregular members,
+absolute/parent-traversing paths or duplicates. Every staged file's size and
+SHA-256 was compared with the archive, and the complete file set matched.
+Sorted relative-path/content-hash map SHA-256:
+`b9af4856651c5cfe2ebe6dc1c5900de317dde2870117bd2804a46e97c15702a9`.
+Name/version/ESM export metadata were also checked. No lifecycle scripts ran.
+
+A temporary Node preload outside Git uses
+[`module.registerHooks`](https://github.com/nodejs/node/blob/main/doc/api/module.md)
+only for the exact `zod` import whose parent is the actual `src/lib/schema.js`.
+It returns the staged real package's `index.js` file URL; every other resolution
+defers unchanged. This diagnostic API/resolver is not added to application
+code, project configuration or global settings. Real unchanged package code
+runs; there is no mock schema, copied validation algorithm or old version.
+The first invocation used a Windows filesystem path for `--import` and failed
+before tests with `ERR_UNSUPPORTED_ESM_URL_SCHEME`; the corrected preload uses
+a `file:///` URL. That invocation error is not a schema verdict.
+
+On native Node26.12.0 with64MiB JS heap, single-process/concurrency1 and10s
+timeout, the unchanged seven schema/import/export tests then all passed,
+140.4369ms. The entire original81-file library selection, preselected/sorted
+again, passed **461 cases**,0 failures/cancelled/skipped/todo,7362.743ms, exit0:
+
+```powershell
+$taskTests = @(rg --files src/lib -g '*.test.js' | Sort-Object)
+node --max-old-space-size=64 --import file:///ABSOLUTE/TEMP/diagnostic-resolver.mjs --test --test-concurrency=1 --test-isolation=none --test-timeout=10000 --test-reporter=tap @taskTests
+```
+
+The command illustrates the process-only preload; its placeholder is not a
+committed runnable path. No test assertion was changed. Do not sum the earlier
+454-case run or the separately repeated seven cases into this461-case result.
+The previously absent file-level failure becomes seven actual registered cases.
+Raw library TAP SHA-256:
+`c7fa0d2212cd6da74f540d46502feaebc51bdfa47d6535064d8b77964c77d9b0`.
+
+Crucially, rerunning the schema file **without the preload still fails** with
+`ERR_MODULE_NOT_FOUND` for `zod` (one file-level failure, no schema cases).
+Control TAP SHA-256:
+`596ede6246f6420fb6ede5b2658eca694d32ed55e6b38c200adfc7bf9b753e49`.
+This proves actual schema compatibility with the exact locked dependency,
+**not** repaired standard package resolution, a frozen install, lint/build,
+browser/API acceptance or a passing full frontend/release gate. Vite's actual
+graph remains blocked. The offline staging is approximately6MB of temporary
+test data, not a full dependency restore. No browser, app, provider, database,
+container, full dependency installation or heavy build ran.
+
+At this same2b04ded head, [CI run39459688885](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/39459688885)
+was completed/failure with all six jobs showing zero executed steps. The fresh
+[backend annotation](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/39459688885/job/118755602192)
+again reports account payment/spending preventing startup, not an application
+assertion. No rerun, spending/billing or permission change was performed.
+
+## Earlier hosted checkpoint
 
 GitHub PR136 was still draft/open, base `inspection`, at that same head.
 The [CI run39457410508](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/39457410508)
@@ -142,7 +209,8 @@ This broader light check supplements, not replaces, the existing focused
 increments. Complete exact-candidate verification remains necessary:
 
 - Restore a usable exact dependency environment without silently changing pins;
-  execute the blocked questionnaire tests and the full frontend/build/lint path.
+  execute the standard frontend/build/lint path. The offline exact-Zod diagnostic
+  above exercises the questionnaire cases but does not repair the installation.
 - Diagnose/rerun the prior Linux broad6475/6 and PostgreSQL144/2 results with
   genuine source/Git/Compose context; no current all-green backend claim.
 - Implement and verify the hard AI operation deadline without changing durable

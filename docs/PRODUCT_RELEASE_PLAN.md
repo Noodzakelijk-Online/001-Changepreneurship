@@ -35,8 +35,8 @@ gate. See the exception recorded in `CONTRIBUTING.md`.
 
 The [light regression checkpoint](verification/2026-10-20-light-library-and-hosted-gate.md)
 selected all81 source-library test files before running one64MiB-heap process:
-454 reported cases passed; one file loader failed because exact Zod4.6.7 is
-absent locally. Its questionnaire cases did not execute; no dependency install,
+454 reported cases passed; one file loader failed because exact Zod4.6.7 was
+not resolvable in that environment. Its questionnaire cases did not execute; no dependency install,
 old version, mock or skip was substituted. This is not a full frontend gate.
 Live CI at5b7a00b had six jobs with zero executed steps; the backend annotation
 still reports account billing/spending blocking startup, not a test assertion.
@@ -51,6 +51,18 @@ its own required graph test. The root result is4 passed/1 failed; the real
 Vite/PostCSS/Nano ID graph remains unverified because Vite is absent. Pins,
 waivers and assertions are unchanged. Neither this nor the pending Zod-only
 question authorizes a full dependency install or closes the release gate.
+
+A later offline diagnostic at2b04ded found the exact Zod4.6.7 archive already
+in npm's cache, hash-matching the lockfile; the unpacked project-store copy is
+incomplete. After staging and byte-checking all840 archive files (approximately
+6MB) outside Git, a process-only resolver let all seven unchanged schema tests
+run, followed by **461 passing cases** across the original81 library files.
+No download, package-manager install, lifecycle script, project dependency/link
+change or test waiver occurred. Normal resolution still fails without that
+diagnostic preload; frozen installation/build/lint and the Vite graph remain
+unverified. This supersedes only the earlier narrow cache-absence assumption,
+not the release gate. Fresh CI at2b04ded again has six zero-step jobs, with the
+backend annotation reporting account billing/spending preventing startup.
 
 ## AI generation-lock cleanup — 2026-10-20
 
