@@ -100,6 +100,12 @@ mandatory. Mock completion remains unavailable in production.
   rollback, retry idempotency, migration-chain integration, and CLI gating.
   PostgreSQL backfill validation remains required. No production or other
   existing application database was inspected or changed.
+- The inspection migration also snapshots linked legacy `ActionPermissionPolicy`
+  records into each owner's preserved migration provenance and includes them in
+  the source fingerprint. These snapshots are historical evidence only: they do
+  not create, authorize, or prove equivalence with a canonical execution policy.
+  Production reconciliation, legacy-writer shutdown, and a canonical policy
+  equivalence gate remain required before route retirement.
 - At this point the callers had not yet been cut over; see the following
   update for the completed local cutover.
 

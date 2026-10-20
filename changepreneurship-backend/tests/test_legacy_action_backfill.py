@@ -3,10 +3,13 @@ from datetime import datetime, timedelta
 from src.models.assessment import User, db
 from src.models.assessment import UserSession
 from src.models.legacy_action_migration import LegacyActionMigrationMap
-from src.models.mvp_logic import ActionOutcome
+from src.models.mvp_logic import ActionOutcome, ActionPermissionPolicy
 from src.models.mvp_infrastructure import UserAction as LegacyUserAction
 from src.models.user_action import UserAction as CanonicalUserAction
-from src.services.legacy_action_migration import backfill_legacy_actions
+from src.services.legacy_action_migration import (
+    _legacy_fingerprint,
+    backfill_legacy_actions,
+)
 
 
 def _legacy_action(user_id, *, status='proposed', proposed_content=None):
@@ -160,6 +163,99 @@ def test_backfill_preserves_legacy_outcomes_in_owner_visible_canonical_history(a
     assert owner_history[0]['outcome_data']['legacy_mvp_outcomes'][0]['outcome_summary'] == (
         'The customer requested a follow-up.'
     )
+
+
+def test_backfill_preserves_policy_snapshot_and_fingerprints_its_source(app):
+    with app.app_context():
+        owner = User(
+            username='legacy-policy-owner',
+            email='legacy-policy-owner@example.test',
+            password_hash='hashed',
+        )
+        db.session.add(owner)
+        db.session.flush()
+        action = _legacy_action(owner.id, status='approved')
+        db.session.add(action)
+        db.session.flush()
+        policy = ActionPermissionPolicy(
+            action_id=action.id,
+            user_id=owner.id,
+            permission_scope='send',
+            execution_mode='manual',
+            requires_external_effect=True,
+            requires_explicit_approval=True,
+            allowed_operations_json='["review", "send"]',
+        )
+        db.session.add(policy)
+        db.session.commit()
+
+        result = backfill_legacy_actions(apply=True, limit=10)
+        canonical = CanonicalUserAction.query.filter_by(user_id=owner.id).one()
+        snapshots = canonical.action_data['legacy_mvp_action']['permission_policies']
+
+        assert result['migrated'] == 1
+        assert len(snapshots) == 1
+        assert snapshots[0]['legacy_permission_policy_id'] == policy.id
+        assert snapshots[0]['allowed_operations'] == ['review', 'send']
+        assert snapshots[0]['record_type'] == (
+            'historical_source_snapshot_not_active_authorization'
+        )
+        legacy_fingerprint = LegacyActionMigrationMap.query.one().legacy_fingerprint
+        policy_source = [{
+            key: getattr(policy, key)
+            for key in (
+                'id', 'action_id', 'user_id', 'permission_scope',
+                'execution_mode', 'requires_external_effect',
+                'requires_explicit_approval', 'allowed_operations_json',
+                'created_at', 'updated_at',
+            )
+        }]
+        assert legacy_fingerprint == _legacy_fingerprint(
+            action, outcomes=[], permission_policies=policy_source,
+        )
+        assert legacy_fingerprint != _legacy_fingerprint(
+            action, outcomes=[], permission_policies=[],
+        )
+
+
+def test_policy_owned_by_different_user_blocks_entire_backfill_batch(app):
+    with app.app_context():
+        owner = User(
+            username='legacy-policy-action-owner',
+            email='legacy-policy-action-owner@example.test',
+            password_hash='hashed',
+        )
+        other = User(
+            username='legacy-policy-record-owner',
+            email='legacy-policy-record-owner@example.test',
+            password_hash='hashed',
+        )
+        db.session.add_all([owner, other])
+        db.session.flush()
+        action = _legacy_action(owner.id)
+        db.session.add(action)
+        db.session.flush()
+        db.session.add(ActionPermissionPolicy(
+            action_id=action.id,
+            user_id=other.id,
+            permission_scope='prepare',
+            execution_mode='manual',
+            requires_external_effect=False,
+            requires_explicit_approval=True,
+            allowed_operations_json='[]',
+        ))
+        db.session.commit()
+
+        result = backfill_legacy_actions(apply=True, limit=10)
+
+        assert result['eligible'] == 0
+        assert result['migrated'] == 0
+        assert result['errors'] == [{
+            'legacy_action_id': action.id,
+            'error_code': 'legacy permission policy owner or action does not match',
+        }]
+        assert CanonicalUserAction.query.count() == 0
+        assert LegacyActionMigrationMap.query.count() == 0
 
 
 def test_outcome_owned_by_different_user_blocks_entire_backfill_batch(app):

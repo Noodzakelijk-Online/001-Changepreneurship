@@ -86,6 +86,59 @@ def test_in_progress_legacy_action_is_quarantined_not_replayed(legacy_action):
     assert converted['execution_is_mock'] is False
 
 
+def test_mapping_preserves_permission_policy_as_non_authorizing_history(legacy_action):
+    legacy_action['permission_policies'] = [{
+        'id': 3,
+        'action_id': legacy_action['id'],
+        'user_id': legacy_action['user_id'],
+        'permission_scope': 'send',
+        'execution_mode': 'manual',
+        'requires_external_effect': True,
+        'requires_explicit_approval': True,
+        'allowed_operations_json': '["review", "send"]',
+        'created_at': datetime(2026, 1, 2, tzinfo=timezone.utc),
+        'updated_at': datetime(2026, 1, 3, tzinfo=timezone.utc),
+    }]
+
+    converted = convert_legacy_action(legacy_action)
+    snapshots = converted['action_data']['legacy_mvp_action']['permission_policies']
+
+    assert snapshots == [{
+        'legacy_permission_policy_id': 3,
+        'action_id': legacy_action['id'],
+        'user_id': legacy_action['user_id'],
+        'permission_scope': 'send',
+        'execution_mode': 'manual',
+        'requires_external_effect': True,
+        'requires_explicit_approval': True,
+        'allowed_operations': ['review', 'send'],
+        'created_at': '2026-01-02T00:00:00+00:00',
+        'updated_at': '2026-01-03T00:00:00+00:00',
+        'record_type': 'historical_source_snapshot_not_active_authorization',
+    }]
+
+
+@pytest.mark.parametrize('invalid_value', [
+    {'action_id': 18, 'user_id': 42},
+    {'action_id': 17, 'user_id': 43},
+])
+def test_mapping_rejects_permission_policy_from_another_action_or_owner(
+    legacy_action, invalid_value,
+):
+    legacy_action['permission_policies'] = [{
+        'id': 3,
+        **invalid_value,
+        'permission_scope': 'prepare',
+        'execution_mode': 'manual',
+        'requires_external_effect': False,
+        'requires_explicit_approval': True,
+        'allowed_operations_json': '[]',
+    }]
+
+    with pytest.raises(LegacyActionMappingError):
+        convert_legacy_action(legacy_action)
+
+
 @pytest.mark.parametrize(
     ('field', 'value'),
     [

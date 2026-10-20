@@ -15,7 +15,10 @@ from sqlalchemy import select
 
 from src.models.assessment import db
 from src.models.legacy_action_migration import LegacyActionMigrationMap
-from src.models.mvp_logic import ActionOutcome as LegacyActionOutcome
+from src.models.mvp_logic import (
+    ActionOutcome as LegacyActionOutcome,
+    ActionPermissionPolicy as LegacyActionPermissionPolicy,
+)
 from src.models.mvp_infrastructure import UserAction as LegacyUserAction
 from src.models.user_action import UserAction as CanonicalUserAction
 
@@ -92,12 +95,15 @@ def convert_legacy_action(row: Mapping[str, Any]) -> dict[str, Any]:
     )
     audit_log = _json_value(row.get('audit_log'), field='audit_log', fallback=[])
     raw_outcomes = row.get('outcomes', [])
+    raw_permission_policies = row.get('permission_policies', [])
     if not isinstance(proposed, dict) or (approved is not None and not isinstance(approved, dict)):
         raise LegacyActionMappingError('legacy action content must be JSON objects')
     if not isinstance(audit_log, list):
         raise LegacyActionMappingError('legacy action audit_log must be a JSON array')
     if not isinstance(raw_outcomes, list):
         raise LegacyActionMappingError('legacy action outcomes must be an array')
+    if not isinstance(raw_permission_policies, list):
+        raise LegacyActionMappingError('legacy permission policies must be an array')
 
     outcomes = []
     for outcome in raw_outcomes:
@@ -148,6 +154,57 @@ def convert_legacy_action(row: Mapping[str, Any]) -> dict[str, Any]:
             )),
         })
 
+    permission_policies = []
+    for policy in raw_permission_policies:
+        if not isinstance(policy, Mapping):
+            raise LegacyActionMappingError('legacy permission policy must be an object')
+        policy_id = policy.get('id')
+        policy_action_id = policy.get('action_id')
+        policy_user_id = policy.get('user_id')
+        if isinstance(policy_id, bool) or not isinstance(policy_id, int) or policy_id < 1:
+            raise LegacyActionMappingError('legacy permission policy id must be a positive integer')
+        if (
+            isinstance(policy_action_id, bool)
+            or not isinstance(policy_action_id, int)
+            or policy_action_id != legacy_id
+            or isinstance(policy_user_id, bool)
+            or not isinstance(policy_user_id, int)
+            or policy_user_id != user_id
+        ):
+            raise LegacyActionMappingError('legacy permission policy owner or action does not match')
+        permission_scope = policy.get('permission_scope')
+        execution_mode = policy.get('execution_mode')
+        if not isinstance(permission_scope, str) or not isinstance(execution_mode, str):
+            raise LegacyActionMappingError('legacy permission policy scope and mode must be strings')
+        requires_external_effect = policy.get('requires_external_effect')
+        requires_explicit_approval = policy.get('requires_explicit_approval')
+        if type(requires_external_effect) is not bool or type(requires_explicit_approval) is not bool:
+            raise LegacyActionMappingError('legacy permission policy flags must be booleans')
+        allowed_operations = _json_value(
+            policy.get('allowed_operations_json'),
+            field='permission_policy.allowed_operations',
+            fallback=[],
+        )
+        if not isinstance(allowed_operations, list):
+            raise LegacyActionMappingError('legacy permission policy operations must be an array')
+        permission_policies.append({
+            'legacy_permission_policy_id': policy_id,
+            'action_id': legacy_id,
+            'user_id': user_id,
+            'permission_scope': permission_scope,
+            'execution_mode': execution_mode,
+            'requires_external_effect': requires_external_effect,
+            'requires_explicit_approval': requires_explicit_approval,
+            'allowed_operations': allowed_operations,
+            'created_at': _iso_timestamp(_timestamp(
+                policy.get('created_at'), field='permission_policy.created_at',
+            )),
+            'updated_at': _iso_timestamp(_timestamp(
+                policy.get('updated_at'), field='permission_policy.updated_at',
+            )),
+            'record_type': 'historical_source_snapshot_not_active_authorization',
+        })
+
     raw_type = row.get('action_type')
     if not isinstance(raw_type, str) or not raw_type.strip():
         raise LegacyActionMappingError('legacy action type is required')
@@ -174,6 +231,7 @@ def convert_legacy_action(row: Mapping[str, Any]) -> dict[str, Any]:
         'executed_at': _iso_timestamp(_timestamp(row.get('executed_at'), field='executed_at')),
         'updated_at': _iso_timestamp(_timestamp(row.get('updated_at'), field='updated_at')),
         'outcomes': outcomes,
+        'permission_policies': permission_policies,
     }
     action_data = {
         'mvp_venture_id': row.get('venture_id'),
@@ -230,9 +288,13 @@ def convert_legacy_action(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _legacy_fingerprint(row: LegacyUserAction, *, outcomes=None) -> str:
+def _legacy_fingerprint(
+    row: LegacyUserAction, *, outcomes=None, permission_policies=None,
+) -> str:
     encoded = json.dumps(
-        _legacy_source_mapping(row, outcomes=outcomes),
+        _legacy_source_mapping(
+            row, outcomes=outcomes, permission_policies=permission_policies,
+        ),
         sort_keys=True,
         separators=(',', ':'),
         default=str,
@@ -240,7 +302,9 @@ def _legacy_fingerprint(row: LegacyUserAction, *, outcomes=None) -> str:
     return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
 
 
-def _legacy_source_mapping(row: LegacyUserAction, *, outcomes=None) -> dict[str, Any]:
+def _legacy_source_mapping(
+    row: LegacyUserAction, *, outcomes=None, permission_policies=None,
+) -> dict[str, Any]:
     """Read raw persisted JSON so malformed data cannot hide behind model fallbacks."""
     source = {
         key: getattr(row, key)
@@ -253,6 +317,9 @@ def _legacy_source_mapping(row: LegacyUserAction, *, outcomes=None) -> dict[str,
         )
     }
     source['outcomes'] = outcomes if outcomes is not None else []
+    source['permission_policies'] = (
+        permission_policies if permission_policies is not None else []
+    )
     return source
 
 
@@ -276,6 +343,7 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
         .all()
     )
     outcomes_by_action = {}
+    policies_by_action = {}
     if rows:
         legacy_outcomes = (
             LegacyActionOutcome.query
@@ -285,6 +353,7 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
                 LegacyActionOutcome.created_at,
                 LegacyActionOutcome.id,
             )
+            .with_for_update()
             .all()
         )
         for outcome in legacy_outcomes:
@@ -296,6 +365,27 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
                     'next_recommended_action_type', 'created_at', 'updated_at',
                 )
             })
+        legacy_policies = (
+            LegacyActionPermissionPolicy.query
+            .filter(LegacyActionPermissionPolicy.action_id.in_([row.id for row in rows]))
+            .order_by(
+                LegacyActionPermissionPolicy.action_id,
+                LegacyActionPermissionPolicy.created_at,
+                LegacyActionPermissionPolicy.id,
+            )
+            .with_for_update()
+            .all()
+        )
+        for policy in legacy_policies:
+            policies_by_action.setdefault(policy.action_id, []).append({
+                key: getattr(policy, key)
+                for key in (
+                    'id', 'action_id', 'user_id', 'permission_scope',
+                    'execution_mode', 'requires_external_effect',
+                    'requires_explicit_approval', 'allowed_operations_json',
+                    'created_at', 'updated_at',
+                )
+            })
     converted_rows = []
     errors = []
     for row in rows:
@@ -303,6 +393,7 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
             source = _legacy_source_mapping(
                 row,
                 outcomes=outcomes_by_action.get(row.id, []),
+                permission_policies=policies_by_action.get(row.id, []),
             )
             converted_rows.append((row, source, convert_legacy_action(source)))
         except LegacyActionMappingError as exc:
@@ -353,6 +444,7 @@ def backfill_legacy_actions(*, apply: bool = False, limit: int = 100) -> dict[st
                 legacy_fingerprint=_legacy_fingerprint(
                     source_row,
                     outcomes=source['outcomes'],
+                    permission_policies=source['permission_policies'],
                 ),
             ))
         db.session.commit()

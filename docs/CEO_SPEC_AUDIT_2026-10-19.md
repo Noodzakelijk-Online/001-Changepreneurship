@@ -102,7 +102,20 @@ read or changed. This closes only the code-level outcome-history preservation
 gap: #117 still requires production-data reconciliation, equivalent policy for
 all open legacy actions, stopping supported legacy writers, and demonstrated
 client compatibility before either legacy route can be retired. Production
-backfill must not run while legacy outcome writers can race the snapshot.
+backfill must not run while legacy outcome or policy writers can race the snapshot.
+
+The inspection candidate now also copies linked `ActionPermissionPolicy` rows
+into the owner-visible `legacy_mvp_action.permission_policies` provenance and
+includes them in the source fingerprint. Cross-owner/action records, malformed
+operation JSON, and invalid policy field shapes fail the complete batch before
+any writes. The snapshot is explicitly marked as historical and non-authorizing;
+this does **not** satisfy policy equivalence for open legacy actions. The
+production backfill gate therefore additionally requires stopping all legacy
+policy writers before snapshotting, then proving canonical execution safeguards
+are equivalent for every open action. The focused migration and contract suites
+passed **25 tests** in an isolated Docker container using in-memory SQLite
+fixtures. No production database was read or changed; PostgreSQL backfill and
+legacy-writer shutdown remain unverified.
 
 ## Longitudinal outcomes report and privacy gate — 2026-10-20
 
