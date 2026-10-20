@@ -18,8 +18,17 @@ class LLMAuditLogger:
         self.log_dir = log_dir or os.path.join(
             os.path.dirname(__file__), '..', '..', 'logs', 'llm'
         )
-        os.makedirs(self.log_dir, exist_ok=True)
         self.enabled = os.getenv("LLM_AUDIT_LOGGING", "true").lower() == "true"
+        if self.enabled:
+            try:
+                os.makedirs(self.log_dir, exist_ok=True)
+            except OSError as exc:
+                # Match the best-effort write policy: filesystem availability
+                # must not prevent LLMClient construction or expose path data.
+                logger.warning(
+                    "[LLM Audit] Directory unavailable (error_type=%s)",
+                    type(exc).__name__,
+                )
     
     def log_request(
         self,

@@ -53,6 +53,7 @@ test('@compat [phase050] AI Insights summary fits desktop and mobile engines', a
   }))
 
   await page.goto('/ai-insights')
+  await page.getByRole('button', { name: 'Request analysis (may use credits)', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: /Your AI Insights/i })).toBeVisible()
 
   const summary = page.locator('.ai7-combined')

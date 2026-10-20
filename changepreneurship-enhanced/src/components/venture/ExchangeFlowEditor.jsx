@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { secureUuid } from '../../lib/secureUuid.js'
 import { exchangeFlowView, updateExchangeFlow, removeExchangeFlow, FLOW_FIELDS, FLOW_KINDS } from '../../lib/exchangeFlows'
 
 const COPY = {
@@ -31,7 +32,7 @@ export default function ExchangeFlowEditor({ value, onChange, locale, disabled }
   const locked = disabled || needsRepair
   const add = () => {
     if (locked || flows.length >= 50) return
-    const id = crypto.randomUUID()
+    const id = secureUuid()
     onChange([...(value ?? []), { id, kind: 'unknown' }]); setSelectedId(id)
   }
   return <section className="cp-exchange-flows" data-testid="exchange-flows" aria-label={copy.title}>

@@ -47,7 +47,7 @@ jobs:
               'src.routes.mvp_infrastructure',
               'src.routes.mvp_logic',
               'src.routes.mentor_sources',
-              'src.services.action_engine',
+              'src.services.user_action_service',
               'src.services.assessment_to_mvp_adapter',
               'src.services.mentor_source_router',
               'src.services.mvp_journey_orchestrator',

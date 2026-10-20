@@ -475,7 +475,8 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   const copy = locale === 'nl' ? GUIDANCE.nl : GUIDANCE.en;
   const [report, setReport]             = useState(null);
   const [aiConfidence, setAiConfidence] = useState(null);
-  const [loading, setLoading]           = useState(() => !initialRetryAt);
+  const [loading, setLoading]           = useState(false);
+  const [hasRequested, setHasRequested] = useState(false);
   const [preparingQuote, setPreparingQuote] = useState(false);
   const [error, setError]               = useState(() => initialRetryAt
     ? { rateLimited: true, retryAt: initialRetryAt }
@@ -555,6 +556,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
     );
     let discarded = false;
     try {
+      setHasRequested(true);
       setLoading(true);
       setPreparingQuote(!approvalToken);
       setError(null);
@@ -785,6 +787,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   }, [expandedPane, report, t]);
 
   // ── Guards ────────────────────────────────────────────────────────────────
+  if (!hasRequested && !error) return <RequestAnalysisState onRequest={() => fetchReport(false)} />;
   if (loading)  return <LoadingState preparingQuote={preparingQuote} />;
   if (needsConsent) {
     return (

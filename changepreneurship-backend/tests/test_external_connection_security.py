@@ -303,6 +303,40 @@ def test_smtp_destination_rejects_more_addresses_than_can_be_attempted(
         validate_smtp_destination("smtp.many-addresses.example", 587)
 
 
+@pytest.mark.parametrize("port", (465, 587))
+@pytest.mark.parametrize(
+    ("local_address", "expected_greeting"),
+    (("192.0.2.20", "[192.0.2.20]"), ("2001:db8::20", "[IPv6:2001:db8::20]")),
+)
+def test_smtp_constructor_never_resolves_local_hostname(
+    port, local_address, expected_greeting, monkeypatch,
+):
+    def forbidden_local_dns(*_args, **_kwargs):
+        pytest.fail("SMTP initialization must not resolve the worker hostname")
+
+    monkeypatch.setattr(socket, "getfqdn", forbidden_local_dns)
+    monkeypatch.setattr(socket, "gethostbyname", forbidden_local_dns)
+    client_type = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
+
+    def connect_numeric(self, address, connected_port):
+        assert address == "8.8.8.8" and connected_port == port
+        self.sock = SimpleNamespace(
+            getsockname=lambda: (local_address, 43210), close=lambda: None,
+        )
+        return 220, b"ready"
+
+    monkeypatch.setattr(client_type, "connect", connect_numeric)
+    server, context = smtp_executor_module._connect_pinned_smtp(
+        "smtp.example.test", port, ("8.8.8.8",), timeout=1,
+    )
+    try:
+        assert server.local_hostname == expected_greeting
+        assert server._host == "smtp.example.test"
+        assert context.check_hostname is True
+    finally:
+        server.close()
+
+
 def test_smtp_connection_attempts_share_one_total_deadline(monkeypatch):
     constructor_timeouts = []
     clock = iter((0.0, 0.0, 4.0, 9.5, 10.0))

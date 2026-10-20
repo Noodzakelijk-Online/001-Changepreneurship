@@ -324,10 +324,15 @@ def _connect_pinned_smtp(
         remaining = connect_deadline - monotonic()
         if remaining <= 0:
             break
+        # smtplib otherwise resolves the worker's own hostname before connect,
+        # outside the socket timeout. Use a temporary literal, then the actual
+        # bound address for EHLO without another DNS lookup (RFC 5321 4.1.1.1).
         server = (
-            smtplib.SMTP_SSL(timeout=remaining, context=context)
+            smtplib.SMTP_SSL(
+                timeout=remaining, context=context, local_hostname='[127.0.0.1]',
+            )
             if port == 465
-            else smtplib.SMTP(timeout=remaining)
+            else smtplib.SMTP(timeout=remaining, local_hostname='[127.0.0.1]')
         )
         server._host = host
         try:
@@ -336,6 +341,18 @@ def _connect_pinned_smtp(
                 raise TimeoutError('SMTP connection deadline exceeded')
             if code != 220:
                 raise smtplib.SMTPConnectError(code, message)
+            get_local_address = getattr(
+                getattr(server, 'sock', None), 'getsockname', None,
+            )
+            if callable(get_local_address):
+                try:
+                    local_address = ipaddress.ip_address(
+                        get_local_address()[0].split('%', 1)[0],
+                    )
+                except (IndexError, TypeError, ValueError) as exc:
+                    raise OSError('SMTP local endpoint is invalid') from exc
+                tag = 'IPv6:' if local_address.version == 6 else ''
+                server.local_hostname = f'[{tag}{local_address}]'
             return server, context
         except (OSError, smtplib.SMTPException) as exc:
             last_error = exc

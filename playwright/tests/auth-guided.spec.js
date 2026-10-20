@@ -72,7 +72,7 @@ for (const locale of ['en', 'nl']) {
     await setLocale(page, locale)
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/')
-    await page.getByRole('button', { name: 'Begin met jouw idee', exact: true }).first().click()
+    await page.getByRole('button', { name: locale === 'nl' ? 'Begin met jouw idee' : 'Start with your idea', exact: true }).first().click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toHaveAttribute('aria-describedby', 'register-dialog-description')
     await expect(dialog.getByRole('heading')).toHaveText(locale === 'nl' ? 'Begin met jouw idee.' : 'Start with your idea.')
@@ -108,7 +108,7 @@ test('@auth-overhaul successful modal login enters the real guarded app; visitin
   })
   await setLocale(page, 'en')
   await page.goto('/')
-  await page.getByRole('button', { name: 'Inloggen', exact: true }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Username or Email').fill(credentials.username)
   await dialog.getByLabel('Password', { exact: true }).fill(credentials.password)
@@ -125,7 +125,7 @@ test('@auth-overhaul successful modal login enters the real guarded app; visitin
   await page.screenshot({ path: testInfo.outputPath('modal-login-dashboard.png') })
   await page.goto('/')
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('link', { name: 'Open jouw overzicht', exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open your overview', exact: true }).first()).toBeVisible()
   expect(errors, JSON.stringify(requestFailures)).toEqual([])
 })
 
@@ -144,7 +144,7 @@ for (const entry of ['page', 'modal']) {
     })
     await page.goto(entry === 'page' ? '/login' : '/')
     if (entry === 'modal') {
-      await page.getByRole('button', { name: 'Begin met jouw idee', exact: true }).first().click()
+      await page.getByRole('button', { name: 'Start with your idea', exact: true }).first().click()
       await page.getByRole('dialog').getByRole('button', { name: 'Sign In', exact: true }).click()
     }
     const surface = entry === 'page' ? page.locator('.login-card') : page.getByRole('dialog')

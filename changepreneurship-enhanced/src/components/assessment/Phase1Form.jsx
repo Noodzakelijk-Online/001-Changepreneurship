@@ -16,7 +16,7 @@ import { useI18n } from '../../contexts/I18nContext.jsx'
 import UnsavedDraftGuard from '../layout/UnsavedDraftGuard.jsx'
 import apiService from '../../services/api'
 import { readinessStatusLabel } from '../../lib/readinessStatus.js'
-import { phase1Progress, phase1ResultDestination, phase1ReviewAnswer } from './phase1GuidedExperience.js'
+import { phase1Progress, phase1QuestionGroups, phase1ResultDestination, phase1ReviewAnswer } from './phase1GuidedExperience.js'
 import {
   BURNOUT_SIGNAL_OPTIONS,
   LIFE_CHAOS_SIGNAL_OPTIONS,
@@ -164,11 +164,11 @@ const STEPS = [
   },
 ]
 
-const QUESTION_GROUPS = [
-  { id: 'idea', nl: 'Jouw idee', en: 'Your idea', start: 0, end: 2, icon: Lightbulb },
-  { id: 'capacity', nl: 'Ruimte om te bouwen', en: 'Room to build', start: 3, end: 6, icon: Clock },
-  { id: 'readiness', nl: 'Veilig en haalbaar', en: 'Safe and realistic', start: 7, end: 10, icon: ShieldAlert },
-]
+const QUESTION_GROUPS = phase1QuestionGroups(STEPS, [
+  { id: 'idea', nl: 'Jouw idee', en: 'Your idea', firstStep: 'idea', icon: Lightbulb },
+  { id: 'capacity', nl: 'Ruimte om te bouwen', en: 'Room to build', firstStep: 'time', icon: Clock },
+  { id: 'readiness', nl: 'Veilig en haalbaar', en: 'Safe and realistic', firstStep: 'legal', icon: ShieldAlert },
+])
 const ROUTING_TRIGGER_STEPS = new Set(['financial', 'validation', 'legal'])
 
 const WELLBEING_RATINGS = [0, 1, 2, 3, 4, 5]

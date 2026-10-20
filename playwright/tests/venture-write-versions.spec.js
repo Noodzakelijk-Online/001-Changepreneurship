@@ -44,10 +44,11 @@ for (const width of [1280, 390]) {
     await expect(page.getByLabel(fields[0][0], { exact: false })).toHaveValue('Newer saved scope')
     for (const [label, value] of fields.slice(1)) await page.getByLabel(label, { exact: false }).fill(value)
     await page.getByRole('button', { name: 'Connect my answers' }).click()
-    await expect(page.getByTestId('venture-builder-result')).toContainText('Ready to review')
+    // Common answers are saved, but an empty identity register is not ready.
+    await expect(page.getByTestId('venture-builder-result')).toContainText('A few inputs are still needed')
     await page.getByLabel(fields[1][0], { exact: false }).fill('A second test')
     await page.getByRole('button', { name: 'Connect my answers' }).click()
-    await expect(page.getByTestId('venture-builder-result')).toContainText('Ready to review')
+    await expect(page.getByTestId('venture-builder-result')).toContainText('A few inputs are still needed')
     await page.reload()
     await expect(page.getByLabel(fields[1][0], { exact: false })).toHaveValue('A second test')
     expect(errors).toEqual([])

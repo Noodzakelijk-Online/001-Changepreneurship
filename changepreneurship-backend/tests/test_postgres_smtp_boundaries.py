@@ -55,6 +55,13 @@ def postgres_smtp_app():
                 connection.execute(
                     text(
                         "SELECT set_config("
+                        "'app.automation_job_erasure_user_id', :user_id, true)"
+                    ),
+                    {"user_id": str(user_id)},
+                )
+                connection.execute(
+                    text(
+                        "SELECT set_config("
                         "'app.data_consent_erasure_user_id', :user_id, true)"
                     ),
                     {"user_id": str(user_id)},

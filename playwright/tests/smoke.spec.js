@@ -141,14 +141,14 @@ test('@smoke [sidebar] renders with correct nav groups and links', async ({ page
   await login(page)
 
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  for (const name of ['Dashboard', 'Assessment', 'Venture Profile', 'Financial records', 'Strategy Engine', 'Venture Builder']) {
+  for (const name of ['Overview', 'My journey', 'Components', 'Actions & evidence']) {
     await expect(navigation.getByRole('link', { name, exact: true })).toBeVisible()
   }
   const tools = navigation.getByRole('button', { name: 'More tools', exact: true })
   await expect(tools).toHaveAttribute('aria-expanded', 'false')
   await tools.click()
   await expect(tools).toHaveAttribute('aria-expanded', 'true')
-  for (const name of ['Action Center', 'Evidence Ledger', 'AI Insights']) {
+  for (const name of ['Venture profile', 'Financial records', 'Direction & decisions', 'Insights']) {
     await expect(navigation.getByRole('link', { name, exact: true })).toBeVisible()
   }
   await navigation.locator('.cp-account-menu > summary').click()
@@ -158,9 +158,9 @@ test('@smoke [sidebar] renders with correct nav groups and links', async ({ page
 // ─────────────────────────────────────────────────────────────────────────────
 // JOURNEY 5a — Sidebar navigation: click Assessment link → URL changes
 // ─────────────────────────────────────────────────────────────────────────────
-test('@smoke [sidebar] click Assessment → navigate to /assessment', async ({ page }) => {
+test('@smoke [sidebar] click My journey → navigate to /assessment', async ({ page }) => {
   await login(page)
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Assessment', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'My journey', exact: true }).click()
   await page.waitForURL(/\/assessment/, { timeout: 8_000 })
   await expect(page).toHaveURL(/\/assessment/)
   // Assessment picker should have at least one phase card
@@ -173,7 +173,8 @@ test('@smoke [sidebar] click Assessment → navigate to /assessment', async ({ p
 test('@smoke [sidebar] reveal Direction & decisions → navigate to /strategy-engine', async ({ page }) => {
   await login(page)
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  await navigation.getByRole('link', { name: 'Strategy Engine', exact: true }).click()
+  await navigation.getByRole('button', { name: 'More tools', exact: true }).click()
+  await navigation.getByRole('link', { name: 'Direction & decisions', exact: true }).click()
   await page.waitForURL(/strategy-engine/, { timeout: 8_000 })
   await expect(page).toHaveURL(/strategy-engine/)
   // Page should render something (not blank/404)
@@ -187,8 +188,7 @@ test('@smoke [sidebar] reveal Direction & decisions → navigate to /strategy-en
 test('@smoke [sidebar] click Actions & evidence → navigate to /action-center', async ({ page }) => {
   await login(page)
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  await navigation.getByRole('button', { name: 'More tools', exact: true }).click()
-  await navigation.getByRole('link', { name: 'Action Center', exact: true }).click()
+  await navigation.getByRole('link', { name: 'Actions & evidence', exact: true }).click()
   await page.waitForURL(/action-center/, { timeout: 8_000 })
   await expect(page).toHaveURL(/action-center/)
   await expect(page.locator('text=404')).not.toBeVisible()
@@ -338,7 +338,7 @@ test('@smoke [design] authenticated app uses the light navy and teal design', as
   await expect(page.locator('.cp-app-shell')).toHaveCSS('background-color', 'rgb(245, 247, 249)')
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await expect(navigation).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-  await expect(navigation.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible()
+  await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toBeVisible()
   await expect(page.locator('.cp-next-step').first()).toHaveCSS('background-color', 'rgb(21, 49, 60)')
 })
 

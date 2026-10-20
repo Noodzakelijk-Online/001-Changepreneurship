@@ -253,7 +253,7 @@ jobs:
       - run: pnpm audit --prod
       - run: pnpm run test
       - run: pnpm run lint
-      - run: pnpm run build
+      - run: pnpm run build --outDir "$RUNNER_TEMP/host-frontend-build"
       - name: Validate compiled Builder recovery graph
         env:
           CP_BUILDER_GRAPH: '1'
@@ -263,6 +263,22 @@ jobs:
       - name: Verify tracked production bundle is current
         shell: bash
         run: |
+          set -euo pipefail
+          # Native CSS color conversion differs slightly across Windows/glibc/
+          # musl. Compare shipping assets to the exact release builder, not the
+          # runner's host-native output, while retaining the host build above.
+          image="changepreneurship-frontend-repro:${GITHUB_SHA}"
+          container=""
+          cleanup() {
+            if [[ -n "$container" ]]; then docker rm "$container" >/dev/null 2>&1 || true; fi
+            docker image rm "$image" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker build --target build --tag "$image" .
+          container="$(docker create "$image")"
+          mkdir -p "$RUNNER_TEMP/canonical-frontend-dist"
+          docker cp "$container:/app/dist/." "$RUNNER_TEMP/canonical-frontend-dist"
+          diff -qr dist "$RUNNER_TEMP/canonical-frontend-dist"
           if [[ -n "$(git status --porcelain --untracked-files=all -- dist)" ]]; then
             git status --short --untracked-files=all -- dist
             exit 1

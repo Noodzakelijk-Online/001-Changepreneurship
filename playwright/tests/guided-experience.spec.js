@@ -183,6 +183,22 @@ test('real first-run intake, reviewed atomic profile, persisted stage-two draft 
   await nextPhase1(page);
   await page.locator('input[name="phase1-has_spoken_to_users"][value="yes_multiple"]').check();
   await nextPhase1(page);
+  // Skills and committed support are explicit inputs, not inferred from the
+  // reported customer conversations or silently defaulted to a safe score.
+  await expect(page.getByRole('heading', { name: 'What experience can you build on?', exact: true })).toBeVisible();
+  await expect(phase1Next).toBeDisabled();
+  await page.locator('input[name="phase1-domain-skill-level"][value="3"]').check();
+  await page.getByRole('button', { name: 'Confirm 0 years', exact: true }).click();
+  await expect(phase1Next).toBeDisabled();
+  await page.locator('input[name="phase1-execution-history"][value="false"]').check();
+  await nextPhase1(page);
+  await expect(page.getByRole('heading', { name: 'What support or delivery route is already in place?', exact: true })).toBeVisible();
+  await expect(phase1Next).toBeDisabled();
+  await page.locator('input[name="phase1-relevant-mentor"][value="false"]').check();
+  await page.locator('input[name="phase1-technical-cofounder"][value="false"]').check();
+  await expect(phase1Next).toBeDisabled();
+  await page.locator('input[name="phase1-nocode-route"][value="true"]').check();
+  await nextPhase1(page);
   await page.locator('input[name="phase1-paying_customers_exist"][value="false"]').check();
   await nextPhase1(page);
   await page.locator('input[name="phase1-legal-restrictions-none"]').check();
@@ -234,6 +250,12 @@ test('real first-run intake, reviewed atomic profile, persisted stage-two draft 
     weekly_available_hours: 20,
     burnout_signals: [],
     life_chaos_signals: [],
+    domain_skill_level: 3,
+    relevant_experience_years: 0,
+    execution_history: false,
+    has_relevant_mentor: false,
+    has_technical_cofounder: false,
+    using_nocode_tools: true,
   });
   expect(profile.profile_id).toBeGreaterThan(0);
   expect(submittedKeys).toHaveLength(2);

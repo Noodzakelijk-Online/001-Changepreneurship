@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { secureUuid } from '../../lib/secureUuid.js'
 import { goalDraftView } from '../../lib/goalDraft'
 import { GoalSources } from './GoalSources'
 
@@ -28,7 +29,7 @@ export default function VentureGoals({ value, onChange, disabled, components = [
   const goal = goals.find(item => item.id === selectedId) || goals[0]
   const update = (field, answer) => onChange({ ...register, goals: rawGoals.map(item => item?.id === goal.id ? { ...item, [field]: answer } : item) })
   const add = () => {
-    const id = crypto.randomUUID()
+    const id = secureUuid()
     onChange({ ...register, goals: [...rawGoals, { id, title: '', owner: '', category: 'strategic', horizon: 'next_stage',
       priority: 'medium', kind: 'metric', direction: 'at_least', milestone_status: 'pending', decision_signal: 'none',
       dependencies: [], components: [], evidence_links: [] }] })

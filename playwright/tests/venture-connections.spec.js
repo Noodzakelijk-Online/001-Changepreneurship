@@ -13,11 +13,39 @@ async function seed(request) {
   const headers = { Authorization: `Bearer ${account.session_token}` }
   await body(await request.post(`${API}/v1/onboarding/intake`, { headers, data: { starting_point: 'vague_idea', answers: { q_problem: 'Synthetic dependency review', q_who: 'Synthetic founders', q_evidence: 'customerConversations', q_runway: 'sixPlusMonths', q_time: 'fifteenPlusHours', q_fear: 'Insufficient evidence', q_regulatory: 'no' } } }), 201)
   const catalogue = await body(await request.get(`${API}/v1/venture-builder/components`, { headers }))
-  for (const id of [A, B, C]) await body(await request.put(`${API}/v1/venture-builder/components/${id}`, { headers, data: {
-    base_version: catalogue.components.find(x => x.id === id).state.version,
-    current_state: `Synthetic ${id} business facts`, desired_state: 'Review before operational use', accountable_owner: 'Synthetic founder', maturity_level: 'defined', applicability: 'active_internally',
-  } }))
-  return { headers, username, password }
+  const today = new Date().toISOString().slice(0, 10)
+  const sourceDescription = 'Synthetic scoped graph fixture, not independent venture verification'
+  await body(await request.post(`${API}/v1/evidence`, { headers, data: { evidence_type: 'document_upload', strength: 'DIRECT', description: sourceDescription, collected_at: today } }), 201)
+  const foundation = await body(await request.get(`${API}/v1/venture-builder/foundations`, { headers }))
+  const source = foundation.evidence_options.find(row => row.description === sourceDescription)
+  expect(source).toBeTruthy()
+  const registers = {
+    [A]: ['venture_identity_register', { id: 'fixture-identity', title: 'Synthetic venture', venture_description: 'Synthetic repair venture', included_scope: 'Explore repair needs', excluded_scope: 'No regulated work', geographic_scope: 'Synthetic locality' }],
+    [B]: ['purpose_direction_register', { id: 'fixture-direction', title: 'Synthetic direction', purpose_statement: 'Help local repair groups', intended_change: 'More repair options', intended_beneficiaries: 'Local repair groups', future_direction: 'A clearer repair route', guiding_principles: 'Review evidence first', trade_offs: 'Do not assume uptake' }],
+    [C]: ['stakeholder_register', { id: 'fixture-stakeholders', title: 'Synthetic affected group', stakeholder_group: 'Local repair groups', venture_relationship: 'Potential users', possible_effect: 'Possible change to repair access' }],
+  }
+  for (const id of [A, B, C]) {
+    const inputs = { current_state: `Synthetic ${id} business facts`, desired_state: 'Review before operational use', accountable_owner: 'Synthetic founder', key_assumption: 'These owner-reported facts still require independent evidence' }
+    const saved = await body(await request.put(`${API}/v1/venture-builder/components/${id}`, { headers, data: {
+      base_version: catalogue.components.find(x => x.id === id).state.version,
+      current_state: inputs.current_state, desired_state: inputs.desired_state, accountable_owner: inputs.accountable_owner, maturity_level: 'defined', applicability: 'active_internally',
+    } }))
+    const [key, item] = registers[id]
+    // Real typed inputs and a scoped synthetic source create a current recorded
+    // basis. "Current" is not independent verification or permission to launch.
+    const composed = await body(await request.post(`${API}/v1/venture-builder/components/${id}/compose`, { headers, data: {
+      base_version: saved.component.state.version,
+      inputs: { ...inputs, [key]: { items: [{ ...item, finding: 'supports', finding_reason: 'Synthetic fixture records only owner-reported context, not independent proof.', observed_on: today, review_on: '2099-12-31', evidence_links: [{ id: source.id, basis: source.basis }] }] } },
+    } }))
+    expect(composed.component.last_result.discovery_review.launch_authorized).toBe(false)
+    expect(composed.component.last_result.discovery_review.items[0].field_errors).toEqual({})
+    expect(composed.component.last_result.discovery_review.items[0].issues).toEqual([])
+  }
+  // Founder-facing labels come from this account's actual catalogue. Stable
+  // component IDs remain authoritative when plain-language presentation changes.
+  const targetTitle = catalogue.components.find(component => component.id === B).title
+  expect(targetTitle).toBeTruthy()
+  return { headers, username, password, targetTitle }
 }
 async function review(request, headers, id) { return body(await request.get(`${API}/v1/venture-builder/components/${id}/connections`, { headers })) }
 async function connect(request, headers, id, target, type = 'depends_on') {
@@ -28,7 +56,7 @@ async function connect(request, headers, id, target, type = 'depends_on') {
 const writable = row => Object.fromEntries(['id', 'type', 'target_component_id', 'rationale', 'review_on', 'reviewed_basis'].map(key => [key, row[key]]))
 
 for (const width of [390, 1440]) test(`connection review preserves analysis drafts and recovers safely at ${width}px`, async ({ page, request }, info) => {
-  const { headers, username, password } = await seed(request)
+  const { headers, username, password, targetTitle } = await seed(request)
   await page.setViewportSize({ width, height: 1000 })
   const errors = [], external = [], conflicts = []
   page.on('pageerror', error => errors.push(error.message))
@@ -64,7 +92,7 @@ for (const width of [390, 1440]) test(`connection review preserves analysis draf
   await panel.getByTestId('connection-target').selectOption(B)
   await panel.getByTestId('connection-rationale').fill('Scope relies on a reviewed purpose')
   await panel.getByTestId('connection-review-date').fill('2099-12-31')
-  await panel.getByText('Inspect current saved information: Purpose, mission, vision and values', { exact: true }).click()
+  await panel.getByText(`Inspect current saved information: ${targetTitle}`, { exact: true }).click()
   await expect(panel).toContainText(`Synthetic ${B} business facts`)
   await panel.getByTestId('connection-acknowledge').click()
   await panel.getByTestId('connections-save').click()

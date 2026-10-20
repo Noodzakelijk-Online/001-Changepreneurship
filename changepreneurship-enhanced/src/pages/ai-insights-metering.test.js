@@ -20,6 +20,9 @@ assert.doesNotMatch(fetchReportSource, /401\|unauthorized\|not authenticated\|se
 assert.match(fetchReportSource, /fallbackKey: 'insights\.error\.fetch'/);
 assert.match(fetchReportSource, /fallbackKey: 'insights\.error\.network'/);
 assert.match(source, /message=\{error\.fallbackKey \? t\(error\.fallbackKey\) : error\.message\}/);
+assert.match(source, /const \[loading, setLoading\]\s*= useState\(false\)/);
+assert.match(source, /if \(!hasRequested && !error\) return <RequestAnalysisState onRequest=\{\(\) => fetchReport\(false\)\}/);
+assert.match(fetchReportSource, /setHasRequested\(true\)/);
 assert.match(source, /<Link to=\{billingUrl\}>\{t\(requiresCredits \? 'insights\.error\.addCredits' : 'insights\.cost\.billingSettings'\)\}<\/Link>/);
 
 for (const locale of ['en', 'nl']) {

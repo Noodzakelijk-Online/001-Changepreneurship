@@ -6,7 +6,7 @@ import { journeyStages, nextJourneyStage, presentJourneyStage, validatedJourneyC
 test('four core tasks keep specialist and account routes reachable', () => {
   assert.equal(primaryNavigation.length, 4)
   const all = [...primaryNavigation, ...actionNavigation, ...accountNavigation, ...toolNavigation, ...supportNavigation]
-  for (const path of ['/assessment', '/venture-builder', '/evidence-ledger', '/privacy', '/billing', '/resources', '/workspaces', '/connected-accounts', '/get-professional-help']) {
+  for (const path of ['/assessment', '/venture-builder', '/evidence-ledger', '/financial-records', '/privacy', '/billing', '/resources', '/workspaces', '/connected-accounts', '/get-professional-help']) {
     assert.ok(all.some(item => item.path === path), path)
   }
   assert.equal(navigationIsActive(primaryNavigation[3], '/evidence-ledger'), true)

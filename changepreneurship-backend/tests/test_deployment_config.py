@@ -415,7 +415,7 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         re.MULTILINE,
     )
     assert re.search(
-        r'^FROM nginx:1\.31-alpine-slim@sha256:[0-9a-f]{64}$',
+        r'^FROM nginx:1\.31-alpine-slim@sha256:[0-9a-f]{64} AS runtime$',
         dockerfile,
         re.MULTILINE,
     )
@@ -475,6 +475,32 @@ def test_ci_compose_key_is_valid_and_e2e_suite_uses_isolated_wrapper():
     assert 'run: ./run-e2e.ps1 -Suite ci' in ci
     assert 'graphify-out/playwright-report' in ci
     assert 'timeout-minutes: 40' in e2e_job
+
+
+def test_mvp_import_smoke_references_existing_canonical_modules():
+    import ast
+    import yaml
+    workflow = yaml.safe_load((ROOT / '.github/workflows/mvp-infra-checks.yml').read_text(encoding='utf-8'))
+    run = next(step['run'] for step in workflow['jobs']['backend-import-check']['steps']
+               if step.get('name') == 'Import Flask app and MVP modules')
+    modules = ast.literal_eval(re.search(r'modules = (\[[\s\S]*?\])', run)[1])
+    assert 'src.services.user_action_service' in modules
+    for module in modules:
+        source = BACKEND_ROOT.joinpath(*module.split('.'))
+        assert source.with_suffix('.py').is_file() or (source / '__init__.py').is_file(), module
+
+
+def test_container_scanners_pin_the_binary_and_keep_the_critical_gate_closed():
+    import yaml
+    workflow = yaml.safe_load((ROOT / '.github/workflows/docker-publish.yml').read_text(encoding='utf-8'))
+    scanners = [step['with'] for job in workflow['jobs'].values() for step in job.get('steps', [])
+                if step.get('uses', '').startswith('aquasecurity/trivy-action@')]
+    assert len(scanners) == 3
+    for scanner in scanners:
+        assert re.fullmatch(r'v\d+\.\d+\.\d+', scanner['version'])
+        assert scanner['exit-code'] == '1'
+        assert scanner['ignore-unfixed'] is False
+        assert scanner['severity'] == 'CRITICAL'
 
 
 def test_frontend_compose_and_mvp_jobs_have_bounded_timeouts():
@@ -747,6 +773,13 @@ def test_ci_checks_untracked_frontend_build_outputs_and_postgres_retention():
     )[0]
 
     assert 'git status --porcelain --untracked-files=all -- dist' in ci
+    # Host builds must remain exercised without replacing the reference assets.
+    # Shipping freshness compares against the same musl builder as deployment,
+    # not host-native color conversion that can change only floating-point text.
+    assert 'pnpm run build --outDir "$RUNNER_TEMP/host-frontend-build"' in ci
+    assert 'docker build --target build --tag "$image" .' in ci
+    assert 'docker cp "$container:/app/dist/." "$RUNNER_TEMP/canonical-frontend-dist"' in ci
+    assert 'diff -qr dist "$RUNNER_TEMP/canonical-frontend-dist"' in ci
     assert "FLASK_SKIP_DOTENV: '1'" in runtime_step
     assert "POSTGRES_RUNTIME_DATABASE_CONFIRMED_DISPOSABLE: 'true'" in runtime_step
     assert (

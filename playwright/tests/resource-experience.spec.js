@@ -41,7 +41,10 @@ test('synthetic authorized catalogue filters, archive, empty state and fail-clos
   const externalRequests = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   page.on('request', req => { if (!new URL(req.url()).hostname.match(/^(127\.0\.0\.1|localhost)$/)) externalRequests.push(req.url()); });
-  await page.addInitScript(value => sessionStorage.setItem('changepreneurship_session_token', value), token);
+  await page.addInitScript(value => {
+    sessionStorage.setItem('changepreneurship_session_token', value);
+    localStorage.setItem('cp_locale', 'nl');
+  }, token);
   let mode = 'ready';
   await page.route('**/api/v1/project-resources', route => route.fulfill({
     status: mode === 'error' ? 503 : 200,
@@ -53,7 +56,7 @@ test('synthetic authorized catalogue filters, archive, empty state and fail-clos
   await page.goto('/resources');
   await expect(page).toHaveURL(/\/resources$/);
   await expect(page).toHaveTitle(/Changepreneurship/);
-  await expect(page.getByRole('heading', { name: 'Alles bij elkaar.', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alles achter Changepreneurship.', exact: true })).toBeVisible();
   const library = page.getByRole('region', { name: 'Projectdocumenten', exact: true });
   const entries = library.locator('.cp-resource-list > li');
   const count = library.locator('.cp-resource-toolbar [role="status"]');
