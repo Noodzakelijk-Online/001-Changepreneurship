@@ -459,6 +459,7 @@ services:
       PLAYWRIGHT_TEST_RESULTS_DIR: /app/test-results
       # This service only targets the disposable, internal E2E stack.
       CP_FIRST_VALUE_QA_DISPOSABLE: "true"
+      CP_BUILDER_MODULE_QA_DISPOSABLE: "true"
       CI: "true"
     volumes:
       - ./playwright/tests:/app/tests:ro

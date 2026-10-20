@@ -517,7 +517,7 @@ function LandingPage() {
           <p>{copy.brandSubtitle}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             <Link to="/resources" className="text-slate-200 underline-offset-4 hover:underline">{copy.projectResources}</Link>
-            <Link to="/privacy" className="underline-offset-4 hover:underline">{locale === 'nl' ? 'Privacy' : 'Privacy'}</Link>
+            <Link to="/privacy-notice" className="underline-offset-4 hover:underline">{copy.privacy}</Link>
             <a href="https://github.com/Noodzakelijk-Online/001-Changepreneurship" target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">{locale === 'nl' ? 'Broncode' : 'Source code'}</a>
           </div>
         </div>

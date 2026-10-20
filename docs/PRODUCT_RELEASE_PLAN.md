@@ -7,8 +7,8 @@ conversation index.
 ## Main promotion gate — 2026-10-20
 
 The repository remains private by decision. Routine work is consolidated on
-`inspection`; `main` stays separate. Only Nicolai (`@nikolaops`) may authorize
-and perform promotion to `main`, using a pull request that records and reviews
+`inspection`; `main` stays separate. Normally only Nicolai (`@nikolaops`) may
+authorize and perform promotion to `main`, using a pull request that records and reviews
 the exact inspection head SHA and relevant test/CI evidence. If inspection
 advances, review and authorization must be repeated for the new SHA.
 
@@ -20,6 +20,86 @@ gate is documented in [`CONTRIBUTING.md`](../CONTRIBUTING.md). No plan,
 visibility, or collaborator-permission changes were made. Keep issue #14 open:
 the approved policy reduces ambiguity but does not technically prevent a
 writer from bypassing it.
+
+On 2026-10-20 Robert relayed Nicolai's **one-time conditional approval** to
+squash-merge the current inspection candidate after it passes all tests.
+Robert subsequently accepted complete equivalent local verification instead
+of the billing-blocked hosted checks. This delegates that specific merge only;
+it does not permit missing local verification, change the repository's privacy
+or authorize deployment. The exact tested SHA, complete local gate evidence
+and approval must be recorded in the promotion PR. Main remains unchanged
+until the condition is met; subsequent promotions retain the normal Nicolai-only
+gate. See the exception recorded in `CONTRIBUTING.md`.
+
+## Compiled recovery and maintenance follow-up — 2026-10-20
+
+The follow-up verification found and repaired two application regressions:
+the landing-page privacy link targeted the protected account page rather than
+the anonymous notice, and registration did not expose that notice. Both public
+entry points now link to `/privacy-notice` before account creation. The notice
+still explicitly describes its unconfirmed production/legal details; this is
+not legal acceptance.
+
+The compiled Vite 8 output also merged conditional Builder import/preload
+calls, which fetched the alternate foundations chunk on the normal first load.
+Separate literal import callbacks now preserve the primary/recovery boundary.
+The browser assertion still requires one foundations fetch and no refetch on
+tab revisits; it was not relaxed to accept the regression. The shared-shell
+failure case now keeps the primary shell URL unavailable across component
+switches, accounting for the identity component also using that shell.
+
+All ten compiled Chromium recovery tests passed at 390/1440 px. In a separate
+run, the three real first-value journeys passed at 390/768/1440 px: public
+privacy information, UI registration, onboarding, saved component, evidence,
+foundation review, sign-out and subsequent sign-in/persistence. These used a
+new, dedicated synthetic SQLite database on loopback, with provider credentials
+removed, external actions stopped and no production data or seeded login.
+This is not PostgreSQL, Docker-stack, provider or deployment acceptance.
+
+A subsequent rebuild test found Tailwind scanning previously generated `dist`
+assets, changing CSS and all dependent chunk hashes on the next build. The
+stylesheet now explicitly scans only `src` and the source entry HTML, following
+[Tailwind's source registration contract](https://tailwindcss.com/docs/detecting-classes-in-source-files).
+Two independent output directories then produced byte-identical shipping
+builds on Linux. Source export used LF line endings explicitly; Windows Git
+archive defaults otherwise changed the source HTML to CRLF. Tracked `dist` is
+regenerated from that Linux output, not hand-edited. The final stylesheet-bound
+candidate is undergoing the complete browser/backend/database/compliance gate;
+the earlier focused browser counts are not that full gate's result.
+
+The recovery suite is now explicitly selected by CI, with a disposable-stack
+opt-in that fails if absent in CI rather than silently skipping. The graph
+checker derives all **31** primary/recovery pairs from literal registries and
+rejects stale bundles when a new kind is registered. CI builds the diagnostic
+graph outside `dist`; shipping bundles do not contain audit metadata. All
+three workflows obtain pnpm from the integrity-pinned `packageManager` field
+instead of a stale independent version. Local Node 26.12.0 checks passed lint,
+**708 frontend tests**, and the real Vite 8 graph audit. **36** focused
+deployment-config tests passed on Python 3.12.14; this is not a full Python
+3.15 backend regression run.
+
+Hosted verification is blocked by the GitHub account's billing/spending state.
+The [frontend check annotation](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/39392678160/job/118527734946)
+states the job did not start because recent payments failed or its spending
+limit must be increased. No spending limit, payment, plan or permission was
+changed. Once the account owner resolves it, rerun the exact inspection SHA.
+Robert has accepted a complete equivalent local gate for the one-time promotion
+above, but that must not be described as a passing hosted CI run.
+
+A daily 08:15 Europe/Amsterdam follow-up is active in the owning Codex chat
+to review current stable releases, prioritize security fixes, validate changes
+and consolidate verified work on `inspection`. It preserves Nicolai-only
+manual promotion and avoids paid services, deployment or production-data
+changes. The candidate Dependabot configuration also checks every calendar
+day at 07:00 Europe/Amsterdam and directs version-update PRs to `inspection`.
+**That repository configuration is not active until an authorized promotion
+places the file on `main`, GitHub's default branch.** Security-update PRs still target the
+default branch and must be reviewed/routed under the same manual gate.
+[GitHub's configuration reference](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)
+documents the schedule and target-branch behavior. Checks are scheduled review,
+not a guarantee of instant updates, successful upstream compatibility or
+automatic production deployment. The Node security release announced for
+2026-10-21 remains the next explicit runtime refresh check.
 
 ## Frontend build-tool refresh — 2026-10-20
 

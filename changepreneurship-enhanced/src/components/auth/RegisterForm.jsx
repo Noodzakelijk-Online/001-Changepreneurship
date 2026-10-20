@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { ArrowUpRight } from 'lucide-react';
 import { useI18n } from '../../contexts/I18nContext.jsx';
@@ -12,12 +13,14 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
         usernameHint: 'Kies een gebruikersnaam van minimaal 3 tekens.',
         emailPlaceholder: 'naam@voorbeeld.nl',
         accountNote: 'Je gegevens worden gebruikt om je account aan te maken.',
+        privacy: 'Privacyinformatie',
       }
     : {
         failed: 'Registration failed. Check your details and try again.',
         usernameHint: 'Choose a username with at least 3 characters.',
         emailPlaceholder: 'name@example.com',
         accountNote: 'Your details are used to create your account.',
+        privacy: 'Privacy information',
       };
   const [formData, setFormData] = useState({
     username: '',
@@ -164,6 +167,7 @@ const RegisterForm = ({ onSwitchToLogin, onClose }) => {
           {errors.confirmPassword && <p className="mt-1.5 text-xs text-red-400">{errors.confirmPassword}</p>}
         </div>
 
+        <Link to="/privacy-notice" className="inline-flex min-h-11 items-center text-sm text-cyan-400 underline">{copy.privacy}</Link>
         <button
           type="submit" disabled={isLoading}
           className="w-full mt-2 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center shadow-lg shadow-cyan-500/20"

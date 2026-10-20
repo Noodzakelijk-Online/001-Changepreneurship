@@ -389,6 +389,18 @@ def test_sandbox_signing_secret_is_wired_without_a_committed_value():
     assert 'E2E_SANDBOX_WEBHOOK_SECRET' in wrapper
 
 
+def test_dependency_updates_are_reviewed_on_inspection_every_calendar_day():
+    import yaml
+    updates = yaml.safe_load((ROOT / '.github/dependabot.yml').read_text(encoding='utf-8'))['updates']
+    assert len(updates) == 8
+    assert {update['package-ecosystem'] for update in updates} == {'docker', 'docker-compose', 'npm', 'pip', 'github-actions'}
+    assert len({(update['package-ecosystem'], update['directory']) for update in updates}) == len(updates)
+    for update in updates:
+        assert update['target-branch'] == 'inspection'
+        assert update['schedule'] == {'interval': 'cron', 'cronjob': '0 7 * * *', 'timezone': 'Europe/Amsterdam'}
+        assert update['open-pull-requests-limit'] > 0
+
+
 def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     lockfile = (ROOT / 'changepreneurship-enhanced' / 'pnpm-lock.yaml').read_text(encoding='utf-8')
     dockerfile = (ROOT / 'changepreneurship-enhanced' / 'Dockerfile').read_text(encoding='utf-8')
@@ -418,7 +430,18 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
-    assert 'npm install -g pnpm@12.13.0' in dockerfile
+    manifest = json.loads((ROOT / 'changepreneurship-enhanced' / 'package.json').read_text(encoding='utf-8'))
+    pnpm_version = manifest['packageManager'].removeprefix('pnpm@').split('+', 1)[0]
+    assert re.search(r'\bnpm install -g (?:--allow-scripts=pnpm )?pnpm@' + re.escape(pnpm_version) + r'\s', dockerfile)
+    import yaml
+    for workflow_name in ('ci.yml', 'compliance.yml', 'mvp-infra-checks.yml'):
+        workflow = yaml.safe_load((ROOT / '.github/workflows' / workflow_name).read_text(encoding='utf-8'))
+        setups = [step for job in workflow['jobs'].values() for step in job.get('steps', [])
+                  if step.get('uses', '').startswith('pnpm/action-setup@')]
+        assert setups, f'{workflow_name} must install the declared package manager'
+        for step in setups:
+            assert step['with']['package_json_file'] == 'changepreneurship-enhanced/package.json'
+            assert 'version' not in step['with'], f'{workflow_name} must not override packageManager'
     assert "node-version: '26.12.0'" in ci
     assert "node-version: '26.12.0'" in mvp_ci
 
@@ -909,7 +932,7 @@ def test_e2e_wrapper_invokes_only_the_locked_local_playwright_cli():
     assert 'npm test' not in runtime_section
     assert 'npx playwright' not in runtime_section
     assert (
-        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value`" && '
+        '$playwrightCli test --grep `"@smoke|@phase116|@queue|@critical|@first-value|@builder-modules`" && '
         in runtime_section
     )
     assert runtime_section.count(
@@ -920,6 +943,7 @@ def test_e2e_wrapper_invokes_only_the_locked_local_playwright_cli():
 def test_real_first_value_journey_is_in_the_isolated_ci_gate():
     package = json.loads((ROOT / 'playwright/package.json').read_text(encoding='utf-8'))
     assert '@first-value' in package['scripts']['test:ci']
+    assert '@builder-modules' in package['scripts']['test:ci']
     services = _resolved_production_compose()['services']
     # Profile resolution excludes Playwright by default. Inspect the declared
     # E2E service and ensure no regular service gains the opt-in flag.
@@ -929,6 +953,9 @@ def test_real_first_value_journey_is_in_the_isolated_ci_gate():
     assert browser['profiles'] == ['e2e']
     assert browser['environment']['BASE_URL'] == 'http://frontend-e2e'
     assert browser['environment']['CP_FIRST_VALUE_QA_DISPOSABLE'] == 'true'
+    assert browser['environment']['CP_BUILDER_MODULE_QA_DISPOSABLE'] == 'true'
+    assert all('CP_BUILDER_MODULE_QA_DISPOSABLE' not in service.get('environment', {})
+               for name, service in services.items() if name != 'playwright')
     assert all('CP_FIRST_VALUE_QA_DISPOSABLE' not in service.get('environment', {})
                for name, service in services.items() if name != 'playwright')
 

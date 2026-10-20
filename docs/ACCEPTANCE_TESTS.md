@@ -10,6 +10,23 @@ plus bounded Builder-loading/recovery work.
 The dated architecture increment below is historical, not a replacement for
 that candidate's evidence or full-assignment completion.
 
+## Compiled recovery follow-up — 2026-10-20
+
+After repairing public privacy links and conditional-import preloading, ten
+compiled Chromium recovery tests passed at mobile/desktop widths, followed
+by three real first-value journeys at 390/768/1440 px. These were separate
+runs on a new synthetic loopback SQLite stack, not PostgreSQL/container or
+production acceptance. All 708 frontend tests, lint and the Vite 8 graph audit
+for 31 primary/recovery pairs passed on Node 26.12.0. The 36 focused deployment
+configuration tests passed on Python 3.12.14. CI now explicitly selects recovery
+tests and validates the compiled graph outside the shipping directory.
+
+Hosted checks still cannot start because of GitHub account billing/spending
+state, confirmed by check-run annotations. Do not report them as passing or as
+application failures. Runtime, hosted CI, provider, privacy/legal and independent
+operator acceptance remain open. See the [release plan](PRODUCT_RELEASE_PLAN.md#compiled-recovery-and-maintenance-follow-up--2026-10-20)
+for exact evidence and dependency-maintenance activation limits.
+
 ## Frontend toolchain refresh — 2026-10-20
 
 After upgrading npm to 12.2.0, pnpm to 12.14.0, Vite to 8.3.4,

@@ -2,12 +2,21 @@ import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { chooseBuilderComponent, openFoundationTab } from './helpers/builder-navigation.js'
 
-const API = process.env.BUILDER_MODULES_API_BASE
-test.skip(!API || !['127.0.0.1', 'localhost'].includes(new URL(API).hostname), 'Requires isolated loopback BUILDER_MODULES_API_BASE and compiled preview')
+const API = '/api'
+const disposable = process.env.CP_BUILDER_MODULE_QA_DISPOSABLE === 'true'
+test.beforeEach(async ({ baseURL }) => {
+  if (process.env.CI) expect(disposable, 'CI must explicitly enable the disposable Builder suite').toBe(true)
+  test.skip(!disposable, 'Requires the explicitly enabled disposable E2E stack')
+  expect(baseURL).toBeTruthy()
+  const origin = new URL(baseURL)
+  expect(['127.0.0.1', 'localhost', '[::1]', 'frontend-e2e']).toContain(origin.hostname)
+  expect(origin.username + origin.password + origin.search + origin.hash).toBe('')
+})
 test.use({ storageState: { cookies: [], origins: [] } })
 const currentAnswer = page => page.getByTestId('analysis-form').getByLabel('What is true about this area today?', { exact: false })
 const save = page => page.getByTestId('analysis-form').getByRole('button', { name: 'Connect my answers', exact: true })
-const feature = /\/(?:CustomerSuccessKind|SalesKind|ChannelsKind|MarketingKind|BrandKind|EconomicKind|AdvantageKind|LegacyVentureDiscovery|VentureGoals|VentureFoundations)-[^/]+\.js/
+const feature = /\/([A-Za-z][A-Za-z0-9]*Kind|LegacyVentureDiscovery|VentureGoals|VentureFoundations)-[^/]+\.js(?:\?|$)/
+const featureNames = requests => [...new Set(requests.flatMap(url => feature.exec(url)?.[1] || []))].sort()
 
 async function prepare(page, request, width) {
   const username = 'chunks_' + randomUUID().slice(0, 10)
@@ -34,7 +43,7 @@ async function prepare(page, request, width) {
 }
 
 for (const width of [390, 1440]) {
-  test(`exhausted recovery stays local and preserves drafts at ${width}px`, async ({ page, request }) => {
+  test(`@builder-modules exhausted recovery stays local and preserves drafts at ${width}px`, async ({ page, request }) => {
     const state = await prepare(page, request, width)
     let attempts = 0
     await page.route(/\/CustomerSuccessKind-[^/]+\.js/, route => { attempts++; return route.abort('failed') })
@@ -57,14 +66,24 @@ for (const width of [390, 1440]) {
     expect(await state.catalogue()).toEqual(state.before)
   })
 
-  for (const failedChunk of ['CustomerSuccessKind', 'DiscoveryRegisterShell']) test(`compiled ${failedChunk} retry preserves drafts and source version at ${width}px`, async ({ page, request }, info) => {
+  for (const failedChunk of ['CustomerSuccessKind', 'DiscoveryRegisterShell']) test(`@builder-modules compiled ${failedChunk} retry preserves drafts and source version at ${width}px`, async ({ page, request }, info) => {
     const state = await prepare(page, request, width)
     let attempts = 0
-    await page.route(new RegExp('/' + failedChunk + '-[^/]+\\.js(?:\\?.*)?$'), route => ++attempts === 1 ? route.abort('failed') : route.continue())
+    let unavailableShell
+    await page.route(new RegExp('/' + failedChunk + '-[^/]+\\.js(?:\\?.*)?$'), route => {
+      attempts++
+      // The selected identity kind now shares this shell. Keep its primary URL
+      // unavailable across component switches, while allowing the alternate URL.
+      if (failedChunk === 'DiscoveryRegisterShell') {
+        unavailableShell ||= route.request().url()
+        return route.request().url() === unavailableShell ? route.abort('failed') : route.continue()
+      }
+      return attempts === 1 ? route.abort('failed') : route.continue()
+    })
     await page.goto('/venture-builder')
     await expect(page).toHaveTitle(/Changepreneurship/)
     await expect(page.getByTestId('venture-builder-page')).toBeVisible()
-    expect(state.requests.filter(url => feature.test(url))).toEqual([])
+    await expect.poll(() => featureNames(state.requests)).toEqual(['VentureIdentityKind'])
     const stages = { generic: [...state.requests] }
     await currentAnswer(page).fill('Generic concept retained while another feature fails')
     await chooseBuilderComponent(page, 'customer_success')
@@ -98,7 +117,7 @@ for (const width of [390, 1440]) {
     await chooseBuilderComponent(page, 'customer_success')
     await expect(panel.locator('[id$="-title"]')).toHaveValue('Unsaved care record survives kind switches')
     expect(state.requests.filter(url => /\/CustomerSuccessKind-/.test(url))).toHaveLength(careRequests)
-    expect(state.requests.some(url => /\/(?:MarketingKind|ChannelsKind|BrandKind|EconomicKind|AdvantageKind|LegacyVentureDiscovery|VentureGoals|VentureFoundations)-/.test(url))).toBe(false)
+    expect(featureNames(state.requests)).toEqual(['CustomerSuccessKind', 'SalesKind', 'VentureIdentityKind'])
     expect(await state.catalogue()).toEqual(state.before)
     expect(state.writes).toEqual([])
     expect(state.errors).toEqual([])
@@ -108,7 +127,7 @@ for (const width of [390, 1440]) {
     await page.screenshot({ path: info.outputPath(`module-recovered-${failedChunk}-${width}.png`) })
   })
 
-  test(`late module resolution does not replace the selected component at ${width}px`, async ({ page, request }, info) => {
+  test(`@builder-modules late module resolution does not replace the selected component at ${width}px`, async ({ page, request }, info) => {
     const state = await prepare(page, request, width)
     let release
     const delayed = new Promise(resolve => { release = resolve })
@@ -144,7 +163,7 @@ for (const width of [390, 1440]) {
   })
 }
 
-test('render failure is contained and the alternate module restores the parent draft', async ({ page, request }, info) => {
+test('@builder-modules render failure is contained and the alternate module restores the parent draft', async ({ page, request }, info) => {
   const state = await prepare(page, request, 1440)
   let first = true, release
   const delayed = new Promise(resolve => { release = resolve })
@@ -173,7 +192,7 @@ test('render failure is contained and the alternate module restores the parent d
   await page.screenshot({ path: info.outputPath('render-recovery-desktop.png') })
 })
 
-test('a foreign review on a generic component cannot load an unrelated feature', async ({ page, request }) => {
+test('@builder-modules a foreign review cannot load an unrelated feature', async ({ page, request }) => {
   const state = await prepare(page, request, 1440)
   await page.route('**/api/v1/venture-builder/components', async route => {
     const response = await route.fetch(), body = await response.json()
@@ -185,7 +204,7 @@ test('a foreign review on a generic component cannot load an unrelated feature',
   })
   await page.goto('/venture-builder')
   await expect(page.getByRole('alert').filter({ hasText: 'This review does not match the selected section' })).toBeVisible()
-  expect(state.requests.filter(url => feature.test(url))).toEqual([])
+  expect(featureNames(state.requests).filter(name => name !== 'VentureIdentityKind')).toEqual([])
   await currentAnswer(page).fill('Generic draft remains available')
   expect(state.writes).toEqual([])
   expect(state.errors).toEqual([])

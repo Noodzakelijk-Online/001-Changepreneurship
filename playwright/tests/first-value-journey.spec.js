@@ -123,7 +123,7 @@ for (const width of [390, 768, 1440]) {
       await dialog.locator('input[name="password"]').fill(password)
       await dialog.locator('input[name="confirmPassword"]').fill(password)
       const registered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/register' && response.request().method() === 'POST')
-      await dialog.getByRole('button', { name: 'Create free account', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Create account', exact: true }).click()
       const registration = await registered
       expect(registration.status()).toBe(201)
       expect((await registration.json()).user.username).toBe(username)

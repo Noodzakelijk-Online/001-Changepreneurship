@@ -3,8 +3,9 @@
 Thank you for helping improve Changepreneurship. Contributions should preserve founder privacy, keep the product's claims evidence-based, and follow the repository guidance in `AGENTS.md`.
 
 `main` is the canonical production branch. All routine work and consolidation
-go to `inspection`; keep `main` separate. Only Nicolai (`@nikolaops`) may
-authorize and perform promotion from `inspection` to `main`. Do not push
+go to `inspection`; keep `main` separate. Normally only Nicolai (`@nikolaops`)
+may authorize and perform promotion from `inspection` to `main`; the dated,
+one-time delegation below is the sole current exception. Do not push
 directly to `main`. Keep `inspection` as the review branch; feature branches
 can be removed after their changes are represented there and reviewed.
 
@@ -37,6 +38,21 @@ permission. GitHub's branch-protection and ruleset controls are unavailable on
 the current plan for this private repository. Recheck both facts before any
 future governance change; this manual process relies on every writer honoring
 the policy.
+
+### One-time conditional delegation — 2026-10-20
+
+Robert relayed Nicolai's approval for the current `inspection` candidate to be
+squash-merged into `main` **if it passes all tests**. This is a one-time
+exception to who may perform that promotion, not permission to skip checks or
+to promote future candidates automatically. Record the exact tested head and
+this approval in the promotion PR. Failed, skipped-required or unavailable
+checks do not satisfy the condition. Robert subsequently authorized a complete
+equivalent **local** verification run in place of hosted CI while GitHub's
+account billing restriction prevents jobs from starting. Record the exact local
+commands, runtimes, required fixtures, outcomes and any genuinely inapplicable
+skips in the promotion PR; do not describe hosted CI as passing. Until that
+local gate is complete, continue on `inspection` and leave `main` unchanged.
+The normal manual gate above continues to apply to subsequent promotions.
 
 ## Before you start
 

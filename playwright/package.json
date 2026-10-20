@@ -8,7 +8,7 @@
     "test:smoke": "playwright test --grep @smoke",
     "test:phase116": "playwright test --grep @phase116",
     "test:compat": "playwright test --config=compat.config.js",
-    "test:ci": "playwright test --grep \"@smoke|@phase116|@queue|@critical|@first-value\" && npm run test:compat",
+    "test:ci": "playwright test --grep \"@smoke|@phase116|@queue|@critical|@first-value|@builder-modules\" && npm run test:compat",
     "test:contract": "playwright test --grep @contract",
     "test:guard": "playwright test --grep @guard",
     "test:visual": "playwright test --grep @visual",

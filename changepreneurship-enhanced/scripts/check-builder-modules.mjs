@@ -3,14 +3,9 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
-export const EXPECTED_ENTRIES = Object.freeze([
-  'src/components/venture/LegacyVentureDiscovery.jsx',
-  'src/components/venture/VentureGoals.jsx',
-  'src/components/venture/VentureFoundations.jsx',
-  ...['Operations', 'ValueStreams', 'CustomerSuccess', 'Sales', 'Channels', 'Marketing', 'Brand', 'Economic', 'Advantage']
-    .map(name => `src/components/venture/discoveryKinds/${name}Kind.jsx`),
-])
 const RETRY = '?builder-retry=1'
+const REGISTRIES = Object.freeze(['discoveryKinds.js', 'builderModules.js'])
+const ENTRY = /^src\/components\/venture\/(?:LegacyVentureDiscovery|VentureGoals|VentureFoundations|discoveryKinds\/[A-Z][A-Za-z0-9]*Kind)\.jsx$/
 const BUILDER = 'src/pages/VentureBuilderPage.jsx'
 const SINGLETON_NAMES = new Set(['discoveryKinds.js', 'builderModules.js', 'moduleResource.js', 'useModuleResource.js'])
 const requireThat = (condition, message) => { if (!condition) throw new Error(message) }
@@ -20,13 +15,56 @@ const isSingleton = id => /^src\/(?:contexts|services)\//.test(id)
   || SINGLETON_NAMES.has(path.posix.basename(id.split('?')[0]))
   || /node_modules\/(?:react|react-dom|react-router)(?:\/|$)/.test(id)
 
+// These registries deliberately use a small, literal-only import contract.
+// Tokenize comments/strings first so examples cannot create phantom entries.
+// Never execute the application or accept computed module paths during an audit.
+export function parseBuilderEntries(registrySources) {
+  const entries = []
+  for (const registry of REGISTRIES) {
+    const source = registrySources?.[registry]
+    requireThat(typeof source === 'string', `Missing Builder registry source: ${registry}`)
+    const imports = new Map()
+    const tokens = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\bimport\b/g
+    for (const token of source.matchAll(tokens)) {
+      if (token[0].startsWith('`')) requireThat(!token[0].includes('${'), `Template expressions are not supported in Builder registries: ${registry}`)
+      if (token[0] !== 'import') continue
+      const afterImport = source.slice(token.index + token[0].length)
+      const call = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*(?:\r?\n|$))*\(/.exec(afterImport)
+      if (!call) continue // Static import declarations and import.meta are not feature entries.
+      const argument = /^\s*(['"])([^'"\\\r\n]+)\1\s*\)/.exec(afterImport.slice(call[0].length))
+      requireThat(argument, `Builder imports must use one literal path: ${registry}`)
+      const target = argument[2]
+      const retry = target.endsWith(RETRY)
+      const original = retry ? target.slice(0, -RETRY.length) : target
+      const allowed = registry === 'discoveryKinds.js'
+        ? /^\.\/(?:LegacyVentureDiscovery|discoveryKinds\/[A-Z][A-Za-z0-9]*Kind)(?:\.jsx)?$/
+        : /^\.\/(?:VentureGoals|VentureFoundations)(?:\.jsx)?$/
+      requireThat(allowed.test(original), `Builder registry import outside allowlist: ${target}`)
+      const entry = 'src/components/venture/' + original.slice(2) + (original.endsWith('.jsx') ? '' : '.jsx')
+      const pair = imports.get(entry) || { primary: 0, recovery: 0 }
+      pair[retry ? 'recovery' : 'primary'] += 1
+      imports.set(entry, pair)
+    }
+    requireThat(imports.size > 0, `Builder registry contains no literal imports: ${registry}`)
+    for (const [entry, pair] of imports) {
+      requireThat(pair.primary === 1 && pair.recovery === 1, `Expected exactly one primary/recovery import pair: ${entry}`)
+      entries.push(entry)
+    }
+  }
+  requireThat(new Set(entries).size === entries.length, 'Builder registries contain duplicate entries')
+  return Object.freeze(entries.sort())
+}
+
 // Pure validation permits adversarial fixtures without reading or writing builds.
-export function auditBuilderGraph(manifest, graph, readAsset) {
+export function auditBuilderGraph(manifest, graph, readAsset, expectedEntries) {
   requireThat(object(manifest) && object(graph), 'Expected manifest and Rollup graph objects')
+  requireThat(Array.isArray(expectedEntries) && expectedEntries.length > 0
+    && expectedEntries.every(entry => typeof entry === 'string' && ENTRY.test(entry))
+    && new Set(expectedEntries).size === expectedEntries.length, 'Expected unique allowlisted Builder registry entries')
   const retryKeys = Object.keys(manifest).filter(isRetry)
-  requireThat(retryKeys.length === EXPECTED_ENTRIES.length, 'Unexpected number of recovery entries')
-  for (const key of retryKeys) requireThat(EXPECTED_ENTRIES.some(entry => key === entry + RETRY), `Unknown recovery entry: ${key}`)
-  for (const entry of [BUILDER, 'index.html', ...EXPECTED_ENTRIES, ...EXPECTED_ENTRIES.map(entry => entry + RETRY)]) {
+  requireThat(retryKeys.length === expectedEntries.length, 'Unexpected number of recovery entries')
+  for (const key of retryKeys) requireThat(expectedEntries.some(entry => key === entry + RETRY), `Unknown recovery entry: ${key}`)
+  for (const entry of [BUILDER, 'index.html', ...expectedEntries, ...expectedEntries.map(entry => entry + RETRY)]) {
     requireThat(typeof manifest[entry]?.file === 'string', `Missing manifest entry: ${entry}`)
   }
   for (const [file, chunk] of Object.entries(graph)) {
@@ -65,7 +103,7 @@ export function auditBuilderGraph(manifest, graph, readAsset) {
     return { files: set.size, raw, gzip }
   }
   const recoveryFiles = new Set()
-  const entries = EXPECTED_ENTRIES.map(entry => {
+  const entries = expectedEntries.map(entry => {
     const primaryFile = manifest[entry].file, recoveryFile = manifest[entry + RETRY].file
     requireThat(primaryFile !== recoveryFile, `Recovery aliases primary entry: ${entry}`)
     const primary = closure(primaryFile), recovery = closure(recoveryFile)
@@ -94,7 +132,9 @@ export function inspectBuilderBuild(directory) {
     requireThat(file.startsWith(root + path.sep), `Build asset escapes directory: ${relative}`)
     return readFileSync(file)
   }
-  return auditBuilderGraph(JSON.parse(read('.vite/manifest.json')), JSON.parse(read('.vite/builder-module-graph.json')), read)
+  const sourceRoot = fileURLToPath(new URL('../src/components/venture/', import.meta.url))
+  const sources = Object.fromEntries(REGISTRIES.map(registry => [registry, readFileSync(path.join(sourceRoot, registry), 'utf8')]))
+  return auditBuilderGraph(JSON.parse(read('.vite/manifest.json')), JSON.parse(read('.vite/builder-module-graph.json')), read, parseBuilderEntries(sources))
 }
 
 // Importing the module is side-effect free; only direct CLI invocation reads files.
