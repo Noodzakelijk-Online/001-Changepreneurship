@@ -1821,6 +1821,40 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/metrics/platform-mao",
+      "endpoint": "metrics.get_platform_mao",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "An explicitly configured MAO report owner uses this read-only platform report to review approved action counts, activation denominator, evidence-backed responses, venture-record changes, and the reporting window without individual founder rows.",
+      "retention_reason": "The endpoint keeps the Meaningful Action Outcome aggregate auditable while the report owner compares allowed action cohorts, external status receipts, source evidence, same-venture changes, and suppressed numerator and denominator totals.",
+      "retirement_condition": "Remove it only after an authenticated report surface or scheduled operator export delivers the same MAO formula, approved-action filters, venture linkage, response verification, and safe aggregate totals to every configured report owner.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_operator_diagnostics.py::test_platform_mao_report_fails_closed_without_allowlisted_owner",
+        "concrete_path": "/api/v1/metrics/platform-mao",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/metrics/platform-longitudinal-outcomes",
+      "endpoint": "metrics.get_platform_longitudinal_outcomes",
+      "usage_class": "acceptance_only",
+      "owner": "metrics",
+      "consumer": "An explicitly allowlisted longitudinal report owner uses this platform endpoint to review opt-in follow-up outcomes, activation and prevented-harm rates, cohort denominators, unknown follow-ups, and suppressed small cells without participant-level records.",
+      "retention_reason": "The route provides an auditable view of consent-scoped long-term outcome aggregates, 30-day through multi-year follow-up coverage, numerator definitions, missingness, suppression thresholds, and source-specific counts.",
+      "retirement_condition": "Remove it only after a privacy-reviewed dashboard or scheduled internal report provides the same follow-up schedule, consent filters, missingness rules, small-cell suppression, and aggregate provenance for the configured operators.",
+      "acceptance": {
+        "test": "changepreneurship-backend/tests/test_operator_diagnostics.py::test_longitudinal_outcome_report_is_allowlisted_and_suppresses_small_cells",
+        "concrete_path": "/api/v1/metrics/platform-longitudinal-outcomes",
+        "expected_statuses": [
+          401
+        ]
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/mind-map",
       "endpoint": "mind_map_v1.get_mind_map",
       "usage_class": "acceptance_only",

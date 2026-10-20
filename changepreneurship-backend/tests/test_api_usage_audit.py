@@ -108,6 +108,27 @@ def test_every_registered_api_endpoint_has_a_concrete_caller_or_acceptance_probe
     )
 
 
+def test_platform_impact_reports_are_registered_acceptance_contracts(app):
+    inventory = build_api_usage_inventory(app, REPOSITORY_ROOT)
+    routes_by_endpoint = {route["endpoint"]: route for route in inventory["routes"]}
+    expected_probes = {
+        "metrics.get_platform_mao": (
+            "changepreneurship-backend/tests/test_operator_diagnostics.py::"
+            "test_platform_mao_report_fails_closed_without_allowlisted_owner"
+        ),
+        "metrics.get_platform_longitudinal_outcomes": (
+            "changepreneurship-backend/tests/test_operator_diagnostics.py::"
+            "test_longitudinal_outcome_report_is_allowlisted_and_suppresses_small_cells"
+        ),
+    }
+
+    for endpoint, expected_probe in expected_probes.items():
+        route = routes_by_endpoint[endpoint]
+        assert route["usage_class"] == "acceptance_only"
+        assert route["caller_categories"] == ["retention_manifest"]
+        assert route["retention"]["acceptance"]["test"] == expected_probe
+
+
 def test_api_usage_cli_matches_live_inventory(app):
     result = app.test_cli_runner().invoke(args=["api-usage-audit"])
     assert result.exit_code == 0, result.output
