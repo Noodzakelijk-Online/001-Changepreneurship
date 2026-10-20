@@ -1058,7 +1058,12 @@ class AutomationJobRecord(db.Model):
     actor_label = db.Column(db.String(80), nullable=True)
     source_label = db.Column(db.String(40), nullable=False, default='USER_ACTION_LIFECYCLE')
     occurred_at = db.Column(db.DateTime, nullable=False)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        server_default=text('CURRENT_TIMESTAMP'),
+    )
 
     def to_dict(self):
         return {
@@ -1101,8 +1106,6 @@ _AUTOMATION_JOB_POSTGRES_DDL = DDL(
         END IF;
 
         IF TG_OP = 'INSERT' THEN
-            SELECT COALESCE(MAX(event_sequence), 0) + 1 INTO next_sequence
-            FROM automation_job_record WHERE action_id = NEW.id;
             INSERT INTO automation_job_record (
                 user_id, action_id, event_sequence, event_type, event_status,
                 actor_label, source_label, occurred_at
@@ -1110,6 +1113,8 @@ _AUTOMATION_JOB_POSTGRES_DDL = DDL(
                 NEW.user_id, NEW.id, 1, 'CREATED', NEW.approval_status,
                 'system', 'USER_ACTION_LIFECYCLE', NEW.proposed_at
             );
+            SELECT COALESCE(MAX(event_sequence), 0) + 1 INTO next_sequence
+            FROM automation_job_record WHERE action_id = NEW.id;
             old_length := 0;
         END IF;
 
