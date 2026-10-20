@@ -43,6 +43,15 @@ still reports account billing/spending blocking startup, not a test assertion.
 There is no running job to wait on, and no rerun/spending change was made.
 The complete candidate/release gates and light-only restriction remain open.
 
+The subsequent source-state partitions passed72 helper cases (21 files) and
+228 component/page source/helper cases (66 files), not browser/API acceptance.
+The root selection exposed an independent test-bootstrap issue: eager Vite
+resolution hid the source-only age-waiver check. Resolution now stays inside
+its own required graph test. The root result is4 passed/1 failed; the real
+Vite/PostCSS/Nano ID graph remains unverified because Vite is absent. Pins,
+waivers and assertions are unchanged. Neither this nor the pending Zod-only
+question authorizes a full dependency install or closes the release gate.
+
 ## AI generation-lock cleanup — 2026-10-20
 
 The [lock-lifecycle checkpoint](verification/2026-10-20-ai-generation-lock-cleanup.md)

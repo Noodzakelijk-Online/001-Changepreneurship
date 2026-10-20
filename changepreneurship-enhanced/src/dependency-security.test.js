@@ -5,10 +5,12 @@ import { readFileSync } from 'node:fs';
 
 // Follow the actual build-tool dependency, not an unrelated top-level copy.
 const require = createRequire(import.meta.url);
-const viteRequire = createRequire(require.resolve('vite/package.json'));
-const postcssRequire = createRequire(viteRequire.resolve('postcss/package.json'));
 
 test('PostCSS resolves the patched Nano ID release and preserves generated IDs', { timeout: 2000 }, () => {
+  // Missing build dependencies must not prevent independent source-policy
+  // assertions below from registering. This test still requires the real graph.
+  const viteRequire = createRequire(require.resolve('vite/package.json'));
+  const postcssRequire = createRequire(viteRequire.resolve('postcss/package.json'));
   assert.equal(postcssRequire('nanoid/package.json').version, '3.3.20');
   const { nanoid } = postcssRequire('nanoid/non-secure');
   assert.equal(nanoid(6).length, 6);

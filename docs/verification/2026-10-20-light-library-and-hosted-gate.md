@@ -50,6 +50,75 @@ was clean before/after; tracked content still matched the tested head.
 The raw TAP remains outside Git. SHA-256:
 `8b77de1df672f3c1ebc3571fb6d097c15878dc0b6e1b639b794a67b64f93e068`.
 
+## Subsequent state/page/source-policy checks
+
+At `bbfb2ec827d33f8bcd21268822daccb4aaf2bead`, two further preselected
+partitions ran with the same native Node26.12.0,64MiB heap, single process,
+10s test timeout and TAP reporter. The intervening commit changes from5b7a00b
+were verified to contain only this report and the release plan, not app code.
+
+```powershell
+$taskTests = @(rg --files src/contexts src/hooks src/services src/utils -g '*.test.js' | Sort-Object)
+node --max-old-space-size=64 --test --test-concurrency=1 --test-isolation=none --test-timeout=10000 --test-reporter=tap @taskTests
+
+$taskTests = @(rg --files src/components src/pages -g '*.test.js' | Sort-Object)
+node --max-old-space-size=64 --test --test-concurrency=1 --test-isolation=none --test-timeout=10000 --test-reporter=tap @taskTests
+```
+
+- State/API helpers:21 files, **72 passed**, no failures/cancelled/skipped/todo,
+  1001.4854ms. Session ownership, hydration, save coordination, stale-response
+  handling, export helpers, API error/session contracts and retry state are
+  exercised with existing controlled transports/storage, not a live backend.
+- Component/page source helpers:66 files, **228 passed**, no failures/cancelled/
+  skipped/todo,2888.9041ms. Cases include source-string contracts, extracted
+  helpers and pure presentation functions. No JSX rendering/browser occurred;
+  accessibility-named tests are not independent accessibility acceptance.
+
+The three root source files were selected explicitly as a separate small
+check: `assessment-live-gate.test.js`, `i18n.test.js` and
+`dependency-security.test.js`. Before the test-only repair below:3 passed /
+1 file-loader failure,249.4007ms. `vite/package.json` was absent; its eager
+top-level resolution prevented both dependency-security cases from registering.
+
+The only executable change in this follow-up moves the two Vite/PostCSS
+resolution statements inside the existing real dependency-graph test. Its
+resolver chain, Nano ID3.3.20 assertion, behavior checks and2s timeout are
+unchanged. The independent release-age-policy case can now register/run even
+without a build-tool install. Nothing is mocked, skipped, made optional or
+reported green for the missing graph.
+
+After that relocation, the same root selection reports **4 passed / 1 failed**,
+949.2905ms: phase access and i18n pass, the exact approved age-waiver policy
+passes, and the named real PostCSS/Nano ID graph test still fails on missing
+Vite. A separately explicit `--test-name-pattern='release-age waivers'` run
+passes1 case,22.3145ms. That targeted selection is only source-policy proof;
+it intentionally does not certify the unexecuted dependency graph.
+
+The policy checks preserve the exact approved exclusions
+`lucide-react@1.60.0`, `react-resizable-panels@4.14.7` and `react-router@8.5.0`
+and reject globally disabling the release-age guard. No waiver, package pin,
+lockfile or application behavior changed. The graph prerequisite is distinct
+from the still-pending Zod-only question; approval for one temporary package
+must not be extended to a full Vite/dependency install.
+
+These partitions account for the171 `src/**/*.test.js` paths found, but are
+**not** a passing normal full-frontend run: two missing-dependency boundaries
+remain, execution was partitioned/same-process, build graph/lint/build and any
+tests outside that path pattern require their own environment and verification.
+Do not add earlier overlapping focused selections into a new full-suite count.
+
+Additional raw TAP files remain outside Git. SHA-256:
+
+- Session/state report SHA-256: `2e686daec3488b04f013aff5ab3acbe0b6d3d0f440f03634d47f71727dbe5aac`
+- Component/page: `054e02d99a14e9d52df84d7d29d4332c4a828c468a00720bd19015fa942e4e38`
+- Root before repair: `64c8bdc7efc0e87f9b0003ce88f0660bd669c040dcbbbc4b4239c493b1afdf85`
+- Root after repair: `7ac6c633fe002ddffb5086cf2a72fb28a71be77900ca332f6679f74a4703b87a`
+- Explicit age-policy case: `26b502a974eb4decf37d774dfb211ed8e5ae33a159ca2167f7dce4e6102f8c16`
+
+No package was fetched/installed, real server/browser/DB/provider started,
+global setting changed, or real user storage touched. Missing dependency
+cases remain blocked; no whole-device cache-absence claim is made.
+
 ## Live hosted status, not an application verdict
 
 GitHub PR136 was still draft/open, base `inspection`, at that same head.
