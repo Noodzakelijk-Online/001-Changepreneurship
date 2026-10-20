@@ -305,10 +305,15 @@ The Python 3.12 universal constraints were regenerated from both requirement
 files. A wheel-only install succeeded. The broad dependency-sensitive local
 suite had **350 passed** before regeneration and **385 passed** against the
 regenerated lock; seven deployment-config checks require Docker, Node, or Git
-executables absent from the app-runtime test container. GitHub Actions jobs
-fail before any step and have no logs. This local evidence does not substitute
-for hosted CI, a current full suite, container image acceptance, or production
-acceptance. `main` remains separate and unchanged.
+executables absent from the app-runtime test container. The exact Dockerfile
+`app-runtime` target then built successfully on Python 3.12.15, and an offline
+import smoke loaded the runtime; the temporary image was removed. GitHub Actions
+jobs fail before any step and have no logs. PRs #122–#126 are closed, their
+source heads are preserved as remote archive tags, and their branches are
+deleted. Remote branch inventory now contains only `inspection` and `main`,
+with no PRs open. This local evidence does not substitute for hosted CI,
+PostgreSQL restore, or production acceptance. `main` remains separate and
+unchanged.
 
 ## Prior follow-up verification — 2026-10-20
 

@@ -18,11 +18,15 @@ isolated Python 3.12.13 Linux container. A broad dependency-sensitive suite
 passed **350 tests** before lock regeneration, then **385 tests** with the
 regenerated lock; seven additional deployment-config checks could not run
 because this app-runtime container has no Docker, Node, or Git CLI. These are
-environment limitations, not code passes. GitHub Actions for these PRs and the
-inspection push fail every job before its first step and provide no logs, so
-hosted CI remains unavailable. `main` was not changed. The source PRs will be
-closed as superseded after the consolidated commit is pushed, with their exact
-heads archived under recoverable tags.
+environment limitations, not code passes. The exact current Dockerfile also
+built successfully through its Python 3.12.15 `app-runtime` target, and an
+offline import smoke loaded the runtime plus updated providers/drivers. The
+temporary image was removed; no database migrations or PostgreSQL restore were
+run. GitHub Actions fail every job before its first step and provide no logs,
+so hosted CI remains unavailable. PRs #122–#126 are closed, their source heads
+are preserved under `archive/2026-10-20/dependabot-pr-*` tags, and their remote
+branches are deleted. Remote inventory now contains only `inspection` and
+`main`, with no open PRs; `main` is unchanged.
 
 ## Inspection readiness update — 2026-10-20
 
@@ -43,9 +47,10 @@ unverified.
 
 At readiness-update preparation, remote `inspection` was at
 `6eef72b81a2f0f2c12ecc71aaf17867d53743e48`; `main` was at
-`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8` and was untouched. Issue #119
-remains open pending review of the provenance/preservation implementation and
-operational acceptance.
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8` and was untouched. The latest
+verified inspection head is `55ea36191b942ffc3ca1b81e42633de68b7cb30d`; main
+is still unchanged. Issue #119 remains open pending review of the
+provenance/preservation implementation and operational acceptance.
 
 ## Branch consolidation refresh — 2026-10-20
 
