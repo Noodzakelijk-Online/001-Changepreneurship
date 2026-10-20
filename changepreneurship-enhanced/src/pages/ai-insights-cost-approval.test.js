@@ -21,12 +21,29 @@ assert.match(backend, /AI_USAGE_APPROVAL_REQUIRED/);
 assert.match(backend, /SpendingCapService\(\)\.check_per_action_cap/);
 assert.match(page, /insights\.cost\.manualAlternativeAction/);
 assert.match(page, /<Link to="\/dashboard">\{t\('insights\.cost\.manualAlternativeAction'\)\}<\/Link>/);
+const approvalView = page.slice(page.indexOf('export const CostApprovalState'), page.indexOf('const ConfidenceSummary'));
+assert.match(approvalView, /reviewAiUsageQuote\(quote, locale\)/);
+assert.match(approvalView, /const canApprove = reviewed\.valid && balanceSufficient && monthlyCapSufficient/);
+assert.match(approvalView, /quote\?\.blocked_by_per_action_cap === false/);
+assert.match(approvalView, /reviewed\.maximumPrice \?\? unavailable/);
+assert.match(approvalView, /!reviewed\.valid && <p role="alert"/);
+assert.doesNotMatch(approvalView, /Intl\.NumberFormat|rgba\(255,255,255|color: ['"]#fff['"]/);
+assert.equal(messages.en['insights.cost.capBlocked'], 'This estimate exceeds your per-action spending cap. Review your spending settings or cancel.');
+assert.equal(messages.nl['insights.cost.capBlocked'], 'Deze schatting overschrijdt je uitgavenlimiet per actie. Bekijk je uitgaveninstellingen of annuleer.');
+assert.doesNotMatch(messages.en['insights.cost.capBlocked'], /lower the cap/i);
+assert.doesNotMatch(messages.nl['insights.cost.capBlocked'], /verlaag|verhoog/i);
+assert.match(approvalView, /monthlyCapSufficient \? 'insights\.error\.addCredits' : 'insights\.cost\.reviewCreditsAndLimits'/);
+assert.equal(messages.en['insights.cost.reviewCreditsAndLimits'], 'Review credits and limits');
+assert.equal(messages.nl['insights.cost.reviewCreditsAndLimits'], 'Bekijk credits en limieten');
 
 for (const locale of ['en', 'nl']) {
   for (const key of [
     'insights.cost.title',
     'insights.cost.maxCredits',
     'insights.cost.maxPrice',
+    'insights.cost.unavailableValue',
+    'insights.cost.unavailable',
+    'insights.cost.reviewCreditsAndLimits',
     'insights.cost.refundNote',
     'insights.cost.approve',
     'insights.cost.cancel',

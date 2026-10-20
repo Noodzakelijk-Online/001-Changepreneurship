@@ -80,6 +80,22 @@
 .cp-principles p:last-child { margin-bottom: 0; }
 .cp-principles svg { color: #15313c; flex: none; margin-top: 1px; }
 .cp-dashboard-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 36px; }
+.cp-dashboard-progress, .cp-dashboard-evidence { min-width: 0; padding: 24px; border-top: 1px solid #dce5e9; }
+.cp-dashboard-grid .cp-section-heading { align-items: flex-start; }
+.cp-dashboard-grid .cp-section-heading h2 { font-size: 21px; }
+.cp-dashboard-grid .cp-section-heading > span { color: #15313c; font-weight: 650; white-space: nowrap; }
+.cp-dashboard-progress > p, .cp-dashboard-evidence > p { color: #536775; font-size: 14px; line-height: 1.65; margin: 12px 0; }
+.cp-dashboard-progress > progress { width: 100%; height: 8px; accent-color: #087f75; display: block; }
+.cp-dashboard-stage-counts { display: flex; flex-wrap: wrap; gap: 12px 24px; font-size: 13px; color: #536775; margin: 18px 0; }
+.cp-dashboard-stage-counts > div { display: flex; gap: 9px; }
+.cp-dashboard-stage-counts dd { margin: 0; color: #15313c; font-weight: 650; }
+.cp-dashboard-route-details > summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
+.cp-dashboard-route-details .cp-journey-roadmap { margin: 8px 0 18px; }
+.cp-dashboard-work-links { border-top: 1px solid #dce5e9; margin-top: 18px; padding-top: 12px; }
+.cp-dashboard-work-links > a { display: flex; gap: 12px; align-items: center; min-height: 52px; color: #15313c; text-decoration: none; font-size: 14px; }
+.cp-dashboard-work-links > a > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cp-dashboard-work-links > a > svg { flex-shrink: 0; }
+.cp-dashboard-work-links > a:hover { color: #06695f; text-decoration: underline; }
 .cp-safety-guidance { border: 1px solid #eadbb7; background: #fffaf0; border-radius: 10px; padding: 17px 20px; color: #77531c; }
 .cp-safety-guidance h2 { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 650; margin: 0 0 5px; }
 .cp-safety-guidance > p { margin: 0 0 8px; font-size: 13px; line-height: 1.5; }

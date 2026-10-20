@@ -49,61 +49,76 @@ def _load_model(phase_key: str):
 
 def _find_deliverable(model_class, user_id: int):
     """
-    Find the most recent deliverable for this user.
-    Most deliverables are tied to a VentureRecord (venture_id).
-    Phase 1/2 may be tied directly to user_id.
+    Resolve the current owner-bound artifact, never a newer archived venture.
+
+    Match VentureState's latest profile, active venture and generated-report
+    ordering. An active venture without a report must not inherit one from an
+    archived venture. Legacy owner-only reports remain readable only while no
+    active venture exists and their venture_id is null.
     """
-    # Try venture_id join first
     from src.models.venture_record import VentureRecord
-    venture = VentureRecord.query.filter_by(user_id=user_id).order_by(
-        VentureRecord.id.desc()
+    venture = VentureRecord.query.filter_by(user_id=user_id, is_active=True).order_by(
+        VentureRecord.version.desc(), VentureRecord.id.desc()
     ).first()
-
-    if venture:
-        # Try finding by venture_id
-        if hasattr(model_class, 'venture_id'):
-            rec = model_class.query.filter_by(venture_id=venture.id).order_by(
-                model_class.id.desc()
-            ).first()
-            if rec:
-                return rec, venture
-
-    # Fallback: find by user_id directly
-    if hasattr(model_class, 'user_id'):
-        rec = model_class.query.filter_by(user_id=user_id).order_by(
-            model_class.id.desc()
-        ).first()
-        return rec, venture
-
-    return None, venture
+    if model_class is VentureRecord:
+        return venture, venture
+    query = model_class.query.filter_by(user_id=user_id)
+    if hasattr(model_class, 'is_latest'):
+        query = query.filter_by(is_latest=True)
+    if hasattr(model_class, 'venture_id'):
+        query = query.filter_by(venture_id=venture.id if venture else None)
+    if hasattr(model_class, 'generated_at'):
+        query = query.order_by(model_class.generated_at.desc(), model_class.id.desc())
+    elif hasattr(model_class, 'version'):
+        query = query.order_by(model_class.version.desc(), model_class.id.desc())
+    else:
+        query = query.order_by(model_class.id.desc())
+    return query.first(), venture
 
 
 # ---------------------------------------------------------------------------
 # GET /api/v1/deliverables  — S6-1: Unified deliverable registry
 # ---------------------------------------------------------------------------
 
-def _get_vos_links(user_id: int, phase_id: int):
+def _get_vos_links(user_id: int, phase_id: int, record=None, venture=None):
     """
-    P4-1: Fetch DocumentRecord, ApprovalRecord, and VersionRecord IDs for this
-    phase/user combination. Returns (document_id, approval_id, version_id) — may be None.
+    Fetch only records explicitly linked to this current deliverable identity.
+
+    Phase-only legacy records cannot prove approval of a replacement draft.
+    They remain preserved in the operating-record history, not attached here.
     """
     from src.models.vos_records import DocumentRecord, ApprovalRecord, VersionRecord
-    doc = (
-        DocumentRecord.query
-        .filter_by(user_id=user_id, phase=phase_id, document_type='DELIVERABLE')
-        .order_by(DocumentRecord.id.desc())
-        .first()
-    )
-    approval = (
+    if record is None:
+        model_class, _label = _load_model(f'phase_{phase_id}')
+        record, venture = _find_deliverable(model_class, user_id)
+    if record is None:
+        return None, None, None
+    venture_id = venture.id if venture else None
+    documents = DocumentRecord.query.filter_by(
+        user_id=user_id, venture_id=venture_id, phase=phase_id, document_type='DELIVERABLE',
+    ).filter(DocumentRecord.source_ids[0].as_integer() == record.id)
+    is_approved = getattr(record, 'deliverable_status', None) == 'APPROVED'
+    if not is_approved:
+        documents = documents.filter(DocumentRecord.status != 'APPROVED')
+    doc = documents.order_by(DocumentRecord.id.desc()).first()
+    approval_query = (
         ApprovalRecord.query
-        .filter_by(user_id=user_id, phase=phase_id, approval_type='DELIVERABLE')
-        .filter(ApprovalRecord.status.in_(['APPROVED']))
-        .order_by(ApprovalRecord.id.desc())
-        .first()
+        .filter_by(
+            user_id=user_id, venture_id=venture_id, phase=phase_id, approval_type='DELIVERABLE',
+            target_type='deliverable', target_id=record.id,
+        )
     )
+    approval = approval_query.order_by(ApprovalRecord.id.desc()).first() if is_approved else None
+    if approval is not None and (approval.status != 'APPROVED' or approval.revoked_at is not None):
+        # A later rejection/revocation must not reveal an older approval as the
+        # current authorization, even while legacy source status is unchanged.
+        approval = None
     version = (
         VersionRecord.query
-        .filter_by(user_id=user_id, phase=phase_id, target_type='deliverable')
+        .filter_by(
+            user_id=user_id, venture_id=venture_id, phase=phase_id,
+            target_type='deliverable', target_id=record.id,
+        )
         .order_by(VersionRecord.id.desc())
         .first()
     )
@@ -142,8 +157,8 @@ def list_deliverables():
 
     from src.services.venture_state_service import VentureStateService
 
-    state = VentureStateService().get_or_compute(user.id)
-    state_deliverables = state.get('deliverables', {})
+    state_service = VentureStateService()
+    state = state_service.get_or_compute(user.id)
     phase_gates = state.get('phase_gates', {})
 
     # Do not show a regulated venture as externally ready. If this safety
@@ -168,16 +183,8 @@ def list_deliverables():
         }
         professional_review_check_available = False
 
-    # Phase gate key → phase number (for external_ready computation)
-    _PHASE_GATE_KEYS = {
-        1: 'self_discovery',
-        2: 'idea_discovery',
-        3: 'market_research',
-        4: 'business_pillars',
-        5: 'concept_testing',
-        6: 'business_development',
-        7: 'prototype_testing',
-    }
+    review_blocked = bool(professional_review.get('is_regulated'))
+    review_unavailable = not professional_review_check_available
 
     # S2-1: Deliverable enrichment service
     from src.services.deliverable_enrichment_service import (
@@ -199,27 +206,42 @@ def list_deliverables():
     except Exception:
         pass
 
-    registry = []
-
-    for phase_key, (module_path, class_name, label) in _PHASE_MAP.items():
-        phase_id = int(phase_key.split('_')[1])
-        gate_key = _PHASE_GATE_KEYS.get(phase_id)
-        gate = phase_gates.get(gate_key, {})
-        gate_status = gate.get('status', 'NOT_STARTED')
-
+    # Resolve the actual owner-scoped rows before enriching them. A cached
+    # VentureState entry has no record ID, so copying its approval onto a newly
+    # generated draft would be unsafe. Reuse the canonical status implementation
+    # with these exact rows and the canonical gates instead of maintaining a
+    # second phase-key map/readiness formula here.
+    records = {}
+    for phase_key, (module_path, class_name, _label) in _PHASE_MAP.items():
         try:
             import importlib
             module = importlib.import_module(module_path)
             model_class = getattr(module, class_name)
-            rec, venture = _find_deliverable(model_class, user.id)
+            records[phase_key] = _find_deliverable(model_class, user.id)
         except Exception:
-            rec = None
-            venture = None
+            records[phase_key] = (None, None)
+
+    state_deliverables = state_service._enrich_deliverables(
+        {
+            phase_key: state_service._deliverable_dict(records[phase_key][0], class_name)
+            for phase_key, (_module_path, class_name, _label) in _PHASE_MAP.items()
+        },
+        phase_gates,
+        state.get('evidence_summary', {}),
+        state.get('source_version', {}),
+        user.id,
+    )
+
+    registry = []
+
+    for phase_key, (_module_path, class_name, label) in _PHASE_MAP.items():
+        phase_id = int(phase_key.split('_')[1])
+        rec, venture = records[phase_key]
 
         # P4-1: Look up VOS record links (non-blocking)
         document_id, approval_id, version_id = None, None, None
         try:
-            document_id, approval_id, version_id = _get_vos_links(user.id, phase_id)
+            document_id, approval_id, version_id = _get_vos_links(user.id, phase_id, rec, venture)
         except Exception:
             pass
 
@@ -268,19 +290,14 @@ def list_deliverables():
         # Pull stale_reason from VentureState if available
         state_dlv = state_deliverables.get(phase_key, {})
         stale_reasons = state_dlv.get('stale_reasons', [])
-        # Map MISSING → SPECULATIVE (canonical: deliverable not yet generated)
-        ceo_status = enrichment.get('ceo_status') or normalize_deliverable_status(raw_status)
-        effective_status = normalize_deliverable_status(ceo_status)
-
-        # S6-1 rule: DRAFT_COMPLETE gate output cannot be EXTERNAL_READY
-        is_validated_phase = gate_status == 'VALIDATED_COMPLETE'
-        review_blocked = bool(professional_review.get('is_regulated'))
-        review_unavailable = not professional_review_check_available
-        external_candidate = raw_status == 'APPROVED' and is_validated_phase
+        effective_status = normalize_deliverable_status(state_dlv.get('effective_status'))
+        external_candidate = (
+            raw_status == 'APPROVED'
+            and state_dlv.get('external_ready') is True
+            and effective_status == 'EXTERNAL_READY'
+        )
         external_ready = external_candidate and not review_blocked and not review_unavailable
-        if external_ready:
-            effective_status = 'EXTERNAL_READY'
-        elif external_candidate and review_blocked:
+        if external_candidate and review_blocked:
             effective_status = 'BLOCKED'
         elif external_candidate and review_unavailable:
             effective_status = 'NEEDS_REVIEW'
@@ -296,7 +313,10 @@ def list_deliverables():
             'status': raw_status,
             'effective_status': effective_status,
             'external_ready': external_ready,
-            'professional_review_blocked': review_blocked or review_unavailable,
+            'professional_review_blocked': (
+                bool(state_dlv.get('professional_review_blocked'))
+                or review_blocked or review_unavailable
+            ),
             'exists': True,
             'approved_at': None,  # no approved_at column yet — derived from status
             'stale_reason': stale_reasons[0] if stale_reasons else None,
@@ -421,13 +441,11 @@ def approve_deliverable(phase_key: str):
     # P1-2: Record ApprovalRecord for the deliverable (non-blocking)
     try:
         from src.services.vos_record_service import VentureOperatingRecordService
-        from src.models.venture_record import VentureRecord
         _vos = VentureOperatingRecordService()
-        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
         _phase_id = int(phase_key.split('_')[1])
         _vos.record_deliverable_approved(
             user.id,
-            _v.id if _v else None,
+            venture.id if venture else None,
             phase_key,
             getattr(rec, 'id', None),
             approval_note=data.get('approval_note') or data.get('note') or '',
@@ -440,13 +458,11 @@ def approve_deliverable(phase_key: str):
     # P1-3: Record VersionRecord for this approval (non-blocking)
     try:
         from src.services.vos_record_service import VentureOperatingRecordService
-        from src.models.venture_record import VentureRecord
         _vos2 = VentureOperatingRecordService()
-        _v2 = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
         _phase_int2 = int(phase_key.split('_')[1]) if '_' in phase_key else None
         _vos2.record_version_created(
             user.id,
-            _v2.id if _v2 else None,
+            venture.id if venture else None,
             target_type='deliverable',
             target_id=getattr(rec, 'id', None),
             source_version=f'{phase_key}_approved_{approved_at.strftime("%Y%m%dT%H%M%S")}',
@@ -718,14 +734,15 @@ def export_deliverable(phase_key: str):
     # P1-2: Record DocumentRecord GENERATED (non-blocking)
     try:
         from src.services.vos_record_service import VentureOperatingRecordService
-        from src.models.venture_record import VentureRecord
         _vos = VentureOperatingRecordService()
-        _v = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
         _vos.record_deliverable_exported(
             user.id,
-            _v.id if _v else None,
+            venture.id if venture else None,
             phase_key,
             label,
+            phase=int(phase_key.split('_')[1]),
+            deliverable_id=rec.id,
+            deliverable_status=status,
         )
     except Exception:
         logger.warning('[Deliverables] VOS export wiring failed user_id=%d', user.id)
@@ -733,14 +750,12 @@ def export_deliverable(phase_key: str):
     # P1-3: Record VersionRecord for this export (non-blocking)
     try:
         from src.services.vos_record_service import VentureOperatingRecordService
-        from src.models.venture_record import VentureRecord
         _now = datetime.now(timezone.utc)
         _vos3 = VentureOperatingRecordService()
-        _v3 = VentureRecord.query.filter_by(user_id=user.id).order_by(VentureRecord.id.desc()).first()
         _phase_int3 = int(phase_key.split('_')[1]) if '_' in phase_key else None
         _vos3.record_version_created(
             user.id,
-            _v3.id if _v3 else None,
+            venture.id if venture else None,
             target_type='deliverable_export',
             target_id=getattr(rec, 'id', None),
             source_version=f'{phase_key}_exported_{_now.strftime("%Y%m%dT%H%M%S")}',

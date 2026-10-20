@@ -171,6 +171,8 @@
 .auth-form { width: 100%; }
 .auth-form .login-motto { margin-bottom: 24px; }
 .auth-form .login-sub { margin-bottom: 24px; }
+.auth-dialog .login-link { display: inline-flex; align-items: center; min-height: 44px; color: #087f75; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.auth-dialog .login-link:hover { color: #066b62; }
 
 .login-page :is(button, a, select):focus-visible,
 .auth-overlay :is(button, a, select):focus-visible { outline: 3px solid #087f75; outline-offset: 3px; }

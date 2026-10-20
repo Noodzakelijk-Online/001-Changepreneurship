@@ -10,6 +10,12 @@ plus bounded Builder-loading/recovery work.
 The dated architecture increment below is historical, not a replacement for
 that candidate's evidence or full-assignment completion.
 
+The latest 2026-10-20 source/native increment is recorded in the
+[local promotion checkpoint](verification/2026-10-20-local-promotion-status.md).
+Its focused backend, source-contract and rendered-component checks do not
+replace the interrupted full Python 3.15/PostgreSQL/browser gate. The earlier
+license inventory also predates the subsequent frontend dependency refresh.
+
 ## Compiled recovery follow-up — 2026-10-20
 
 After repairing public privacy links and conditional-import preloading, ten

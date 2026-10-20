@@ -1085,11 +1085,13 @@ class InsightsReportService:
     try:
       # Re-read deployment state at the final shared provider boundary.
       require_capability_enabled(AI_PROVIDER)
-      client = Groq(api_key=self.groq_key)
       t0 = time.time()
-      completion = client.chat.completions.create(
-        **self._provider_request(prompt)
-      )
+      # One approved quote reserves one generation, not hidden SDK retries.
+      # Close the per-request transport on success and every failure path.
+      with Groq(api_key=self.groq_key, max_retries=0) as client:
+        completion = client.chat.completions.create(
+          **self._provider_request(prompt)
+        )
       elapsed = time.time() - t0
       raw = completion.choices[0].message.content
       if not isinstance(raw, str) or not raw.strip():

@@ -5,10 +5,98 @@ verification for Nicolai's one-time conditional promotion, not partial tests.
 The candidate remains in draft PR #136 targeting `inspection`.
 
 The [dependency record](2026-10-20-local-promotion-compliance.md) separately
-records the approved exact-version license refresh. Its 198-component gate
-passed; this does not make the application ready for promotion.
+records the approved exact-version license refresh. Its historical 198-component
+gate passed before the subsequent frontend refresh; it is not the new
+candidate's SBOM/license verdict or a promotion gate.
 
 ## Implemented repairs and focused evidence
+
+### Subsequent source and native verification
+
+The next source increment repairs the saved Phase 1 result's light/navy/teal
+surface, landmark/focus, canonical continuation and complete blocker display.
+Internal classifier tags are not turned into a founder-facing curriculum.
+The live dashboard now exposes canonical validated/draft/stale progress and
+evidence review rather than leaving these only in its legacy fallback. Invalid
+or missing progress stays unknown, never inferred from completed forms.
+
+Fresh public-page rendering exposed a real modal defect: auth CSS was imported
+only by the lazy login page, leaving the first landing-page modal unstyled.
+The modal now imports its shared styles directly. Its bilingual forms expose
+real descriptions, individual invalid-state feedback and first-invalid focus.
+The public footer again renders its no-guarantee disclaimer.
+
+Canonical deliverables now select the owned current profile/active venture and
+latest generated report. Missing current reports do not fall back to archived
+ventures. The registry reuses canonical status enrichment rather than a second
+readiness formula with incorrect phase 5/7 keys. VOS links/upserts use the exact
+venture, phase and source identity; historical documents are preserved, and old
+approvals are not attached to replacement drafts. The change feed no longer
+reads a nonexistent BlockerEvent column or stringifies private trigger JSON.
+
+Focused backend verification passed **77 tests** with native JUnit evidence on
+Python **3.12.14**, pytest 9.1.1 and SQLAlchemy 2.0.41. This is not the target
+Python 3.15/PostgreSQL gate. The expanded deployment/supply-chain/compliance
+and Playwright toolchain configuration selection passed **60 tests**. It
+retains seventeen required image scan targets, including both the canonical
+Alpine application Node base and the separate glibc browser-runner source.
+The source guards reproduced ten obsolete-contract
+failures; after semantic repair all **250** passed, zero skips. They now execute
+the actual journey presentation helpers, retain locked-route and scale-decision
+invariants, and reject an absent source workspace rather than silently passing.
+
+Frontend direct dependencies were refreshed to checked stable releases with
+Robert's three exact-version release-age exceptions. That refresh passed
+**728 tests**, lint, frozen install, build, Builder graph and dependency advisory
+checks. The later exact-cost UI increment passed **731 frontend tests**, lint,
+a native build and all 31 primary/recovery graph pairs. Its entry chunk still
+exceeds the unchanged 500 kB advisory threshold. See the [current-stable audit](2026-10-20-current-stable-audit.md)
+for exact scope and remaining backend/image/maintenance gaps. Shipping dist and
+canonical Linux compliance evidence still require regeneration.
+
+Post-refresh source-render browser checks passed **24 public/auth cases** and
+a separate **12 controlled Phase 1 result cases** across English/Dutch and
+390/1440 px, zero failures or skips. Registration now validates the trimmed
+username before dispatch; fresh modal styles and the privacy link were checked
+in the real browser. These verify display, focus, overflow, no invalid dispatch
+and canonical destinations—not real login, persistence, the full dashboard or
+four-engine acceptance. Do not add earlier attempts into one invented complete
+browser pass count.
+
+Actual Groq 1.7.0/HTTPX 0.28.1 offline tests reproduced hidden retries and
+exact-money quote/refresh failures. The repaired provider boundary dispatches
+once and always closes its client. Quotes/signatures serialize exact amounts,
+fractional balances remain usable after settlement, and subcent prices are not
+rounded to zero before cap checks. The final seven-module selection passed
+**194 tests** on Python **3.12.14** with real SDK MockTransport and no paid calls.
+Independent review then reproduced precision-neighbor and positive-underflow
+bypasses in the generic cap comparison. Its check now retains exact caller
+amounts and compares the stored cap's declared decimal value without changing
+creation/storage, response types or approval policy. The expanded ten-module
+run passed **290 tests**, zero failures/errors/skips, on that native SDK
+environment. Previously lost cap-storage precision cannot be recovered by this
+repair. The hard whole-operation deadline and target-runtime/full backend gate
+remain distinct gaps.
+
+The optional-AI cost approval surface no longer uses white text on the light
+page or rounds positive subcent prices to zero. It validates explicit EUR,
+bounded exact amounts, server eligibility flags and an approval token before
+enabling approval; malformed/unsupported quotes show bilingual recovery copy.
+Controlled source rendering passed **68 cases** and **four keyboard cases** in
+English/Dutch at 390/1440 px, including long exact decimals, cap/credit limits,
+missing fields and invalid quotes. Sampled text contrast was at least 4.88:1;
+controls measured at least 44 px, without horizontal overflow or API calls.
+Final copy/CTA review corrected the misleading instruction to lower an already
+exceeded cap. A monthly-limit block now links to review credits and limits,
+not a purchase label implying that prepaid credits increase the monthly cap.
+After those narrow changes, twelve affected locale/width render cases and the
+complete 731-test frontend/lint/native-build/graph selection passed again;
+the earlier 68/four cases are retained as their own snapshot, not relabeled.
+This is component-display/interaction proof, not real metered billing or
+canonical compiled deployment acceptance. Other loading/consent/error surfaces
+on the AI page still require their own contrast review.
+
+### Earlier checkpoint evidence
 
 | Area | Repair | Actual verification |
 | --- | --- | --- |
@@ -61,16 +149,15 @@ for this complete source checkpoint. Do not waive its freshness gate.**
 
 ## Known remaining application and test work
 
-1. Finish Phase 1 ResultScreen's light/navy/teal presentation. Actual screenshots
-   show low-contrast legacy dark-theme text on the light canvas. Submission
-   succeeds, but the view lacks the guided result landmark and expected CTA.
-   Preserve canonical route destination and readiness gates; do not merely
-   relax the browser assertion.
+1. Run real persisted Phase 1-to-dashboard/next-stage browser acceptance on the
+   final compiled candidate. The low-contrast result presentation is repaired
+   and directly rendered, but controlled display tests do not prove the full
+   post-submission path or newly restored dashboard progress.
 2. Reconcile 25 ecosystem-contract failures, including legacy endpoint 404s,
    against current canonical services before restoring routes or changing tests.
-3. Review ten source-guard mismatches and remaining landing/modal/locale and
-   responsive assertions semantically. Several selectors have been updated,
-   but loaded browser workers have not rerun them.
+3. Finish final compiled landing/modal/locale and responsive acceptance. The
+   ten source-guard mismatches are repaired with 250 passing native checks;
+   this is not a replacement for real authenticated browser behavior.
 4. Review changed visual baselines against the documented overhaul; never
    blindly accept screenshots. Preserve conflict/version tests without
    pretending an empty typed identity register is ready.
@@ -80,12 +167,37 @@ for this complete source checkpoint. Do not waive its freshness gate.**
 
 ## Capacity and recovery boundary
 
-C: reached less than the agreed **4 GiB free** threshold. The owned browser
-runner `cp-browser-remaining-20261020` is Docker-paused; its isolated synthetic
-backend `cp-browser-default-backend-20261020` remains running with a RAM-backed
-database and no published ports or provider credentials. Preserve both until
-resuming or deliberately abandoning that partial run. Only resume after
-verifying sufficient disk headroom; rerun the interrupted case separately.
+C: previously reached less than the agreed **4 GiB free** threshold. The old
+browser runner and isolated synthetic backend subsequently exited; they are
+not paused/resumable live work. During Robert's scoped cleanup, their logs
+were compressed and SHA-256 roundtrip-verified before the stopped containers
+were removed. Their reports remain preserved outside Git. All Docker volumes,
+source changes, retained backups and recovery archives were kept.
+
+A new frozen `7bdc163` Python 3.15 matrix completed prerequisites, 36 taxonomy
+checks and all 12 MVP imports, but was interrupted around 39% of the broad
+suite and 51% of the PostgreSQL suite. PostgreSQL shut down cleanly at
+11:09:18 UTC; both test runners exited 137 at 11:09:48 UTC. These times precede
+the second cleanup script's start at 11:10:18 UTC. The shutdown cause is
+unknown. No complete pytest verdict or backup/restore drill was produced;
+later route repairs are not covered by this frozen source. Its source,
+harness and partial evidence remain preserved.
+
+Docker then became unavailable during cleanup and read-only follow-up. A later
+read-only check returned Docker Engine **29.6.2** again; no daemon or existing
+runner was restarted by this work. C: was above the capacity floor. Do not
+resume missing/terminal runners or claim that interrupted checks passed: the
+full matrix needs a new isolated run against one recorded source checkpoint.
+
+Read-only inspection also found an older `7bdc163` broad pytest process live
+again and a later old-source PostgreSQL report. These were not started by this
+increment and cannot validate its changed source. The PostgreSQL rerun reports
+135 passes, one failure and five errors: those six cases require a separate
+migration database that was absent after the disposable tmpfs cluster was
+reinitialized. A fresh harness must initialize both test databases explicitly.
+Do not reinterpret this harness failure or the old-source backup drill as
+final-candidate application/retained-backup acceptance. Restart origin remains
+unknown; inspection did not establish the unrelated autoheal service as cause.
 
 An explicit cleanup command for this task's reproducible temporary copies was
 rejected by the execution policy before execution. No filesystem material was

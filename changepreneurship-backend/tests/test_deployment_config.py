@@ -402,13 +402,30 @@ def test_dependency_updates_are_reviewed_on_inspection_every_calendar_day():
 
 
 def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
+    import yaml
+
     lockfile = (ROOT / 'changepreneurship-enhanced' / 'pnpm-lock.yaml').read_text(encoding='utf-8')
+    manifest = json.loads((ROOT / 'changepreneurship-enhanced' / 'package.json').read_text(encoding='utf-8'))
     dockerfile = (ROOT / 'changepreneurship-enhanced' / 'Dockerfile').read_text(encoding='utf-8')
     ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
     mvp_ci = (ROOT / '.github' / 'workflows' / 'mvp-infra-checks.yml').read_text(encoding='utf-8')
 
-    assert "react-router@8.3.0:" in lockfile
-    assert "engines: {node: '>=22.22.0'}" in lockfile
+    # pnpm 12 also locks its own toolchain in a separate YAML document. Resolve
+    # the actual application importer instead of accepting any engine anywhere
+    # in the file or hard-coding a router release that becomes stale on update.
+    application_lock = next(
+        document for document in yaml.safe_load_all(lockfile)
+        if 'react-router' in document.get('importers', {}).get('.', {}).get('dependencies', {})
+    )
+    router = application_lock['importers']['.']['dependencies']['react-router']
+    assert router['specifier'] == manifest['dependencies']['react-router']
+    router_version = router['version'].split('(', 1)[0]
+    router_engine = application_lock['packages'][f'react-router@{router_version}']['engines']['node']
+    minimum_node = re.fullmatch(r'>=(\d+\.\d+\.\d+)', router_engine)
+    assert minimum_node, f'Explicitly review unsupported Node engine expression: {router_engine}'
+    shipping_node = re.search(r'^FROM node:(\d+\.\d+\.\d+)-alpine@', dockerfile, re.MULTILINE)
+    assert shipping_node
+    assert tuple(map(int, shipping_node.group(1).split('.'))) >= tuple(map(int, minimum_node.group(1).split('.')))
     assert re.search(
         r'^FROM node:26\.12\.0-alpine@sha256:[0-9a-f]{64} AS build$',
         dockerfile,
@@ -430,7 +447,6 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         'tzdata=2026e-r0',
     ):
         assert package_pin in dockerfile
-    manifest = json.loads((ROOT / 'changepreneurship-enhanced' / 'package.json').read_text(encoding='utf-8'))
     pnpm_version = manifest['packageManager'].removeprefix('pnpm@').split('+', 1)[0]
     assert re.search(r'\bnpm install -g (?:--allow-scripts=pnpm )?pnpm@' + re.escape(pnpm_version) + r'\s', dockerfile)
     import yaml

@@ -1004,10 +1004,10 @@ class VentureOperatingRecordService:
         phase: int | None = None,
     ) -> None:
         """
-        P1-2/P4-1: Create ApprovalRecord + upsert DocumentRecord when a deliverable is approved.
+        Create approval history and update only a matching source document.
 
-        P4-1: DocumentRecord is upserted by (user_id, phase, document_type='DELIVERABLE')
-        so _get_vos_links() can reliably find it by phase.
+        Never retarget an older phase document to a replacement deliverable or
+        another venture. Unproven legacy documents remain historical records.
         """
         try:
             from src.models.vos_records import ApprovalRecord, DocumentRecord
@@ -1027,23 +1027,16 @@ class VentureOperatingRecordService:
             )
             db.session.add(approval)
 
-            # P4-1: Upsert DocumentRecord by (user_id, phase, document_type='DELIVERABLE')
-            # so _get_vos_links() can find it reliably
             doc = None
-            if phase is not None:
+            if phase is not None and deliverable_id is not None:
                 doc = DocumentRecord.query.filter_by(
                     user_id=user_id,
+                    venture_id=venture_id,
                     phase=phase,
                     document_type='DELIVERABLE',
-                ).first()
-
-            # Fallback: title-like match (legacy)
-            if doc is None:
-                doc = DocumentRecord.query.filter_by(
-                    user_id=user_id, document_type='DELIVERABLE',
                 ).filter(
-                    DocumentRecord.title.like(f'%{phase_key}%')
-                ).first()
+                    DocumentRecord.source_ids[0].as_integer() == deliverable_id,
+                ).order_by(DocumentRecord.id.desc()).first()
 
             if doc:
                 doc.status = 'APPROVED'
@@ -1084,22 +1077,30 @@ class VentureOperatingRecordService:
         phase_key: str,
         label: str,
         phase: int | None = None,
+        deliverable_id: int | None = None,
+        deliverable_status: str | None = None,
     ) -> None:
-        """Create or update a DocumentRecord when a deliverable is exported."""
+        """Record export of an exact source, preserving prior approval history."""
         try:
             from src.models.vos_records import DocumentRecord
             from src.models.assessment import db
 
-            # Upsert: one DocumentRecord per phase_key per user
-            existing = DocumentRecord.query.filter_by(
-                user_id=user_id,
-                document_type='DELIVERABLE',
-            ).filter(
-                DocumentRecord.title.like(f'%{phase_key}%')
-            ).first()
+            existing = None
+            if phase is not None and deliverable_id is not None:
+                existing = DocumentRecord.query.filter_by(
+                    user_id=user_id, venture_id=venture_id, phase=phase,
+                    document_type='DELIVERABLE',
+                ).filter(
+                    DocumentRecord.source_ids[0].as_integer() == deliverable_id,
+                ).order_by(DocumentRecord.id.desc()).first()
+            # Regeneration may reuse an ORM row. Do not downgrade its historical
+            # approval document to GENERATED when the current source is a draft.
+            if existing is not None and existing.status == 'APPROVED' and deliverable_status != 'APPROVED':
+                existing = None
 
             if existing:
-                existing.status = 'GENERATED'
+                if existing.status != 'APPROVED':
+                    existing.status = 'GENERATED'
                 existing.updated_at = datetime.utcnow()
             else:
                 doc = DocumentRecord(
@@ -1109,7 +1110,7 @@ class VentureOperatingRecordService:
                     document_type='DELIVERABLE',
                     title=f'{label} ({phase_key})',
                     status='GENERATED',
-                    source_ids=[],
+                    source_ids=[deliverable_id] if deliverable_id is not None else [],
                     evidence_ids=[],
                     external_ready=False,
                 )

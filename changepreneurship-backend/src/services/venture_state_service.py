@@ -785,9 +785,10 @@ class VentureStateService:
         try:
             from src.models.market_research import MarketValidityReport
             q = MarketValidityReport.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(MarketValidityReport.generated_at.desc()).first()
+            # No active venture does not make archived ventures current. Only
+            # legacy records explicitly unassigned to a venture may remain.
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(MarketValidityReport.generated_at.desc(), MarketValidityReport.id.desc()).first()
             deliverables['phase_3'] = self._deliverable_dict(rec, 'MarketValidityReport')
         except Exception:
             deliverables['phase_3'] = self._no_deliverable()
@@ -796,9 +797,8 @@ class VentureStateService:
         try:
             from src.models.business_pillars import BusinessPillarsBlueprint
             q = BusinessPillarsBlueprint.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(BusinessPillarsBlueprint.generated_at.desc()).first()
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(BusinessPillarsBlueprint.generated_at.desc(), BusinessPillarsBlueprint.id.desc()).first()
             deliverables['phase_4'] = self._deliverable_dict(rec, 'BusinessPillarsBlueprint')
         except Exception:
             deliverables['phase_4'] = self._no_deliverable()
@@ -807,9 +807,8 @@ class VentureStateService:
         try:
             from src.models.concept_testing import ConceptTestResult
             q = ConceptTestResult.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(ConceptTestResult.generated_at.desc()).first()
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(ConceptTestResult.generated_at.desc(), ConceptTestResult.id.desc()).first()
             deliverables['phase_5'] = self._deliverable_dict(rec, 'ConceptTestResult')
         except Exception:
             deliverables['phase_5'] = self._no_deliverable()
@@ -818,9 +817,8 @@ class VentureStateService:
         try:
             from src.models.business_development import VentureEnvironment
             q = VentureEnvironment.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(VentureEnvironment.generated_at.desc()).first()
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(VentureEnvironment.generated_at.desc(), VentureEnvironment.id.desc()).first()
             deliverables['phase_6'] = self._deliverable_dict(rec, 'VentureEnvironment')
         except Exception:
             deliverables['phase_6'] = self._no_deliverable()
@@ -829,9 +827,8 @@ class VentureStateService:
         try:
             from src.models.prototype_testing import PrototypeTestResult
             q = PrototypeTestResult.query.filter_by(user_id=user_id)
-            if venture_id:
-                q = q.filter_by(venture_id=venture_id)
-            rec = q.order_by(PrototypeTestResult.generated_at.desc()).first()
+            q = q.filter_by(venture_id=venture_id)
+            rec = q.order_by(PrototypeTestResult.generated_at.desc(), PrototypeTestResult.id.desc()).first()
             deliverables['phase_7'] = self._deliverable_dict(rec, 'PrototypeTestResult')
         except Exception:
             deliverables['phase_7'] = self._no_deliverable()

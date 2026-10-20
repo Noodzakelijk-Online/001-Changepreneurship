@@ -42,6 +42,9 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       setIsLoading(false);
+      const form = e.currentTarget;
+      const firstInvalid = Object.keys(newErrors)[0];
+      requestAnimationFrame(() => form.elements.namedItem(firstInvalid)?.focus());
       return;
     }
 
@@ -70,16 +73,16 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
         <span className="login-brand-name">Changepreneurship</span>
       </div>
 
-      <h2 id="login-dialog-title" className="text-2xl font-bold text-white text-center mb-1">{t('auth.login.title')}</h2>
-      <p className="text-gray-500 text-sm text-center mb-8">{t('auth.login.subtitle')}</p>
+      <h2 id="login-dialog-title" className="login-title">{t('auth.login.title')}</h2>
+      <p id="login-dialog-description" className="login-sub">{t('auth.login.subtitle')}</p>
 
       {errors.general && (
         <div id="modal-login-error" className="login-error" role="alert">{errors.general}</div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label htmlFor="username" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">
+      <form onSubmit={handleSubmit} noValidate className="login-form">
+        <div className="login-field">
+          <label htmlFor="username" className="login-label">
             {t('auth.login.username')}
           </label>
           <input
@@ -89,15 +92,17 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
             autoComplete="username"
             value={formData.username}
             onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
+            className="login-input" required
+            aria-invalid={Boolean(errors.username)}
+            aria-describedby={errors.username ? 'modal-login-username-error' : errors.general ? 'modal-login-error' : undefined}
             placeholder={t('auth.login.usernamePlaceholder')}
             disabled={isLoading}
           />
           {errors.username && <p id="modal-login-username-error" className="login-field-error" role="alert">{errors.username}</p>}
         </div>
 
-        <div>
-          <label htmlFor="password" className="block text-xs font-medium text-gray-400 mb-1.5 uppercase tracking-wider">
+        <div className="login-field">
+          <label htmlFor="password" className="login-label">
             {t('auth.login.password')}
           </label>
           <input
@@ -107,17 +112,19 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
             autoComplete="current-password"
             value={formData.password}
             onChange={handleChange}
-            className="w-full px-4 py-3 bg-black/50 border border-gray-800 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/30 transition-all"
+            className="login-input" required
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={errors.password ? 'modal-login-password-error' : errors.general ? 'modal-login-error' : undefined}
             placeholder="••••••••"
             disabled={isLoading}
           />
-          {errors.password && <p className="mt-1.5 text-xs text-red-400">{errors.password}</p>}
+          {errors.password && <p id="modal-login-password-error" className="login-field-error" role="alert">{errors.password}</p>}
         </div>
 
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full mt-2 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center shadow-lg shadow-cyan-500/20"
+          className="login-btn"
         >
           {isLoading ? (
             <>
@@ -133,9 +140,9 @@ const LoginForm = ({ onSwitchToRegister, onClose }) => {
         </button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-500">
+      <p className="login-footer">
         {t('auth.login.noAccount')}{' '}
-        <button onClick={onSwitchToRegister} className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">
+        <button type="button" onClick={onSwitchToRegister} className="login-back">
           {t('auth.login.createAccount')}
         </button>
       </p>

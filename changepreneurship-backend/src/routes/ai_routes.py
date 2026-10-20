@@ -49,7 +49,7 @@ from src.models.data_consent_log import (
 )
 from src.utils.limiter import limiter, authenticated_user_or_ip
 from src.utils.operator_safety_stop import AI_PROVIDER, is_capability_stopped
-from src.utils.exact_amount import public_amount
+from src.utils.exact_amount import exact_amount, public_amount
 import logging
 
 logger = logging.getLogger(__name__)
@@ -335,7 +335,7 @@ def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quo
         user_id=user_id,
         markup_multiplier=markup_multiplier,
     )
-    billed_price_eur = round(credits * CREDIT_VALUE_EUR, 2)
+    billed_price_eur = credits * exact_amount(CREDIT_VALUE_EUR)
     cap_check = SpendingCapService().check_per_action_cap(
         user_id=user_id,
         venture_id=None,
@@ -352,12 +352,14 @@ def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quo
     )
     balance = credit_service.get_balance(user_id)
     monthly_cap = balance.get('monthly_cap')
+    numeric_balance = exact_amount(balance.get('balance', 0))
+    monthly_spend = exact_amount(balance.get('monthly_spend', 0))
     monthly_remaining = (
-        max(0, monthly_cap - balance.get('monthly_spend', 0))
+        max(0, exact_amount(monthly_cap) - monthly_spend)
         if monthly_cap is not None
         else None
     )
-    balance_sufficient = balance.get('balance', 0) >= credits
+    balance_sufficient = numeric_balance >= credits
     monthly_sufficient = (
         monthly_remaining is None or monthly_remaining >= credits
     )
@@ -370,7 +372,7 @@ def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quo
         'model': service.groq_model,
         'input_tokens': usage_quote['input_tokens'],
         'output_tokens': usage_quote['output_tokens'],
-        'actual_cost_eur': usage_quote['actual_cost_eur'],
+        'actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
         'billed_credits': public_amount(credits),
         'markup_multiplier': markup_multiplier,
         'per_action_cap_id': cap.get('id'),
@@ -386,14 +388,14 @@ def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quo
         'currency': 'EUR',
         'max_billed_credits': public_amount(credits),
         'markup_multiplier': markup_multiplier,
-        'max_billed_price_eur': billed_price_eur,
-        'max_actual_cost_eur': usage_quote['actual_cost_eur'],
+        'max_billed_price_eur': public_amount(billed_price_eur),
+        'max_actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
         'input_token_bound': usage_quote['input_tokens'],
         'output_token_bound': usage_quote['output_tokens'],
         'credit_balance': balance.get('balance'),
         'monthly_cap': monthly_cap,
         'monthly_spend': balance.get('monthly_spend'),
-        'monthly_cap_remaining': monthly_remaining,
+        'monthly_cap_remaining': public_amount(monthly_remaining),
         'sufficient_credits': balance_sufficient,
         'within_monthly_cap': monthly_sufficient,
         'per_action_cap': cap if cap else None,
@@ -431,7 +433,7 @@ def _insights_approval_is_valid(
         'model': service.groq_model,
         'input_tokens': usage_quote['input_tokens'],
         'output_tokens': usage_quote['output_tokens'],
-        'actual_cost_eur': usage_quote['actual_cost_eur'],
+        'actual_cost_eur': public_amount(usage_quote['actual_cost_eur']),
         'billed_credits': cost_quote['max_billed_credits'],
         'markup_multiplier': cost_quote['markup_multiplier'],
         'per_action_cap_id': (

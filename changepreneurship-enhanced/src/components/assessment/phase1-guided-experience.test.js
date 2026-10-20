@@ -52,3 +52,18 @@ test('guided form keeps review, explicit submit fencing and caller notification 
   assert.match(source, /if \(!res\.success\)[\s\S]*window\.dispatchEvent\(new CustomEvent\('cp:phase-complete'/)
   assert.doesNotMatch(source, /Phase 2 is now unlocked/)
 })
+
+test('saved result uses its guided light surface and exposes every safety blocker', () => {
+  const source = readFileSync(new URL('./Phase1Form.jsx', import.meta.url), 'utf8')
+  const result = source.slice(source.indexOf('function ResultScreen('), source.indexOf('// ─── TASK-15'))
+  assert.match(source, /import '\.\/guidedAssessment\.css'/)
+  assert.match(source, /import '\.\/phase1Guided\.css'/)
+  assert.match(result, /className="cp-guided-assessment cp-phase1-result"/)
+  assert.match(result, /aria-labelledby="phase1-result-heading"/)
+  assert.match(result, /resultHeadingRef\.current\?\.focus/)
+  assert.match(result, /activeBlockers\.map\(/)
+  assert.doesNotMatch(result, /activeBlockers\.slice|text-white|text-gray-300|opacity-60/)
+  assert.doesNotMatch(result, /matrix\.pattern_tags/, 'internal classifier tags stay in the Brain rather than becoming a founder curriculum')
+  assert.match(result, /Continue to my idea/)
+  assert.match(result, /phase1ResultDestination\(result\)/)
+})

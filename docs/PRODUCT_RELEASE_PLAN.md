@@ -86,11 +86,12 @@ changed. Once the account owner resolves it, rerun the exact inspection SHA.
 Robert has accepted a complete equivalent local gate for the one-time promotion
 above, but that must not be described as a passing hosted CI run.
 
-A daily 08:15 Europe/Amsterdam follow-up is active in the owning Codex chat
-to review current stable releases, prioritize security fixes, validate changes
-and consolidate verified work on `inspection`. It preserves Nicolai-only
-manual promotion and avoids paid services, deployment or production-data
-changes. The candidate Dependabot configuration also checks every calendar
+The daily 08:15 Europe/Amsterdam follow-up in the owning Codex chat is
+**PAUSED**. Robert explicitly chose to keep it paused on 2026-10-20; recurring
+version monitoring must not be described as active or reactivated implicitly.
+That choice does not pause the current development goal. Its saved scope
+preserves the main-promotion gate and avoids paid services, deployment or
+production-data changes. The candidate Dependabot configuration checks every calendar
 day at 07:00 Europe/Amsterdam and directs version-update PRs to `inspection`.
 **That repository configuration is not active until an authorized promotion
 places the file on `main`, GitHub's default branch.** Security-update PRs still target the
@@ -100,6 +101,12 @@ documents the schedule and target-branch behavior. Checks are scheduled review,
 not a guarantee of instant updates, successful upstream compatibility or
 automatic production deployment. The Node security release announced for
 2026-10-21 remains the next explicit runtime refresh check.
+
+Subsequent focused source/native repairs, the frontend direct-dependency
+refresh, exact release-age approvals and remaining backend/image version gaps
+are recorded in the [local promotion checkpoint](verification/2026-10-20-local-promotion-status.md)
+and [current-stable audit](verification/2026-10-20-current-stable-audit.md).
+Neither document reports a complete final-candidate runtime gate.
 
 ## Frontend build-tool refresh — 2026-10-20
 

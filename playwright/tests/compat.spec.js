@@ -68,6 +68,10 @@ test('@compat [phase050] AI Insights summary fits desktop and mobile engines', a
       left: rect.left,
       right: rect.right,
       flexWrap: style.flexWrap,
+      childrenContained: [...element.children].filter(child => !child.classList.contains('ai7-divider')).every(child => {
+        const box = child.getBoundingClientRect()
+        return box.width > 0 && box.left >= rect.left - 1 && box.right <= rect.right + 1
+      }),
       dividersHidden: dividers.every(divider => getComputedStyle(divider).display === 'none'),
       viewportWidth: window.innerWidth,
     }
@@ -76,12 +80,14 @@ test('@compat [phase050] AI Insights summary fits desktop and mobile engines', a
   expect(layout.documentOverflow).toBeLessThanOrEqual(1)
   expect(layout.left).toBeGreaterThanOrEqual(-1)
   expect(layout.right).toBeLessThanOrEqual(layout.viewportWidth + 1)
+  expect(layout.childrenContained, 'summary score, alignment, regenerate control and credit notice remain inside the responsive panel').toBe(true)
+  await expect(summary.getByRole('button')).toBeVisible()
+  expect((await summary.getByRole('button').boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  expect(layout.flexWrap).toBe('wrap')
 
   if (layout.viewportWidth <= 768) {
-    expect(layout.flexWrap).toBe('wrap')
     expect(layout.dividersHidden).toBe(true)
   } else {
-    expect(layout.flexWrap).toBe('nowrap')
     expect(layout.dividersHidden).toBe(false)
   }
 

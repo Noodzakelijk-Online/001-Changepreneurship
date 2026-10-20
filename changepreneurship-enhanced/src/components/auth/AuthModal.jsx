@@ -6,6 +6,7 @@ import { hasPendingWorkspaceInvitation, WORKSPACE_INVITATION_STORAGE_KEY } from 
 import LoginForm from './LoginForm';
 import RegisterForm from './RegisterForm';
 import { useI18n } from '../../contexts/I18nContext.jsx';
+import '../../pages/LoginPage.css';
 
 const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
   const { t, locale, setLocale } = useI18n();
@@ -118,7 +119,7 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
           type="button"
           onClick={onClose}
           aria-label={t('auth.dialog.close')}
-          className="absolute top-4 right-4 text-gray-600 hover:text-white transition-colors p-1.5 rounded-lg hover:bg-white/5"
+          className="auth-close"
         >
           <X aria-hidden="true" />
         </button>

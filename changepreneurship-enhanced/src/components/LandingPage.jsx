@@ -210,7 +210,7 @@ function LandingPage() {
       <section className="relative min-h-[92vh] overflow-hidden">
         <HeroBackdrop nodes={animatedNodes} />
 
-        <nav className="relative z-20 border-b border-white/10 bg-[#04070f]/45 backdrop-blur-xl">
+        <nav aria-label={copy.navigation} className="relative z-20 border-b border-white/10 bg-[#04070f]/45 backdrop-blur-xl">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-3 py-3 sm:px-6 sm:py-4 lg:px-8">
             <Link to="/" className="flex min-w-0 items-center gap-2 sm:gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan-300/40 bg-cyan-300/10 sm:h-10 sm:w-10">
@@ -521,6 +521,7 @@ function LandingPage() {
             <a href="https://github.com/Noodzakelijk-Online/001-Changepreneurship" target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">{locale === 'nl' ? 'Broncode' : 'Source code'}</a>
           </div>
         </div>
+        <p className="mx-auto mt-4 max-w-7xl">{copy.disclaimer}</p>
       </footer>
 
       <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} initialMode={authModalMode} />

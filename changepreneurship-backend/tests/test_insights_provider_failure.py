@@ -28,6 +28,19 @@ from src.services.personal_cache_service import PersonalCacheState
 from src.utils import redis_client
 
 
+class _ClosableGroqDouble:
+    """The lifecycle protocol of the real per-generation SDK client."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, _exc_type, _exc_value, _traceback):
+        self.close()
+
+    def close(self):
+        self.closed = True
+
+
 def _numeric_balance(user_id):
     """Return exact account amounts for financial invariance assertions."""
     account = ai_routes.credit_service.get_or_create_account(user_id)
@@ -873,7 +886,7 @@ def test_successful_provider_cannot_set_internal_report_metadata(monkeypatch):
         usage=SimpleNamespace(prompt_tokens=12, completion_tokens=8),
     )
 
-    class FakeGroq:
+    class FakeGroq(_ClosableGroqDouble):
         def __init__(self, **_kwargs):
             self.chat = SimpleNamespace(completions=SimpleNamespace(
                 create=lambda **_call_kwargs: completion,
@@ -928,7 +941,7 @@ def test_real_insights_route_blocks_guardrail_output_and_refunds(
         usage=SimpleNamespace(prompt_tokens=40, completion_tokens=30),
     )
 
-    class FakeGroq:
+    class FakeGroq(_ClosableGroqDouble):
         def __init__(self, **_kwargs):
             self.chat = SimpleNamespace(completions=SimpleNamespace(
                 create=lambda **_call_kwargs: completion,
@@ -1008,7 +1021,7 @@ def test_unverifiable_provider_usage_rejects_result_and_refunds(
         usage=provider_usage,
     )
 
-    class FakeGroq:
+    class FakeGroq(_ClosableGroqDouble):
         def __init__(self, **_kwargs):
             self.chat = SimpleNamespace(completions=SimpleNamespace(
                 create=lambda **_call_kwargs: completion,
@@ -1103,7 +1116,7 @@ def test_quote_and_provider_use_the_same_complete_immutable_prompt(
         usage=SimpleNamespace(prompt_tokens=123, completion_tokens=45),
     )
 
-    class FakeGroq:
+    class FakeGroq(_ClosableGroqDouble):
         def __init__(self, **_kwargs):
             self.chat = SimpleNamespace(completions=SimpleNamespace(
                 create=self._create,
@@ -1495,7 +1508,7 @@ def test_missing_exception_and_invalid_provider_results_have_no_provenance(
     monkeypatch,
     provider_outcome,
 ):
-    class FakeGroq:
+    class FakeGroq(_ClosableGroqDouble):
         def __init__(self, **_kwargs):
             self.chat = SimpleNamespace(
                 completions=SimpleNamespace(create=self._create),

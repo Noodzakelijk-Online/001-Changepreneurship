@@ -5,6 +5,8 @@ import { useVentureState } from '../../contexts/VentureStateContext' // Sprint P
 import { useI18n } from '../../contexts/I18nContext'
 import useDashboardData from '../../hooks/useDashboardData'
 import { getEvidenceReviewSummary } from './evidenceReviewSummary.js'
+import { getDashboardProgressSummary } from './dashboardProgress.js'
+import { JourneyRoadmap } from '../assessment/JourneyRoadmap.jsx'
 import { resolveActionPath } from '../../lib/assessmentPhases'
 import { macroDimensionLabel } from '../../lib/macroDimensionLabels.js'
 import { displayText } from '../../lib/experienceNavigation.js'
@@ -25,7 +27,7 @@ import ProgressMetricsWidget from './ProgressMetricsWidget.jsx' // TASK-12
 import apiService from '../../services/api'
 import { 
   User, 
-  Compass, Info, CheckSquare2,
+  Compass, Info, CheckSquare2, ClipboardList,
   TrendingUp, 
   Calendar, 
   Target, 
@@ -742,17 +744,16 @@ const UnifiedDashboard = () => {
   // Calculate metrics from available data
   // T4/T8: Overall progress from canonical phaseSummary (backend single source of truth).
   // DRAFT_COMPLETE is NOT counted as completed — only VALIDATED_COMPLETE.
-  const _gateCount = Object.keys(phaseGates).length || 7
-  const _validatedCount = phaseSummary?.validated_complete_count ?? 0
-  const overallProgress = metrics?.overall_progress ?? (_gateCount > 0 ? Math.round((_validatedCount / _gateCount) * 100) : 0)
+  const gatesLoaded = Object.keys(phaseGates).length > 0 && !gatesLoading
+  const progressSummary = getDashboardProgressSummary(phaseSummary, gatesLoaded)
+  const overallProgress = progressSummary?.percent ?? 0
   
   const evidenceReview = getEvidenceReviewSummary(missingEvidence, staleEvidence)
-  const ventureStateLoaded = Object.keys(phaseGates).length > 0
+  const ventureStateLoaded = gatesLoaded && Array.isArray(ventureState?.missing_evidence) && Array.isArray(ventureState?.stale_evidence)
   
   // T4: completedPhasesCount uses canonical validated_complete_count (not ambiguous completed_phases)
-  const completedPhasesCount = phaseSummary?.validated_complete_count ?? metrics?.completed_phases ?? 0
+  const completedPhasesCount = progressSummary?.validated ?? '—'
   const hasHardBlock = blockers?.some(blocker => blocker.type === 'HARD_BLOCK') || false
-  const gatesLoaded = Object.keys(phaseGates).length > 0 && !gatesLoading
   const actionTitle = nextAction?.message || text('Je venture heeft nog geen bevestigde volgende stap.', 'Your venture has no confirmed next step yet.')
   const nextStage = { id: nextAction?.phase_id || nextAction?.phase || nextAction?.phase_slug }
   const nextPath = resolveActionPath(nextAction, null)
@@ -788,6 +789,27 @@ const UnifiedDashboard = () => {
           <p><Compass size={24} aria-hidden="true" />{text('Een heldere richting', 'A clear direction')}</p>
           <p><FileText size={24} aria-hidden="true" />{text('Keuzes met onderbouwing', 'Evidence behind your decisions')}</p>
           <p><BarChart3 size={24} aria-hidden="true" />{text('Een concrete volgende stap', 'A concrete next step')}</p>
+        </section>
+      </div>
+      <div className="cp-dashboard-grid">
+        <section className="cp-dashboard-progress" aria-labelledby="dashboard-progress-title">
+          <div className="cp-section-heading"><h2 id="dashboard-progress-title">{text('Je onderbouwde voortgang', 'Your validated progress')}</h2><span data-testid="validated-phase-count">{completedPhasesCount}/7 {text('stappen', 'phases')}</span></div>
+          {progressSummary ? <>
+            <progress value={progressSummary.validated} max={progressSummary.total} aria-label={text('Onderbouwd afgeronde stappen', 'Validated complete phases')} />
+            <p>{text('Concepten zijn nog niet onderbouwd afgerond. Dit is geen voorspelling van zakelijk succes.', 'Drafts are not validated completions. This is not a prediction of business success.')}</p>
+            <dl className="cp-dashboard-stage-counts"><div><dt>{text('Concept klaar', 'Draft ready')}</dt><dd>{progressSummary.draft}</dd></div><div><dt>{text('Opnieuw beoordelen', 'Needs review')}</dt><dd>{progressSummary.stale}</dd></div></dl>
+          </> : <p role="status">{text('Je onderbouwde voortgang is nog niet beschikbaar. Onbekend betekent niet nul.', 'Your validated progress is not available yet. Unknown does not mean zero.')}</p>}
+          <details className="cp-dashboard-route-details"><summary>{text('Bekijk de zeven stappen', 'See the seven stages')}</summary><JourneyRoadmap gates={phaseGates} compact /></details>
+          <Link className="cp-text-action" to="/assessment">{text('Open mijn route', 'Open my journey')}<ArrowRight size={17} aria-hidden="true" /></Link>
+        </section>
+        <section className="cp-dashboard-evidence" aria-labelledby="dashboard-evidence-title">
+          <div className="cp-section-heading"><h2 id="dashboard-evidence-title">{t('dashboard.evidenceReview.title')}</h2><span data-testid="evidence-review-count">{ventureStateLoaded ? evidenceReview.total : '—'}</span></div>
+          <p>{ventureStateLoaded ? t('dashboard.evidenceReview.breakdown', evidenceReview) : t('dashboard.evidenceReview.loading')}</p>
+          <Link className="cp-text-action" to="/evidence-ledger">{t('dashboard.evidenceReview.open')}<ArrowRight size={17} aria-hidden="true" /></Link>
+          <nav className="cp-dashboard-work-links" aria-label={text('Verder werken aan je venture', 'Continue working on your venture')}>
+            <Link to="/action-center"><ClipboardList size={20} aria-hidden="true" /><span>{text('Acties en beoordelingen', 'Actions and reviews')}</span><ArrowRight size={17} aria-hidden="true" /></Link>
+            <Link to="/venture-profile"><FileText size={20} aria-hidden="true" /><span>{text('Je ventureprofiel en documenten', 'Your venture profile and documents')}</span><ArrowRight size={17} aria-hidden="true" /></Link>
+          </nav>
         </section>
       </div>
       </>}

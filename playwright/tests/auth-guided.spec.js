@@ -75,25 +75,64 @@ for (const locale of ['en', 'nl']) {
     await page.getByRole('button', { name: locale === 'nl' ? 'Begin met jouw idee' : 'Start with your idea', exact: true }).first().click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toHaveAttribute('aria-describedby', 'register-dialog-description')
-    await expect(dialog.getByRole('heading')).toHaveText(locale === 'nl' ? 'Begin met jouw idee.' : 'Start with your idea.')
-    await dialog.getByRole('button', { name: locale === 'nl' ? 'Gratis account aanmaken' : 'Create free account', exact: true }).click()
+    await expect(dialog.locator('#register-dialog-description')).toBeVisible()
+    await expect(page.locator('.auth-overlay')).toHaveCSS('position', 'fixed')
+    await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    const privacy = dialog.getByRole('link', { name: locale === 'nl' ? 'Privacyinformatie' : 'Privacy information', exact: true })
+    expect((await privacy.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    const privacyContrast = await privacy.evaluate(element => {
+      const luminance = value => {
+        const channels = value.match(/[\d.]+/g).slice(0, 3).map(Number).map(channel => {
+          const normalized = channel / 255
+          return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
+        })
+        return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+      }
+      const foreground = luminance(getComputedStyle(element).color)
+      const background = luminance(getComputedStyle(element.closest('[role="dialog"]')).backgroundColor)
+      return { ratio: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('[role="dialog"]')).backgroundColor }
+    })
+    expect(privacyContrast.ratio, 'privacy information remains readable on the white authentication surface').toBeGreaterThanOrEqual(4.5)
+    await testInfo.attach('privacy-contrast.json', { body: JSON.stringify(privacyContrast), contentType: 'application/json' })
+    expect((await dialog.getByRole('button', { name: locale === 'nl' ? 'Dialoogvenster sluiten' : 'Close dialog', exact: true }).boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await expect(dialog.getByRole('heading')).toHaveText(locale === 'nl' ? 'Account aanmaken' : 'Create your account')
+    await dialog.getByRole('button', { name: locale === 'nl' ? 'Account aanmaken' : 'Create account', exact: true }).click()
     await expect(dialog.locator('input[aria-invalid="true"]')).toHaveCount(4)
+    await expect(dialog.locator('input[name="username"]')).toBeFocused()
     await expect(dialog.locator('#register-password-hint')).toContainText('8')
     await dialog.locator('input[name="username"]').fill('ab')
     await dialog.locator('input[name="email"]').fill('not-an-email')
     await dialog.locator('input[name="password"]').fill('abcdefgh')
     await dialog.locator('input[name="confirmPassword"]').fill('different')
-    await dialog.getByRole('button', { name: locale === 'nl' ? 'Gratis account aanmaken' : 'Create free account', exact: true }).click()
+    await dialog.getByRole('button', { name: locale === 'nl' ? 'Account aanmaken' : 'Create account', exact: true }).click()
     await expect(dialog.locator('input[aria-invalid="true"]')).toHaveCount(4)
+    await expect(dialog.locator('input[name="username"]')).toBeFocused()
     expect(registrationPosts).toBe(0)
     await page.screenshot({ path: testInfo.outputPath(`register-errors-${locale}-390.png`) })
-    await dialog.getByRole('button', { name: locale === 'nl' ? 'Inloggen' : 'Sign In', exact: true }).click()
+    await dialog.getByRole('button', { name: locale === 'nl' ? 'Inloggen' : 'Sign in', exact: true }).click()
     await expect(dialog.locator('input[name="confirmPassword"]')).toHaveCount(0)
-    await expect(dialog.getByRole('button', { name: /Close authentication dialog|Inlogvenster sluiten/ })).toBeFocused()
+    await expect(dialog.getByRole('button', { name: locale === 'nl' ? 'Dialoogvenster sluiten' : 'Close dialog', exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
-    await expect(page.locator('.cp-website')).toHaveJSProperty('inert', false)
+    await expect(page.locator('main')).toHaveJSProperty('inert', false)
     expect(errors).toEqual([])
+  })
+
+  test(`@auth-overhaul registration validates the normalized username before any request (${locale})`, async ({ page }) => {
+    let registrationPosts = 0
+    await page.route('**/api/auth/register', async route => { registrationPosts += 1; await route.abort() })
+    await setLocale(page, locale)
+    await page.goto('/')
+    await page.getByRole('button', { name: locale === 'nl' ? 'Begin met jouw idee' : 'Start with your idea', exact: true }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('input[name="username"]').fill(' a ')
+    await dialog.locator('input[name="email"]').fill('normalized-fixture@changepreneurship.test')
+    await dialog.locator('input[name="password"]').fill('InputOnly2026!')
+    await dialog.locator('input[name="confirmPassword"]').fill('InputOnly2026!')
+    await dialog.getByRole('button', { name: locale === 'nl' ? 'Account aanmaken' : 'Create account', exact: true }).click()
+    await expect(dialog.locator('input[name="username"]')).toHaveAttribute('aria-invalid', 'true')
+    await expect(dialog.locator('input[name="username"]')).toBeFocused()
+    expect(registrationPosts).toBe(0)
   })
 }
 
@@ -125,7 +164,7 @@ test('@auth-overhaul successful modal login enters the real guarded app; visitin
   await page.screenshot({ path: testInfo.outputPath('modal-login-dashboard.png') })
   await page.goto('/')
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('link', { name: 'Open your overview', exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible()
   expect(errors, JSON.stringify(requestFailures)).toEqual([])
 })
 

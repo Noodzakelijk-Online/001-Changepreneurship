@@ -36,6 +36,7 @@ import {
   readRetryDeadline,
 } from "@/utils/retryCooldown.js";
 import { useI18n } from '@/contexts/I18nContext.jsx';
+import { reviewAiUsageQuote } from '@/lib/aiUsageQuote.js';
 import "./AIInsightsPage.css";
 
 Chart.register(RadarController, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
@@ -298,79 +299,77 @@ const ErrorState = ({
   );
 };
 
-const CostApprovalState = ({ quote, onApprove, onCancel, submitting }) => {
-  const { t } = useI18n();
-  const money = new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency: quote.currency || 'EUR',
-  });
-  const balanceSufficient = quote.sufficient_credits !== false;
-  const monthlyCapSufficient = quote.within_monthly_cap !== false;
-  const canApprove = balanceSufficient && monthlyCapSufficient
-    && !quote.blocked_by_per_action_cap && !submitting;
+export const CostApprovalState = ({ quote, onApprove, onCancel, submitting }) => {
+  const { t, locale } = useI18n();
+  const reviewed = reviewAiUsageQuote(quote, locale);
+  const balanceSufficient = quote?.sufficient_credits === true;
+  const monthlyCapSufficient = quote?.within_monthly_cap === true;
+  const canApprove = reviewed.valid && balanceSufficient && monthlyCapSufficient
+    && quote?.blocked_by_per_action_cap === false && !submitting;
+  const unavailable = t('insights.cost.unavailableValue');
 
   return (
     <section
       aria-labelledby="insights-cost-approval-title"
-      className="ai7-container"
-      style={{ maxWidth: 720, margin: '48px auto', padding: 24 }}
+      className="ai7-container ai7-cost-approval"
     >
-      <div className="ai7-card" style={{ padding: 24 }}>
-        <h1 id="insights-cost-approval-title" style={{ color: '#fff', fontSize: 22, fontWeight: 700 }}>
+      <div className="ai7-cost-card">
+        <h1 id="insights-cost-approval-title">
           {t('insights.cost.title')}
         </h1>
-        <p style={{ color: 'rgba(255,255,255,0.65)', fontSize: 14, lineHeight: 1.6, marginTop: 8 }}>
+        <p className="ai7-cost-description">
           {t('insights.cost.description')}
         </p>
-        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, margin: '20px 0' }}>
+        <dl>
           <div>
-            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.maxCredits')}</dt>
-            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{quote.max_billed_credits}</dd>
+            <dt>{t('insights.cost.maxCredits')}</dt>
+            <dd>{reviewed.maximumCredits ?? unavailable}</dd>
           </div>
           <div>
-            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.maxPrice')}</dt>
-            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{money.format(quote.max_billed_price_eur)}</dd>
+            <dt>{t('insights.cost.maxPrice')}</dt>
+            <dd>{reviewed.maximumPrice ?? unavailable}</dd>
           </div>
           <div>
-            <dt style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>{t('insights.cost.availableCredits')}</dt>
-            <dd style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{quote.credit_balance}</dd>
+            <dt>{t('insights.cost.availableCredits')}</dt>
+            <dd>{reviewed.availableCredits ?? unavailable}</dd>
           </div>
         </dl>
-        <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: 12, lineHeight: 1.6 }}>
+        <p className="ai7-cost-note">
           {t('insights.cost.refundNote')}
         </p>
-        {quote.monthly_cap !== null && quote.monthly_cap !== undefined && (
-          <p role="status" style={{ color: monthlyCapSufficient ? 'rgba(255,255,255,0.55)' : '#fca5a5', fontSize: 12, marginTop: 8 }}>
+        {!reviewed.valid && <p role="alert" className="ai7-cost-alert">{t('insights.cost.unavailable')}</p>}
+        {reviewed.valid && quote.monthly_cap !== null && (
+          <p role="status" className={monthlyCapSufficient ? 'ai7-cost-note' : 'ai7-cost-alert'}>
             {t('insights.cost.monthlyCap', {
-              remaining: quote.monthly_cap_remaining,
-              cap: quote.monthly_cap,
+              remaining: reviewed.monthlyRemaining,
+              cap: reviewed.monthlyCap,
             })}
           </p>
         )}
-        {quote.per_action_cap_exceeded && quote.requires_per_action_cap_approval && (
-          <p role="status" style={{ color: '#fcd34d', fontSize: 12, marginTop: 8 }}>
+        {reviewed.valid && quote.per_action_cap_exceeded && quote.requires_per_action_cap_approval && (
+          <p role="status" className="ai7-cost-warning">
             {t('insights.cost.capApproval')}
           </p>
         )}
-        {quote.blocked_by_per_action_cap && (
-          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+        {reviewed.valid && quote.blocked_by_per_action_cap && (
+          <p role="alert" className="ai7-cost-alert">
             {t('insights.cost.capBlocked')}
           </p>
         )}
-        {!balanceSufficient && (
-          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+        {reviewed.valid && !balanceSufficient && (
+          <p role="alert" className="ai7-cost-alert">
             {t('insights.cost.insufficientCredits')}
           </p>
         )}
-        {!monthlyCapSufficient && (
-          <p role="alert" style={{ color: '#fca5a5', fontSize: 13, marginTop: 12 }}>
+        {reviewed.valid && !monthlyCapSufficient && (
+          <p role="alert" className="ai7-cost-alert">
             {t('insights.cost.monthlyLimitReached')}
           </p>
         )}
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 20 }}>
-          {(!balanceSufficient || !monthlyCapSufficient) ? (
+        <div className="ai7-cost-actions">
+          {(reviewed.valid && (!balanceSufficient || !monthlyCapSufficient)) ? (
             <Button asChild className="min-h-11">
-              <Link to="/billing">{t('insights.error.addCredits')}</Link>
+              <Link to="/billing">{t(monthlyCapSufficient ? 'insights.error.addCredits' : 'insights.cost.reviewCreditsAndLimits')}</Link>
             </Button>
           ) : (
             <Button className="min-h-11" onClick={onApprove} disabled={!canApprove}>
@@ -381,14 +380,14 @@ const CostApprovalState = ({ quote, onApprove, onCancel, submitting }) => {
             {t('insights.cost.cancel')}
           </Button>
         </div>
-        <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', marginTop: 20, paddingTop: 16 }}>
-          <p style={{ color: '#fff', fontSize: 14, fontWeight: 600 }}>
+        <div className="ai7-cost-alternative">
+          <h2>
             {t('insights.cost.manualAlternativeTitle')}
-          </p>
-          <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13, lineHeight: 1.6, marginTop: 5 }}>
+          </h2>
+          <p>
             {t('insights.cost.manualAlternativeDescription')}
           </p>
-          <Button asChild variant="ghost" className="mt-2 min-h-11" style={{ paddingLeft: 0, color: '#67e8f9' }}>
+          <Button asChild variant="ghost" className="ai7-cost-manual-link">
             <Link to="/dashboard">{t('insights.cost.manualAlternativeAction')}</Link>
           </Button>
         </div>

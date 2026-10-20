@@ -127,7 +127,7 @@ has been verified.
 
 | Layer | Implementation |
 | --- | --- |
-| Frontend | React 19, Vite 6, Tailwind CSS 4, Radix UI, React Router; nginx serves the built SPA |
+| Frontend | React 19, Vite 8, Tailwind CSS 4, Radix UI, React Router; nginx serves the built SPA |
 | API | Flask 3, SQLAlchemy 2, Alembic; authenticated, owner-scoped routes |
 | Data and jobs | PostgreSQL 18.6, Redis 8, action-queue and notification-reminder workers |
 | Edge and uploads | Caddy routes API traffic; production uploads require a healthy ClamAV scanner |
