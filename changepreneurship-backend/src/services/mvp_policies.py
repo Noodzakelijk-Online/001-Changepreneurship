@@ -25,7 +25,7 @@ from src.models.external_connection import (
 )
 from src.models.mvp_infrastructure import (
     ExternalConnection as LegacyExternalConnection,
-    FounderReadinessProfile,
+    VentureReadinessSnapshot,
     UserAction,
 )
 from src.models.mvp_logic import (
@@ -280,7 +280,7 @@ class AssumptionPolicy:
 class FounderTypeClassifier:
     """Rule-based first pass for dynamic Type A-P routing states."""
 
-    def classify(self, profile: FounderReadinessProfile) -> Dict[str, Any]:
+    def classify(self, profile: VentureReadinessSnapshot) -> Dict[str, Any]:
         dims = {name: profile.get_dimension(name) for name in profile.DIMENSIONS}
         evidence = dims.get("evidence_discipline", {}).get("status", "unknown")
         support = dims.get("support_network", {}).get("status", "unknown")

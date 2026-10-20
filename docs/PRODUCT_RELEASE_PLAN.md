@@ -24,6 +24,27 @@ were created but all failed before recording a step, with no logs; this is
 unavailable hosted verification, not a test result. Its one-file documentation
 diff passed local `git diff --check`.
 
+## Readiness record boundaries — 2026-10-20
+
+The Phase 1 profile and MVP readiness table have distinct owners, dimensions,
+lifecycles, and consumers; they are not losslessly interchangeable records.
+Phase 1's versioned `FounderReadinessProfile` remains canonical for assessment
+results/history. The venture-scoped operational table is now named
+`VentureReadinessSnapshot` in new code, with its old Python import retained as
+a compatibility alias; its database table and API payloads are unchanged. The
+decision and inventory are in
+[`ADR-20261020-readiness-record-boundaries.md`](adr/ADR-20261020-readiness-record-boundaries.md).
+Issue #119 remains open: bootstrap refresh does not record the originating
+assessment version and may overwrite owner-maintained operational state. No
+rows were migrated, merged, or deleted. Eight focused model/routing/authorization
+suites passed in a disposable Python 3.12.13 container (**80 passed**); the
+owner-scoped MVP-readiness privacy-export test and model-boundary test also
+passed (**2 passed**). The source was mounted read-only, package installation
+was confined to container `/tmp`, and the test container had networking
+disconnected. This is local Linux evidence, not exact Dockerfile, hosted CI,
+PostgreSQL, or production acceptance; existing UTC-naive datetime deprecation
+warnings remain.
+
 ## Meaningful Action Outcome reporting — 2026-10-20
 
 Added an authenticated `/api/v1/metrics/platform-mao` aggregate report with a

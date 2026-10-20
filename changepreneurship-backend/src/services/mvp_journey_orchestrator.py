@@ -20,7 +20,7 @@ existing structured systems:
 
 from typing import Any, Dict, Optional
 
-from src.models.mvp_infrastructure import FounderReadinessProfile, PhaseGate, Venture
+from src.models.mvp_infrastructure import PhaseGate, Venture, VentureReadinessSnapshot
 from src.models.mvp_logic import EvidenceRecord, ProfessionalReviewRequirement, UserFitAssessment
 from src.models.user_action import UserAction
 from src.models.vos_records import AssumptionRecord
@@ -195,7 +195,7 @@ class MVPJourneyOrchestrator:
             "message": "High-risk assumptions need validation before serious execution." if high_risk_untested else "No high-risk untested assumptions are currently recorded.",
         }
 
-    def _risk_summary(self, *, user_id: int, venture_id: Optional[int], profile: FounderReadinessProfile, gate: Optional[PhaseGate]) -> Dict[str, Any]:
+    def _risk_summary(self, *, user_id: int, venture_id: Optional[int], profile: VentureReadinessSnapshot, gate: Optional[PhaseGate]) -> Dict[str, Any]:
         latest_fit = (
             UserFitAssessment.query
             .filter_by(user_id=user_id, venture_id=venture_id)
@@ -229,7 +229,7 @@ class MVPJourneyOrchestrator:
     def _mentor_recommendation(
         self,
         *,
-        profile: FounderReadinessProfile,
+        profile: VentureReadinessSnapshot,
         country: Optional[str],
         region: Optional[str],
         venture_type: Optional[str],
@@ -355,7 +355,7 @@ class MVPJourneyOrchestrator:
     def _mvp_completeness(
         self,
         *,
-        profile: FounderReadinessProfile,
+        profile: VentureReadinessSnapshot,
         evidence_summary: Dict[str, Any],
         assumption_summary: Dict[str, Any],
         current_action: Optional[UserAction],

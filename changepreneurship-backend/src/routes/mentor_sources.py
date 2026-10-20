@@ -7,7 +7,7 @@ connections yet.
 
 from flask import Blueprint, jsonify, request
 
-from src.models.mvp_infrastructure import FounderReadinessProfile, Venture
+from src.models.mvp_infrastructure import Venture, VentureReadinessSnapshot
 from src.services.mentor_source_router import MentorSourceRouter
 from src.services.user_action_service import UserActionService, UserFitActionBlocked
 from src.utils.auth import verify_session_token
@@ -56,7 +56,7 @@ def recommend_sources():
     venture_id = data.get("venture_id")
     profile = None
     if venture_id is not None:
-        profile = FounderReadinessProfile.query.filter_by(user_id=user.id, venture_id=venture_id).first()
+        profile = VentureReadinessSnapshot.query.filter_by(user_id=user.id, venture_id=venture_id).first()
 
     result = MentorSourceRouter().recommend(
         profile=profile,

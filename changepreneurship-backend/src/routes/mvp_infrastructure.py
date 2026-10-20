@@ -27,7 +27,7 @@ from src.models.data_consent_log import (
 )
 from src.models.mvp_infrastructure import (
     ExternalConnection,
-    FounderReadinessProfile,
+    VentureReadinessSnapshot,
     PhaseGate,
     UserAction,
     Venture,
@@ -367,13 +367,13 @@ def upsert_readiness_profile():
         return error_response
     venture_id = venture.id if venture else None
 
-    profile = FounderReadinessProfile.query.filter_by(user_id=user.id, venture_id=venture_id).first()
+    profile = VentureReadinessSnapshot.query.filter_by(user_id=user.id, venture_id=venture_id).first()
     if not profile:
-        profile = FounderReadinessProfile(user_id=user.id, venture_id=venture_id)
+        profile = VentureReadinessSnapshot(user_id=user.id, venture_id=venture_id)
         db.session.add(profile)
 
     for dimension, payload in (data.get("dimensions") or {}).items():
-        if dimension in FounderReadinessProfile.DIMENSIONS:
+        if dimension in VentureReadinessSnapshot.DIMENSIONS:
             profile.set_dimension(dimension, payload or {})
 
     for field in [
@@ -403,7 +403,7 @@ def get_readiness_profile():
         return error_response
 
     venture_id = request.args.get("venture_id", type=int)
-    profile = FounderReadinessProfile.query.filter_by(user_id=user.id, venture_id=venture_id).first()
+    profile = VentureReadinessSnapshot.query.filter_by(user_id=user.id, venture_id=venture_id).first()
     if not profile:
         return jsonify({"error": "Readiness profile not found"}), 404
     return jsonify({"success": True, "readiness_profile": profile.to_dict()})
@@ -424,7 +424,7 @@ def decide_next_step():
     venture_id = venture.id if venture else None
     create_action = bool(data.get("create_action", False))
 
-    profile = FounderReadinessProfile.query.filter_by(user_id=user.id, venture_id=venture_id).first()
+    profile = VentureReadinessSnapshot.query.filter_by(user_id=user.id, venture_id=venture_id).first()
     if not profile:
         return jsonify({"error": "Readiness profile required before decision"}), 400
 

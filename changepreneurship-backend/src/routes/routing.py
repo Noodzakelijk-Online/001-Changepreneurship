@@ -21,7 +21,7 @@ from flask import Blueprint, request, jsonify
 
 from src.models.assessment import Assessment, db
 from src.models.founder_profile import FounderReadinessProfile
-from src.models.mvp_infrastructure import FounderReadinessProfile as MVPFounderReadinessProfile, Venture
+from src.models.mvp_infrastructure import Venture, VentureReadinessSnapshot
 from src.models.user_action import BlockerEvent
 from src.services.path_decision_engine import PathDecisionEngine, RoutingDecision
 from src.services.venture_readiness_signals import resolve_persisted_venture_readiness
@@ -90,9 +90,9 @@ def _trusted_readiness_dimensions(user_id: int) -> dict:
     )
     if not active_venture:
         return {}
-    query = MVPFounderReadinessProfile.query.filter_by(user_id=user_id)
+    query = VentureReadinessSnapshot.query.filter_by(user_id=user_id)
     query = query.filter_by(venture_id=active_venture.id)
-    profile = query.order_by(MVPFounderReadinessProfile.updated_at.desc()).first()
+    profile = query.order_by(VentureReadinessSnapshot.updated_at.desc()).first()
     return profile.to_dict().get('dimensions', {}) if profile else {}
 
 

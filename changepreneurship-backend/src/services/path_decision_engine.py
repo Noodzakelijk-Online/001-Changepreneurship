@@ -42,7 +42,7 @@ from src.services.venture_priority_order import (
     get_routing_priority_order,
 )
 
-from src.models.mvp_infrastructure import FounderReadinessProfile
+from src.models.mvp_infrastructure import VentureReadinessSnapshot
 from src.services.contradiction_detector import (
     ContradictionDetector,
     CONTRADICTION_LEVEL_SOFT, CONTRADICTION_LEVEL_HARD,
@@ -162,7 +162,7 @@ class PathDecisionEngine:
     def __init__(self):
         self._contradiction_detector = ContradictionDetector()
 
-    def decide(self, profile: FounderReadinessProfile) -> PathDecision:
+    def decide(self, profile: VentureReadinessSnapshot) -> PathDecision:
         """Basic MVP readiness route used by the PR #6 infrastructure layer."""
         dimensions = {name: profile.get_dimension(name) for name in profile.DIMENSIONS}
 

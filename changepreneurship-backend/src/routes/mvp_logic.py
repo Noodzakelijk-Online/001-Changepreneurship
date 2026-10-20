@@ -11,7 +11,7 @@ from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 from src.models.assessment import db
-from src.models.mvp_infrastructure import FounderReadinessProfile, UserAction
+from src.models.mvp_infrastructure import UserAction, VentureReadinessSnapshot
 from src.models.mvp_logic import (
     ActionOutcome,
     BenchmarkEvent,
@@ -351,7 +351,7 @@ def classify_founder_type():
     venture_id, error_response = _owned_venture_id_or_error(user.id, data.get("venture_id"))
     if error_response:
         return error_response
-    profile = FounderReadinessProfile.query.filter_by(
+    profile = VentureReadinessSnapshot.query.filter_by(
         user_id=user.id, venture_id=venture_id
     ).first()
     if not profile:

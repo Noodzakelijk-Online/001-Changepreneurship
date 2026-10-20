@@ -32,7 +32,7 @@ findings were filed: [#117](https://github.com/Noodzakelijk-Online/001-Changepre
 | 4. Actions/consent | Canonical action lifecycle is substantially implemented. Two authenticated legacy MVP POST routes still write policy/outcome records, but the executable API retention manifest explicitly keeps them until canonical policy equivalence and outcome-history visibility are proven. The ADR retires other legacy edit/approve/reject/cancel routes; it does not prove these two prerequisites are met. Filed #117 to track those migration gates; do not tombstone these routes or alter history prematurely. |
 | 5. GTM/mentorship | Mentor discovery/ranking exists; provider OAuth, external matching/contact send, and reply/meeting/advice tracking are not connected. Channel attribution/funnel reporting is absent. Business Plan schedules OAuth/channel work for months 6–12, so these are roadmap items, not launch regressions. Related #62/#63/#68. |
 | 6. Outcomes/docs/exports | Longitudinal capture and consent follow-up exist, but the KPI calculator has no production API/report caller. Six audience drafts are temporary UI state and Markdown-only. PDF infrastructure exists; current-head authenticated acceptance remains unverified. Existing #63/#65/#67 remain open for their respective acceptance. The Business Plan §§9.5, 12.2, 15.3–15.4 define Meaningful Action Outcome (MAO) as an approved action executed with verifiable status/response that changes the venture record, and specify an initial target of ≥40% of activated users plus evidence/state-change guardrails. The composite MAO is not yet computed/reported; #118 now tracks the remaining operational definition (activation event, provenance/verification and reliable joins), not a missing target or denominator. |
-| 7. Architecture/privacy | Active versioned user-level Phase-1 and venture-scoped JSON MVP readiness stores are both read/written by adapters/routes; they can diverge. Filed #119 to select canonical ownership and plan provenance-preserving migration. No export/erasure omission was proven. The Venture/VentureRecord split is already tracked; privacy, retention, legal review, and restore drill remain operational gates. |
+| 7. Architecture/privacy | The 2026-10-20 readiness ADR separates the versioned user-level Phase 1 result from the venture-scoped operational snapshot; no rows are merged or migrated. New MVP code uses `VentureReadinessSnapshot`, retaining the prior import as an alias. #119 remains open for snapshot source provenance/freshness and protection of owner-maintained state during bootstrap. No export/erasure omission was proven. The Venture/VentureRecord split is already tracked; privacy, retention, legal review, and restore drill remain operational gates. |
 | 8. Release/governance | PRs #109–112, #114, #116 merged to `inspection`; PR #113 was a main-only deployment wording change. On 2026-10-20 the relevant runtime commit from PR #120 was consolidated onto `inspection` as `3cb4f4c`; the substantive PG18/runtime work was already present, and the port adds the exact Alpine 3.24.2 labels plus README clarification. PR #120 was closed and its source branch deleted after preserving head `c5e22a4` at an archive tag. `main` was not changed. PR #120 Actions failed before any steps ran, so they provide no code-test result. |
 
 ## Source interpretation
@@ -73,6 +73,20 @@ reading, response, or causality, and manual/other-channel outcomes remain
 unobserved. The endpoint has no production owner configured by this change.
 Issue #118 remains open for broader operational coverage and acceptance. The
 earlier audit snapshot above remains a record of its 2026-10-19 state.
+
+## Readiness record boundary update — 2026-10-20
+
+The two readiness models were mapped to their different bounded contexts and
+the Phase 1 / venture-operational distinction was recorded in ADR
+`ADR-20261020-readiness-record-boundaries.md`. New MVP runtime references use
+`VentureReadinessSnapshot`; the old Python import remains an alias, and the
+stored table/API contract is unchanged. No existing rows were modified. The
+focused model, routing and authorization suite passed **80 tests** in an
+isolated container; the owner-scoped readiness privacy-export regression and
+model-boundary test passed separately (**2 tests**). `#119` remains open
+because adapter source-version/freshness provenance is not recorded and a
+bootstrap can overwrite owner-maintained state. The checks are local Linux
+evidence only, not PostgreSQL, hosted, deployment or operator acceptance.
 
 ## Backlog reconciliation — 2026-10-20
 

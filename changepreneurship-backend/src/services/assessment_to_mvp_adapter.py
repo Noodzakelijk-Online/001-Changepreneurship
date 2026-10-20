@@ -1,15 +1,15 @@
 """Adapter from existing assessment data to MVP infrastructure.
 
 The current codebase already collects phase responses for AI reports. This adapter
-uses that existing data to create a first structured FounderReadinessProfile, then
-runs the rule-based PathDecisionEngine. It is intentionally conservative and should
-be refined over time with product-specific rules.
+uses that existing data to create a venture-scoped operational snapshot, then runs
+the rule-based PathDecisionEngine. It does not replace the versioned Phase 1
+FounderReadinessProfile or its assessment history.
 """
 
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.models.assessment import db
-from src.models.mvp_infrastructure import FounderReadinessProfile, PhaseGate, Venture
+from src.models.mvp_infrastructure import PhaseGate, Venture, VentureReadinessSnapshot
 from src.services.path_decision_engine import PathDecisionEngine, PathDecision
 from src.utils.assessment_collector import collect_assessment_data
 
@@ -17,7 +17,7 @@ from src.utils.assessment_collector import collect_assessment_data
 class AssessmentToMVPAdapter:
     """Converts existing assessment responses into structured MVP primitives."""
 
-    def bootstrap(self, *, user_id: int, venture_id: Optional[int] = None) -> Tuple[Venture, FounderReadinessProfile, PathDecision, Optional[PhaseGate]]:
+    def bootstrap(self, *, user_id: int, venture_id: Optional[int] = None) -> Tuple[Venture, VentureReadinessSnapshot, PathDecision, Optional[PhaseGate]]:
         venture = self._get_or_create_venture(user_id=user_id, venture_id=venture_id)
         assessment_data = collect_assessment_data(user_id)
         profile = self._upsert_profile(user_id=user_id, venture_id=venture.id, assessment_data=assessment_data)
@@ -45,10 +45,10 @@ class AssessmentToMVPAdapter:
         db.session.commit()
         return venture
 
-    def _upsert_profile(self, *, user_id: int, venture_id: int, assessment_data: Dict[str, Any]) -> FounderReadinessProfile:
-        profile = FounderReadinessProfile.query.filter_by(user_id=user_id, venture_id=venture_id).first()
+    def _upsert_profile(self, *, user_id: int, venture_id: int, assessment_data: Dict[str, Any]) -> VentureReadinessSnapshot:
+        profile = VentureReadinessSnapshot.query.filter_by(user_id=user_id, venture_id=venture_id).first()
         if not profile:
-            profile = FounderReadinessProfile(user_id=user_id, venture_id=venture_id)
+            profile = VentureReadinessSnapshot(user_id=user_id, venture_id=venture_id)
             db.session.add(profile)
 
         responses = self._flatten_responses(assessment_data)
