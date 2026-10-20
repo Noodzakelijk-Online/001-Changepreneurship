@@ -556,6 +556,9 @@ def test_explicit_adapter_produces_all_17_bound_records_with_fake_transport(veri
     assert result["verified_image_count"] == 17
     assert len(calls) == 53  # inspect + version + 17 * 3 stages, all mocked
     assert (folder / "fake-run.bundle.json").is_file()
+    execution = json.loads((folder / "fake-run.bundle.json").read_bytes())["execution"]
+    assert execution["status"] == "complete"
+    assert "error_type" not in execution
     assert all("none" in call for call in calls[1:])
 
 
@@ -595,7 +598,9 @@ def test_scan_failure_preserves_nonpassing_partial_bundle(verifier, fake_runner,
     partial = folder / "scan-failed.bundle.json"
     assert partial.is_file()
     partial_data = json.loads(partial.read_bytes())
-    assert partial_data["execution"]["status"] == "running"
+    assert partial_data["execution"]["status"] == "failed"
+    assert partial_data["execution"]["error_type"] == "EvidenceError"
+    assert partial_data["execution"]["finished_at"] == NOW.isoformat()
     assert all("outputs" not in entry for entry in partial_data["images"][1:])
     with pytest.raises(verifier.EvidenceError):
         verifier.verify_bundle(ROOT, partial, REVISION, now=NOW)
@@ -637,11 +642,133 @@ def test_version_failure_cannot_inherit_previous_green_bundle(verifier, fake_run
         verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, "probe-failed")
     partial = folder / "probe-failed.bundle.json"
     data = json.loads(partial.read_bytes())
-    assert data["execution"]["status"] == "running"
+    assert data["execution"]["status"] == "failed"
+    assert data["execution"]["error_type"] == "EvidenceError"
+    assert data["execution"]["finished_at"] == NOW.isoformat()
     assert "scanner_provenance" not in data
     assert all("outputs" not in entry and "receipts" not in entry for entry in data["images"])
     with pytest.raises(verifier.EvidenceError, match="completed full-inventory"):
         verifier.verify_bundle(ROOT, partial, REVISION, now=NOW)
+
+
+@pytest.mark.parametrize("error", [OSError("private synthetic host path"),
+    subprocess.CalledProcessError(125, ["private synthetic command"], stderr=b"private synthetic token")])
+def test_inspection_error_closes_attempt_without_recording_private_message(
+    verifier, fake_runner, monkeypatch, error,
+):
+    folder, _, _ = fake_runner
+    name = "inspect-failed-" + type(error).__name__
+    def fail(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(verifier.subprocess, "run", fail)
+    with pytest.raises(type(error)) as caught:
+        verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, name)
+    assert caught.value is error
+    partial = folder / (name + ".bundle.json")
+    data = json.loads(partial.read_bytes())
+    assert data["execution"]["status"] == "failed"
+    assert data["execution"]["finished_at"] == NOW.isoformat()
+    assert data["execution"]["error_type"] == type(error).__name__
+    assert "private synthetic" not in partial.read_text()
+    assert "scanner_provenance" not in data
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt("private synthetic interruption"), SystemExit(130)])
+def test_interruption_is_recorded_and_reraised_not_swallowed(verifier, fake_runner, monkeypatch, error):
+    folder, _, original = fake_runner
+    name = "interrupted-" + type(error).__name__
+    def interrupted(argv, **kwargs):
+        if argv[-1] == "--version":
+            raise error
+        return original(argv, **kwargs)
+    monkeypatch.setattr(verifier.subprocess, "run", interrupted)
+    with pytest.raises(type(error)) as caught:
+        verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, name)
+    assert caught.value is error
+    partial = folder / (name + ".bundle.json")
+    data = json.loads(partial.read_bytes())
+    assert data["execution"]["status"] == "interrupted"
+    assert data["execution"]["error_type"] == type(error).__name__
+    assert data["execution"]["finished_at"] == NOW.isoformat()
+    assert "private synthetic" not in partial.read_text()
+
+
+def test_final_verification_failure_cannot_leave_a_complete_execution(verifier, fake_runner, monkeypatch):
+    folder, _, _ = fake_runner
+    failure = verifier.EvidenceError("private synthetic final verification detail")
+    def fail(*args, **kwargs):
+        assert json.loads((folder / "verify-failed.bundle.json").read_bytes())["execution"]["status"] == "complete"
+        raise failure
+    monkeypatch.setattr(verifier, "verify_bundle", fail)
+    with pytest.raises(verifier.EvidenceError) as caught:
+        verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, "verify-failed")
+    assert caught.value is failure
+    partial = folder / "verify-failed.bundle.json"
+    data = json.loads(partial.read_bytes())
+    assert data["execution"]["status"] == "failed"
+    assert data["execution"]["error_type"] == "EvidenceError"
+    assert "private synthetic" not in partial.read_text()
+    assert all(len(entry["receipts"]) == 3 for entry in data["images"])
+
+
+def test_status_write_error_preserves_primary_failure_and_reports_only_safe_type(
+    verifier, fake_runner, monkeypatch, capsys,
+):
+    folder, _, _ = fake_runner
+    failure = OSError("private synthetic primary path")
+    def fail(*args, **kwargs):
+        raise failure
+    def write_failed(*args, **kwargs):
+        raise PermissionError("private synthetic record path")
+    monkeypatch.setattr(verifier.subprocess, "run", fail)
+    monkeypatch.setattr(verifier, "update_owned_bundle", write_failed)
+    with pytest.raises(OSError) as caught:
+        verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, "write-failed")
+    assert caught.value is failure
+    assert failure.__notes__ == ["Execution status could not be saved: PermissionError"]
+    error_output = capsys.readouterr().err
+    assert "Execution status could not be saved: PermissionError" in error_output
+    assert "private synthetic" not in error_output
+    # A storage failure cannot truthfully be reported as a saved terminal status.
+    assert json.loads((folder / "write-failed.bundle.json").read_bytes())["execution"]["status"] == "running"
+
+
+def test_closed_stderr_during_status_failure_does_not_mask_original_error(verifier, fake_runner, monkeypatch):
+    folder, _, _ = fake_runner
+    failure = OSError("private synthetic primary failure")
+    def fail(*args, **kwargs):
+        raise failure
+    def write_failed(*args, **kwargs):
+        raise PermissionError("private synthetic record failure")
+    monkeypatch.setattr(verifier.subprocess, "run", fail)
+    monkeypatch.setattr(verifier, "update_owned_bundle", write_failed)
+    closed = io.StringIO()
+    closed.close()
+    with monkeypatch.context() as local:
+        local.setattr(verifier.sys, "stderr", closed)
+        with pytest.raises(OSError) as caught:
+            verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, "closed-stderr")
+    assert caught.value is failure
+    assert failure.__notes__ == ["Execution status could not be saved: PermissionError"]
+
+
+def test_replaced_bundle_is_not_overwritten_to_record_failure(verifier, fake_runner, monkeypatch, capsys):
+    folder, _, _ = fake_runner
+    failure = OSError("private synthetic inspection failure")
+    replacement = b"preserved unrelated replacement"
+    def fail(*args, **kwargs):
+        path = folder / "replaced.bundle.json"
+        path.rename(folder / "original.bundle.json")
+        path.write_bytes(replacement)
+        raise failure
+    monkeypatch.setattr(verifier.subprocess, "run", fail)
+    with pytest.raises(OSError) as caught:
+        verifier.execute_bundle(ROOT, folder / "prepared.json", REVISION, "replaced")
+    assert caught.value is failure
+    assert (folder / "replaced.bundle.json").read_bytes() == replacement
+    assert json.loads((folder / "original.bundle.json").read_bytes())["execution"]["status"] == "running"
+    assert failure.__notes__ == ["Execution status could not be saved: EvidenceError"]
+    assert "private synthetic" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("stage", ["probe", "raw"])
@@ -690,7 +817,8 @@ def test_timeout_preserves_primary_failure_and_reports_unconfirmed_stop(
     assert "private synthetic" not in receipt.read_text()
     assert all(call[:2] not in (["docker", "rm"], ["docker", "kill"], ["docker", "system"]) for call in calls)
     partial = json.loads((folder / (name + ".bundle.json")).read_bytes())
-    assert partial["execution"]["status"] != "complete"
+    assert partial["execution"]["status"] == "failed"
+    assert partial["execution"]["error_type"] == "EvidenceError"
 
 
 @pytest.mark.parametrize("status", ["exited", "dead"])

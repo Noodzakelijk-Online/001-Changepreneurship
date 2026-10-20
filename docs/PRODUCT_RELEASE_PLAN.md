@@ -31,6 +31,19 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Container-verifier attempt status — 2026-10-20
+
+The [terminal-attempt checkpoint](verification/2026-10-20-container-attempt-status.md)
+repairs observed failures remaining marked `running` in the offline verifier.
+Failures/interruption now preserve the original exception and record a safe
+terminal attempt state where the owned record remains writable. Invalid probe
+provenance is not attached as accepted evidence. This does not claim scanner
+containers have stopped; actual cleanup inspection remains separate.
+Two original status regressions first failed, and the final synthetic module
+passed115 cases on Python3.15.0/pytest9.1.1, including the reviewed closed-stderr
+regression. No real scans, app/backend matrix,
+build or browser ran; the original Linux release failures remain open.
+
 ## Landing pricing disclosure — 2026-10-20
 
 The [bilingual FAQ checkpoint](verification/2026-10-20-landing-pricing-disclosure.md)

@@ -206,6 +206,23 @@ Each receipt must match one completed full-inventory attempt ID/time window.
 A fresh execution clears all prior outputs/receipts/probe provenance before
 reserving its bundle, so a failed new run cannot inherit a previous green result.
 
+After reservation, an observed adapter exception records `execution.status`
+as `failed`; an observed `KeyboardInterrupt`/`SystemExit` records `interrupted`.
+The terminal record includes a UTC `finished_at` and exception type only, not
+exception messages, commands or stderr. The original exception is re-raised.
+Even failure of the final bundle verification replaces the provisional
+`complete` execution state with `failed` where the owned file remains writable.
+
+If recording itself fails or the reserved bundle was replaced, the tool
+preserves the original error, emits a sanitized recording-error type and does
+not overwrite an unowned replacement. If stderr is closed/broken, the safe
+exception note remains without letting diagnostic I/O mask the primary error.
+A hard process/host kill cannot run this
+handler. Therefore a retained `running` record is not evidence that a process
+is still alive. Equally, `failed`/`interrupted` describes the adapter attempt,
+not proof that a scanner container stopped: use the separate timeout cleanup
+receipt and actual Docker state. Never resume or promote solely from this field.
+
 Trivy0.76's native `omitempty` legitimately omits `Vulnerabilities` on a clean
 package result. Omission is interpreted only **inside the validated successful
 execution envelope**, never as standalone proof that a scan completed. Null

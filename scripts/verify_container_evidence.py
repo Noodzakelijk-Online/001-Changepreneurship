@@ -648,77 +648,100 @@ def execute_bundle(root, bundle_path, revision, output_name):
         json.dump(bundle, stream, indent=2)
         stream.write("\n")
     bundle_identity = owned_identity(bundle_output)
-    output_root.mkdir()
-    inspected = subprocess.run(["docker", "image", "inspect", TRIVY_IMAGE], check=True, capture_output=True, timeout=30)
-    scanner_info = parse_json(inspected.stdout)
-    scanner_image_identity(scanner_info)
-    # Reject credential-bearing or behavior-overriding image environment. The
-    # pinned image should have only ordinary OS PATH/SSL defaults.
-    env = scanner_info[0].get("Config", {}).get("Env", [])
-    require(not any(e.split("=", 1)[0].startswith(("TRIVY_", "AWS_", "AZURE_", "GOOGLE_", "GITHUB_")) for e in env),
-            "Scanner image has unexpected credential/config environment")
-    (output_root / "scanner-inspect.json").write_bytes(inspected.stdout)
-    def descriptor(path):
-        return {"path": path.relative_to(base).as_posix(), "sha256": file_hash(path)}
-    probe_name = "cp-evidence-" + uuid.uuid4().hex[:12]
-    probe_start = datetime.now(timezone.utc).isoformat()
     try:
-        version = subprocess.run(version_argv(probe_name), capture_output=True, timeout=30)
-    except subprocess.TimeoutExpired as exc:
-        cleanup = record_timeout_cleanup(output_root / "scanner-version-timeout.json", probe_name,
-                                         version_argv(probe_name), probe_start, "30-second timeout")
-        raise EvidenceError(f"Scanner version probe timed out; {cleanup}; preserved {probe_name}") from exc
-    version_file = output_root / "scanner-version.log"
-    version_file.write_bytes(version.stdout + version.stderr)
-    probe_receipt = output_root / "scanner-probe-receipt.json"
-    probe_receipt.write_text(json.dumps({"container": probe_name, "argv": version_argv(probe_name),
-        "started_at": probe_start, "finished_at": datetime.now(timezone.utc).isoformat(),
-        "exit_code": version.returncode, "output_sha256": file_hash(version_file),
-        "inspection_sha256": file_hash(output_root / "scanner-inspect.json")}, indent=2), encoding="utf-8")
-    bundle["scanner_provenance"] = {"inspection": descriptor(output_root / "scanner-inspect.json"),
-        "version_output": descriptor(version_file), "receipt": descriptor(probe_receipt)}
-    scanner_provenance(base, bundle, datetime.now(timezone.utc))
-    for entry in bundle["images"]:
-        require(shutil.disk_usage(base).free >= 4 * 1024**3, "Free disk fell below 4 GiB")
-        output = output_root / entry["role"]
-        output.mkdir()
-        entry["outputs"], entry["receipts"] = {}, {}
-        for stage in ("raw", "gate", "sbom"):
-            name = "cp-evidence-" + uuid.uuid4().hex[:12]
-            argv = docker_argv(base, entry, bundle, output, stage, name)
-            started = datetime.now(timezone.utc).isoformat()
+        output_root.mkdir()
+        inspected = subprocess.run(["docker", "image", "inspect", TRIVY_IMAGE], check=True, capture_output=True, timeout=30)
+        scanner_info = parse_json(inspected.stdout)
+        scanner_image_identity(scanner_info)
+        # Reject credential-bearing or behavior-overriding image environment. The
+        # pinned image should have only ordinary OS PATH/SSL defaults.
+        env = scanner_info[0].get("Config", {}).get("Env", [])
+        require(not any(e.split("=", 1)[0].startswith(("TRIVY_", "AWS_", "AZURE_", "GOOGLE_", "GITHUB_")) for e in env),
+                "Scanner image has unexpected credential/config environment")
+        (output_root / "scanner-inspect.json").write_bytes(inspected.stdout)
+        def descriptor(path):
+            return {"path": path.relative_to(base).as_posix(), "sha256": file_hash(path)}
+        probe_name = "cp-evidence-" + uuid.uuid4().hex[:12]
+        probe_start = datetime.now(timezone.utc).isoformat()
+        try:
+            version = subprocess.run(version_argv(probe_name), capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired as exc:
+            cleanup = record_timeout_cleanup(output_root / "scanner-version-timeout.json", probe_name,
+                                             version_argv(probe_name), probe_start, "30-second timeout")
+            raise EvidenceError(f"Scanner version probe timed out; {cleanup}; preserved {probe_name}") from exc
+        version_file = output_root / "scanner-version.log"
+        version_file.write_bytes(version.stdout + version.stderr)
+        probe_receipt = output_root / "scanner-probe-receipt.json"
+        probe_receipt.write_text(json.dumps({"container": probe_name, "argv": version_argv(probe_name),
+            "started_at": probe_start, "finished_at": datetime.now(timezone.utc).isoformat(),
+            "exit_code": version.returncode, "output_sha256": file_hash(version_file),
+            "inspection_sha256": file_hash(output_root / "scanner-inspect.json")}, indent=2), encoding="utf-8")
+        provenance = {"inspection": descriptor(output_root / "scanner-inspect.json"),
+            "version_output": descriptor(version_file), "receipt": descriptor(probe_receipt)}
+        scanner_provenance(base, {**bundle, "scanner_provenance": provenance}, datetime.now(timezone.utc))
+        bundle["scanner_provenance"] = provenance
+        for entry in bundle["images"]:
+            require(shutil.disk_usage(base).free >= 4 * 1024**3, "Free disk fell below 4 GiB")
+            output = output_root / entry["role"]
+            output.mkdir()
+            entry["outputs"], entry["receipts"] = {}, {}
+            for stage in ("raw", "gate", "sbom"):
+                name = "cp-evidence-" + uuid.uuid4().hex[:12]
+                argv = docker_argv(base, entry, bundle, output, stage, name)
+                started = datetime.now(timezone.utc).isoformat()
+                try:
+                    result = subprocess.run(argv, capture_output=True, timeout=1260)
+                except subprocess.TimeoutExpired as exc:
+                    # Stop only this runner's exact named scanner, retain it and all
+                    # files for diagnosis; never prune/remove unrelated resources.
+                    cleanup = record_timeout_cleanup(output / (stage + ".timeout.json"), name,
+                                                     argv, started, "1260-second timeout")
+                    raise EvidenceError(f"Scanner timed out; {cleanup}; preserved {name}") from exc
+                finished = datetime.now(timezone.utc).isoformat()
+                (output / (stage + ".log")).write_bytes(result.stdout + result.stderr)
+                output_file = output / (stage + ".json")
+                if output_file.is_file():
+                    entry["outputs"][stage] = descriptor(output_file)
+                receipt = {"schema_version": 1, "revision": revision, "role": entry["role"], "stage": stage,
+                           "attempt_id": bundle["execution"]["attempt_id"],
+                           "scanner": bundle["scanner"], "argv": trivy_args(stage), "docker_argv": argv,
+                           "scanner_provenance_sha256": json_hash(bundle["scanner_provenance"]),
+                           "container": name, "isolation": ISOLATION, "started_at": started, "finished_at": finished,
+                           "exit_code": result.returncode, "archive_sha256": entry["archive"]["sha256"],
+                           "database_sha256": db_hash, "output_sha256": entry["outputs"].get(stage, {}).get("sha256"),
+                           "raw_sha256": entry["outputs"].get("raw", {}).get("sha256")}
+                receipt_file = output / (stage + "-receipt.json")
+                receipt_file.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+                entry["receipts"][stage] = descriptor(receipt_file)
+                # Persist partial evidence, never print it as a passing bundle.
+                bundle_identity = update_owned_bundle(bundle_output, bundle, bundle_identity)
+                require(result.returncode == 0, f"{entry['role']} {stage} exited {result.returncode}; evidence preserved")
+                require(output_file.is_file(), "Scanner succeeded without expected output")
+            database_evidence(base, bundle["databases"], datetime.now(timezone.utc), 24)
+        bundle["execution"].update(status="complete", finished_at=datetime.now(timezone.utc).isoformat())
+        bundle_identity = update_owned_bundle(bundle_output, bundle, bundle_identity)
+        return verify_bundle(root, bundle_output, revision)
+    except BaseException as exc:
+        # This terminates the adapter attempt, not necessarily its container.
+        # Timeout cleanup has its own independently inspected state receipt.
+        bundle["execution"].update(
+            status="failed" if isinstance(exc, Exception) else "interrupted",
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            error_type=type(exc).__name__,
+        )
+        try:
+            update_owned_bundle(bundle_output, bundle, bundle_identity)
+        except Exception as recording_error:
+            # Do not replace the primary failure or overwrite a replaced file.
+            # Messages/stderr may contain secrets and are intentionally absent.
+            note = f"Execution status could not be saved: {type(recording_error).__name__}"
+            exc.add_note(note)
             try:
-                result = subprocess.run(argv, capture_output=True, timeout=1260)
-            except subprocess.TimeoutExpired as exc:
-                # Stop only this runner's exact named scanner, retain it and all
-                # files for diagnosis; never prune/remove unrelated resources.
-                cleanup = record_timeout_cleanup(output / (stage + ".timeout.json"), name,
-                                                 argv, started, "1260-second timeout")
-                raise EvidenceError(f"Scanner timed out; {cleanup}; preserved {name}") from exc
-            finished = datetime.now(timezone.utc).isoformat()
-            (output / (stage + ".log")).write_bytes(result.stdout + result.stderr)
-            output_file = output / (stage + ".json")
-            if output_file.is_file():
-                entry["outputs"][stage] = descriptor(output_file)
-            receipt = {"schema_version": 1, "revision": revision, "role": entry["role"], "stage": stage,
-                       "attempt_id": bundle["execution"]["attempt_id"],
-                       "scanner": bundle["scanner"], "argv": trivy_args(stage), "docker_argv": argv,
-                       "scanner_provenance_sha256": json_hash(bundle["scanner_provenance"]),
-                       "container": name, "isolation": ISOLATION, "started_at": started, "finished_at": finished,
-                       "exit_code": result.returncode, "archive_sha256": entry["archive"]["sha256"],
-                       "database_sha256": db_hash, "output_sha256": entry["outputs"].get(stage, {}).get("sha256"),
-                       "raw_sha256": entry["outputs"].get("raw", {}).get("sha256")}
-            receipt_file = output / (stage + "-receipt.json")
-            receipt_file.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-            entry["receipts"][stage] = descriptor(receipt_file)
-            # Persist partial evidence, never print it as a passing bundle.
-            bundle_identity = update_owned_bundle(bundle_output, bundle, bundle_identity)
-            require(result.returncode == 0, f"{entry['role']} {stage} exited {result.returncode}; evidence preserved")
-            require(output_file.is_file(), "Scanner succeeded without expected output")
-        database_evidence(base, bundle["databases"], datetime.now(timezone.utc), 24)
-    bundle["execution"].update(status="complete", finished_at=datetime.now(timezone.utc).isoformat())
-    update_owned_bundle(bundle_output, bundle, bundle_identity)
-    return verify_bundle(root, bundle_output, revision)
+                print(note, file=sys.stderr)
+            except (OSError, ValueError):
+                # Closed/broken diagnostic streams cannot mask the real failure.
+                pass
+        raise
 
 
 def main(argv=None):
