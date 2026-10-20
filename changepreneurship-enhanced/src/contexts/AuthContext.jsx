@@ -171,7 +171,7 @@ export const AuthProvider = ({ children }) => {
       config
     );
 
-    const result = await apiService.handleResponse(response, requestSession);
+    const result = await apiService.handleResponse(response, requestSession, config.method);
     if (result.status === 401) throw new Error("Session expired");
     return result;
   };

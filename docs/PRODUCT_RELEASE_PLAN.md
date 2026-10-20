@@ -31,6 +31,21 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## API response confirmation and toolchain audit — 2026-10-20
+
+The [response checkpoint](verification/2026-10-20-api-response-confirmation.md)
+repairs unreadable successful JSON responses being acknowledged as success.
+They now return an unconfirmed-result failure, without claiming rollback or
+automatically retrying. Bodyless HTTP semantics, current-session401 and existing
+rate/credit/status behavior stay supported. Expanded RED had13 failures/12
+passes; final selections pass69 focused,142 state/helper and228 page/source
+cases (overlapping), including actual action-rejection callback behavior.
+These are not browser/server/domain-receipt acceptance. The tool audit also
+found PowerShell7.6.5/CLI2.96.0 behind official stable7.6.7/2.102.0. Portable
+tool preparation awaits a separate human answer; no download/install or global
+setting change is inferred. Full release gates remain open; main stays separate
+and the recurring version heartbeat stays paused.
+
 ## Browser-storage failure resilience — 2026-10-20
 
 The [storage checkpoint](verification/2026-10-20-storage-failure-resilience.md)

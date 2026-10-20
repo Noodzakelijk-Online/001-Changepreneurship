@@ -114,12 +114,17 @@ class ApiService {
     return headers;
   }
 
-  async handleResponse(response, requestSession = this.captureSession()) {
+  async handleResponse(response, requestSession = this.captureSession(), requestMethod = 'GET') {
     let data = null;
-    try {
-      data = await response.json();
-    } catch {
-      // ignore parse errors
+    let unreadableBody = false;
+    const bodyless = [204, 205, 304].includes(response.status)
+      || (typeof requestMethod === 'string' && requestMethod.toUpperCase() === 'HEAD');
+    if (!bodyless) {
+      try {
+        data = await response.json();
+      } catch {
+        unreadableBody = true;
+      }
     }
 
     // Flatten standard API responses that wrap payloads in a `data` property
@@ -193,6 +198,17 @@ class ApiService {
       }
       return failure;
     }
+    if (unreadableBody) {
+      // The server may already have committed a mutation. Do not acknowledge
+      // unreadable JSON, claim rollback, retry, or expose parser/body details.
+      return {
+        success: false,
+        status: response.status,
+        code: 'INVALID_RESPONSE',
+        outcomeUnconfirmed: true,
+        error: 'The server response could not be confirmed. Check the result before retrying.',
+      };
+    }
     return { success: true, data: resultData };
   }
 
@@ -208,7 +224,7 @@ class ApiService {
           callerHeaders,
         ),
       });
-      return await this.handleResponse(response, requestSession);
+      return await this.handleResponse(response, requestSession, requestOptions.method);
     } catch (error) {
       return { success: false, error: error.message };
     }
