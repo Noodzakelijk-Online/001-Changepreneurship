@@ -1,5 +1,3 @@
-
-
 # Deployment target
 
 Hetzner is the target for production deployment. New production deployments must be prepared for Hetzner. Existing external hosting or public-tunnel use must be inventoried and migrated to Hetzner before being retired; do not claim a migration or cutover until the running service, data, secrets, security controls, backups, and rollback path have been verified.
