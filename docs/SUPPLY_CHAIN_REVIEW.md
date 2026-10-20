@@ -57,9 +57,12 @@ License/SBOM `31232727899` both passed their locked dependency audits.
 - The frontend's complete development dependency graph initially reported 25
   advisories. The dated remediated lockfile reported **0 vulnerabilities** in
   both the production and complete development graphs.
-- The backend runtime and test graphs now resolve through the same universal
-  Python 3.12 constraints file. The reviewed `Flask-Limiter==3.9.2` release is
-  wheel-backed, so the compliance inventory can retain its binary-only gate.
+- The backend runtime and test graphs resolve through the same universal Python
+  3.12 constraints file. The current local candidate uses
+  `Flask-Limiter==4.1.1`; its application tests and binary-only runtime package
+  installation passed in an isolated Python 3.12 container. Exact-head hosted
+  CI is currently unavailable, and the historical compliance-artifact results
+  below do not cover this dependency revision.
 
 ## Historical Partial Container Verification
 

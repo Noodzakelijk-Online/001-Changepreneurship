@@ -778,7 +778,7 @@ def test_compliance_gate_uses_wheel_backed_python_and_audits_all_lockfiles():
         1,
     )[1].split('      - name: Generate artifacts and enforce license policy', 1)[0]
 
-    assert 'Flask-Limiter==3.9.2' in requirements.splitlines()
+    assert 'Flask-Limiter==4.1.1' in requirements.splitlines()
     assert 'Flask-Limiter==3.9.0' not in requirements
     assert '--only-binary=:all:' in workflow
     assert 'pip==26.2.1' in workflow

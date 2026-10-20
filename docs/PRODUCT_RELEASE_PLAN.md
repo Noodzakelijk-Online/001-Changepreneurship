@@ -4,6 +4,26 @@ Updated 2026-10-20: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
+## Dependency branch consolidation — 2026-10-20
+
+Dependabot PRs #122–#125 were reviewed and their exact pins were integrated in
+the inspection candidate: cffi 2.1.1, tzdata 2026.5 (Windows only),
+Flask-Limiter 4.1.1, and Groq 1.7.0. PR #126 is redundant because psycopg2
+2.9.13 is already pinned on inspection. The lock was regenerated with `uv pip
+compile` from the runtime and test requirements for universal Python 3.12
+compatibility; `limits` moved to 5.8.0 as required by Flask-Limiter 4.1.1.
+
+The exact binary-only requirements/constraints install succeeded in an
+isolated Python 3.12.13 Linux container. A broad dependency-sensitive suite
+passed **350 tests** before lock regeneration, then **385 tests** with the
+regenerated lock; seven additional deployment-config checks could not run
+because this app-runtime container has no Docker, Node, or Git CLI. These are
+environment limitations, not code passes. GitHub Actions for these PRs and the
+inspection push fail every job before its first step and provide no logs, so
+hosted CI remains unavailable. `main` was not changed. The source PRs will be
+closed as superseded after the consolidated commit is pushed, with their exact
+heads archived under recoverable tags.
+
 ## Inspection readiness update — 2026-10-20
 
 The latest local candidate adds keyed assessment-source fingerprints to the
@@ -21,12 +41,11 @@ earlier; generated build output is not part of this working diff. Hosted CI,
 PostgreSQL upgrade/restore, deployment, and founder acceptance remain
 unverified.
 
-Before this candidate is pushed, remote `inspection` is at
-`6eef72b81a2f0f2c12ecc71aaf17867d53743e48`; `main` is at
-`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8` and is untouched. Open PRs #122–#126
-are Dependabot updates targeting `main`; they are being kept separate from
-inspection work. Issue #119 remains open pending review of the
-provenance/preservation implementation and operational acceptance.
+At readiness-update preparation, remote `inspection` was at
+`6eef72b81a2f0f2c12ecc71aaf17867d53743e48`; `main` was at
+`693a1cd64bcd1a239bdbb655fac19c81fa63fbc8` and was untouched. Issue #119
+remains open pending review of the provenance/preservation implementation and
+operational acceptance.
 
 ## Branch consolidation refresh — 2026-10-20
 

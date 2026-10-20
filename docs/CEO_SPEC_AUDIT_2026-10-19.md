@@ -295,6 +295,21 @@ Before push, the remote inspection head is
 updates targeting `main`, intentionally separate from this inspection change.
 Issue #119 remains open pending review and acceptance.
 
+## Dependency branch consolidation — 2026-10-20
+
+Dependabot PRs #122–#125 contain only dependency pins plus deployment-target
+wording already represented on inspection. Their pins (cffi 2.1.1, tzdata
+2026.5 for Windows, Flask-Limiter 4.1.1, and Groq 1.7.0) are incorporated in
+the candidate; PR #126's psycopg2 2.9.13 is already present and is redundant.
+The Python 3.12 universal constraints were regenerated from both requirement
+files. A wheel-only install succeeded. The broad dependency-sensitive local
+suite had **350 passed** before regeneration and **385 passed** against the
+regenerated lock; seven deployment-config checks require Docker, Node, or Git
+executables absent from the app-runtime test container. GitHub Actions jobs
+fail before any step and have no logs. This local evidence does not substitute
+for hosted CI, a current full suite, container image acceptance, or production
+acceptance. `main` remains separate and unchanged.
+
 ## Prior follow-up verification — 2026-10-20
 
 At inspection commit `a3e5b970fe9e9d51f95eb987c3b0213c8df79f5e`, the PDF
