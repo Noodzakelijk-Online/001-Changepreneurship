@@ -567,12 +567,15 @@ def _locked_settled_compensation_state(
     locked_owner = locked_owners[0] if locked_owners else None
     entry = (
         CreditLedgerEntry.query
+        .populate_existing()
         .filter_by(id=entry_id, user_id=user_id)
         .first()
     )
     if locked_owner is not None and locked_owner.password_hash == 'DELETED':
         if entry is None:
             return _SettledCompensationOutcome.ERASED
+        return _SettledCompensationOutcome.UNRESOLVED
+    if not credit_service.registered_execution_allows_transition(entry_id, user_id):
         return _SettledCompensationOutcome.UNRESOLVED
     if entry is not None and entry.status == STATUS_REFUNDED:
         return _SettledCompensationOutcome.REFUNDED
@@ -657,6 +660,9 @@ def _refunded_usage_receipt(entry_id: int, user_id: int) -> dict | None:
     if entry is None:
         return None
     db.session.refresh(entry)
+    if (entry.status != STATUS_REFUNDED
+            or not credit_service.registered_execution_allows_transition(entry_id, user_id)):
+        return None
     receipt = entry.to_dict()
     receipt['description'] = AI_INSIGHTS_CREDIT_DESCRIPTION
     receipt.pop('reconciliation_result_digest', None)
@@ -1117,6 +1123,9 @@ def get_insights_report():
                 'ai_insights_report',
                 attempt_key,
             )
+        except credit_service.UnresolvedAIExecution:
+            _rollback_failed_reconciliation_lookup()
+            return _manual_billing_reconciliation_failure()
         except Exception as exc:
             logger.error(
                 "[InsightsReport] attempt reconciliation lookup failed "
@@ -1253,6 +1262,9 @@ def get_insights_report():
                             attempt_key,
                         )
                     )
+                except credit_service.UnresolvedAIExecution:
+                    _rollback_failed_reconciliation_lookup()
+                    return _manual_billing_reconciliation_failure()
                 except Exception as exc:
                     logger.error(
                         "[InsightsReport] locked reconciliation lookup failed "

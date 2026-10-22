@@ -109,12 +109,17 @@ implement child cancellation, absolute phase/lock/cleanup budgets, typed
 uncertainty through both refund paths, status/recovery endpoints, UI waiting/
 refresh behavior or operator reconciliation.
 
-Legacy financial helpers are not yet execution-aware: a test deliberately
+At this foundation checkpoint, legacy financial helpers were not execution-aware: a test deliberately
 refunds/re-reserves through them and proves registry admission remains blocked,
 **not** prevention of duplicate financial reservations. The complete controller
 must check durable state before charging and preserve uncertain raw reservations
 through settlement/publication/recovery. Do not expose the trusted exit hook
 as user-provided proof or infer stop/refund/retry/erasure from lease expiry.
+
+The subsequent [financial-fencing increment](2026-10-23-ai-execution-financial-fencing.md)
+supersedes that helper gap with42 focused passing PostgreSQL checks, including
+owner-locked charge/reuse, guarded financial transitions and retained-object
+financial regressions. Native execution and status/UI integration remain open.
 
 Retention/reconciliation policy, native+PG cancellation integration, all full
 migration/backup/browser/security/image/provider/operator release gates and main

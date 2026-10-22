@@ -77,6 +77,17 @@ tests; the synchronous provider route still does not register executions.
 Controller/budget/refund/status-UI/reconciliation integration is next, not main
 promotion or deployment. All broader release gates remain open.
 
+The [registered-execution financial follow-up](verification/2026-10-23-ai-execution-financial-fencing.md)
+now prevents pending/UNKNOWN executions from escaping through financial helpers,
+even after an externally refunded old ledger. It guards charge/reuse/refund,
+settlement, publication markers and compensation shortcuts without introducing
+a committing registry call inside credit locks. Actual retained-object tests
+also reproduce and repair refunded-marker revival and lost account-credit
+updates. Final serial selection:40 registry/financial tests plus the two existing
+concurrent privacy controls pass (42 total); explicit RED evidence precedes
+both repairs. No synchronous SDK registration/controller, absolute deadline,
+waiting UI, full release acceptance, main promotion or deployment is claimed.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

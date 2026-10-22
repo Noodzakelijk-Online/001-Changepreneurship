@@ -17,8 +17,10 @@ import hashlib
 import math
 import time
 from typing import Optional
+from sqlalchemy import or_
 from src.utils.exact_amount import exact_amount, public_amount
 
+from src.models.ai_execution import AIExecution
 from src.models.assessment import db, User, lock_user_rows_for_update
 from src.models.credits import (
     AI_INSIGHTS_ATTEMPT_PREFIX, CHECKOUT_STATUS_CREDITED,
@@ -39,6 +41,49 @@ _ATTEMPT_RECONCILIATION_PREFIX = (
 )
 _MAX_ATTEMPT_PUBLICATION_LEASE_SECONDS = 600
 _MAX_RAW_ATTEMPT_IN_PROGRESS_SECONDS = 180
+
+
+class UnresolvedAIExecution(RuntimeError):
+    """A recovery hint cannot authorize an unresolved registered execution."""
+
+
+def registered_execution_allows_transition(entry_id: int, user_id: int, *, require_success: bool = False) -> bool:
+    """Non-committing policy; mutators must already hold the canonical User lock.
+
+    Scalar reads bypass retained ORM state. An unregistered legacy receipt
+    retains its existing policy. Local exit is not remote cancellation, and a
+    REFUNDED ledger row cannot override uncertain execution evidence.
+    """
+    execution = db.session.query(
+        AIExecution.local_state, AIExecution.local_exit_confirmed_at,
+        AIExecution.provider_outcome,
+    ).filter_by(reservation_id=entry_id, user_id=user_id).first()
+    if execution is None:
+        return True
+    return (execution.local_state == 'EXIT_CONFIRMED'
+        and execution.local_exit_confirmed_at is not None
+        and execution.provider_outcome in (
+            ('SUCCEEDED',) if require_success else ('NOT_DISPATCHED', 'SUCCEEDED', 'REJECTED')))
+
+
+def _unresolved_registered_execution(user_id: int):
+    """Owner-wide, independent of ledger status; caller retains its User lock."""
+    return db.session.query(AIExecution.reservation_id).filter(
+        AIExecution.user_id == user_id,
+        or_(AIExecution.local_exit_confirmed_at.is_(None),
+            AIExecution.provider_outcome == 'UNKNOWN'),
+    ).order_by(AIExecution.id).first()
+
+
+def _execution_reconciliation_block(account, user_id, action_type, required=0):
+    if action_type != 'ai_insights_report':
+        return None
+    execution = _unresolved_registered_execution(user_id)
+    if execution is None:
+        return None
+    return {'error': 'ACTION_MANUAL_RECONCILIATION_REQUIRED',
+        'balance': public_amount(account.balance), 'required': public_amount(required),
+        'pending_entry_id': execution.reservation_id}
 
 
 def _lock_available_owner(user_id: int) -> bool:
@@ -192,6 +237,7 @@ def get_reconciliation_attempt(
     reconciliation_prefix = _attempt_reconciliation_prefix(attempt_key)
     entry = (
         CreditLedgerEntry.query
+        .populate_existing()
         .filter_by(
             user_id=user_id,
             action_type=action_type,
@@ -202,6 +248,8 @@ def get_reconciliation_attempt(
     )
     if entry is None:
         return None
+    if not registered_execution_allows_transition(entry.id, user_id, require_success=True):
+        raise UnresolvedAIExecution('Registered execution requires reconciliation')
     parsed_description = _parse_attempt_reconciliation_description(
         entry.description,
     )
@@ -225,7 +273,7 @@ def get_or_create_account(user_id: int, *, for_update: bool = False) -> CreditAc
     # The account row may not exist yet, so serialize first creation on the
     # stable owner row before checking the unique user_id account key.
     User.query.filter_by(id=user_id).with_for_update().first()
-    query = CreditAccount.query.filter_by(user_id=user_id)
+    query = CreditAccount.query.populate_existing().filter_by(user_id=user_id)
     if for_update:
         query = query.with_for_update()
     account = query.first()
@@ -321,9 +369,14 @@ def _reconcile_attempts_locked(
     if not isinstance(attempt_key, str) or not attempt_key or len(attempt_key) > 255:
         raise ValueError("Attempt key must be a non-empty string of at most 255 characters")
 
+    execution_block = _execution_reconciliation_block(account, user_id, action_type, required)
+    if execution_block is not None:
+        return execution_block
+
     reconciliation_prefix = _attempt_reconciliation_prefix(attempt_key)
     unresolved_attempts = (
         CreditLedgerEntry.query
+        .populate_existing()
         .filter_by(
             user_id=user_id,
             account_id=account.id,
@@ -445,6 +498,7 @@ def reconcile_attempts_before_reuse(
         return {'error': 'ACCOUNT_UNAVAILABLE'}
     account = (
         CreditAccount.query
+        .populate_existing()
         .filter_by(user_id=user_id)
         .with_for_update()
         .first()
@@ -500,6 +554,13 @@ def charge(
     markup_multiplier = current_multiplier
     account = get_or_create_account(user_id, for_update=True)
     credits_needed = billed_credits_for(actual_cost_eur, markup_multiplier)
+
+    # This check and the reservation deduction share the stable User lock.
+    # It also covers callers without attempt_key and zero-cost AI actions.
+    execution_block = _execution_reconciliation_block(account, user_id, action_type, credits_needed)
+    if execution_block is not None:
+        db.session.commit()
+        return False, execution_block
 
     if attempt_key is not None:
         blocked = _reconcile_attempts_locked(
@@ -583,6 +644,7 @@ def resolve_attempt(
         return False
     account = (
         CreditAccount.query
+        .populate_existing()
         .filter_by(user_id=user_id)
         .with_for_update()
         .first()
@@ -592,6 +654,7 @@ def resolve_attempt(
         return False
     entry = (
         CreditLedgerEntry.query
+        .populate_existing()
         .filter_by(
             id=entry_id,
             user_id=user_id,
@@ -615,7 +678,16 @@ def resolve_attempt(
         entry is None
         or entry.status != STATUS_CHARGED
         or not description_matches
+        or not registered_execution_allows_transition(entry_id, user_id, require_success=True)
     ):
+        db.session.rollback()
+        return False
+    # Registered executions cannot use the legacy raw-key shortcut: successful
+    # SDK completion alone is not actual metering settlement/publication.
+    registered = db.session.query(AIExecution.id).filter_by(
+        reservation_id=entry_id, user_id=user_id).first() is not None
+    if registered and (reconciliation_result_digest is None
+            or _parse_attempt_reconciliation_description(entry.description) is None):
         db.session.rollback()
         return False
     entry.description = description
@@ -648,6 +720,7 @@ def renew_attempt_publication_lease(
         return False
     account = (
         CreditAccount.query
+        .populate_existing()
         .filter_by(user_id=user_id)
         .with_for_update()
         .first()
@@ -657,6 +730,7 @@ def renew_attempt_publication_lease(
         return False
     entry = (
         CreditLedgerEntry.query
+        .populate_existing()
         .filter_by(
             id=entry_id,
             user_id=user_id,
@@ -679,6 +753,7 @@ def renew_attempt_publication_lease(
         or not _publication_lease_is_live(parsed_description[2])
         or parsed_description[0] != expected_attempt_digest
         or parsed_description[1] != reconciliation_result_digest
+        or not registered_execution_allows_transition(entry_id, user_id, require_success=True)
     ):
         db.session.rollback()
         return False
@@ -704,6 +779,7 @@ def relinquish_attempt_publication_lease(
         return False
     account = (
         CreditAccount.query
+        .populate_existing()
         .filter_by(user_id=user_id)
         .with_for_update()
         .first()
@@ -713,6 +789,7 @@ def relinquish_attempt_publication_lease(
         return False
     entry = (
         CreditLedgerEntry.query
+        .populate_existing()
         .filter_by(
             id=entry_id,
             user_id=user_id,
@@ -734,6 +811,7 @@ def relinquish_attempt_publication_lease(
         or parsed_description[2] is None
         or parsed_description[0] != expected_attempt_digest
         or parsed_description[1] != reconciliation_result_digest
+        or not registered_execution_allows_transition(entry_id, user_id, require_success=True)
     ):
         db.session.rollback()
         return False
@@ -779,10 +857,17 @@ def settle_quote(
     if not _lock_available_owner(user_id):
         db.session.rollback()
         return None
-    account = CreditAccount.query.filter_by(id=entry.account_id).with_for_update().first()
+    account = CreditAccount.query.populate_existing().filter_by(id=entry.account_id).with_for_update().first()
     # The entry was read before the account lock so another settlement/refund
     # may have changed it while we waited. Refresh and validate only now.
     db.session.refresh(entry)
+    if not registered_execution_allows_transition(entry_id, user_id, require_success=True):
+        db.session.rollback()
+        return None
+    if (reconciliation_attempt_key is None and db.session.query(AIExecution.id)
+            .filter_by(reservation_id=entry_id, user_id=user_id).first() is not None):
+        db.session.rollback()
+        return None
     if account:
         _roll_monthly_cycle(account)
     if entry.status != STATUS_CHARGED:
@@ -1128,10 +1213,13 @@ def refund(entry_id: int, user_id: int) -> bool:
     if not _lock_available_owner(user_id):
         db.session.rollback()
         return False
-    account = CreditAccount.query.filter_by(id=entry.account_id).with_for_update().first()
+    account = CreditAccount.query.populate_existing().filter_by(id=entry.account_id).with_for_update().first()
     # Re-read the mutable receipt state after obtaining the shared account lock
     # so concurrent refunds cannot both credit the same charged entry.
     db.session.refresh(entry)
+    if not registered_execution_allows_transition(entry_id, user_id):
+        db.session.rollback()
+        return False
     if account:
         _roll_monthly_cycle(account)
     if entry.status != STATUS_CHARGED:
@@ -1153,4 +1241,5 @@ def is_refund_confirmed(entry_id: int, user_id: int) -> bool:
     if not entry:
         return False
     db.session.refresh(entry)
-    return entry.status == STATUS_REFUNDED
+    return (entry.status == STATUS_REFUNDED
+        and registered_execution_allows_transition(entry_id, user_id))
