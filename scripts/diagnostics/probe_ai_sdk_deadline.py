@@ -32,7 +32,7 @@ def payload():
 
 
 @contextmanager
-def local_server(drip=False, *, status=200, stall=False, requests=None):
+def local_server(drip=False, *, status=200, stall=False, requests=None, stall_seconds=2):
     started = threading.Event()
     stopped = threading.Event()
 
@@ -54,7 +54,7 @@ def local_server(drip=False, *, status=200, stall=False, requests=None):
                 if stall:
                     # Headers have arrived, but no body byte arrives within
                     # the diagnostic's unchanged per-I/O timeout.
-                    stopped.wait(2)
+                    stopped.wait(stall_seconds)
                     return
                 for offset in range(0, len(body), 20 if drip else len(body)):
                     if stopped.is_set():

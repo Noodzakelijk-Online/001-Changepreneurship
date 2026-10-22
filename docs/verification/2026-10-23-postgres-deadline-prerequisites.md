@@ -1,6 +1,7 @@
 # PostgreSQL deadline prerequisites — 2026-10-23
 
-Status: **six targeted controls pass; hard AI deadline remains unfinished**.
+Status: **six targeted PostgreSQL controls pass; native worker-lifetime
+candidate exercised on Windows/Linux; hard AI deadline remains unfinished**.
 The earlier RAM blocker was absent on resumption. No production timeout,
 provider executor, refund policy, database schema or deployment changed.
 
@@ -98,7 +99,7 @@ The version heartbeat remains paused by Robert's decision.
 
 Retaining credits does not stop a live child carrying a copied prompt/key.
 The worker-lifetime/owner-lock ordering, typed uncertain outcomes through both
-generic refund paths, native parent-death tests and one absolute operation
+generic refund paths and one absolute operation
 budget across Redis/DB/network/settlement remain unfinished. No exception-only
 rollback handler or direct-SDK fallback was activated.
 
@@ -108,3 +109,86 @@ remote cancellation, or establish production readiness. Exact-head CI for the
 pre-change head was reread: jobs had zero steps; the inspected annotation still
 reports the GitHub billing/spending restriction. No rerun or billing change was
 requested. Main/inspection remain unpromoted; no deployment occurred.
+
+## Native worker-lifetime candidate — same-day follow-up
+
+`scripts/diagnostics/probe_ai_worker_lifetime.py` is a diagnostic, **not a
+production executor**. It runs the real Groq1.7.0/HTTPX0.28.1 SDK against a
+stalled loopback HTTP endpoint, with synthetic prompt/key data and retries
+disabled. It imports no application, database or Redis code. The following
+three cases ran serially on native Windows and native Linux/Python3.15.0:
+
+| Probe mode | Windows | Linux | Direct observation |
+| --- | --- | --- | --- |
+| `--guard none` | Expected RED, exit1 | Expected RED, exit1 | One SDK POST; child still alive after supervisor hard-kill and1s exit wait |
+| `--guard kernel` | exit0 | exit0 | One SDK POST; child exit confirmed after supervisor hard-kill |
+| `--guard kernel --deny` | exit0 | exit0 | Guard refusal before synthetic data admission; no SDK contact; child exit confirmed |
+
+The observer acquires an identity-stable Windows process handle or Linux pidfd
+before acknowledging ownership. The supervisor retains its bootstrap child
+until that acknowledgement; only then can guard setup and data admission
+proceed. This handshake repairs an ownership race identified during read-only
+review of the diagnostic. Every final case confirmed process cleanup, including
+the deliberately failing unguarded case, whose orphan was explicitly terminated
+through the observer-owned handle. Passing cases also confirmed HTTP fixture
+cleanup. No numeric-PID kill fallback is used.
+
+The Windows candidate uses an unnamed, non-inheritable Job handle with
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, assigned before admission, without
+breakaway flags. The denial probe injects rejected job assignment using an
+invalid process handle; it does not prove every Windows API failure path.
+See Microsoft's [Job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects),
+[assignment requirements](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-assignprocesstojobobject)
+and [limit structure](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information).
+
+The Linux candidate arms `PR_SET_PDEATHSIG`/SIGKILL and checks its expected parent
+before admission. Its denial probe injects a parent-identity mismatch, not a
+failed `prctl` syscall. This guard concerns the creating parent thread, is not
+inherited across fork, and is not arbitrary descendant containment; see
+[Linux PR_SET_PDEATHSIG](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html).
+The pidfd confirms exit, not reaping; container `--init` handles orphan
+collection in this fixture. Forwarded diagnostic `PYTHONPATH` also means this
+is not interpreter isolation.
+
+Linux ran in one cached SDK-only image
+`sha256:b6d10bbccf83ca228ead9db1c75b961b2bf8fcd7e2fccc298e6f5fb0c97fc0ff`,
+with network disabled, read-only root, nonroot user, dropped capabilities,
+no-new-privileges,256MiB/no-swap,1CPU,64 PIDs and32MiB tmpfs. Only the diagnostic
+directory was mounted read-only. The serial driver checked expected exits1/0/0;
+container exit0 means those observations matched, **not that the deadline is
+fixed**. Post-run inspection found exited/OOMKilled=false and no active PID.
+
+The earlier Windows SDK virtual environment referenced a missing base executable.
+An isolated temporary CPython3.15.0 was prepared with
+[uv0.13.5](https://github.com/astral-sh/uv/releases/tag/0.13.5), without registry,
+global PATH or system-install changes. The exact existing SDK wheels were reused
+via child-process-only `PYTHONPATH`; this did not restore the full application
+environment. The uv publisher archive SHA-256 was checked as
+`a38b8d1902b7cfbc76b423ba1bb456f623f42064cdc72628b6075b89afd1019a`.
+
+The shared loopback helper gained an optional stall duration, retaining its
+existing2s default. Its two existing real-SDK HTTP500/stalled-body controls
+were rerun on Windows: **2 passed in1.248s**, with one POST, no hidden retry and
+closed transport. The full seven-case deadline diagnostic was not rerun;
+its previously documented hard-deadline failures remain open.
+
+Final raw diagnostic source SHA-256:
+
+- Lifetime probe: `1c910de68e84aaa9775a5ee7edf46893a8c19565e495269de84673e89ad733c5`.
+- Shared SDK helper: `1137b1c92f6cb3cfabcb0a2c79c683c67563d6da4d561a8bd84c8b2bef3764a0`.
+
+Raw reports remain outside Git; final log SHA-256:
+
+- Windows unguarded: `d39b9fb1fe5d4e0236af5a7c24501dada4c3aeef198edae692f7f778132091f7`.
+- Windows guarded: `9d9a7efd2929110a7d3c7bd0f1702d78629a4fa759124ce5b4c2be4d34923a04`.
+- Windows denied: `429a04b214fcdf666c437a0b7f9b4d1f4ef779a0244aa9d958cfb1f36efd3f93`.
+- Linux serial driver: `cf408c60c48d891852ea7c337568311fdf5cf8ed319f6003e01cb9d045fe4607`.
+- Windows shared-helper regression: `294e54cf978c59284cc66438b9b27fe5fcf3217d2fe9efe162f168ebc75665a6`.
+
+Production `insights_report_service.py` stayed unchanged (raw SHA-256
+`c217c45c32c547035e5a06a6dbc9602eb0433b1d95434edf10765b12380a0cb0`).
+These observations do not prove remote cancellation, timeout-budget coverage,
+refund routing or atomic ordering between child death and PostgreSQL owner-lock
+release. **The next required proof combines kernel lifetime with real
+owner/consent-lock release and revocation ordering.** Do not activate a candidate
+that returns/rolls back/releases those locks while local child exit is uncertain.

@@ -43,6 +43,14 @@ privacy proof, full migration/backend/browser acceptance or main promotion.
 Current portable PowerShell/Git/GitHub CLI/Docker CLI were verified/prepared;
 the host Docker server remains unchanged and the version heartbeat stays paused.
 
+The same-day native lifetime follow-up in that checkpoint reproduces an actual
+SDK child surviving supervisor death without a guard, on Windows and Linux.
+The diagnostic-only Windows Job/Linux parent-death candidates confirm child
+exit after supervisor hard-kill; injected denial prevents SDK admission. Final
+serial runs also confirm cleanup, and two shared SDK-helper regressions pass.
+No production executor changed. Real PostgreSQL owner-lock release versus child
+death/consent-revocation ordering is the next proof, not an accepted repair.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted
