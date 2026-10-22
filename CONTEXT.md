@@ -4,6 +4,18 @@ The venture architecture connects a founder's decisions to the parts of the vent
 
 ## Language
 
+**Metered AI execution**:
+A particular authorized piece of AI work for a founder, distinct from its credit reservation, generated output and any later financial reconciliation. Recording that work began does not establish that an output was delivered.
+_Avoid_: Credit charge, completed report, guaranteed result
+
+**AI-work admission**:
+The authorization for a particular AI execution to begin using its approved inputs. Withdrawing consent denies future admission; it is distinct from establishing what happened to work already admitted.
+_Avoid_: Provider completion, permanent consent, payment approval
+
+**Local AI stop confirmation**:
+An observation that the local execution handling an admitted AI request has ended. It does not establish that a remote provider cancelled processing, erased transmitted data or reversed a charge.
+_Avoid_: Guaranteed remote cancellation, automatic refund, completed account erasure
+
 **Venture identity**:
 A founder-described working account of what an initiative is, the scope it intends to cover and what it leaves outside. It is distinct from the founder's platform account, a public brand claim and any legal entity or registration status.
 _Avoid_: Verified legal entity, registered business, launch authorization

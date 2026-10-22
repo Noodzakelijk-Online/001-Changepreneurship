@@ -3,7 +3,10 @@
 Status: **six targeted PostgreSQL controls pass; native worker-lifetime
 candidate exercised on Windows/Linux; hard AI deadline remains unfinished**.
 The earlier RAM blocker was absent on resumption. No production timeout,
-provider executor, refund policy, database schema or deployment changed.
+provider executor, refund policy, database schema or deployment changed in that
+initial diagnostic increment. The later [registry foundation](2026-10-23-ai-execution-registry-foundation.md)
+adds backend state/privacy guards and an unapplied migration, with separate
+12-case evidence; runtime cancellation and the full UI remain unfinished.
 
 ## Actual serial PostgreSQL checks
 
@@ -241,9 +244,10 @@ The SDK POST **preceded** revocation. This shows DB-fence loss does not imply
 guarded worker cancellation, not a new disclosure after revocation, remote
 cancellation failure or a production incident. It changes the next design step:
 transaction locks plus parent-death guards are insufficient on their own. See
-the [proposed durable-execution ADR](../adr/ADR-20261023-ai-execution-lifetime.md),
-which records technical requirements and the still-pending founder-facing
-privacy-workflow choice. No answer or production fix is assumed.
+the [execution-lifetime ADR](../adr/ADR-20261023-ai-execution-lifetime.md),
+which records technical requirements and Robert's subsequent explicit approval
+of the execution register/pending privacy workflow. That approval does not
+establish a production fix or completed API/UI integration.
 
 ### Reproduction binding and limits
 

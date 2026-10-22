@@ -72,6 +72,8 @@ def delete_account():
             'active_subscription',
             'deletion_operation_conflict',
             'pending_credit_checkout',
+            'ai_execution_stop_pending',
+            'ai_execution_reconciliation_pending',
         }
         code = receipt.get('code')
         if code == 'invalid_deletion_operation':

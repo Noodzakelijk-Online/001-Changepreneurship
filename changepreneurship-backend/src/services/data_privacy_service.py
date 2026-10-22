@@ -59,6 +59,7 @@ class DataPrivacyService:
     _SENSITIVE_EXPORT_COLUMN_NAMES = frozenset({
         'password', 'password_hash', 'token', 'session_token', 'access_token',
         'claim_token',
+        'executor_claim_hash', 'executor_incarnation', 'request_fingerprint',
         'refresh_token', 'auth_token', 'secret', 'client_secret', 'api_key',
         'credential', 'credentials',
         'checkout_key', 'checkout_intent_id', 'provider_charge_id',
@@ -698,6 +699,33 @@ class DataPrivacyService:
             response = self._receipt_response(existing_receipt)
             db.session.rollback()
             return response
+
+        from src.services.ai_execution_service import unresolved_execution_query
+        from src.models.data_consent_log import (
+            CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE, record_consent,
+        )
+
+        pending_execution = unresolved_execution_query(user_id).first()
+        if pending_execution is not None:
+            # Do not erase the only durable evidence while its local runtime
+            # disposition is unknown. Revocations and stop intents commit
+            # together, so returning pending cannot admit new AI work.
+            record_consent(user_id, CATEGORY_AI_PROCESSING, False,
+                           context={'source': 'account_erasure_pending_ai'})
+            record_consent(user_id, CATEGORY_SENSITIVE, False,
+                           context={'source': 'account_erasure_pending_ai'})
+            local_pending = pending_execution.local_exit_confirmed_at is None
+            db.session.commit()
+            return {
+                'receipt_id': None, 'is_complete': False,
+                'code': 'ai_execution_stop_pending' if local_pending else 'ai_execution_reconciliation_pending',
+                'error': ('Local AI work is stopping or awaiting confirmation. Account deletion is not complete.'
+                          if local_pending else
+                          'AI execution has stopped locally, but its provider or billing outcome still needs reconciliation. Account deletion is not complete.'),
+                'local_stop_pending': local_pending,
+                'reconciliation_pending': True,
+                'remote_cancellation_confirmed': False,
+            }
 
         session_tokens = list(
             db.session.scalars(

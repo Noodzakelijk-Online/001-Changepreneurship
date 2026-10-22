@@ -423,6 +423,7 @@ class CreditLedgerEntry(db.Model):
     """
     __tablename__ = 'credit_ledger_entry'
     __table_args__ = (
+        db.Index('uq_credit_ledger_entry_id_user', 'id', 'user_id', unique=True),
         db.Index(
             'ix_credit_ledger_entry_user_created_id',
             'user_id',

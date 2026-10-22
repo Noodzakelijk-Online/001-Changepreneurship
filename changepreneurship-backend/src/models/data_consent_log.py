@@ -305,4 +305,10 @@ def record_consent(
         consented_at=datetime.utcnow(),
     )
     db.session.add(record)
+    if not given and category in (CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE):
+        from src.services.ai_execution_service import request_stop_for_locked_owner
+
+        # The User row is already locked. Append stop intent atomically with
+        # revocation, without acquiring advisory locks in the reverse order.
+        request_stop_for_locked_owner(user_id)
     return record

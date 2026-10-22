@@ -1,6 +1,6 @@
 # ADR proposal: durable AI execution lifetime separate from database locks
 
-- Status: Proposed; diagnostic evidence only, no production implementation
+- Status: Direction approved by Robert; implementation and acceptance in progress
 - Date: 2026-10-23
 - Related: inspection-only draft PR #136; hard AI deadline release gate
 
@@ -59,26 +59,40 @@ These are design requirements, not a claim that a particular state machine or
 schema satisfies them. A pending durable marker alone cannot terminate copied
 data or prove remote cancellation.
 
-## Product/privacy decision still requested
+## Approved product/privacy direction
 
 Current consent revocation returns HTTP200 with `revoked`/`warnings` after its
 transaction commits (`src/routes/safety.py`). Account deletion returns its
 success receipt only after the complete purge commits (`src/routes/privacy.py`
 and `DataPrivacyService`). Those current contracts are unchanged.
 
-Robert was asked whether to introduce an explicit founder-facing workflow:
+Robert explicitly approved the following founder-facing direction on2026-10-23:
 record revocation and deny future AI admission immediately, separately show
 existing execution as stopping/pending, and report account erasure complete
-only after the required local-stop and purge evidence. **No answer is assumed.**
-The alternative is a design-only review without changed API/UI behavior.
+only after the required local-stop and purge evidence. The selected option was
+the execution register and clear pending status, not design-only review.
 Retention periods, reconciliation authority and treatment of remote work that
 already started are not selected by this proposal; legal/operator acceptance
 remains separate. No remote-cancellation promise is made.
 
-Technical fencing and honest failure handling can be prepared within the
-engineering scope. Do not silently convert a synchronous privacy API into an
-asynchronous completion promise, weaken successful-erasure conditions, or
-invent a retention/reconciliation policy.
+Implement technical fencing, honest uncertainty and the explicitly approved
+pending workflow without weakening successful-erasure conditions or inventing
+a retention/reconciliation policy. An approval is not implementation evidence;
+the acceptance gates below remain open.
+
+## First implementation increment
+
+The [registry foundation](../verification/2026-10-23-ai-execution-registry-foundation.md)
+implements payload-free identity/claims, strict raw-reservation ownership,
+admission/stop/unknown/local-exit bookkeeping, atomic consent stop intents and
+fail-closed erasure guards with12 passing focused PostgreSQL checks. Local exit
+does not erase UNKNOWN provider/billing evidence. A status race with retained
+ORM objects has explicit real-PG RED/GREEN evidence.
+
+The synchronous provider route is not registered yet; guarded native execution,
+request budgets, typed refund integration, status endpoints/UI and operator
+reconciliation remain open. Real cancellation or immediate withdrawal during
+legacy dispatch is not established by this increment.
 
 ## Required acceptance before activation
 

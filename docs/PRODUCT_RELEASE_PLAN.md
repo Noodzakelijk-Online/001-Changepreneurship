@@ -59,9 +59,23 @@ revoker, then explicitly releases the owner transaction before commit. The
 final serial driver matches expected exits1/0 and confirms cleanup/graceful DB
 shutdown; this is not a green privacy gate, route/credit/deletion acceptance or
 post-revocation disclosure proof. The [proposed execution-lifetime ADR](adr/ADR-20261023-ai-execution-lifetime.md)
-records the resulting durable-admission/uncertainty requirements. Robert was
-asked about the material pending-status privacy workflow; no answer or API/UI
-change is assumed. All other release/promotion gates remain open.
+records the resulting durable-admission/uncertainty requirements. Robert then
+explicitly approved an execution register and clear pending privacy status:
+revocation denies new AI work immediately; account erasure is complete only
+after confirmed local stop and full purge. Implementation/acceptance remains
+open; approval is not a claim of an API/UI change or a remote-cancellation
+guarantee. All other release/promotion gates remain open.
+
+The [first registry foundation](verification/2026-10-23-ai-execution-registry-foundation.md)
+now adds payload-free identity and claims, owner-bound raw-reservation admission,
+atomic registered-execution stop intent on revocation, and distinct409 deletion
+waiting states that retain local/provider/financial uncertainty. Ten new actual
+PG tests and the two unchanged concurrent privacy cases pass (12 total). A
+preloaded-status race has real RED/GREEN proof; no native execution or UI
+completion is claimed. The new schema revision is unapplied outside disposable
+tests; the synchronous provider route still does not register executions.
+Controller/budget/refund/status-UI/reconciliation integration is next, not main
+promotion or deployment. All broader release gates remain open.
 
 ## Approved real AI-deadline probes — 2026-10-20
 
