@@ -49,7 +49,19 @@ The diagnostic-only Windows Job/Linux parent-death candidates confirm child
 exit after supervisor hard-kill; injected denial prevents SDK admission. Final
 serial runs also confirm cleanup, and two shared SDK-helper regressions pass.
 No production executor changed. Real PostgreSQL owner-lock release versus child
-death/consent-revocation ordering is the next proof, not an accepted repair.
+death/consent-revocation ordering was subsequently probed below, not repaired.
+
+The new combined real-PG/guarded-SDK diagnostic now reproduces a distinct RED:
+terminating only the owner's exact disposable DB backend allows real consent
+revocation to commit while the OS supervisor and SDK child remain alive. A
+positive control confirms child exit, verifies the owner still blocks the
+revoker, then explicitly releases the owner transaction before commit. The
+final serial driver matches expected exits1/0 and confirms cleanup/graceful DB
+shutdown; this is not a green privacy gate, route/credit/deletion acceptance or
+post-revocation disclosure proof. The [proposed execution-lifetime ADR](adr/ADR-20261023-ai-execution-lifetime.md)
+records the resulting durable-admission/uncertainty requirements. Robert was
+asked about the material pending-status privacy workflow; no answer or API/UI
+change is assumed. All other release/promotion gates remain open.
 
 ## Approved real AI-deadline probes — 2026-10-20
 

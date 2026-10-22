@@ -189,6 +189,105 @@ Production `insights_report_service.py` stayed unchanged (raw SHA-256
 `c217c45c32c547035e5a06a6dbc9602eb0433b1d95434edf10765b12380a0cb0`).
 These observations do not prove remote cancellation, timeout-budget coverage,
 refund routing or atomic ordering between child death and PostgreSQL owner-lock
-release. **The next required proof combines kernel lifetime with real
-owner/consent-lock release and revocation ordering.** Do not activate a candidate
-that returns/rolls back/releases those locks while local child exit is uncertain.
+release. The follow-up below exercises that missing interaction. Do not activate
+a candidate that treats database-lock release as proof of local child exit.
+
+## PostgreSQL fence loss versus guarded SDK lifetime
+
+`scripts/diagnostics/probe_ai_worker_pg_boundary.py` combines the real
+`_lock_metered_ai_dispatch` owner/consent boundary and `record_consent` with the
+kernel-guarded native SDK diagnostic. This is actual-function interaction with
+synthetic data, **not full route, credit, settlement or deletion acceptance**.
+
+The Linux supervisor holds the actual PostgreSQL transaction/advisory/User-row
+locks while its guarded network-only child makes one loopback SDK POST and
+waits for a body. A separate revocation session then calls real consent code.
+The observer verifies that `pg_blocking_pids(revoker_pid)` contains the recorded
+owner backend as a blocker, rather than accepting an unrelated lock waiter.
+
+| Case | Required observation | Final result |
+| --- | --- | --- |
+| `--case db-disconnect` | Terminate only the identified disposable owner DB backend; test whether its guarded SDK child exits before committed revocation | **RED**, expected exit1: revocation committed while OS supervisor and SDK child both remained alive |
+| `--case orderly-cleanup` | Confirm worker exit; prove owner is still blocking revocation; explicitly roll back owner transaction; observe committed revocation | exit0; the required explicit ordering was observed |
+
+The RED assertion is `SDK child outlived committed consent revocation`, emitted
+as the fixed structured error type `SDKChildOutlivedRevocation` in the final
+revision. It reproduces in the first correctly bootstrapped run and subsequent
+serial runs, including the exact final source.
+The final serial driver requires the exact outcome event, one SDK POST,
+confirmed process/mutator cleanup and the specific structured RED type, not merely
+any exit1. Its aggregate exit0 means expected RED/GREEN observations matched;
+**the production privacy/deadline gate remains red**.
+
+Only the exact fixture backend may be terminated: database/user, unique
+application name, PID and `backend_start` must match, and observer/revoker PIDs
+are excluded. The script refuses any URL other than the explicit disposable
+Linux loopback fixture and requires a separate fixture-confirmation flag.
+It does not terminate PostgreSQL globally or mutate an existing database.
+The network child receives the existing reduced environment, not the DB URL.
+See PostgreSQL's [backend termination](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADMIN-SIGNAL)
+and [blocking PID inspection](https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-INFO-SESSION).
+
+Fresh sessions verify persisted consent after commit. Stable pidfd exit checks
+and explicit parent cleanup precede joining the mutator. Final process/mutator
+cleanup was confirmed in both cases; the positive case also emits explicit HTTP
+cleanup. The RED case unwinds the HTTP context before propagating its assertion;
+it does not emit the post-context success marker. The disposable database logged
+graceful shutdown, and the final container was inspected exited0/OOMKilled=false
+with no active PID. Synthetic users exist only in its disposable tmpfs data;
+account deletion itself was not exercised.
+
+The SDK POST **preceded** revocation. This shows DB-fence loss does not imply
+guarded worker cancellation, not a new disclosure after revocation, remote
+cancellation failure or a production incident. It changes the next design step:
+transaction locks plus parent-death guards are insufficient on their own. See
+the [proposed durable-execution ADR](../adr/ADR-20261023-ai-execution-lifetime.md),
+which records technical requirements and the still-pending founder-facing
+privacy-workflow choice. No answer or production fix is assumed.
+
+### Reproduction binding and limits
+
+The final run used Python3.15.0, PostgreSQL18.6, Groq1.7.0 and Psycopg3.3.6
+in the same immutable cached PG fixture image as the six earlier controls.
+One nonroot/network-disabled/read-only512MiB/no-swap,1CPU,96-PID container used
+`--init`, dropped capabilities and no-new-privileges; separate256MiB tmpfs mounts
+held work and database data. Only the verified backend archive, fixture driver,
+diagnostics and external report directory were mounted. The700MiB host RAM
+preflight was retained, and every fixture was terminal before the next began.
+
+Initial attempts failed during diagnostic bootstrap, before the owner lock or
+SDK admission, because model registration differed between processes. The probe
+now performs the same model-only registration as `main.py` without importing
+the application bootstrap. Those setup failures are **not** the intended RED.
+An inherited application health check also probed an intentionally absent HTTP
+app in preliminary fixtures; the final run explicitly uses `--no-healthcheck`,
+so it adds no unrelated health workload. No application-health pass is claimed.
+Read-only final review also caught a diagnostic rethrow that could print
+arbitrary exception text after the redacted metadata. It was replaced with a
+non-traceback exit; the exact final Linux pair was rerun. A separate serial
+native Windows check confirms non-fixture refusal before Flask/database import
+and exit1 with structured error metadata and empty stderr. This verifies the
+diagnostic failure path, not production logging or Windows/PostgreSQL behavior.
+
+The backend archive remains SHA-256
+`4816967d3eb0a6239a8a3bd8c27c873ad9b8206fd2931a09a9b7095ee4ec1bab`;
+production `src` remains unchanged. Fresh schema bootstrap/stamp is not full
+migration acceptance. The script is outside normal test discovery and requires
+the disposable guard; it is deliberately not a passing production regression.
+Inside that guarded fixture, run serially:
+
+```sh
+python -B /work/scripts/diagnostics/probe_ai_worker_pg_boundary.py --case db-disconnect
+# Expected diagnostic exit1, with the specific live-child/revocation assertion.
+python -B /work/scripts/diagnostics/probe_ai_worker_pg_boundary.py --case orderly-cleanup
+# Expected diagnostic exit0, with child exit preceding explicit owner release.
+```
+
+Final raw mounted-source SHA-256:
+`fffa2a8d517683f69a839bed9408be259a2d6e564524eacd26143cebc179e3ec`.
+External serial fixture driver SHA-256:
+`128853f44dd61af613b4948ac8b3197e53eccc5d59b9de7285bb7275a4d52e20`.
+Final serial console SHA-256:
+`d60214cb96c39c4b6918ded80ad4e0aca9abbc5c38a2bea6cd0c29ac7efd0022`.
+Raw logs/database data stay outside Git. Read-only specialist review checked
+source, ownership, false-green and design limits without execution or edits.
