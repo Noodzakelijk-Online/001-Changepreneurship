@@ -1,6 +1,6 @@
 # Product, website and business-plan alignment
 
-Updated 2026-10-20: recovered instructions remain active. Status: in progress,
+Updated 2026-10-23: recovered instructions remain active. Status: in progress,
 not production accepted. Recovery updates project context, not the native Codex
 conversation index.
 
@@ -30,6 +30,18 @@ or authorize deployment. The exact tested SHA, complete local gate evidence
 and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
+
+## PostgreSQL deadline prerequisites — 2026-10-23
+
+The RAM blocker was absent after resumption. The [targeted PostgreSQL checkpoint](verification/2026-10-23-postgres-deadline-prerequisites.md)
+records the previously blocked revoke/delete dispatch-boundary cases passing
+unchanged, followed by four new real-PG raw-reservation durability cases passing
+after post-charge rollback and fresh sessions/connections. All six cases pass,
+with no errors/skips, unmodified concurrency budgets and graceful DB shutdown.
+Only tests/documentation changed; this is not a hard-deadline repair, live-child
+privacy proof, full migration/backend/browser acceptance or main promotion.
+Current portable PowerShell/Git/GitHub CLI/Docker CLI were verified/prepared;
+the host Docker server remains unchanged and the version heartbeat stays paused.
 
 ## Approved real AI-deadline probes — 2026-10-20
 

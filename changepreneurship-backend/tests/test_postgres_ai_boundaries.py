@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Event
 from time import monotonic, sleep, time
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from flask import Flask
 from sqlalchemy import text
 
 from src.models.assessment import User, db
-from src.models.credits import CreditLedgerEntry
+from src.models.credits import CATEGORY_AI_REASONING, CreditAccount, CreditLedgerEntry
 from src.models.data_consent_log import (
     CATEGORY_AI_PROCESSING,
     CATEGORY_SENSITIVE,
@@ -28,6 +29,7 @@ from tests.concurrency_probe import (
     wait_for_concurrency_boundary,
 )
 from tests.postgres_runtime import require_disposable_postgres_runtime_url
+from src.utils.exact_amount import exact_amount
 
 
 @pytest.fixture
@@ -77,6 +79,100 @@ def _seed_user(app, tracked_user_ids):
         record_consent(user.id, CATEGORY_SENSITIVE, True)
         db.session.commit()
         return user.id
+
+
+@pytest.mark.parametrize(
+    ("identity_change", "age_seconds", "expected_error"),
+    (
+        pytest.param(None, 0, "ACTION_IN_PROGRESS", id="same-fresh"),
+        pytest.param(None, 181, "ACTION_MANUAL_RECONCILIATION_REQUIRED", id="same-stale"),
+        pytest.param("prompt", 0, "ACTION_MANUAL_RECONCILIATION_REQUIRED", id="changed-prompt"),
+        pytest.param("model", 0, "ACTION_MANUAL_RECONCILIATION_REQUIRED", id="changed-model"),
+    ),
+)
+def test_postgres_ai_raw_reservation_survives_dispatch_rollback_and_new_connection(
+    postgres_ai_app,
+    identity_change,
+    age_seconds,
+    expected_error,
+):
+    """Retain committed billing state; this does not simulate a live AI child."""
+    app, tracked_user_ids = postgres_ai_app
+    user_id = _seed_user(app, tracked_user_ids)
+
+    def identity():
+        # Real request fingerprinting, with synthetic data and no SDK call.
+        service = InsightsReportService()
+        service.configured_provider = "groq"
+        service.groq_model = "synthetic-model"
+        return service
+
+    prompt = InsightsPrompt("synthetic system", "synthetic assessment A")
+    service = identity()
+    attempt_key = ai_routes._insights_attempt_key(service, user_id, prompt)
+    charge_args = dict(
+        user_id=user_id,
+        action_type="ai_insights_report",
+        category=CATEGORY_AI_REASONING,
+        actual_cost_eur=0.40,
+        input_tokens=10,
+        output_tokens=10,
+        provider="groq",
+        model=service.groq_model,
+        attempt_key=attempt_key,
+    )
+    with app.app_context():
+        reservation_session = db.session()
+        starting = credit_service.get_balance(user_id)
+        allowed, receipt = credit_service.charge(**charge_args)
+        assert allowed is True
+        entry_id = receipt["entry"]["id"]
+        entry = db.session.get(CreditLedgerEntry, entry_id)
+        billed_credits = entry.billed_credits
+        if age_seconds:
+            entry.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=age_seconds)
+            db.session.commit()
+        assert ai_routes._lock_metered_ai_dispatch(user_id) is None
+        previous_pid = db.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        # Model an aborted post-reservation transaction without refunding or
+        # resolving its already committed raw attempt marker.
+        entry.output_tokens = 999
+        db.session.flush()
+        db.session.rollback()
+
+    for _ in range(2):
+        with app.app_context():
+            # Close the old pool as well as the scoped session: retries must
+            # consult PostgreSQL, not a previous ORM identity map/connection.
+            db.engine.dispose()
+            assert db.session() is not reservation_session
+            current_pid = db.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            assert current_pid != previous_pid
+            previous_pid = current_pid
+            retry_service = identity()
+            retry_prompt = prompt
+            if identity_change == "prompt":
+                retry_prompt = InsightsPrompt("synthetic system", "synthetic assessment B")
+            elif identity_change == "model":
+                retry_service.groq_model = "synthetic-other-model"
+            retry_key = ai_routes._insights_attempt_key(retry_service, user_id, retry_prompt)
+            assert (retry_key == attempt_key) is (identity_change is None)
+            allowed, rejection = credit_service.charge(**{
+                **charge_args, "attempt_key": retry_key, "model": retry_service.groq_model,
+            })
+            assert allowed is False
+            assert rejection["error"] == expected_error
+            assert rejection["pending_entry_id"] == entry_id
+            assert "entry" not in rejection
+            entry = CreditLedgerEntry.query.filter_by(user_id=user_id).one()
+            assert (entry.id, entry.status, entry.description, entry.refunded_at) == (
+                entry_id, "CHARGED", attempt_key, None,
+            )
+            assert entry.output_tokens == 10
+            assert entry.billed_credits == billed_credits
+            account = CreditAccount.query.filter_by(user_id=user_id).one()
+            assert account.balance == exact_amount(starting["balance"]) - billed_credits
+            assert account.monthly_spend == exact_amount(starting["monthly_spend"]) + billed_credits
 
 
 def _configure_live_report(monkeypatch, user_id, provider_call):
