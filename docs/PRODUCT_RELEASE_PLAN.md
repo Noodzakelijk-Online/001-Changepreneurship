@@ -31,7 +31,24 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: HTTP SDK startup isolation — 2026-10-23
+## Development checkpoint: registered HTTP test fidelity — 2026-10-23
+
+The [fixture-order checkpoint](verification/2026-10-23-registered-http-fixture-order.md)
+removes common test-only ORM work before the genuine production guard ACK,
+while registering the unchanged hydration observer before the original model
+factory. Mode-specific test hooks install after real model setup but before
+warm ACK/input. No production source, authority assertion or budget changes.
+A twelve-mode cold-order regression goes RED/GREEN;61 startup checks pass.
+Final native PG/Redis/SDK verification is4 pass/5 failures: four constructor
+warmup failures and settlement ACK loss stopping before its intended marker
+with unknown execution. Both fixtures stop PG cleanly; no OOM or cap event.
+Success includes consumed-approval replay from a new process without a second
+charge/SDK call. Batch B initially refuses the RAM floor, then runs after
+recovery. Three whole-owner erasure modes remain unrun with RAM again below
+the original floor. Native HTTP remains RED;
+this is not complete release/Windows/browser/operator acceptance or promotion.
+
+## Previous development checkpoint: HTTP SDK startup isolation — 2026-10-23
 
 The [SDK isolation checkpoint](verification/2026-10-23-http-sdk-startup-isolation.md)
 moves an unnecessary eager HTTP-side SDK import to the legacy provider boundary,

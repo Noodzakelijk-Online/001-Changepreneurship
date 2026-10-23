@@ -329,6 +329,22 @@ def test_fresh_actual_http_app_keeps_all_models_without_loading_provider_sdk():
     assert observed['complete_model_modules_loaded'] is True
 
 
+@pytest.mark.parametrize('mode', ['success', 'invalid-quote', 'missing-ack', 'backend-loss', 'raw-rebegin',
+    'close-mutation', 'redis-lease-loss', 'settlement-ack-loss', 'resolution-ack-loss',
+    'erasure-preparation', 'erasure-sdk-exited', 'erasure-resolution'])
+def test_registered_wrapper_stays_light_and_observes_before_original_model_factory(mode):
+    probe = Path(__file__).parent / 'fixtures/registered_wrapper_order_probe.py'
+    result = subprocess.run([sys.executable, '-I', '-B', '-u', str(probe), mode],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+        env={key: os.environ[key] for key in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP') if key in os.environ})
+    assert result.returncode == 0, result.stderr
+    import json
+    observed = json.loads(result.stdout)
+    assert observed['wrapper_light_before_entrypoint_probe'] is True
+    assert observed['listener_precedes_original_factory'] is True
+    assert observed['mode'] == mode
+
+
 def test_database_service_reexports_exact_identity_and_digest_objects():
     from src.services import owner_http_operation_identity as identity
     from src.services import owner_http_operation_service as service

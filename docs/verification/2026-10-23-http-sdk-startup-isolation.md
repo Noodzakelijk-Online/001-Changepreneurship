@@ -1,5 +1,9 @@
 # HTTP SDK startup isolation — development checkpoint, 2026-10-23
 
+The subsequent [registered-fixture ordering checkpoint](2026-10-23-registered-http-fixture-order.md)
+retains the recorded failures below and checks a test-only startup-fidelity
+correction; consult that checkpoint for its newer exact-source results.
+
 Parent: `5e00f1d59941ddf217f9bb8adc3084b773d767c7`, draft PR136 to inspection.
 This supersedes the full-HTTP startup result of the previous
 [startup investigation](2026-10-23-http-startup-overlap-wip.md) only where
