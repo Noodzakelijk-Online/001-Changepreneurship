@@ -762,6 +762,21 @@ class RegisteredInsightsResult(_PrivateInsightsValue):
     return self.execution.claim
 
 
+class RegisteredCachePublication(_PrivateInsightsValue):
+  """Private cache observation, not a financial receipt or response payload."""
+  __slots__ = ('status',)
+
+  def __init__(self, status):
+    if status not in ('confirmed', 'denied', 'unconfirmed'):
+      raise ValueError('Invalid registered publication observation')
+    object.__setattr__(self, 'status', status)
+
+  def __bool__(self):
+    # In particular, bool(denied/unconfirmed) must not become success in the
+    # legacy route's bool(cache_publisher(...)) compatibility path.
+    raise TypeError('Inspect the explicit registered publication status')
+
+
 class InsightsReportService:
   """Generate AI-powered full insights report for a user."""
 
@@ -920,6 +935,57 @@ class InsightsReportService:
       cached_report,
       user_id=user_id,
     )
+
+  def publish_registered_cached_report(self, user_id, prompt, report, *,
+      reservation_id, execution_claim):
+    """Write/verify an exact settled result under its private execution claim.
+
+    Not used by the HTTP route until its transaction/deadline handoff is ready.
+    No legacy fallback, settlement, refund or marker resolution occurs here.
+    """
+    return self._registered_cached_report(user_id, prompt, report,
+      reservation_id=reservation_id, execution_claim=execution_claim, write=True)
+
+  def verify_registered_cached_report(self, user_id, prompt, report, *,
+      reservation_id, execution_claim):
+    """Visibility is confirmed only under the same live publication authority."""
+    return self._registered_cached_report(user_id, prompt, report,
+      reservation_id=reservation_id, execution_claim=execution_claim, write=False)
+
+  def _registered_cached_report(self, user_id, prompt, report, *,
+      reservation_id, execution_claim, write):
+    from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX
+    from src.services import credit_service
+    from src.services.insights_report_identity import snapshot_insights_report
+    if not isinstance(prompt, InsightsPrompt):
+      raise ValueError('A prepared insights prompt is required')
+    try:
+      payload, digest = snapshot_insights_report(report)
+    except (TypeError, ValueError, UnicodeError):
+      return RegisteredCachePublication('denied')
+    key = self._cache_key(user_id, prompt)
+    attempt = AI_INSIGHTS_ATTEMPT_PREFIX + hashlib.sha256(key.encode('utf-8')).hexdigest()
+    status = 'denied'
+    with credit_service.registered_publication_boundary(reservation_id, user_id,
+        attempt, digest, execution_claim=execution_claim) as allowed:
+      if allowed and self._is_usable_report(payload, cached=True, user_id=user_id):
+        status = 'unconfirmed'
+        if self.ENABLE_CACHE:
+          if write:
+            # A lost Redis reply is not proof of either non-publication or
+            # authority. Always perform exact, fenced readback under this guard.
+            self._set_cache(key, payload, user_id=user_id)
+          available, observed = self._read_cache(key)
+          if available and self._is_usable_report(observed, cached=True, user_id=user_id):
+            # Python equality treats bool/int and int/float substitutions as
+            # equal. Only the exact canonical, schema-valid settled payload
+            # digest authorizes confirmation; internal cache flags are not data.
+            _observed_payload, observed_digest = snapshot_insights_report(observed)
+            if observed_digest == digest:
+              status = 'confirmed'
+    # Guard exit performs fresh SQL and confirms cleanup BEFORE returning this
+    # observation. Backend loss may leave a Redis value and raises uncertainty.
+    return RegisteredCachePublication(status)
 
   def generate_report(
     self,

@@ -14,6 +14,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.exceptions import BadRequest
 from src.services.ai_consensus import AIConsensusService
 from src.services.ai_execution_errors import AIExecutionUncertain
+from src.services.insights_report_identity import snapshot_insights_report
 from src.services.insights_report_service import (
     InsightsContextUnavailableError,
     InsightsReportService,
@@ -331,25 +332,7 @@ def _insights_attempt_key(service, user_id, prompt) -> str:
 
 def _insights_report_digest(report: dict) -> str:
     """Fingerprint exactly the provider report that may be cached for reuse."""
-    if not isinstance(report, dict):
-        raise ValueError('Insights report must be a JSON object')
-    cache_report = {
-        key: value
-        for key, value in report.items()
-        if key not in {
-            '_metering',
-            '_usage_unverifiable',
-            '_from_cache',
-        }
-    }
-    encoded = json.dumps(
-        cache_report,
-        ensure_ascii=False,
-        separators=(',', ':'),
-        sort_keys=True,
-        allow_nan=False,
-    )
-    return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
+    return snapshot_insights_report(report)[1]
 
 
 def _insights_approval_serializer():

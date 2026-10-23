@@ -185,6 +185,35 @@ remain open. The full 44-component/13-foundation scope is unchanged. There is no
 main/inspection promotion, deployment, retained-data deletion, daemon/global
 upgrade or reactivation of the explicitly paused version heartbeat.
 
+## Claim-bound registered insights publication — 2026-10-23
+
+The [registered publication checkpoint](verification/2026-10-23-registered-insights-publication.md)
+adds separate write/verify entrypoints requiring the exact private execution,
+prepared request, reservation and settled report digest. API-owned owner,
+execution, account and ledger locks remain held across erasure-fenced Redis
+write/readback, with fresh post-I/O SQL/lease and transaction-identity checks.
+Existing parent transactions are rejected unchanged; there is no hidden caller
+commit/rollback, legacy authorization fallback or financial marker resolution.
+The private observation requires explicit status rather than truthy coercion.
+
+Two baseline controls reproduced the future registered integration's missing
+legacy-cache authority boundary. Three further RED controls caught Python
+bool/int and int/float equality accepting different JSON; observed cached schema
+and exact canonical digest now determine confirmation. The final serial test
+selection passed **327 focused cases**: 62 publication/PG, 98 financial-claim/PG,
+39 registered service/actual offline SDK, 120 route and eight PG uncertainty
+controls. Exact-source/log hashes are maintained in the linked checkpoint.
+These controls use real PostgreSQL with an explicit Redis protocol double, not
+native Redis/server acceptance. Known exit metadata is seeded only for these
+authorization fixtures; actual native SDK evidence remains separately scoped.
+
+PostgreSQL/Redis are not an atomic distributed transaction: backend loss may
+leave a Redis value but cannot return confirmed or clear the durable marker.
+Actual HTTP activation, request-wide pool/connect/SQL/Redis/cleanup budgets,
+waiting API/NL+EN UI and the complete release/operator gates remain open. The
+full 44-component/13-foundation scope, main/inspection refs, retained data and
+explicitly paused version heartbeat are unchanged.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

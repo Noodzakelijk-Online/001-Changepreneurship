@@ -11,6 +11,7 @@ monthly cap — no hidden meter, no surprise debt.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime
 from fractions import Fraction
 import hashlib
@@ -24,7 +25,7 @@ from src.utils.exact_amount import exact_amount, public_amount
 from src.models.ai_execution import AIExecution
 from src.models.assessment import db, User, lock_user_rows_for_update
 from src.models.credits import (
-    AI_INSIGHTS_ATTEMPT_PREFIX, CHECKOUT_STATUS_CREDITED,
+    AI_INSIGHTS_ATTEMPT_PREFIX, CATEGORY_AI_REASONING, CHECKOUT_STATUS_CREDITED,
     CHECKOUT_STATUS_CREATING, CHECKOUT_STATUS_OPEN,
     CHECKOUT_STATUS_PARTIALLY_REVERSED,
     CHECKOUT_STATUS_RECONCILIATION_REQUIRED, CHECKOUT_STATUS_REVERSED,
@@ -118,6 +119,85 @@ def _lock_available_owner(user_id: int) -> bool:
         len(locked_owners) == 1
         and locked_owners[0][1] != 'DELETED'
     )
+
+
+def _registered_publication_state(entry_id, user_id, attempt_key, result_digest, execution_claim):
+    """Fresh owner -> execution -> account -> ledger checks; caller owns locks."""
+    if not _lock_available_owner(user_id):
+        return False
+    execution = AIExecution.query.populate_existing().filter_by(
+        reservation_id=entry_id, user_id=user_id).with_for_update().first()
+    if (execution is None or execution.admission_state != 'ADMITTED'
+            or execution.stop_requested_at is not None):
+        return False
+    account = CreditAccount.query.populate_existing().filter_by(
+        user_id=user_id).with_for_update().first()
+    if account is None:
+        return False
+    entry = CreditLedgerEntry.query.populate_existing().filter_by(
+        id=entry_id, user_id=user_id, account_id=account.id).with_for_update().first()
+    parsed = _parse_attempt_reconciliation_description(entry.description if entry else None)
+    if (entry is None or entry.action_type != 'ai_insights_report'
+            or entry.category != CATEGORY_AI_REASONING or entry.status != STATUS_CHARGED
+            or entry.refunded_at is not None or entry.calculation_version != 'attributable_v2'
+            or parsed is None or parsed[0] != hashlib.sha256(attempt_key.encode('utf-8')).hexdigest()
+            or parsed[1] != result_digest or not _publication_lease_is_live(parsed[2])
+            or not registered_execution_allows_transition(entry_id, user_id,
+                require_success=True, execution_claim=execution_claim, attempt_key=attempt_key)):
+        return False
+    from src.models.data_consent_log import (
+        CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE, get_user_consent_status,
+    )
+    status = get_user_consent_status(user_id)
+    return status.get(CATEGORY_AI_PROCESSING, False) and status.get(CATEGORY_SENSITIVE, False)
+
+
+@contextmanager
+def registered_publication_boundary(entry_id, user_id, attempt_key, result_digest, *, execution_claim):
+    """Own a fresh read-only publication transaction, never a caller transaction.
+
+    Hold the canonical owner/erasure locks across fenced Redis write/readback.
+    Fresh post-I/O SQL must still see the same transaction and live authority.
+    PostgreSQL and Redis are NOT a distributed transaction: a failed guard may
+    leave a Redis value, so never report 'not written' or clear a financial marker
+    on control failure. Whole-request pool/connect/Redis budgets remain separate.
+    """
+    session = db.session()
+    if session.in_transaction():
+        raise ValueError('Explicit parent transaction handoff is required')
+    if db.engine.url.drivername != 'postgresql+psycopg':
+        raise ValueError('Registered publication requires the supported PostgreSQL driver')
+    if (any(type(value) is not int or value <= 0 for value in (entry_id, user_id))
+            or not isinstance(attempt_key, str)
+            or not attempt_key.startswith(AI_INSIGHTS_ATTEMPT_PREFIX)
+            or not _is_sha256_digest(attempt_key.removeprefix(AI_INSIGHTS_ATTEMPT_PREFIX))
+            or not _is_sha256_digest(result_digest)):
+        yield False
+        return
+    from src.models.assessment import lock_user_erasure_fences
+    from src.services.ai_execution_errors import AIExecutionUncertain
+    try:
+        lock_user_erasure_fences([user_id])
+        transaction = session.get_transaction()
+        allowed = _registered_publication_state(entry_id, user_id, attempt_key,
+            result_digest, execution_claim)
+        yield allowed
+        # An identity-map read, cached Redis value or a silently restarted DB
+        # transaction cannot prove the original publication guard survived.
+        if allowed and (session.get_transaction() is not transaction
+                or not transaction.is_active
+                or not _registered_publication_state(entry_id, user_id, attempt_key,
+                    result_digest, execution_claim)):
+            raise AIExecutionUncertain('Registered publication authority is unconfirmed')
+    except AIExecutionUncertain:
+        raise
+    except Exception:
+        raise AIExecutionUncertain('Registered publication control is unconfirmed') from None
+    finally:
+        try:
+            session.rollback()
+        except Exception:
+            raise AIExecutionUncertain('Registered publication cleanup is unconfirmed') from None
 
 
 def _roll_monthly_cycle(account: CreditAccount, now: datetime | None = None) -> None:
