@@ -79,7 +79,7 @@ def _claimed_execution(user_id, claim):
     return execution
 
 
-def prepare_execution(user_id, reservation_id, attempt_key, executor_incarnation):
+def prepare_execution(user_id, reservation_id, attempt_key, executor_incarnation, *, outer_binding=None):
     """Commit identity before admission; caller retains the non-persisted claim.
 
     This commits the caller's transaction. Invoke only at the explicit runtime
@@ -96,6 +96,8 @@ def prepare_execution(user_id, reservation_id, attempt_key, executor_incarnation
     with _owner_transaction(user_id):
         if not _consent_allows_admission(user_id):
             raise ExecutionUnavailable('Execution unavailable')
+        from src.services.owner_http_operation_service import require_admission_for_locked_owner
+        outer_id = require_admission_for_locked_owner(user_id, outer_binding)
         if unresolved_execution_query(user_id).first():
             raise ActiveExecutionExists('Execution disposition is unresolved')
         reservation = CreditLedgerEntry.query.filter_by(id=reservation_id, user_id=user_id).populate_existing().with_for_update().first()
@@ -103,6 +105,7 @@ def prepare_execution(user_id, reservation_id, attempt_key, executor_incarnation
             raise ExecutionUnavailable('Execution unavailable')
         token = secrets.token_urlsafe(32)
         execution = AIExecution(user_id=user_id, reservation_id=reservation_id,
+            outer_operation_id=outer_id,
             request_fingerprint=sha256(attempt_key.encode()).hexdigest(),
             executor_incarnation=incarnation, executor_claim_hash=sha256(token.encode()).hexdigest())
         db.session.add(execution)
@@ -111,7 +114,7 @@ def prepare_execution(user_id, reservation_id, attempt_key, executor_incarnation
     return claim
 
 
-def admit_execution(user_id, claim):
+def admit_execution(user_id, claim, *, outer_binding=None):
     """Commit permission for this exact execution, not an SDK completion claim."""
     with _owner_transaction(user_id):
         execution = _claimed_execution(user_id, claim)
@@ -122,8 +125,15 @@ def admit_execution(user_id, claim):
         ).populate_existing().with_for_update().first()
         valid_reservation = (_raw_reservation(reservation)
             and sha256(reservation.description.encode()).hexdigest() == execution.request_fingerprint)
+        from src.services.owner_http_operation_service import (
+            OuterOperationUnavailable, require_admission_for_locked_owner,
+        )
+        try:
+            outer_matches = execution.outer_operation_id == require_admission_for_locked_owner(user_id, outer_binding)
+        except OuterOperationUnavailable:
+            outer_matches = False
         if (execution.stop_requested_at is not None or not valid_reservation
-                or not _consent_allows_admission(user_id)):
+                or not outer_matches or not _consent_allows_admission(user_id)):
             execution.admission_state = 'DENIED'
             execution.stop_requested_at = execution.stop_requested_at or utc_now()
             return False
@@ -192,6 +202,13 @@ def execution_stop_requested(user_id, claim):
                 or execution.stop_requested_at is not None
                 or not _consent_allows_admission(user_id)):
             return True
+        if execution.outer_operation_id is not None:
+            from src.models.owner_http_operation import OwnerHTTPOperation
+            outer = OwnerHTTPOperation.query.populate_existing().filter_by(
+                id=execution.outer_operation_id, user_id=user_id).first()
+            if (outer is None or outer.local_state != 'RUNNING'
+                    or outer.stop_requested_at is not None or outer.exit_confirmed_at is not None):
+                return True
         reservation = CreditLedgerEntry.query.filter_by(
             id=execution.reservation_id, user_id=user_id,
         ).populate_existing().with_for_update().first()

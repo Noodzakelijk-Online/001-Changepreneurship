@@ -43,7 +43,7 @@ from fractions import Fraction
 from src.utils.exact_amount import public_amount
 from typing import Any
 
-from sqlalchemy import case, select, text
+from sqlalchemy import and_, case, select, text
 from sqlalchemy.orm import Session
 
 from src.models.credits import public_credit_description
@@ -60,6 +60,8 @@ class DataPrivacyService:
         'password', 'password_hash', 'token', 'session_token', 'access_token',
         'claim_token',
         'executor_claim_hash', 'executor_incarnation', 'request_fingerprint',
+        'binding_claim_hash', 'exit_capability_hash', 'supervisor_incarnation',
+        'worker_incarnation', 'request_incarnation', 'outer_operation_id',
         'refresh_token', 'auth_token', 'secret', 'client_secret', 'api_key',
         'credential', 'credentials',
         'checkout_key', 'checkout_intent_id', 'provider_charge_id',
@@ -331,20 +333,27 @@ class DataPrivacyService:
             changed = False
             for child, child_mapper in models_by_table.values():
                 child_primary_key = getattr(child, child_mapper.primary_key[0].key)
-                for foreign_key in child_mapper.local_table.foreign_keys:
-                    parent_entry = models_by_table.get(foreign_key.column.table.fullname)
+                for constraint in child_mapper.local_table.foreign_key_constraints:
+                    parent_entry = models_by_table.get(constraint.referred_table.fullname)
                     if not parent_entry:
                         continue
-                    parent, _ = parent_entry
+                    parent, parent_mapper = parent_entry
                     parent_ids = owned_ids.get(parent, set())
                     if not parent_ids:
                         continue
                     child_ids = set()
                     parent_id_list = sorted(parent_ids)
+                    # Stored IDs are the parent's primary-key domain, not every
+                    # referenced column's domain. Join the complete constraint
+                    # (including composite/non-PK targets) before filtering IDs.
+                    # An alias also makes self-referential tables unambiguous.
+                    parent_table = parent_mapper.local_table.alias()
+                    relation = and_(*(element.parent == parent_table.c[element.column.key]
+                        for element in constraint.elements))
                     for parent_chunk in cls._id_chunks(parent_id_list):
-                        child_query = db.session.query(child_primary_key).filter(
-                            getattr(child, foreign_key.parent.key).in_(parent_chunk)
-                        )
+                        child_query = db.session.query(child_primary_key).select_from(child).join(
+                            parent_table, relation).filter(
+                            parent_table.c[parent_mapper.primary_key[0].key].in_(parent_chunk))
                         # A child can carry both a parent FK and a direct owner.
                         # Require both to match so corrupt or cross-tenant rows
                         # cannot be pulled into another user's export/deletion.
@@ -393,6 +402,11 @@ class DataPrivacyService:
             for id_chunk in self._id_chunks(sorted(ids)):
                 rows = model.query.filter(primary_key.in_(id_chunk)).order_by(primary_key.asc()).all()
                 for row in rows:
+                    if model.__tablename__ == 'owner_http_operation':
+                        exported_rows.append({**row.public_status(), **{
+                            name: self._serialize_export_value(getattr(row, name)) for name in
+                            ('created_at', 'bound_at', 'stop_requested_at', 'exit_confirmed_at')}})
+                        continue
                     record = {}
                     redacted_fields = []
                     for column in model.__table__.columns:
@@ -701,12 +715,14 @@ class DataPrivacyService:
             return response
 
         from src.services.ai_execution_service import unresolved_execution_query
+        from src.services.owner_http_operation_service import unresolved_outer_query
         from src.models.data_consent_log import (
             CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE, record_consent,
         )
 
+        pending_outer = unresolved_outer_query(user_id).first()
         pending_execution = unresolved_execution_query(user_id).first()
-        if pending_execution is not None:
+        if pending_outer is not None or pending_execution is not None:
             # Do not erase the only durable evidence while its local runtime
             # disposition is unknown. Revocations and stop intents commit
             # together, so returning pending cannot admit new AI work.
@@ -714,7 +730,7 @@ class DataPrivacyService:
                            context={'source': 'account_erasure_pending_ai'})
             record_consent(user_id, CATEGORY_SENSITIVE, False,
                            context={'source': 'account_erasure_pending_ai'})
-            local_pending = pending_execution.local_exit_confirmed_at is None
+            local_pending = pending_outer is not None or pending_execution.local_exit_confirmed_at is None
             db.session.commit()
             return {
                 'receipt_id': None, 'is_complete': False,

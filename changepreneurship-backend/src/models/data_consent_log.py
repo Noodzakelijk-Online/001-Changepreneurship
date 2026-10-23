@@ -253,7 +253,7 @@ def get_user_consent_status(user_id: int, *, for_update: bool = False) -> dict:
     )
 
     rows = (
-        db.session.query(DataConsentLog)
+        db.session.query(DataConsentLog.data_category, DataConsentLog.consent_given)
         .join(subq, DataConsentLog.id == subq.c.latest_id)
         .all()
     )
@@ -311,4 +311,6 @@ def record_consent(
         # The User row is already locked. Append stop intent atomically with
         # revocation, without acquiring advisory locks in the reverse order.
         request_stop_for_locked_owner(user_id)
+        from src.services.owner_http_operation_service import request_outer_stop_for_locked_owner
+        request_outer_stop_for_locked_owner(user_id)
     return record

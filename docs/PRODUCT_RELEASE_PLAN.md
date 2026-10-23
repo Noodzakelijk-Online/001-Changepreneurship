@@ -31,6 +31,32 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Outer HTTP-operation registry foundation — 2026-10-23
+
+The [new outer lifetime foundation](verification/2026-10-23-outer-http-operation-registry.md)
+adds payload-free prepared identity independently of reservations/SDK work,
+immutable authenticated scalar-owner binding, distinct child/parent capabilities
+and SQL protection against reopening/deleting unresolved evidence. Exact current
+permits admit only their own new work without clearing other SDK or financial
+uncertainty. Real consent withdrawal and account deletion now include registered
+outer state; no local-stop or remote-cancellation completion is fabricated.
+
+A new composite FK exposed an existing generic export/deletion discovery bug:
+single FK columns were compared to unrelated parent primary-key domains. Actual
+PostgreSQL RED/GREEN evidence supports the full-constraint join repair; direct
+owner filtering is preserved. Final frozen-source scoped selection:494 passed,
+zero failures/errors/skips in that selection. The unchanged separate actual-
+erasure diagnostic still has2FAIL/1PASS at its intended original-owner invariant.
+Exact source/cleanup evidence and remaining scope are in the checkpoint above;
+these results are not full-candidate acceptance.
+
+This is not yet the HTTP process integration. The original actual-erasure
+diagnostic's two unsafe completed-erasure phases remain open because the actual
+HTTP supervisor does not register/finalize this lifetime yet. Bounded independent
+registry I/O, original-handle exit/cleanup proof, missing-ACK uncertainty,
+durable approval/idempotency and bilingual waiting UX are next. Public ingress
+stays inactive. No main/inspection promotion or broader release gate is cleared.
+
 ## PostgreSQL deadline prerequisites — 2026-10-23
 
 The RAM blocker was absent after resumption. The [targeted PostgreSQL checkpoint](verification/2026-10-23-postgres-deadline-prerequisites.md)

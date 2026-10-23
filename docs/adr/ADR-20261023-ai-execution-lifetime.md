@@ -193,6 +193,24 @@ from SDK/financial reconciliation. Durable approval/retry identity remains
 another activation gate. The linked checkpoint records the concrete protocol
 and required failure controls; neither design is implemented by this ADR update.
 
+## Outer-operation registry foundation — 2026-10-23
+
+The [outer lifetime foundation](../verification/2026-10-23-outer-http-operation-registry.md)
+now implements independent payload-free prepared records, immutable scalar-owner
+binding, separate child-binding/parent-exit capabilities, SQL-protected UNKNOWN
+and unresolved evidence, and exact current-operation admission. Actual consent
+revocation and account-erasure checks include that outer state independently of
+SDK/ledger disposition. A real composite-FK privacy-discovery defect is repaired
+with RED/GREEN evidence and existing privacy regressions, not skipped relations.
+
+This is database policy/bookkeeping, not the original-handle OS observer. The
+real HTTP supervisor still does not prepare/bind/finalize outer rows, and the
+two original actual-erasure diagnostic failures remain open. Bounded independent
+registry control, uncertainty sealing, runtime exit/cleanup evidence, durable
+approval retry identity and end-user waiting UI still require implementation.
+Do not remove the inactive-ingress gate or claim whole-local-stop from a passing
+foundation test or a manually recorded completion.
+
 ## Required acceptance before activation
 
 - Real PostgreSQL rollback, disconnect and parent-death cases with a live

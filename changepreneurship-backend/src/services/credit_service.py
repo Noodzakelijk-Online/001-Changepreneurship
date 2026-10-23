@@ -646,6 +646,7 @@ def charge(
     model: Optional[str] = None,
     attempt_key: Optional[str] = None,
     markup_multiplier: float | None = None,
+    outer_binding=None,
 ) -> tuple[bool, dict]:
     """
     Attempt to charge a metered action. Returns (allowed, info).
@@ -656,6 +657,8 @@ def charge(
     CEO §8.1 "No incurred cost means no passed-on cost" (19980-19983): if
     actual_cost_eur is 0, the action is logged but never blocks or costs credits.
     """
+    if outer_binding is not None and action_type != 'ai_insights_report':
+        raise ValueError('Outer operation permit is only valid for AI insights')
     current_multiplier = markup_multiplier_for_user(user_id)
     if markup_multiplier is not None:
         # The signed quote is an integrity bound, not a caller-selected rate.
@@ -672,6 +675,17 @@ def charge(
     markup_multiplier = current_multiplier
     account = get_or_create_account(user_id, for_update=True)
     credits_needed = billed_credits_for(actual_cost_eur, markup_multiplier)
+
+    if action_type == 'ai_insights_report':
+        from src.services.owner_http_operation_service import (
+            OuterOperationUnavailable, require_admission_for_locked_owner,
+        )
+        try:
+            require_admission_for_locked_owner(user_id, outer_binding)
+        except OuterOperationUnavailable:
+            db.session.commit()
+            return False, {'error': 'ACTION_MANUAL_RECONCILIATION_REQUIRED',
+                'balance': public_amount(account.balance), 'required': public_amount(credits_needed)}
 
     # This check and the reservation deduction share the stable User lock.
     # It also covers callers without attempt_key and zero-cost AI actions.

@@ -17,6 +17,9 @@ class AIExecution(db.Model):
         db.ForeignKeyConstraint(['reservation_id', 'user_id'],
             ['credit_ledger_entry.id', 'credit_ledger_entry.user_id'],
             name='fk_ai_execution_reservation_owner', ondelete='RESTRICT'),
+        db.ForeignKeyConstraint(['outer_operation_id', 'user_id'],
+            ['owner_http_operation.id', 'owner_http_operation.user_id'],
+            name='fk_ai_execution_outer_owner', ondelete='RESTRICT'),
         db.CheckConstraint("admission_state IN ('PREPARED','ADMITTED','DENIED')", name='ck_ai_execution_admission'),
         db.CheckConstraint("local_state IN ('NOT_STARTED','RUNNING','UNKNOWN','EXIT_CONFIRMED')", name='ck_ai_execution_local'),
         db.CheckConstraint("provider_outcome IN ('NOT_DISPATCHED','UNKNOWN','SUCCEEDED','REJECTED')", name='ck_ai_execution_provider'),
@@ -35,6 +38,7 @@ class AIExecution(db.Model):
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid4()))
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='RESTRICT'), nullable=False, index=True)
     reservation_id = db.Column(db.Integer, nullable=False)
+    outer_operation_id = db.Column(db.String(36), nullable=True)
     request_fingerprint = db.Column(db.String(64), nullable=False)
     executor_incarnation = db.Column(db.String(36), nullable=False)
     executor_claim_hash = db.Column(db.String(64), nullable=False)
