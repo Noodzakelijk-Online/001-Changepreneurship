@@ -1,5 +1,19 @@
 # Acceptance Tests
 
+The [SQLAlchemy native-fidelity correction](verification/2026-10-23-sqlalchemy-native-fidelity.md)
+qualifies the historical Linux candidate results below: the earlier wheel was
+manylinux/glibc while the fixture is Alpine/musl; native loading was not checked.
+Those 332 completed cases are not native Alpine candidate acceptance. Matching
+musllinux 2.1.6 and the 2.1.5 reference both load native extensions in import
+probes; a new fail-closed identity diagnostic has nine offline contract passes.
+Actual wrong-wheel replay is rejected, while correct Linux/Windows controls
+pass. The corrected native candidate passes all312 selected actual PG policy
+cases. Both runtime attempts remain RED: controller12/13(reference),9/13(candidate),
+then actual120s outer-module timeouts; subsequent auth/uncertainty are unreached.
+These are not full runtime, migration or release results. Exact terminal
+outcomes and unexecuted gates remain explicit in the new checkpoint. Pins and
+promotion/deployment state remain unchanged.
+
 The [Windows/candidate checkpoint](verification/2026-10-23-windows-registry-sqlalchemy-candidate.md)
 records 36 final Windows passes, retaining an initial 18/20 SDK run with two
 no-POST deadline failures and a RAM-floor refusal. New exact registry Job tests

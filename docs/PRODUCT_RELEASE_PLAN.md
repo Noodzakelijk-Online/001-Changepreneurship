@@ -31,7 +31,25 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: Windows registry ownership and SQLAlchemy candidate — 2026-10-23
+## Development checkpoint: SQLAlchemy native candidate fidelity — 2026-10-23
+
+The [native-fidelity correction](verification/2026-10-23-sqlalchemy-native-fidelity.md)
+withdraws the earlier Linux candidate experiment as native Alpine acceptance:
+it used a manylinux/glibc wheel on musl without checking loaded extensions.
+The matching, official-hash-verified musllinux 2.1.6 wheel and a native 2.1.5
+reference both import real matching extensions through equivalent venvs.
+Noexec and all original fixture limits remain intact. A reusable diagnostic
+now checks actual package/metadata/native identity; nine offline contract
+tests pass. Actual wrong-ABI replay is rejected; correct Linux/Windows native
+controls pass. The corrected native candidate passes all312 selected actual PG
+policy cases. Both full runtime attempts fail: controller reports are12/13
+for the reference and9/13 for the candidate, followed by actual120s outer-module
+timeouts. No completed outer/auth/uncertainty pass is inferred. Earlier candidate counts
+are historical, not upgrade acceptance or proof of a 2.1.6 regression. Pins
+remain 2.1.5, all recovered product/release gates remain, and neither main nor
+inspection is promoted. See the checkpoint for exact scope and limitations.
+
+## Previous development checkpoint: Windows registry ownership and SQLAlchemy candidate — 2026-10-23
 
 The [Windows/candidate checkpoint](verification/2026-10-23-windows-registry-sqlalchemy-candidate.md)
 adds real exact-Job membership, native assignment refusal, sticky close

@@ -1,5 +1,12 @@
 # Windows registry ownership and SQLAlchemy candidate — 2026-10-23
 
+Correction: the Linux experiment below used a **manylinux/glibc wheel in an
+Alpine/musl fixture**, without asserting that native extensions actually loaded.
+Its 332 completed cases are retained as historical execution observations, not
+native Alpine candidate verification or evidence clearing the upgrade. See the
+[native-fidelity follow-up](2026-10-23-sqlalchemy-native-fidelity.md). The Windows
+wheel/native observations below are a separate platform experiment.
+
 Status: bounded platform evidence and an isolated dependency experiment, not
 production acceptance or a dependency upgrade. Production code and dependency
 pins remain those of `f640657b29f0fe1a6f7d7aafb02bb973e3dc077c`.
