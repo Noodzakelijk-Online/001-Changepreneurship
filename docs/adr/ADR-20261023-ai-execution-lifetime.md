@@ -169,6 +169,30 @@ and request incarnations, final status/ordered headers/body identity, and retain
 the settled marker until valid ACK and same-transaction resolution/commit.
 Lost commit acknowledgement remains uncertain; no speculative refund/retry.
 
+## Actual registered disclosure and outer-owner gap — 2026-10-23
+
+The [registered HTTP checkpoint](../verification/2026-10-23-registered-insights-http-disclosure.md)
+implements the approved fresh-generation internal path, exact retained
+transaction/claim/executor/wire binding through private ready/ACK, and same-
+transaction financial resolution. It does not activate public ingress.
+
+A real actual-deletion diagnostic now establishes that SDK-only registry state
+is insufficient for whole-local-stop claims: completed erasure is incorrectly
+possible before reservation and after resolution while the original HTTP owner
+remains alive. Two intended invariant failures and one passing intermediate
+financial-fence control are retained, not relabelled as passing acceptance.
+
+The next increment requires a separate payload-free prepared outer operation,
+authenticated immutable owner binding before founder preparation, and a
+parent-only exit capability tied to the original OS handle. The parent must
+resolve uncertain registration and terminally seal unbound records through
+bounded registry I/O before claiming outer completion. Child self-attestation,
+SDK exit, TTL/PID lookup and resolved ledger markers never replace this proof.
+Consent stop intents and erasure checks must include outer operations separately
+from SDK/financial reconciliation. Durable approval/retry identity remains
+another activation gate. The linked checkpoint records the concrete protocol
+and required failure controls; neither design is implemented by this ADR update.
+
 ## Required acceptance before activation
 
 - Real PostgreSQL rollback, disconnect and parent-death cases with a live

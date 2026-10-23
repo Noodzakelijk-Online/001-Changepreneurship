@@ -464,3 +464,48 @@ def test_registered_cache_checks_server_transaction_after_final_authorization(
         assert not db.session().in_transaction()
         db.session.remove()
         assert db.session.get(CreditLedgerEntry, entry).to_dict() == before
+
+
+@pytest.mark.parametrize('operation', ['publish', 'verify'])
+@pytest.mark.parametrize('replacement', ['raw-rebegin', 'session-rebegin'])
+@pytest.mark.parametrize('when', ['before-state', 'after-state'])
+def test_registered_cache_captures_authority_before_initial_state_query(
+        registry, monkeypatch, operation, replacement, when):
+    fixture = _ready(registry, monkeypatch)
+    app, _, _, _, entry, _, _, report, redis = fixture
+    _, key = _cache(fixture)
+    redis.setex(key, 60, json.dumps(report))
+    original, calls = credit_service._registered_publication_state, []
+
+    def replace():
+        session = db.session()
+        if replacement == 'session-rebegin':
+            session.rollback()
+            session.begin()
+        else:
+            driver = session.connection().connection.driver_connection
+            driver.commit()
+            with driver.cursor() as cursor:
+                cursor.execute('BEGIN')
+                cursor.execute('SELECT pg_current_xact_id()')
+                cursor.fetchone()
+
+    def state(*args, **kwargs):
+        calls.append(True)
+        if len(calls) == 1 and when == 'before-state':
+            replace()
+        allowed = original(*args, **kwargs)
+        if len(calls) == 1 and when == 'after-state':
+            replace()
+        return allowed
+
+    monkeypatch.setattr(credit_service, '_registered_publication_state', state)
+    with app.app_context():
+        before = db.session.get(CreditLedgerEntry, entry).to_dict()
+        db.session.rollback()
+        with pytest.raises(AIExecutionUncertain):
+            _operation(fixture, operation)
+        assert calls == [True]
+        assert not db.session().in_transaction()
+        db.session.remove()
+        assert db.session.get(CreditLedgerEntry, entry).to_dict() == before

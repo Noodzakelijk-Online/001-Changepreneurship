@@ -20,6 +20,7 @@ class RegisteredOutcome:
     registry_confirmed: bool
     registry_cleanup_confirmed: bool
     durable_status: dict | None = field(default=None, repr=False)
+    executor_incarnation: str | None = field(default=None, repr=False)
 
     @property
     def completed_provider_response(self):
@@ -77,4 +78,5 @@ def run_registered_groq(database_url, user_id, reservation_id, attempt_key,
     finally:
         if channel is not None:
             channel.close()
-    return RegisteredOutcome(native, channel.claim, confirmed, channel.cleanup_confirmed, status)
+    return RegisteredOutcome(native, channel.claim, confirmed, channel.cleanup_confirmed,
+        status, channel.incarnation)

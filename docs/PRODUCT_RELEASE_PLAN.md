@@ -373,6 +373,31 @@ gates. The repository/fixture still pins SQLAlchemy2.1.5 despite current upstrea
 documentation reporting2.1.6; coordinated currency verification is also open.
 Main/inspection, retained data and the paused version heartbeat are unchanged.
 
+## Registered owned HTTP disclosure and whole-owner erasure gap — 2026-10-23
+
+The [actual registered HTTP checkpoint](verification/2026-10-23-registered-insights-http-disclosure.md)
+connects genuinely signed approval through actual registered SDK execution,
+settlement and real Redis publication, retaining the exact claim, executor,
+request incarnation, final wire response and original PostgreSQL transaction
+through private ACK and financial resolution. Missing commit replies remain
+uncertain. Public ingress remains **unactivated**, with preview/cache-only
+internal success still denied; no listener/interceptor/pool is introduced.
+Final frozen-source scoped regression passes448 cases across actual HTTP/native
+generation, protocol, publication, financial claims and existing route controls;
+both serial fixtures exit0/OOMfalse. These are not full-candidate acceptance.
+
+A separate real PG/Redis account-erasure diagnostic reproduces **2 failures and
+1 passing control**: preparation and post-resolution erasure can report complete
+while the original HTTP owner still holds personal inputs/results. SDK-exited
+with an unresolved raw charge correctly stays pending. SDK-child exit and a
+disclosure ACK do not prove whole HTTP-owner exit. A separately supervised,
+payload-free outer operation is required before private preparation, with
+parent-only original-handle exit authority and bounded finalization. This is
+the next implementation, not a completed erasure guarantee. Durable approval
+retry identity is also missing. The checkpoint preserves exact evidence and
+remaining gates; passing scoped regression counts do not clear these RED cases.
+Full recovered scope and conditional main-promotion requirements remain active.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

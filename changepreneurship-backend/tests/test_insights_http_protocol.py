@@ -12,6 +12,49 @@ from src.services.insights_http_runtime import (
 from src.services.insights_http_worker import _exchange
 
 
+@pytest.mark.parametrize('changed', ['body', 'headers', 'nonce', 'incarnation',
+    'digest', 'status', 'extra', 'kind'])
+def test_registered_wire_identity_covers_complete_response_and_request(changed):
+    """Private grammar control, not an execution/SQL authority substitute."""
+    from src.services.insights_owned_operation import _wire_digest
+    from src.services.insights_http_runtime import _acceptance, _completion
+    frame = {'kind': 'registered-response-ready', 'status_code': 200,
+        'headers': [['X-Synthetic', 'original']], 'body': 'e30=',
+        'nonce': '1' * 32, 'incarnation': '2' * 32}
+    frame['digest'] = _wire_digest(frame['status_code'], frame['headers'], frame['body'],
+        frame['nonce'], frame['incarnation'])
+    assert _valid_response(frame)
+    assert _acceptance(frame) == {'kind': 'accept', 'nonce': frame['nonce'],
+        'incarnation': frame['incarnation'], 'digest': frame['digest']}
+    assert _completion(frame) == dict(_acceptance(frame), kind='context-closed')
+    if changed == 'body':
+        frame['body'] = 'W10='
+    elif changed == 'headers':
+        frame['headers'][0][1] = 'changed'
+    elif changed == 'nonce':
+        frame['nonce'] = '3' * 32
+    elif changed == 'incarnation':
+        frame['incarnation'] = '4' * 32
+    elif changed == 'digest':
+        frame['digest'] = '0' * 64
+    elif changed == 'status':
+        frame['status_code'] = 201
+    elif changed == 'extra':
+        frame['untrusted_assurance'] = True
+    else:
+        frame['kind'] = 'response-ready'
+    assert not _valid_response(frame)
+
+
+def test_owned_invocation_is_not_a_public_json_receipt():
+    from src.services.insights_owned_operation import _Invocation
+    app = Flask('owned-private-value')
+    with app.test_request_context():
+        invocation = _Invocation(monotonic() + 2, '1' * 32)
+        with pytest.raises(TypeError):
+            app.json.dumps(invocation)
+
+
 def _request(**changes):
     return {'method': 'POST', 'headers': [['Authorization', 'Bearer synthetic'],
         ['Cookie', 'session_token=synthetic-cookie'], ['Origin', 'https://app.example.test'],

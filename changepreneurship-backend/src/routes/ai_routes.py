@@ -1099,17 +1099,10 @@ def get_insights_report():
             }), 400
         from src.services.insights_http_runtime import _is_pending_transport
         if _is_pending_transport(current_app):
-            # This fixed internal transport has not yet integrated exact
-            # registered claims and final-disclosure assurance. Never enter
-            # legacy preparation, reservation, SDK, recovery or publication,
-            # even for a valid approved quote or an existing cache hit.
-            return jsonify({
-                'success': False,
-                'error': 'AI insights execution is not available through this transport yet.',
-                'error_code': 'AI_EXECUTION_CONTROL_UNAVAILABLE',
-                'retryable': False,
-                'credits_charged': False,
-            }), 503
+            # Only the fixed owned worker can install the private invocation.
+            # Never fall through to legacy generation/recovery, even on error.
+            from src.services.insights_owned_operation import run_owned_approved
+            return run_owned_approved(user.id, data)
         service = InsightsReportService()
         assessment_data = collect_assessment_data(user.id)
         ai_confidence = _insights_confidence(assessment_data)

@@ -1,6 +1,6 @@
 """Fixed internal HTTP worker; no listener, caller commands or public activation."""
 import base64
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from io import BytesIO
 import logging
 from pathlib import Path
@@ -10,7 +10,10 @@ from time import monotonic
 
 
 def _exchange(app, payload, emit, read_frame):
-    from src.services.insights_http_runtime import _body, _headers, _valid_response, validate_request
+    from src.services.insights_http_runtime import (
+        _acceptance, _body, _completion, _headers, _valid_response, validate_request,
+    )
+    from src.services.insights_owned_operation import _disclosure_for, _owned_invocation
     from src.services.insights_preparation_runtime import _valid_deadline
     if not _valid_deadline(payload['deadline']) or monotonic() >= payload['deadline']:
         raise TimeoutError('Owned HTTP admission expired')
@@ -30,9 +33,10 @@ def _exchange(app, payload, emit, read_frame):
     nonce = secrets.token_hex(16)
     # Unlike test_client/wsgi_app, the context remains pushed through the
     # private acceptance exchange. That alone is NOT evidence of a healthy
-    # database transaction or registered execution. Non-preflight 2xx is denied
-    # until the exact route/final-disclosure assurance integration exists.
-    with app.request_context(environ):
+    # database transaction or registered execution. Non-preflight 2xx requires
+    # the exact approved route claim and retained final-disclosure guard.
+    with app.request_context(environ), (_owned_invocation(deadline, payload['incarnation'])
+            if 'incarnation' in payload else nullcontext()):
         if monotonic() >= deadline:
             raise TimeoutError('Owned HTTP dispatch expired')
         try:
@@ -42,8 +46,9 @@ def _exchange(app, payload, emit, read_frame):
         try:
             if response.is_streamed or response.direct_passthrough:
                 raise ValueError('Streaming owned HTTP responses are not supported')
-            if specification['method'] != 'OPTIONS' and response.status_code < 400:
-                raise ValueError('Registered response assurance is not integrated')
+            disclosure = _disclosure_for(response)
+            if specification['method'] != 'OPTIONS' and response.status_code < 400 and disclosure is None:
+                raise ValueError('Registered response assurance is unavailable')
             data = response.get_data()
             from src.services.insights_http_runtime import MAX_BODY_BYTES
             if len(data) > MAX_BODY_BYTES:
@@ -54,24 +59,31 @@ def _exchange(app, payload, emit, read_frame):
             frame = {'kind': 'response-ready', 'status_code': response.status_code,
                 'headers': _headers(list(response.headers.items()), request=False),
                 'body': base64.b64encode(data).decode('ascii'), 'nonce': nonce}
+            if disclosure is not None:
+                frame.update(kind='registered-response-ready', incarnation=payload['incarnation'])
+                frame['digest'] = disclosure.seal(response, frame)
             if not _valid_response(frame):
                 raise ValueError('Invalid owned HTTP response framing')
             if monotonic() >= deadline:
                 raise TimeoutError('Owned HTTP work expired')
             emit(frame)
             acknowledgement = read_frame()
-            if acknowledgement != {'kind': 'accept', 'nonce': nonce} or monotonic() >= deadline:
+            if acknowledgement != _acceptance(frame) or monotonic() >= deadline:
                 raise ValueError('Owned HTTP response acceptance is unconfirmed')
+            if disclosure is not None:
+                disclosure.accept(response, frame)
         finally:
             response.close()
+        if disclosure is not None:
+            disclosure.finish(response, frame)
     # Teardown failure prevents this acknowledgement and discards the response.
     if monotonic() >= deadline:
         raise TimeoutError('Owned HTTP context cleanup expired')
-    emit({'kind': 'context-closed', 'nonce': nonce})
+    emit(_completion(frame))
 
 
 def main():
-    if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-INSIGHTS-HTTP-1\n':
+    if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-INSIGHTS-HTTP-2\n':
         return 2
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from src.services.ai_network_worker import arm_parent_guard
@@ -88,7 +100,7 @@ def main():
         _mark_pending_transport(app)
     emit({'kind': 'warm-ready', 'version': 1})
     payload = read_frame()
-    if (set(payload) != {'op', 'request', 'deadline'} or payload['op'] != 'http'
+    if (set(payload) != {'op', 'request', 'deadline', 'incarnation'} or payload['op'] != 'http'
             or not _valid_deadline(payload['deadline'])):
         return 2
     # App logs/stdout cannot become private protocol frames.

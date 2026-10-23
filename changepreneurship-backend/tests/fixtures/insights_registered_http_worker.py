@@ -1,0 +1,142 @@
+"""Fixed test-only SDK loopback and disclosure faults; never a production switch."""
+import os
+from pathlib import Path
+import runpy
+import sys
+
+worker, parent, port, mode, control_path = sys.argv[1:]
+backend = Path(__file__).resolve().parents[2]
+if (Path(worker).resolve() != backend / 'src/services/insights_http_worker.py'
+        or mode not in ('success', 'invalid-quote', 'missing-ack', 'backend-loss',
+            'raw-rebegin', 'close-mutation', 'redis-lease-loss', 'settlement-ack-loss',
+            'resolution-ack-loss', 'erasure-preparation', 'erasure-sdk-exited',
+            'erasure-resolution')):
+    raise SystemExit(2)
+sys.path.insert(0, str(backend))
+from src.services import ai_native_runtime as native
+
+scripts = backend.parent / 'scripts/diagnostics'
+native._worker_command = lambda: [sys.executable, '-I', '-B', '-u',
+    str(scripts / 'ai_worker_loopback_wrapper.py'),
+    str(backend / 'src/services/ai_network_worker.py'), str(os.getpid()), port,
+    'success', 'unused-synthetic-marker']
+
+if mode.startswith('erasure-'):
+    import socket
+
+    def hold_outer_owner():
+        # Fixed diagnostic only: the original HTTP process stays alive while
+        # a separate actual privacy transaction tests deletion eligibility.
+        with socket.create_connection(('127.0.0.1', int(control_path)), timeout=8) as control:
+            control.sendall((mode + '\n').encode('ascii'))
+            if control.recv(32) != b'release\n':
+                raise RuntimeError('Diagnostic owner release is unconfirmed')
+
+    if mode == 'erasure-preparation':
+        from src.services import credit_service
+        original = credit_service.charge
+
+        def charge(*args, **kwargs):
+            hold_outer_owner()  # after real preparation's explicit read rollback
+            return original(*args, **kwargs)
+
+        credit_service.charge = charge
+    elif mode == 'erasure-sdk-exited':
+        from src.services.insights_report_service import InsightsReportService
+        original = InsightsReportService.generate_registered_report
+
+        def generate(self, context, assessment, *, prompt):
+            result = original(self, context, assessment, prompt=prompt)
+            hold_outer_owner()  # real SDK exit; HTTP still owns personal input
+            return result
+
+        InsightsReportService.generate_registered_report = generate
+    else:
+        from src.services.insights_owned_operation import _Disclosure
+        original = _Disclosure.finish
+
+        def finish(self, response, frame):
+            original(self, response, frame)
+            assert self.committed
+            hold_outer_owner()  # real resolution commit, before context teardown
+
+        _Disclosure.finish = finish
+
+if mode in ('raw-rebegin', 'close-mutation'):
+    from src.services.insights_owned_operation import _Disclosure
+    if mode == 'raw-rebegin':
+        original = _Disclosure.accept
+
+        def accept(self, response, frame):
+            driver = self.retained.driver
+            driver.commit()
+            with driver.cursor() as cursor:
+                cursor.execute('BEGIN')
+                cursor.execute('SELECT pg_current_xact_id()')
+                cursor.fetchone()
+            Path(control_path).write_text('raw-rebegin', encoding='ascii')
+            return original(self, response, frame)
+
+        _Disclosure.accept = accept
+    else:
+        original = _Disclosure.bind
+
+        def bind(self, response):
+            original(self, response)
+
+            def mutate():
+                response.headers.add('X-Synthetic-Late', 'changed')
+                Path(control_path).write_text('close-mutation', encoding='ascii')
+
+            response.call_on_close(mutate)
+
+        _Disclosure.bind = bind
+
+if mode == 'resolution-ack-loss':
+    from src.models.assessment import db
+    from src.services.insights_owned_operation import _Disclosure
+    original = _Disclosure.finish
+
+    def finish(self, response, frame):
+        session = db.session()
+        commit = session.commit
+
+        def lost_commit_ack():
+            commit()
+            Path(control_path).write_text('resolution-ack-loss', encoding='ascii')
+            raise OSError('synthetic resolution commit acknowledgement lost')
+
+        session.commit = lost_commit_ack
+        try:
+            return original(self, response, frame)
+        finally:
+            session.commit = commit
+
+    _Disclosure.finish = finish
+
+if mode == 'redis-lease-loss':
+    from src.services.insights_report_service import InsightsReportService
+    original = InsightsReportService.generate_registered_report
+
+    def generate(self, context, assessment, *, prompt):
+        result = original(self, context, assessment, prompt=prompt)
+        self._get_redis().delete(self._cache_key(context.user_id, prompt).replace(
+            'insights:report:', 'insights:generation:', 1))
+        Path(control_path).write_text('redis-lease-loss', encoding='ascii')
+        return result
+
+    InsightsReportService.generate_registered_report = generate
+elif mode == 'settlement-ack-loss':
+    from src.services import credit_service
+    original = credit_service.settle_quote
+
+    def settle(*args, **kwargs):
+        result = original(*args, **kwargs)
+        assert result
+        Path(control_path).write_text('settlement-ack-loss', encoding='ascii')
+        raise OSError('synthetic settlement acknowledgement lost')
+
+    credit_service.settle_quote = settle
+
+sys.argv = [worker, parent]
+runpy.run_path(worker, run_name='__main__')

@@ -19,7 +19,7 @@ import hmac
 import math
 import time
 from typing import Optional
-from sqlalchemy import or_, text
+from sqlalchemy import or_
 from src.utils.exact_amount import exact_amount, public_amount
 
 from src.models.ai_execution import AIExecution
@@ -176,47 +176,22 @@ def registered_publication_boundary(entry_id, user_id, attempt_key, result_diges
         return
     from src.models.assessment import lock_user_erasure_fences
     from src.services.ai_execution_errors import AIExecutionUncertain
-    from psycopg.pq import TransactionStatus
+    from src.services.insights_transaction_guard import _RetainedTransaction
     try:
         lock_user_erasure_fences([user_id])
-        transaction = session.get_transaction()
+        retained = _RetainedTransaction(session)
         allowed = _registered_publication_state(entry_id, user_id, attempt_key,
             result_digest, execution_claim)
-        if allowed:
-            # Capture once while the original owner/row locks are held. Never
-            # ask Session for a replacement connection after external I/O.
-            connection = session.connection()
-            root_transaction = connection.get_transaction()
-            driver = connection.connection.driver_connection
-            identity_sql = text('SELECT pg_backend_pid(), pg_current_xact_id()::text')
-            database_identity = tuple(connection.execute(identity_sql).one())
-
-            def require_original_transaction():
-                if (session.get_transaction() is not transaction
-                        or not transaction.is_active
-                        or connection.closed or connection.invalidated
-                        or connection.get_transaction() is not root_transaction
-                        or root_transaction is None or not root_transaction.is_active
-                        or connection.connection.driver_connection is not driver
-                        or driver.closed or driver.broken
-                        or driver.info.transaction_status != TransactionStatus.INTRANS):
-                    raise AIExecutionUncertain('Registered publication transaction is unconfirmed')
-                # Raw DBAPI COMMIT/ROLLBACK + BEGIN preserves every local
-                # object and backend PID, but loses the locks. A fresh server
-                # transaction identity, on THIS retained connection, catches it.
-                if tuple(connection.execute(identity_sql).one()) != database_identity:
-                    raise AIExecutionUncertain('Registered publication transaction is unconfirmed')
-
-            require_original_transaction()
+        retained.require_original()
         yield allowed
         # An identity-map read, cached Redis value or a silently restarted DB
         # transaction cannot prove the original publication guard survived.
         if allowed:
-            require_original_transaction()
+            retained.require_original()
             if not _registered_publication_state(entry_id, user_id, attempt_key,
                     result_digest, execution_claim):
                 raise AIExecutionUncertain('Registered publication authority is unconfirmed')
-            require_original_transaction()
+            retained.require_original()
     except AIExecutionUncertain:
         raise
     except Exception:
@@ -784,8 +759,23 @@ def resolve_attempt(
     The account lock serializes this transition with ``charge()`` so another
     request either observes the CHARGED fence or its completed removal.
     """
-    if not _lock_available_owner(user_id):
+    resolved = _resolve_attempt_in_current_transaction(entry_id, user_id, attempt_key,
+        description, reconciliation_result_digest, execution_claim=execution_claim)
+    if resolved:
+        db.session.commit()
+    else:
         db.session.rollback()
+    return resolved
+
+
+def _resolve_attempt_in_current_transaction(entry_id, user_id, attempt_key,
+        description, reconciliation_result_digest, *, execution_claim):
+    """Exact resolution policy with caller-owned transaction and single commit.
+
+    The disclosure owner validates its original transaction before/after this
+    helper, retains the marker through private ACK, and owns all failure cleanup.
+    """
+    if not _lock_available_owner(user_id):
         return False
     account = (
         CreditAccount.query
@@ -795,7 +785,6 @@ def resolve_attempt(
         .first()
     )
     if account is None:
-        db.session.rollback()
         return False
     entry = (
         CreditLedgerEntry.query
@@ -826,7 +815,6 @@ def resolve_attempt(
         or not registered_execution_allows_transition(entry_id, user_id, require_success=True,
             execution_claim=execution_claim, attempt_key=attempt_key)
     ):
-        db.session.rollback()
         return False
     # Registered executions cannot use the legacy raw-key shortcut: successful
     # SDK completion alone is not actual metering settlement/publication.
@@ -834,10 +822,9 @@ def resolve_attempt(
         reservation_id=entry_id, user_id=user_id).first() is not None
     if registered and (reconciliation_result_digest is None
             or _parse_attempt_reconciliation_description(entry.description) is None):
-        db.session.rollback()
         return False
     entry.description = description
-    db.session.commit()
+    db.session.flush()
     return True
 
 

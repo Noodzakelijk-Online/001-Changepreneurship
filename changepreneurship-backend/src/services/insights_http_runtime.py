@@ -1,9 +1,11 @@
-"""Internal owned HTTP transport; not registered/native route activation.
+"""Internal owned HTTP transport; not public registered/native route activation.
 
 Warm explicitly, post-fork and outside request admission. Only the fixed
-insights path is supported. Production worker currently refuses report/preview
-success until exact registered claim and final-disclosure assurance are wired.
-No caller switch, endpoint override, cold spawn or direct SDK fallback exists.
+insights path is supported. Approved fresh generation requires the actual
+registered claim and retained final-disclosure guard. Preview/cache-only success
+is still denied. Whole HTTP-owner erasure and durable retry identity remain
+activation gates. No public listener/pool, caller switch, endpoint override,
+cold spawn or direct SDK fallback exists.
 """
 import base64
 import binascii
@@ -11,6 +13,7 @@ import ipaddress
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import sys
 from time import monotonic
@@ -110,8 +113,15 @@ def validate_request(value):
 
 
 def _valid_response(value):
-    if (not isinstance(value, dict) or set(value) != {'kind', 'status_code', 'headers', 'body', 'nonce'}
-            or value['kind'] != 'response-ready' or type(value['status_code']) is not int
+    if not isinstance(value, dict):
+        return False
+    registered = value.get('kind') == 'registered-response-ready'
+    keys = {'kind', 'status_code', 'headers', 'body', 'nonce'}
+    if registered:
+        keys |= {'incarnation', 'digest'}
+    if (set(value) != keys
+            or value['kind'] not in ('response-ready', 'registered-response-ready')
+            or type(value['status_code']) is not int
             or not 200 <= value['status_code'] <= 599 or not isinstance(value['nonce'], str)
             or _NONCE.fullmatch(value['nonce']) is None):
         return False
@@ -122,14 +132,32 @@ def _valid_response(value):
         if lengths and (len(lengths) != 1 or re.fullmatch(r'[0-9]{1,12}', lengths[0]) is None
                 or int(lengths[0]) != len(body)):
             return False
+        if registered:
+            from src.services.insights_owned_operation import _wire_digest
+            if (value['status_code'] != 200 or not isinstance(value['incarnation'], str)
+                    or _NONCE.fullmatch(value['incarnation']) is None
+                    or value['digest'] != _wire_digest(value['status_code'], value['headers'],
+                        value['body'], value['nonce'], value['incarnation'])):
+                return False
     except ValueError:
         return False
     return True
 
 
+def _acceptance(frame):
+    value = {'kind': 'accept', 'nonce': frame['nonce']}
+    if frame['kind'] == 'registered-response-ready':
+        value.update(incarnation=frame['incarnation'], digest=frame['digest'])
+    return value
+
+
+def _completion(frame):
+    return dict(_acceptance(frame), kind='context-closed')
+
+
 class InsightsHTTPRunner(_PrewarmedInsightsProcess):
     """One prewarmed full-dispatch request and explicit in-context acceptance."""
-    _BOOTSTRAP = b'CP-INSIGHTS-HTTP-1\n'
+    _BOOTSTRAP = b'CP-INSIGHTS-HTTP-2\n'
     _MAX_REPLY_FRAMES = 5  # guard, warm, response-ready, context-closed, EOF
 
     @staticmethod
@@ -149,7 +177,9 @@ class InsightsHTTPRunner(_PrewarmedInsightsProcess):
         if not _valid_deadline(deadline, self.CLEANUP_SECONDS + 0.1):
             raise ValueError('Invalid owned HTTP budget')
         work_deadline = deadline - self.CLEANUP_SECONDS
-        raw = self._encode({'op': 'http', 'request': request, 'deadline': work_deadline})
+        incarnation = secrets.token_hex(16)
+        raw = self._encode({'op': 'http', 'request': request, 'deadline': work_deadline,
+            'incarnation': incarnation})
         if not self._ownership.acquire(blocking=False):
             raise PreparationUnavailable('Concurrent HTTP admission denied')
         attempted, accepted, value = False, False, None
@@ -163,17 +193,20 @@ class InsightsHTTPRunner(_PrewarmedInsightsProcess):
             reply = self._receive(work_deadline)
             if not _valid_response(reply):
                 raise PreparationUnavailable('Invalid owned HTTP response')
-            # Production report/preview success needs an exact route claim and
-            # a live final-disclosure assurance, not merely a 2xx status. There
+            # Fresh generation success needs the exact route claim and a live
+            # final-disclosure guard, not merely a 2xx status. There
             # is deliberately no caller-controlled opt-in around this gate.
-            if method != 'OPTIONS' and reply['status_code'] < 400:
-                raise PreparationUnavailable('Registered response assurance is not integrated')
+            registered = reply['kind'] == 'registered-response-ready'
+            if registered and reply['incarnation'] != incarnation:
+                raise PreparationUnavailable('Registered response incarnation changed')
+            if method != 'OPTIONS' and reply['status_code'] < 400 and not registered:
+                raise PreparationUnavailable('Registered response assurance is unavailable')
             if (method == 'OPTIONS' and reply['status_code'] < 400
                     and (reply['status_code'] not in (200, 204) or _body(reply['body']))):
                 raise PreparationUnavailable('Invalid owned preflight response')
-            self._send(self._encode({'kind': 'accept', 'nonce': reply['nonce']}), work_deadline)
+            self._send(self._encode(_acceptance(reply)), work_deadline)
             completed = self._receive(work_deadline)
-            if completed != {'kind': 'context-closed', 'nonce': reply['nonce']}:
+            if completed != _completion(reply):
                 raise PreparationUnavailable('HTTP context cleanup is unconfirmed')
             if self._process.wait(timeout=max(0, work_deadline - monotonic())) != 0:
                 raise PreparationUnavailable('HTTP process exit is unconfirmed')
