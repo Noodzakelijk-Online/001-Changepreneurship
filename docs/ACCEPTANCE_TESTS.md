@@ -1,5 +1,18 @@
 # Acceptance Tests
 
+The [Core-only outer-sealer checkpoint](verification/2026-10-23-core-outer-sealer.md)
+records106 unit/startup passes on matching final production bytes,98 actual
+PG policy passes and34 native process/auth/uncertainty passes. The production
+sealer no longer initializes duplicate Flask/ORM; primary authentication,
+the full HTTP model set, SQL dialect/URL policy, DDL and native exit observation
+remain unchanged. Canonical locking, late-binding races, commit loss, connection
+loss and deleted-owner write compatibility are explicitly exercised. A real
+uninstrumented full constructor reaches ready in8.664s under10s/512MiB/one CPU,
+cleanup confirmed/no OOM. This is not a robust timing or registered-request
+pass. Later actual HTTP/erasure verification remains separate and subject to
+the original RAM floor; no prior-source pass substitutes for it. The full
+release gate remains open and public ingress remains unactivated.
+
 The [offline SDK frame-order checkpoint](verification/2026-10-23-sdk-loopback-frame-order.md)
 records64 startup/boundary passes and20 native SDK methods plus3 subtests with
 the complete external harness. An initial10 native failures are preserved,

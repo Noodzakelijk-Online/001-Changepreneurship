@@ -3,11 +3,12 @@ from datetime import datetime
 import json
 from sqlalchemy import event, inspect as sa_inspect, select, text
 from sqlalchemy.orm import Session
+from src.services.owner_http_operation_policy import USER_ERASURE_ADVISORY_LOCK_NAMESPACE
 
 db = SQLAlchemy()
 
 _DELETED_ACCOUNT_PASSWORD_SENTINEL = 'DELETED'
-_USER_ERASURE_ADVISORY_LOCK_NAMESPACE = 0x43485052  # "CHPR"
+_USER_ERASURE_ADVISORY_LOCK_NAMESPACE = USER_ERASURE_ADVISORY_LOCK_NAMESPACE
 _DELETED_OWNER_CHECKOUT_UPDATE_FIELDS = frozenset({
     'provider_charge_id',
     'provider_livemode',

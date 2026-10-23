@@ -31,7 +31,22 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: offline SDK frame-order fidelity — 2026-10-23
+## Development checkpoint: Core-only independent outer sealer — 2026-10-23
+
+The [Core-only sealer checkpoint](verification/2026-10-23-core-outer-sealer.md)
+removes duplicate Flask/ORM initialization only from independent finalization.
+Primary auth/prepare/bind, HTTP models, DDL, authority/privacy fences and all
+native deadlines/resource limits remain. Shared policy preserves exact
+capabilities/incarnations, canonical locks, late-binding rejection, monotone
+timestamps, tombstone writes, one-use uncertainty and commit-before-ACK.
+There are106 unit/startup passes on matching final production bytes,98 actual
+PostgreSQL policy passes and34 native process/auth/uncertainty passes. An
+uninstrumented full constructor is ready in8.664s under the unchanged10s
+budget, cleanup confirmed; no robust speedup is inferred. Subsequent HTTP
+verification is separately gated by the unchanged free-host-RAM floor, not
+silently replaced by these passes. Full release acceptance remains open.
+
+## Previous development checkpoint: offline SDK frame-order fidelity — 2026-10-23
 
 The [SDK test-fidelity checkpoint](verification/2026-10-23-sdk-loopback-frame-order.md)
 preserves production's genuine guard/ready/validated-input sequence before

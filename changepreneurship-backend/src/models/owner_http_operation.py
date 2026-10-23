@@ -3,6 +3,7 @@ from sqlalchemy import DDL, event, text
 
 from src.models.ai_execution import utc_now
 from src.models.assessment import db
+from src.services.owner_http_operation_policy import outer_public_status
 
 
 # Alembic carries its own immutable copy. The model DDL also protects explicit
@@ -79,11 +80,7 @@ class OwnerHTTPOperation(db.Model):
     exit_confirmed_at = db.Column(db.DateTime)
 
     def public_status(self):
-        return {'local_state': self.local_state,
-            'stop_requested': self.stop_requested_at is not None,
-            'execution_unresolved': self.exit_confirmed_at is None,
-            'local_stop_pending': self.stop_requested_at is not None and self.exit_confirmed_at is None,
-            'remote_cancellation_confirmed': False}
+        return outer_public_status(self.local_state, self.stop_requested_at, self.exit_confirmed_at)
 
 
 for statement in (TRANSITION_GUARD, CREATE_GUARD):

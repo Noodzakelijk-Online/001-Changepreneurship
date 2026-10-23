@@ -15,6 +15,15 @@ from src.services import owner_http_registry_runtime as outer
 from src.services.insights_preparation_runtime import _PrewarmedInsightsProcess, PreparationUnavailable
 
 
+def test_fresh_actual_sealer_warms_without_founder_runtime_or_database_connection():
+    probe = Path(__file__).parent / 'fixtures/outer_sealer_import_probe.py'
+    result = subprocess.run([sys.executable, '-I', '-B', '-u', str(probe)],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+        env={key: os.environ[key] for key in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP') if key in os.environ})
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {'sealer_guarded_model_free_warmup_without_connection': True}
+
+
 @pytest.mark.parametrize('variant', ['valid', 'invalid', 'empty'])
 def test_offline_sdk_wrapper_preserves_actual_guard_and_frame_import_order(variant):
     fixture = Path(__file__).parent / 'fixtures/native_loopback_order_probe.py'
@@ -381,8 +390,9 @@ def test_database_service_reexports_exact_identity_and_digest_objects():
     'postgresql+psycopg://synthetic@127.0.0.1:1/unused?unsupported_option=1',
     'postgresql+psycopg://synthetic@127.0.0.1:1/',
 ])
-def test_actual_guarded_control_retains_full_sql_url_policy_before_warm_ready(database):
-    configuration = {'database_url': database, 'role': 'primary',
+@pytest.mark.parametrize('role', ['primary', 'sealer'])
+def test_actual_guarded_control_retains_full_sql_url_policy_before_warm_ready(database, role):
+    configuration = {'database_url': database, 'role': role,
         'authority': outer._authority_wire(outer.new_operation_authority())}
     outer._validate_wire_configuration(configuration)  # explicitly not URL-policy approval
     with pytest.raises(PreparationUnavailable) as error:

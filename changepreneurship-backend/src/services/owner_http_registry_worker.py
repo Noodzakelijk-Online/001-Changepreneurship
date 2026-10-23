@@ -44,6 +44,22 @@ def _create_app(database_url, incarnation):
     return app
 
 
+def _run_sealer(database_url, authority):
+    from src.services.owner_http_sealer import ParentSealer
+    sealer = ParentSealer(database_url, authority)
+    try:
+        emit({'kind': 'warm-ready', 'version': 1})
+        command = read_frame()
+        if (set(command) != {'op', 'seq'} or type(command.get('seq')) is not int
+                or command['seq'] != 1 or command.get('op') not in ('exit', 'unknown')):
+            raise ValueError('Invalid outer registry command')
+        value = sealer.seal(observed_exit=command['op'] == 'exit')
+        emit({'kind': 'ok', 'seq': 1, 'value': value})
+        return 0
+    finally:
+        sealer.close()
+
+
 def main():
     if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-OUTER-REGISTRY-1\n':
         return 2
@@ -56,6 +72,8 @@ def main():
     _validate_configuration(config)
     authority = _wire_authority(config['authority'])
     logging.disable(logging.CRITICAL)
+    if config['role'] == 'sealer':
+        return _run_sealer(config['database_url'], authority)
     app = _create_app(config['database_url'], authority.binding.supervisor_incarnation)
     from src.services import owner_http_operation_service as operations
     emit({'kind': 'warm-ready', 'version': 1})

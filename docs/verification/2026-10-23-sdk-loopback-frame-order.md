@@ -112,6 +112,12 @@ not complete account purge, remote deletion/cancellation or operator acceptance.
 
 ## Next production investigation, not an adopted optimization
 
+Follow-up: the [Core-only sealer checkpoint](2026-10-23-core-outer-sealer.md)
+implements the narrow candidate with the existing SQLAlchemy dialect, not a
+second psycopg URL parser. Its own differential/native evidence and remaining
+gates take precedence for that later source; this section retains the proposal
+and results as they stood at this checkpoint.
+
 The sealer role currently initializes Flask/ORM despite only persisting the
 parent's monotone unknown/observed-exit decision. A narrow psycopg-only adapter
 could remove duplicate startup work, but would be a new storage adapter, not

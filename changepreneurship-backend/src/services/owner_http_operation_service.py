@@ -19,6 +19,9 @@ from src.models.assessment import User, UserSession, db, lock_user_erasure_fence
 from src.models.ai_execution import utc_now
 from src.models.owner_http_operation import OwnerHTTPOperation
 from src.models.data_consent_log import CATEGORY_AI_PROCESSING, CATEGORY_SENSITIVE, get_user_consent_status
+from src.services.owner_http_operation_policy import (
+    PARENT_SNAPSHOT_FIELDS, parent_final_transition, require_parent_snapshot, require_parent_update_allowed,
+)
 
 
 class _AuthenticationExpired(RuntimeError):
@@ -194,12 +197,13 @@ def _parent_row(authority):
     identity = db.session.query(OwnerHTTPOperation.user_id).filter_by(id=binding.operation_id).first()
     if identity is None:
         raise OuterOperationUnavailable('Outer operation unavailable')
+    owner_deleted = False
     if identity.user_id is not None:
-        _owner_lock(identity.user_id, allow_deleted=True)
+        owner_deleted = _owner_lock(identity.user_id, allow_deleted=True).is_deleted
     row = _claimed_row(binding)
-    if (row.user_id != identity.user_id or not hmac.compare_digest(row.exit_capability_hash,
-            sha256(authority.exit_capability.encode('ascii')).hexdigest())):
-        raise OuterOperationUnavailable('Outer operation unavailable')
+    require_parent_snapshot(authority, identity.user_id,
+        {name: getattr(row, name) for name in PARENT_SNAPSHOT_FIELDS})
+    require_parent_update_allowed(owner_deleted, row.exit_confirmed_at)
     return row
 
 
@@ -207,7 +211,9 @@ def record_outer_unknown(authority):
     with _transaction():
         row = _parent_row(authority)
         if row.exit_confirmed_at is None:
-            row.local_state = 'UNKNOWN'
+            row.local_state, row.exit_confirmed_at = parent_final_transition(
+                {'local_state': row.local_state, 'exit_confirmed_at': row.exit_confirmed_at},
+                observed_exit=False)
         status = row.public_status()
     return status
 
@@ -221,6 +227,8 @@ def confirm_observed_outer_exit(authority):
     with _transaction():
         row = _parent_row(authority)
         if row.exit_confirmed_at is None:
-            row.local_state, row.exit_confirmed_at = 'EXIT_CONFIRMED', utc_now()
+            row.local_state, row.exit_confirmed_at = parent_final_transition(
+                {'local_state': row.local_state, 'exit_confirmed_at': row.exit_confirmed_at},
+                observed_exit=True, now=utc_now())
         status = row.public_status()
     return status
