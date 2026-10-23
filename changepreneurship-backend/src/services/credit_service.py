@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import datetime
 from fractions import Fraction
 import hashlib
+import hmac
 import math
 import time
 from typing import Optional
@@ -47,19 +48,41 @@ class UnresolvedAIExecution(RuntimeError):
     """A recovery hint cannot authorize an unresolved registered execution."""
 
 
-def registered_execution_allows_transition(entry_id: int, user_id: int, *, require_success: bool = False) -> bool:
+def registered_execution_allows_transition(entry_id: int, user_id: int, *,
+        require_success: bool = False, execution_claim=None, attempt_key=None) -> bool:
     """Non-committing policy; mutators must already hold the canonical User lock.
 
-    Scalar reads bypass retained ORM state. An unregistered legacy receipt
-    retains its existing policy. Local exit is not remote cancellation, and a
-    REFUNDED ledger row cannot override uncertain execution evidence.
+    Fresh scalar reads bypass retained ORM state. A registered receipt needs
+    its exact private claim as well as known local/provider disposition. No
+    registry transaction helper/commit or inverted lock acquisition occurs.
+    Only an unregistered receipt with no supplied claim keeps legacy policy;
+    an absent/mismatched record never downgrades an explicit claim to legacy.
     """
     execution = db.session.query(
+        AIExecution.id, AIExecution.executor_claim_hash, AIExecution.request_fingerprint,
         AIExecution.local_state, AIExecution.local_exit_confirmed_at,
         AIExecution.provider_outcome,
     ).filter_by(reservation_id=entry_id, user_id=user_id).first()
     if execution is None:
-        return True
+        return execution_claim is None
+    # Import the value type only; never call a committing registry transaction
+    # inside the existing User -> account/ledger financial lock boundary.
+    from src.services.ai_execution_service import ExecutionClaim
+    if (not isinstance(execution_claim, ExecutionClaim)
+            or execution_claim.execution_id != execution.id
+            or not isinstance(execution_claim.token, str)
+            or not 32 <= len(execution_claim.token) <= 128):
+        return False
+    try:
+        digest = hashlib.sha256(execution_claim.token.encode('utf-8')).hexdigest()
+        if not hmac.compare_digest(execution.executor_claim_hash, digest):
+            return False
+        if attempt_key is not None and (not isinstance(attempt_key, str)
+                or not hmac.compare_digest(execution.request_fingerprint,
+                    hashlib.sha256(attempt_key.encode('utf-8')).hexdigest())):
+            return False
+    except (UnicodeError, TypeError):
+        return False
     return (execution.local_state == 'EXIT_CONFIRMED'
         and execution.local_exit_confirmed_at is not None
         and execution.provider_outcome in (
@@ -68,10 +91,13 @@ def registered_execution_allows_transition(entry_id: int, user_id: int, *, requi
 
 def _unresolved_registered_execution(user_id: int):
     """Owner-wide, independent of ledger status; caller retains its User lock."""
-    return db.session.query(AIExecution.reservation_id).filter(
+    return db.session.query(AIExecution.reservation_id).join(CreditLedgerEntry,
+        AIExecution.reservation_id == CreditLedgerEntry.id).filter(
         AIExecution.user_id == user_id,
         or_(AIExecution.local_exit_confirmed_at.is_(None),
-            AIExecution.provider_outcome == 'UNKNOWN'),
+            AIExecution.provider_outcome == 'UNKNOWN',
+            (CreditLedgerEntry.status == STATUS_CHARGED)
+            & CreditLedgerEntry.description.like(AI_INSIGHTS_ATTEMPT_PREFIX + '%')),
     ).order_by(AIExecution.id).first()
 
 
@@ -180,6 +206,12 @@ def _refund_unresolved_attempt_locked(
     entry: CreditLedgerEntry,
     account: CreditAccount,
 ) -> None:
+    # Automatic reconciliation has no executor claim. Preflight before any
+    # amount mutation, even when called outside the owner-wide marker scan.
+    if (entry.user_id != account.user_id or entry.account_id != account.id
+            or db.session.query(AIExecution.id).filter_by(
+                reservation_id=entry.id, user_id=entry.user_id).first() is not None):
+        raise UnresolvedAIExecution('Registered execution requires reconciliation')
     _roll_monthly_cycle(account)
     account.balance += entry.billed_credits
     if entry.created_at >= account.cycle_started_at:
@@ -232,6 +264,8 @@ def get_reconciliation_attempt(
     user_id: int,
     action_type: str,
     attempt_key: str,
+    *,
+    execution_claim=None,
 ) -> dict | None:
     """Return a settled attempt explicitly left for synchronous recovery."""
     reconciliation_prefix = _attempt_reconciliation_prefix(attempt_key)
@@ -248,7 +282,8 @@ def get_reconciliation_attempt(
     )
     if entry is None:
         return None
-    if not registered_execution_allows_transition(entry.id, user_id, require_success=True):
+    if not registered_execution_allows_transition(entry.id, user_id, require_success=True,
+            execution_claim=execution_claim, attempt_key=attempt_key):
         raise UnresolvedAIExecution('Registered execution requires reconciliation')
     parsed_description = _parse_attempt_reconciliation_description(
         entry.description,
@@ -633,6 +668,8 @@ def resolve_attempt(
     attempt_key: str,
     description: Optional[str] = None,
     reconciliation_result_digest: Optional[str] = None,
+    *,
+    execution_claim=None,
 ) -> bool:
     """Clear a pending-attempt fence after settlement and result publication.
 
@@ -678,7 +715,8 @@ def resolve_attempt(
         entry is None
         or entry.status != STATUS_CHARGED
         or not description_matches
-        or not registered_execution_allows_transition(entry_id, user_id, require_success=True)
+        or not registered_execution_allows_transition(entry_id, user_id, require_success=True,
+            execution_claim=execution_claim, attempt_key=attempt_key)
     ):
         db.session.rollback()
         return False
@@ -701,6 +739,8 @@ def renew_attempt_publication_lease(
     attempt_key: str,
     reconciliation_result_digest: str,
     publication_lease_seconds: int,
+    *,
+    execution_claim=None,
 ) -> bool:
     """Extend a live settled-attempt marker from an isolated DB session.
 
@@ -753,7 +793,8 @@ def renew_attempt_publication_lease(
         or not _publication_lease_is_live(parsed_description[2])
         or parsed_description[0] != expected_attempt_digest
         or parsed_description[1] != reconciliation_result_digest
-        or not registered_execution_allows_transition(entry_id, user_id, require_success=True)
+        or not registered_execution_allows_transition(entry_id, user_id, require_success=True,
+            execution_claim=execution_claim, attempt_key=attempt_key)
     ):
         db.session.rollback()
         return False
@@ -772,6 +813,8 @@ def relinquish_attempt_publication_lease(
     user_id: int,
     attempt_key: str,
     reconciliation_result_digest: str,
+    *,
+    execution_claim=None,
 ) -> bool:
     """Make a stopped publisher's settled marker immediately recoverable."""
     if not _lock_available_owner(user_id):
@@ -811,7 +854,8 @@ def relinquish_attempt_publication_lease(
         or parsed_description[2] is None
         or parsed_description[0] != expected_attempt_digest
         or parsed_description[1] != reconciliation_result_digest
-        or not registered_execution_allows_transition(entry_id, user_id, require_success=True)
+        or not registered_execution_allows_transition(entry_id, user_id, require_success=True,
+            execution_claim=execution_claim, attempt_key=attempt_key)
     ):
         db.session.rollback()
         return False
@@ -834,6 +878,8 @@ def settle_quote(
     reconciliation_attempt_key: Optional[str] = None,
     reconciliation_result_digest: Optional[str] = None,
     reconciliation_publication_lease_expires_at: Optional[int] = None,
+    *,
+    execution_claim=None,
 ) -> dict | None:
     """Settle a conservative token quote to actual provider-reported usage.
 
@@ -861,7 +907,8 @@ def settle_quote(
     # The entry was read before the account lock so another settlement/refund
     # may have changed it while we waited. Refresh and validate only now.
     db.session.refresh(entry)
-    if not registered_execution_allows_transition(entry_id, user_id, require_success=True):
+    if not registered_execution_allows_transition(entry_id, user_id, require_success=True,
+            execution_claim=execution_claim, attempt_key=reconciliation_attempt_key):
         db.session.rollback()
         return None
     if (reconciliation_attempt_key is None and db.session.query(AIExecution.id)
@@ -1204,7 +1251,7 @@ def sync_paid_credit_reversal(
     }
 
 
-def refund(entry_id: int, user_id: int) -> bool:
+def refund(entry_id: int, user_id: int, *, execution_claim=None) -> bool:
     """Reverse a charge (CEO §8.1 refund rules, 19770-19786) — e.g. the action failed after billing."""
     entry = CreditLedgerEntry.query.filter_by(id=entry_id, user_id=user_id).first()
     if not entry:
@@ -1217,7 +1264,7 @@ def refund(entry_id: int, user_id: int) -> bool:
     # Re-read the mutable receipt state after obtaining the shared account lock
     # so concurrent refunds cannot both credit the same charged entry.
     db.session.refresh(entry)
-    if not registered_execution_allows_transition(entry_id, user_id):
+    if not registered_execution_allows_transition(entry_id, user_id, execution_claim=execution_claim):
         db.session.rollback()
         return False
     if account:
@@ -1235,11 +1282,11 @@ def refund(entry_id: int, user_id: int) -> bool:
     return True
 
 
-def is_refund_confirmed(entry_id: int, user_id: int) -> bool:
+def is_refund_confirmed(entry_id: int, user_id: int, *, execution_claim=None) -> bool:
     """Prove that a reserved charge is already durably refunded."""
     entry = CreditLedgerEntry.query.filter_by(id=entry_id, user_id=user_id).first()
     if not entry:
         return False
     db.session.refresh(entry)
     return (entry.status == STATUS_REFUNDED
-        and registered_execution_allows_transition(entry_id, user_id))
+        and registered_execution_allows_transition(entry_id, user_id, execution_claim=execution_claim))

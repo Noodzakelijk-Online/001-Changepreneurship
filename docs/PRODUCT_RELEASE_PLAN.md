@@ -128,6 +128,21 @@ errors or skips and graceful DB shutdown. This is not native route activation:
 trusted request context, lock handoff, execution-claim financial fencing,
 all-phase budgets, waiting UI and the full release gates remain open.
 
+The [exact executor-claim financial checkpoint](verification/2026-10-23-ai-financial-executor-claims.md)
+now requires the matching private execution ID/token and, for attempt-marker
+operations, the immutable request fingerprint. Eleven actual RED cases exposed
+claimless financial/recovery and automatic-refund bypasses. The final serial
+run passes66 new claim cases +40 existing registry/finance +8 typed uncertainty
++13 actual PG/native-SDK controller +10 genuine SDK/offline controls = **137
+focused checks**, no failures/errors/skips. Two real owner-lock waits verify
+fresh authorization after a committed claim change; existing state probes now
+supply valid claims so they continue testing state. Automatic recovery blocks
+registered pending charges before mutation, without blocking resolved known
+history indefinitely. Actual route/controller activation, trusted claim
+plumbing through report/cache publication, whole-phase budgets, waiting API/UI
+and complete release acceptance remain open. Neither main nor inspection was
+promoted; no retained data, deployment or paused heartbeat was changed.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

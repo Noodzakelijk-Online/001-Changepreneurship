@@ -317,20 +317,20 @@ def test_postgres_ai_execution_blocks_unproven_financial_transitions(registry, s
         before = db.session.get(CreditLedgerEntry, reservation_id).to_dict()
         balance = credit_service.get_balance(user_id)
         if transition == 'refund':
-            assert credit_service.refund(reservation_id, user_id) is False
+            assert credit_service.refund(reservation_id, user_id, execution_claim=claim) is False
         elif transition == 'settle':
-            assert credit_service.settle_quote(reservation_id, user_id, 0.10, 5, 5) is None
+            assert credit_service.settle_quote(reservation_id, user_id, 0.10, 5, 5, execution_claim=claim) is None
         elif transition == 'resolve':
-            assert credit_service.resolve_attempt(reservation_id, user_id, attempt) is False
+            assert credit_service.resolve_attempt(reservation_id, user_id, attempt, execution_claim=claim) is False
         elif transition == 'renew':
             assert credit_service.renew_attempt_publication_lease(
-                reservation_id, user_id, attempt, 'd' * 64, 60) is False
+                reservation_id, user_id, attempt, 'd' * 64, 60, execution_claim=claim) is False
         elif transition == 'relinquish':
             assert credit_service.relinquish_attempt_publication_lease(
-                reservation_id, user_id, attempt, 'd' * 64) is False
+                reservation_id, user_id, attempt, 'd' * 64, execution_claim=claim) is False
         elif transition == 'recovery_hint':
             with pytest.raises(credit_service.UnresolvedAIExecution):
-                credit_service.get_reconciliation_attempt(user_id, 'ai_insights_report', attempt)
+                credit_service.get_reconciliation_attempt(user_id, 'ai_insights_report', attempt, execution_claim=claim)
         else:
             blocked = credit_service.reconcile_attempts_before_reuse(
                 user_id, 'ai_insights_report', AI_INSIGHTS_ATTEMPT_PREFIX + 'e' * 64)
@@ -351,7 +351,7 @@ def test_postgres_ai_unknown_blocks_recharge_and_reuse_after_legacy_refund(regis
         # the production refund helper to discard uncertain execution state.
         db.session.execute(text("UPDATE credit_ledger_entry SET status='REFUNDED', refunded_at=CURRENT_TIMESTAMP WHERE id=:id"), {'id': reservation_id})
         db.session.commit()
-        assert credit_service.is_refund_confirmed(reservation_id, user_id) is False
+        assert credit_service.is_refund_confirmed(reservation_id, user_id, execution_claim=claim) is False
         from src.routes import ai_routes
         assert ai_routes._compensate_settled_attempt(reservation_id, user_id) is ai_routes._SettledCompensationOutcome.UNRESOLVED
         assert ai_routes._refunded_usage_receipt(reservation_id, user_id) is None
@@ -379,27 +379,27 @@ def test_postgres_ai_known_exit_preserves_settlement_publication_and_refund(regi
         executions.record_observed_local_exit(user_id, claim, 'SUCCEEDED')
         # SDK success is not settlement. Registered raw receipts cannot be
         # silently cleared through legacy no-digest paths.
-        assert credit_service.resolve_attempt(reservation_id, user_id, attempt) is False
-        assert credit_service.settle_quote(reservation_id, user_id, 0.10, 5, 5) is None
+        assert credit_service.resolve_attempt(reservation_id, user_id, attempt, execution_claim=claim) is False
+        assert credit_service.settle_quote(reservation_id, user_id, 0.10, 5, 5, execution_claim=claim) is None
         import time
         receipt = credit_service.settle_quote(reservation_id, user_id, 0.10, 5, 5,
             reconciliation_attempt_key=attempt, reconciliation_result_digest='d' * 64,
-            reconciliation_publication_lease_expires_at=int(time.time()) + 60)
+            reconciliation_publication_lease_expires_at=int(time.time()) + 60, execution_claim=claim)
         assert receipt is not None
-        assert credit_service.renew_attempt_publication_lease(reservation_id, user_id, attempt, 'd' * 64, 60) is True
-        assert credit_service.relinquish_attempt_publication_lease(reservation_id, user_id, attempt, 'd' * 64) is True
+        assert credit_service.renew_attempt_publication_lease(reservation_id, user_id, attempt, 'd' * 64, 60, execution_claim=claim) is True
+        assert credit_service.relinquish_attempt_publication_lease(reservation_id, user_id, attempt, 'd' * 64, execution_claim=claim) is True
         assert credit_service.resolve_attempt(reservation_id, user_id, attempt,
-            reconciliation_result_digest='d' * 64) is True
+            reconciliation_result_digest='d' * 64, execution_claim=claim) is True
         assert executions.unresolved_execution_query(user_id).first() is None
-        assert credit_service.refund(reservation_id, user_id) is True
-        assert credit_service.is_refund_confirmed(reservation_id, user_id) is True
+        assert credit_service.refund(reservation_id, user_id, execution_claim=claim) is True
+        assert credit_service.is_refund_confirmed(reservation_id, user_id, execution_claim=claim) is True
 
     other, denied, entry_id, _ = prepare()
     with app.app_context():
         executions.request_execution_stop(other)
         executions.record_observed_local_exit(other, denied, 'NOT_DISPATCHED')
-        assert credit_service.refund(entry_id, other) is True
-        assert credit_service.is_refund_confirmed(entry_id, other) is True
+        assert credit_service.refund(entry_id, other, execution_claim=denied) is True
+        assert credit_service.is_refund_confirmed(entry_id, other, execution_claim=denied) is True
 
 
 def test_postgres_ai_registration_serializes_unkeyed_charge_on_real_owner_lock(registry):
@@ -474,18 +474,18 @@ def test_postgres_ai_completed_execution_cannot_revive_preloaded_refunded_marker
         import time
         assert credit_service.settle_quote(entry_id, user_id, 0.10, 5, 5,
             reconciliation_attempt_key=attempt, reconciliation_result_digest='d' * 64,
-            reconciliation_publication_lease_expires_at=int(time.time()) + 60) is not None
+            reconciliation_publication_lease_expires_at=int(time.time()) + 60, execution_claim=claim) is not None
         stale = db.session.get(CreditLedgerEntry, entry_id)
         marker = stale.description
         with app.app_context():
-            assert credit_service.refund(entry_id, user_id) is True
+            assert credit_service.refund(entry_id, user_id, execution_claim=claim) is True
         assert stale.status == 'CHARGED'
         if transition == 'resolve':
-            result = credit_service.resolve_attempt(entry_id, user_id, attempt, reconciliation_result_digest='d' * 64)
+            result = credit_service.resolve_attempt(entry_id, user_id, attempt, reconciliation_result_digest='d' * 64, execution_claim=claim)
         elif transition == 'renew':
-            result = credit_service.renew_attempt_publication_lease(entry_id, user_id, attempt, 'd' * 64, 60)
+            result = credit_service.renew_attempt_publication_lease(entry_id, user_id, attempt, 'd' * 64, 60, execution_claim=claim)
         else:
-            result = credit_service.relinquish_attempt_publication_lease(entry_id, user_id, attempt, 'd' * 64)
+            result = credit_service.relinquish_attempt_publication_lease(entry_id, user_id, attempt, 'd' * 64, execution_claim=claim)
         assert result is False
         db.session.remove()
         entry = db.session.get(CreditLedgerEntry, entry_id)
@@ -507,13 +507,13 @@ def test_postgres_ai_financial_transition_preserves_other_connection_account_cre
             assert created is True  # ledger service only; no payment provider called
         assert stale.balance == starting_balance
         if transition == 'refund':
-            assert credit_service.refund(entry_id, user_id) is True
+            assert credit_service.refund(entry_id, user_id, execution_claim=claim) is True
             expected_balance, expected_spend = starting_balance + 15, starting_spend - 10
         else:
             import time
             assert credit_service.settle_quote(entry_id, user_id, 0.10, 5, 5,
                 reconciliation_attempt_key=attempt, reconciliation_result_digest='d' * 64,
-                reconciliation_publication_lease_expires_at=int(time.time()) + 60) is not None
+                reconciliation_publication_lease_expires_at=int(time.time()) + 60, execution_claim=claim) is not None
             expected_balance = starting_balance + 5 + Fraction(15, 2)
             expected_spend = starting_spend - Fraction(15, 2)
         db.session.remove()
