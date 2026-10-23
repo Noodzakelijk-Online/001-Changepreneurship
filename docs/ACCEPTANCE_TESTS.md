@@ -1,5 +1,16 @@
 # Acceptance Tests
 
+The [retained projection checkpoint](verification/2026-10-23-historical-projection-scope.md)
+repairs forward mutations across conflicting historical venture scope through
+current action boundaries. Actual 18-case RED is retained; the preflight checks
+13 record families, including duplicate/pending rows, before approval,
+execution or outcome changes. Operating-plan lookups now include venture scope
+and preserve same-venture source history. Final 112/37/55/90 selections pass
+(294 distinct selected cases), zero failures/errors/skips/OOM/cap events.
+Existing datetime warnings remain. No historical row is reassigned.
+This is not full reconciliation/review UX, PostgreSQL/concurrency/scale,
+canonical-image or production acceptance. All complete release gates remain.
+
 The [plain-memory startup checkpoint](verification/2026-10-23-sqlite-memory-startup.md)
 reproduces the real app-import failure and repairs incompatible queue settings
 and destructive connection recycling for plain SQLite memory URLs. Final

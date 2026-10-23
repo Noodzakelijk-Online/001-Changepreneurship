@@ -380,7 +380,7 @@ class UserActionService:
         Legacy compat: also accepts REVIEWED state (existing DB rows).
         """
         action = self._get_action_for_user(action_id, user_id, for_update=True)
-        binding = ActionVentureBinding.from_data(user_id, action.action_data)
+        binding = ActionVentureBinding.from_data(user_id, action.action_data).check_projection_scope(action, user_id)
         self._require_user_fit_allows(user_id, action)
         CommitmentGateService().require_confirmation(user_id, action)
 
@@ -484,7 +484,9 @@ class UserActionService:
         approved_content_hash = None
         binding = None
         if decision == 'approve':
-            binding = ActionVentureBinding.from_data(action.user_id, action.action_data)
+            binding = ActionVentureBinding.from_data(action.user_id, action.action_data).check_projection_scope(
+                action, action.user_id,
+            )
             approved_content_hash = UserActionService.acknowledge_email_payload(
                 action,
                 acknowledged_content_hash,

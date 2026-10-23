@@ -31,7 +31,25 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: plain SQLite memory startup — 2026-10-23
+## Development checkpoint: retained action projection scope — 2026-10-23
+
+The [historical-projection checkpoint](verification/2026-10-23-historical-projection-scope.md)
+reproduces 18 forward state/provider/outcome failures when retained records
+disagree with an action's bound venture. A 13-model owner/action preflight
+now blocks those paths without rewriting historical rows. Rejection and
+durable sent/ambiguous receipt reconciliation remain possible. Operating-plan
+document/task lookups are venture-scoped; same-venture document sources are
+preserved and deduplicated. Final selections pass 112/37/55/90 cases (294
+distinct selected cases), zero failures/errors/skips/OOM/cap events. Existing
+datetime warnings remain in each group. Intermediate invalid fixtures
+and overstrict test expectations are retained separately from actual defects.
+This is not historical reconciliation, review UX, PostgreSQL concurrency/scale,
+canonical-build or full production acceptance. Indexed lookup plans and all
+recovered product/site/plan/workbook/hub and release gates remain open.
+No retained-data rewrite, schema, main/inspection, deployment or automation
+change occurs.
+
+## Previous development checkpoint: plain SQLite memory startup — 2026-10-23
 
 The [memory-startup repair](verification/2026-10-23-sqlite-memory-startup.md)
 removes incompatible queue options from the framework's plain-memory

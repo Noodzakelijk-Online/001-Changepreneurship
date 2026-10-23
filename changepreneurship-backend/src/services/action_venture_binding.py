@@ -4,6 +4,8 @@ No latest-record lookup, historical backfill or transaction commit occurs here.
 """
 from dataclasses import dataclass
 
+from sqlalchemy import literal, or_, select, union_all
+
 from src.models.venture import Venture
 from src.models.venture_record import VentureRecord
 
@@ -71,7 +73,52 @@ class ActionVentureBinding:
         data = action.action_data if isinstance(action.action_data, dict) else {}
         return cls.from_data(user_id, data).check_approval(
             action, require_approval=require_approval, require_legacy_evidence=require_legacy_evidence,
+        ).check_projection_scope(action, user_id)
+
+    def check_projection_scope(self, action, user_id):
+        """Refuse conflicting retained records, never reassign historical rows.
+
+        A correct action payload does not establish the scope of older derived
+        records. Check every matching row, not just an arbitrary first result.
+        This is one bounded-result query, independent of the number of rows.
+        It is not a historical reconciliation or a concurrency guarantee.
+        """
+        from src.models.assessment import db
+        from src.models.ecosystem import EvidenceLedgerEntry
+        from src.models.vos_records import (
+            ApprovalRecord, AssumptionRecord, ContactRecord, DecisionRecord,
+            DocumentRecord, IntegrationRecord, MetricRecord, OpportunityRecord,
+            OutreachRecord, RelationshipRecord, TaskRecord, VersionRecord,
         )
+
+        models = (
+            ApprovalRecord, AssumptionRecord, ContactRecord, DecisionRecord,
+            DocumentRecord, EvidenceLedgerEntry, IntegrationRecord, MetricRecord,
+            OpportunityRecord, OutreachRecord, RelationshipRecord, TaskRecord,
+            VersionRecord,
+        )
+        # Include expired-attribute refreshes in the no-autoflush boundary.
+        with db.session.no_autoflush:
+            action_owner, action_id = action.user_id, action.id
+            if action_owner != user_id or type(action_id) is not int or action_id <= 0:
+                raise ActionVentureBindingError()
+            for row in list(db.session.new) + list(db.session.dirty):
+                if (isinstance(row, models) and row.user_id == user_id
+                    and row.source_action_id == action_id and row.venture_id != self.venture_id):
+                    raise ActionVentureBindingError()
+            queries = []
+            for model in models:
+                table = model.__table__
+                mismatch = table.c.venture_id.is_not(None) if self.venture_id is None else or_(
+                    table.c.venture_id.is_(None), table.c.venture_id != self.venture_id,
+                )
+                queries.append(select(literal(1)).select_from(table).where(
+                    table.c.user_id == user_id, table.c.source_action_id == action_id, mismatch,
+                ))
+            conflict = db.session.execute(union_all(*queries).limit(1)).first()
+        if conflict is not None:
+            raise ActionVentureBindingError()
+        return self
 
     def check_approval(self, action, *, require_approval=False, require_legacy_evidence=False):
         """Pure comparison, also usable by batched reports without extra queries."""

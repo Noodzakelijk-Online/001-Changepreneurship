@@ -9,7 +9,11 @@ from src.models.user_action import UserAction
 from src.models.mvp_logic import UserFitAssessment
 from src.models.venture import Venture
 from src.models.venture_record import VentureRecord
-from src.models.vos_records import ApprovalRecord, MetricRecord, TaskRecord
+from src.models.vos_records import (
+    ApprovalRecord, AssumptionRecord, ContactRecord, DecisionRecord,
+    DocumentRecord, IntegrationRecord, MetricRecord, OpportunityRecord,
+    OutreachRecord, RelationshipRecord, TaskRecord, VersionRecord,
+)
 from src.services.action_execution_policy import ActionExecutionPolicyService
 from src.services.sandbox_webhook_executor import SandboxWebhookExecutor
 from src.services.user_action_service import UserActionService
@@ -48,6 +52,286 @@ def _raw_action(owner, data, *, status='EXECUTED', action_type='VALIDATE_PHASE')
 def _state(record_id):
     return {'venture_id': record_id, 'source_version': {'inputs_hash': 'same-inputs'},
         'next_required_action': {'type': 'CONTINUE_PHASE', 'phase_id': '2', 'message': 'Continue'}}
+
+
+def _historical_task(owner, action, venture_id, *, status='PROPOSED'):
+    row = TaskRecord(user_id=owner, source_action_id=action.id, venture_id=venture_id,
+        title='Retained historical task', status=status)
+    db.session.add(row)
+    db.session.commit()
+    return row.id
+
+
+@pytest.mark.parametrize('prior_venture', [22, None])
+def test_historical_task_mismatch_blocks_approval_without_mutation(app, client, prior_venture):
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        action_id = action.id
+        task_id = _historical_task(owner, action, prior_venture)
+        before = db.session.get(TaskRecord, task_id).to_dict()
+    response = client.post(f'/api/v1/actions/{action_id}/approve', headers=headers)
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).approval_status == 'PROPOSED'
+        assert db.session.get(TaskRecord, task_id).to_dict() == before
+        assert ApprovalRecord.query.filter_by(source_action_id=action_id).count() == 0
+
+
+@pytest.mark.parametrize('stage', ['start', 'confirm', 'retry'])
+@pytest.mark.parametrize('prior_venture', [22, None])
+def test_historical_task_mismatch_blocks_manual_lifecycle(app, client, stage, prior_venture):
+    with app.app_context():
+        owner, headers = _scope()
+        service = UserActionService()
+        action = service.propose_action(owner, 'VALIDATE_PHASE', {'venture_id': 11})
+        service.approve_action(action.id, owner)
+        action_id = action.id
+        if stage != 'start':
+            service.prepare_execution(action_id, owner)
+        if stage == 'retry':
+            service.confirm_manual_execution(action_id, owner, True, 'Synthetic completed work')
+        task_id = _historical_task(owner, action, prior_venture, status='IN_PROGRESS')
+        status_before = db.session.get(UserAction, action_id).approval_status
+        before = db.session.get(TaskRecord, task_id).to_dict()
+        metrics_before = MetricRecord.query.filter_by(source_action_id=action_id).count()
+    endpoint = 'execute' if stage == 'start' else 'confirm-manual-execution'
+    response = client.post(f'/api/v1/actions/{action_id}/{endpoint}', headers=headers,
+        json={'confirmation': True})
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).approval_status == status_before
+        assert db.session.get(TaskRecord, task_id).to_dict() == before
+        assert MetricRecord.query.filter_by(source_action_id=action_id).count() == metrics_before
+
+
+@pytest.mark.parametrize('kind', ['assumption', 'outreach', 'contact', 'relationship'])
+@pytest.mark.parametrize('prior_venture', [22, None])
+def test_historical_record_mismatch_rolls_back_whole_outcome(app, client, kind, prior_venture):
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11, 'recipient_name': 'Synthetic contact'})
+        action_id = action.id
+        common = dict(user_id=owner, venture_id=prior_venture, source_action_id=action_id)
+        if kind == 'assumption':
+            row = AssumptionRecord(**common, assumption_text='Historical hypothesis', status='UNTESTED')
+        elif kind == 'outreach':
+            row = OutreachRecord(**common, status='DRAFTED')
+        elif kind == 'contact':
+            row = ContactRecord(**common, name='Historical contact')
+        else:
+            row = RelationshipRecord(**common, relationship_type='CUSTOMER', strength=1, status='ACTIVE')
+        db.session.add(row)
+        db.session.commit()
+        row_id, model, before = row.id, type(row), row.to_dict()
+    outcome_type = 'VALIDATED_ASSUMPTION' if kind == 'assumption' else 'REPLIED_POSITIVE'
+    response = client.post(f'/api/v1/actions/{action_id}/outcome', headers=headers,
+        json={'outcome': 'Synthetic observation', 'outcome_type': outcome_type})
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).approval_status == 'EXECUTED'
+        assert db.session.get(model, row_id).to_dict() == before
+        assert EvidenceLedgerEntry.query.filter_by(source_action_id=action_id).count() == 0
+        assert MetricRecord.query.filter_by(source_action_id=action_id).count() == 0
+
+
+def test_historical_duplicate_task_cannot_hide_conflicting_second_row(app, client):
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        action_id = action.id
+        _historical_task(owner, action, 11)
+        _historical_task(owner, action, 22)
+    assert client.post(f'/api/v1/actions/{action_id}/approve', headers=headers).status_code == 409
+    with app.app_context():
+        assert {r.status for r in TaskRecord.query.filter_by(source_action_id=action_id)} == {'PROPOSED'}
+
+
+def test_historical_task_conflict_prevents_fresh_provider_dispatch(app, monkeypatch):
+    calls = _spy_executor(monkeypatch)
+    with app.app_context():
+        owner, _headers = _scope()
+        service = UserActionService()
+        action = service.propose_action(owner, 'SANDBOX_OUTREACH', {'venture_id': 11})
+        service.approve_action(action.id, owner)
+        _historical_task(owner, action, 22)
+        with pytest.raises(ActionVentureBindingError):
+            service._run_live_executor(action, owner)
+        assert calls == []
+
+
+@pytest.mark.parametrize('prior_venture', [22, None])
+def test_operating_plan_does_not_overwrite_prior_document_or_reuse_its_task(app, prior_venture):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='APPROVED',
+            action_type='APPROVE_OPERATING_MODE')
+        doc = DocumentRecord(user_id=owner, venture_id=prior_venture,
+            document_type='OPERATING_PLAN', title='Retained earlier plan', status='DRAFT')
+        task = TaskRecord(user_id=owner, venture_id=prior_venture,
+            title='Shared task title', status='PROPOSED')
+        db.session.add_all([doc, task])
+        db.session.commit()
+        doc_id, task_id = doc.id, task.id
+        before_doc, before_task = doc.to_dict(), task.to_dict()
+        result = VentureOperatingRecordService().record_operating_plan_approved(
+            owner, 11, action, [{'id': 'synthetic', 'title': 'Shared task title'}], 'operations')
+        assert db.session.get(DocumentRecord, doc_id).to_dict() == before_doc
+        assert db.session.get(TaskRecord, task_id).to_dict() == before_task
+        created_doc = db.session.get(DocumentRecord, result['document_id'])
+        assert created_doc.id != doc_id
+        assert created_doc.venture_id == 11
+        assert created_doc.source_action_id == action.id
+        assert len(result['task_ids']) == 1
+        assert result['task_ids'][0] != task_id
+        assert db.session.get(TaskRecord, result['task_ids'][0]).venture_id == 11
+
+
+def test_operating_plan_same_scope_preserves_and_deduplicates_action_provenance(app):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        earlier = _raw_action(owner, {'venture_id': 11}, status='APPROVED')
+        action = _raw_action(owner, {'venture_id': 11}, status='APPROVED',
+            action_type='APPROVE_OPERATING_MODE')
+        doc = DocumentRecord(user_id=owner, venture_id=11, document_type='OPERATING_PLAN',
+            title='Existing same-venture plan', source_ids=[earlier.id],
+            source_action_id=earlier.id)
+        db.session.add(doc)
+        db.session.commit()
+        doc_id, earlier_id, action_id = doc.id, earlier.id, action.id
+        service = VentureOperatingRecordService()
+        for _ in range(2):
+            result = service.record_operating_plan_approved(owner, 11, action, [], 'operations')
+            assert result['document_id'] == doc_id
+        assert db.session.get(DocumentRecord, doc_id).source_ids == [earlier_id, action_id]
+        assert db.session.get(DocumentRecord, doc_id).source_action_id == earlier_id
+
+
+def test_operating_plan_uses_latest_same_scope_document_deterministically(app):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='APPROVED')
+        docs = [DocumentRecord(user_id=owner, venture_id=11, document_type='OPERATING_PLAN',
+            title=f'Synthetic plan {number}', status='DRAFT',
+            updated_at=datetime(2020 + number, 1, 1)) for number in (0, 1)]
+        db.session.add_all(docs)
+        db.session.commit()
+        older_id, newer_id = [doc.id for doc in docs]
+        before = docs[0].to_dict()
+        result = VentureOperatingRecordService().record_operating_plan_approved(owner, 11, action, [])
+        assert result['document_id'] == newer_id
+        assert db.session.get(DocumentRecord, older_id).to_dict() == before
+
+
+@pytest.mark.parametrize('model,fields', [
+    (ApprovalRecord, {}),
+    (AssumptionRecord, {'assumption_text': 'Synthetic hypothesis'}),
+    (ContactRecord, {'name': 'Synthetic contact'}),
+    (DecisionRecord, {'decision_text': 'Synthetic decision'}),
+    (DocumentRecord, {'title': 'Synthetic document'}),
+    (EvidenceLedgerEntry, {'evidence_type': 'CUSTOMER_INTERVIEW', 'description': 'Synthetic observation'}),
+    (IntegrationRecord, {'platform': 'SYNTHETIC'}),
+    (MetricRecord, {'metric_type': 'SYNTHETIC'}),
+    (OpportunityRecord, {'opportunity_type': 'OTHER', 'title': 'Synthetic opportunity'}),
+    (OutreachRecord, {}),
+    (RelationshipRecord, {}),
+    (TaskRecord, {'title': 'Synthetic task'}),
+    (VersionRecord, {'source_version': 'synthetic-version'}),
+])
+def test_projection_scope_checks_every_linked_model_in_one_read(app, model, fields):
+    from sqlalchemy import event
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11})
+        row = model(user_id=owner, venture_id=22, source_action_id=action.id, **fields)
+        db.session.add(row)
+        db.session.commit()
+        # Load the action before observing the preflight's statement count.
+        action_id = action.id
+        statements = []
+        def observe(_connection, _cursor, statement, _parameters, _context, _many):
+            statements.append(statement)
+        event.listen(db.engine, 'before_cursor_execute', observe)
+        try:
+            with pytest.raises(ActionVentureBindingError):
+                ActionVentureBinding(venture_id=11).check_projection_scope(action, owner)
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', observe)
+        assert len(statements) == 1
+        assert 'UNION ALL' in statements[0]
+        assert db.session.get(UserAction, action_id).approval_status == 'EXECUTED'
+        row.venture_id = 11
+        db.session.commit()
+        assert ActionVentureBinding(venture_id=11).check_projection_scope(action, owner).venture_id == 11
+
+
+@pytest.mark.parametrize('pending', ['new', 'dirty'])
+def test_projection_scope_rejects_unflushed_conflicts_without_writes(app, pending):
+    from sqlalchemy import event
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11})
+        if pending == 'dirty':
+            task_id = _historical_task(owner, action, 11)
+            row = db.session.get(TaskRecord, task_id)
+            action.id  # load before making the projection dirty
+            row.venture_id = 22
+        else:
+            row = TaskRecord(user_id=owner, venture_id=22, source_action_id=action.id, title='Unflushed')
+            db.session.add(row)
+        statements = []
+        def observe(_connection, _cursor, statement, _parameters, _context, _many):
+            statements.append(statement)
+        event.listen(db.engine, 'before_cursor_execute', observe)
+        try:
+            with pytest.raises(ActionVentureBindingError):
+                ActionVentureBinding(venture_id=11).check_projection_scope(action, owner)
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', observe)
+        assert statements == []
+        db.session.rollback()
+
+
+def test_projection_preflight_does_not_autoflush_on_expired_action_refresh(app):
+    from sqlalchemy import event
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11})
+        owner_row = db.session.get(User, owner)
+        owner_row.username = 'Unflushed owner change'
+        db.session.expire(action)
+        statements = []
+        def observe(_connection, _cursor, statement, _parameters, _context, _many):
+            statements.append(statement)
+        event.listen(db.engine, 'before_cursor_execute', observe)
+        try:
+            ActionVentureBinding(venture_id=11).check_projection_scope(action, owner)
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', observe)
+        assert statements
+        assert all(statement.lstrip().upper().startswith('SELECT') for statement in statements)
+        assert owner_row in db.session.dirty
+        db.session.rollback()
+
+
+@pytest.mark.parametrize('decision', ['approve', 'reject'])
+def test_workspace_projection_conflict_blocks_approval_but_not_rejection(app, decision):
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        _historical_task(owner, action, 22)
+        kwargs = dict(decision=decision, reason='Synthetic review', workspace_id=1,
+            reviewer_role='REVIEWER', actor='synthetic-reviewer')
+        if decision == 'approve':
+            with pytest.raises(ActionVentureBindingError):
+                UserActionService.apply_workspace_review_decision(action, **kwargs)
+            assert action.approval_status == 'PROPOSED'
+        else:
+            assert UserActionService.apply_workspace_review_decision(action, **kwargs) is True
+            assert action.approval_status == 'CANCELLED'
 
 
 def test_state_sync_preserves_canonical_owner_checked_venture(app, client, monkeypatch):

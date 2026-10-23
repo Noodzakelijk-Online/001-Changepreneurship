@@ -1159,12 +1159,16 @@ class VentureOperatingRecordService:
             plan_title = f'{(mode_id or "operating").replace("_", " ").title()} Operating Plan'
             doc = DocumentRecord.query.filter_by(
                 user_id=user_id,
+                venture_id=venture_id,
                 document_type='OPERATING_PLAN',
-            ).first()
+            ).order_by(DocumentRecord.updated_at.desc(), DocumentRecord.id.desc()).first()
             if doc:
                 doc.status = 'APPROVED'
                 doc.approved_at = datetime.utcnow()
                 doc.updated_at = datetime.utcnow()
+                sources = list(doc.source_ids) if isinstance(doc.source_ids, list) else []
+                if action.id not in sources:
+                    doc.source_ids = [*sources, action.id]
             else:
                 doc = DocumentRecord(
                     user_id=user_id,
@@ -1173,6 +1177,7 @@ class VentureOperatingRecordService:
                     title=plan_title,
                     status='APPROVED',
                     source_ids=[action.id],
+                    source_action_id=action.id,
                     evidence_ids=[],
                     external_ready=False,
                     approved_at=datetime.utcnow(),
@@ -1189,6 +1194,7 @@ class VentureOperatingRecordService:
                 priority_int = 4 if period == '0_30' else (3 if period == '31_60' else 2)
                 task = TaskRecord.query.filter_by(
                     user_id=user_id,
+                    venture_id=venture_id,
                     title=title_str[:200],
                 ).first()
                 if not task:

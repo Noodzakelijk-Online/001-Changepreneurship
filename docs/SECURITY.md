@@ -20,6 +20,11 @@
   rejects changed/unproved bound context; old unresolved legacy attribution
   requires review rather than latest-venture reassignment. See the
   [scoped proof and historical limits](verification/2026-10-23-action-venture-binding.md).
+- Current action approval/execution/outcome boundaries also reject conflicting
+  retained owner/action projection scopes before fresh mutation or provider
+  contact, without reassigning history. Durable receipt reconciliation and
+  rejection remain available. This is not a historical repair or concurrency
+  guarantee; see the [projection proof and limits](verification/2026-10-23-historical-projection-scope.md).
 - SMTP child cleanup shares a bounded termination grace. Abnormal/uncertain
   exit avoids shared Event locks and preserves an ambiguous PENDING receipt,
   blocking duplicate dispatch until reconciled; see the
