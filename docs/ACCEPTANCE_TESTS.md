@@ -1,5 +1,16 @@
 # Acceptance Tests
 
+The [plain-memory startup checkpoint](verification/2026-10-23-sqlite-memory-startup.md)
+reproduces the real app-import failure and repairs incompatible queue settings
+and destructive connection recycling for plain SQLite memory URLs. Final
+options/configuration 26, fresh-app 5 and related action/MAO/operator 63
+selections pass (94 distinct cases here), zero failures/errors/skips/OOM/cap
+events. The regression group retains 1685 datetime deprecation warnings.
+File/PostgreSQL options and production's PostgreSQL requirement
+are unchanged. Earlier direct-memory defect statements below are historical.
+This is not advanced SQLite URI, concurrent-transaction, Windows, real-PG or
+canonical-build acceptance; all outstanding full-product release gates remain.
+
 The [action-binding checkpoint](verification/2026-10-23-action-venture-binding.md)
 repairs forward proposal/sync/approval/manual/dispatch/outcome attribution,
 freezes new approval evidence and separates canonical/legacy fit lookup. Actual

@@ -35,6 +35,7 @@ from src.utils.api_policy import (
     configure_api_policy,
 )
 from src.utils.limiter import init_limiter, limiter
+from src.utils.database_engine_options import database_engine_options
 from src.utils.operator_safety_stop import operator_safety_stop_status
 from src.utils.production_config import is_production_environment, validate_production_environment
 from src.utils.redis_client import get_redis_client
@@ -246,12 +247,9 @@ else:
     app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{db_path}"
 
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
-    "pool_size": 10,
-    "pool_recycle": 300,
-    "pool_pre_ping": True,
-    "max_overflow": 5,
-}
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = database_engine_options(
+    app.config["SQLALCHEMY_DATABASE_URI"]
+)
 db.init_app(app)
 migrate = Migrate(app, db)
 init_limiter(app)

@@ -31,7 +31,22 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: forward action venture binding — 2026-10-23
+## Development checkpoint: plain SQLite memory startup — 2026-10-23
+
+The [memory-startup repair](verification/2026-10-23-sqlite-memory-startup.md)
+removes incompatible queue options from the framework's plain-memory
+StaticPool configuration and disables destructive 300-second recycling.
+Actual fresh-app RED is retained. Final pool/configuration and real app-import
+groups pass 26 and 5 cases respectively; related action/MAO/operator modules
+pass 63 cases (94 distinct selected cases here), no failures/errors/skips/OOM
+or cap events. Existing 1685 datetime warnings remain in the regression group.
+File/PostgreSQL options and production's PostgreSQL requirement are unchanged.
+This is native-2.1.6 cached-image evidence, not a canonical build, real PG
+connection, advanced SQLite URI/concurrent-transaction or full acceptance.
+No existing data is rewritten. All recovered scope, remaining release gates,
+main/inspection boundaries and paused automation remain unchanged.
+
+## Previous development checkpoint: forward action venture binding — 2026-10-23
 
 The [action-binding checkpoint](verification/2026-10-23-action-venture-binding.md)
 preserves the actual state/phase/proposal venture before hash/dedup, captures

@@ -138,6 +138,11 @@ assets; do not copy its `dist/` directory into the backend.
 
 ### Focused development checks
 
+Plain in-memory SQLite URLs are supported for isolated development/tests;
+production still requires PostgreSQL. Connection recycling is disabled only
+for those memory databases, not file/PostgreSQL databases. See the
+[scoped startup verification and limits](docs/verification/2026-10-23-sqlite-memory-startup.md).
+
 Backend (Python 3.15):
 
 ```powershell
