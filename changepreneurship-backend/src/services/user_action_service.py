@@ -22,7 +22,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 
 from src.models.assessment import User, db, lock_user_rows_for_update
 from src.models.mvp_logic import UserFitAssessment
@@ -65,6 +65,14 @@ class UserActionService:
     Core business logic for UserAction state machine.
     All methods write to DB and append audit trail.
     """
+
+    @staticmethod
+    def pending_review_deadline(now: Optional[datetime] = None) -> datetime:
+        """Existing 72-hour review window for fresh canonical proposals only."""
+        origin = now if now is not None else datetime.now(UTC)
+        if origin.tzinfo is not None:
+            origin = origin.astimezone(UTC).replace(tzinfo=None)
+        return origin + timedelta(hours=ACTION_DEFAULT_EXPIRY_HOURS)
 
     @staticmethod
     def pending_proposal_needs_refresh(action: UserAction, *, now: Optional[datetime] = None) -> bool:
@@ -248,8 +256,8 @@ class UserActionService:
         )
 
     @staticmethod
-    def find_retry_action(user_id: int, action_type: str, action_data: dict) -> Optional[UserAction]:
-        """Return the action an exact retried request must reuse."""
+    def _retry_query(user_id: int, action_type: str, action_data: dict):
+        """Shared owner/binding/hash identity for retries and sibling review."""
         bound_data = ActionVentureBinding.proposal_data(user_id, action_data)
         payloads = [action_data, bound_data]
         if bound_data.get('mvp_venture_id') is not None:
@@ -257,7 +265,7 @@ class UserActionService:
             # the new proposal snapshot. A new hash must not authorize resend.
             payloads.append({key: value for key, value in bound_data.items() if key != 'venture_id'})
         content_hashes = {UserAction.compute_content_hash(action_type, data) for data in payloads}
-        query = (
+        return (
             UserAction.query
             .filter(
                 UserAction.user_id == user_id,
@@ -266,8 +274,34 @@ class UserActionService:
             )
             .order_by(UserAction.proposed_at.desc(), UserAction.id.desc())
         )
+
+    @classmethod
+    def pending_workspace_review_hold(cls, user_id: int, action_type: str, action_data: dict):
+        return cls._retry_query(user_id, action_type, action_data).filter(
+            UserAction.approval_status.in_(('PROPOSED', 'REVIEWED')),
+            UserAction.workspace_id.is_not(None),
+        ).first()
+
+    @classmethod
+    def find_retry_action(cls, user_id: int, action_type: str, action_data: dict) -> Optional[UserAction]:
+        """Reuse execution holds, then workspace review, then current proposals."""
+        query = cls._retry_query(user_id, action_type, action_data)
         action = query.filter(
             UserAction.approval_status.in_(OPEN_RETRY_ACTION_STATUSES),
+            or_(
+                UserAction.approval_status.not_in(('PROPOSED', 'REVIEWED')),
+                # Renewal must not turn peer-reviewed work into self-approval.
+                UserAction.workspace_id.is_not(None),
+                and_(
+                    UserAction.is_stale.is_(False),
+                    or_(UserAction.expires_at.is_(None),
+                        UserAction.expires_at > datetime.now(UTC).replace(tzinfo=None)),
+                ),
+            ),
+        ).order_by(None).order_by(
+            UserAction.approval_status.not_in(('PROPOSED', 'REVIEWED')).desc(),
+            UserAction.workspace_id.is_not(None).desc(),
+            UserAction.proposed_at.desc(), UserAction.id.desc(),
         ).first()
         if action:
             return action
@@ -360,7 +394,7 @@ class UserActionService:
             source_version=source_version,
             approval_status='PROPOSED',
             cost_credits=cost_credits,
-            expires_at=datetime.utcnow() + timedelta(hours=ACTION_DEFAULT_EXPIRY_HOURS),
+            expires_at=self.pending_review_deadline(),
             audit_trail=[],
         )
         db.session.add(action)
@@ -409,6 +443,8 @@ class UserActionService:
         # another way for its owner to self-approve it.
         if action.workspace_id is not None:
             raise ValueError('Action requires a workspace reviewer decision')
+        if self.pending_workspace_review_hold(user_id, action.action_type, action.action_data):
+            raise ValueError('Matching pending workspace work requires a reviewer decision')
 
         original_status = action.approval_status
         if action.approval_status == 'REVIEWED':

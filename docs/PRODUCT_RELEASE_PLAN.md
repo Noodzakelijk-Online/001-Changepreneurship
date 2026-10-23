@@ -31,7 +31,33 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: pending action review deadlines — 2026-10-23
+## Development checkpoint: canonical proposal renewal — 2026-10-23
+
+The [renewal checkpoint](verification/2026-10-23-action-proposal-renewal.md)
+reproduces expired-proposal retry traps, missing writer deadlines, journey reuse,
+and non-atomic sync retirement. Personal obsolete pending work can be proposed
+again with the same 72-hour window; approved/in-flight/ambiguous-delivery retry
+stops remain. Workspace review is held rather than replaced by personal work,
+including legacy REVIEWED records and older holds hidden by personal duplicates;
+responses identify the hold. Direct owner approval cannot bypass it. Sync
+retirement/replacement are atomic, without confusing elapsed review with changed
+input. Both sync scans resolve venture scope before reuse or mutation, preserving
+other ventures' work. Read-only review found reproduced governance and
+cross-venture regressions, not only source claims.
+Final serial groups pass 168/42/41/48/55/90 cases: 444 distinct case-sensitive
+JUnit identities, zero failures/errors/skips/OOM/cap events. Existing datetime
+warnings remain. A 189-case combined run hit its unchanged 90-second guard and
+is not a pass. Its file coverage is split, not dropped; intermediate results
+are not added to the final count.
+Robert approved the exact GitHub CLI 2.103.1 portable patch: official asset and
+checksums agree, executable/version/authenticated readback succeed, no global
+PATH or system install. This supersedes the earlier pending-patch note only.
+Rendered UI/refreshed-proposal messaging, full recovered product/site/plan/
+workbook/hub scope, PostgreSQL concurrency, canonical builds/audits/restore/
+provider/operator and promotion gates remain open. No service deployment,
+historical backfill/deletion, main/inspection or paused-automation change.
+
+## Previous development checkpoint: pending action review deadlines — 2026-10-23
 
 The [review-deadline checkpoint](verification/2026-10-23-action-review-deadlines.md)
 reproduces 12 owner/workspace/projection failures and then two controlled-clock

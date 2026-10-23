@@ -246,6 +246,331 @@ def test_original_proposal_deadline_does_not_expire_approved_manual_execution(ap
         assert action.expires_at == datetime(2000, 1, 1)
 
 
+@pytest.mark.parametrize('status', ['PROPOSED', 'REVIEWED'])
+def test_expired_pending_proposal_can_be_renewed_without_rewriting_history(app, client, status):
+    with app.app_context():
+        owner, headers = _scope()
+        old = _raw_action(owner, {'venture_id': 11}, status=status)
+        old.expires_at = datetime(2000, 1, 1)
+        db.session.commit()
+        old_id, before = old.id, old.to_dict()
+    payload = {'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}}
+    renewed = client.post('/api/v1/actions/propose', headers=headers, json=payload)
+    assert renewed.status_code == 201
+    new_id = renewed.get_json()['action']['id']
+    assert new_id != old_id
+    assert client.post('/api/v1/actions/propose', headers=headers, json=payload).get_json()['action']['id'] == new_id
+    assert client.post(f'/api/v1/actions/{old_id}/approve', headers=headers).status_code == 400
+    assert client.post(f'/api/v1/actions/{new_id}/approve', headers=headers).status_code == 200
+    with app.app_context():
+        assert UserAction.query.count() == 2
+        assert db.session.get(UserAction, old_id).to_dict() == before
+        assert db.session.get(UserAction, new_id).expires_at > datetime.now(UTC).replace(tzinfo=None)
+
+
+@pytest.mark.parametrize('status', ['APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED'])
+def test_old_review_deadline_does_not_create_another_active_execution(app, client, status):
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status=status)
+        action.expires_at = datetime(2000, 1, 1)
+        db.session.commit()
+        action_id = action.id
+    response = client.post('/api/v1/actions/propose', headers=headers,
+        json={'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}})
+    assert response.status_code == 200
+    assert response.get_json()['action']['id'] == action_id
+    with app.app_context():
+        assert UserAction.query.count() == 1
+
+
+def test_expired_pending_proposal_cannot_hide_unresolved_ambiguous_delivery(app, client):
+    with app.app_context():
+        owner, headers = _scope()
+        failed = _raw_action(owner, {'venture_id': 11}, status='FAILED')
+        failed.result_data = {'delivery_status': 'AMBIGUOUS', 'requires_manual_resolution': True}
+        db.session.commit()
+        failed_id = failed.id
+        pending = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        pending.expires_at = datetime(2000, 1, 1)
+        db.session.commit()
+    response = client.post('/api/v1/actions/propose', headers=headers,
+        json={'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}})
+    assert response.status_code == 200
+    assert response.get_json()['action']['id'] == failed_id
+    with app.app_context():
+        assert UserAction.query.count() == 2
+
+
+@pytest.mark.parametrize('writer', ['state_sync', 'phase_loop'])
+def test_new_canonical_writers_record_existing_pending_review_deadline(app, client, monkeypatch, writer):
+    with app.app_context():
+        owner, headers = _scope()
+    started = datetime.now(UTC).replace(tzinfo=None)
+    if writer == 'state_sync':
+        monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(11))
+        response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+        assert response.status_code == 201
+        action_id = response.get_json()['action']['id']
+    else:
+        with app.app_context():
+            action = create_phase_action(owner, 3, True, extra_data={'venture_id': 11}, db=db)
+            action_id = action.id
+            db.session.commit()
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        assert action.expires_at is not None
+        assert started + timedelta(hours=72) <= action.expires_at <= datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=72)
+
+
+@pytest.mark.parametrize('old_state', ['expired_pending', 'explicit_stale'])
+def test_state_sync_renews_same_version_obsolete_proposal_once(app, client, monkeypatch, old_state):
+    with app.app_context():
+        _owner, headers = _scope()
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(11))
+    first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    with app.app_context():
+        old = db.session.get(UserAction, first['id'])
+        old.expires_at = datetime(2000, 1, 1) if old_state == 'expired_pending' else None
+        old.approval_status = 'PROPOSED' if old_state == 'expired_pending' else 'STALE'
+        old.is_stale = False
+        db.session.commit()
+        old_data, old_version = dict(old.action_data), old.source_version
+    renewed = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert renewed.status_code == 201
+    new_id = renewed.get_json()['action']['id']
+    assert new_id != first['id']
+    assert client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']['id'] == new_id
+    with app.app_context():
+        old = db.session.get(UserAction, first['id'])
+        assert old.approval_status == 'STALE'
+        assert old.action_data == old_data
+        assert old.source_version == old_version
+        assert old.is_stale is False  # review expiry is not changed source input
+        fresh = db.session.get(UserAction, new_id)
+        assert fresh.expires_at > datetime.now(UTC).replace(tzinfo=None)
+        assert UserAction.query.count() == 2
+
+
+@pytest.mark.parametrize('obsolete', ['expired', 'stale_flag'])
+def test_journey_renewal_does_not_return_obsolete_pending_action(app, obsolete):
+    from types import SimpleNamespace
+    from src.services.mvp_journey_orchestrator import MVPJourneyOrchestrator
+    with app.app_context():
+        owner, _headers = _scope()
+        data = {'venture_id': 11, 'mvp_venture_id': 101, 'recommended_action_payload': {}}
+        old = _raw_action(owner, data, status='PROPOSED')
+        if obsolete == 'expired':
+            old.expires_at = datetime(2000, 1, 1)
+        else:
+            old.is_stale = True
+        db.session.commit()
+        before = old.to_dict()
+        decision = SimpleNamespace(next_action_type='VALIDATE_PHASE', recommended_action_payload={},
+            explanation='Synthetic next step', recommended_action_title='Review next step', phase=2)
+        fresh = MVPJourneyOrchestrator()._get_or_create_current_action(
+            user_id=owner, venture_id=101, decision=decision, existing_action=old)
+        assert fresh.id != old.id
+        assert fresh.approval_status == 'PROPOSED'
+        assert fresh.expires_at > datetime.now(UTC).replace(tzinfo=None)
+        assert old.to_dict() == before
+
+
+@pytest.mark.parametrize('entry', ['proposal', 'state_sync'])
+@pytest.mark.parametrize('pending_status', ['PROPOSED', 'REVIEWED'])
+def test_renewal_cannot_drop_an_expired_workspace_review_gate(app, client, monkeypatch, entry, pending_status):
+    with app.app_context():
+        owner, headers = _scope()
+    response = client.post('/api/v1/workspaces', headers=headers, json={'name': 'Preserved review gate'})
+    assert response.status_code == 201
+    workspace_id = response.get_json()['workspace']['id']
+    if entry == 'state_sync':
+        monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(11))
+        first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+        old_id = first['id']
+    else:
+        with app.app_context():
+            old_id = _raw_action(owner, {'venture_id': 11}, status='PROPOSED').id
+    with app.app_context():
+        old = db.session.get(UserAction, old_id)
+        old.approval_status = pending_status
+        old.workspace_id = workspace_id
+        old.expires_at = datetime(2000, 1, 1)
+        db.session.commit()
+        before = old.to_dict()
+    if entry == 'state_sync':
+        renewed = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    else:
+        renewed = client.post('/api/v1/actions/propose', headers=headers,
+            json={'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}})
+    assert renewed.status_code == 200
+    assert renewed.get_json()['action']['id'] == old_id
+    assert renewed.get_json()['renewal_blocked'] == 'WORKSPACE_REVIEW_REQUIRED'
+    assert client.post(f'/api/v1/actions/{old_id}/approve', headers=headers).status_code == 400
+    with app.app_context():
+        assert UserAction.query.count() == 1
+        assert db.session.get(UserAction, old_id).to_dict() == before
+
+
+@pytest.mark.parametrize('entry', ['proposal', 'state_sync', 'journey'])
+def test_mixed_pending_history_cannot_hide_an_older_workspace_hold(app, client, monkeypatch, entry):
+    from types import SimpleNamespace
+    from src.services.mvp_journey_orchestrator import MVPJourneyOrchestrator
+    with app.app_context():
+        owner, headers = _scope()
+    workspace_id = client.post('/api/v1/workspaces', headers=headers,
+        json={'name': 'Older review requirement'}).get_json()['workspace']['id']
+    if entry == 'state_sync':
+        monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(11))
+        old_id = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']['id']
+    else:
+        with app.app_context():
+            data = {'venture_id': 11}
+            if entry == 'journey':
+                data.update(mvp_venture_id=101, recommended_action_payload={})
+            old_id = _raw_action(owner, data, status='PROPOSED').id
+    with app.app_context():
+        old = db.session.get(UserAction, old_id)
+        old.workspace_id = workspace_id
+        old.approval_status = 'REVIEWED'
+        old.expires_at = datetime(2000, 1, 1)
+        db.session.commit()
+        personal = _raw_action(owner, dict(old.action_data), status='PROPOSED', action_type=old.action_type)
+        personal.phase_id, personal.source_version = old.phase_id, old.source_version
+        db.session.commit()
+        personal_id = personal.id
+        before = {row.id: row.to_dict() for row in (old, personal)}
+    if entry == 'journey':
+        with app.app_context():
+            decision = SimpleNamespace(next_action_type='VALIDATE_PHASE', recommended_action_payload={},
+                explanation='Synthetic next step', recommended_action_title='Review next step', phase=2)
+            result = MVPJourneyOrchestrator()._get_or_create_current_action(user_id=owner,
+                venture_id=101, decision=decision, existing_action=db.session.get(UserAction, personal_id))
+            assert result.id == old_id
+    else:
+        if entry == 'state_sync':
+            result = client.post('/api/v1/actions/sync-from-state', headers=headers)
+        else:
+            result = client.post('/api/v1/actions/propose', headers=headers,
+                json={'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}})
+        assert result.status_code == 200
+        assert result.get_json()['action']['id'] == old_id
+        assert result.get_json()['renewal_blocked'] == 'WORKSPACE_REVIEW_REQUIRED'
+    with app.app_context():
+        assert UserAction.query.count() == 2
+        assert {row_id: db.session.get(UserAction, row_id).to_dict() for row_id in before} == before
+
+
+@pytest.mark.parametrize('workspace_status', ['PROPOSED', 'REVIEWED'])
+def test_owner_cannot_approve_personal_duplicate_of_pending_workspace_work(app, client, workspace_status):
+    with app.app_context():
+        owner, headers = _scope()
+    workspace_id = client.post('/api/v1/workspaces', headers=headers,
+        json={'name': 'Preserved older approval scope'}).get_json()['workspace']['id']
+    with app.app_context():
+        old = _raw_action(owner, {'venture_id': 11}, status=workspace_status)
+        old.workspace_id = workspace_id
+        old.expires_at = datetime(2000, 1, 1)
+        db.session.commit()
+        personal = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        personal_id = personal.id
+        before = {row.id: row.to_dict() for row in (old, personal)}
+    response = client.post(f'/api/v1/actions/{personal_id}/approve', headers=headers)
+    assert response.status_code == 400
+    with app.app_context():
+        assert {row_id: db.session.get(UserAction, row_id).to_dict() for row_id in before} == before
+
+
+@pytest.mark.parametrize('workspace_scope', ['invalid', 'different_owned_venture'])
+@pytest.mark.parametrize('status', ['REVIEWED', 'APPROVED'])
+@pytest.mark.parametrize('workspace_scoped', [False, True])
+def test_state_sync_resolves_workspace_scope_before_creating_personal_work(app, client, monkeypatch, workspace_scope, status, workspace_scoped):
+    with app.app_context():
+        _owner, headers = _scope()
+    workspace_id = client.post('/api/v1/workspaces', headers=headers,
+        json={'name': 'Retained scope review'}).get_json()['workspace']['id']
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(11))
+    first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    with app.app_context():
+        old = db.session.get(UserAction, first['id'])
+        old.workspace_id = workspace_id if workspace_scoped else None
+        old.approval_status = status
+        old.action_data = {**old.action_data, 'venture_id': True if workspace_scope == 'invalid' else 22}
+        old.content_hash = UserAction.compute_content_hash(old.action_type, old.action_data)
+        db.session.commit()
+        before = old.to_dict()
+    response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert response.status_code == (409 if workspace_scope == 'invalid' else 201)
+    with app.app_context():
+        assert db.session.get(UserAction, first['id']).to_dict() == before
+        assert UserAction.query.count() == (1 if workspace_scope == 'invalid' else 2)
+        if workspace_scope != 'invalid':
+            fresh = db.session.get(UserAction, response.get_json()['action']['id'])
+            assert fresh.workspace_id is None
+            assert fresh.action_data['venture_id'] == 11
+
+
+@pytest.mark.parametrize('status', ['PROPOSED', 'APPROVED', 'MANUAL_SEND_REQUIRED'])
+@pytest.mark.parametrize('workspace_scoped', [False, True])
+def test_state_sync_preserves_other_venture_action_in_every_scope(app, client, monkeypatch, status, workspace_scoped):
+    with app.app_context():
+        _owner, headers = _scope()
+    workspace_id = client.post('/api/v1/workspaces', headers=headers,
+        json={'name': 'Other venture retained work'}).get_json()['workspace']['id'] if workspace_scoped else None
+    selected = [22]
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(selected[0]))
+    first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    with app.app_context():
+        old = db.session.get(UserAction, first['id'])
+        old.workspace_id, old.approval_status = workspace_id, status
+        db.session.commit()
+        before = old.to_dict()
+    selected[0] = 11
+    second = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert second.status_code == 201
+    assert second.get_json()['stale_replaced'] is False
+    new_id = second.get_json()['action']['id']
+    assert new_id != first['id']
+    assert client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']['id'] == new_id
+    with app.app_context():
+        assert db.session.get(UserAction, first['id']).to_dict() == before
+        assert UserAction.query.count() == 2
+    # Returning to the first venture must reuse its own action, not retire the
+    # newer other-venture row or manufacture a third action.
+    selected[0] = 22
+    again = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert again.status_code == 200
+    assert again.get_json()['action']['id'] == first['id']
+    with app.app_context():
+        assert db.session.get(UserAction, first['id']).to_dict() == before
+        assert UserAction.query.count() == 2
+
+
+def test_state_sync_replacement_failure_preserves_previous_action_transactionally(app, client, monkeypatch):
+    from sqlalchemy import event
+    with app.app_context():
+        _owner, headers = _scope()
+    state = [_state(11)]
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: state[0])
+    first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    with app.app_context():
+        before = db.session.get(UserAction, first['id']).to_dict()
+    state[0] = {**_state(11), 'source_version': {'inputs_hash': 'changed-inputs'}}
+
+    def break_new_action(_mapper, _connection, action):
+        action.action_type = None  # genuine NOT NULL failure after old row retirement
+
+    event.listen(UserAction, 'before_insert', break_new_action)
+    try:
+        response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    finally:
+        event.remove(UserAction, 'before_insert', break_new_action)
+    assert response.status_code == 500
+    with app.app_context():
+        assert UserAction.query.count() == 1
+        assert db.session.get(UserAction, first['id']).to_dict() == before
+
+
 def test_proposal_retry_recovers_missing_projection_once(app, client, monkeypatch):
     from src.services.vos_record_service import VentureOperatingRecordService
     with app.app_context():
@@ -729,12 +1054,14 @@ def test_state_sync_does_not_reuse_another_venture_with_equal_input_hash(app, cl
     first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
     repeated = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
     assert repeated['id'] == first['id']
+    with app.app_context():
+        before = db.session.get(UserAction, first['id']).to_dict()
     selected[0] = 22
     second = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
     assert second['id'] != first['id']
     assert second['action_data']['venture_id'] == 22
     with app.app_context():
-        assert db.session.get(UserAction, first['id']).is_stale is True
+        assert db.session.get(UserAction, first['id']).to_dict() == before
 
 
 def test_proposal_and_approval_projections_keep_explicit_venture(app, client):

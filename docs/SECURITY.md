@@ -37,6 +37,14 @@
   approved execution. Rejected attempts preserve history. Legacy-null deadlines
   retain compatibility; this is not a PostgreSQL race/commit-time guarantee or
   completed refresh UX. See the [deadline proof and limits](verification/2026-10-23-action-review-deadlines.md).
+- Renewal skips obsolete personal pending proposals but preserves workspace
+  review and execution/receipt safety holds. State-sync retirement/replacement
+  is one transaction, with owner-before-action locking and refreshed reads.
+  Legacy REVIEWED rows and older workspace review holds cannot silently become
+  personally approved duplicates. Unknown sync scope fails closed. No historical
+  cross-venture action is retired just because another venture is synchronized.
+  No backfill, global uniqueness or PostgreSQL concurrency proof is claimed; see
+  the [renewal checkpoint](verification/2026-10-23-action-proposal-renewal.md).
 - SMTP child cleanup shares a bounded termination grace. Abnormal/uncertain
   exit avoids shared Event locks and preserves an ambiguous PENDING receipt,
   blocking duplicate dispatch until reconciled; see the

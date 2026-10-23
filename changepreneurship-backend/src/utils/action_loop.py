@@ -192,6 +192,7 @@ def create_phase_action(user_id: int, phase_num: int, is_blocked: bool,
         content_hash=UserAction.compute_content_hash(action_type, action_data),
         rationale=rationale,
         approval_status='PROPOSED',
+        expires_at=UserActionService.pending_review_deadline(now),
         audit_trail=[{
             'event': 'PROPOSED', 'at': now.isoformat(), 'by': 'system',
             'data': {'source': 'phase_action_loop', 'phase': phase_num},

@@ -1,5 +1,19 @@
 # Acceptance Tests
 
+The [canonical renewal checkpoint](verification/2026-10-23-action-proposal-renewal.md)
+retains actual 7/9/12-case REDs, a separate reproduced legacy workspace bypass,
+five mixed-history review failures, six cross-venture sync failures, and the
+timed-out combined main run (exit 90/no OOM, no completed JUnit).
+Canonical pending writers share the existing 72-hour deadline; personal obsolete
+proposals can renew without rewriting old payload/history, while workspace and
+execution/ambiguous-send retry holds remain. Other ventures' work and older
+workspace review holds are preserved. Sync replacement/retirement rolls back
+together on a genuine insert failure. Final serial groups pass 168/42/41/48/55/90:
+444 distinct case-sensitive JUnit identities, zero failures/errors/skips/OOM/cap
+events. Datetime warnings remain; file coverage is split under unchanged limits.
+No rendered UI, PG race,
+complete latest-tool inventory, canonical-build or production acceptance claim.
+
 The [pending proposal deadline checkpoint](verification/2026-10-23-action-review-deadlines.md)
 records actual 12-case approval/projection and two-case validation-timing REDs.
 Owner/workspace approvals check existing expiry and independent stale-input

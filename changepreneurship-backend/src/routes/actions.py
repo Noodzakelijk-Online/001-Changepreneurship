@@ -317,6 +317,9 @@ def _action_payload(action, status_code: int = 200, **extra):
     """Return canonical action wrapper plus read-only legacy aliases."""
     action_dict = action.to_dict() if action else None
     payload = {'action': action_dict, **extra}
+    if (action is not None and action.workspace_id is not None
+        and UserActionService.pending_proposal_needs_refresh(action)):
+        payload['renewal_blocked'] = 'WORKSPACE_REVIEW_REQUIRED'
     if action_dict:
         payload.update({
             'id': action_dict.get('id'),
@@ -1027,9 +1030,9 @@ def sync_from_venture_state():
         return jsonify(error), status_code
 
     try:
+        from src.models.assessment import db, lock_user_rows_for_update
         from src.services.venture_state_service import VentureStateService
         from src.models.user_action import UserAction
-        from src.models.assessment import db
 
         vs_svc = VentureStateService()
         state = vs_svc.get_or_compute(user.id)
@@ -1125,15 +1128,44 @@ def sync_from_venture_state():
         }
         title = _TITLE_MAP.get(canonical_type) or rationale[:100]
 
+        # Serialize against ordinary proposals/approval/erasure on the owner,
+        # then refresh the dependent action after its row lock is acquired.
+        if not lock_user_rows_for_update([user.id]):
+            db.session.rollback()
+            return jsonify({'error': 'Action owner is no longer available'}), 409
+
+        # A newer personal duplicate cannot hide an older peer-review hold.
+        # Resolve scope explicitly: malformed/unknown binding is a conflict,
+        # not proof that the workspace work belongs to another venture.
+        workspace_pending = UserAction.query.filter(
+            UserAction.user_id == user.id, UserAction.phase_id == phase_id,
+            UserAction.action_type == canonical_type,
+            UserAction.approval_status.in_(('PROPOSED', 'REVIEWED')),
+            UserAction.workspace_id.is_not(None),
+        ).order_by(UserAction.proposed_at.desc(), UserAction.id.desc()).populate_existing().with_for_update()
+        for candidate in workspace_pending.yield_per(100):
+            if ActionVentureBinding.from_data(user.id, candidate.action_data).venture_id == binding.venture_id:
+                return _action_payload(candidate, created=False, stale_replaced=False,
+                    renewal_blocked='WORKSPACE_REVIEW_REQUIRED')
+
         # Check for existing open action with same phase_id + canonical_type
-        # P0-1: removed REVIEWED, QUEUED from open_statuses
-        open_statuses = ('PROPOSED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'STALE')
-        existing = UserAction.query.filter(
+        # REVIEWED is read-only legacy compatibility, never a newly created state.
+        open_statuses = ('PROPOSED', 'REVIEWED', 'APPROVED', 'EXECUTING', 'MANUAL_SEND_REQUIRED', 'CONNECTION_REQUIRED', 'STALE')
+        existing_candidates = UserAction.query.filter(
             UserAction.user_id == user.id,
             UserAction.phase_id == phase_id,
             UserAction.action_type == canonical_type,
             UserAction.approval_status.in_(open_statuses),
-        ).order_by(UserAction.proposed_at.desc()).first()
+            # Matching workspace pending rows returned above. Proven different
+            # venture work must remain untouched rather than being retired.
+            (UserAction.workspace_id.is_(None)
+                | UserAction.approval_status.not_in(('PROPOSED', 'REVIEWED'))),
+        ).order_by(UserAction.proposed_at.desc(), UserAction.id.desc()).populate_existing().with_for_update()
+        existing = None
+        for candidate in existing_candidates.yield_per(100):
+            if ActionVentureBinding.from_data(user.id, candidate.action_data).venture_id == binding.venture_id:
+                existing = candidate
+                break
 
         stale_replaced = False
         created = True
@@ -1145,19 +1177,25 @@ def sync_from_venture_state():
                 state.get('journey_stage') == 'POST_JOURNEY'
                 and not (existing_plan.get('total_items') or existing_plan.get('days_0_30'))
             )
-            if existing.source_version == source_version and not existing.is_stale and not post_journey_plan_missing:
+            proposal_needs_refresh = UserActionService.pending_proposal_needs_refresh(existing)
+            if (existing.source_version == source_version and not existing.is_stale
+                and existing.approval_status != 'STALE' and not proposal_needs_refresh
+                and not post_journey_plan_missing):
                 # Idempotent: same venture state version, return as-is
                 return jsonify({'action': existing.to_dict(), 'created': False, 'stale_replaced': False}), 200
             else:
                 # Source version changed — mark old one stale via transition() to maintain audit trail
                 if existing.approval_status not in ('STALE',) and existing.can_transition_to('STALE'):
-                    existing.is_stale = True
+                    inputs_changed = existing.source_version != source_version or post_journey_plan_missing
+                    existing.is_stale = bool(existing.is_stale or inputs_changed)
                     existing.transition('STALE', actor='system', data={
-                        'reason': 'venture_state_version_changed',
+                        'reason': 'proposal_review_expired' if proposal_needs_refresh and not existing.is_stale
+                            else 'venture_state_version_changed',
                         'old_source_version': existing.source_version,
                         'new_source_version': source_version,
                     })
-                    db.session.commit()
+                    # Retire and replace atomically; insertion failure must not
+                    # commit retirement without a replacement proposal.
                 stale_replaced = True
                 created = True
 
@@ -1195,6 +1233,7 @@ def sync_from_venture_state():
             source_version=source_version,
             is_stale=False,
             approval_status='PROPOSED',
+            expires_at=UserActionService.pending_review_deadline(),
             audit_trail=[{
                 'event': 'PROPOSED',
                 'source': nra.get('source') or 'venture_state',
@@ -1214,6 +1253,7 @@ def sync_from_venture_state():
     except ActionVentureBindingError:
         return _venture_binding_conflict()
     except Exception as exc:
+        db.session.rollback()
         logger.error(
             '[Actions] sync_from_venture_state failed user_id=%s error_type=%s',
             user.id,
