@@ -9,9 +9,15 @@ remain unchanged. Canonical locking, late-binding races, commit loss, connection
 loss and deleted-owner write compatibility are explicitly exercised. A real
 uninstrumented full constructor reaches ready in8.664s under10s/512MiB/one CPU,
 cleanup confirmed/no OOM. This is not a robust timing or registered-request
-pass. Later actual HTTP/erasure verification remains separate and subject to
-the original RAM floor; no prior-source pass substitutes for it. The full
-release gate remains open and public ingress remains unactivated.
+pass. After RAM recovers above its original floor, actual HTTP is5 pass/4
+constructor warmup failures; erasure is2 pass/1 constructor warmup failure.
+The success/new-process replay and other intended markers behind those failures
+remain unreached. A separate instrumented registered-wrapper constructor is
+ready in9.054s, with SDK-registry warmup2.563s after full HTTP app setup. This
+does not establish the failures' sole cause or a robust timing repair.58 focused
+Node consent/waiting/localization tests pass; these are controller/copy checks,
+not rendered browser/build acceptance. No prior-source pass replaces missing
+current assertions. The full gate is still open and ingress unactivated.
 
 The [offline SDK frame-order checkpoint](verification/2026-10-23-sdk-loopback-frame-order.md)
 records64 startup/boundary passes and20 native SDK methods plus3 subtests with

@@ -94,7 +94,7 @@ stopped-owner admission and actual blocked owner SQL. This preserves independent
 sealing after original exit without turning uncertainty into success/refund.
 The native auth path remains scalar, one-attempt and commit-before-ACK.
 
-## Remaining native evidence and release gates
+## Same-source HTTP, erasure and startup follow-up
 
 Native runtime, actual registered HTTP/replay, whole-owner erasure and an
 uninstrumented startup observation are tracked separately. A real, unmodified
@@ -109,9 +109,72 @@ The next registered HTTP batch is refused before container/report creation
 at846200KiB and later1333288KiB free host RAM; its original floor is1572864KiB.
 An exact Core4 unit rerun is initially refused under its716800KiB floor, then
 runs successfully as recorded above. These refusals are not test passes or
-runtime failures. Actual HTTP/replay and whole-owner erasure on final Core4
-remain unverified at this point; earlier-source outcomes do not fill that gap.
-No resource floor is waived.
+runtime failures. At publication of the first Core4 checkpoint the actual
+HTTP/replay and whole-owner erasure selection was still unverified. After RAM
+recovery, the following serial fixtures run on the same unchanged Core4 bytes;
+the earlier refusals remain part of the record. No resource floor is waived.
+
+| Actual final Core4 selection | Pass | Fail before intended assertions |
+| --- | ---: | ---: |
+| Registered HTTP batch A, five modes | 2 | 3 |
+| Registered HTTP batch B, four modes | 3 | 1 |
+| Whole-owner erasure, three phases | 2 | 1 |
+
+All five failures are `PreparationUnavailable: Preparation warmup unconfirmed`
+during the actual constructor, before the intended route/fault/pause marker.
+There are0 errors/skips. Batch A starts at1895896KiB free host RAM: missing ACK
+and backend loss pass; success, invalid quote and raw rebegin fail warmup.
+Exit1/OOM=false, peak626647040 bytes, cap events0, graceful PG stop. The backend
+loss case reaches actual blocking/revocation and refuses unsafe disclosure.
+The success-case new-process consumed-approval replay remains unreached.
+
+Batch B starts at3726928KiB: close mutation, settlement ACK loss and resolution
+ACK loss pass their original fault assertions; Redis lease loss fails warmup.
+Exit1/OOM=false, peak627343360 bytes, cap events0, graceful PG stop. Both passing
+ACK-loss cases preserve their financial/execution assertions rather than
+turning a missing reply into rollback, refund or a second SDK dispatch.
+Final registered HTTP total is5 pass/4 warmup failures, not an accepted gate.
+
+The erasure fixture starts at1677984KiB. Preparation and post-resolution phases
+pass: while the original HTTP owner remains alive, deletion stays incomplete
+with `ai_execution_stop_pending`, local stop pending=true and remote cancellation
+confirmed=false; original exit/cleanup is then observed. SDK-exited fails
+constructor warmup before its pause/assertions. Total2 pass/1 fail in35.23s,
+exit1/OOM=false, peak591511552 bytes, cap events0, graceful PG stop. This does
+not prove the remaining phase, complete account purge or remote cancellation.
+
+A separate fixed-label registered-wrapper startup observation starts at
+2863620KiB and is ready in9.054s under the same10s/512MiB/one-CPU limits,
+cleanup=true, exit0/OOM=false, peak282619904 bytes, cap events0. No request,
+PG/Redis service, provider POST or execution fault participates. AST comparison
+proves the updated outer-worker trace adds only fixed-label calls, with both
+real warm ACK sites preserved. Earlier trace helpers remain unchanged.
+
+In that observation the complete HTTP app takes5.830s. The independent sealer
+is warm by parent+4.595s and the primary by+7.001s. The SDK registry begins only
+after app setup and takes a further2.563s (worker CPU2.100s), becoming the last
+observed readiness dependency. All HTTP models remain. CPU throttling is present;
+neither this passing trace nor earlier resource observations establish the
+sole cause of the five native failures. No robust timing improvement is claimed.
+The next investigation targets SDK-registry initialization cost/shared policy,
+not larger budgets, omitted models, repeated runs until green or false ACKs.
+
+A read-only source review proposes a Core-only adapter for the fixed SDK
+registry operations, not an import deferral until after warm-ready. It is not
+implemented or timing-accepted here. Parity must include canonical owner locks,
+explicit deleted-owner rejection, latest consent by maximum ID per category,
+exact raw reservation/claim/outer-binding checks, complete Python-side row
+defaults, denied-admission commits and UNKNOWN financial blocking. Shared
+binding-only validation must not disclose the parent's exit capability to
+the SDK registry. Differential PG/race/fault and all original native gates
+would be required before treating that candidate as an improvement.
+
+The current Node26.12.1 runs58 focused consent/waiting/localization checks with
+64MiB old-space and serial files:58 pass,0 failures/cancelled/skips/todos,
+401.2682ms. These exercise actual state controllers, strict server snapshots,
+lost-write/readback handling, protected-operation preservation, no automatic
+mutation retry and NL/EN safety copy. No dependencies are installed. They are
+not rendered browser, full frontend graph/build or deployed UX acceptance.
 
 All fixtures remain serial, non-root, network-isolated, read-only and bounded
 to one CPU/96 PIDs. Policy/unit/runtime use512MiB and716800KiB free-host RAM;
@@ -129,7 +192,8 @@ fixtures. AST/source comparison proves primary auth/prepare/bind and DDL
 unchanged and staged Python bytes match Core4. No dependency download/change.
 
 Evidence outside Git: `cp-http-warmup-20261023-qa01/sealer-red*`,
-`sealer-core1*` through `sealer-core4*`, and `verify_sealer_source.py`.
+`sealer-core1*` through `sealer-core4*`, `core4-privacy-waiting.xml`,
+`verify_sealer_source.py`, `verify_trace_core4.py` and fixed Core4 phase helpers.
 Private payloads, raw runtime logs and local databases are not committed.
 Full backend/migration/retained restore, supported Windows runtime, browser/
 frontend graph/build, vulnerability/license/OS SBOM, real provider/payment and

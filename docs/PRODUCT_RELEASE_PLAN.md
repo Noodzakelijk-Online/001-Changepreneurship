@@ -38,13 +38,19 @@ removes duplicate Flask/ORM initialization only from independent finalization.
 Primary auth/prepare/bind, HTTP models, DDL, authority/privacy fences and all
 native deadlines/resource limits remain. Shared policy preserves exact
 capabilities/incarnations, canonical locks, late-binding rejection, monotone
-timestamps, tombstone writes, one-use uncertainty and commit-before-ACK.
+timestamps, the deleted-owner write fence, one-use uncertainty and commit-before-ACK.
 There are106 unit/startup passes on matching final production bytes,98 actual
 PostgreSQL policy passes and34 native process/auth/uncertainty passes. An
 uninstrumented full constructor is ready in8.664s under the unchanged10s
-budget, cleanup confirmed; no robust speedup is inferred. Subsequent HTTP
-verification is separately gated by the unchanged free-host-RAM floor, not
-silently replaced by these passes. Full release acceptance remains open.
+budget, cleanup confirmed; no robust speedup is inferred. After RAM recovers,
+same-source registered HTTP is5 pass/4 constructor warmup failures; whole-owner
+erasure is2 pass/1 constructor warmup failure. Success/new-process approval
+replay and other missing target markers remain unreached. A separate fixed-label
+registered-wrapper startup is ready in9.054s; its final SDK registry warmup
+takes2.563s after full app setup. This is an investigation lead, not sole-cause
+proof or a repaired timing gate. All original limits remain.58 focused Node
+consent/waiting/copy checks pass without installing dependencies; browser/build
+and full release acceptance remain open. No main promotion/public activation.
 
 ## Previous development checkpoint: offline SDK frame-order fidelity — 2026-10-23
 
