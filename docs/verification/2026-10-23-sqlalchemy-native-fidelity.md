@@ -1,5 +1,10 @@
 # SQLAlchemy native candidate fidelity — 2026-10-23
 
+Follow-up: the [equivalent-bytecode investigation](2026-10-23-sqlalchemy-bytecode-layout.md)
+preserves the uncached native failures below and records a new controlled
+layout with explicit bytecode preparation and all-eight native origin checks.
+Its results are separate; the historical runs below are not rewritten green.
+
 Status: isolated patch investigation, not a dependency upgrade or release gate.
 Production code and pins remain at the previous committed versions, including
 SQLAlchemy 2.1.5. Main and inspection are not promoted by this experiment.

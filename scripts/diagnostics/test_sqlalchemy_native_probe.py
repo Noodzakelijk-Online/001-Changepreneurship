@@ -10,6 +10,19 @@ SPEC = spec_from_file_location('sqlalchemy_native_probe', Path(__file__).with_na
 probe = module_from_spec(SPEC)
 SPEC.loader.exec_module(probe)
 
+NATIVE_NAMES = (
+    'sqlalchemy.util._collections_cy', 'sqlalchemy.util._immutabledict_cy',
+    'sqlalchemy.engine._processors_cy', 'sqlalchemy.engine._result_cy',
+    'sqlalchemy.engine._row_cy', 'sqlalchemy.engine._util_cy',
+    'sqlalchemy.sql._cache_key_cy', 'sqlalchemy.sql._util_cy',
+)
+SUFFIX = '.cpython-315-test.so'
+
+
+def native_relative(name):
+    path = Path(*name.split('.'))
+    return path.with_name(path.name + SUFFIX)
+
 
 class CandidateIdentityTests(unittest.TestCase):
     def setUp(self):
@@ -21,20 +34,25 @@ class CandidateIdentityTests(unittest.TestCase):
             (directory / 'sqlalchemy').mkdir(parents=True)
             (directory / 'sqlalchemy-2.1.6.dist-info').mkdir()
             (directory / 'sqlalchemy/__init__.py').touch()
-            (directory / 'sqlalchemy/native.cpython-315-test.so').touch()
             (directory / 'sqlalchemy-2.1.6.dist-info/METADATA').touch()
+            for name in NATIVE_NAMES:
+                file = directory / native_relative(name)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
         self.package = SimpleNamespace(__version__='2.1.6', __file__=str(self.root / 'sqlalchemy/__init__.py'))
         self.native = SimpleNamespace(HAS_CYEXTENSION=True)
-        self.extension = SimpleNamespace(__file__=str(self.root / 'sqlalchemy/native.cpython-315-test.so'))
+        self.extensions = {name: SimpleNamespace(__file__=str(self.root / native_relative(name)),
+            _is_compiled=lambda: True) for name in NATIVE_NAMES}
+        self.extension = self.extensions[NATIVE_NAMES[0]]
         self.metadata_root = self.root
         self.metadata = SimpleNamespace(version='2.1.6',
             files=[PurePosixPath('sqlalchemy-2.1.6.dist-info/METADATA')],
             locate_file=lambda path: self.metadata_root / str(path))
         modules = {'sqlalchemy': self.package, 'sqlalchemy.util._has_cython': self.native,
-                   'sqlalchemy.util._collections_cy': self.extension}
+                   **self.extensions}
         self.patches = [patch.object(probe, 'import_module', side_effect=modules.__getitem__),
                         patch.object(probe, 'distribution', return_value=self.metadata),
-                        patch.object(probe.sysconfig, 'get_config_var', return_value='.cpython-315-test.so')]
+                        patch.object(probe.sysconfig, 'get_config_var', return_value=SUFFIX)]
         for replacement in self.patches:
             replacement.start()
             self.addCleanup(replacement.stop)
@@ -83,8 +101,35 @@ class CandidateIdentityTests(unittest.TestCase):
             self.check()
 
     def test_foreign_native_extension(self):
-        self.extension.__file__ = str(self.other / 'sqlalchemy/native.cpython-315-test.so')
+        self.extension.__file__ = str(self.other / native_relative(NATIVE_NAMES[0]))
         with self.assertRaisesRegex(RuntimeError, 'native extension loaded outside'):
+            self.check()
+
+    def test_foreign_noncollection_native_extension(self):
+        name = 'sqlalchemy.engine._result_cy'
+        self.extensions[name].__file__ = str(self.other / native_relative(name))
+        with self.assertRaisesRegex(RuntimeError, 'native extension loaded outside'):
+            self.check()
+
+    def test_explicit_verified_native_root(self):
+        for name in NATIVE_NAMES:
+            self.extensions[name].__file__ = str(self.other / native_relative(name))
+        result = probe.attest('2.1.6', self.root, self.other)
+        self.assertEqual(result['native_modules'], 8)
+
+    def test_explicit_native_root_does_not_relax_metadata_origin(self):
+        self.metadata_root = self.other
+        with self.assertRaisesRegex(RuntimeError, 'metadata resolved outside'):
+            probe.attest('2.1.6', self.root, self.other)
+
+    def test_exact_native_module_path(self):
+        self.extensions[NATIVE_NAMES[1]].__file__ = self.extension.__file__
+        with self.assertRaisesRegex(RuntimeError, 'exact module path'):
+            self.check()
+
+    def test_all_native_modules_must_report_compiled(self):
+        self.extensions['sqlalchemy.engine._result_cy']._is_compiled = lambda: False
+        with self.assertRaisesRegex(RuntimeError, 'compiled execution'):
             self.check()
 
 

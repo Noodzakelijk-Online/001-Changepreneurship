@@ -1,5 +1,15 @@
 # Acceptance Tests
 
+The [equivalent-bytecode trial](verification/2026-10-23-sqlalchemy-bytecode-layout.md)
+preserves earlier failed candidate attempts while correcting source-cache
+fidelity for a new comparison. Full 54 passes on both versions with unchanged
+limits, five completed reports each, exit 0/no OOM and clean PG shutdown.
+All eight native module origins/compiled status are now attested, with 14
+offline contract passes after an actual RED origin-substitution counterexample.
+The final all-eight Windows probe passes and real wrong-ABI replay is rejected.
+No isolated selection establishes robust timing, frozen-manifest release or
+the complete product/release gate; production pins remain 2.1.5.
+
 The [SQLAlchemy native-fidelity correction](verification/2026-10-23-sqlalchemy-native-fidelity.md)
 qualifies the historical Linux candidate results below: the earlier wheel was
 manylinux/glibc while the fixture is Alpine/musl; native loading was not checked.

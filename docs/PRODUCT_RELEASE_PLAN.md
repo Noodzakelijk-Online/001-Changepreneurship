@@ -31,7 +31,26 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: SQLAlchemy native candidate fidelity — 2026-10-23
+## Development checkpoint: equivalent SQLAlchemy trial bytecode — 2026-10-23
+
+The [bytecode/layout investigation](verification/2026-10-23-sqlalchemy-bytecode-layout.md)
+finds import cost from the uncached temporary package layout; copying sources
+alone does not establish a speedup. Both isolated versions now receive the
+same verified source/native layout and checked-hash bytecode preparation,
+without relaxing noexec, native identity, resource or deadline controls. The
+full unchanged 54-case selection passes on both versions, with five completed
+reports each, exit 0/no OOM and clean PostgreSQL shutdown. Earlier RED observations remain
+historical and are not retroactively passed. A new negative regression proves
+the previous single-native-module attestation missed foreign origins; all
+eight modules are now checked, with 14 offline contract passes and real final
+Windows/wrong-ABI controls. The earlier 312 correct-native candidate policy
+passes remain separate scoped evidence. The exercised
+trial helper is preserved byte-identically in diagnostics, not production
+startup. Pins remain 2.1.5. Full HTTP, migration/restore, frozen-manifest,
+Windows, frontend/provider/operator and recovered product gates remain open;
+no promotion, deployment or maintenance-heartbeat activation follows.
+
+## Previous development checkpoint: SQLAlchemy native candidate fidelity — 2026-10-23
 
 The [native-fidelity correction](verification/2026-10-23-sqlalchemy-native-fidelity.md)
 withdraws the earlier Linux candidate experiment as native Alpine acceptance:
