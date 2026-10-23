@@ -1,5 +1,15 @@
 # Acceptance Tests
 
+The [SQLAlchemy source-pin update](verification/2026-10-23-sqlalchemy-pin-update.md)
+now sets requirements/both constraints/runtime regression to 2.1.6. The full
+24-case dependency-metadata module has an actual old-lock RED control, then
+24 passes on real native 2.1.6 (exit 0/no OOM, zero errors/skips/cap events).
+It uses no application conftest, service or new installation. Earlier runtime/
+migration results remain isolated old-source trials; a canonical new-manifest
+build, pip check/audit, SBOM/notices and full regression/restore are still open.
+All 2.1.5 statements below describe their dated checkpoints, not current pins.
+No promotion or production acceptance follows from this metadata result.
+
 The [failure-observability checkpoint](verification/2026-10-23-sqlalchemy-failure-observability.md)
 completes the entire unchanged migration module (3 passed, no failures/errors/
 skips, 444.965s) on native 2.1.6 with an explicitly altered disposable fixture:

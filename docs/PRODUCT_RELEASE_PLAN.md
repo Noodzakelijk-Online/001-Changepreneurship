@@ -31,7 +31,24 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: full migration profile and safe diagnostics — 2026-10-23
+## Development checkpoint: SQLAlchemy source pins updated — 2026-10-23
+
+The [coordinated pin update](verification/2026-10-23-sqlalchemy-pin-update.md)
+sets requirements, both constraint files and the installed-runtime regression
+to released stable 2.1.6. Its official wheel hash, Python/dependency metadata
+and actual MIT license are rechecked without a policy exception. The complete
+24-case dependency-metadata module first fails precisely on the old lock,
+then passes on real native 2.1.6 (exit 0/no OOM, no errors/skips). An initial
+historical-plugin internal error is separately retained. This is not a fresh
+install or canonical shipping build; old-source runtime/migration evidence is
+not relabeled as final-manifest acceptance. New wheelhouse/runtime, strict
+audit, matching SBOM/notices and full regression/restore gates remain required.
+An expanded backend build was requested separately; current C: free space is
+only about 2 GiB and no build starts. Compliance's older Node arguments remain
+another open currency item. Full recovered scope, paused automation and all
+promotion/deployment boundaries remain unchanged.
+
+## Previous development checkpoint: full migration profile and safe diagnostics — 2026-10-23
 
 The [failure-observability checkpoint](verification/2026-10-23-sqlalchemy-failure-observability.md)
 retains earlier RED results and completes the full unchanged three-case

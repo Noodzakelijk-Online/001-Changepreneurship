@@ -108,7 +108,7 @@ def test_security_pins_cover_pdf_runtime_and_both_docker_pip_stages():
     ('openai', '3.35.1'),
     ('anthropic', '1.15.0'),
     ('gunicorn', '26.2.0'),
-    ('sqlalchemy', '2.1.5'),
+    ('sqlalchemy', '2.1.6'),
     ('redis', '8.1.0'),
     ('stripe', '16.0.0'),
     ('httpx', '0.28.1'),
