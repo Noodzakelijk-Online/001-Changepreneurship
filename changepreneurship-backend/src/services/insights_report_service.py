@@ -27,6 +27,7 @@ from src.utils.production_config import (
   is_valid_llm_model,
 )
 from src.services.ai_guardrails import AIGuardrails
+from src.services.ai_execution_errors import AIExecutionUncertain
 from src.utils.redis_client import get_redis_client
 from src.services.personal_cache_service import (
   PersonalCacheState,
@@ -1155,6 +1156,11 @@ class InsightsReportService:
       }
       return report
 
+    except AIExecutionUncertain:
+      # Execution uncertainty is a financial/privacy fence, not an ordinary
+      # unavailable report. Never translate it into the route's refundable
+      # fallback dictionary, even if no registry mutation ACK was received.
+      raise
     except json.JSONDecodeError:
       logger.error("[InsightsReport] Groq returned invalid JSON")
       return self._fallback_report()

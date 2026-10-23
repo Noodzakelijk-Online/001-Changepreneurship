@@ -13,6 +13,7 @@ from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.exceptions import BadRequest
 from src.services.ai_consensus import AIConsensusService
+from src.services.ai_execution_errors import AIExecutionUncertain
 from src.services.insights_report_service import (
     InsightsContextUnavailableError,
     InsightsReportService,
@@ -685,6 +686,18 @@ def _manual_billing_reconciliation_failure():
         'success': False,
         'error': 'An earlier AI credit reservation requires reconciliation.',
         'error_code': 'BILLING_RECONCILIATION_REQUIRED',
+        'retryable': False,
+        'reconciliation_required': True,
+    }), 503
+
+
+def _insights_execution_unconfirmed():
+    """Payload-free response: no DB refresh, refund or invented stop evidence."""
+    return jsonify({
+        'success': False,
+        'error': 'AI execution could not be confirmed. The reservation requires reconciliation before retrying.',
+        'error_code': 'AI_EXECUTION_UNCONFIRMED',
+        'execution_status': 'pending',
         'retryable': False,
         'reconciliation_required': True,
     }), 503
@@ -1953,6 +1966,18 @@ def get_insights_report():
             success_response,
         )
 
+    except AIExecutionUncertain:
+        # The executor owns native cleanup and durable uncertainty. Do not
+        # reach either the fallback refund or the generic compensation path,
+        # read expired ORM user state, or disclose arbitrary exception text.
+        logger.warning('[InsightsReport] execution status unconfirmed')
+        if publication_lease_heartbeat is not None:
+            try:
+                publication_lease_heartbeat.stop()
+            except Exception:
+                logger.error('[InsightsReport] pending execution lease cleanup unconfirmed')
+            publication_lease_heartbeat = None
+        return _insights_execution_unconfirmed()
     except InsightsContextUnavailableError as exc:
         logger.error(
             "[InsightsReport] request blocked before dispatch because "

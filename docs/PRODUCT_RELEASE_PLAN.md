@@ -115,6 +115,19 @@ refund paths, claim-fenced financial/publication integration, waiting API/UI and
 full release acceptance are still required. No main/inspection promotion,
 deployment, paid provider, retained-data removal or heartbeat change occurred.
 
+The [typed route uncertainty repair](verification/2026-10-23-ai-uncertainty-route-fencing.md)
+now preserves the shared execution uncertainty through the actual service and
+route instead of converting it into a refundable fallback or generic error.
+Six initial RED cases exposed the unsafe paths; the final8 cases also cover
+real aborted PG transactions/expired authenticated owners. A fixed503 pending
+contract performs no refund, settlement, marker resolution or ORM refresh and
+makes no zero-charge, stop, cancellation or completed-erasure claim. Final
+serial selection:8 new propagation +13 PG/native controller +40 registry/finance
++10 existing real-SDK/isolated-route controls pass (71 total), with no failures,
+errors or skips and graceful DB shutdown. This is not native route activation:
+trusted request context, lock handoff, execution-claim financial fencing,
+all-phase budgets, waiting UI and the full release gates remain open.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

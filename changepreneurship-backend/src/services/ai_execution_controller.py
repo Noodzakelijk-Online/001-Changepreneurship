@@ -7,13 +7,10 @@ from dataclasses import dataclass, field
 import math
 from time import monotonic
 
+from src.services.ai_execution_errors import AIExecutionUncertain
 from src.services.ai_execution_registry_channel import RegistryChannel, RegistryUnavailable
 from src.services.ai_native_runtime import NativeOutcome, run_groq_worker
 from src.utils.operator_safety_stop import AI_PROVIDER, is_capability_stopped
-
-
-class AIExecutionUncertain(RuntimeError):
-    """Caller must retain its committed raw reservation and pending evidence."""
 
 
 @dataclass(frozen=True)
