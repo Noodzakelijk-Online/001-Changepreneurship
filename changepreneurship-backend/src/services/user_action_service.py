@@ -19,7 +19,7 @@ Rules:
 """
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Optional
 
 from sqlalchemy import or_
@@ -65,6 +65,27 @@ class UserActionService:
     Core business logic for UserAction state machine.
     All methods write to DB and append audit trail.
     """
+
+    @staticmethod
+    def pending_proposal_needs_refresh(action: UserAction, *, now: Optional[datetime] = None) -> bool:
+        """Read-only approval gate; a proposal deadline is not an execution TTL.
+
+        Historical rows without a recorded deadline keep their existing behavior.
+        Database-naive timestamps represent UTC; aware inputs retain their offset.
+        """
+        if action.approval_status not in {'PROPOSED', 'REVIEWED'}:
+            return False
+        if action.is_stale:
+            return True
+        expires_at = action.expires_at
+        if expires_at is None:
+            return False
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        observed_at = now if now is not None else datetime.now(UTC)
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=UTC)
+        return expires_at <= observed_at
 
     @staticmethod
     def acknowledge_email_payload(
@@ -403,6 +424,8 @@ class UserActionService:
         )
 
         approved_at = datetime.utcnow()
+        if self.pending_proposal_needs_refresh(action, now=approved_at):
+            raise ValueError('Action proposal requires refreshed review before approval')
         trail = list(action.audit_trail or [])
         audit_data = {'reason': reason, 'venture_binding': binding.evidence()}
         if approved_content_hash:
@@ -491,6 +514,8 @@ class UserActionService:
                 action,
                 acknowledged_content_hash,
             )
+            if UserActionService.pending_proposal_needs_refresh(action):
+                return False
 
         audit_data = {
             'review_decision': decision,

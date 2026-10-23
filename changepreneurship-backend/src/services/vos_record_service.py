@@ -896,6 +896,8 @@ class VentureOperatingRecordService:
                 'FAILED': 'BLOCKED', 'STALE': 'BLOCKED',
                 'CANCELLED': 'CANCELLED', 'EXPIRED': 'CANCELLED', 'REJECTED': 'CANCELLED',
             }.get(action.approval_status, 'BLOCKED')
+            if UserActionService.pending_proposal_needs_refresh(action):
+                status = 'BLOCKED'
 
             phase = self._safe_phase_int(action)
             title = (

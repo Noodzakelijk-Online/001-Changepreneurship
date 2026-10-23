@@ -1,5 +1,16 @@
 # Acceptance Tests
 
+The [pending proposal deadline checkpoint](verification/2026-10-23-action-review-deadlines.md)
+records actual 12-case approval/projection and two-case validation-timing REDs.
+Owner/workspace approvals check existing expiry and independent stale-input
+flags after payload validation; source history is unchanged on rejection.
+Missing obsolete proposal projections are BLOCKED. Already-approved execution
+and undated legacy compatibility remain. Final 174/41/48/55/90 selections pass:
+408 distinct case-sensitive JUnit identities, zero failures/errors/skips/OOM/
+cap events; existing datetime warnings remain. Queue/refreshed-proposal UX,
+PostgreSQL concurrency, final tool/dependency inventory and all full release gates
+remain open. No scheduler or historical rewrite is introduced.
+
 The [projection-retry checkpoint](verification/2026-10-23-action-projection-retries.md)
 reproduces duplicate tasks, late-state reset and a real flush failure poisoning
 the already-saved action response. First/expanded REDs have 8/23 actual

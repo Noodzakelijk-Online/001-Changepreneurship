@@ -31,7 +31,25 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: action task retry recovery — 2026-10-23
+## Development checkpoint: pending action review deadlines — 2026-10-23
+
+The [review-deadline checkpoint](verification/2026-10-23-action-review-deadlines.md)
+reproduces 12 owner/workspace/projection failures and then two controlled-clock
+failures during payload validation. Existing 72-hour pending proposal deadlines
+and independent stale-input flags are now checked at approval rather than
+relying on the unregistered sweep. Rejected approvals preserve source history;
+workspace rejection remains possible. Missing obsolete proposal tasks become
+BLOCKED without rewriting existing tasks. Legacy-null deadlines remain
+compatible, and already-approved execution is not expired by the old proposal
+deadline. Final 174/41/48/55/90 selections pass: 408 distinct case-sensitive
+JUnit identities, zero failures/errors/skips/OOM/cap events; datetime warnings
+remain. Live official metadata reveals GitHub CLI 2.103.1; permission for that
+exact portable patch is pending, not an all-tools-current claim. Pending-list/
+refreshed-proposal UX, PostgreSQL concurrency, canonical builds and all complete recovered
+product/site/plan/workbook/hub and release gates remain open. No new scheduler,
+production data mutation, main/inspection promotion or automation activation.
+
+## Previous development checkpoint: action task retry recovery — 2026-10-23
 
 The [projection-retry checkpoint](verification/2026-10-23-action-projection-retries.md)
 reproduces duplicate tasks, lifecycle reset on late projection, and a real

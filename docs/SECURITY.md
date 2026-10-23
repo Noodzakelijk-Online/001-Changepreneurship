@@ -31,6 +31,12 @@
   transaction ownership. This is not global uniqueness, PostgreSQL concurrency,
   historical deduplication or a durable-outbox guarantee; see the
   [retry proof and limits](verification/2026-10-23-action-projection-retries.md).
+- Owner and workspace approval reject pending proposals past their recorded
+  review deadline or marked stale, independently of the background sweep. Checks
+  follow payload validation; the old proposal deadline does not revoke already-
+  approved execution. Rejected attempts preserve history. Legacy-null deadlines
+  retain compatibility; this is not a PostgreSQL race/commit-time guarantee or
+  completed refresh UX. See the [deadline proof and limits](verification/2026-10-23-action-review-deadlines.md).
 - SMTP child cleanup shares a bounded termination grace. Abnormal/uncertain
   exit avoids shared Event locks and preserves an ambiguous PENDING receipt,
   blocking duplicate dispatch until reconciled; see the

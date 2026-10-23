@@ -1,5 +1,5 @@
 """Persisted synthetic action attribution; executor spies never contact a provider."""
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -92,6 +92,158 @@ def test_exact_proposal_retry_does_not_duplicate_or_reset_task(app, client, acti
         assert TaskRecord.query.filter_by(source_action_id=action_id).count() == 1
         assert db.session.get(TaskRecord, task_id).to_dict() == before
         assert db.session.get(UserAction, action_id).approval_status == action_status
+
+
+@pytest.mark.parametrize('status', ['PROPOSED', 'REVIEWED'])
+@pytest.mark.parametrize('obsolete', ['expired', 'stale_flag'])
+def test_obsolete_proposal_cannot_gain_owner_approval_before_background_sweep(app, client, status, obsolete):
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status=status)
+        if obsolete == 'expired':
+            action.expires_at = datetime(2000, 1, 1)
+        else:
+            action.is_stale = True
+        db.session.commit()
+        action_id, before = action.id, action.to_dict()
+    response = client.post(f'/api/v1/actions/{action_id}/approve', headers=headers)
+    assert response.status_code == 400
+    assert response.get_json()['error_code'] == 'ACTION_APPROVAL_REJECTED'
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).to_dict() == before
+        assert ApprovalRecord.query.filter_by(source_action_id=action_id).count() == 0
+
+
+@pytest.mark.parametrize('status', ['PROPOSED', 'REVIEWED'])
+@pytest.mark.parametrize('obsolete', ['expired', 'stale_flag'])
+def test_obsolete_proposal_cannot_gain_workspace_approval_but_can_be_rejected(app, status, obsolete):
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status=status)
+        if obsolete == 'expired':
+            action.expires_at = datetime(2000, 1, 1)
+        else:
+            action.is_stale = True
+        db.session.commit()
+        before = action.to_dict()
+        kwargs = dict(reason='Synthetic review', workspace_id=1,
+            reviewer_role='REVIEWER', actor='synthetic-reviewer')
+        assert UserActionService.apply_workspace_review_decision(action, decision='approve', **kwargs) is False
+        assert action.to_dict() == before
+        assert UserActionService.apply_workspace_review_decision(action, decision='reject', **kwargs) is True
+        assert action.approval_status == 'CANCELLED'
+
+
+@pytest.mark.parametrize('status', ['PROPOSED', 'REVIEWED'])
+@pytest.mark.parametrize('obsolete', ['expired', 'stale_flag'])
+def test_missing_obsolete_proposal_task_is_blocked_without_rewriting_source(app, status, obsolete):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status=status)
+        if obsolete == 'expired':
+            action.expires_at = datetime(2000, 1, 1)
+        else:
+            action.is_stale = True
+        db.session.commit()
+        action_id, before = action.id, action.to_dict()
+        VentureOperatingRecordService().record_action_proposed(owner, 11, action)
+        assert TaskRecord.query.filter_by(source_action_id=action_id).one().status == 'BLOCKED'
+        assert db.session.get(UserAction, action_id).to_dict() == before
+
+
+@pytest.mark.parametrize('status', ['PROPOSED', 'REVIEWED'])
+@pytest.mark.parametrize('deadline', [None, 'future'])
+def test_current_or_undated_legacy_proposal_remains_approvable(app, client, status, deadline):
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status=status)
+        action.expires_at = datetime.now(UTC) + timedelta(days=1) if deadline else None
+        db.session.commit()
+        action_id = action.id
+    assert client.post(f'/api/v1/actions/{action_id}/approve', headers=headers).status_code == 200
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).approval_status == 'APPROVED'
+
+
+@pytest.mark.parametrize('offset', [None, UTC, timezone(timedelta(hours=2))])
+@pytest.mark.parametrize('remaining_us,expected', [(-1, True), (0, True), (1, False)])
+def test_proposal_review_deadline_exact_boundary_and_timezone(offset, remaining_us, expected):
+    from types import SimpleNamespace
+    observed = datetime(2020, 1, 2, tzinfo=UTC)
+    deadline = observed + timedelta(microseconds=remaining_us)
+    deadline = deadline.astimezone(offset) if offset is not None else deadline.replace(tzinfo=None)
+    action = SimpleNamespace(approval_status='PROPOSED', is_stale=False, expires_at=deadline)
+    assert UserActionService.pending_proposal_needs_refresh(action, now=observed) is expected
+    assert UserActionService.pending_proposal_needs_refresh(action, now=observed.replace(tzinfo=None)) is expected
+
+
+@pytest.mark.parametrize('review_path', ['owner', 'workspace'])
+@pytest.mark.parametrize('action_type', ['VALIDATE_PHASE', 'SEND_OUTREACH'])
+def test_proposal_expiring_during_payload_validation_cannot_be_approved(app, monkeypatch, review_path, action_type):
+    import src.services.user_action_service as service_module
+    deadline = datetime(2020, 1, 2, tzinfo=UTC)
+    clock = [deadline - timedelta(microseconds=1)]
+
+    class ApprovalClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0].astimezone(tz) if tz else clock[0].replace(tzinfo=None)
+
+        @classmethod
+        def utcnow(cls):
+            return clock[0].replace(tzinfo=None)
+
+    with app.app_context():
+        owner, _headers = _scope()
+        payload = {'venture_id': 11}
+        if action_type == 'SEND_OUTREACH':
+            payload.update(recipient_email='review@example.test', subject='Synthetic review request',
+                message_body='Please review this synthetic request.')
+        action = _raw_action(owner, payload, status='PROPOSED', action_type=action_type)
+        action.expires_at = deadline.replace(tzinfo=None)
+        db.session.commit()
+        before = action.to_dict()
+        original = UserActionService.acknowledge_email_payload
+
+        def delayed_payload_validation(*args, **kwargs):
+            result = original(*args, **kwargs)
+            clock[0] = deadline + timedelta(microseconds=1)
+            return result
+
+        monkeypatch.setattr(service_module, 'datetime', ApprovalClock)
+        monkeypatch.setattr(UserActionService, 'acknowledge_email_payload', staticmethod(delayed_payload_validation))
+        if review_path == 'owner':
+            with pytest.raises(ValueError):
+                UserActionService().approve_action(action.id, owner,
+                    acknowledged_content_hash=action.content_hash)
+        else:
+            assert UserActionService.apply_workspace_review_decision(action, decision='approve',
+                reason='Synthetic review', workspace_id=1, reviewer_role='REVIEWER',
+                actor='synthetic-reviewer', acknowledged_content_hash=action.content_hash) is False
+        assert clock[0] > deadline  # real acknowledgement validation completed
+        assert action.to_dict() == before
+
+
+def test_original_proposal_deadline_does_not_expire_approved_manual_execution(app, client):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        UserActionService().approve_action(action.id, owner)
+        action.expires_at = datetime(2000, 1, 1)
+        db.session.commit()
+        action_id = action.id
+        VentureOperatingRecordService().record_action_proposed(owner, 11, action)
+        assert TaskRecord.query.filter_by(source_action_id=action_id).one().status == 'APPROVED'
+    assert client.post(f'/api/v1/actions/{action_id}/execute', headers=headers).status_code == 200
+    assert client.post(f'/api/v1/actions/{action_id}/confirm-manual-execution', headers=headers,
+        json={'confirmation': True}).status_code == 200
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        assert action.approval_status == 'EXECUTED'
+        assert TaskRecord.query.filter_by(source_action_id=action_id).one().status == 'COMPLETED'
+        assert action.expires_at == datetime(2000, 1, 1)
 
 
 def test_proposal_retry_recovers_missing_projection_once(app, client, monkeypatch):

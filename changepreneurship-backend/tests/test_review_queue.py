@@ -118,6 +118,40 @@ def test_workspace_review_validates_and_records_venture_binding(app, client, inv
             json={'decision': 'reject', 'reason': 'Invalid scope needs a fresh proposal'}).status_code == 200
 
 
+@pytest.mark.parametrize('status', ['PROPOSED', 'REVIEWED'])
+@pytest.mark.parametrize('obsolete', ['expired', 'stale_flag'])
+def test_workspace_http_cannot_approve_obsolete_proposal_but_can_reject(app, client, status, obsolete):
+    with app.app_context():
+        owner, owner_headers = _user('obsolete-owner')
+        reviewer, reviewer_headers = _user('obsolete-reviewer')
+        db.session.commit()
+        owner_id, reviewer_email = owner.id, reviewer.email
+    workspace_id = _workspace(client, owner_headers, 'Obsolete proposal review')
+    _accept(client, _invite(client, workspace_id, owner_headers, reviewer_email, 'reviewer'), reviewer_headers)
+    with app.app_context():
+        action_id = _action(owner_id)
+    prefix = f'/api/v1/workspaces/{workspace_id}/review-actions/{action_id}'
+    assert client.post(prefix + '/submit', headers=owner_headers).status_code == 200
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        action.approval_status = status
+        if obsolete == 'expired':
+            action.expires_at = datetime(2000, 1, 1)
+        else:
+            action.is_stale = True
+        db.session.commit()
+        before = action.to_dict()
+    response = client.post(prefix + '/decision', headers=reviewer_headers,
+        json={'decision': 'approve', 'reason': 'Review old proposal'})
+    assert response.status_code == 409
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).to_dict() == before
+    assert client.post(prefix + '/decision', headers=reviewer_headers,
+        json={'decision': 'reject', 'reason': 'Request a refreshed proposal'}).status_code == 200
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).approval_status == 'CANCELLED'
+
+
 def test_review_queue_is_workspace_scoped_and_reviewer_limited(app, client):
     with app.app_context():
         owner, owner_headers = _user("review-owner")
