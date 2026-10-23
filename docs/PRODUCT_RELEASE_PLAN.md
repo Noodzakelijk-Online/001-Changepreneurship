@@ -31,7 +31,55 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: action review presentation — 2026-10-23
+## Readiness refresh: actual frontend environment and tool drift — 2026-10-23
+
+This is a fresh read-only gate refresh for candidate
+`a2985230e4a159ebe31ab4de7ae96d051b417297`, not another passing test run.
+The [exact-head hosted CI run](https://github.com/Noodzakelijk-Online/001-Changepreneurship/actions/runs/40007300831)
+is terminal failure: all six jobs have zero executed steps. The backend check
+annotation explicitly reports failed account payments or a spending-limit
+restriction preventing startup. No live job exists to wait on. No rerun,
+account/billing/permission change or remote test execution was initiated.
+
+Fresh registry metadata and the official
+[pnpm 12.15.0 release](https://github.com/pnpm/pnpm/releases/tag/v12.15.0)
+agree that 12.15.0 is stable (`prerelease: false`, published 2026-10-21).
+The project package-manager pin and env lockfile remain 12.14.0; the app's
+bundled fallback is 11.25.0 and disables pinned-manager enforcement. That
+fallback was inspected, not executed or accepted as current. Therefore no
+claim that all coding tools are on the latest stable release is valid.
+Updating the tool, manifest, Dockerfile bootstrap and matching env lockfile
+together, then verifying the real frozen installation, remains required. The
+frontend Dockerfile also installs pnpm 12.14.0; changing only package.json would
+leave the release builder inconsistent. No new release-age exception
+or pin/lockfile edit was silently made on metadata alone.
+
+The official Windows x64 portable 12.15.0 asset is 23538358 bytes with release
+SHA-256 `84cf69db1be19e95bb4e5bef329291a046f2821b390d87e00f5690809d8a2ed7`.
+This checksum is verified release metadata, not proof of a downloaded/tested
+executable; none was fetched in this refresh.
+
+The lockfile's two documents are intentional: the first records the package
+manager/config environment, the last the application's dependency graph.
+[pnpm's source documentation](https://github.com/pnpm/pnpm/blob/main/pnpm/docs/lockfile.md)
+confirms that layout. Do not remove the first document or call the file corrupt
+because a single-document reader sees no application dependencies. This format
+check is not frozen-install or application-graph acceptance.
+
+Fresh filesystem checks still find no usable direct package entry points for
+React, React DOM, Vite, ESLint or Zod in the current frontend `node_modules`.
+Existing partial metadata/files are not an installed dependency graph. The
+light-only restriction and insufficient host headroom preclude the full local
+install/build/browser gate now. A bounded frontend-phase decision was requested;
+no install, app build/server/browser, cleanup or dependency download was started.
+Retained data, backup/source artifacts and other projects are unchanged.
+
+The full 17-message/44-component/13-foundation product/site/plan/workbook/hub
+assignment and all production/promotion gates remain open. The 486 native and
+59 Node selected results below remain dated scoped evidence, not substitutes
+for the missing full environment and acceptance. Maintenance stays PAUSED.
+
+## Previous development checkpoint: action review presentation — 2026-10-23
 
 The [review-presentation checkpoint](verification/2026-10-23-action-review-presentation.md)
 reproduces misleading expiry/hold presentation and missing serialized deadlines.

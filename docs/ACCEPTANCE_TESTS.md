@@ -1,5 +1,12 @@
 # Acceptance Tests
 
+The latest [frontend readiness refresh](PRODUCT_RELEASE_PLAN.md#readiness-refresh-actual-frontend-environment-and-tool-drift--2026-10-23)
+confirms the exact-head hosted CI ran zero steps, the local dependency graph is
+still incomplete, and stable pnpm 12.15.0 is newer than the 12.14.0 project pin.
+These are outstanding gates, not passing checks or a corrupted-lockfile finding.
+No install, build, browser, cleanup or package-manager update occurred in that
+read-only refresh.
+
 The [action-review presentation checkpoint](verification/2026-10-23-action-review-presentation.md)
 retains an 8-failure Node handler/source RED and a 3-failure native serializer
 RED. Nullable UTC deadlines, advisory expiry/team checks, full-review routing,
