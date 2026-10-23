@@ -132,7 +132,7 @@ def _valid_response(value):
                 or int(lengths[0]) != len(body)):
             return False
         if registered:
-            from src.services.insights_owned_operation import _wire_digest
+            from src.services.insights_report_identity import _wire_digest
             if (value['status_code'] != 200 or not isinstance(value['incarnation'], str)
                     or _NONCE.fullmatch(value['incarnation']) is None
                     or value['digest'] != _wire_digest(value['status_code'], value['headers'],
@@ -189,10 +189,8 @@ class InsightsHTTPRunner(_PrewarmedInsightsProcess):
     def __init__(self, configuration, *, startup_deadline):
         self._registry, self._outer_finishing = None, False
         super().__init__(configuration, startup_deadline=startup_deadline)
-        from src.services.owner_http_registry_runtime import OwnerHTTPRegistry
         try:
-            self._registry = OwnerHTTPRegistry(self, configuration['database_url'],
-                startup_deadline=startup_deadline)
+            self._registry._finish_startup(startup_deadline=startup_deadline)
         except BaseException as error:
             self._registry = getattr(error, 'cleanup_owner', None)
             try:
@@ -202,6 +200,26 @@ class InsightsHTTPRunner(_PrewarmedInsightsProcess):
             unavailable = PreparationUnavailable('HTTP outer control warmup unconfirmed')
             unavailable.cleanup_owner = self
             raise unavailable from None
+
+    def _after_configuration_sent(self, configuration, startup_deadline):
+        from src.services.owner_http_registry_runtime import OwnerHTTPRegistry
+        try:
+            self._registry = OwnerHTTPRegistry._begin_startup(self, configuration['database_url'],
+                startup_deadline=startup_deadline)
+        except BaseException as error:
+            self._registry = getattr(error, 'cleanup_owner', None)
+            raise
+
+    def _shutdown(self, deadline):
+        cleaned = super()._shutdown(deadline)
+        registry = getattr(self, '_registry', None)
+        if registry is not None and not registry._prepare_attempted:
+            # Startup/idle failure only. A prepared or lost-prepare-ACK owner
+            # must retain its independent sealer for normal finalization.
+            controls_clean = registry.close(deadline=deadline)
+            self.cleanup_confirmed = cleaned and controls_clean
+            return self.cleanup_confirmed
+        return cleaned
 
     def close(self, *, deadline):
         if self._registry is not None and not self._registry._original():

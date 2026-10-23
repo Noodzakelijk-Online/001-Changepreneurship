@@ -7,6 +7,13 @@ from hashlib import sha256
 import json
 
 
+def _wire_digest(status, headers, body, nonce, incarnation):
+    """Fingerprint exact private HTTP framing; never grants disclosure authority."""
+    value = [status, headers, body, nonce, incarnation]
+    return sha256(json.dumps(value, ensure_ascii=True, allow_nan=False,
+        separators=(',', ':')).encode('ascii')).hexdigest()
+
+
 def snapshot_insights_report(report):
     """Take one detached JSON snapshot and fingerprint exactly its cache payload."""
     if not isinstance(report, dict):

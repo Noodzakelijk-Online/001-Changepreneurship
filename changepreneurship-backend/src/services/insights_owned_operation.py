@@ -4,8 +4,6 @@ Not an outer listener/pool or a preview/cache-only success implementation. No
 public field/configuration can install the private invocation or disclose guard.
 """
 from contextlib import contextmanager
-import hashlib
-import json
 import re
 from time import monotonic, time
 from uuid import UUID
@@ -20,15 +18,10 @@ from src.services import credit_service
 from src.services.ai_execution_errors import AIExecutionUncertain
 from src.services.insights_transaction_guard import _RetainedTransaction
 from src.services.personal_cache_service import PersonalCacheState
+from src.services.insights_report_identity import _wire_digest
 
 _HEX = re.compile('[0-9a-f]{32}')
 _KEY = '_changepreneurship_owned_invocation'
-
-
-def _wire_digest(status, headers, body, nonce, incarnation):
-    value = [status, headers, body, nonce, incarnation]
-    return hashlib.sha256(json.dumps(value, ensure_ascii=True, allow_nan=False,
-        separators=(',', ':')).encode('ascii')).hexdigest()
 
 
 class _Invocation:

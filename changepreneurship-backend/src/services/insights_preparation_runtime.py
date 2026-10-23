@@ -156,16 +156,22 @@ class _PrewarmedInsightsProcess:
     def _spawn(self):
         return _spawn_worker()
 
-    def __init__(self, configuration, *, startup_deadline):
+    def _after_configuration_sent(self, configuration, startup_deadline):
+        """Fixed subclass startup work; never called from request admission."""
+
+    def __init__(self, configuration, *, startup_deadline, _defer_ready=False):
         self._validate_configuration(configuration)
         if sys.platform not in ('linux', 'win32') or not _valid_deadline(startup_deadline, self.CLEANUP_SECONDS + 0.1):
             raise ValueError('Invalid preparation startup budget/platform')
         raw = self._encode(self._configuration_frame(configuration, startup_deadline - self.CLEANUP_SECONDS))
+        self._startup_deadline = startup_deadline
         self._process = self._job = self._reader = self._writer = self._watchdog = None
         self._frames, self._invalid, self._write_failed = Queue(maxsize=4), Event(), Event()
         self._finished, self._expired = Event(), Event()
         self._ownership = Lock()
         self._used = self._ready = self._closed = False
+        self._guard_ready = False
+        self._startup_open = True
         self._spawn_attempted = False
         self._job_close_unconfirmed = False
         self.local_exit_confirmed = self.cleanup_confirmed = False
@@ -182,11 +188,11 @@ class _PrewarmedInsightsProcess:
             guard = self._receive(startup_work_deadline)
             if guard != {'kind': 'guard-ready', 'version': 1} or type(guard.get('version')) is not int:
                 raise PreparationUnavailable('Preparation guard unavailable')
+            self._guard_ready = True
             self._send(raw, startup_work_deadline)
-            warm = self._receive(startup_work_deadline)
-            if warm != {'kind': 'warm-ready', 'version': 1} or type(warm.get('version')) is not int:
-                raise PreparationUnavailable('Preparation warmup unavailable')
-            self._ready = True
+            self._after_configuration_sent(configuration, startup_deadline)
+            if not _defer_ready:
+                self._finish_warmup(startup_deadline)
         except BaseException:
             self._shutdown(startup_deadline)
             unavailable = PreparationUnavailable('Preparation warmup unconfirmed')
@@ -195,6 +201,19 @@ class _PrewarmedInsightsProcess:
             # not be observed within the startup budget. No new work is allowed.
             unavailable.cleanup_owner = self
             raise unavailable from None
+        finally:
+            self._startup_open = False
+
+    def _finish_warmup(self, startup_deadline):
+        """Accept the original warm ACK once, retaining the original reserve."""
+        if (startup_deadline != self._startup_deadline
+                or not self._guard_ready or self._ready or self._used or self._closed
+                or not _valid_deadline(startup_deadline, self.CLEANUP_SECONDS)):
+            raise PreparationUnavailable('Preparation warmup unavailable')
+        warm = self._receive(startup_deadline - self.CLEANUP_SECONDS)
+        if warm != {'kind': 'warm-ready', 'version': 1} or type(warm.get('version')) is not int:
+            raise PreparationUnavailable('Preparation warmup unavailable')
+        self._ready = True
 
     @staticmethod
     def _encode(value):

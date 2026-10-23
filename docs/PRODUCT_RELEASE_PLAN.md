@@ -31,6 +31,28 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Development checkpoint: HTTP startup measurement — 2026-10-23
+
+The [startup investigation](verification/2026-10-23-http-startup-overlap-wip.md)
+reproduces the actual10-second constructor failure without database/Redis
+services or request admission. Measured sequential warmup pressure motivates a
+split begin/await experiment with retained original process ownership; neither
+precompilation nor overlap has yet passed the full startup gate. Intermediate
+regressions pass250 final checks after RAM recovered; full native startup and
+registered HTTP/PG acceptance remain open. This is development WIP, not production
+acceptance. Later profiling measures full model autoload at0.416s, so the model
+set remains intact. A new pure identity/digest extraction removes supervisor
+ORM dependencies and passes a fresh Windows import-blocker plus unchanged-
+definition/digest checks. Current-source JUnit records254 passes/0 failures,
+including real invalid-URL worker denial. Original Docker clients subsequently
+confirmed exited0/OOM=false. The native PG follow-up records90 passes/1 failure:
+the valid scalar-authentication case fails in control startup before auth.
+Disposable PostgreSQL stopped gracefully; container exited1/OOM=false. Memory-
+cap pressure was observed, not established as the cause. The full constructor still fails at9.542s
+and the HTTP-first prototype at9.571s. The earlier250 checks predate this
+extraction, not current-source full proof. No merge/deployment follows.
+Original deadlines, complete scope and promotion gates remain.
+
 ## AI Insights: durable one-use approval consumption — 2026-10-23
 
 The [approval-consumption checkpoint](verification/2026-10-23-insights-approval-consumption.md)

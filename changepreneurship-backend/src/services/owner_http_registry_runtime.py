@@ -15,8 +15,8 @@ from time import monotonic
 from src.services.insights_preparation_runtime import (
     PreparationOutcome, PreparationUnavailable, _PrewarmedInsightsProcess, _valid_deadline,
 )
-from src.services.owner_http_operation_service import (
-    OwnerHTTPAuthority, OwnerHTTPBinding, _authority, new_operation_authority,
+from src.services.owner_http_operation_identity import (
+    OwnerHTTPAuthority, OwnerHTTPBinding, _authority, _binding, new_operation_authority,
 )
 
 
@@ -43,13 +43,11 @@ def _authority_wire(authority):
 
 
 def _binding_wire(binding):
-    from src.services.owner_http_operation_service import _binding
     _binding(binding)
     return {name: getattr(binding, name) for name in OwnerHTTPBinding.__slots__}
 
 
 def _wire_binding(value):
-    from src.services.owner_http_operation_service import _binding
     if not isinstance(value, dict) or set(value) != set(OwnerHTTPBinding.__slots__):
         raise ValueError('Invalid private outer binding')
     return _binding(OwnerHTTPBinding(*(value[key] for key in OwnerHTTPBinding.__slots__)))
@@ -73,17 +71,24 @@ def _wire_authority(value):
     return authority
 
 
-def _validate_configuration(config):
+def _validate_wire_configuration(config):
     if (not isinstance(config, dict) or set(config) != {'database_url', 'role', 'authority'}
             or config['role'] not in ('primary', 'sealer')
-            or not isinstance(config['database_url'], str) or not 1 <= len(config['database_url']) <= 8192):
+            or not isinstance(config['database_url'], str) or not 1 <= len(config['database_url']) <= 8192
+            or not config['database_url'].startswith('postgresql+psycopg://')):
         raise ValueError('Invalid private outer registry configuration')
+    _wire_authority(config['authority'])
+
+
+def _validate_configuration(config):
+    # Authoritative URL policy runs inside the guarded control worker before
+    # app construction or warm-ready. Parent shape checks cannot replace it.
+    _validate_wire_configuration(config)
     from sqlalchemy.engine import make_url
     url = make_url(config['database_url'])
     if (url.drivername != 'postgresql+psycopg' or not url.database
             or set(url.query) - {'sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'channel_binding', 'hostaddr'}):
         raise ValueError('Unsupported outer registry database configuration')
-    _wire_authority(config['authority'])
 
 
 def _valid_status(value, *, confirmed):
@@ -100,7 +105,7 @@ class _OuterRegistryProcess(_PrewarmedInsightsProcess):
     _BOOTSTRAP = b'CP-OUTER-REGISTRY-1\n'
     _MAX_REPLY_FRAMES = 12
     _MAX_FRAME_BYTES = 16_384
-    _validate_configuration = staticmethod(_validate_configuration)
+    _validate_configuration = staticmethod(_validate_wire_configuration)
 
     @staticmethod
     def _encode(value):
@@ -109,10 +114,10 @@ class _OuterRegistryProcess(_PrewarmedInsightsProcess):
             raise ValueError('Outer registry frame exceeds bound')
         return raw
 
-    def __init__(self, configuration, *, startup_deadline):
+    def __init__(self, configuration, *, startup_deadline, _defer_ready=False):
         self._seq, self._failed = 0, False
         self._role = configuration['role']
-        super().__init__(configuration, startup_deadline=startup_deadline)
+        super().__init__(configuration, startup_deadline=startup_deadline, _defer_ready=_defer_ready)
 
     def _spawn(self):
         environment = {key: os.environ[key] for key in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP')
@@ -163,22 +168,51 @@ class OwnerHTTPRegistry:
                 or not owner._ready or owner._closed or owner._used
                 or not _valid_deadline(startup_deadline, 1)):
             raise ValueError('A live original prewarmed owner is required')
+        self._initialize(owner)
+        self._start_channels(database_url, startup_deadline=startup_deadline, deferred=True)
+        self._finish_startup(startup_deadline=startup_deadline)
+
+    def _initialize(self, owner):
         self._owner, self._process, self._job = owner, owner._process, owner._job
         self._authority = new_operation_authority()
         self._lock = Lock()
         self._primary = self._sealer = None
         self._prepare_attempted = self._prepared = self._bind_attempted = False
         self._result = None
+        self._startup_complete = False
+        self._channel_owners = {}
+        self._channel_roles = {}
+
+    @classmethod
+    def _begin_startup(cls, owner, database_url, *, startup_deadline):
+        """Begin fixed controls only after this original owner's OS guard.
+
+        Popen/Job ownership remains synchronous; only import/ACK waiting overlaps.
+        No control RPC or database query occurs before finish and admission.
+        """
+        if (not isinstance(owner, _PrewarmedInsightsProcess) or owner._process is None
+                or not owner._guard_ready or not owner._startup_open or owner._ready
+                or owner._closed or owner._used or owner._process.poll() is not None
+                or not _valid_deadline(startup_deadline, 1)):
+            raise ValueError('An original guarded startup owner is required')
+        registry = cls.__new__(cls)
+        registry._initialize(owner)
+        registry._start_channels(database_url, startup_deadline=startup_deadline, deferred=True)
+        return registry
+
+    def _start_channels(self, database_url, *, startup_deadline, deferred):
+        self._startup_deadline = startup_deadline
         try:
             for role, field in (('sealer', '_sealer'), ('primary', '_primary')):
                 config = {'database_url': database_url, 'role': role,
                     'authority': _authority_wire(self._authority)}
                 try:
-                    channel = _OuterRegistryProcess(config, startup_deadline=startup_deadline)
+                    channel = _OuterRegistryProcess(config, startup_deadline=startup_deadline,
+                        _defer_ready=deferred)
                 except PreparationUnavailable as error:
-                    setattr(self, field, getattr(error, 'cleanup_owner', None))
+                    self._remember_channel(field, getattr(error, 'cleanup_owner', None))
                     raise
-                setattr(self, field, channel)
+                self._remember_channel(field, channel)
         except BaseException:
             # Preserve the composite owner if any close cannot be observed in
             # the original startup budget. Do not orphan a failed Popen owner.
@@ -186,6 +220,57 @@ class OwnerHTTPRegistry:
             unavailable = OuterRegistryUnavailable('Outer registry warmup unconfirmed')
             unavailable.cleanup_owner = self
             raise unavailable from None
+
+    def _remember_channel(self, field, channel):
+        setattr(self, field, channel)
+        self._channel_roles[field] = channel
+        if channel is not None:
+            self._channel_owners[id(channel)] = (channel,
+                getattr(channel, '_process', None), getattr(channel, '_job', None))
+
+    def _finish_startup(self, *, startup_deadline):
+        if self._startup_complete:
+            raise OuterRegistryUnavailable('Outer startup was already accepted')
+        try:
+            if (startup_deadline != self._startup_deadline
+                    or not self._original_live() or not self._owner._ready or self._owner._used
+                    or not _valid_deadline(startup_deadline, _PrewarmedInsightsProcess.CLEANUP_SECONDS)):
+                raise OuterRegistryUnavailable('Original HTTP startup is unconfirmed')
+            for channel in (self._sealer, self._primary):
+                if not self._startup_channel_healthy(channel) or channel._ready:
+                    raise OuterRegistryUnavailable('Original outer startup is unconfirmed')
+                channel._finish_warmup(startup_deadline)
+                if not self._startup_channel_healthy(channel) or not channel._frames.empty():
+                    raise OuterRegistryUnavailable('Original outer startup is unconfirmed')
+            if (not self._original_live() or not self._owner._ready or self._owner._used
+                    or any(not self._startup_channel_healthy(channel) or not channel._frames.empty()
+                        for channel in (self._sealer, self._primary))
+                    or monotonic() >= startup_deadline - _PrewarmedInsightsProcess.CLEANUP_SECONDS):
+                raise OuterRegistryUnavailable('Outer startup budget expired')
+            self._startup_complete = True
+        except BaseException:
+            self._close_channels(startup_deadline)
+            unavailable = OuterRegistryUnavailable('Outer registry warmup unconfirmed')
+            unavailable.cleanup_owner = self
+            raise unavailable from None
+
+    def _startup_channel_healthy(self, channel):
+        original = self._channel_owners.get(id(channel))
+        return (original is not None and original[0] is channel
+            and any(getattr(self, field) is channel is retained
+                for field, retained in self._channel_roles.items())
+            and channel._process is original[1] and channel._job is original[2]
+            and channel._process.poll() is None and not channel._failed
+            and not channel._closed and not channel._used
+            and not any(flag.is_set() for flag in
+                (channel._invalid, channel._expired, channel._write_failed)))
+
+    def _rpc_channel(self, field):
+        original = self._channel_roles.get(field)
+        if (original is None or getattr(self, field) is not original
+                or not self._startup_channel_healthy(original) or not original._ready):
+            raise OuterRegistryUnavailable('Original control channel is unavailable')
+        return original
 
     def __repr__(self):
         return 'OwnerHTTPRegistry()'
@@ -200,11 +285,12 @@ class OwnerHTTPRegistry:
         if not self._lock.acquire(blocking=False):
             raise OuterRegistryUnavailable('Concurrent outer lifetime operation denied')
         try:
-            if (self._prepare_attempted or self._result is not None or not self._original_live()
+            if (not self._startup_complete or self._prepare_attempted or self._result is not None or not self._original_live()
+                    or not all(self._startup_channel_healthy(channel) for channel in (self._primary, self._sealer))
                     or self._owner._used or not self._owner._ready):
                 raise OuterRegistryUnavailable('Outer preparation is unavailable')
             self._prepare_attempted = True  # before any possible partial write
-            value = self._primary.rpc('prepare', deadline)
+            value = self._rpc_channel('_primary').rpc('prepare', deadline)
             if value is not True:
                 raise OuterRegistryUnavailable('Outer preparation is unconfirmed')
             self._prepared = True
@@ -221,7 +307,7 @@ class OwnerHTTPRegistry:
             if not self._prepared or self._bind_attempted or self._result is not None or not self._original_live():
                 raise OuterRegistryUnavailable('Outer binding is unavailable')
             self._bind_attempted = True
-            value = self._primary.rpc('bind', deadline, user_id=user_id)
+            value = self._rpc_channel('_primary').rpc('bind', deadline, user_id=user_id)
             if type(value) is not bool:
                 raise OuterRegistryUnavailable('Outer binding is unconfirmed')
             return value
@@ -242,7 +328,7 @@ class OwnerHTTPRegistry:
             if not self._prepared or self._bind_attempted or self._result is not None or not self._original_live():
                 raise OuterRegistryUnavailable('Outer authentication unavailable')
             self._bind_attempted = True
-            value = self._primary.rpc('authenticate-bind', deadline,
+            value = self._rpc_channel('_primary').rpc('authenticate-bind', deadline,
                 selected_token=selected_token, bind_for_ai=bind_for_ai)
             if not _valid_authentication(value):
                 raise OuterRegistryUnavailable('Outer authentication unconfirmed')
@@ -254,10 +340,23 @@ class OwnerHTTPRegistry:
         return (self._original() and not self._owner._closed and not self._owner._expired.is_set()
             and not self._owner._invalid.is_set() and self._process.poll() is None)
 
-    @staticmethod
-    def _close(channel, deadline):
+    def _close(self, channel, deadline):
         if channel is None:
             return True
+        original = self._channel_owners.get(id(channel))
+        if original is None and channel is not self._owner:
+            return False  # never close an unowned replacement channel
+        if original is not None and (channel is not original[0]
+                or channel._process is not original[1] or channel._job is not original[2]):
+            # Never follow substituted mutable channel pointers during cleanup.
+            # Best-effort stop only the retained original, with no fake proof
+            # about its reader/writer, Job or replacement resources.
+            try:
+                original[1].kill()
+                original[1].wait(timeout=max(0, deadline - monotonic()))
+            except Exception:
+                pass
+            return False
         if not _valid_deadline(deadline):
             channel._kill()
             return False
@@ -268,9 +367,14 @@ class OwnerHTTPRegistry:
             return False
 
     def _close_channels(self, deadline):
-        primary = self._close(self._primary, deadline)
-        sealer = self._close(self._sealer, deadline)
+        primary = self._close_role('_primary', deadline)
+        sealer = self._close_role('_sealer', deadline)
         return primary and sealer
+
+    def _close_role(self, field, deadline):
+        original = self._channel_roles.get(field)
+        cleaned = self._close(original, deadline)
+        return cleaned and getattr(self, field) is original
 
     def close(self, *, deadline):
         """Reap control channels only; caller still owns the original native owner.
@@ -296,7 +400,7 @@ class OwnerHTTPRegistry:
             # Keep most of the available tail for the independent sealer, but
             # do not manufacture an already-expired native cleanup deadline.
             native_deadline = deadline - min(1.75, max(0, deadline - monotonic()) * 0.6)
-            primary_clean = self._close(self._primary, native_deadline)
+            primary_clean = self._close_role('_primary', native_deadline)
             original = self._original()
             owner_clean = self._close(self._owner, native_deadline) if original else False
             if not original:
@@ -316,16 +420,18 @@ class OwnerHTTPRegistry:
                 except Exception:
                     pass
             value, confirmed = None, False
-            if self._prepare_attempted and self._sealer is not None:
+            sealer = self._channel_roles.get('_sealer')
+            if self._prepare_attempted and sealer is not None and self._sealer is sealer:
                 try:
-                    value = self._sealer.rpc('exit' if exited and primary_clean else 'unknown',
+                    sealer = self._rpc_channel('_sealer')
+                    value = sealer.rpc('exit' if exited and primary_clean else 'unknown',
                         deadline - min(0.25, max(0, deadline - monotonic()) * 0.2))
                     confirmed = exited and primary_clean and _valid_status(value, confirmed=True)
                     if not _valid_status(value, confirmed=bool(confirmed)):
                         value, confirmed = None, False
                 except Exception:
                     value, confirmed = None, False
-            sealer_clean = self._close(self._sealer, deadline)
+            sealer_clean = self._close_role('_sealer', deadline)
             cleaned = owner_clean and primary_clean and sealer_clean and original
             confirmed = confirmed and cleaned and monotonic() < deadline
             self._result = OuterLifetimeOutcome('confirmed' if confirmed else 'unconfirmed',
