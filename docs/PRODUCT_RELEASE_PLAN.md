@@ -31,7 +31,22 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: SQLAlchemy source pins updated — 2026-10-23
+## Development checkpoint: Node shipping sources aligned — 2026-10-23
+
+The [Node security-patch checkpoint](verification/2026-10-23-node-shipping-patch.md)
+updates frontend Alpine, Playwright's separate glibc toolchain and all three
+CI/MVP/compliance workflow consumers to 26.12.1, using independently hashed
+official registry indexes/configurations without pulling layers. ABI, fixed
+digest and copied-license/runtime guards remain intact. Final source-policy
+RED is 4 failures/17 passes; after the five configuration files change, all
+21 cases pass, exit 0/no OOM and zero cap events. These cover the complete
+compliance-artifact/Playwright-toolchain modules and two deployment guards,
+not an image build or browser run. Generic older-version fixtures remain
+intentional examples. Both Node inventory identities change, so rebuilt-image
+audit/SBOM/notices cannot reuse older receipts. Disk/expanded-build limits,
+full recovered scope and all promotion/deployment/automation gates remain.
+
+## Previous development checkpoint: SQLAlchemy source pins updated — 2026-10-23
 
 The [coordinated pin update](verification/2026-10-23-sqlalchemy-pin-update.md)
 sets requirements, both constraint files and the installed-runtime regression

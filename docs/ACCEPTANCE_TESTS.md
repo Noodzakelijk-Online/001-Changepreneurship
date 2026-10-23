@@ -1,5 +1,14 @@
 # Acceptance Tests
 
+The [Node shipping-source checkpoint](verification/2026-10-23-node-shipping-patch.md)
+aligns two Dockerfiles and CI/MVP/compliance consumers on 26.12.1 with verified
+official index/configuration digests. Final source-policy RED: 4 failures/
+17 passes; GREEN: 21 passed, zero failures/errors/skips, exit 0/no OOM/cap
+events. This is source validation using a Python fixture, not new Node-image,
+compiled-asset or browser execution. New image identities require fresh
+build/audit/SBOM/notices; the earlier Node-drift statements below are historical.
+Complete release/product acceptance and promotion remain open.
+
 The [SQLAlchemy source-pin update](verification/2026-10-23-sqlalchemy-pin-update.md)
 now sets requirements/both constraints/runtime regression to 2.1.6. The full
 24-case dependency-metadata module has an actual old-lock RED control, then

@@ -53,8 +53,8 @@ def test_container_inventory_covers_every_built_base_and_service_image():
         "mailhog/mailhog:v1.0.1@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea",
         "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf",
         "nginx:1.30.6-alpine3.24-slim@sha256:3028fc1419f99b95c1c69f844bbaf49dc1b881750c51b497fc721ac4f02a14e6",
-        "node:26.12.0-alpine@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5",
-        "node:26.12.0-bookworm-slim@sha256:298992629d69bbd5b2b03ad57094d8e4fcb3a8eeb7c4e25d29de656519568913",
+        "node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797",
+        "node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe",
         "postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873",
         "python:3.15-alpine@sha256:2699b90f4d562a22e2dd076c82f964032f64814204bff36d271a54ba4cc2c7e2",
         "redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84",
@@ -402,8 +402,8 @@ def test_compliance_workflow_materializes_and_records_alpine_release_inputs():
     assert "{{.Os}} {{.Architecture}}" in workflow
     assert '"$image_os/$image_architecture" != "$RELEASE_PLATFORM"' in workflow
     assert (
-        "node:26.12.0-alpine@sha256:"
-        "6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd5"
+        "node:26.12.1-alpine@sha256:"
+        "40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797"
     ) in workflow
     assert "pnpm licenses list --prod --json" in workflow
     assert "--node-license-inventory" in workflow

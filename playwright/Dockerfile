@@ -1,9 +1,9 @@
 # Use the official glibc distribution, not Alpine's musl binary, in Noble.
-# Verified against Docker Hub and upstream Node/Playwright sources 2026-10-20.
-FROM node:26.12.0-bookworm-slim@sha256:298992629d69bbd5b2b03ad57094d8e4fcb3a8eeb7c4e25d29de656519568913 AS node-toolchain
+# Verified against Docker Hub manifests and upstream sources 2026-10-23.
+FROM node:26.12.1-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe AS node-toolchain
 
 RUN npm install -g npm@12.2.0 && \
-    test "$(node --version)" = "v26.12.0" && \
+    test "$(node --version)" = "v26.12.1" && \
     test "$(npm --version)" = "12.2.0"
 
 FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
@@ -27,7 +27,7 @@ ENV PATH="/usr/local/bin:${PATH}"
 
 RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
-    test "$(node --version)" = "v26.12.0" && \
+    test "$(node --version)" = "v26.12.1" && \
     test "$(npm --version)" = "12.2.0" && \
     node -e "if (!process.report.getReport().header.glibcVersionRuntime) process.exit(1)"
 

@@ -430,7 +430,7 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
     assert shipping_node
     assert tuple(map(int, shipping_node.group(1).split('.'))) >= tuple(map(int, minimum_node.group(1).split('.')))
     assert re.search(
-        r'^FROM node:26\.12\.0-alpine@sha256:[0-9a-f]{64} AS build$',
+        r'^FROM node:26\.12\.1-alpine@sha256:[0-9a-f]{64} AS build$',
         dockerfile,
         re.MULTILINE,
     )
@@ -463,8 +463,29 @@ def test_frontend_shipping_and_ci_runtimes_satisfy_locked_router_engine():
         for step in setups:
             assert step['with']['package_json_file'] == 'changepreneurship-enhanced/package.json'
             assert 'version' not in step['with'], f'{workflow_name} must not override packageManager'
-    assert "node-version: '26.12.0'" in ci
-    assert "node-version: '26.12.0'" in mvp_ci
+    assert "node-version: '26.12.1'" in ci
+    assert "node-version: '26.12.1'" in mvp_ci
+
+
+def test_compliance_node_setup_and_base_match_the_shipping_frontend():
+    """Guard the host audit and materialized-image provenance against drift."""
+    import yaml
+
+    dockerfile = (ROOT / 'changepreneurship-enhanced' / 'Dockerfile').read_text(encoding='utf-8')
+    shipping = re.search(
+        r'^FROM (node:(26\.12\.1)-alpine@sha256:[0-9a-f]{64}) AS build$',
+        dockerfile,
+        re.MULTILINE,
+    )
+    assert shipping, 'shipping frontend must select the reviewed Node security patch'
+    version, reference = shipping.group(2, 1)
+    workflow = yaml.safe_load((ROOT / '.github/workflows/compliance.yml').read_text(encoding='utf-8'))
+    steps = [step for job in workflow['jobs'].values() for step in job.get('steps', [])]
+    setups = [step for step in steps if step.get('uses', '').startswith('actions/setup-node@')]
+    materializations = [step for step in steps if step.get('name') == 'Materialize canonical Alpine release inputs']
+    assert setups and materializations
+    assert all(step['with']['node-version'] == version for step in setups)
+    assert all(step['env']['NODE_BASE_IMAGE'] == reference for step in materializations)
 
 
 def test_ci_compose_key_is_valid_and_e2e_suite_uses_isolated_wrapper():
