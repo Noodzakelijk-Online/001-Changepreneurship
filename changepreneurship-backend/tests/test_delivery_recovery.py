@@ -1278,6 +1278,8 @@ def test_manual_confirmation_duplicate_retry_does_not_duplicate_projection(app, 
         completed_at = TaskRecord.query.filter_by(
             source_action_id=action_id,
         ).one().completed_at
+        assert completed_at is not None
+        assert TaskRecord.query.filter_by(source_action_id=action_id).one().status == 'COMPLETED'
     duplicate = client.post(
         url,
         headers=headers,

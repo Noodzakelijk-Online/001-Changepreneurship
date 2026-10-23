@@ -25,6 +25,12 @@
   contact, without reassigning history. Durable receipt reconciliation and
   rejection remain available. This is not a historical repair or concurrency
   guarantee; see the [projection proof and limits](verification/2026-10-23-historical-projection-scope.md).
+- The post-commit proposal-task hook checks owner/action binding after a locked
+  refresh and reuses existing task history on retry. Its rollback cannot undo
+  the separately committed action; pending caller ORM work is rejected before
+  transaction ownership. This is not global uniqueness, PostgreSQL concurrency,
+  historical deduplication or a durable-outbox guarantee; see the
+  [retry proof and limits](verification/2026-10-23-action-projection-retries.md).
 - SMTP child cleanup shares a bounded termination grace. Abnormal/uncertain
   exit avoids shared Event locks and preserves an ambiguous PENDING receipt,
   blocking duplicate dispatch until reconciled; see the

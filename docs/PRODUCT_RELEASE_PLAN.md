@@ -31,7 +31,27 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: retained action projection scope — 2026-10-23
+## Development checkpoint: action task retry recovery — 2026-10-23
+
+The [projection-retry checkpoint](verification/2026-10-23-action-projection-retries.md)
+reproduces duplicate tasks, lifecycle reset on late projection, and a real
+failed-flush HTTP 500 after the action was saved. The post-commit hook now
+locks/refetches owner/action, preserves existing task state, and can recover a
+missing projection once on retry. It rejects pending caller ORM work and
+rolls back its own failed projection transaction. Lifecycle lookup keeps
+operating-plan roadmap rows separate while retaining the supported unique
+legacy standalone manual task. No historical rows are merged or deleted.
+The introduced strict-type compatibility regression is retained and repaired;
+final main/delivery/auth/worker/MVP selections pass 144/48/37/55/90: 374 distinct
+case-sensitive JUnit identities, zero failures/errors/skips/OOM/cap events.
+Existing datetime warnings remain. PostgreSQL race approval was requested separately; no native
+race or concurrency acceptance is claimed. Recovery remains retry-driven,
+not a durable background outbox. Full recovered scope, historical review UX,
+retained-data/indexing, canonical builds/audits/restore/browser/provider/operator
+and promotion gates remain open. C: dropped below 650 MiB; no expanded build,
+unsafe cleanup, production service, main/inspection or automation change occurs.
+
+## Previous development checkpoint: retained action projection scope — 2026-10-23
 
 The [historical-projection checkpoint](verification/2026-10-23-historical-projection-scope.md)
 reproduces 18 forward state/provider/outcome failures when retained records

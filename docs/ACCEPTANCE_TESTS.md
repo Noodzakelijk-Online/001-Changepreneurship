@@ -1,5 +1,17 @@
 # Acceptance Tests
 
+The [projection-retry checkpoint](verification/2026-10-23-action-projection-retries.md)
+reproduces duplicate tasks, late-state reset and a real flush failure poisoning
+the already-saved action response. First/expanded REDs have 8/23 actual
+failures. Retry reuse/repair now preserves existing task fields and does not
+invent missing timestamps; caller pending work is not committed or discarded.
+An introduced legacy manual-task regression is retained and corrected, with a
+stronger completion assertion. Final 144/48/37/55/90 selections pass, totaling
+374 distinct case-sensitive JUnit identities, zero failures/errors/skips/OOM/
+cap events. Existing datetime warnings remain. These are native-2.1.6 SQLite/mocked
+boundary results, not PostgreSQL race, full-suite, canonical-image or production
+acceptance. Historical duplicates and all complete release gates remain open.
+
 The [retained projection checkpoint](verification/2026-10-23-historical-projection-scope.md)
 repairs forward mutations across conflicting historical venture scope through
 current action boundaries. Actual 18-case RED is retained; the preflight checks

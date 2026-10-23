@@ -116,6 +116,26 @@ class VentureOperatingRecordService:
     # Create helpers (called from S4-3 action outcome hook)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _action_task(user_id, venture_id, action):
+        """Resolve action work without treating operating-plan items as it.
+
+        One old standalone manual task remains supported for non-plan actions.
+        Multiple manual tasks are not guessed to be the parent projection.
+        Existing duplicate ACTION history is retained, never merged/deleted.
+        """
+        from src.models.vos_records import TaskRecord
+        query = TaskRecord.query.filter_by(
+            user_id=user_id, venture_id=venture_id, source_action_id=action.id,
+        )
+        canonical = query.filter_by(task_type='ACTION').order_by(TaskRecord.id).first()
+        if canonical is not None:
+            return canonical
+        if action.action_type in {'APPROVE_OPERATING_MODE', 'CREATE_90_DAY_OPERATING_PLAN'}:
+            return None
+        legacy = query.filter_by(task_type='MANUAL_EXECUTION').order_by(TaskRecord.id).limit(2).all()
+        return legacy[0] if len(legacy) == 1 else None
+
     def _safe_phase_int(self, action) -> int | None:
         """Return the integer phase id from an action, or None if not available/convertible."""
         val = getattr(action, 'phase_id', None)
@@ -832,11 +852,50 @@ class VentureOperatingRecordService:
         user_id: int,
         venture_id: int | None,
         action,
-    ) -> None:
-        """Create a TaskRecord PROPOSED when an action is first proposed."""
+    ) -> 'TaskRecord | None':
+        """Idempotent post-commit projection, including repair on proposal retry.
+
+        The caller must already have committed the UserAction. This helper owns
+        its projection transaction; it is not an outer-transaction helper.
+        Existing ACTION tasks are never reset, reassigned or deduplicated here.
+        """
+        from sqlalchemy import inspect as sa_inspect
+        from src.models.assessment import db
+        # Do not overwrite or roll back a caller's uncommitted action changes
+        # when refreshing the locked source. The current route is post-commit.
+        if (not sa_inspect(action).persistent or db.session.new
+            or db.session.dirty or db.session.deleted):
+            raise ValueError('Action projection requires a persisted, clean action')
         try:
             from src.models.vos_records import TaskRecord
-            from src.models.assessment import db
+            from src.services.action_venture_binding import ActionVentureBinding, ActionVentureBindingError
+            from src.services.user_action_service import UserActionService
+
+            # Match lifecycle/erasure lock ordering: stable owner, then action.
+            # Reload after locking instead of trusting a stale ORM snapshot.
+            with db.session.no_autoflush:
+                action = UserActionService()._get_action_for_user(action.id, user_id, for_update=True)
+                binding = ActionVentureBinding.for_action(
+                    action, user_id,
+                    require_legacy_evidence=action.approval_status not in {'PROPOSED', 'REVIEWED'},
+                )
+                if ((venture_id is not None and type(venture_id) is not int)
+                    or binding.venture_id != venture_id):
+                    raise ActionVentureBindingError()
+                existing = self._action_task(user_id, venture_id, action)
+            if existing is not None:
+                db.session.commit()  # release locks without resetting history
+                return existing
+
+            status = {
+                'PROPOSED': 'PROPOSED', 'REVIEWED': 'PROPOSED',
+                'APPROVED': 'APPROVED', 'QUEUED': 'APPROVED',
+                'EXECUTING': 'IN_PROGRESS', 'MANUAL_SEND_REQUIRED': 'IN_PROGRESS',
+                'EXECUTED': 'COMPLETED', 'OUTCOME_RECORDED': 'COMPLETED',
+                'CONNECTION_REQUIRED': 'BLOCKED', 'DRAFT_ONLY': 'BLOCKED',
+                'FAILED': 'BLOCKED', 'STALE': 'BLOCKED',
+                'CANCELLED': 'CANCELLED', 'EXPIRED': 'CANCELLED', 'REJECTED': 'CANCELLED',
+            }.get(action.approval_status, 'BLOCKED')
 
             phase = self._safe_phase_int(action)
             title = (
@@ -851,16 +910,20 @@ class VentureOperatingRecordService:
                 title=title[:300],
                 description=(getattr(action, 'rationale', None) or '')[:500] or None,
                 priority=3,
-                status='PROPOSED',
+                status=status,
+                completed_at=(action.executed_at or action.execution_finished_at)
+                    if status == 'COMPLETED' else None,
                 source_action_id=action.id,
                 source_version=getattr(action, 'source_version', None),
             )
             db.session.add(rec)
             db.session.commit()
-            logger.info('[VOS] TaskRecord PROPOSED for user=%d action=%d', user_id, action.id)
+            logger.info('[VOS] action task projection saved user_id=%d action_id=%d', user_id, action.id)
+            return rec
         except Exception as exc:
+            db.session.rollback()  # a failed flush must not poison the saved action response
             logger.error(
-                '[VOS] could not create TaskRecord PROPOSED '
+                '[VOS] could not project action task '
                 'user_id=%d error_type=%s',
                 user_id,
                 type(exc).__name__,
@@ -878,9 +941,7 @@ class VentureOperatingRecordService:
             from src.models.assessment import db
 
             # Update existing TaskRecord if present
-            task = TaskRecord.query.filter_by(
-                user_id=user_id, source_action_id=action.id
-            ).first()
+            task = self._action_task(user_id, venture_id, action)
             if task:
                 task.status = 'APPROVED'
                 task.updated_at = datetime.utcnow()
@@ -922,9 +983,7 @@ class VentureOperatingRecordService:
             from src.models.vos_records import TaskRecord
             from src.models.assessment import db
 
-            task = TaskRecord.query.filter_by(
-                user_id=user_id, source_action_id=action.id
-            ).first()
+            task = self._action_task(user_id, venture_id, action)
             if task:
                 task.status = 'IN_PROGRESS'
                 task.updated_at = datetime.utcnow()
@@ -952,9 +1011,7 @@ class VentureOperatingRecordService:
             from src.models.vos_records import TaskRecord, MetricRecord
             from src.models.assessment import db
 
-            task = TaskRecord.query.filter_by(
-                user_id=user_id, source_action_id=action.id
-            ).first()
+            task = self._action_task(user_id, venture_id, action)
             if task and task.status != 'COMPLETED':
                 task.status = 'COMPLETED'
                 task.completed_at = datetime.utcnow()

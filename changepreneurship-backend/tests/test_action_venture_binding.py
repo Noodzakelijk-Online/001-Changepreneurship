@@ -62,6 +62,231 @@ def _historical_task(owner, action, venture_id, *, status='PROPOSED'):
     return row.id
 
 
+@pytest.mark.parametrize('action_status,task_status', [
+    ('PROPOSED', 'PROPOSED'), ('APPROVED', 'APPROVED'),
+    ('MANUAL_SEND_REQUIRED', 'IN_PROGRESS'), ('EXECUTED', 'COMPLETED'),
+    ('OUTCOME_RECORDED', 'COMPLETED'), ('FAILED', 'BLOCKED'),
+])
+def test_exact_proposal_retry_does_not_duplicate_or_reset_task(app, client, action_status, task_status):
+    with app.app_context():
+        _owner, headers = _scope()
+    payload = {'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}}
+    first = client.post('/api/v1/actions/propose', headers=headers, json=payload)
+    assert first.status_code == 201
+    action_id = first.get_json()['action']['id']
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        action.approval_status = action_status
+        if action_status == 'FAILED':
+            action.result_data = {'delivery_status': 'AMBIGUOUS', 'requires_manual_resolution': True}
+        task = TaskRecord.query.filter_by(source_action_id=action_id).one()
+        task.status = task_status
+        db.session.commit()
+        task_id, before = task.id, task.to_dict()
+    for _ in range(2):
+        retry = client.post('/api/v1/actions/propose', headers=headers, json=payload)
+        assert retry.status_code == 200
+        assert retry.get_json()['action']['id'] == action_id
+    with app.app_context():
+        assert UserAction.query.count() == 1
+        assert TaskRecord.query.filter_by(source_action_id=action_id).count() == 1
+        assert db.session.get(TaskRecord, task_id).to_dict() == before
+        assert db.session.get(UserAction, action_id).approval_status == action_status
+
+
+def test_proposal_retry_recovers_missing_projection_once(app, client, monkeypatch):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        _owner, headers = _scope()
+    original = VentureOperatingRecordService.record_action_proposed
+    def fail_once(*_args, **_kwargs):
+        raise RuntimeError('Synthetic projection failure')
+    monkeypatch.setattr(VentureOperatingRecordService, 'record_action_proposed', fail_once)
+    payload = {'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}}
+    first = client.post('/api/v1/actions/propose', headers=headers, json=payload)
+    assert first.status_code == 201
+    action_id = first.get_json()['action']['id']
+    with app.app_context():
+        assert TaskRecord.query.filter_by(source_action_id=action_id).count() == 0
+    monkeypatch.setattr(VentureOperatingRecordService, 'record_action_proposed', original)
+    for _ in range(2):
+        retry = client.post('/api/v1/actions/propose', headers=headers, json=payload)
+        assert retry.status_code == 200
+    with app.app_context():
+        assert TaskRecord.query.filter_by(source_action_id=action_id).count() == 1
+
+
+def test_direct_proposed_projection_replay_is_idempotent(app):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        service = VentureOperatingRecordService()
+        for _ in range(2):
+            service.record_action_proposed(owner, 11, action)
+        assert TaskRecord.query.filter_by(source_action_id=action.id).count() == 1
+
+
+@pytest.mark.parametrize('status,expected', [
+    ('PROPOSED', 'PROPOSED'), ('REVIEWED', 'PROPOSED'),
+    ('APPROVED', 'APPROVED'), ('QUEUED', 'APPROVED'),
+    ('EXECUTING', 'IN_PROGRESS'), ('MANUAL_SEND_REQUIRED', 'IN_PROGRESS'),
+    ('EXECUTED', 'COMPLETED'), ('OUTCOME_RECORDED', 'COMPLETED'),
+    ('CONNECTION_REQUIRED', 'BLOCKED'), ('DRAFT_ONLY', 'BLOCKED'),
+    ('FAILED', 'BLOCKED'), ('STALE', 'BLOCKED'),
+    ('CANCELLED', 'CANCELLED'), ('EXPIRED', 'CANCELLED'), ('REJECTED', 'CANCELLED'),
+])
+def test_missing_proposed_projection_uses_recorded_lifecycle_not_new_proposal(app, status, expected):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status=status)
+        observed_completion = datetime(2020, 1, 2)
+        if expected == 'COMPLETED':
+            action.executed_at = observed_completion
+            db.session.commit()
+        VentureOperatingRecordService().record_action_proposed(owner, 11, action)
+        task = TaskRecord.query.filter_by(source_action_id=action.id, task_type='ACTION').one()
+        assert task.status == expected
+        assert task.completed_at == (observed_completion if expected == 'COMPLETED' else None)
+        assert db.session.get(UserAction, action.id).approval_status == status
+
+
+def test_real_projection_insert_failure_rolls_back_without_poisoning_saved_action(app, client):
+    from sqlalchemy import event
+    with app.app_context():
+        _owner, headers = _scope()
+    def break_title(_mapper, _connection, row):
+        row.title = None  # real NOT NULL failure in the projection transaction
+    event.listen(TaskRecord, 'before_insert', break_title)
+    try:
+        response = client.post('/api/v1/actions/propose', headers=headers,
+            json={'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}})
+    finally:
+        event.remove(TaskRecord, 'before_insert', break_title)
+    assert response.status_code == 201
+    action_id = response.get_json()['action']['id']
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).approval_status == 'PROPOSED'
+        assert TaskRecord.query.filter_by(source_action_id=action_id).count() == 0
+    for _ in range(2):
+        retry = client.post('/api/v1/actions/propose', headers=headers,
+            json={'action_type': 'VALIDATE_PHASE', 'action_data': {'venture_id': 11}})
+        assert retry.status_code == 200
+    with app.app_context():
+        assert TaskRecord.query.filter_by(source_action_id=action_id).count() == 1
+
+
+def test_action_projection_and_lifecycle_do_not_reuse_roadmap_tasks(app, client):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, headers = _scope()
+        service = UserActionService()
+        action = service.propose_action(owner, 'APPROVE_OPERATING_MODE', {'venture_id': 11})
+        service.approve_action(action.id, owner)
+        action_id = action.id
+        vos = VentureOperatingRecordService()
+        plan = vos.record_operating_plan_approved(owner, 11, action,
+            [{'id': 'separate-work', 'title': 'Separate roadmap work'}])
+        roadmap = db.session.get(TaskRecord, plan['task_ids'][0])
+        roadmap_id, before = roadmap.id, roadmap.to_dict()
+        vos.record_action_proposed(owner, 11, action)
+        vos.record_action_approved(owner, 11, action)
+        projected_id = TaskRecord.query.filter_by(source_action_id=action_id, task_type='ACTION').one().id
+    assert client.post(f'/api/v1/actions/{action_id}/execute', headers=headers).status_code == 200
+    assert client.post(f'/api/v1/actions/{action_id}/confirm-manual-execution', headers=headers,
+        json={'confirmation': True}).status_code == 200
+    with app.app_context():
+        assert db.session.get(TaskRecord, projected_id).status == 'COMPLETED'
+        assert db.session.get(TaskRecord, roadmap_id).to_dict() == before
+
+
+@pytest.mark.parametrize('pending', ['new', 'dirty', 'deleted'])
+def test_postcommit_projection_rejects_pending_caller_work_without_discarding_it(app, pending):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        action.id
+        row = db.session.get(User, owner)
+        if pending == 'new':
+            row = User(username='Uncommitted owner', email='uncommitted@example.test', password_hash='hashed')
+            db.session.add(row)
+        elif pending == 'dirty':
+            row.username = 'Uncommitted change'
+        else:
+            db.session.delete(row)
+        with pytest.raises(ValueError):
+            VentureOperatingRecordService().record_action_proposed(owner, 11, action)
+        collection = {'new': db.session.new, 'dirty': db.session.dirty, 'deleted': db.session.deleted}[pending]
+        assert row in collection
+        db.session.rollback()
+
+
+def test_late_projection_refreshes_a_stale_identity_map_snapshot(app):
+    from sqlalchemy import update
+    from sqlalchemy.orm import Session
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        action_id = action.id
+        assert action.approval_status == 'PROPOSED'
+        with Session(db.engine) as separate:
+            separate.execute(update(UserAction).where(UserAction.id == action_id)
+                .values(approval_status='APPROVED'))
+            separate.commit()
+        assert action.approval_status == 'PROPOSED'  # stale source before locked reload
+        VentureOperatingRecordService().record_action_proposed(owner, 11, action)
+        assert TaskRecord.query.filter_by(source_action_id=action_id).one().status == 'APPROVED'
+
+
+def test_missing_execution_time_is_not_invented_during_late_projection(app):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11})
+        VentureOperatingRecordService().record_action_proposed(owner, 11, action)
+        task = TaskRecord.query.filter_by(source_action_id=action.id).one()
+        assert task.status == 'COMPLETED'
+        assert task.completed_at is None
+
+
+def test_late_legacy_projection_does_not_guess_execution_venture_from_current_link(app):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, _headers = _scope()
+        action = _raw_action(owner, {'mvp_venture_id': 101})
+        action_id = action.id
+        assert VentureOperatingRecordService().record_action_proposed(owner, 11, action) is None
+        assert TaskRecord.query.filter_by(source_action_id=action_id).count() == 0
+        assert db.session.get(UserAction, action_id).approval_status == 'EXECUTED'
+
+
+def test_multiple_legacy_manual_rows_are_not_guessed_or_merged(app, client):
+    from src.services.vos_record_service import VentureOperatingRecordService
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        action_id = action.id
+        legacy = [TaskRecord(user_id=owner, venture_id=11, source_action_id=action_id,
+            task_type='MANUAL_EXECUTION', title=f'Historical work {index}', status='IN_PROGRESS')
+            for index in (1, 2)]
+        db.session.add_all(legacy)
+        db.session.commit()
+        before = {row.id: row.to_dict() for row in legacy}
+        for _ in range(2):
+            VentureOperatingRecordService().record_action_proposed(owner, 11, action)
+        assert TaskRecord.query.filter_by(source_action_id=action_id, task_type='ACTION').count() == 1
+    assert client.post(f'/api/v1/actions/{action_id}/approve', headers=headers).status_code == 200
+    assert client.post(f'/api/v1/actions/{action_id}/execute', headers=headers).status_code == 200
+    assert client.post(f'/api/v1/actions/{action_id}/confirm-manual-execution', headers=headers,
+        json={'confirmation': True}).status_code == 200
+    with app.app_context():
+        assert TaskRecord.query.filter_by(source_action_id=action_id, task_type='ACTION').one().status == 'COMPLETED'
+        assert {row_id: db.session.get(TaskRecord, row_id).to_dict() for row_id in before} == before
+
+
 @pytest.mark.parametrize('prior_venture', [22, None])
 def test_historical_task_mismatch_blocks_approval_without_mutation(app, client, prior_venture):
     with app.app_context():
