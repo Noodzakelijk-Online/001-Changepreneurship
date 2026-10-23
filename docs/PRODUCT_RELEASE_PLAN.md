@@ -88,6 +88,18 @@ concurrent privacy controls pass (42 total); explicit RED evidence precedes
 both repairs. No synchronous SDK registration/controller, absolute deadline,
 waiting UI, full release acceptance, main promotion or deployment is claimed.
 
+The [native SDK runtime foundation](verification/2026-10-23-ai-native-runtime-foundation.md)
+adds real standalone guarded SDK execution, bounded sensitive IPC and an
+independent child deadline/observed cleanup. Final serial checks pass on the
+new stable Python3.15.1:19 Windows +19 network-disabled Linux cases (38 total),
+including actual loopback SDK I/O, blocked resolver/pipe, live stop, supervisor
+hardkill, environment isolation and conservative uncertain outcomes. The old
+synchronous service still reproduces its3 deadline failures; it is unchanged
+and does not invoke the new runtime. Durable controller/claim binding, full DB/
+request budgets, refund integration and waiting API/UI remain next. Application
+Docker/Render/compliance pins still need a coordinated3.15.1 refresh; portable
+test-tool preparation is not proof of complete runtime/dependency currency.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted
