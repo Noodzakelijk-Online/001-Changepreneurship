@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import apiService from '@/services/api.js'
 import { useAuth } from '@/contexts/AuthContext.jsx'
+import { useI18n } from '@/contexts/I18nContext.jsx'
 import { useNavigation } from '@/contexts/NavigationContext.jsx'
 import {
   ACCOUNT_DELETION_RECEIPT_TTL_MS,
@@ -31,6 +32,7 @@ import {
   readDeletionOperationState,
   sanitizeCompletedDeletionReceipt,
   storeDeletionOperationId,
+  storeDeletionExecutionPending,
   storeDeletionOperationRetryClassification,
   storeDeletionRecoveryRetryDeadline,
   storeDeletionReceipt,
@@ -52,9 +54,10 @@ import {
   requestDeletionReceiptRecovery,
 } from './privacyDeletionRecovery.js'
 
-export default function PrivacyPage() {
+function PrivacySettings() {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { t } = useI18n()
   const { clearOwnerState } = useNavigation()
   const [connections, setConnections] = useState(null)
   const [loadingConns, setLoadingConns] = useState(true)
@@ -248,6 +251,7 @@ export default function PrivacyPage() {
           result.status === 429 ? result : null,
           {
             retryClassification: operationState.retryClassification,
+            executionPending: operationState.executionPending,
             retryNotBefore: operationState.retryNotBefore,
           },
         ))
@@ -361,6 +365,7 @@ export default function PrivacyPage() {
             {
               retryClassification: getDeletionOperationState(operationId)
                 ?.retryClassification,
+              executionPending: getDeletionOperationState(operationId)?.executionPending,
               retryNotBefore: getDeletionOperationState(operationId)
                 ?.retryNotBefore,
             },
@@ -369,6 +374,13 @@ export default function PrivacyPage() {
       } else {
         if (getDeletionOperation(operationId) !== operationId) return
         const recovery = buildDeletionRecovery(res, { deletionRequest: true })
+        if (recovery.executionPending && storeDeletionExecutionPending(
+          recovery.executionPending, getDeletionOwnerSession(),
+        ) !== recovery.executionPending) {
+          // Keep the UUID; no new operation or automatic mutation is permitted.
+          setDeleteRecovery(buildSecureDeletionRecoveryUnavailable({ requestSent: true }))
+          return
+        }
         if (
           recovery.retryClassification
           && !persistDeletionRetryClassification(
@@ -408,6 +420,7 @@ export default function PrivacyPage() {
             {
               retryClassification: getDeletionOperationState(operationId)
                 ?.retryClassification,
+              executionPending: getDeletionOperationState(operationId)?.executionPending,
               retryNotBefore: getDeletionOperationState(operationId)
                 ?.retryNotBefore,
             },
@@ -439,6 +452,7 @@ export default function PrivacyPage() {
         {
           retryClassification: getDeletionOperationState(operationId)
             ?.retryClassification,
+          executionPending: getDeletionOperationState(operationId)?.executionPending,
           retryNotBefore: getDeletionOperationState(operationId)
             ?.retryNotBefore,
         },
@@ -650,11 +664,11 @@ export default function PrivacyPage() {
               className="mt-3 space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/[0.07] p-3 text-xs text-amber-800"
               data-testid={`deletion-recovery-${deleteRecovery.kind}`}
             >
-              <p className="font-semibold">{deleteRecovery.title}</p>
-              <p className="leading-relaxed text-foreground">{deleteRecovery.message}</p>
+              <p className="font-semibold">{deleteRecovery.titleKey ? t(deleteRecovery.titleKey) : deleteRecovery.title}</p>
+              <p className="leading-relaxed text-foreground">{deleteRecovery.messageKey ? t(deleteRecovery.messageKey) : deleteRecovery.message}</p>
               <p className="leading-relaxed text-foreground">
                 <span className="font-semibold text-amber-800">Next:</span>{' '}
-                {deleteRecovery.nextAction}
+                {deleteRecovery.nextActionKey ? t(deleteRecovery.nextActionKey) : deleteRecovery.nextAction}
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
                 {deleteRecovery.actionHref && (
@@ -662,7 +676,7 @@ export default function PrivacyPage() {
                     to={deleteRecovery.actionHref}
                     className="inline-flex min-h-11 items-center rounded-md border border-amber-300/25 px-3 py-2 font-medium text-amber-800 hover:bg-amber-400/10"
                   >
-                    {deleteRecovery.actionLabel}
+                    {deleteRecovery.actionLabelKey ? t(deleteRecovery.actionLabelKey) : deleteRecovery.actionLabel}
                   </Link>
                 )}
                 {deleteRecovery.canCheckStatus && (
@@ -687,4 +701,10 @@ export default function PrivacyPage() {
       </div>
     </div>
   )
+}
+
+export default function PrivacyPage() {
+  const { user } = useAuth()
+  const generation = apiService.captureSession().generation
+  return <PrivacySettings key={`${user?.id}:${generation}`} />
 }

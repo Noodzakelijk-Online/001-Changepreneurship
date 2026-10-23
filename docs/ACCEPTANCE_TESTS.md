@@ -1,5 +1,14 @@
 # Acceptance Tests
 
+The [2026-10-23 private execution-status checkpoint](verification/2026-10-23-private-execution-status.md)
+records82 scoped backend passes and a native frontend run with918 passes/1 missing-
+dependency failure. Read-only status must never authorize deletion/retry/refund or
+claim remote cancellation. Unavailable consent is unknown, not revoked; committed
+choices require fresh readback. Pending deletion keeps the original owner-bound
+operation without granting retry authority. The NL/EN rendered save/reload/error/
+owner-switch and pending-deletion checks, lint/build and complete release gate
+remain required; pure helper/syntax tests are not their replacement.
+
 Latest local verification and remaining scope are maintained in
 [the release plan](PRODUCT_RELEASE_PLAN.md), with separate dated verification for
 the full candidate and subsequent history, discovery, connection, value, offering,

@@ -31,6 +31,26 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Private execution status and waiting UX checkpoint — 2026-10-23
+
+The [private-status checkpoint](verification/2026-10-23-private-execution-status.md)
+adds exact-owner/session-rechecked, no-store runtime observations and authoritative
+consent readback. Active execution, actual stop intent and uncertain provider/
+credit outcome stay distinct. NL/EN waiting copy and an owner-bound, non-authoritative
+deletion display hint retain the original operation through reload without granting
+retry, cancellation, refund or completion authority. Receipt recovery remains
+completed-receipt only; operator review remains required before continuing a
+blocked deletion. Consent and privacy page state resets across owner/session changes.
+
+82 distinct scoped backend checks pass. The full serial native Node selection is
+919 tests:918 pass,1 fails because the cleaned local Vite dependency graph is absent;
+it remains red. Ten changed JS/JSX files pass syntax parsing, not lint/build/rendered
+acceptance. Browser verification and full privacy-page localization remain open,
+alongside the full recovered product/release scope. No public ingress activation,
+retained data/schema mutation, main/inspection promotion, deployment or maintenance
+reactivation occurred. Earlier296-check runtime evidence below remains separately
+dated; it is not silently re-counted as a complete current-candidate gate.
+
 ## Prewarmed SDK registry: focused regressions pass — 2026-10-23
 
 The [prewarm checkpoint](verification/2026-10-23-prewarmed-sdk-registry.md)

@@ -11,7 +11,7 @@ import logging
 
 from flask import Blueprint, jsonify, make_response, request
 
-from src.utils.auth import verify_session_token
+from src.utils.auth import get_session_token, verify_session_token
 from src.utils.limiter import limiter
 from src.utils.pagination import page_args, paginate_query
 from src.services.data_privacy_service import DataPrivacyService
@@ -20,6 +20,37 @@ logger = logging.getLogger(__name__)
 
 privacy_bp = Blueprint('privacy', __name__)
 _privacy_svc = DataPrivacyService()
+
+
+@privacy_bp.route('/privacy/execution-status', methods=['GET'])
+@limiter.limit('30 per minute')
+def execution_status():
+    """Only the current owner may read minimal execution uncertainty."""
+    from src.models.assessment import db
+    from src.services.privacy_execution_status import (
+        PrivacyStatusUnauthorized, read_privacy_state,
+    )
+    user, selected, error, status = verify_session_token()
+    if error:
+        response = make_response(jsonify({'error': error}), status)
+    else:
+        owner_id, session_id, token = user.id, selected.id, get_session_token()
+        try:
+            db.session.rollback()
+            value = read_privacy_state(owner_id, session_id, token)
+            response = make_response(jsonify(value), 200)
+        except PrivacyStatusUnauthorized:
+            response = make_response(jsonify(error='Session is no longer valid',
+                error_code='PRIVACY_STATUS_UNAUTHORIZED'), 401)
+        except Exception:
+            try:
+                db.session.rollback()
+            except Exception:
+                logger.warning('Privacy status transaction cleanup unconfirmed')
+            response = make_response(jsonify(error='Privacy status could not be confirmed',
+                error_code='PRIVACY_STATUS_UNAVAILABLE', retryable=True), 503)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @privacy_bp.route('/privacy/export', methods=['GET'])

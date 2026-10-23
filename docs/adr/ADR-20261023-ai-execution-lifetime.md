@@ -234,6 +234,25 @@ durable retry authority, complete end-user waiting UX and release/operator
 proof remain open. Earlier checkpoints above are historical, not a claim that
 all those callers or user-facing outcomes are now production accepted.
 
+## Owner-visible observations and pending deletion — 2026-10-23
+
+The [private execution-status checkpoint](../verification/2026-10-23-private-execution-status.md)
+uses fresh bounded SQL, scalar owner/exact-session locks, final expiry recheck and
+rollback-before-disclosure. It exposes no claims or payloads. Stop intent remains
+different from exit confirmation; unresolved outcome stays separate from local
+lifetime. No-blocker is not deletion eligibility, financial clearance or retry
+authority, and remote cancellation is never inferred.
+
+The consent UI validates authoritative server snapshots and re-reads after a
+committed write; saved-but-unavailable is not save failure. A same-owner/session
+pending-deletion hint preserves the original protected UUID across reload but
+cannot coexist with retry authority. Completed-receipt-only anonymous recovery
+is unchanged. Support/operator review still gates continuation; no automated
+deletion retry or financial reconciliation process is invented. New waiting
+copy is NL/EN; surrounding privacy localization and actual browser verification
+remain open.82 scoped backend passes and918 frontend passes/1 absent-dependency
+failure are not full acceptance or production activation.
+
 ## Required acceptance before activation
 
 The current internal integration wires independent primary/sealer control into
