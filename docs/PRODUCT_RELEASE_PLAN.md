@@ -143,6 +143,22 @@ plumbing through report/cache publication, whole-phase budgets, waiting API/UI
 and complete release acceptance remain open. Neither main nor inspection was
 promoted; no retained data, deployment or paused heartbeat was changed.
 
+The [route executor-claim handoff](verification/2026-10-23-ai-route-executor-claim-handoff.md)
+now preserves private authority through refund retries, compensation's two
+snapshots, refunded receipts, publication relinquishment and isolated-session
+heartbeat renewal. Seven actual RED helper cases are repaired;32 new PG cases
+cover valid/missing/wrong/foreign/stale claims and actual aborted transactions.
+Final serial selections pass98 financial +40 registry +8 typed uncertainty +13
+PG/native-SDK controller +10 genuine SDK/offline controls, then120 complete
+provider-failure route compatibility cases: **289 passed**, no failures/errors/
+skips. The latter module first reproduced6 environment-dependent failures;
+explicit Groq selection in four synthetic-SDK test functions repairs them
+without changing production validation or weakening assertions. Its SQLite/
+double-based route evidence is not PG/live-provider acceptance. Native route
+activation still requires typed trusted context, transaction handoff, actual
+claim-bound publication and whole-phase budgets; waiting UI/full release gates
+remain open. Main/inspection, retained data and the paused heartbeat are unchanged.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

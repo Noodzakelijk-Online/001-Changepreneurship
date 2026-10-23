@@ -214,6 +214,8 @@ class _InsightsPublicationLeaseHeartbeat:
         attempt_key: str,
         result_digest: str,
         lease_seconds: int,
+        *,
+        execution_claim=None,
     ):
         self._app = current_app._get_current_object()
         self._entry_id = entry_id
@@ -221,6 +223,7 @@ class _InsightsPublicationLeaseHeartbeat:
         self._attempt_key = attempt_key
         self._result_digest = result_digest
         self._lease_seconds = lease_seconds
+        self._execution_claim = execution_claim
         self._renewal_interval = max(
             0.25,
             min(float(lease_seconds) / 3, 30.0),
@@ -248,6 +251,7 @@ class _InsightsPublicationLeaseHeartbeat:
                             self._attempt_key,
                             self._result_digest,
                             self._lease_seconds,
+                            **_execution_claim_arguments(self._execution_claim),
                         )
                     )
                 finally:
@@ -504,10 +508,21 @@ def _generate_insights_report(
     return service.generate_report(user_id, assessment_data, **kwargs)
 
 
-def _refund_reserved_charge(entry_id: int, user_id: int) -> bool:
+def _execution_claim_arguments(execution_claim) -> dict:
+    """Keep a trusted executor value out of reports and legacy API call shapes.
+
+    None retains the claimless legacy policy; it cannot authorize a registered
+    record. An explicit wrong/stale value is passed through, never discarded
+    or replaced by a claimless retry.
+    """
+    return {} if execution_claim is None else {'execution_claim': execution_claim}
+
+
+def _refund_reserved_charge(entry_id: int, user_id: int, *, execution_claim=None) -> bool:
+    authority = _execution_claim_arguments(execution_claim)
     return (
-        credit_service.refund(entry_id, user_id)
-        or credit_service.is_refund_confirmed(entry_id, user_id)
+        credit_service.refund(entry_id, user_id, **authority)
+        or credit_service.is_refund_confirmed(entry_id, user_id, **authority)
     )
 
 
@@ -538,16 +553,18 @@ def _lock_metered_ai_dispatch(user_id: int) -> str | None:
     return _lock_ai_data_access(user_id, require_ai_processing=True)
 
 
-def _refund_after_dispatch_failure(entry_id: int, user_id: int) -> bool:
+def _refund_after_dispatch_failure(entry_id: int, user_id: int, *, execution_claim=None) -> bool:
     """Refund while retaining, or after safely reacquiring, the owner lock."""
     try:
-        return _refund_reserved_charge(entry_id, user_id)
+        return _refund_reserved_charge(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim))
     except Exception:
         # A failed database statement can invalidate the transaction. Reacquire
         # the stable owner boundary before trying the refund in a fresh one.
         db.session.rollback()
         _lock_metered_ai_dispatch(user_id)
-        return _refund_reserved_charge(entry_id, user_id)
+        return _refund_reserved_charge(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim))
 
 
 class _SettledCompensationOutcome(str, Enum):
@@ -561,6 +578,8 @@ class _SettledCompensationOutcome(str, Enum):
 def _locked_settled_compensation_state(
     entry_id: int,
     user_id: int,
+    *,
+    execution_claim=None,
 ) -> _SettledCompensationOutcome | None:
     """Inspect one settled charge under the canonical erasure lock order."""
     lock_user_erasure_fences([user_id])
@@ -576,7 +595,8 @@ def _locked_settled_compensation_state(
         if entry is None:
             return _SettledCompensationOutcome.ERASED
         return _SettledCompensationOutcome.UNRESOLVED
-    if not credit_service.registered_execution_allows_transition(entry_id, user_id):
+    if not credit_service.registered_execution_allows_transition(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim)):
         return _SettledCompensationOutcome.UNRESOLVED
     if entry is not None and entry.status == STATUS_REFUNDED:
         return _SettledCompensationOutcome.REFUNDED
@@ -592,6 +612,8 @@ def _locked_settled_compensation_state(
 def _compensate_settled_attempt(
     entry_id: int,
     user_id: int,
+    *,
+    execution_claim=None,
 ) -> _SettledCompensationOutcome:
     """Refund a hidden settlement or prove erasure already discharged it."""
     user_id = int(user_id)
@@ -600,10 +622,12 @@ def _compensate_settled_attempt(
         # acquiring the advisory fence. The only safe order is advisory -> User
         # -> account/ledger rows, matching account deletion.
         db.session.rollback()
-        initial_state = _locked_settled_compensation_state(entry_id, user_id)
+        initial_state = _locked_settled_compensation_state(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim))
         if initial_state is not None:
             return initial_state
-        if _refund_after_dispatch_failure(entry_id, user_id):
+        if _refund_after_dispatch_failure(entry_id, user_id,
+                **_execution_claim_arguments(execution_claim)):
             return _SettledCompensationOutcome.REFUNDED
     except Exception as exc:
         logger.error(
@@ -617,7 +641,8 @@ def _compensate_settled_attempt(
         # statement. Re-establish one clean, advisory-first snapshot before a
         # manual billing alarm is allowed.
         db.session.rollback()
-        final_state = _locked_settled_compensation_state(entry_id, user_id)
+        final_state = _locked_settled_compensation_state(entry_id, user_id,
+            **_execution_claim_arguments(execution_claim))
         return final_state or _SettledCompensationOutcome.UNRESOLVED
     except Exception as exc:
         logger.error(
@@ -633,6 +658,8 @@ def _relinquish_settled_attempt(
     user_id: int,
     attempt_key: str,
     result_digest: str,
+    *,
+    execution_claim=None,
 ) -> bool:
     """Release a stopped publisher's lease after compensation could not run."""
     try:
@@ -641,6 +668,7 @@ def _relinquish_settled_attempt(
             user_id,
             attempt_key,
             result_digest,
+            **_execution_claim_arguments(execution_claim),
         )
     except Exception as exc:
         logger.error(
@@ -652,7 +680,7 @@ def _relinquish_settled_attempt(
         return False
 
 
-def _refunded_usage_receipt(entry_id: int, user_id: int) -> dict | None:
+def _refunded_usage_receipt(entry_id: int, user_id: int, *, execution_claim=None) -> dict | None:
     entry = (
         CreditLedgerEntry.query
         .filter_by(id=entry_id, user_id=user_id)
@@ -662,7 +690,8 @@ def _refunded_usage_receipt(entry_id: int, user_id: int) -> dict | None:
         return None
     db.session.refresh(entry)
     if (entry.status != STATUS_REFUNDED
-            or not credit_service.registered_execution_allows_transition(entry_id, user_id)):
+            or not credit_service.registered_execution_allows_transition(entry_id, user_id,
+                **_execution_claim_arguments(execution_claim))):
         return None
     receipt = entry.to_dict()
     receipt['description'] = AI_INSIGHTS_CREDIT_DESCRIPTION

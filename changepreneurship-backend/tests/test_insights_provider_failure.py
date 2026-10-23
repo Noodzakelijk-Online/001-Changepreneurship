@@ -867,6 +867,7 @@ def test_refund_failure_returns_stable_billing_integrity_response(
 
 
 def test_successful_provider_cannot_set_internal_report_metadata(monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'groq')
     _stub_consented_ai_context(monkeypatch)
     provider_report = {
         **_valid_report(),
@@ -931,6 +932,7 @@ def test_successful_provider_cannot_set_internal_report_metadata(monkeypatch):
 def test_real_insights_route_blocks_guardrail_output_and_refunds(
     client, app, monkeypatch, unsafe_text,
 ):
+    monkeypatch.setenv('LLM_PROVIDER', 'groq')
     registration = _register(client)
     provider_report = _valid_report()
     provider_report['entrepreneur']['summary'] = unsafe_text
@@ -1011,6 +1013,7 @@ def test_real_insights_route_blocks_guardrail_output_and_refunds(
 def test_unverifiable_provider_usage_rejects_result_and_refunds(
     client, app, monkeypatch, provider_usage,
 ):
+    monkeypatch.setenv('LLM_PROVIDER', 'groq')
     registration = _register(client)
     provider_report = _valid_report()
     provider_report['entrepreneur']['score'] = 99
@@ -1085,6 +1088,7 @@ def test_unverifiable_provider_usage_rejects_result_and_refunds(
 def test_quote_and_provider_use_the_same_complete_immutable_prompt(
     client, monkeypatch,
 ):
+    monkeypatch.setenv('LLM_PROVIDER', 'groq')
     registration = _register(client)
     canonical_context = '=== CANONICAL VENTURE CONTEXT ===\n' + ('context-' * 3000)
     venture_context = {

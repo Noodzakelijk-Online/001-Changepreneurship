@@ -1,5 +1,6 @@
 """Real-PG financial claim authorization, not SDK/remote cancellation proof."""
 from hashlib import sha256
+import inspect
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic, sleep, time
@@ -7,16 +8,106 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from src.models.ai_execution import AIExecution
 from src.models.assessment import db
 from src.models.credits import AI_INSIGHTS_ATTEMPT_PREFIX, CATEGORY_AI_REASONING, CreditAccount, CreditLedgerEntry
 from src.services import ai_execution_service as executions, credit_service
+from src.routes import ai_routes
 from tests.test_postgres_ai_execution_registry import registry
 from tests.concurrency_probe import hold_concurrency_boundary, wait_for_concurrency_boundary
 
 OPERATIONS = ['refund', 'settle', 'resolve', 'renew', 'relinquish', 'confirm-refund',
     'recovery-hint', 'auto-reconcile', 'charge-new', 'charge-unkeyed', 'private-refund']
+
+ROUTE_OPERATIONS = ['reserved-refund', 'failed-dispatch-refund', 'settled-compensation',
+    'refunded-receipt', 'publication-heartbeat', 'publication-relinquish']
+
+
+def _route_apply(operation, identity, claim):
+    user_id, _, entry_id, attempt = identity
+    target = {
+        'reserved-refund': ai_routes._refund_reserved_charge,
+        'failed-dispatch-refund': ai_routes._refund_after_dispatch_failure,
+        'settled-compensation': ai_routes._compensate_settled_attempt,
+        'refunded-receipt': ai_routes._refunded_usage_receipt,
+        'publication-heartbeat': ai_routes._InsightsPublicationLeaseHeartbeat,
+        'publication-relinquish': ai_routes._relinquish_settled_attempt,
+    }[operation]
+    # Baseline uses the actual old helper, not an unsupported-keyword error.
+    # Once the private parameter exists every case supplies it explicitly.
+    kwargs = {'execution_claim': claim} if 'execution_claim' in inspect.signature(target).parameters else {}
+    if operation == 'publication-heartbeat':
+        heartbeat = target(entry_id, user_id, attempt, 'd' * 64, 60, **kwargs)
+        assert heartbeat._thread.ident is None
+        # Exercise its actual isolated Flask/DB session; no timer thread starts.
+        return heartbeat._renew()
+    if operation == 'publication-relinquish':
+        return target(entry_id, user_id, attempt, 'd' * 64, **kwargs)
+    result = target(entry_id, user_id, **kwargs)
+    if operation == 'settled-compensation':
+        return result is ai_routes._SettledCompensationOutcome.REFUNDED
+    return bool(result)
+
+
+@pytest.mark.parametrize('operation', ROUTE_OPERATIONS)
+def test_postgres_route_helpers_preserve_valid_executor_authority(registry, operation):
+    fixture = ('confirm-refund' if operation == 'refunded-receipt' else
+        'renew' if operation.startswith('publication-') else 'resolve')
+    app, identity = _known(registry, fixture)
+    with app.app_context():
+        assert _route_apply(operation, identity, identity[1]) is True
+        db.session.remove()
+        entry = db.session.get(CreditLedgerEntry, identity[2])
+        assert entry.status == ('CHARGED' if operation.startswith('publication-') else 'REFUNDED')
+
+
+@pytest.mark.parametrize('operation', ROUTE_OPERATIONS)
+@pytest.mark.parametrize('authority', ['missing', 'wrong-token', 'foreign-owner', 'stale-token'])
+def test_postgres_route_helpers_cannot_downgrade_missing_or_stale_claim(registry, operation, authority):
+    fixture = ('confirm-refund' if operation == 'refunded-receipt' else
+        'renew' if operation.startswith('publication-') else 'resolve')
+    app, identity = _known(registry, fixture)
+    user_id, claim, entry_id, _ = identity
+    if authority == 'foreign-owner':
+        claim = registry[1]()[1]
+    elif authority == 'missing':
+        claim = None
+    elif authority == 'wrong-token':
+        claim = executions.ExecutionClaim(claim.execution_id, 'x' * 43)
+    elif authority == 'stale-token':
+        with app.app_context():
+            db.session.execute(text('UPDATE ai_execution SET executor_claim_hash=:digest WHERE id=:id'),
+                {'digest': sha256(b'n' * 43).hexdigest(), 'id': claim.execution_id})
+            db.session.commit()
+    with app.app_context():
+        before = _snapshot(user_id, entry_id)
+        assert _route_apply(operation, identity, claim) is False
+        db.session.remove()
+        db.engine.dispose()
+        assert _snapshot(user_id, entry_id) == before
+
+
+@pytest.mark.parametrize('authority', ['valid', 'wrong-token'])
+def test_postgres_failed_dispatch_refund_retains_claim_across_real_aborted_transaction(registry, authority):
+    app, identity = _known(registry, 'resolve')
+    user_id, claim, entry_id, _ = identity
+    if authority == 'wrong-token':
+        claim = executions.ExecutionClaim(claim.execution_id, 'x' * 43)
+    with app.app_context():
+        before = _snapshot(user_id, entry_id)
+        with pytest.raises(DBAPIError):
+            db.session.execute(text('SELECT 1/0'))
+        assert _route_apply('failed-dispatch-refund', identity, claim) is (authority == 'valid')
+        db.session.remove()
+        db.engine.dispose()
+        after = _snapshot(user_id, entry_id)
+        if authority == 'wrong-token':
+            assert after == before
+        else:
+            assert after[0]['status'] == 'REFUNDED'
+            assert after[1] == before[1] + before[0]['billed_credits']
 
 
 def _known(registry, operation):
