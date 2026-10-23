@@ -31,7 +31,23 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: MAO venture-ID domains repaired — 2026-10-23
+## Development checkpoint: forward action venture binding — 2026-10-23
+
+The [action-binding checkpoint](verification/2026-10-23-action-venture-binding.md)
+preserves the actual state/phase/proposal venture before hash/dedup, captures
+owner/workspace/system approval binding and replaces latest-record selection
+in manual/dispatch/outcome projections. Strict references, canonical-to-legacy
+fit joins, old ambiguous-send dedup and pre-contact retry guards are covered.
+Actual initial RED: 13 failures. Final serial groups: 72/37/90/55 passes,
+254 distinct selected cases, no failures/errors/skips/OOM/cap events. Full
+warning counts, intermediate failures and fixture corrections remain retained.
+No historical row is rewritten: unresolved legacy work needs review rather
+than automatic reassignment. This is not a full production, PostgreSQL,
+canonical-image or phase/provider acceptance result. Historical attribution
+audit/reconciliation and founder-facing review UX remain, alongside all full
+recovered scope and release gates. Main/inspection/automation are unchanged.
+
+## Previous development checkpoint: MAO venture-ID domains repaired — 2026-10-23
 
 The [owner-scoped identity checkpoint](verification/2026-10-23-mao-venture-identity.md)
 reproduces legacy-ID false negatives and raw-ID-collision false positives, then

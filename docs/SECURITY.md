@@ -16,6 +16,10 @@
 - Live external actions are queue-only and recheck ownership, approval,
   connection policy, operator stop, claim fencing, idempotency, and receipt
   state before a side effect.
+- New action approvals record an owner-checked venture binding. Fresh execution
+  rejects changed/unproved bound context; old unresolved legacy attribution
+  requires review rather than latest-venture reassignment. See the
+  [scoped proof and historical limits](verification/2026-10-23-action-venture-binding.md).
 - SMTP child cleanup shares a bounded termination grace. Abnormal/uncertain
   exit avoids shared Event locks and preserves an ambiguous PENDING receipt,
   blocking duplicate dispatch until reconciled; see the

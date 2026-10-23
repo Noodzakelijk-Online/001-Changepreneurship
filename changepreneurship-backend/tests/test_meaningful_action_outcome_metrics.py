@@ -197,6 +197,29 @@ def test_proposed_action_without_route_acceptance_does_not_activate_user(app):
         assert "activated_consented_users" not in result
 
 
+@pytest.mark.parametrize('case,expected', [('matching', 1), ('different_record', 0), ('boolean_version', 0)])
+def test_mao_respects_typed_approval_binding_when_recorded(app, case, expected):
+    with app.app_context():
+        users = [_user(f'audit_binding_{index}') for index in range(MAO_MIN_SAMPLE)]
+        actions = []
+        for user in users:
+            _consent(user)
+            actions.append(_action(user))
+        action = actions[0]
+        _verified_send(users[0], action)
+        approval = dict(action.audit_trail[0])
+        approval['data'] = {'venture_binding': {
+            'version': True if case == 'boolean_version' else 1,
+            'venture_id': actions[1].action_data['venture_id'] if case == 'different_record' else action.action_data['venture_id'],
+            'mvp_venture_id': None,
+        }}
+        action.audit_trail = [approval]
+        db.session.commit()
+        report = MeaningfulActionOutcomeMetricsService().calculate()
+        assert report['activated_consented_users'] == MAO_MIN_SAMPLE
+        assert report['users_with_platform_observed_mao'] == expected
+
+
 @pytest.mark.parametrize("case,expected", [
     ("legacy_link", 1),
     ("legacy_collision", 0),

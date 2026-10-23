@@ -378,6 +378,7 @@ def submit_phase4():
         is_blocked = not blueprint_data.get('ready_for_concept_testing', False)
         create_phase_action(
             user_id=user.id, phase_num=4,
+            extra_data={'venture_id': venture.id} if venture else {},
             is_blocked=is_blocked,
             score=coherence_score,
             db=db,

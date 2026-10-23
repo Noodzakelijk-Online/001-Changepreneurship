@@ -18,6 +18,7 @@ from src.models.user_action import UserAction
 from src.models.venture import Venture
 from src.models.venture_record import VentureRecord
 from src.models.vos_records import OutreachRecord
+from src.services.action_venture_binding import ActionVentureBinding, ActionVentureBindingError
 
 
 MAO_TARGET_RATE = 0.40
@@ -89,11 +90,15 @@ class MeaningfulActionOutcomeMetricsService:
                 return False
         if "mvp_venture_id" in data:
             legacy_id = data["mvp_venture_id"]
-            return (
-                _is_venture_id(legacy_id)
-                and legacy_records.get((legacy_id, action.user_id)) == venture_id
-            )
-        return "venture_id" in data
+            if not _is_venture_id(legacy_id) or legacy_records.get((legacy_id, action.user_id)) != venture_id:
+                return False
+        elif "venture_id" not in data:
+            return False
+        try:
+            ActionVentureBinding(venture_id, data.get('mvp_venture_id')).check_approval(action)
+        except ActionVentureBindingError:
+            return False
+        return True
 
     def calculate(self) -> dict:
         """Return an all-time, consenting activated-cohort MAO report.

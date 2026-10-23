@@ -1,5 +1,15 @@
 # Acceptance Tests
 
+The [action-binding checkpoint](verification/2026-10-23-action-venture-binding.md)
+repairs forward proposal/sync/approval/manual/dispatch/outcome attribution,
+freezes new approval evidence and separates canonical/legacy fit lookup. Actual
+13-case RED is retained. Final serial selections pass 72/37/90/55 cases
+(254 distinct selected cases), zero failures/errors/skips/OOM/cap events.
+Warnings and intermediate fixture/compatibility failures are documented, not
+discarded. This is native-2.1.6 SQLite/cached-image evidence, not a canonical
+build or full suite. Historical attribution audit/reconciliation, review UX,
+PostgreSQL/real-provider/full-journey and all release gates remain open.
+
 The [MAO venture-identity repair](verification/2026-10-23-mao-venture-identity.md)
 distinguishes legacy Venture IDs from canonical VentureRecord receipt IDs,
 retaining both ownership guards and inactive history. The final actual RED is

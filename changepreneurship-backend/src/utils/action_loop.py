@@ -151,6 +151,9 @@ def create_phase_action(user_id: int, phase_num: int, is_blocked: bool,
     """
     # local imports to avoid circular dependency
     from src.models.user_action import UserAction, AUTO_APPROVE
+    from src.models.assessment import lock_user_rows_for_update
+    from src.services.action_venture_binding import ActionVentureBinding
+    from src.services.user_action_service import UserActionService
 
     if phase_num not in _PHASE_ACTION_MAP:
         logger.warning("action_loop: no mapping for phase %s", phase_num)
@@ -165,16 +168,15 @@ def create_phase_action(user_id: int, phase_num: int, is_blocked: bool,
     if extra_data:
         action_data = {**action_data, **extra_data}
 
-    # Dedup — skip if same action_type already PROPOSED / APPROVED for this user
-    existing = (
-        UserAction.query
-        .filter(
-            UserAction.user_id == user_id,
-            UserAction.action_type == action_type,
-            UserAction.approval_status.in_(['PROPOSED', 'APPROVED', 'MANUAL_SEND_REQUIRED']),
-        )
-        .first()
+    # Use the actual submitted phase context, not the latest venture at a
+    # later read. Serialize and deduplicate in the same identity/hash domain
+    # as ordinary proposals, including unresolved historical send receipts.
+    lock_user_rows_for_update([user_id])
+    action_data = ActionVentureBinding.proposal_data(user_id, action_data)
+    UserActionService._require_user_fit_allows(
+        user_id, UserAction(action_type=action_type, action_data=action_data, rationale=rationale),
     )
+    existing = UserActionService.find_retry_action(user_id, action_type, action_data)
     if existing:
         logger.info(
             "action_loop: dedup — %s already exists for user %s (id=%s)",
@@ -187,6 +189,7 @@ def create_phase_action(user_id: int, phase_num: int, is_blocked: bool,
         user_id=user_id,
         action_type=action_type,
         action_data=action_data,
+        content_hash=UserAction.compute_content_hash(action_type, action_data),
         rationale=rationale,
         approval_status='PROPOSED',
         audit_trail=[{
@@ -197,6 +200,7 @@ def create_phase_action(user_id: int, phase_num: int, is_blocked: bool,
     if action_type in AUTO_APPROVE:
         action.transition('APPROVED', actor='system', data={
             'reason': 'phase_action_auto_approve', 'phase': phase_num,
+            'venture_binding': ActionVentureBinding.from_data(user_id, action_data).evidence(),
         })
 
     db.session.add(action)

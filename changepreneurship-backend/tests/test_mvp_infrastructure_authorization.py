@@ -304,6 +304,9 @@ def test_mvp_journey_proposes_and_reuses_canonical_action(app):
     with app.app_context():
         owner, _headers = _user_with_session('mvp-canonical-journey-action')
         owner_id = owner.id
+        # A canonical action may reference only an existing owned legacy
+        # venture. Pre-Phase-2 legitimately has no detailed record yet.
+        db.session.add(Venture(id=31, user_id=owner_id, venture_name='Pre-Phase-2 idea'))
         db.session.commit()
         orchestrator = MVPJourneyOrchestrator()
         decision = SimpleNamespace(

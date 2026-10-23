@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta
 
+import pytest
+
 from src.main import app as flask_app
 from src.models.assessment import User, UserSession, db
 from src.models.user_action import UserAction
@@ -79,6 +81,41 @@ def _email_action(user_id):
     db.session.add(action)
     db.session.commit()
     return action.id
+
+
+@pytest.mark.parametrize('invalid', [False, True])
+def test_workspace_review_validates_and_records_venture_binding(app, client, invalid):
+    from src.models.venture_record import VentureRecord
+    from src.services.action_venture_binding import ActionVentureBinding
+    with app.app_context():
+        owner, owner_headers = _user('venture-review-owner')
+        reviewer, reviewer_headers = _user('venture-reviewer')
+        db.session.flush()
+        owner_id, reviewer_email = owner.id, reviewer.email
+        db.session.add(VentureRecord(id=11, user_id=owner_id, idea_raw='Scoped idea'))
+        db.session.commit()
+    workspace_id = _workspace(client, owner_headers, 'Scoped review')
+    _accept(client, _invite(client, workspace_id, owner_headers, reviewer_email, 'reviewer'), reviewer_headers)
+    with app.app_context():
+        action = UserAction(user_id=owner_id, action_type='HIGH_IMPACT_ACTION',
+            approval_status='PROPOSED', action_data={'venture_id': True if invalid else 11}, audit_trail=[])
+        db.session.add(action)
+        db.session.commit()
+        action_id = action.id
+    prefix = f'/api/v1/workspaces/{workspace_id}/review-actions/{action_id}'
+    assert client.post(prefix + '/submit', headers=owner_headers).status_code == 200
+    response = client.post(prefix + '/decision', headers=reviewer_headers,
+        json={'decision': 'approve', 'reason': 'Reviewed the scoped work'})
+    assert response.status_code == (409 if invalid else 200)
+    with app.app_context():
+        action = db.session.get(UserAction, action_id)
+        assert action.approval_status == ('PROPOSED' if invalid else 'APPROVED')
+        if not invalid:
+            assert ActionVentureBinding.for_action(action, owner_id, require_approval=True).venture_id == 11
+    if invalid:
+        assert response.get_json()['error_code'] == 'ACTION_VENTURE_BINDING_INVALID'
+        assert client.post(prefix + '/decision', headers=reviewer_headers,
+            json={'decision': 'reject', 'reason': 'Invalid scope needs a fresh proposal'}).status_code == 200
 
 
 def test_review_queue_is_workspace_scoped_and_reviewer_limited(app, client):

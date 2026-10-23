@@ -111,9 +111,10 @@ def _propose_canonical_mvp_action(
 ):
     """Create MVP recommendations through the single canonical action service."""
     action_data = {
-        'mvp_venture_id': venture_id,
         'recommended_action_payload': proposed_content or {},
     }
+    if venture_id is not None:
+        action_data['mvp_venture_id'] = venture_id
     if external_account_id is not None:
         action_data['mvp_external_account_id'] = external_account_id
     if estimated_cost is not None:

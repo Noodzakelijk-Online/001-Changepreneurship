@@ -252,6 +252,7 @@ def submit_business_dev():
         is_blocked = not env_dict.get('operational_ready', False)
         create_phase_action(
             user_id=user.id, phase_num=6,
+            extra_data={'venture_id': venture.id} if venture else {},
             is_blocked=is_blocked,
             score=env_dict.get('readiness_score'),
             db=db,
