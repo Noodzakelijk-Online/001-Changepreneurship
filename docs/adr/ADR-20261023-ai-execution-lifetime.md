@@ -213,6 +213,15 @@ foundation test or a manually recorded completion.
 
 ## Required acceptance before activation
 
+The [bounded outer-control prerequisite](../verification/2026-10-23-outer-http-registry-control.md)
+adds independent prewarmed primary/sealer processes and original-native-owner
+exit/cleanup observation. The sealer cannot prepare/recreate/rebind rows; final
+ACK and resource cleanup gate confirmation, while lost ACK or busy/substituted
+native ownership stays uncertain. This standalone controller is not yet wired
+to actual HTTP/auth/SDK dispatch. Scalar-session authentication/binding must
+share an explicit transaction, commit and matching parent ACK before founder
+reads. The original two actual HTTP-erasure failures remain an open gate.
+
 - Real PostgreSQL rollback, disconnect and parent-death cases with a live
   guarded SDK child, including admission denied before any POST and a blocked
   revoker/deleter observing durable uncertainty rather than fabricated stop.

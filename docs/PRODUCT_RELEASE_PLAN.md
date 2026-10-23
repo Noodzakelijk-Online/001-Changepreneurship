@@ -31,6 +31,32 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
+## Bounded outer-registry control prerequisite — 2026-10-23
+
+The [new native control path](verification/2026-10-23-outer-http-registry-control.md)
+uses separate prewarmed primary and parent-only sealer processes. It retains
+the original native owner/Popen/Job before preparation; records exit only after
+actual handle/cleanup observation and exact durable ACK; and keeps lost ACK,
+missing rows, busy cleanup or substituted identity uncertain. It performs no
+cold process creation or SQL in an admitted caller, and the sealer cannot
+prepare/recreate/rebind a missing record.
+
+This is still a standalone prerequisite, not actual HTTP/auth/SDK integration
+or repaired whole-owner erasure. Explicit scalar authentication/recheck/binding,
+parent ACK before founder reads, binding propagation through billing/SDK/final
+disclosure, total budgets and visible bilingual waiting UX remain required.
+Verification scope and failed intermediate attempts are recorded above; full
+product/release and promotion gates remain open, and public ingress inactive.
+The final frozen-source focused pytest selection passes135 tests with no
+failures/errors/skips, including20 native outer-control and9 actual registered
+HTTP regressions. Its earlier standalone20-case pass is overlapping, not added
+again. This does not establish actual outer HTTP registration or full acceptance.
+Additional shared-lifetime controls pass20 Linux native SDK,12 Linux preparation
+protocol and12 Windows preparation protocol cases. Together179 scoped checks
+pass, not full-candidate acceptance. The unchanged actual HTTP-erasure diagnostic
+still has2FAIL/1PASS at the intended original-owner assertion; it is not replaced
+by synthetic outer bookkeeping or idle-owner tests. No main promotion follows.
+
 ## Outer HTTP-operation registry foundation — 2026-10-23
 
 The [new outer lifetime foundation](verification/2026-10-23-outer-http-operation-registry.md)

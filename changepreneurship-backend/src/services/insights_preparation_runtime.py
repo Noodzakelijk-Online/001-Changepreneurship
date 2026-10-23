@@ -143,6 +143,7 @@ class _PrewarmedInsightsProcess:
     CLEANUP_SECONDS = 0.5
     _BOOTSTRAP = b'CP-INSIGHTS-PREPARE-1\n'
     _MAX_REPLY_FRAMES = 4
+    _MAX_FRAME_BYTES = MAX_FRAME_BYTES
 
     @staticmethod
     def _validate_configuration(configuration):
@@ -208,11 +209,11 @@ class _PrewarmedInsightsProcess:
     def _read(self):
         try:
             for _ in range(self._MAX_REPLY_FRAMES):
-                raw = self._process.stdout.readline(MAX_FRAME_BYTES + 1)
+                raw = self._process.stdout.readline(self._MAX_FRAME_BYTES + 1)
                 if not raw:
                     self._frames.put_nowait(None)
                     return
-                if len(raw) > MAX_FRAME_BYTES or not raw.endswith(b'\n'):
+                if len(raw) > self._MAX_FRAME_BYTES or not raw.endswith(b'\n'):
                     raise ValueError('Invalid preparation reply')
                 self._frames.put_nowait(json.loads(raw.decode('utf-8', errors='strict'),
                     parse_float=_finite_float, parse_constant=_reject_constant))
