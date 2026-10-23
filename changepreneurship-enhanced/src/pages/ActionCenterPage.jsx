@@ -21,6 +21,8 @@ import { useI18n } from '../contexts/I18nContext.jsx'
 import VentureGuidancePanel from '../components/VentureGuidancePanel'
 import MentorSearchPanel from '../components/MentorSearchPanel.jsx' // TASK-11
 import { COMMITMENT_DISCLOSURE_VERSION, COMMITMENT_TYPES, commitmentTypeForAction } from '../lib/commitmentGate.js'
+import { actionApprovalReview, actionSyncResult, syncHeldActionView } from '../lib/actionReview.js'
+import { useActionReview } from '../lib/useActionReview.js'
 import {
   ClipboardList, CheckCircle2, XCircle, Clock, Zap, Send,
   Search, FileText, Users, ChevronDown, ChevronUp, RefreshCw,
@@ -629,7 +631,9 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   const [postApprovalState, setPostApprovalState] = useState(null)
 
   const isPending  = action.approval_status === 'PROPOSED'
-  const isApproved = action.approval_status === 'APPROVED'
+  const reviewEligibility = useActionReview(action)
+  const isQueued = action.approval_status === 'QUEUED' || (action.approval_status === 'APPROVED' && Boolean(action.queued_at))
+  const isApproved = action.approval_status === 'APPROVED' && !isQueued
   const isExecuting = action.approval_status === 'EXECUTING'
   // P0-2: MANUAL_SEND_REQUIRED means system handed off to user for manual completion.
   const isManualSendRequired = action.approval_status === 'MANUAL_SEND_REQUIRED'
@@ -658,10 +662,10 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   }, [emailReview?.contentHash])
 
   useEffect(() => {
-    if (action.approval_status !== 'APPROVED') {
+    if (action.approval_status !== 'APPROVED' || action.queued_at) {
       setPostApprovalState(null)
     }
-  }, [action.approval_status])
+  }, [action.approval_status, action.queued_at])
 
   const mutationFailure = result => (
     result?.error || result?.data?.error || t('action.error.mutation')
@@ -679,6 +683,11 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   }
 
   async function submitApproval() {
+    const review = actionApprovalReview(action)
+    if (!review.canApprove) {
+      reportMutationFailure({ error: t(review.reason) })
+      return
+    }
     setApproving(true)
     clearMutationFailure()
     const approveRes = await apiService.request(`/v1/actions/${action.id}/approve`, {
@@ -726,6 +735,11 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
   }
 
   async function handleApprove() {
+    const review = actionApprovalReview(action)
+    if (!review.canApprove) {
+      reportMutationFailure({ error: t(review.reason) })
+      return
+    }
     if (commitmentType) {
       setCommitmentPrompt({ type: commitmentType, proceed: 'approve' })
       setCommitmentAcknowledged(false)
@@ -745,6 +759,14 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
 
   async function confirmCommitment() {
     if (!commitmentPrompt || !commitmentAcknowledged || commitmentSaving) return
+    if (commitmentPrompt.proceed === 'approve') {
+      const review = actionApprovalReview(action)
+      if (!review.canApprove) {
+        setCommitmentPrompt(null)
+        reportMutationFailure({ error: t(review.reason) })
+        return
+      }
+    }
     setCommitmentSaving(true)
     clearMutationFailure()
     const result = await apiService.request(`/v1/commitment-gates/${action.id}/confirm`, {
@@ -1098,6 +1120,17 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
               </div>
             )}
 
+            {isPending && !reviewEligibility.canApprove && (
+              <div className="mb-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-800" role="status">
+                <p>{t(reviewEligibility.reason)}</p>
+                {action.workspace_id != null && (
+                  <Link to="/workspaces" className="mt-1 inline-flex font-medium underline">{t('action.review.openWorkspace')}</Link>
+                )}
+                {action.workspace_id == null && (
+                  <Link to="/dashboard" className="mt-1 inline-flex font-medium underline">{t('action.review.openJourney')}</Link>
+                )}
+              </div>
+            )}
             {mutationError && (
               <p className="mb-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs text-red-700" role="alert">
                 {mutationError}
@@ -1120,7 +1153,7 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                     </button>
                     <button
                       onClick={handleApprove}
-                      disabled={approving || (emailReview && !emailPayloadAcknowledged)}
+                      disabled={approving || !reviewEligibility.canApprove || (emailReview && !emailPayloadAcknowledged)}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-emerald-700 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors disabled:opacity-40"
                     >
                       {approving
@@ -1162,10 +1195,10 @@ function ActionCard({ action, onRefresh, onMutationFailure }) {
                     </button>
                   </>
                 )}
-                {isExecuting && (
+                {(isExecuting || isQueued) && (
                   <span className="flex items-center gap-1 px-2.5 py-1 text-xs text-violet-300 bg-violet-500/10 border border-violet-500/20 rounded-lg">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    {t('action.executing')}
+                    {t(isQueued ? 'action.queued' : 'action.executing')}
                   </span>
                 )}
                 {isExecuted && (
@@ -1377,6 +1410,7 @@ export default function ActionCenterPage() {
 
   // After an outcome is recorded, re-fetch + refresh venture state
   const handleOutcomeRecorded = useCallback(async () => {
+    setSyncResult(null) // A prior sync hold is not a fresh result after mutation.
     load()  // refresh lists
     refreshVentureState() // Sprint E6 — potential phase unlock
     const res = await apiService.request('/v1/progress/next-action')
@@ -1389,13 +1423,15 @@ export default function ActionCenterPage() {
   const handleSyncFromState = useCallback(async () => {
     setSyncing(true)
     setSyncResult(null)
-    const res = await apiService.request('/v1/actions/sync-from-state', { method: 'POST' })
-    setSyncing(false)
-    if (res.success) {
-      setSyncResult({ ok: true, created: res.data.created, stale_replaced: res.data.stale_replaced })
-      load() // refresh pending list
-    } else {
-      setSyncResult({ ok: false, error: res.error || res.data?.error || t('action.error.sync') })
+    try {
+      const res = await apiService.request('/v1/actions/sync-from-state', { method: 'POST' })
+      const result = actionSyncResult(res)
+      setSyncResult(result)
+      if (result.ok) load() // refresh lists without pretending a hold was renewed
+    } catch {
+      setSyncResult({ ok: false, tone: 'error', messageKey: 'action.error.sync', error: t('action.error.sync') })
+    } finally {
+      setSyncing(false)
     }
   }, [load, t])
 
@@ -1407,6 +1443,10 @@ export default function ActionCenterPage() {
   const pendingCount  = pending.length
   const pendingLoadFailed = loadFailures.some(source => source.id === 'pending')
   const historyLoadFailed = loadFailures.some(source => source.id === 'history')
+  const heldActionView = syncHeldActionView(syncResult, {
+    pending, history: activeHistory, showHistory, loading,
+    pendingUnavailable: pendingLoadFailed, historyUnavailable: historyLoadFailed,
+  })
   const postJourneyProposal = stateActions.find(a =>
     a.journey_stage === 'POST_JOURNEY'
     || a.source === 'POST_JOURNEY_DECISION_ENGINE'
@@ -1499,25 +1539,34 @@ export default function ActionCenterPage() {
         {/* Sprint 1: sync result banner */}
         {syncResult && (
           <div className={`mb-4 p-3 rounded-xl border text-xs flex items-center gap-2 ${
-            syncResult.ok
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700'
-              : 'bg-red-500/10 border-red-500/20 text-red-700'
-          }`}>
-            {syncResult.ok ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
-            {syncResult.ok
-              ? syncResult.created
-                ? syncResult.stale_replaced
-                  ? t('action.sync.staleReplaced')
-                  : t('action.sync.created')
-                : t('action.sync.upToDate')
-              : syncResult.error}
-            <button onClick={() => setSyncResult(null)} className="ml-auto text-current opacity-60 hover:opacity-100">
+            syncResult.tone === 'warning'
+              ? 'bg-amber-500/10 border-amber-500/20 text-amber-800'
+              : syncResult.ok ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700'
+                : 'bg-red-500/10 border-red-500/20 text-red-700'
+          }`} role="status">
+            {syncResult.tone === 'success' ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
+            <div className="min-w-0">
+              <p>{syncResult.error || t(syncResult.messageKey)}</p>
+              {syncResult.refreshRequired && syncResult.messageKey !== 'action.sync.refreshRequired' && <p className="mt-1">{t('action.sync.refreshRequired')}</p>}
+              {syncResult.hold === 'WORKSPACE_REVIEW_REQUIRED' ? (
+                <Link to="/workspaces" className="mt-1 inline-flex font-medium underline">{t('action.review.openWorkspace')}</Link>
+              ) : syncResult.hold ? (
+                <button onClick={() => setShowHistory(true)} className="mt-1 font-medium underline">{t('action.review.openHistory')}</button>
+              ) : null}
+            </div>
+            <button onClick={() => setSyncResult(null)} aria-label={t('action.review.dismiss')} className="ml-auto text-current opacity-60 hover:opacity-100">
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
 
         {/* P4-2: Guidance panel — compact, same source as dashboard and mind map */}
+        {heldActionView.showStandalone && heldActionView.action && (
+          <section className="mb-4" aria-label={t('action.sync.heldAction')}>
+            <h2 className="mb-2 text-sm font-semibold text-foreground">{t('action.sync.heldAction')}</h2>
+            <ActionCard action={heldActionView.action} onRefresh={handleOutcomeRecorded} onMutationFailure={setMutationFailureAlert} />
+          </section>
+        )}
         <div className="mb-6">
           <VentureGuidancePanel compact />
         </div>
@@ -1677,7 +1726,7 @@ export default function ActionCenterPage() {
               {pending.map(action => (
                 <ActionCard
                   key={action.id}
-                  action={action}
+                  action={action.id === heldActionView.action?.id ? heldActionView.action : action}
                   onRefresh={handleOutcomeRecorded}
                   onMutationFailure={setMutationFailureAlert}
                 />
@@ -1744,7 +1793,7 @@ export default function ActionCenterPage() {
                 activeHistory.map(action => (
                   <ActionCard
                     key={action.id}
-                    action={action}
+                    action={action.id === heldActionView.action?.id ? heldActionView.action : action}
                     onRefresh={handleOutcomeRecorded}
                     onMutationFailure={setMutationFailureAlert}
                   />

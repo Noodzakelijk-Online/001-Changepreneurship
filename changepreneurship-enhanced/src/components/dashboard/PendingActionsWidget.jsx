@@ -8,12 +8,15 @@
  * CEO doc §2.5: Platform fails when it provides insights without action.
  *
  * API:  GET /api/v1/actions/pending
- *       POST /api/v1/actions/<id>/approve
+ *       Approval is reviewed in the Action Center or workspace review queue.
  *       POST /api/v1/actions/<id>/reject
  */
 import React, { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router'
 import apiService from '../../services/api'
+import { useI18n } from '../../contexts/I18nContext.jsx'
+import { actionReviewPath } from '../../lib/actionReview.js'
+import { useActionReview } from '../../lib/useActionReview.js'
 import {
   CheckCircle2, XCircle, ChevronRight, Loader2,
   Zap, ClipboardList, ArrowRight,
@@ -51,7 +54,9 @@ function getColorClasses(actionType) {
   return COLOR_CLASSES[meta.color] || COLOR_CLASSES.default
 }
 
-function ActionCard({ action, onApprove, onReject, processing }) {
+function ActionCard({ action, onReject, processing }) {
+  const { t } = useI18n()
+  const reviewEligibility = useActionReview(action)
   const cc = getColorClasses(action.action_type)
   const meta = ACTION_META[action.action_type]
   const title = action.action_data?.title
@@ -78,19 +83,15 @@ function ActionCard({ action, onApprove, onReject, processing }) {
       </div>
 
       {/* Action buttons */}
+      {!reviewEligibility.canApprove && <p className="mt-2 text-xs text-amber-800" role="status">{t(reviewEligibility.reason)}</p>}
       <div className="flex items-center gap-2 mt-3 pt-3 border-t border-border">
-        <button
-          onClick={() => onApprove(action.id)}
-          disabled={processing === action.id}
+        <Link
+          to={actionReviewPath(action)}
           className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/20 text-emerald-700 text-xs font-medium transition-colors disabled:opacity-50"
         >
-          {processing === action.id ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : (
-            <CheckCircle2 className="h-3 w-3" />
-          )}
-          Approve & Queue
-        </button>
+          <CheckCircle2 className="h-3 w-3" />
+          {t(action.workspace_id != null ? 'action.review.openWorkspace' : 'action.review.open')}
+        </Link>
         <button
           onClick={() => onReject(action.id)}
           disabled={processing === action.id}
@@ -123,18 +124,6 @@ export default function PendingActionsWidget({ onCountChange, onPendingActionsCh
   }, [onCountChange, onPendingActionsChange])
 
   useEffect(() => { load() }, [load])
-
-  const handleApprove = async (id) => {
-    setProcessing(id)
-    const res = await apiService.request(`/v1/actions/${id}/approve`, { method: 'POST' })
-    if (res.success) {
-      const remaining = actions.filter(a => a.id !== id)
-      setActions(remaining)
-      onPendingActionsChange?.(remaining)
-      onCountChange?.(remaining.length)
-    }
-    setProcessing(null)
-  }
 
   const handleReject = async (id) => {
     setProcessing(id)
@@ -203,7 +192,6 @@ export default function PendingActionsWidget({ onCountChange, onPendingActionsCh
             <ActionCard
               key={action.id}
               action={action}
-              onApprove={handleApprove}
               onReject={handleReject}
               processing={processing}
             />

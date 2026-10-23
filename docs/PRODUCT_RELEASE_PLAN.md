@@ -31,7 +31,22 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: state sync and unresolved execution — 2026-10-23
+## Development checkpoint: action review presentation — 2026-10-23
+
+The [review-presentation checkpoint](verification/2026-10-23-action-review-presentation.md)
+reproduces misleading expiry/hold presentation and missing serialized deadlines.
+An explicit nullable UTC deadline now reaches the interface. Shared review
+eligibility, fresh-submit checks, team-context checks and a cleaned-up deadline
+clock keep advisory UI consistent with existing server guards. Dashboard/journey
+route to full review; queued work is not presented as ready to execute again.
+Typed holds are warnings with an exact, deduplicated action view rather than
+false up-to-date success. Final selected verification passes 486 native cases
+and 59 Node helper/controller/source cases, without failures/errors/skips/OOM.
+All prior 481 native identities remain covered plus five new controls. Existing
+datetime warnings remain. No JSX parsing/lint/build or rendered/browser proof;
+all recovered product, full build and production gates remain open.
+
+## Previous development checkpoint: state sync and unresolved execution — 2026-10-23
 
 The [execution-hold checkpoint](verification/2026-10-23-sync-execution-holds.md)
 reproduces replacement of started/queued work and loss of manual confirmation

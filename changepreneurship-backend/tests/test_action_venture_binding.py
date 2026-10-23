@@ -40,6 +40,20 @@ def _scope():
     return owner.id, {'Authorization': 'Bearer binding-test-token'}
 
 
+@pytest.mark.parametrize('deadline,expected', [
+    (None, None),
+    (datetime(2026, 10, 23, 12, 30), '2026-10-23T12:30:00+00:00'),
+    (datetime(2026, 10, 23, 14, 30, tzinfo=timezone(timedelta(hours=2))), '2026-10-23T12:30:00+00:00'),
+])
+def test_action_review_deadline_is_public_utc_without_rewriting_history(app, deadline, expected):
+    with app.app_context():
+        action = UserAction(user_id=1, action_type='DRAFT_DOCUMENT',
+            approval_status='PROPOSED', action_data={}, audit_trail=[], expires_at=deadline)
+        before = (action.expires_at, action.approval_status, list(action.audit_trail))
+        assert action.to_dict()['expires_at'] == expected
+        assert (action.expires_at, action.approval_status, action.audit_trail) == before
+
+
 def _raw_action(owner, data, *, status='EXECUTED', action_type='VALIDATE_PHASE'):
     action = UserAction(user_id=owner, action_type=action_type, action_data=data,
         approval_status=status, rationale='Investigate customer needs',
@@ -47,6 +61,25 @@ def _raw_action(owner, data, *, status='EXECUTED', action_type='VALIDATE_PHASE')
     db.session.add(action)
     db.session.commit()
     return action
+
+
+@pytest.mark.parametrize('deadline', [None, datetime(2026, 10, 23, 12, 30)])
+def test_action_review_deadline_reaches_authenticated_collections_without_mutation(app, client, deadline):
+    with app.app_context():
+        owner, headers = _scope()
+        action = _raw_action(owner, {'venture_id': 11}, status='PROPOSED')
+        action.expires_at = deadline
+        db.session.commit()
+        action_id, before = action.id, action.to_dict()
+    expected = '2026-10-23T12:30:00+00:00' if deadline else None
+    for route, key in [('/api/v1/actions/pending', 'pending'), ('/api/v1/actions/history', 'history')]:
+        response = client.get(route, headers=headers)
+        assert response.status_code == 200
+        row = next(row for row in response.get_json()[key] if row['id'] == action_id)
+        assert row['expires_at'] == expected
+        assert row['approval_status'] == 'PROPOSED'
+    with app.app_context():
+        assert db.session.get(UserAction, action_id).to_dict() == before
 
 
 def _state(record_id):

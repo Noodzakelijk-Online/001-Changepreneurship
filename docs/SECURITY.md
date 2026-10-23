@@ -2,6 +2,12 @@
 
 ## Implemented Controls
 
+- Action review responses expose the stored nullable deadline in explicit UTC.
+  Shared interface checks are advisory: personal/team context, expiry and stale
+  inputs are rechecked before submission, but the authenticated server remains
+  authoritative. Dashboard/journey route to full review rather than blind inline
+  approval; sync holds are not success or dispatch authority. No new permission
+  or lifecycle state is granted. See the [scoped implementation and limits](verification/2026-10-23-action-review-presentation.md).
 - Password/session handling is centralized in backend auth utilities and auth routes.
 - Production refuses to start without `SECRET_KEY`.
 - Production refuses to start without a valid Fernet `ENCRYPTION_KEY` for external-account tokens.

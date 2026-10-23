@@ -2,6 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle, Compass, RefreshCw, ShieldAlert } from 'lucide-react';
 import apiService from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { Link } from 'react-router';
+import { useI18n } from '../contexts/I18nContext.jsx';
+import { actionReviewPath } from '../lib/actionReview.js';
+import { useActionReview } from '../lib/useActionReview.js';
 import { Button } from '@/components/ui/button.jsx';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
@@ -19,6 +23,7 @@ const StatusPill = ({ children, tone = 'cyan' }) => {
 
 const MVPActionReviewPage = () => {
   const { isAuthenticated } = useAuth();
+  const { t } = useI18n();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [journeyState, setJourneyState] = useState(null);
@@ -28,6 +33,7 @@ const MVPActionReviewPage = () => {
     ? actions.filter((action) => action.action_data?.mvp_venture_id === journeyState.venture.id)
     : [];
   const currentAction = journeyState?.current_action || ventureActions[0] || null;
+  const reviewEligibility = useActionReview(currentAction);
   const nextStep = journeyState?.next_step_card;
 
   const run = async (fn) => {
@@ -71,15 +77,6 @@ const MVPActionReviewPage = () => {
 
   const createNextAction = () => run(async () => {
     await loadJourneyState({ createAction: true });
-  });
-
-  const approveAction = (actionId) => run(async () => {
-    const result = await apiService.request(`/v1/actions/${actionId}/approve`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
-    if (!result.success) throw new Error(result.error || 'Approve failed');
-    await loadJourneyState({ createAction: false });
   });
 
   if (!isAuthenticated) {
@@ -153,8 +150,8 @@ const MVPActionReviewPage = () => {
 
               <div className="flex flex-wrap gap-2">
                 {!currentAction && <Button onClick={createNextAction} disabled={loading} className="bg-cyan-600 hover:bg-cyan-500">Create proposed action</Button>}
-                {currentAction?.approval_status === 'PROPOSED' && (
-                  <Button onClick={() => approveAction(currentAction.id)} disabled={loading} className="bg-emerald-600 hover:bg-emerald-500">Approve current action</Button>
+                {currentAction && (
+                  <Button asChild className="bg-emerald-600 hover:bg-emerald-500"><Link to={actionReviewPath(currentAction)}>{t(currentAction.workspace_id != null ? 'action.review.openWorkspace' : 'action.review.open')}</Link></Button>
                 )}
               </div>
 
@@ -162,7 +159,9 @@ const MVPActionReviewPage = () => {
                 <div className="rounded-xl border border-gray-800 bg-black/40 p-4">
                   <p className="font-medium text-white">{currentAction.title || 'Your proposed next action'}</p>
                   <p className="mt-1 text-sm text-gray-400">
-                    {currentAction.approval_status === 'PROPOSED' ? 'Review this suggestion before approving it.' : 'This action is part of your current journey.'}
+                    {['PROPOSED', 'REVIEWED'].includes(currentAction.approval_status) && !reviewEligibility.canApprove
+                      ? t(reviewEligibility.reason)
+                      : 'Review the complete action and its current status before taking a next step.'}
                   </p>
                 </div>
               )}

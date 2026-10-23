@@ -1,5 +1,13 @@
 # Acceptance Tests
 
+The [action-review presentation checkpoint](verification/2026-10-23-action-review-presentation.md)
+retains an 8-failure Node handler/source RED and a 3-failure native serializer
+RED. Nullable UTC deadlines, advisory expiry/team checks, full-review routing,
+queued-state and typed-hold presentation are implemented. Final selected
+verification passes 486 native cases and 59 Node helper/controller/source
+cases, zero failures/errors/skips/OOM. All prior 481 native identities remain
+covered; warnings persist. This is not JSX/build or rendered/browser acceptance.
+
 The [state-sync execution-hold checkpoint](verification/2026-10-23-sync-execution-holds.md)
 retains actual started/queued/manual/ambiguous retry failures and a full-file
 timeout as non-pass. Explicit manual completion/cancellation and unrequested
