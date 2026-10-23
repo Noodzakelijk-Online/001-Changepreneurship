@@ -319,6 +319,38 @@ registered route claims, pending API/NL+EN UI, erasure completion and complete
 release/operator gates remain open. Main/inspection, retained data and the paused
 version heartbeat remain unchanged; no deployment or paid provider call.
 
+## Owned insights HTTP transport prerequisite — 2026-10-23
+
+The [owned HTTP checkpoint](verification/2026-10-23-owned-insights-http-transport.md)
+adds a prewarmed one-shot full-dispatch transport using the shared actual HTTP
+factory and common process lifetime. Fixed bounded body/headers/peer preserve
+Cookie/Bearer source and origin policy. Response-ready/nonce acceptance stays
+inside request/app context; completion requires close/teardown, actual exit,
+owned-resource cleanup and the absolute deadline. This does not establish a
+healthy final database/privacy fence. Non-preflight success remains denied.
+
+A fixed internal startup marker also blocks the actual route **before** legacy
+context, credit, cache or SDK work, after actual auth/consent/body validation;
+rejecting2xx only after dispatch would be too late. Positive-consent preview/
+approved/refresh traps prove no legacy work; signed synthetic payloads are not
+actual preview-to-approval acceptance. No public path/listener is activated.
+
+The corrected frozen source passes **222 focused checks** across35 protocol,
+13 actual owned-PG/Redis,10 existing PG preparation,40 shared policy/factory,
+four real-storage factory and120 main provider/billing/publication controls.
+Real SQL/Redis/post-ACK teardown stalls return unconfirmed after confirmed local
+exit/cleanup around1.52s within the unchanged2s budget. Earlier close/outcome,
+SQL-observer and unchanged slow-constructor protocol failures are retained and
+repaired without relaxing acceptance assertions. The checkpoint distinguishes
+the separately scoped Linux/Windows process controls and raw evidence.
+
+Actual outer interception/body-read ownership, post-fork pool lifecycle, exact
+registered claims through all financial/publication paths, transaction-bound
+final response assurance, pending API/NL+EN UI and complete release/operator
+acceptance remain open. The marker must not simply be disabled to enable a
+legacy SDK fallback. Main/inspection, retained data and paused heartbeat remain
+unchanged; no deployment, paid provider or global/daemon update.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

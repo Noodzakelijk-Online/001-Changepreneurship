@@ -13,14 +13,8 @@ _startup_lock = Lock()
 _startup_claimed = False
 
 
-def create_insights_http_app(configuration):
-    """Create actual insights routes with the shared policy and enabled Redis.
-
-    Strict private configuration extends preparation's nine fields with origins
-    and the stable invitation lookup key. One startup attempt per fresh process;
-    failure poisons that owner rather than repairing/reloading global decorators.
-    No DB query, create_all, migration, main import, SDK call or HTTP bind occurs.
-    """
+def validate_http_configuration(configuration):
+    """Validate private startup data without claiming or mutating a process."""
     from src.services.insights_preparation_runtime import CONFIG_KEYS, validate_configuration
     if (not isinstance(configuration, dict)
             or set(configuration) != CONFIG_KEYS | {'allowed_origins', 'invitation_lookup_key'}):
@@ -46,6 +40,16 @@ def create_insights_http_app(configuration):
                 raise ValueError
     except ValueError:
         raise ValueError('Explicit Redis and HTTPS origins are required') from None
+    return config, origins, invitation_key
+
+
+def create_insights_http_app(configuration):
+    """Create actual insights routes with the shared policy and enabled Redis.
+
+    One startup attempt per fresh process; failure poisons the owner. No DB
+    query, schema, migration, main import, SDK call or HTTP bind occurs.
+    """
+    config, origins, invitation_key = validate_http_configuration(configuration)
     global _startup_claimed
     with _startup_lock:
         if _startup_claimed or any(name in sys.modules for name in (

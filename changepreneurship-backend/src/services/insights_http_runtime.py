@@ -1,0 +1,195 @@
+"""Internal owned HTTP transport; not registered/native route activation.
+
+Warm explicitly, post-fork and outside request admission. Only the fixed
+insights path is supported. Production worker currently refuses report/preview
+success until exact registered claim and final-disclosure assurance are wired.
+No caller switch, endpoint override, cold spawn or direct SDK fallback exists.
+"""
+import base64
+import binascii
+import ipaddress
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from time import monotonic
+
+from src.services.insights_preparation_runtime import (
+    PreparationOutcome, PreparationUnavailable, _PrewarmedInsightsProcess, _valid_deadline,
+)
+
+MAX_BODY_BYTES = 262_144
+MAX_HEADERS_BYTES = 32_768
+REQUEST_HEADERS = frozenset({'authorization', 'cookie', 'origin', 'referer',
+    'content-type', 'idempotency-key', 'accept', 'accept-language',
+    'access-control-request-method', 'access-control-request-headers'})
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}")
+_NONCE = re.compile(r'[0-9a-f]{32}')
+_PENDING_TRANSPORT = object()
+
+
+def _mark_pending_transport(app):
+    # Fixed trusted startup marker, never a config/input/helper-mode option.
+    app.extensions['changepreneurship_owned_http'] = _PENDING_TRANSPORT
+
+
+def _is_pending_transport(app):
+    return app.extensions.get('changepreneurship_owned_http') is _PENDING_TRANSPORT
+
+
+class HTTPOutcome(PreparationOutcome):
+    """Private immutable transport observation, not a public completion receipt."""
+    __slots__ = ()
+
+    def __repr__(self):
+        return 'HTTPOutcome()'
+
+
+def _worker_command():
+    worker = Path(__file__).with_name('insights_http_worker.py').resolve(strict=True)
+    return [sys.executable, '-I', '-B', '-u', str(worker), str(os.getpid())]
+
+
+def _spawn_worker():
+    environment = {key: os.environ[key] for key in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP')
+        if key in os.environ}
+    return subprocess.Popen(_worker_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, env=environment, close_fds=True,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
+
+
+def _headers(value, *, request):
+    if not isinstance(value, list) or len(value) > 64:
+        raise ValueError('Invalid HTTP headers')
+    seen, total, result = set(), 0, []
+    for pair in value:
+        if (not isinstance(pair, (list, tuple)) or len(pair) != 2
+                or any(not isinstance(part, str) for part in pair)):
+            raise ValueError('Invalid HTTP header pair')
+        name, content = pair
+        lower = name.lower()
+        if (_HEADER_NAME.fullmatch(name) is None or len(content) > 8192
+                or any(ord(char) < 32 and char != '\t' or ord(char) == 127 or ord(char) > 255 for char in content)
+                or request and (lower not in REQUEST_HEADERS or lower in seen)):
+            raise ValueError('Unsupported HTTP header')
+        if not request and lower in ('connection', 'transfer-encoding', 'upgrade', 'trailer',
+                'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te'):
+            raise ValueError('Hop-by-hop response header is not supported')
+        seen.add(lower)
+        total += len(name) + len(content)
+        if total > MAX_HEADERS_BYTES:
+            raise ValueError('HTTP headers exceed bound')
+        result.append([name, content])
+    return result
+
+
+def _body(value):
+    if not isinstance(value, str) or len(value) > 4 * ((MAX_BODY_BYTES + 2) // 3):
+        raise ValueError('HTTP body exceeds bound')
+    try:
+        decoded = base64.b64decode(value, validate=True)
+    except (ValueError, binascii.Error):
+        raise ValueError('Invalid HTTP body encoding') from None
+    if len(decoded) > MAX_BODY_BYTES or base64.b64encode(decoded).decode('ascii') != value:
+        raise ValueError('Invalid HTTP body encoding')
+    return decoded
+
+
+def validate_request(value):
+    if (not isinstance(value, dict) or set(value) != {'method', 'headers', 'body', 'peer'}
+            or value['method'] not in ('GET', 'POST', 'OPTIONS')
+            or not isinstance(value['peer'], str) or len(value['peer']) > 64):
+        raise ValueError('Invalid owned HTTP request')
+    try:
+        ipaddress.ip_address(value['peer'])
+    except ValueError:
+        raise ValueError('A normalized trusted peer IP is required') from None
+    _headers(value['headers'], request=True)
+    _body(value['body'])
+
+
+def _valid_response(value):
+    if (not isinstance(value, dict) or set(value) != {'kind', 'status_code', 'headers', 'body', 'nonce'}
+            or value['kind'] != 'response-ready' or type(value['status_code']) is not int
+            or not 200 <= value['status_code'] <= 599 or not isinstance(value['nonce'], str)
+            or _NONCE.fullmatch(value['nonce']) is None):
+        return False
+    try:
+        _headers(value['headers'], request=False)
+        body = _body(value['body'])
+        lengths = [content for name, content in value['headers'] if name.lower() == 'content-length']
+        if lengths and (len(lengths) != 1 or re.fullmatch(r'[0-9]{1,12}', lengths[0]) is None
+                or int(lengths[0]) != len(body)):
+            return False
+    except ValueError:
+        return False
+    return True
+
+
+class InsightsHTTPRunner(_PrewarmedInsightsProcess):
+    """One prewarmed full-dispatch request and explicit in-context acceptance."""
+    _BOOTSTRAP = b'CP-INSIGHTS-HTTP-1\n'
+    _MAX_REPLY_FRAMES = 5  # guard, warm, response-ready, context-closed, EOF
+
+    @staticmethod
+    def _validate_configuration(configuration):
+        from src.services.insights_http_app import validate_http_configuration
+        validate_http_configuration(configuration)
+
+    def _spawn(self):
+        return _spawn_worker()
+
+    def request(self, *, method, headers, body, peer, deadline):
+        if not isinstance(body, bytes) or len(body) > MAX_BODY_BYTES:
+            raise ValueError('Invalid owned HTTP body')
+        request = {'method': method, 'headers': _headers(headers, request=True),
+            'body': base64.b64encode(body).decode('ascii'), 'peer': peer}
+        validate_request(request)
+        if not _valid_deadline(deadline, self.CLEANUP_SECONDS + 0.1):
+            raise ValueError('Invalid owned HTTP budget')
+        work_deadline = deadline - self.CLEANUP_SECONDS
+        raw = self._encode({'op': 'http', 'request': request, 'deadline': work_deadline})
+        if not self._ownership.acquire(blocking=False):
+            raise PreparationUnavailable('Concurrent HTTP admission denied')
+        attempted, accepted, value = False, False, None
+        try:
+            if self._used or self._closed or not self._ready:
+                raise PreparationUnavailable('HTTP worker is not available')
+            self._used, self._ready = True, False
+            self._arm_deadline(work_deadline)
+            attempted = True
+            self._send(raw, work_deadline)
+            reply = self._receive(work_deadline)
+            if not _valid_response(reply):
+                raise PreparationUnavailable('Invalid owned HTTP response')
+            # Production report/preview success needs an exact route claim and
+            # a live final-disclosure assurance, not merely a 2xx status. There
+            # is deliberately no caller-controlled opt-in around this gate.
+            if method != 'OPTIONS' and reply['status_code'] < 400:
+                raise PreparationUnavailable('Registered response assurance is not integrated')
+            if (method == 'OPTIONS' and reply['status_code'] < 400
+                    and (reply['status_code'] not in (200, 204) or _body(reply['body']))):
+                raise PreparationUnavailable('Invalid owned preflight response')
+            self._send(self._encode({'kind': 'accept', 'nonce': reply['nonce']}), work_deadline)
+            completed = self._receive(work_deadline)
+            if completed != {'kind': 'context-closed', 'nonce': reply['nonce']}:
+                raise PreparationUnavailable('HTTP context cleanup is unconfirmed')
+            if self._process.wait(timeout=max(0, work_deadline - monotonic())) != 0:
+                raise PreparationUnavailable('HTTP process exit is unconfirmed')
+            accepted, value = True, {key: reply[key] for key in ('status_code', 'headers', 'body')}
+        except Exception:
+            accepted, value = False, None
+        finally:
+            self._shutdown(deadline)
+            self._ownership.release()
+        if (not self.local_exit_confirmed or not self.cleanup_confirmed or self._invalid.is_set()
+                or self._expired.is_set() or monotonic() >= deadline):
+            accepted, value = False, None
+        result = HTTPOutcome('response' if accepted else 'unconfirmed',
+            'COMPLETED' if accepted else 'DEADLINE_OR_CONTROL', attempted,
+            self.local_exit_confirmed, self.cleanup_confirmed, value)
+        if monotonic() >= deadline:
+            return HTTPOutcome('unconfirmed', 'DEADLINE_OR_CLEANUP', attempted,
+                self.local_exit_confirmed, self.cleanup_confirmed)
+        return result

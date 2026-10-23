@@ -148,6 +148,15 @@ mismatch by sharing the actual selected credential source. These focused checks
 do not establish owned transport, absolute phase budgets or final privacy ACK;
 those constraints above remain required before activation.
 
+The [owned HTTP transport prerequisite](../verification/2026-10-23-owned-insights-http-transport.md)
+now retains full Flask request/app context through bounded response-ready/nonce
+acceptance and confirms close/teardown/exit/cleanup before returning an internal
+response. It is **not** final privacy assurance: a fixed startup marker blocks
+legacy preparation/billing/cache/SDK before dispatch work, and non-preflight
+success is denied. Never remove this gate merely to obtain a2xx result. Exact
+registered claim/transaction/response-bound assurance, backend-loss-before-ACK,
+outer interception/body ownership and post-fork pool lifecycle remain required.
+
 ## Required acceptance before activation
 
 - Real PostgreSQL rollback, disconnect and parent-death cases with a live

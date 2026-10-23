@@ -21,6 +21,8 @@ from src.services.ai_native_runtime import _WindowsJob, _join_owned_threads
 MAX_FRAME_BYTES = 2_097_152
 CONFIG_KEYS = frozenset({'database_url', 'redis_url', 'secret_key', 'provider',
     'model', 'api_key', 'input_rate', 'output_rate', 'operator_stop'})
+_OUTCOME_FIELDS = ('status', 'reason', 'input_attempted', 'local_exit_confirmed',
+    'cleanup_confirmed', '_value_json')
 
 
 class PreparationUnavailable(RuntimeError):
@@ -29,11 +31,10 @@ class PreparationUnavailable(RuntimeError):
 
 class PreparationOutcome:
     """Private immutable observation, not a public report or financial receipt."""
-    __slots__ = ('status', 'reason', 'input_attempted', 'local_exit_confirmed',
-        'cleanup_confirmed', '_value_json')
+    __slots__ = _OUTCOME_FIELDS
 
     def __init__(self, status, reason, attempted, exited, cleaned, value=None):
-        for name, item in zip(self.__slots__, (status, reason, attempted, exited,
+        for name, item in zip(_OUTCOME_FIELDS, (status, reason, attempted, exited,
                 cleaned, json.dumps(value, ensure_ascii=True, allow_nan=False)), strict=True):
             object.__setattr__(self, name, item)
 
@@ -132,17 +133,26 @@ def _valid_reply(reply):
         return False
 
 
-class InsightsPreparationRunner:
-    """Explicit prewarm then one admitted operation; no pool/import-time spawn.
+class _PrewarmedInsightsProcess:
+    """Shared private lifetime for preparation and owned HTTP operations.
 
     Callers own explicit idle-worker close and worker-lifecycle integration.
     Concurrent/reused admission fails locally; there is no reconnect/replay or
     in-process fallback. No user credentials are sent until OS guard readiness.
     """
     CLEANUP_SECONDS = 0.5
+    _BOOTSTRAP = b'CP-INSIGHTS-PREPARE-1\n'
+    _MAX_REPLY_FRAMES = 4
+
+    @staticmethod
+    def _validate_configuration(configuration):
+        validate_configuration(configuration)
+
+    def _spawn(self):
+        return _spawn_worker()
 
     def __init__(self, configuration, *, startup_deadline):
-        validate_configuration(configuration)
+        self._validate_configuration(configuration)
         if sys.platform not in ('linux', 'win32') or not _valid_deadline(startup_deadline, self.CLEANUP_SECONDS + 0.1):
             raise ValueError('Invalid preparation startup budget/platform')
         raw = self._encode(configuration)
@@ -157,13 +167,13 @@ class InsightsPreparationRunner:
         startup_work_deadline = startup_deadline - self.CLEANUP_SECONDS
         try:
             self._spawn_attempted = True
-            self._process = _spawn_worker()
+            self._process = self._spawn()
             if sys.platform == 'win32':
                 self._job = _WindowsJob()
                 self._job.assign(self._process)
             self._reader = Thread(target=self._read, name='cp-insights-preparation-reader', daemon=True)
             self._reader.start()
-            self._send(b'CP-INSIGHTS-PREPARE-1\n', startup_work_deadline)
+            self._send(self._BOOTSTRAP, startup_work_deadline)
             guard = self._receive(startup_work_deadline)
             if guard != {'kind': 'guard-ready', 'version': 1} or type(guard.get('version')) is not int:
                 raise PreparationUnavailable('Preparation guard unavailable')
@@ -197,7 +207,7 @@ class InsightsPreparationRunner:
 
     def _read(self):
         try:
-            for _ in range(4):  # guard-ready, warm-ready, one result, EOF
+            for _ in range(self._MAX_REPLY_FRAMES):
                 raw = self._process.stdout.readline(MAX_FRAME_BYTES + 1)
                 if not raw:
                     self._frames.put_nowait(None)
@@ -284,6 +294,19 @@ class InsightsPreparationRunner:
         finally:
             self._ownership.release()
 
+    def _arm_deadline(self, work_deadline):
+        def watchdog():
+            if not self._finished.wait(max(0.0, work_deadline - monotonic())):
+                self._expired.set()
+                self._kill()
+
+        self._watchdog = Thread(target=watchdog, name='cp-insights-owner-watchdog', daemon=True)
+        self._watchdog.start()
+
+
+class InsightsPreparationRunner(_PrewarmedInsightsProcess):
+    """One actual preparation operation, never cold-spawned on admission."""
+
     def prepare(self, session_token, *, deadline):
         if (not isinstance(session_token, str) or len(session_token) > 4096
                 or not _valid_deadline(deadline, self.CLEANUP_SECONDS + 0.1)):
@@ -298,13 +321,7 @@ class InsightsPreparationRunner:
             self._used, self._ready = True, False
             work_deadline = deadline - self.CLEANUP_SECONDS
 
-            def watchdog():
-                if not self._finished.wait(max(0.0, work_deadline - monotonic())):
-                    self._expired.set()
-                    self._kill()
-
-            self._watchdog = Thread(target=watchdog, name='cp-insights-preparation-watchdog', daemon=True)
-            self._watchdog.start()
+            self._arm_deadline(work_deadline)
             attempted = True  # before any possible partial private-input write
             self._send(raw, work_deadline)
             reply = self._receive(work_deadline)

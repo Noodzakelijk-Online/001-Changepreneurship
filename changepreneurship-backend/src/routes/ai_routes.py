@@ -1095,6 +1095,19 @@ def get_insights_report():
                 'success': False,
                 'error': 'approval_token must be a string',
             }), 400
+        from src.services.insights_http_runtime import _is_pending_transport
+        if _is_pending_transport(current_app):
+            # This fixed internal transport has not yet integrated exact
+            # registered claims and final-disclosure assurance. Never enter
+            # legacy preparation, reservation, SDK, recovery or publication,
+            # even for a valid approved quote or an existing cache hit.
+            return jsonify({
+                'success': False,
+                'error': 'AI insights execution is not available through this transport yet.',
+                'error_code': 'AI_EXECUTION_CONTROL_UNAVAILABLE',
+                'retryable': False,
+                'credits_charged': False,
+            }), 503
         service = InsightsReportService()
         assessment_data = collect_assessment_data(user.id)
         ai_confidence = _insights_confidence(assessment_data)
