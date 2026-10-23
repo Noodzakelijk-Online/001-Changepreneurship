@@ -7,6 +7,14 @@ These are outstanding gates, not passing checks or a corrupted-lockfile finding.
 No install, build, browser, cleanup or package-manager update occurred in that
 read-only refresh.
 
+The subsequently approved bounded frontend phase remains unstarted because the
+fresh disk preflight is below its 4 GiB floor; the 2 GiB free-RAM floor was met
+at that measurement. Approval does not waive either resource gate or imply a
+passing install/build. The [business-plan correction](verification/2026-10-23-business-plan-readiness.md)
+aligns dated evidence, bilingual public entry, source provenance and the manual
+promotion gate. Native document readback proves only those scoped edits and
+structure preservation, not runtime, financial-workbook or rendered acceptance.
+
 The [action-review presentation checkpoint](verification/2026-10-23-action-review-presentation.md)
 retains an 8-failure Node handler/source RED and a 3-failure native serializer
 RED. Nullable UTC deadlines, advisory expiry/team checks, full-review routing,

@@ -68,16 +68,39 @@ check is not frozen-install or application-graph acceptance.
 
 Fresh filesystem checks still find no usable direct package entry points for
 React, React DOM, Vite, ESLint or Zod in the current frontend `node_modules`.
-Existing partial metadata/files are not an installed dependency graph. The
-light-only restriction and insufficient host headroom preclude the full local
-install/build/browser gate now. A bounded frontend-phase decision was requested;
-no install, app build/server/browser, cleanup or dependency download was started.
-Retained data, backup/source artifacts and other projects are unchanged.
+Existing partial metadata/files are not an installed dependency graph. Robert
+subsequently approved the bounded frontend phase: portable pnpm 12.15.0,
+consistent manager/lockfile update, installation, audit, tests, lint and build
+in a temporary test directory. The full phase requires at least 4 GiB free
+disk and 2 GiB free RAM, one workload, at most 1 GiB RAM/one CPU/30 minutes,
+with no system installation/global PATH change, production data, app server,
+browser, deployment or main merge. The fresh preflight found 931332096 free
+disk bytes (below 4294967296 required) and 2253074432 free RAM bytes (above
+2147483648 required). Missing approval is no longer the blocker; disk is.
+No frontend install/build or dependency download started, and the limits were
+not lowered. Retained data and backup/source artifacts are unchanged.
 
 The full 17-message/44-component/13-foundation product/site/plan/workbook/hub
 assignment and all production/promotion gates remain open. The 486 native and
 59 Node selected results below remain dated scoped evidence, not substitutes
 for the missing full environment and acceptance. Maintenance stays PAUSED.
+
+## Business-plan readiness and governance alignment — 2026-10-23
+
+The [scoped alignment checkpoint](verification/2026-10-23-business-plan-readiness.md)
+updates ten paragraphs in the existing Google business plan, with a revision
+guard and native readback. Public English/Dutch entry is the owner-selected
+requirement, not an English-only launch option. Earlier frontend/browser
+evidence is dated rather than presented as current-candidate acceptance;
+the source inventory and historical migration count remain dated records.
+The quality table now uses the documented manual promotion gate rather than
+claiming enforced branch protection. Product-source provenance distinguishes
+the application revision, feature head, inspection and main, without refreshing
+market/financial/legal evidence or implying release/deployment approval.
+The exact text projection matches the twelve intended text replacements:
+1081 native paragraphs, twelve table structures, paragraph styles, existing
+hyperlinks and native controls are preserved. No workbook or permission edit,
+rendered page-fit acceptance, new runtime test or main/inspection update.
 
 ## Previous development checkpoint: action review presentation — 2026-10-23
 
