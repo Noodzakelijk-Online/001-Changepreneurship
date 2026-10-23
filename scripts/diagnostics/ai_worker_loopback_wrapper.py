@@ -11,8 +11,9 @@ import sys
 import time
 
 
-def main():
-    worker, parent, port, mode, marker = sys.argv[1:]
+def _install_transport(port, mode, marker):
+    # Production imports the SDK only after its genuine guard, ready ACK,
+    # received frame and validation. Keep test transport setup at that seam.
     import httpx
 
     real_client, real_transport = httpx.Client, httpx.HTTPTransport
@@ -52,6 +53,10 @@ def main():
             return real_resolver(host, *args, **kwargs)
 
         socket.getaddrinfo = blocked_resolver
+
+
+def main():
+    worker, parent, port, mode, marker = sys.argv[1:]
     if mode == 'no-read':
         # A controlled IPC consumer that stops before reading a large frame.
         # This case proves pipe cleanup, not OS guard or SDK acceptance.
@@ -61,7 +66,19 @@ def main():
         return 0
     sys.argv = [worker, parent]
     functions = runpy.run_path(worker, run_name='cp_native_worker_under_test')
-    code = functions['main']()
+    worker_main = functions['main']
+    live = worker_main.__globals__  # run_path's returned dict may be a copy
+    validate = live['validate_frame']
+
+    def validated_transport(frame):
+        result = validate(frame)  # invalid/absent input never imports HTTPX
+        _install_transport(port, mode, marker)
+        return result
+
+    live['validate_frame'] = validated_transport
+    if worker_main.__globals__['validate_frame'] is not validated_transport:
+        raise RuntimeError('Offline transport hook is unconfirmed')
+    code = worker_main()
     if mode == 'abnormal-exit':
         return 3
     if mode == 'extra-output':

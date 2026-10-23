@@ -1,7 +1,23 @@
 # Acceptance Tests
 
-The [registered HTTP fixture-order checkpoint](verification/2026-10-23-registered-http-fixture-order.md)
-records a test-only twelve-mode cold-order regression and61 startup checks.
+The [offline SDK frame-order checkpoint](verification/2026-10-23-sdk-loopback-frame-order.md)
+records64 startup/boundary passes and20 native SDK methods plus3 subtests with
+the complete external harness. An initial10 native failures are preserved,
+including9 missing target markers within the original budget and1 missing
+unchanged harness sibling. These final passes do not prove timing reliability.
+The test-only wrapper now preserves genuine guard/ready/validated-input order
+before offline transport installation. Actual registered HTTP is6 pass/3
+constructor warmup failures; success/replay, backend loss and raw rebegin do
+not reach their intended assertions. Both ACK-loss cases, close mutation and
+Redis-lease-loss pass their actual markers. All3 whole-owner erasure modes
+pass: deletion remains incomplete while the original HTTP owner is alive,
+including after settlement/resolution; native exit/cleanup is then observed.
+This does not prove complete purge or remote cancellation. No earlier pass substitutes for missing final-source or release
+gates, and native HTTP/replay remains RED.
+
+The earlier [registered HTTP fixture-order checkpoint](verification/2026-10-23-registered-http-fixture-order.md)
+records a test-only twelve-mode cold-order regression and61 startup checks on
+that checkpoint's frozen source.
 Final native SDK/PG/Redis HTTP verification is4 pass/5 failures: four constructor
 warmup failures and settlement ACK-loss stopping at unknown execution before
 its intended marker. Both serial fixtures exit1 without OOM and stop PG cleanly.
@@ -12,7 +28,7 @@ authority assertions and all original budgets remain. Three whole-owner
 erasure modes remain unrun on final source; RAM is again below the unchanged
 native floor. The native HTTP gate is still RED; no release gate is waived.
 
-At the earlier [HTTP SDK startup-isolation checkpoint](verification/2026-10-23-http-sdk-startup-isolation.md), the record
+The earlier [HTTP SDK startup-isolation checkpoint](verification/2026-10-23-http-sdk-startup-isolation.md)
 records292 scoped passes,10 actual offline-SDK transport passes and an uninstrumented full-HTTP constructor pass at
 8.820s on final bytes within the original10s/512MiB/one-CPU limits, cleanup confirmed/no OOM.
 Every model module remains loaded; SDK import is deferred only in the legacy
@@ -21,8 +37,9 @@ authentication/uncertainty/approval cases also pass; the prior scalar warmup
 failure's cause remains unestablished. Actual registered HTTP runs after RAM
 recovers above its original floor:2 fault-mode passes/1 success-case warmup
 failure. At that checkpoint the new-process approval replay was not reached.
-The latest entry above supersedes that replay result, not the historical
-failure. All complete release gates remain open, not waived.
+The subsequent registered-fixture-order checkpoint reached replay on its own
+source; the newest entry records the current-source gap. Neither erases the
+historical failure. All complete release gates remain open, not waived.
 
 The [approval-consumption checkpoint](verification/2026-10-23-insights-approval-consumption.md)
 records245 final SQLite/offline-SDK passes and6 actual PostgreSQL passes, with

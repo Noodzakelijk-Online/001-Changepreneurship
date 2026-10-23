@@ -1,5 +1,9 @@
 # Registered HTTP fixture ordering — development checkpoint, 2026-10-23
 
+The subsequent [offline SDK frame-order checkpoint](2026-10-23-sdk-loopback-frame-order.md)
+retains these failures and records further test-fidelity work and newer exact-
+source verification. Results below describe this checkpoint's frozen source.
+
 Parent: `15f3c16f248d98f74ca5033e169939daaba3c3c4`, draft PR136 to inspection.
 This is test-fidelity/verification work, not a production executor change,
 activation or complete release acceptance. The recovered17-message and

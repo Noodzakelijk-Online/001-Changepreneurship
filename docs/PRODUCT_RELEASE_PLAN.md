@@ -31,7 +31,24 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: registered HTTP test fidelity — 2026-10-23
+## Development checkpoint: offline SDK frame-order fidelity — 2026-10-23
+
+The [SDK test-fidelity checkpoint](verification/2026-10-23-sdk-loopback-frame-order.md)
+preserves production's genuine guard/ready/validated-input sequence before
+installing the unchanged offline HTTPX transport. Three regressions go RED/
+GREEN;64 startup checks pass. The complete native harness passes20 methods
+plus3 subtests. Initial timing/missing-file failures remain recorded; no robust
+timing or production acceptance is inferred. Registered HTTP on this exact
+source is6 pass/3 constructor warmup failures; success/replay, backend loss and
+raw rebegin remain RED before their markers. Both ACK-loss cases and the other
+two batch-B modes pass their intended markers. Whole-owner erasure passes3/3:
+no completed deletion while the original HTTP owner is alive, including after
+resolution; original exit/cleanup then confirmed. Complete purge/remote erasure
+is not inferred.
+Main/inspection and all original limits stay
+unchanged; the full recovered scope and release gates remain active.
+
+## Previous development checkpoint: registered HTTP test fidelity — 2026-10-23
 
 The [fixture-order checkpoint](verification/2026-10-23-registered-http-fixture-order.md)
 removes common test-only ORM work before the genuine production guard ACK,

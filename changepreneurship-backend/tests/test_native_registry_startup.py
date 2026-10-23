@@ -1,5 +1,6 @@
 """Split startup ownership and protocol checks; no database or provider access."""
 import os
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,26 @@ import pytest
 
 from src.services import owner_http_registry_runtime as outer
 from src.services.insights_preparation_runtime import _PrewarmedInsightsProcess, PreparationUnavailable
+
+
+@pytest.mark.parametrize('variant', ['valid', 'invalid', 'empty'])
+def test_offline_sdk_wrapper_preserves_actual_guard_and_frame_import_order(variant):
+    fixture = Path(__file__).parent / 'fixtures/native_loopback_order_probe.py'
+    request = {'model': 'synthetic-native',
+        'messages': [{'role': 'user', 'content': 'synthetic-private-content'}],
+        'response_format': {'type': 'json_object'}, 'temperature': 0.2,
+        'max_tokens': 16, 'timeout': 4}
+    payload = b'CP-AI-1\n'
+    if variant != 'empty':
+        frame = {'api_key': 'synthetic-native-worker-only', 'request': request,
+            'remaining_seconds': 4} if variant == 'valid' else {}
+        payload += json.dumps(frame).encode('ascii') + b'\n'
+    environment = {key: os.environ[key] for key in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP')
+        if key in os.environ}
+    result = subprocess.run([sys.executable, '-I', '-B', str(fixture), variant],
+        input=payload, capture_output=True, env=environment, timeout=10)
+    assert result.returncode == 0, result.stderr.decode('utf-8', errors='replace')
+    assert json.dumps({'loopback_order_confirmed': variant}).encode('ascii') in result.stdout
 
 
 class _Idle(_PrewarmedInsightsProcess):
