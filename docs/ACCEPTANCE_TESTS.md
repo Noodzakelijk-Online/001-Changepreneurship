@@ -1,5 +1,14 @@
 # Acceptance Tests
 
+The [privacy localization checkpoint](verification/2026-10-23-privacy-localization.md)
+records97 targeted passes and a full Node26.12.1 result of948 passes/1 absent-
+Vite-graph failure. Both privacy pages now localize visible source copy; recovery
+translation must preserve all original authority/ownership/cooldown semantics.
+Exports cannot claim a saved browser download; local token removal cannot claim
+provider-side revocation; a saved receipt cannot claim the current account was
+deleted. Actual desktop/mobile language-switch, error/recovery/owner-switch and
+download checks, lint/build and the full release gate remain required.
+
 The [2026-10-23 private execution-status checkpoint](verification/2026-10-23-private-execution-status.md)
 records82 scoped backend passes and a native frontend run with918 passes/1 missing-
 dependency failure. Read-only status must never authorize deletion/retry/refund or

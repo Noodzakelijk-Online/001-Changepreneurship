@@ -31,7 +31,26 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Private execution status and waiting UX checkpoint — 2026-10-23
+## Privacy localization and evidence-accurate copy — 2026-10-23
+
+The [localization checkpoint](verification/2026-10-23-privacy-localization.md)
+adds complete visible-source NL/EN copy for privacy and deletion-receipt pages,
+with whitelisted recovery messages, safe unknown/error defaults, locale-aware
+dates and preserved confirmation/cooldown/operation semantics. Export no longer
+promises every field or a saved browser download; local connection removal does
+not promise provider-side revocation. A stored receipt is historical browser
+evidence, not a statement about any currently signed-in account.
+
+97 scoped checks pass. The full serial Node26.12.1 selection is949 tests:948 pass,
+1 absent-Vite-graph failure, still red. Nine changed JS/JSX files pass syntax/
+literal-copy checks, not lint/build/browser acceptance. Robert approved the
+portable26.12.1 Node patch; official SHA256 and Valid OpenJS Authenticode match.
+No frontend graph/browser installation, backend/schema/retained-data mutation,
+main/inspection promotion, deployment or maintenance reactivation occurred.
+Source-level privacy localization is implemented; rendered, linguistic/legal
+acceptance and all other full recovered product/release gates remain open.
+
+## Previous: private execution status and waiting UX checkpoint — 2026-10-23
 
 The [private-status checkpoint](verification/2026-10-23-private-execution-status.md)
 adds exact-owner/session-rechecked, no-store runtime observations and authoritative

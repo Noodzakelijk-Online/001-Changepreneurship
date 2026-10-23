@@ -67,7 +67,7 @@ test('both pages consume metadata and discard stale connection-list responses', 
   assert.match(connectedPageSource, /loadConnections\(failedPage \?\? page\)/)
   assert.match(connectedPageSource, /setConnections\(prev => prev\.filter\(connection => connection\.id !== id\)\)/)
   assert.doesNotMatch(connectedPageSource, /loadSequence\.current = requestSequence\s+setPage\(requestedPage\)/)
-  assert.match(privacyPageSource, /aria-label="Connected accounts pagination"/)
+  assert.match(privacyPageSource, /aria-label=\{t\('privacy\.connections\.pagination'\)\}/)
   assert.match(privacyPageSource, /loadConnections\(failedConnectionsPage \?\? connectionsPage\)/)
   assert.doesNotMatch(privacyPageSource, /connectionsLoadSequence\.current = requestSequence\s+setConnectionsPage\(requestedPage\)/)
 })
