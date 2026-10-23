@@ -1128,6 +1128,29 @@ def sync_from_venture_state():
         }
         title = _TITLE_MAP.get(canonical_type) or rationale[:100]
 
+        # Build once so ambiguity checks use the ordinary proposal-retry identity.
+        action_data = {
+            **scope_data,
+            'phase_id': phase_id,
+            'derived_from_venture_state': True,
+            'vs_action_type': action_type,
+            'journey_stage': state.get('journey_stage'),
+            'nra': nra,
+            'title': title,
+            'description': nra.get('description') or nra.get('message') or rationale,
+            'why_now': nra.get('why_now') or nra.get('reason') or rationale,
+            'expected_effect': nra.get('expected_effect') or nra.get('expected_outcome'),
+            'url': nra.get('url'),
+            'priority': nra.get('priority'),
+            'recommended_mode': state.get('recommended_mode') or nra.get('recommended_mode'),
+            'mode_label': state.get('mode_label'),
+            'graduation_status': state.get('graduation_status'),
+            'phase7_decision': state.get('phase7_decision'),
+            'next_30_60_90': state.get('next_30_60_90'),
+            'evidence_basis': state.get('evidence_basis') or [],
+            'risk_basis': state.get('risk_basis') or [],
+        }
+
         # Serialize against ordinary proposals/approval/erasure on the owner,
         # then refresh the dependent action after its row lock is acquired.
         if not lock_user_rows_for_update([user.id]):
@@ -1147,6 +1170,24 @@ def sync_from_venture_state():
             if ActionVentureBinding.from_data(user.id, candidate.action_data).venture_id == binding.venture_id:
                 return _action_payload(candidate, created=False, stale_replaced=False,
                     renewal_blocked='WORKSPACE_REVIEW_REQUIRED')
+
+        execution_hold = _action_service.find_sync_execution_hold(
+            user.id, phase_id, canonical_type, binding.venture_id,
+        )
+        if execution_hold is not None:
+            return _action_payload(execution_hold, created=False, stale_replaced=False,
+                renewal_blocked='ACTION_RESOLUTION_REQUIRED',
+                source_refresh_required=bool(execution_hold.is_stale
+                    or execution_hold.source_version != source_version))
+
+        ambiguous_retry = _action_service.find_unresolved_delivery_retry(user.id, canonical_type, action_data)
+        if ambiguous_retry is not None:
+            if ActionVentureBinding.from_data(user.id, ambiguous_retry.action_data).venture_id != binding.venture_id:
+                raise ActionVentureBindingError()
+            return _action_payload(ambiguous_retry, created=False, stale_replaced=False,
+                renewal_blocked='AMBIGUOUS_DELIVERY_REQUIRES_RESOLUTION',
+                source_refresh_required=bool(ambiguous_retry.is_stale
+                    or ambiguous_retry.source_version != source_version))
 
         # Check for existing open action with same phase_id + canonical_type
         # REVIEWED is read-only legacy compatibility, never a newly created state.
@@ -1199,28 +1240,7 @@ def sync_from_venture_state():
                 stale_replaced = True
                 created = True
 
-        # Create the new canonical action
-        action_data = {
-            **scope_data,
-            'phase_id': phase_id,
-            'derived_from_venture_state': True,
-            'vs_action_type': action_type,
-            'journey_stage': state.get('journey_stage'),
-            'nra': nra,
-            'title': title,
-            'description': nra.get('description') or nra.get('message') or rationale,
-            'why_now': nra.get('why_now') or nra.get('reason') or rationale,
-            'expected_effect': nra.get('expected_effect') or nra.get('expected_outcome'),
-            'url': nra.get('url'),
-            'priority': nra.get('priority'),
-            'recommended_mode': state.get('recommended_mode') or nra.get('recommended_mode'),
-            'mode_label': state.get('mode_label'),
-            'graduation_status': state.get('graduation_status'),
-            'phase7_decision': state.get('phase7_decision'),
-            'next_30_60_90': state.get('next_30_60_90'),
-            'evidence_basis': state.get('evidence_basis') or [],
-            'risk_basis': state.get('risk_basis') or [],
-        }
+        # Create the new canonical action from the checked snapshot.
         new_action = UserAction(
             user_id=user.id,
             action_type=canonical_type,

@@ -317,6 +317,10 @@ class UserActionService:
         ).first()
         if action:
             return action
+        return cls._find_ambiguous_failure(query)
+
+    @staticmethod
+    def _find_ambiguous_failure(query) -> Optional[UserAction]:
         # An unresolved ambiguous send is a permanent safety stop until its
         # owner records a resolution. Do not cap this scan: overlooking an
         # older ambiguous attempt could permit the same external send again.
@@ -326,6 +330,40 @@ class UserActionService:
                 result.get('requires_manual_resolution') is True
                 or result.get('delivery_status') == 'AMBIGUOUS'
             ):
+                return action
+        return None
+
+    @classmethod
+    def find_unresolved_delivery_retry(cls, user_id: int, action_type: str, action_data: dict) -> Optional[UserAction]:
+        """Exact retry identity only; caller holds the stable owner lock."""
+        query = cls._retry_query(user_id, action_type, action_data).populate_existing().with_for_update()
+        action = cls._find_ambiguous_failure(query)
+        if action is not None:
+            ActionVentureBinding.from_data(user_id, action.action_data).check_approval(action)
+        return action
+
+    @staticmethod
+    def find_sync_execution_hold(user_id: int, phase_id: Optional[str], action_type: str,
+                                 venture_id: Optional[int]) -> Optional[UserAction]:
+        """Protect requested/started work in this sync slot, not unrequested approval.
+
+        Caller holds the stable owner lock. This method performs no transition
+        or commit; it must not invent cancellation or abandon a manual handoff.
+        """
+        query = UserAction.query.filter(
+            UserAction.user_id == user_id,
+            UserAction.phase_id == phase_id,
+            UserAction.action_type == action_type,
+            or_(
+                UserAction.approval_status.in_(('EXECUTING', 'MANUAL_SEND_REQUIRED', 'QUEUED')),
+                and_(UserAction.approval_status == 'APPROVED', UserAction.queued_at.is_not(None)),
+            ),
+        ).order_by(UserAction.proposed_at.desc(), UserAction.id.desc()).populate_existing().with_for_update()
+        for action in query.yield_per(100):
+            # Validate recorded approval before using mutable payload scope to
+            # skip another venture or report a hold for the requested venture.
+            binding = ActionVentureBinding.from_data(user_id, action.action_data).check_approval(action)
+            if binding.venture_id == venture_id:
                 return action
         return None
 

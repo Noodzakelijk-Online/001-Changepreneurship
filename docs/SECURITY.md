@@ -45,6 +45,12 @@
   cross-venture action is retired just because another venture is synchronized.
   No backfill, global uniqueness or PostgreSQL concurrency proof is claimed; see
   the [renewal checkpoint](verification/2026-10-23-action-proposal-renewal.md).
+- State sync must not auto-retire or duplicate requested/started work or lose
+  manual confirmation when inputs change. Unrequested approval still becomes
+  stale before new execution. Ambiguous FAILED holds retain exact retry identity,
+  not an unapproved phase-wide prohibition on different payloads. Approval-time
+  venture evidence is checked without inventing missing legacy authorization;
+  see the [execution-hold checkpoint](verification/2026-10-23-sync-execution-holds.md).
 - SMTP child cleanup shares a bounded termination grace. Abnormal/uncertain
   exit avoids shared Event locks and preserves an ambiguous PENDING receipt,
   blocking duplicate dispatch until reconciled; see the

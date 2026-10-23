@@ -1,5 +1,14 @@
 # Acceptance Tests
 
+The [state-sync execution-hold checkpoint](verification/2026-10-23-sync-execution-holds.md)
+retains actual started/queued/manual/ambiguous retry failures and a full-file
+timeout as non-pass. Explicit manual completion/cancellation and unrequested
+approval invalidation have separate controls. Approval-time provenance conflicts
+fail closed. Final serial groups pass 61/144/42/41/48/55/90: 481 distinct selected
+JUnit identities, zero failures/errors/skips/OOM/cgroup events. Datetime warnings
+remain. Synthetic recommendation inputs and seeded worker statuses are not
+full state recomputation, PostgreSQL concurrency or full product acceptance.
+
 The [canonical renewal checkpoint](verification/2026-10-23-action-proposal-renewal.md)
 retains actual 7/9/12-case REDs, a separate reproduced legacy workspace bypass,
 five mixed-history review failures, six cross-venture sync failures, and the

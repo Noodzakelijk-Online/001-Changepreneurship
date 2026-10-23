@@ -31,7 +31,25 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: canonical proposal renewal — 2026-10-23
+## Development checkpoint: state sync and unresolved execution — 2026-10-23
+
+The [execution-hold checkpoint](verification/2026-10-23-sync-execution-holds.md)
+reproduces replacement of started/queued work and loss of manual confirmation
+after changed inputs. State sync now distinguishes requested/started work from
+an unrequested approval, preserving the former for explicit resolution and
+retaining stale-and-replace for the latter. Exact ambiguous-delivery retry
+identity is not broadened to other payloads. Approval-time provenance conflicts
+fail closed. Final serial groups pass 61/144/42/41/48/55/90: 481 distinct selected
+cases, zero failures/errors/skips/OOM/cgroup events. The original full-file cap/
+REDs remain non-pass; the complementary partition preserves every earlier case.
+Datetime warnings, synthetic state inputs and seeded worker statuses remain
+explicit limitations, not full state recomputation or PostgreSQL race evidence.
+Frontend review found expiry/hold presentation gaps; no rendered/UI acceptance
+is claimed. All 17 recovered messages, 44 components, 13 foundations and full
+site/plan/workbook/hub and production gates remain in force. No main/inspection,
+deployment, retained-data or paused-automation change.
+
+## Previous development checkpoint: canonical proposal renewal — 2026-10-23
 
 The [renewal checkpoint](verification/2026-10-23-action-proposal-renewal.md)
 reproduces expired-proposal retry traps, missing writer deadlines, journey reuse,

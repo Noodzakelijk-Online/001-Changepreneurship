@@ -306,7 +306,19 @@ def test_expired_pending_proposal_cannot_hide_unresolved_ambiguous_delivery(app,
 def test_new_canonical_writers_record_existing_pending_review_deadline(app, client, monkeypatch, writer):
     with app.app_context():
         owner, headers = _scope()
-    started = datetime.now(UTC).replace(tzinfo=None)
+    instant = datetime(2026, 10, 23, 12, 0, tzinfo=UTC)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz) if tz is not None else instant.replace(tzinfo=None)
+
+        @classmethod
+        def utcnow(cls):
+            return instant.replace(tzinfo=None)
+
+    monkeypatch.setattr('src.services.user_action_service.datetime', FixedClock)
+    monkeypatch.setattr('src.utils.action_loop.datetime', FixedClock)
     if writer == 'state_sync':
         monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(11))
         response = client.post('/api/v1/actions/sync-from-state', headers=headers)
@@ -320,7 +332,7 @@ def test_new_canonical_writers_record_existing_pending_review_deadline(app, clie
     with app.app_context():
         action = db.session.get(UserAction, action_id)
         assert action.expires_at is not None
-        assert started + timedelta(hours=72) <= action.expires_at <= datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=72)
+        assert action.expires_at == instant.replace(tzinfo=None) + timedelta(hours=72)
 
 
 @pytest.mark.parametrize('old_state', ['expired_pending', 'explicit_stale'])
@@ -510,7 +522,7 @@ def test_state_sync_resolves_workspace_scope_before_creating_personal_work(app, 
             assert fresh.action_data['venture_id'] == 11
 
 
-@pytest.mark.parametrize('status', ['PROPOSED', 'APPROVED', 'MANUAL_SEND_REQUIRED'])
+@pytest.mark.parametrize('status', ['PROPOSED', 'APPROVED', 'MANUAL_SEND_REQUIRED', 'EXECUTING', 'QUEUED'])
 @pytest.mark.parametrize('workspace_scoped', [False, True])
 def test_state_sync_preserves_other_venture_action_in_every_scope(app, client, monkeypatch, status, workspace_scoped):
     with app.app_context():
@@ -544,6 +556,227 @@ def test_state_sync_preserves_other_venture_action_in_every_scope(app, client, m
     with app.app_context():
         assert db.session.get(UserAction, first['id']).to_dict() == before
         assert UserAction.query.count() == 2
+
+
+@pytest.mark.parametrize('status', ['EXECUTING', 'MANUAL_SEND_REQUIRED', 'APPROVED', 'QUEUED'])
+@pytest.mark.parametrize('newer_pending', [False, True])
+def test_state_sync_does_not_replace_started_work_when_inputs_change(app, client, monkeypatch, status, newer_pending):
+    with app.app_context():
+        _owner, headers = _scope()
+    state = [_state(11)]
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: state[0])
+    first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    with app.app_context():
+        old = db.session.get(UserAction, first['id'])
+        old.approval_status = status
+        old.approved_at = datetime.now(UTC).replace(tzinfo=None)
+        old.queued_at = datetime.now(UTC).replace(tzinfo=None) if status in {'APPROVED', 'QUEUED'} else None
+        old.execution_started_at = datetime.now(UTC).replace(tzinfo=None)
+        old.result_data = {'artifact_type': 'MANUAL_EXECUTION_REQUIRED' if status == 'MANUAL_SEND_REQUIRED'
+            else 'ACTION_EXECUTION_IN_PROGRESS'}
+        db.session.commit()
+        before = old.to_dict()
+        if newer_pending:
+            duplicate = _raw_action(old.user_id, dict(old.action_data), status='PROPOSED', action_type=old.action_type)
+            duplicate.phase_id, duplicate.source_version = old.phase_id, old.source_version
+            db.session.commit()
+            duplicate_id, duplicate_before = duplicate.id, duplicate.to_dict()
+    state[0] = {**_state(11), 'source_version': {'inputs_hash': 'changed-after-work-started'}}
+    response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert response.status_code == 200
+    assert response.get_json()['action']['id'] == first['id']
+    assert response.get_json()['created'] is False
+    assert response.get_json()['stale_replaced'] is False
+    assert response.get_json()['renewal_blocked'] == 'ACTION_RESOLUTION_REQUIRED'
+    assert response.get_json()['source_refresh_required'] is True
+    with app.app_context():
+        assert UserAction.query.count() == (2 if newer_pending else 1)
+        assert db.session.get(UserAction, first['id']).to_dict() == before
+        if newer_pending:
+            assert db.session.get(UserAction, duplicate_id).to_dict() == duplicate_before
+
+
+@pytest.mark.parametrize('inputs_changed', [False, True])
+def test_state_sync_preserves_real_manual_confirmation_after_input_change(app, client, monkeypatch, inputs_changed):
+    with app.app_context():
+        _owner, headers = _scope()
+    state = [_state(11)]
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: state[0])
+    first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    action_id = first['id']
+    assert client.post(f'/api/v1/actions/{action_id}/approve', headers=headers).status_code == 200
+    manual = client.post(f'/api/v1/actions/{action_id}/execute', headers=headers)
+    assert manual.status_code == 200
+    assert manual.get_json()['action']['approval_status'] == 'MANUAL_SEND_REQUIRED'
+    if inputs_changed:
+        state[0] = {**_state(11), 'source_version': {'inputs_hash': 'changed-during-manual-work'}}
+    client.post('/api/v1/actions/sync-from-state', headers=headers)
+    confirmed = client.post(f'/api/v1/actions/{action_id}/confirm-manual-execution', headers=headers,
+        json={'confirmation': True, 'notes': 'Synthetic manual work completed'})
+    assert confirmed.status_code == 200
+    assert confirmed.get_json()['action']['approval_status'] == 'EXECUTED'
+    assert confirmed.get_json()['action']['action_data'] == first['action_data']
+    assert confirmed.get_json()['action']['source_version'] == first['source_version']
+    with app.app_context():
+        assert UserAction.query.count() == 1
+
+
+def test_state_sync_still_refreshes_approval_without_execution_request(app, client, monkeypatch):
+    with app.app_context():
+        _owner, headers = _scope()
+    state = [_state(11)]
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: state[0])
+    first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    assert client.post(f"/api/v1/actions/{first['id']}/approve", headers=headers).status_code == 200
+    state[0] = {**_state(11), 'source_version': {'inputs_hash': 'changed-before-execution-request'}}
+    response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert response.status_code == 201
+    assert response.get_json()['action']['id'] != first['id']
+    with app.app_context():
+        old = db.session.get(UserAction, first['id'])
+        assert old.queued_at is None
+        assert old.approval_status == 'STALE'
+        assert old.is_stale is True
+        assert UserAction.query.count() == 2
+    denied = client.post(f"/api/v1/actions/{first['id']}/execute", headers=headers)
+    assert denied.status_code == 409
+    assert denied.get_json()['error_code'] == 'ACTION_STALE'
+
+
+@pytest.mark.parametrize('changed_payload', [False, True])
+@pytest.mark.parametrize('newer_pending', [False, True])
+def test_state_sync_respects_exact_ambiguous_delivery_identity(app, client, monkeypatch, changed_payload, newer_pending):
+    with app.app_context():
+        _owner, headers = _scope()
+    state = [_state(11)]
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: state[0])
+    first = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    with app.app_context():
+        old = db.session.get(UserAction, first['id'])
+        old.approval_status = 'FAILED'
+        old.result_data = {'delivery_status': 'AMBIGUOUS', 'requires_manual_resolution': True}
+        db.session.commit()
+        before = old.to_dict()
+        if newer_pending:
+            duplicate = _raw_action(old.user_id, dict(old.action_data), status='PROPOSED', action_type=old.action_type)
+            duplicate.phase_id, duplicate.source_version = old.phase_id, old.source_version
+            db.session.commit()
+            duplicate_id, duplicate_before = duplicate.id, duplicate.to_dict()
+    state[0] = {**_state(11), 'source_version': {'inputs_hash': 'changed-after-uncertain-result'}}
+    if changed_payload:
+        state[0]['next_required_action'] = {**state[0]['next_required_action'], 'message': 'Different scoped work'}
+    response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert response.status_code == (201 if changed_payload else 200)
+    if changed_payload:
+        assert response.get_json()['action']['id'] != first['id']
+    else:
+        assert response.get_json()['action']['id'] == first['id']
+        assert response.get_json()['renewal_blocked'] == 'AMBIGUOUS_DELIVERY_REQUIRES_RESOLUTION'
+    with app.app_context():
+        assert db.session.get(UserAction, first['id']).to_dict() == before
+        assert UserAction.query.count() == (2 if changed_payload else 1) + int(newer_pending)
+        if newer_pending and not changed_payload:
+            assert db.session.get(UserAction, duplicate_id).to_dict() == duplicate_before
+
+
+@pytest.mark.parametrize('different_scope', ['owner', 'phase', 'action_type'])
+def test_state_sync_execution_hold_does_not_cross_scope(app, client, monkeypatch, different_scope):
+    with app.app_context():
+        owner, headers = _scope()
+        other = User.query.filter_by(username='binding-other').one()
+        action = _raw_action(other.id if different_scope == 'owner' else owner,
+            {'venture_id': 33 if different_scope == 'owner' else 11}, status='EXECUTING',
+            action_type='RESOLVE_BLOCKER' if different_scope == 'action_type' else 'CONTINUE_PHASE')
+        action.phase_id = '3' if different_scope == 'phase' else '2'
+        db.session.commit()
+        old_id, before = action.id, action.to_dict()
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(11))
+    response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert response.status_code == 201
+    assert response.get_json()['action']['id'] != old_id
+    with app.app_context():
+        assert db.session.get(UserAction, old_id).to_dict() == before
+        assert UserAction.query.count() == 2
+
+
+def test_state_sync_renews_after_explicit_manual_cancellation(app, client, monkeypatch):
+    with app.app_context():
+        _owner, headers = _scope()
+    state = [_state(11)]
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: state[0])
+    old = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']
+    old_id = old['id']
+    assert client.post(f'/api/v1/actions/{old_id}/approve', headers=headers).status_code == 200
+    assert client.post(f'/api/v1/actions/{old_id}/execute', headers=headers).status_code == 200
+    state[0] = {**_state(11), 'source_version': {'inputs_hash': 'changed-before-explicit-cancel'}}
+    held = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert held.status_code == 200
+    assert held.get_json()['renewal_blocked'] == 'ACTION_RESOLUTION_REQUIRED'
+    assert client.post(f'/api/v1/actions/{old_id}/cancel', headers=headers,
+        json={'reason': 'Explicit synthetic decision'}).status_code == 200
+    with app.app_context():
+        cancelled = db.session.get(UserAction, old_id).to_dict()
+        assert cancelled['approval_status'] == 'CANCELLED'
+    fresh = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert fresh.status_code == 201
+    assert fresh.get_json()['action']['id'] != old_id
+    with app.app_context():
+        assert db.session.get(UserAction, old_id).to_dict() == cancelled
+        assert UserAction.query.count() == 2
+
+
+@pytest.mark.parametrize('status', ['EXECUTING', 'MANUAL_SEND_REQUIRED', 'APPROVED', 'QUEUED'])
+@pytest.mark.parametrize('scope_case', ['original_venture', 'rewritten_venture', 'malformed_approval'])
+def test_state_sync_execution_hold_validates_approval_time_scope(app, client, monkeypatch, status, scope_case):
+    with app.app_context():
+        _owner, headers = _scope()
+    requested = [11]
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(requested[0]))
+    old_id = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']['id']
+    assert client.post(f'/api/v1/actions/{old_id}/approve', headers=headers).status_code == 200
+    with app.app_context():
+        old = db.session.get(UserAction, old_id)
+        old.approval_status = status
+        old.queued_at = datetime.now(UTC).replace(tzinfo=None) if status in {'APPROVED', 'QUEUED'} else None
+        if scope_case == 'malformed_approval':
+            old.audit_trail = [dict(event, data={**event['data'], 'venture_binding': None})
+                if event.get('event') == 'APPROVED' else event for event in old.audit_trail]
+        else:
+            old.action_data = {**old.action_data, 'venture_id': 22}
+            old.content_hash = UserAction.compute_content_hash(old.action_type, old.action_data)
+        db.session.commit()
+        before = old.to_dict()
+    requested[0] = 22 if scope_case == 'rewritten_venture' else 11
+    response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert response.status_code == 409
+    assert response.get_json()['error_code'] == 'ACTION_VENTURE_BINDING_INVALID'
+    with app.app_context():
+        assert UserAction.query.count() == 1
+        assert db.session.get(UserAction, old_id).to_dict() == before
+
+
+@pytest.mark.parametrize('approval_case', ['contradicting', 'malformed'])
+def test_state_sync_ambiguous_retry_validates_approval_time_scope(app, client, monkeypatch, approval_case):
+    with app.app_context():
+        _owner, headers = _scope()
+    monkeypatch.setattr(VentureStateService, 'get_or_compute', lambda *_args: _state(11))
+    old_id = client.post('/api/v1/actions/sync-from-state', headers=headers).get_json()['action']['id']
+    assert client.post(f'/api/v1/actions/{old_id}/approve', headers=headers).status_code == 200
+    with app.app_context():
+        old = db.session.get(UserAction, old_id)
+        old.approval_status = 'FAILED'
+        old.result_data = {'delivery_status': 'AMBIGUOUS', 'requires_manual_resolution': True}
+        binding = {'version': 1, 'venture_id': 22, 'mvp_venture_id': None} if approval_case == 'contradicting' else None
+        old.audit_trail = [dict(event, data={**event['data'], 'venture_binding': binding})
+            if event.get('event') == 'APPROVED' else event for event in old.audit_trail]
+        db.session.commit()
+        before = old.to_dict()
+    response = client.post('/api/v1/actions/sync-from-state', headers=headers)
+    assert response.status_code == 409
+    assert response.get_json()['error_code'] == 'ACTION_VENTURE_BINDING_INVALID'
+    with app.app_context():
+        assert UserAction.query.count() == 1
+        assert db.session.get(UserAction, old_id).to_dict() == before
 
 
 def test_state_sync_replacement_failure_preserves_previous_action_transactionally(app, client, monkeypatch):
