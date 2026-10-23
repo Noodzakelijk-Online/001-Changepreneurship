@@ -42,7 +42,7 @@ including legacy REVIEWED records and older holds hidden by personal duplicates;
 responses identify the hold. Direct owner approval cannot bypass it. Sync
 retirement/replacement are atomic, without confusing elapsed review with changed
 input. Both sync scans resolve venture scope before reuse or mutation, preserving
-other ventures' work. Read-only review found reproduced governance and
+other ventures' action records. Read-only review found reproduced governance and
 cross-venture regressions, not only source claims.
 Final serial groups pass 168/42/41/48/55/90 cases: 444 distinct case-sensitive
 JUnit identities, zero failures/errors/skips/OOM/cap events. Existing datetime

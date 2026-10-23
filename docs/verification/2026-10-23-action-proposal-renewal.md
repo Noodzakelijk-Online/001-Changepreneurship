@@ -141,6 +141,11 @@ bound inputs before/after execution. This is not the full regression suite.
 Publication preflight uses the restored, hash-verified Gitleaks 8.30.1 with
 terminating shell errors and an explicit executable existence check. The staged
 diff scan passes with no leaks; this is not a whole-history secret scan.
+Read-only final QA independently verified all six final receipt pairs, the
+444 case-sensitive identities, reported timings/warnings/peaks and terminal
+fixture states. It ran no tests or services. The repair/test commit is
+`dcd826588929870f88435e0e74fc6072e1197ef1`; a following documentation-only
+precision update does not change the tested application or test sources.
 
 The unchanged native fixture uses cached-image Python 3.15.1/pytest 9.1.1 plus
 eight attested SQLAlchemy 2.1.6 native modules, not a new canonical install/build.
