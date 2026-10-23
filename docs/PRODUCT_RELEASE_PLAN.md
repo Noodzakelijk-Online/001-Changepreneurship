@@ -214,6 +214,34 @@ waiting API/NL+EN UI and the complete release/operator gates remain open. The
 full 44-component/13-foundation scope, main/inspection refs, retained data and
 explicitly paused version heartbeat are unchanged.
 
+## Owned insights preparation prerequisite — 2026-10-23
+
+The [owned preparation checkpoint](verification/2026-10-23-owned-insights-preparation.md)
+reproduces a real session-authentication table lock escaping an operation budget,
+then moves actual authentication/consent, assessment/context, fenced cache probe
+and quote preparation into one prewarmed guarded process. Private configuration
+follows OS-guard readiness; request admission does not cold-spawn or replay.
+Strict bounded semantic IPC, canonical rational parsing, finite JSON, immutable
+explicit-status outcomes and observed cleanup preserve uncertainty instead of
+inventing success. No SDK generation, reservation, settlement or publication
+is performed by this phase; canonical context may persist its snapshot.
+
+Final frozen-source verification passes **118 focused checks**: 9 actual PG
+preparation, 12 Linux protocol, 62 publication/PG, 13 registered native/PG
+controller, 10 genuine SDK/offline transport and 12 Windows protocol cases.
+Four two-second-budget stalls stop locally in approximately 1.52 seconds;
+startup is outside admission and OS/thread scheduling limits still apply.
+All workloads were serial, final fixture exit0/OOMfalse, PG gracefully stopped.
+Source/log hashes, retained REDs, warnings and precise limits are in the checkpoint.
+
+The new phase is HTTP-unactivated; manual Flask request context does not run
+middleware/rate-limiter hooks. Whole-route authentication/limiter/context/credit/
+SDK/settlement/publication/disclosure budgets, post-fork worker lifecycle and
+bounded admission still need integration. The honest pending API/NL+EN UI,
+erasure-completion journey and complete release/operator gates remain open.
+Full 44-component/13-foundation scope, main/inspection refs, retained data and
+the explicitly paused daily version heartbeat are unchanged.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted
