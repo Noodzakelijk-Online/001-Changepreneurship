@@ -105,6 +105,27 @@ def _read_frames(stream, frames, invalid, stopped):
         stopped.set()
 
 
+def _join_owned_threads(threads, deadline):
+    """Best effort for every owned thread, including refused Thread.start().
+
+    Public Thread.ident remains set after exit; None plus not-alive identifies
+    a never-started object with no running pipe owner to join. Other join
+    failures remain unconfirmed but cannot skip the remaining cleanup steps.
+    """
+    confirmed = True
+    for thread in threads:
+        if thread is None:
+            continue
+        try:
+            if thread.ident is not None or thread.is_alive():
+                thread.join(max(0.0, deadline - monotonic()))
+        except Exception:
+            confirmed = False
+        if thread.is_alive():
+            confirmed = False
+    return confirmed
+
+
 def run_groq_worker(request, api_key, *, deadline, admit, stop_requested, cleanup_seconds=1.0):
     """Run one bounded SDK child; callbacks receive the absolute work deadline.
 
@@ -260,11 +281,8 @@ def run_groq_worker(request, api_key, *, deadline, admit, stop_requested, cleanu
             except Exception:
                 exit_confirmed, cleanup_confirmed = False, False
         finished.set()
-        for thread in (watchdog, writer, reader):
-            if thread is not None:
-                thread.join(remaining())
-                if thread.is_alive():
-                    cleanup_confirmed = False
+        if not _join_owned_threads((watchdog, writer, reader), deadline):
+            cleanup_confirmed = False
         if job is not None:
             try:
                 job.close()

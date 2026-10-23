@@ -179,7 +179,27 @@ def record_execution_unknown(user_id, claim):
     return result
 
 
-def record_observed_local_exit(user_id, claim, provider_outcome):
+def execution_stop_requested(user_id, claim):
+    """Fresh, claim-bound control read; release all locks before SDK I/O.
+
+    Call through the bounded registry process, not an unbounded in-process
+    database callback. Exceptions are not evidence of revoked consent or exit.
+    """
+    with _owner_transaction(user_id):
+        execution = _claimed_execution(user_id, claim)
+        if (execution.local_exit_confirmed_at is not None
+                or execution.admission_state == 'DENIED'
+                or execution.stop_requested_at is not None
+                or not _consent_allows_admission(user_id)):
+            return True
+        reservation = CreditLedgerEntry.query.filter_by(
+            id=execution.reservation_id, user_id=user_id,
+        ).populate_existing().with_for_update().first()
+        return (not _raw_reservation(reservation)
+            or sha256(reservation.description.encode()).hexdigest() != execution.request_fingerprint)
+
+
+def record_observed_local_exit(user_id, claim, provider_outcome, *, input_attempted=None):
     """Trusted runtime hook after OS exit evidence; not a public evidence API.
 
     A local stop with UNKNOWN remote outcome is still financially unresolved.
@@ -188,11 +208,16 @@ def record_observed_local_exit(user_id, claim, provider_outcome):
     """
     if provider_outcome not in ('NOT_DISPATCHED', 'UNKNOWN', 'SUCCEEDED', 'REJECTED'):
         raise ValueError('Invalid provider disposition')
+    if input_attempted is not None and type(input_attempted) is not bool:
+        raise ValueError('Invalid input transmission evidence')
+    if ((provider_outcome == 'NOT_DISPATCHED' and input_attempted is True)
+            or (provider_outcome in ('SUCCEEDED', 'REJECTED') and input_attempted is False)):
+        raise ValueError('Disposition conflicts with input evidence')
     with _owner_transaction(user_id):
         execution = _claimed_execution(user_id, claim)
         if execution.local_exit_confirmed_at is None:
             admitted = execution.admission_state == 'ADMITTED'
-            if ((provider_outcome == 'NOT_DISPATCHED' and admitted)
+            if ((provider_outcome == 'NOT_DISPATCHED' and admitted and input_attempted is not False)
                     or (provider_outcome in ('SUCCEEDED', 'REJECTED') and not admitted)):
                 raise ValueError('Disposition conflicts with admission')
             execution.local_state = 'EXIT_CONFIRMED'

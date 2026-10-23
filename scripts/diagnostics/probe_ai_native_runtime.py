@@ -334,6 +334,21 @@ class NativeRuntimeProbe(unittest.TestCase):
         self.assertFalse(result.cleanup_confirmed)
 
 
+    def test_20_thread_start_refusal_does_not_abort_owned_cleanup(self):
+        start = Thread.start
+        for name in ('cp-ai-watchdog', 'cp-ai-reader', 'cp-ai-bootstrap'):
+            def refuse(thread):
+                if thread.name == name:
+                    raise RuntimeError('Controlled thread resource exhaustion')
+                return start(thread)
+
+            with self.subTest(thread=name), patch.object(Thread, 'start', refuse):
+                result, posts, _, _ = self.run_case()
+                self.assertEqual(result.provider_outcome, 'NOT_DISPATCHED')
+                self.assertTrue(result.local_exit_confirmed and result.cleanup_confirmed)
+                self.assertEqual(posts, [])
+
+
 def supervisor(port):
     original_spawn = runtime._spawn_worker
 

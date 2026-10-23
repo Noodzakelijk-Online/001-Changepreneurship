@@ -100,6 +100,21 @@ request budgets, refund integration and waiting API/UI remain next. Application
 Docker/Render/compliance pins still need a coordinated3.15.1 refresh; portable
 test-tool preparation is not proof of complete runtime/dependency currency.
 
+The [registered native controller follow-up](verification/2026-10-23-ai-registered-native-controller.md)
+now connects real guarded SDK execution to committed owner/reservation claims
+through a bounded private registry process. Actual SDK/PG tests cover live
+withdrawal, exact registry-backend loss, no-input after historical admission,
+operator stop and conservative missing ACK/exit evidence. Refused thread starts
+have explicit RED/GREEN cleanup regressions on Windows and Linux. Final serial
+selection:13 controller +40 registry/financial +2 existing privacy controls,
+plus20 native cases per platform (95 focused checks); no failures/errors/skips.
+Both migration constraint preservation and compatible downgrade are tested in
+an isolated disposable schema, not the whole supported migration history.
+The route remains inactive: request context/complete phase budgets, both typed
+refund paths, claim-fenced financial/publication integration, waiting API/UI and
+full release acceptance are still required. No main/inspection promotion,
+deployment, paid provider, retained-data removal or heartbeat change occurred.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

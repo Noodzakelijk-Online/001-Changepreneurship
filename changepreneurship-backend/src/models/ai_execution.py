@@ -23,7 +23,7 @@ class AIExecution(db.Model):
         db.CheckConstraint("(admission_state = 'ADMITTED') = (admitted_at IS NOT NULL)", name='ck_ai_execution_admitted_time'),
         db.CheckConstraint("(local_state = 'EXIT_CONFIRMED') = (local_exit_confirmed_at IS NOT NULL)", name='ck_ai_execution_exit_time'),
         db.CheckConstraint("local_state != 'RUNNING' OR admission_state = 'ADMITTED'", name='ck_ai_execution_running_admitted'),
-        db.CheckConstraint("provider_outcome != 'NOT_DISPATCHED' OR admission_state != 'ADMITTED'", name='ck_ai_execution_dispatch_outcome'),
+        db.CheckConstraint("provider_outcome != 'NOT_DISPATCHED' OR admission_state != 'ADMITTED' OR local_exit_confirmed_at IS NOT NULL", name='ck_ai_execution_dispatch_outcome'),
         db.CheckConstraint("provider_outcome NOT IN ('SUCCEEDED','REJECTED') OR admission_state = 'ADMITTED'", name='ck_ai_execution_known_outcome'),
         db.CheckConstraint('length(request_fingerprint) = 64 AND length(executor_claim_hash) = 64', name='ck_ai_execution_hash_lengths'),
         db.UniqueConstraint('reservation_id', name='uq_ai_execution_reservation'),
