@@ -14,6 +14,11 @@ from uuid import uuid4
 def create_preparation_app(config):
     from src.services.insights_preparation_runtime import validate_configuration
     validate_configuration(config)
+    _configure_insights_environment(config, request_mode=False)
+    return _create_insights_model_app(config)
+
+
+def _configure_insights_environment(config, *, request_mode):
     # Fixed, trusted configuration after guard readiness; never inherited user
     # environment, dotenv, test helpers, arbitrary Python paths or commands.
     variables = {'LLM_PROVIDER': 'provider', 'LLM_MODEL': 'model', 'GROQ_API_KEY': 'api_key',
@@ -21,7 +26,12 @@ def create_preparation_app(config):
         'OPERATOR_SAFETY_STOP': 'operator_stop', 'REDIS_URL': 'redis_url'}
     for variable, key in variables.items():
         os.environ[variable] = config[key]
-    os.environ.update(FLASK_SKIP_DOTENV='1', ENABLE_TEST_HELPERS='false', RATELIMIT_ENABLED='false')
+    os.environ.update(FLASK_SKIP_DOTENV='1', ENABLE_TEST_HELPERS='false',
+        RATELIMIT_ENABLED='true' if request_mode else 'false')
+
+
+def _create_insights_model_app(config):
+    """Shared fixed-model setup after trusted environment has been established."""
     from flask import Flask
     from sqlalchemy.engine import make_url
     from src.models.assessment import db

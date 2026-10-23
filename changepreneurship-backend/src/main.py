@@ -5,15 +5,11 @@ import sys
 import importlib
 import pkgutil
 import click
-from http import HTTPStatus
-from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from flask import Flask, jsonify, request
-from flask_cors import CORS
 from flask_migrate import Migrate
 from sqlalchemy import and_, func, inspect, or_, text
-from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from src.models.assessment import db
@@ -33,7 +29,11 @@ from src.models.sandbox_execution_log import SandboxExecutionLog  # noqa: F401 P
 from src.models.sandbox_receipt import SandboxReceipt  # noqa: F401 P2-2
 from src.models.email_send_log import EmailSendLog  # noqa: F401 Sprint 3
 from src.utils.api_auth_contract import anonymous_access_reason
-from src.utils.auth import get_session_token
+from src.utils.api_policy import (
+    audit_log,  # compatibility alias; hook implementation remains shared
+    canonicalize_allowed_origin as _canonicalize_allowed_origin,
+    configure_api_policy,
+)
 from src.utils.limiter import init_limiter, limiter
 from src.utils.operator_safety_stop import operator_safety_stop_status
 from src.utils.production_config import is_production_environment, validate_production_environment
@@ -159,18 +159,6 @@ if _flask_env == "production":
     DEFAULT_ORIGINS = ""  # in production, ALLOWED_ORIGINS must be explicitly set
 else:
     DEFAULT_ORIGINS = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
-def _canonicalize_allowed_origin(value):
-    """Match the serialization browsers use for the Origin header.
-
-    An origin never contains a path, so browsers serialize the site root
-    without a trailing slash. Production validation permits the equivalent
-    root URL form (``https://example.test/``); normalize it before passing the
-    allowlist to Flask-CORS and the CSRF origin check.
-    """
-    value = value.strip()
-    return value[:-1] if value.endswith("/") else value
-
-
 origins = [
     _canonicalize_allowed_origin(o)
     for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
@@ -182,161 +170,7 @@ if _flask_env == "production" and not origins:
 
 print(f"[Startup] CORS ALLOWED_ORIGINS => {origins}")
 
-CORS(
-    app,
-    resources={
-        r"/api/*": {
-            "origins": origins,
-            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            "allow_headers": [
-                "Content-Type",
-                "Authorization",
-                "Idempotency-Key",
-            ],
-            "supports_credentials": True,
-        }
-    },
-)
-
-
-@app.after_request
-def set_security_headers(response):
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
-    # Blueprint responses carrying private document metadata opt into the
-    # stricter policy. The app hook runs afterward and must not weaken it.
-    if response.headers.get("Referrer-Policy") != "no-referrer":
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    # This process is API-only; the catch-all returns JSON 404s and the SPA is
-    # served by the separate frontend/reverse-proxy deployment.
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
-    )
-    response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
-    if is_production_environment():
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    return response
-
-
-def _default_error_message(status_code):
-    try:
-        return HTTPStatus(status_code).phrase
-    except ValueError:
-        return 'Request failed'
-
-
-def _is_api_path(path):
-    return path == '/api' or path.startswith('/api/')
-
-
-@app.after_request
-def normalize_api_error_envelope(response):
-    """Add the shared contract to JSON API errors without changing legacy fields."""
-    if not _is_api_path(request.path) or response.status_code < 400 or not response.is_json:
-        return response
-
-    payload = response.get_json(silent=True)
-    normalized = dict(payload) if isinstance(payload, dict) else {'data': payload}
-    error = normalized.get('error')
-    if not isinstance(error, str) or not error.strip():
-        error = next(
-            (
-                normalized[field]
-                for field in ('message', 'detail')
-                if isinstance(normalized.get(field), str) and normalized[field].strip()
-            ),
-            _default_error_message(response.status_code),
-        )
-    normalized['success'] = False
-    normalized['error'] = error
-    if response.status_code == 429:
-        raw_retry_after = response.headers.get('Retry-After')
-        try:
-            retry_after_seconds = int(raw_retry_after)
-        except (TypeError, ValueError):
-            retry_after_seconds = 60
-        retry_after_seconds = max(1, min(retry_after_seconds, 86_400))
-        normalized['code'] = 'RATE_LIMITED'
-        normalized['retry_after_seconds'] = retry_after_seconds
-        response.headers['Retry-After'] = str(retry_after_seconds)
-    response.set_data(app.json.dumps(normalized) + '\n')
-    return response
-
-
-@app.errorhandler(HTTPException)
-def handle_api_http_error(error):
-    if not _is_api_path(request.path):
-        return error
-    return jsonify({'error': error.description or error.name}), error.code or 500
-
-
-@app.errorhandler(Exception)
-def handle_unexpected_error(error):
-    app.logger.error(
-        'Unhandled exception for %s %s error_type=%s',
-        request.method,
-        request.path,
-        type(error).__name__,
-    )
-    return jsonify({'error': 'Internal server error'}), 500
-
-
-_SENSITIVE_PATHS = ('/api/auth/', '/api/users')
-
-
-@app.before_request
-def enforce_anonymous_api_boundary():
-    """Reject anonymous registered API requests before route-specific work."""
-    if app.testing and not app.config.get(
-        'ENFORCE_ANONYMOUS_API_BOUNDARY_IN_TESTS',
-        False,
-    ):
-        return
-    if (
-        not _is_api_path(request.path)
-        or request.endpoint is None
-        or request.method == 'OPTIONS'
-        or anonymous_access_reason(request.endpoint, testing=app.testing)
-    ):
-        return
-    if not get_session_token():
-        return jsonify({'error': 'No session token provided'}), 401
-
-
-@app.before_request
-def audit_log():
-    """Log all requests to sensitive auth/user endpoints."""
-    if request.path.startswith(_SENSITIVE_PATHS):
-        token_present = bool(request.headers.get('Authorization') or request.cookies.get('session_token'))
-        app.logger.info(
-            f"[AUDIT] {request.method} {request.path} "
-            f"ip={request.remote_addr} token={'present' if token_present else 'none'}"
-        )
-
-
-@app.before_request
-def csrf_origin_check():
-    """In production, reject state-changing requests from unexpected origins."""
-    if not is_production_environment():
-        return
-    if request.method in ('GET', 'HEAD', 'OPTIONS'):
-        return
-    allowed = set(origins)  # `origins` already defined above in CORS config
-    origin = request.headers.get('Origin')
-    if not origin and (referer := request.headers.get('Referer')):
-        parsed = urlsplit(referer)
-        origin = f'{parsed.scheme}://{parsed.netloc}'
-    # Bearer-token clients are not susceptible to browser cookie CSRF. A
-    # cookie-authenticated state change, however, must prove its browser
-    # origin instead of relying on SameSite as the only boundary.
-    using_cookie_auth = bool(request.cookies.get('session_token')) and not request.headers.get('Authorization')
-    if using_cookie_auth and not origin:
-        app.logger.warning('[CSRF] Blocked cookie-authenticated request without Origin or Referer')
-        return jsonify({'error': 'Forbidden'}), 403
-    if origin and origin not in allowed:
-        app.logger.warning(f"[CSRF] Blocked request from origin: {origin}")
-        return jsonify({'error': 'Forbidden'}), 403
+configure_api_policy(app, allowed_origins=origins)
 
 # Register blueprints
 app.register_blueprint(user_bp, url_prefix="/api")

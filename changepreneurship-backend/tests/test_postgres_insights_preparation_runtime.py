@@ -131,7 +131,7 @@ def test_owned_preparation_uses_actual_auth_consent_context_and_quote_without_bi
         assert AIExecution.query.filter_by(user_id=owner).count() == 0
 
 
-@pytest.mark.parametrize('mode', ['dns-stall', 'connect-stall', 'redis-reply-stall'])
+@pytest.mark.parametrize('mode', ['dns-stall', 'connect-stall', 'redis-reply-stall', 'connect-stall-delayed-warmup'])
 def test_owned_preparation_stalls_cannot_trap_supervisor(registry, monkeypatch, record_property, mode):
     from src.services import insights_preparation_runtime as runtime
     app, _, token = _identity(registry)
@@ -158,18 +158,28 @@ def test_owned_preparation_stalls_cannot_trap_supervisor(registry, monkeypatch, 
             pass
 
     observer = Thread(target=receive)
-    observer.start()
     if mode != 'redis-reply-stall':
         actual = runtime._worker_command()
         wrapper = Path(__file__).with_name('fixtures') / 'insights_preparation_fault_worker.py'
-        monkeypatch.setattr(runtime, '_worker_command', lambda: actual[:4] + [str(wrapper), actual[4], actual[5], mode, str(port)])
+        injected_mode = 'connect-stall' if mode == 'connect-stall-delayed-warmup' else mode
+        monkeypatch.setattr(runtime, '_worker_command', lambda: actual[:4] + [str(wrapper), actual[4], actual[5], injected_mode, str(port)])
         if mode == 'dns-stall':
             configuration['redis_url'] = 'redis://synthetic-stalled.invalid:6379/0'
     else:
         configuration['redis_url'] = f'redis://127.0.0.1:{port}/0'
     runner = None
     try:
+        warm_started = monotonic()
+        if mode == 'connect-stall-delayed-warmup':
+            # Deliberately exceed ONLY the observer's pre-admission accept
+            # window. The actual operation budget must remain two seconds.
+            sleep(5.25)
         runner = _runner(app, configuration)
+        record_property('prewarm_seconds', round(monotonic() - warm_started, 6))
+        # Accept observation belongs to the admitted operation. Starting its
+        # five-second wait before prewarm can expire the observer before any
+        # request input is authorized, especially under constrained scheduling.
+        observer.start()
         started = monotonic()
         result = runner.prepare(token, deadline=started + 2)
         assert reached.is_set(), 'The actual injected/wire boundary was not reached'
@@ -183,7 +193,8 @@ def test_owned_preparation_stalls_cannot_trap_supervisor(registry, monkeypatch, 
         server.close()
         if runner is not None and not runner._closed:
             runner.close(deadline=monotonic() + 1)
-        observer.join(6)
+        if observer.ident is not None:
+            observer.join(6)
         for connection in connections:
             connection.close()
         assert not observer.is_alive()

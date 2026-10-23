@@ -267,6 +267,32 @@ Full pending API/NL+EN UI, historical complete release/operator gates and the
 44-component/13-foundation scope remain open; main/inspection, retained data
 and paused version heartbeat are unchanged.
 
+## Shared main/insights HTTP policy — 2026-10-23
+
+The [shared HTTP checkpoint](verification/2026-10-23-shared-insights-http-policy.md)
+wires main to one actual CORS/security/error/anonymous/audit/origin module and
+adds a fresh-process-only internal insights HTTP app using that same module and
+actual decorated blueprint. Cookie/Bearer distinctions, ordered hooks, per-app
+origin snapshots, bounded429 metadata and private logging remain shared. Trusted
+configuration precedes the first limiter import; one explicit enabled Redis
+store is required, with no memory fallback or swallowed storage errors.
+Startup failure/import contamination denies owner reuse; no listener, schema,
+migration, SDK call or native HTTP activation is introduced by this factory.
+
+The first36 policy/security/rate checks pass. The broader selection exposed a
+pre-admission observer timeout race in a preparation test; a controlled delayed
+warmup reproduces it. The observer now starts after WARM but before the unchanged
+two-second request budget. Final frozen-source verification passes **270 focused
+checks**:28 policy/fresh-process,5 security,3 per-user rate,220 error/auth/source,
+10 actual-PG preparation and4 audit-privacy cases. All serial, fixture exit0,
+OOMfalse, PG gracefully stopped. Eight Python blobs match the tested archive;
+retained failures, warnings, setup/operation timing and hashes are documented.
+Actual persistent Redis quotas/failures, owned pre-Flask dispatch, private
+request/response acceptance, exact claim integration, pending API/NL+EN UI and
+complete release/operator acceptance remain open. Full44-component/13-foundation
+scope, main/inspection refs, retained data and paused version heartbeat remain
+unchanged.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted
