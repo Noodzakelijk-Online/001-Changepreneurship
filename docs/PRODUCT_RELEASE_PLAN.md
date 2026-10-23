@@ -351,6 +351,28 @@ acceptance remain open. The marker must not simply be disabled to enable a
 legacy SDK fallback. Main/inspection, retained data and paused heartbeat remain
 unchanged; no deployment, paid provider or global/daemon update.
 
+## HTTP method and live publication-transaction integrity — 2026-10-23
+
+The [method/transaction checkpoint](verification/2026-10-23-insights-method-and-transaction-integrity.md)
+repairs implicit HEAD dispatch into legacy AI work and loss of the actual
+PostgreSQL publication transaction while SQLAlchemy objects remain unchanged.
+The actual route rejects non-POST work after authentication; the registered
+write/verify guard retains the original Connection/root/driver/backend/XID and
+rejects lost authority before reauthorization, with another check afterward.
+No reconnect, refund, marker resolution or public-success activation is added.
+
+Actual RED requests and database mutations are retained. Final serial frozen
+verification passes371 focused cases across80 publication,39 service/SDK,
+98 financial-claim,120 existing provider/billing/publication,21 method and13
+actual owned PG/Redis controls. The fixture exits0/OOMfalse; all four changed
+Python blobs match its archive. See the checkpoint for exact evidence and
+separate storage/SDK scope. Final claim/response-bound HTTP
+assurance and approved honest pending API/NL+EN workflow remain open, along with
+all broader44-component/13-foundation, migration/restore and release/operator
+gates. The repository/fixture still pins SQLAlchemy2.1.5 despite current upstream
+documentation reporting2.1.6; coordinated currency verification is also open.
+Main/inspection, retained data and the paused version heartbeat are unchanged.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted

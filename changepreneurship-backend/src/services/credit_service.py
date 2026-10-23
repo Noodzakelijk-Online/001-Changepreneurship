@@ -19,7 +19,7 @@ import hmac
 import math
 import time
 from typing import Optional
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from src.utils.exact_amount import exact_amount, public_amount
 
 from src.models.ai_execution import AIExecution
@@ -154,10 +154,10 @@ def _registered_publication_state(entry_id, user_id, attempt_key, result_digest,
 
 @contextmanager
 def registered_publication_boundary(entry_id, user_id, attempt_key, result_digest, *, execution_claim):
-    """Own a fresh read-only publication transaction, never a caller transaction.
+    """Own a fresh nonmutating publication transaction, never a caller transaction.
 
     Hold the canonical owner/erasure locks across fenced Redis write/readback.
-    Fresh post-I/O SQL must still see the same transaction and live authority.
+    Fresh post-I/O SQL must still see the same server transaction and authority.
     PostgreSQL and Redis are NOT a distributed transaction: a failed guard may
     leave a Redis value, so never report 'not written' or clear a financial marker
     on control failure. Whole-request pool/connect/Redis budgets remain separate.
@@ -176,19 +176,47 @@ def registered_publication_boundary(entry_id, user_id, attempt_key, result_diges
         return
     from src.models.assessment import lock_user_erasure_fences
     from src.services.ai_execution_errors import AIExecutionUncertain
+    from psycopg.pq import TransactionStatus
     try:
         lock_user_erasure_fences([user_id])
         transaction = session.get_transaction()
         allowed = _registered_publication_state(entry_id, user_id, attempt_key,
             result_digest, execution_claim)
+        if allowed:
+            # Capture once while the original owner/row locks are held. Never
+            # ask Session for a replacement connection after external I/O.
+            connection = session.connection()
+            root_transaction = connection.get_transaction()
+            driver = connection.connection.driver_connection
+            identity_sql = text('SELECT pg_backend_pid(), pg_current_xact_id()::text')
+            database_identity = tuple(connection.execute(identity_sql).one())
+
+            def require_original_transaction():
+                if (session.get_transaction() is not transaction
+                        or not transaction.is_active
+                        or connection.closed or connection.invalidated
+                        or connection.get_transaction() is not root_transaction
+                        or root_transaction is None or not root_transaction.is_active
+                        or connection.connection.driver_connection is not driver
+                        or driver.closed or driver.broken
+                        or driver.info.transaction_status != TransactionStatus.INTRANS):
+                    raise AIExecutionUncertain('Registered publication transaction is unconfirmed')
+                # Raw DBAPI COMMIT/ROLLBACK + BEGIN preserves every local
+                # object and backend PID, but loses the locks. A fresh server
+                # transaction identity, on THIS retained connection, catches it.
+                if tuple(connection.execute(identity_sql).one()) != database_identity:
+                    raise AIExecutionUncertain('Registered publication transaction is unconfirmed')
+
+            require_original_transaction()
         yield allowed
         # An identity-map read, cached Redis value or a silently restarted DB
         # transaction cannot prove the original publication guard survived.
-        if allowed and (session.get_transaction() is not transaction
-                or not transaction.is_active
-                or not _registered_publication_state(entry_id, user_id, attempt_key,
-                    result_digest, execution_claim)):
-            raise AIExecutionUncertain('Registered publication authority is unconfirmed')
+        if allowed:
+            require_original_transaction()
+            if not _registered_publication_state(entry_id, user_id, attempt_key,
+                    result_digest, execution_claim):
+                raise AIExecutionUncertain('Registered publication authority is unconfirmed')
+            require_original_transaction()
     except AIExecutionUncertain:
         raise
     except Exception:

@@ -337,3 +337,130 @@ def test_registered_cache_observation_is_private_and_requires_explicit_status(re
             Flask('registered-cache-json').json.dumps(observation)
         with pytest.raises(AttributeError):
             observation.status = 'confirmed'
+
+
+@pytest.mark.parametrize('operation', ['publish', 'verify'])
+@pytest.mark.parametrize('replacement', ['raw-commit', 'raw-rollback',
+    'raw-commit-idle', 'raw-rollback-idle',
+    'connection-rebegin', 'session-rebegin', 'invalidate'])
+def test_registered_cache_never_refences_a_replaced_database_transaction(
+        registry, monkeypatch, record_property, operation, replacement):
+    fixture = _ready(registry, monkeypatch)
+    app, _, _, _, entry, _, _, report, redis = fixture
+    _, key = _cache(fixture)
+    redis.setex(key, 60, json.dumps(report))
+    original_eval = redis.eval
+    original_state = credit_service._registered_publication_state
+    state_calls = []
+    replaced = []
+
+    def observe_state(*args, **kwargs):
+        state_calls.append(True)
+        return original_state(*args, **kwargs)
+
+    def replace_transaction(script, count, *args):
+        if not replaced:
+            replaced.append(True)
+            session = db.session()
+            connection = session.connection()
+            session_transaction = session.get_transaction()
+            root_transaction = connection.get_transaction()
+            identity = connection.execute(text(
+                'SELECT pg_backend_pid(), pg_current_xact_id()::text')).one()
+            if replacement.startswith('raw-'):
+                driver = connection.connection.driver_connection
+                if replacement.startswith('raw-commit'):
+                    driver.commit()
+                else:
+                    driver.rollback()
+                # Same SQLAlchemy identities, same backend and INTRANS state:
+                # only the database transaction identity exposes lost locks.
+                assert session.get_transaction() is session_transaction
+                assert connection.get_transaction() is root_transaction
+                assert session_transaction.is_active and root_transaction.is_active
+                if replacement.endswith('-idle'):
+                    assert driver.info.transaction_status.name == 'IDLE'
+                else:
+                    with driver.cursor() as cursor:
+                        cursor.execute('BEGIN')
+                        cursor.execute('SELECT pg_backend_pid(), pg_current_xact_id()::text')
+                        changed = cursor.fetchone()
+                    assert changed[0] == identity[0] and changed[1] != identity[1]
+                    assert driver.info.transaction_status.name == 'INTRANS'
+            elif replacement == 'connection-rebegin':
+                connection.commit()
+                connection.begin()
+                assert session.get_transaction() is session_transaction
+                assert connection.get_transaction() is not root_transaction
+            elif replacement == 'session-rebegin':
+                session.rollback()
+                session.begin()
+                assert session.get_transaction() is not session_transaction
+            else:
+                connection.invalidate()
+                assert connection.invalidated
+        return original_eval(script, count, *args)
+
+    monkeypatch.setattr(credit_service, '_registered_publication_state', observe_state)
+    monkeypatch.setattr(redis, 'eval', replace_transaction)
+    with app.app_context():
+        before = db.session.get(CreditLedgerEntry, entry).to_dict()
+        db.session.rollback()
+        with pytest.raises(AIExecutionUncertain):
+            _operation(fixture, operation)
+        record_property('authorization_queries', len(state_calls))
+        assert replaced == [True]
+        # Never reacquire owner/execution/ledger locks after losing the guard.
+        assert len(state_calls) == 1
+        assert not db.session().in_transaction()
+        db.session.remove()
+        row = db.session.get(CreditLedgerEntry, entry)
+        assert row.to_dict() == before
+        assert row.status == 'CHARGED'
+        assert credit_service._parse_attempt_reconciliation_description(row.description)
+        # A Redis value is possible; loss of SQL authority is not a refund or
+        # evidence of non-publication, and must not erase the settled marker.
+        assert redis.get(key) is not None
+
+
+@pytest.mark.parametrize('operation', ['publish', 'verify'])
+@pytest.mark.parametrize('completion', ['commit', 'rollback'])
+def test_registered_cache_checks_server_transaction_after_final_authorization(
+        registry, monkeypatch, operation, completion):
+    fixture = _ready(registry, monkeypatch)
+    app, _, _, _, entry, _, _, report, redis = fixture
+    _, key = _cache(fixture)
+    redis.setex(key, 60, json.dumps(report))
+    original = credit_service._registered_publication_state
+    calls = []
+
+    def finish_after_authorization(*args, **kwargs):
+        allowed = original(*args, **kwargs)
+        calls.append(True)
+        if len(calls) == 2:
+            assert allowed
+            connection = db.session().connection()
+            identity = connection.execute(text(
+                'SELECT pg_backend_pid(), pg_current_xact_id()::text')).one()
+            driver = connection.connection.driver_connection
+            if completion == 'commit':
+                driver.commit()
+            else:
+                driver.rollback()
+            with driver.cursor() as cursor:
+                cursor.execute('BEGIN')
+                cursor.execute('SELECT pg_backend_pid(), pg_current_xact_id()::text')
+                changed = cursor.fetchone()
+            assert changed[0] == identity[0] and changed[1] != identity[1]
+        return allowed
+
+    monkeypatch.setattr(credit_service, '_registered_publication_state', finish_after_authorization)
+    with app.app_context():
+        before = db.session.get(CreditLedgerEntry, entry).to_dict()
+        db.session.rollback()
+        with pytest.raises(AIExecutionUncertain):
+            _operation(fixture, operation)
+        assert len(calls) == 2
+        assert not db.session().in_transaction()
+        db.session.remove()
+        assert db.session.get(CreditLedgerEntry, entry).to_dict() == before

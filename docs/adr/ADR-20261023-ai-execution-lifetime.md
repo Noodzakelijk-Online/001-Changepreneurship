@@ -157,6 +157,18 @@ success is denied. Never remove this gate merely to obtain a2xx result. Exact
 registered claim/transaction/response-bound assurance, backend-loss-before-ACK,
 outer interception/body ownership and post-fork pool lifecycle remain required.
 
+The [method and transaction-integrity follow-up](../verification/2026-10-23-insights-method-and-transaction-integrity.md)
+repairs existing implicit HEAD entry into preparation and strengthens both
+registered cache callers against real PostgreSQL transaction replacement.
+Original SessionTransaction, Connection, root, driver, backend PID and XID must
+survive external I/O; an INTRANS flag alone misses raw COMMIT/ROLLBACK plus BEGIN.
+Fresh validation uses the retained connection, never a replacement or a new
+advisory fence. This existing-publication repair does not establish final HTTP
+disclosure. That future guard must additionally bind the exact claim/executor
+and request incarnations, final status/ordered headers/body identity, and retain
+the settled marker until valid ACK and same-transaction resolution/commit.
+Lost commit acknowledgement remains uncertain; no speculative refund/retry.
+
 ## Required acceptance before activation
 
 - Real PostgreSQL rollback, disconnect and parent-death cases with a live

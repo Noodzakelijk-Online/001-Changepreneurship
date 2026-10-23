@@ -998,7 +998,9 @@ def get_insights_report():
     if error:
         return jsonify(error), status_code
 
-    if request.method == 'GET':
+    # Flask also dispatches implicit HEAD requests to this GET-enabled route.
+    # Only POST may enter consent, preparation, generation or billing work.
+    if request.method != 'POST':
         response = jsonify({
             'success': False,
             'error': 'Use POST to generate AI insights',
