@@ -9,7 +9,7 @@ import sys
 from time import monotonic
 
 
-def _exchange(app, payload, emit, read_frame):
+def _exchange(app, payload, emit, read_frame, *, registry_channel=None):
     from src.services.insights_http_runtime import (
         _acceptance, _body, _completion, _headers, _valid_response, validate_request,
     )
@@ -53,7 +53,8 @@ def _exchange(app, payload, emit, read_frame):
     # database transaction or registered execution. Non-preflight 2xx requires
     # the exact approved route claim and retained final-disclosure guard.
     with app.request_context(environ), (_owned_invocation(deadline, payload['incarnation'],
-            outer_binding=outer_binding, authenticate=authenticate if outer_binding is not None else None)
+            outer_binding=outer_binding, authenticate=authenticate if outer_binding is not None else None,
+            registry_channel=registry_channel)
             if 'incarnation' in payload else nullcontext()):
         if monotonic() >= deadline:
             raise TimeoutError('Owned HTTP dispatch expired')
@@ -101,7 +102,7 @@ def _exchange(app, payload, emit, read_frame):
 
 
 def main():
-    if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-INSIGHTS-HTTP-3\n':
+    if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-INSIGHTS-HTTP-4\n':
         return 2
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from src.services.ai_network_worker import arm_parent_guard
@@ -109,26 +110,38 @@ def main():
     from src.services.insights_preparation_runtime import _valid_deadline
     arm_parent_guard(int(sys.argv[1]))
     emit({'kind': 'guard-ready', 'version': 1})
-    configuration = read_frame()
+    startup = read_frame()
+    if (set(startup) != {'configuration', 'startup_deadline'}
+            or not _valid_deadline(startup['startup_deadline'])):
+        return 2
+    configuration, startup_deadline = startup['configuration'], startup['startup_deadline']
     logging.disable(logging.CRITICAL)
     with redirect_stdout(sys.stderr):
         from src.services.insights_http_app import create_insights_http_app
         from src.services.insights_http_runtime import _mark_pending_transport
         app = create_insights_http_app(configuration)
         _mark_pending_transport(app)
-    emit({'kind': 'warm-ready', 'version': 1})
-    payload = read_frame()
-    if (set(payload) != {'op', 'request', 'deadline', 'incarnation', 'outer_binding'} or payload['op'] != 'http'
-            or not _valid_deadline(payload['deadline'])):
-        return 2
-    # App logs/stdout cannot become private protocol frames.
-    def safe_emit(frame):
-        with redirect_stdout(protocol_stream):
-            emit(frame)
+        from src.services.ai_execution_registry_channel import RegistryChannel
+        channel = RegistryChannel.warm(configuration['database_url'], startup_deadline=startup_deadline)
+    cleanup_deadline = startup_deadline
+    try:
+        emit({'kind': 'warm-ready', 'version': 1})
+        payload = read_frame()
+        if (set(payload) != {'op', 'request', 'deadline', 'incarnation', 'outer_binding'} or payload['op'] != 'http'
+                or not _valid_deadline(payload['deadline'])):
+            return 2
+        cleanup_deadline = payload['deadline']
+        # App logs/stdout cannot become private protocol frames.
+        def safe_emit(frame):
+            with redirect_stdout(protocol_stream):
+                emit(frame)
 
-    protocol_stream = sys.stdout
-    with redirect_stdout(sys.stderr):
-        _exchange(app, payload, safe_emit, read_frame)
+        protocol_stream = sys.stdout
+        with redirect_stdout(sys.stderr):
+            _exchange(app, payload, safe_emit, read_frame, registry_channel=channel)
+    finally:
+        if not channel.close(deadline=cleanup_deadline):
+            raise RuntimeError('Owned registry cleanup is unconfirmed')
     return 0
 
 

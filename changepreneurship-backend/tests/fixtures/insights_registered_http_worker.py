@@ -59,8 +59,8 @@ if mode.startswith('erasure-'):
         from src.services.insights_report_service import InsightsReportService
         original = InsightsReportService.generate_registered_report
 
-        def generate(self, context, assessment, *, prompt):
-            result = original(self, context, assessment, prompt=prompt)
+        def generate(self, context, assessment, *, prompt, **kwargs):
+            result = original(self, context, assessment, prompt=prompt, **kwargs)
             hold_outer_owner()  # real SDK exit; HTTP still owns personal input
             return result
 
@@ -132,8 +132,8 @@ if mode == 'redis-lease-loss':
     from src.services.insights_report_service import InsightsReportService
     original = InsightsReportService.generate_registered_report
 
-    def generate(self, context, assessment, *, prompt):
-        result = original(self, context, assessment, prompt=prompt)
+    def generate(self, context, assessment, *, prompt, **kwargs):
+        result = original(self, context, assessment, prompt=prompt, **kwargs)
         self._get_redis().delete(self._cache_key(context.user_id, prompt).replace(
             'insights:report:', 'insights:generation:', 1))
         Path(control_path).write_text('redis-lease-loss', encoding='ascii')
@@ -148,24 +148,53 @@ elif mode == 'settlement-ack-loss':
     original = credit_service.settle_quote
     original_generate = InsightsReportService.generate_registered_report
 
-    def generate(self, context, assessment, *, prompt):
+    def generate(self, context, assessment, *, prompt, **generation_kwargs):
         # Observe only typed control metadata, never input/key/provider output.
         # Keep the controller import at the original admitted generation seam.
         from src.services import ai_execution_controller as controller
         call = controller.run_registered_groq
 
         def observe(*args, **kwargs):
-            budget = kwargs['deadline'] - monotonic()
-            result = call(*args, **kwargs)
+            started = monotonic()
+            budget = kwargs['deadline'] - started
+            timings = []
+            registry_prepare, native_call = controller.RegistryChannel.prepare, controller.run_groq_worker
+
+            def prepared(*args, **kwargs):
+                timings.append(['registry_start', round(monotonic() - started, 3)])
+                result = registry_prepare(*args, **kwargs)
+                timings.append(['registry_prepared', round(monotonic() - started, 3)])
+                return result
+
+            def execute(*args, **kwargs):
+                timings.append(['native_start', round(monotonic() - started, 3)])
+                admit = kwargs['admit']
+
+                def admitted(deadline):
+                    timings.append(['native_ready', round(monotonic() - started, 3)])
+                    result = admit(deadline)
+                    timings.append(['admission_ack', round(monotonic() - started, 3)])
+                    return result
+
+                kwargs['admit'] = admitted
+                result = native_call(*args, **kwargs)
+                timings.append(['native_end', round(monotonic() - started, 3)])
+                return result
+
+            controller.RegistryChannel.prepare, controller.run_groq_worker = prepared, execute
+            try:
+                result = call(*args, **kwargs)
+            finally:
+                controller.RegistryChannel.prepare, controller.run_groq_worker = registry_prepare, native_call
             Path(control_path).with_suffix('.execution.json').write_text(json.dumps([
                 result.native.provider_outcome, result.native.reason,
                 result.native.input_attempted, result.registry_confirmed,
-                result.registry_cleanup_confirmed, round(budget, 3)]), encoding='ascii')
+                result.registry_cleanup_confirmed, round(budget, 3), timings]), encoding='ascii')
             return result
 
         controller.run_registered_groq = observe
         try:
-            return original_generate(self, context, assessment, prompt=prompt)
+            return original_generate(self, context, assessment, prompt=prompt, **generation_kwargs)
         finally:
             controller.run_registered_groq = call
 

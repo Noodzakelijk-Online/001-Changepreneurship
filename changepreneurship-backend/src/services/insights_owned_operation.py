@@ -32,16 +32,17 @@ def _wire_digest(status, headers, body, nonce, incarnation):
 
 
 class _Invocation:
-    __slots__ = ('deadline', 'incarnation', 'request', 'guard', 'outer_binding', 'authenticate', 'authentication')
+    __slots__ = ('deadline', 'incarnation', 'request', 'guard', 'outer_binding', 'authenticate', 'authentication', 'registry_channel')
 
     def __init__(self, deadline, incarnation):
         self.deadline, self.incarnation = deadline, incarnation
         self.request, self.guard = request._get_current_object(), None
         self.outer_binding = self.authenticate = self.authentication = None
+        self.registry_channel = None
 
 
 @contextmanager
-def _owned_invocation(deadline, incarnation, *, outer_binding=None, authenticate=None):
+def _owned_invocation(deadline, incarnation, *, outer_binding=None, authenticate=None, registry_channel=None):
     from src.services.insights_preparation_runtime import _valid_deadline
     if not _valid_deadline(deadline) or not isinstance(incarnation, str) or not _HEX.fullmatch(incarnation):
         raise AIExecutionUncertain('Owned invocation is unavailable')
@@ -55,6 +56,7 @@ def _owned_invocation(deadline, incarnation, *, outer_binding=None, authenticate
         if outer_binding.request_incarnation != incarnation or not callable(authenticate):
             raise AIExecutionUncertain('Owned authentication binding changed')
         invocation.outer_binding, invocation.authenticate = outer_binding, authenticate
+    invocation.registry_channel = registry_channel
     setattr(g, _KEY, invocation)
     try:
         yield invocation
@@ -223,6 +225,11 @@ def run_owned_approved(owner, data):
             return _unavailable()  # Cache-only success has a separate authority contract.
         if monotonic() + 7 >= invocation.deadline:
             return _unavailable()
+        if invocation.outer_binding is not None:
+            from src.services.ai_execution_registry_channel import RegistryChannel
+            if (type(invocation.registry_channel) is not RegistryChannel
+                    or not invocation.registry_channel.is_warm(db.engine.url.render_as_string(hide_password=False))):
+                return _unavailable()  # no charge, cold fallback or replacement
         db.session.rollback()  # explicit preparation/quote read handoff
         reserved = True  # A lost reservation COMMIT reply must not become "uncharged".
         allowed, info = credit_service.charge(user_id=owner, action_type='ai_insights_report',
@@ -242,7 +249,8 @@ def run_owned_approved(owner, data):
         db.session.rollback()  # explicit committed receipt-read handoff
         context = service.bind_registered_generation(owner, entry, prompt,
             deadline=invocation.deadline - 4, outer_binding=invocation.outer_binding)
-        result = service.generate_registered_report(context, assessment, prompt=prompt)
+        result = service.generate_registered_report(context, assessment, prompt=prompt,
+            **({'registry_channel': invocation.registry_channel} if invocation.registry_channel is not None else {}))
         if result.status != 'usable':
             if not routes._refund_reserved_charge(entry, owner, execution_claim=result.execution_claim):
                 raise AIExecutionUncertain('Known execution refund is unconfirmed')

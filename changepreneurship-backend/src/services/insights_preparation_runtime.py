@@ -149,6 +149,10 @@ class _PrewarmedInsightsProcess:
     def _validate_configuration(configuration):
         validate_configuration(configuration)
 
+    @staticmethod
+    def _configuration_frame(configuration, startup_work_deadline):
+        return configuration
+
     def _spawn(self):
         return _spawn_worker()
 
@@ -156,7 +160,7 @@ class _PrewarmedInsightsProcess:
         self._validate_configuration(configuration)
         if sys.platform not in ('linux', 'win32') or not _valid_deadline(startup_deadline, self.CLEANUP_SECONDS + 0.1):
             raise ValueError('Invalid preparation startup budget/platform')
-        raw = self._encode(configuration)
+        raw = self._encode(self._configuration_frame(configuration, startup_deadline - self.CLEANUP_SECONDS))
         self._process = self._job = self._reader = self._writer = self._watchdog = None
         self._frames, self._invalid, self._write_failed = Queue(maxsize=4), Event(), Event()
         self._finished, self._expired = Event(), Event()

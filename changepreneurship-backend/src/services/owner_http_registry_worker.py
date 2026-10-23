@@ -1,9 +1,7 @@
 """Fixed registry-only outer control; no SDK, main, payload or public listener."""
-import importlib
 import json
 import logging
 from pathlib import Path
-import pkgutil
 import sys
 
 MAX_FRAME_BYTES = 16_384
@@ -30,9 +28,11 @@ def read_frame():
 def _create_app(database_url, incarnation):
     from flask import Flask
     from src.models.assessment import db
-    import src.models as models
-    for model in pkgutil.iter_modules(models.__path__):
-        importlib.import_module(f'{models.__name__}.{model.name}')
+    # Fixed control helpers need only their explicit mapper/FK closure, not
+    # unrelated founder workspace, VOS, notification or product modules.
+    import src.models.credits
+    import src.models.owner_http_operation
+    import src.models.data_consent_log
     app = Flask('outer-registry-' + incarnation)
     app.config.update(SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False, SQLALCHEMY_ECHO=False,

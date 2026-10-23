@@ -1088,7 +1088,7 @@ class InsightsReportService:
     return RegisteredInsightsContext(user_id, reservation_id, attempt_key, identity,
       request_json, db.engine.url.render_as_string(hide_password=False), deadline, outer_binding)
 
-  def generate_registered_report(self, context, assessment_data, *, prompt):
+  def generate_registered_report(self, context, assessment_data, *, prompt, registry_channel=None):
     """One native registered generation with private typed control evidence.
 
     No cache read/write, charge, settlement, refund, transaction handoff or direct
@@ -1111,7 +1111,8 @@ class InsightsReportService:
     outcome = controller.run_registered_groq(context.database_url, context.user_id,
       context.reservation_id, context.attempt_key, json.loads(context.request_json),
       self.groq_key, deadline=context.deadline, **({'outer_binding': context.outer_binding}
-        if context.outer_binding is not None else {}))
+        if context.outer_binding is not None else {}),
+      **({'registry_channel': registry_channel} if registry_channel is not None else {}))
     # Inspect control evidence BEFORE interpreting any provider report content.
     if (type(outcome) is not controller.RegisteredOutcome
         or not isinstance(outcome.native, NativeOutcome)

@@ -40,37 +40,67 @@ class RegistryChannel:
     Popen creation itself retains documented platform interruption limits.
     """
     def __init__(self, database_url, user_id, reservation_id, attempt_key, *, deadline, outer_binding=None):
+        if type(deadline) not in (int, float) or not math.isfinite(deadline):
+            raise ValueError('Invalid registry lifetime budget')
+        if (not isinstance(attempt_key, str) or not 1 <= len(attempt_key) <= 128
+                or any(type(value) is not int or value <= 0 for value in (user_id, reservation_id))):
+            raise ValueError('Invalid registry configuration')
+        startup_deadline = min(deadline - 0.25, monotonic() + 5)
+        self._warm(database_url, deadline=deadline, startup_deadline=startup_deadline)
+        try:
+            self.prepare(database_url, user_id, reservation_id, attempt_key, deadline=deadline,
+                outer_binding=outer_binding, _prepare_deadline=startup_deadline)
+        except BaseException:
+            self._failed = True
+            self.close(deadline=deadline)
+            raise
+
+    @classmethod
+    def warm(cls, database_url, *, startup_deadline):
+        """Fixed SQL-only bootstrap outside admission; no owner/reservation row.
+
+        The caller owns idle cleanup and must later supply an absolute close
+        deadline. Parent death still terminates this exact guarded child.
+        """
+        channel = cls.__new__(cls)
+        if type(startup_deadline) not in (int, float) or not math.isfinite(startup_deadline):
+            raise ValueError('Invalid registry startup budget')
+        channel._warm(database_url, deadline=startup_deadline,
+            startup_deadline=min(startup_deadline - 0.25, monotonic() + 5))
+        return channel
+
+    def _warm(self, database_url, *, deadline, startup_deadline):
         if (sys.platform not in ('win32', 'linux') or type(deadline) not in (int, float)
                 or not math.isfinite(deadline) or not 0 < deadline - monotonic() <= 120):
             raise ValueError('Invalid registry lifetime budget')
-        if (not isinstance(database_url, str) or not 1 <= len(database_url) <= 8192
-                or not isinstance(attempt_key, str) or not 1 <= len(attempt_key) <= 128
-                or any(type(value) is not int or value <= 0 for value in (user_id, reservation_id))):
+        if (type(startup_deadline) not in (int, float) or not math.isfinite(startup_deadline)
+                or not monotonic() < startup_deadline <= deadline):
+            raise ValueError('Invalid registry startup budget')
+        if not isinstance(database_url, str) or not 1 <= len(database_url) <= 8192:
             raise ValueError('Invalid registry configuration')
         self.deadline = deadline
+        self._cleanup_deadline, self._database_url = deadline, database_url
         self.incarnation = str(uuid4())
         self.claim = None
         self._process = self._job = self._reader = self._writer = self._watchdog = None
         self._frames, self._invalid, self._write_failed = Queue(maxsize=2), Event(), Event()
         self._finished, self._expired = Event(), Event()
         self._lock, self._seq, self._failed, self._closed = Lock(), 0, False, False
-        self._spawn_attempted = False
+        self._spawn_attempted, self._prepare_attempted = False, False
         self.cleanup_confirmed = False
-        config = {'database_url': database_url, 'user_id': user_id, 'reservation_id': reservation_id,
-            'attempt_key': attempt_key, 'incarnation': self.incarnation}
-        if outer_binding is not None:
-            from src.services.owner_http_registry_runtime import _binding_wire
-            config['outer_binding'] = _binding_wire(outer_binding)
+        config = {'database_url': database_url, 'incarnation': self.incarnation}
         raw = self._encode(config)
-        startup_deadline = min(deadline - 0.25, monotonic() + 5)
         try:
             self._spawn_attempted = True
             self._process = _spawn_registry()
 
             def watchdog():
-                if not self._finished.wait(max(0.0, self.deadline - 0.25 - monotonic())):
-                    self._expired.set()
-                    self._kill()
+                while not self._finished.wait(0.02):
+                    limit = self.deadline
+                    if limit is not None and monotonic() >= limit - 0.25:
+                        self._expired.set()
+                        self._kill()
+                        return
 
             self._watchdog = Thread(target=watchdog, name='cp-registry-watchdog', daemon=True)
             self._watchdog.start()
@@ -79,22 +109,68 @@ class RegistryChannel:
                 self._job.assign(self._process)
             self._reader = Thread(target=self._read, name='cp-registry-reader', daemon=True)
             self._reader.start()
-            self._write(b'CP-REGISTRY-1\n')
+            self._write(b'CP-REGISTRY-2\n')
             ready = self._receive(startup_deadline)
             if ready != {'kind': 'ready', 'version': 1} or type(ready.get('version')) is not int:
                 raise RegistryUnavailable('Registry bootstrap unavailable')
             self._join_writer(startup_deadline)
             self._write(raw)
             result = self._receive(startup_deadline)
+            if result != {'kind': 'warm-ready', 'version': 1} or type(result.get('version')) is not int:
+                raise RegistryUnavailable('Registry warmup unconfirmed')
+            self._join_writer(startup_deadline)
+            self.deadline = None  # idle, parent-owned, still no account/claim
+        except BaseException:
+            self._failed = True
+            self.close(deadline=deadline)
+            raise RegistryUnavailable('Registry warmup unconfirmed') from None
+
+    def is_warm(self, database_url):
+        return (database_url == self._database_url and self.deadline is None
+            and not self._prepare_attempted and not self._failed and not self._closed
+            and not self._invalid.is_set() and not self._write_failed.is_set() and self._frames.empty()
+            and not self._expired.is_set() and self._process.poll() is None)
+
+    def prepare(self, database_url, user_id, reservation_id, attempt_key, *, deadline,
+            outer_binding=None, _prepare_deadline=None):
+        if not self._lock.acquire(blocking=False):
+            self._failed = True
+            self._kill()
+            raise RegistryUnavailable('Concurrent registry preparation denied')
+        try:
+            return self._prepare(database_url, user_id, reservation_id, attempt_key,
+                deadline=deadline, outer_binding=outer_binding, _prepare_deadline=_prepare_deadline)
+        finally:
+            self._lock.release()
+
+    def _prepare(self, database_url, user_id, reservation_id, attempt_key, *, deadline,
+            outer_binding=None, _prepare_deadline=None):
+        if (not self.is_warm(database_url) or type(deadline) not in (int, float)
+                or not math.isfinite(deadline) or not 0 < deadline - monotonic() <= 120
+                or not isinstance(attempt_key, str) or not 1 <= len(attempt_key) <= 128
+                or any(type(value) is not int or value <= 0 for value in (user_id, reservation_id))):
+            raise RegistryUnavailable('Registry preparation unavailable')
+        self._prepare_attempted = True  # never reuse after unknown commit/ACK
+        self.deadline = self._cleanup_deadline = deadline
+        config = {'op': 'prepare', 'user_id': user_id, 'reservation_id': reservation_id,
+            'attempt_key': attempt_key}
+        if outer_binding is not None:
+            from src.services.owner_http_registry_runtime import _binding_wire
+            config['outer_binding'] = _binding_wire(outer_binding)
+        limit = min(deadline - 0.5, monotonic() + 1.5,
+            deadline if _prepare_deadline is None else _prepare_deadline)
+        try:
+            self._write(self._encode(config))
+            result = self._receive(limit)
             if (not isinstance(result, dict) or set(result) != {'kind', 'seq', 'execution_id', 'token'}
                     or result['kind'] != 'prepared' or type(result['seq']) is not int or result['seq'] != 0
                     or not isinstance(result['token'], str) or not 32 <= len(result['token']) <= 128):
                 raise RegistryUnavailable('Registry preparation unconfirmed')
             self.claim = ExecutionClaim(str(UUID(result['execution_id'])), result['token'])
-            self._join_writer(startup_deadline)
+            self._join_writer(limit)
         except BaseException:
             self._failed = True
-            self.close()
+            self.close(deadline=min(deadline, limit + 0.25))
             raise RegistryUnavailable('Registry preparation unconfirmed') from None
 
     @staticmethod
@@ -205,20 +281,21 @@ class RegistryChannel:
                 input_attempted=native.input_attempted)
         return self._exchange('unknown', deadline)
 
-    def close(self):
+    def close(self, *, deadline=None):
         if self._closed:
             return self.cleanup_confirmed
         self._closed = True
+        limit = self._cleanup_deadline if deadline is None else min(deadline, self.deadline or deadline)
         confirmed = not self._spawn_attempted
         self._kill()
         if self._process is not None:
             try:
-                self._process.wait(timeout=max(0.0, self.deadline - monotonic()))
+                self._process.wait(timeout=max(0.0, limit - monotonic()))
                 confirmed = True
             except Exception:
                 confirmed = False
         self._finished.set()
-        if not _join_owned_threads((self._watchdog, self._writer, self._reader), self.deadline):
+        if not _join_owned_threads((self._watchdog, self._writer, self._reader), limit):
             confirmed = False
         if self._job is not None:
             try:

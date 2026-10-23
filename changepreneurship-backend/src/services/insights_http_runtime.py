@@ -183,7 +183,7 @@ def _authentication_result(frame, value):
 
 class InsightsHTTPRunner(_PrewarmedInsightsProcess):
     """One prewarmed full-dispatch request and explicit in-context acceptance."""
-    _BOOTSTRAP = b'CP-INSIGHTS-HTTP-3\n'
+    _BOOTSTRAP = b'CP-INSIGHTS-HTTP-4\n'
     _MAX_REPLY_FRAMES = 6  # guard, warm, authentication, response, context, EOF
 
     def __init__(self, configuration, *, startup_deadline):
@@ -241,6 +241,10 @@ class InsightsHTTPRunner(_PrewarmedInsightsProcess):
     def _validate_configuration(configuration):
         from src.services.insights_http_app import validate_http_configuration
         validate_http_configuration(configuration)
+
+    @staticmethod
+    def _configuration_frame(configuration, startup_work_deadline):
+        return {'configuration': configuration, 'startup_deadline': startup_work_deadline}
 
     def _spawn(self):
         return _spawn_worker()

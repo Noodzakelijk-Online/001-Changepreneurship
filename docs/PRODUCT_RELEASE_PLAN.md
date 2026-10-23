@@ -31,7 +31,22 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Internal HTTP/auth outer-registry integration under verification — 2026-10-23
+## Prewarmed SDK registry: focused regressions pass — 2026-10-23
+
+The [prewarm checkpoint](verification/2026-10-23-prewarmed-sdk-registry.md)
+measures the remaining deadline failure and moves SDK registry import/engine
+setup before HTTP admission. The original startup10/request15/node120 limits
+remain. Preparation is single-use only after committed charging; the marked
+route requires a healthy same-database warm capability and refuses cold
+fallback. Minimal mapper/FK imports retain existing locks, consent and transition
+helpers. The actual settlement-ACK-loss replay now passes. Final same-source
+selections pass296 distinct scoped checks, including all9 registered HTTP
+scenarios and the original erasure3/3. The verified checkpoint records exact
+frozen hashes, intermediate failures and unchanged resource/time caps.
+Full release/dependency currency, public activation, durable retry, NL/EN waiting
+UX and operator gates remain open; main/inspection and retained data are unchanged.
+
+## Previous: internal HTTP/auth outer-registry integration — 2026-10-23
 
 The [current internal integration](verification/2026-10-23-owned-http-authentication-registry.md)
 now prepares the outer row before forwarding a request; atomically authenticates

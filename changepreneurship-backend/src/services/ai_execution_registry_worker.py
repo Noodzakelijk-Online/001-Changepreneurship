@@ -3,11 +3,9 @@
 OS ownership precedes DB credentials; fixed, owner-bound operations call the
 same production registry service. An ACK is emitted only after its commit.
 """
-import importlib
 import json
 import logging
 from pathlib import Path
-import pkgutil
 import sys
 from uuid import UUID
 
@@ -33,7 +31,7 @@ def read_frame():
 
 
 def main():
-    if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-REGISTRY-1\n':
+    if len(sys.argv) != 2 or sys.stdin.buffer.readline(32) != b'CP-REGISTRY-2\n':
         return 2
     # Only this installed source's fixed backend root is importable under -I.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -41,28 +39,20 @@ def main():
     arm_parent_guard(int(sys.argv[1]))
     emit({'kind': 'ready', 'version': 1})
     config = read_frame()
-    keys = {'database_url', 'user_id', 'reservation_id', 'attempt_key', 'incarnation'}
-    if (set(config) not in (keys, keys | {'outer_binding'})
-            or any(type(config[key]) is not int or config[key] <= 0 for key in ('user_id', 'reservation_id'))
+    if (set(config) != {'database_url', 'incarnation'}
             or not isinstance(config['database_url'], str) or not 1 <= len(config['database_url']) <= 8192):
         raise ValueError('Invalid registry configuration')
     incarnation = str(UUID(config['incarnation']))
-    outer_binding = None
-    if 'outer_binding' in config:
-        from src.services.owner_http_registry_runtime import _wire_binding
-        outer_binding = _wire_binding(config['outer_binding'])
     logging.disable(logging.CRITICAL)
     from flask import Flask
     from sqlalchemy.engine import make_url
     from src.models.assessment import db
-    import src.models as models
+    import src.models.owner_http_operation
 
     database = make_url(config['database_url'])
     if (database.drivername != 'postgresql+psycopg' or not database.database
             or set(database.query) - {'sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'channel_binding', 'hostaddr'}):
         raise ValueError('Unsupported registry database configuration')
-    for model in pkgutil.iter_modules(models.__path__):
-        importlib.import_module(f'{models.__name__}.{model.name}')
     from src.services import ai_execution_service as executions
 
     app = Flask('ai-registry-' + incarnation)
@@ -74,6 +64,19 @@ def main():
                 'options': '-c statement_timeout=1000 -c lock_timeout=500 -c idle_in_transaction_session_timeout=1000',
             }})
     db.init_app(app)
+    # Imports/engine configuration only: no owner, reservation, claim or query.
+    emit({'kind': 'warm-ready', 'version': 1})
+    preparation = read_frame()
+    keys = {'op', 'user_id', 'reservation_id', 'attempt_key'}
+    if (set(preparation) not in (keys, keys | {'outer_binding'})
+            or preparation['op'] != 'prepare'
+            or any(type(preparation[key]) is not int or preparation[key] <= 0 for key in ('user_id', 'reservation_id'))):
+        raise ValueError('Invalid registry preparation')
+    outer_binding = None
+    if 'outer_binding' in preparation:
+        from src.services.owner_http_registry_runtime import _wire_binding
+        outer_binding = _wire_binding(preparation['outer_binding'])
+    config.update(preparation)
     user_id = config['user_id']
     with app.app_context():
         claim = executions.prepare_execution(user_id, config['reservation_id'], config['attempt_key'], incarnation,
