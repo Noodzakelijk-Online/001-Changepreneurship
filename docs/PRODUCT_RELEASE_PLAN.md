@@ -31,7 +31,21 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Development checkpoint: MAO target rounding repaired — 2026-10-23
+## Development checkpoint: MAO venture-ID domains repaired — 2026-10-23
+
+The [owner-scoped identity checkpoint](verification/2026-10-23-mao-venture-identity.md)
+reproduces legacy-ID false negatives and raw-ID-collision false positives, then
+resolves the report through current owned legacy-to-canonical links. Canonical
+ownership and explicit dual-reference agreement remain required; inactive
+history stays eligible. Actual final RED: 11 failures/18 passes. Final GREEN:
+32 passes including three additional hardening cases, 10.173s, no OOM/cap
+events, 959 datetime warnings. No schema or stored data is rewritten. Earlier
+fixture failures remain recorded. This repairs the report, not the missing
+action-writer binding or latest-record execution/outcome path; immutable
+approval-time attribution and issue #118 remain open. Main/inspection and
+paused automation are unchanged, as are all full-scope release gates.
+
+## Previous development checkpoint: MAO target rounding repaired — 2026-10-23
 
 The [MAO arithmetic checkpoint](verification/2026-10-23-mao-threshold-rounding.md)
 reproduces false target success for rates just below the existing 40% target.

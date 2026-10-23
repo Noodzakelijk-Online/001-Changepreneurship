@@ -15,6 +15,7 @@ from src.models.assessment import db
 from src.models.data_consent_log import CATEGORY_OUTCOME_AGGREGATE, DataConsentLog
 from src.models.email_send_log import EmailSendLog
 from src.models.user_action import UserAction
+from src.models.venture import Venture
 from src.models.venture_record import VentureRecord
 from src.models.vos_records import OutreachRecord
 
@@ -22,6 +23,12 @@ from src.models.vos_records import OutreachRecord
 MAO_TARGET_RATE = 0.40
 MAO_MIN_SAMPLE = 5
 _OWNER_APPROVAL_PREFIX = "user:"
+
+
+def _is_venture_id(value) -> bool:
+    # Reject bools and values outside SQL integer storage before binding JSON
+    # input into an IN query (SQLite otherwise raises an integer overflow).
+    return type(value) is int and 0 < value <= (1 << 63) - 1
 
 
 class MeaningfulActionOutcomeMetricsService:
@@ -65,14 +72,28 @@ class MeaningfulActionOutcomeMetricsService:
         )
 
     @staticmethod
-    def _action_targets_venture(action: UserAction, venture_id: int) -> bool:
+    def _action_targets_venture(
+        action: UserAction,
+        venture_id: int,
+        legacy_records: dict[tuple[int, int], int | None],
+    ) -> bool:
+        """Match current owned linkage, never raw IDs from different tables.
+
+        Explicit dual references must agree. Missing or malformed references
+        remain unverified, with no fallback to the owner's latest record.
+        """
         data = action.action_data if isinstance(action.action_data, dict) else {}
-        referenced_id = data.get("mvp_venture_id", data.get("venture_id"))
-        return (
-            isinstance(referenced_id, int)
-            and not isinstance(referenced_id, bool)
-            and referenced_id == venture_id
-        )
+        if "venture_id" in data:
+            canonical_id = data["venture_id"]
+            if not _is_venture_id(canonical_id) or canonical_id != venture_id:
+                return False
+        if "mvp_venture_id" in data:
+            legacy_id = data["mvp_venture_id"]
+            return (
+                _is_venture_id(legacy_id)
+                and legacy_records.get((legacy_id, action.user_id)) == venture_id
+            )
+        return "venture_id" in data
 
     def calculate(self) -> dict:
         """Return an all-time, consenting activated-cohort MAO report.
@@ -179,12 +200,27 @@ class MeaningfulActionOutcomeMetricsService:
             .with_entities(VentureRecord.id, VentureRecord.user_id)
             .all()
         ) if venture_ids else set()
+        legacy_ids = {
+            data["mvp_venture_id"]
+            for action_id, _venture_id, _user_id in shared_receipts
+            for data in (action_by_id[action_id].action_data,)
+            if isinstance(data, dict) and _is_venture_id(data.get("mvp_venture_id"))
+        }
+        # One bounded-to-candidate lookup, not one query per receipt. Preserve
+        # inactive history: active/primary/status do not define an old outcome.
+        legacy_records = {
+            (legacy_id, user_id): record_id
+            for legacy_id, user_id, record_id in Venture.query.filter(
+                Venture.id.in_(legacy_ids),
+                Venture.user_id.in_({user_id for _, _, user_id in shared_receipts}),
+            ).with_entities(Venture.id, Venture.user_id, Venture.venture_record_id).all()
+        } if legacy_ids else {}
         verified_action_ids = {
             action_id
             for action_id, venture_id, user_id in shared_receipts
             for action in (action_by_id[action_id],)
             if (venture_id, user_id) in venture_owners
-            and self._action_targets_venture(action, venture_id)
+            and self._action_targets_venture(action, venture_id, legacy_records)
         }
         mao_user_ids = {
             owner_by_action[action_id]
@@ -215,7 +251,7 @@ class MeaningfulActionOutcomeMetricsService:
             "evidence_provenance": [
                 "EmailSendLog.status=SENT with server-recorded sent_at and matching action_id, user_id, and venture_id.",
                 "OutreachRecord.status=SENT with server-recorded sent_at and matching source_action_id, user_id, and venture_id.",
-                "The linked VentureRecord must exist and belong to the same user; the action's venture reference must match.",
+                "The linked VentureRecord must exist and belong to the same user; canonical venture_id must match, and legacy mvp_venture_id must resolve through the same owner's Venture.venture_record_id. Explicit dual references must agree.",
                 "Owner approval is read from the immutable UserAction audit trail; client outcome_data/result_data is not used as proof.",
             ],
             "limitations": [
@@ -223,5 +259,6 @@ class MeaningfulActionOutcomeMetricsService:
                 "Manual actions, other channels, self-reported replies, and actions without both linked server records remain unknown and are not counted as MAO or failure.",
                 "Aggregate consent coverage must be considered when interpreting the report; no non-consenting user data is included.",
                 "The metric does not establish that Changepreneurship caused the outcome.",
+                "Legacy attribution uses the current owned Venture-to-VentureRecord link, not an immutable snapshot of the link at approval time.",
             ],
         }

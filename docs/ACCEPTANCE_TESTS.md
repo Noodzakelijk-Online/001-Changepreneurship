@@ -1,5 +1,16 @@
 # Acceptance Tests
 
+The [MAO venture-identity repair](verification/2026-10-23-mao-venture-identity.md)
+distinguishes legacy Venture IDs from canonical VentureRecord receipt IDs,
+retaining both ownership guards and inactive history. The final actual RED is
+11 failures/18 passes; after the fix and three extra hardening cases the final
+selection passes 32/32, 10.173s, exit 0/no OOM/cap events, 959 datetime warnings.
+Consent, suppression, arithmetic and authenticated allowlist checks are included,
+not additional totals. Earlier invalid two-active-record and JSON-equality
+fixture attempts are retained separately. Current-link resolution is not an
+immutable approval-time binding; action creation/execution/outcome attribution,
+direct-memory boot, PostgreSQL/canonical-image/full acceptance remain open.
+
 The [MAO rounding repair](verification/2026-10-23-mao-threshold-rounding.md)
 prevents below-40% observations being reported as meeting the unchanged target,
 and formats the lower bound downward. Five actual report-boundary regressions
