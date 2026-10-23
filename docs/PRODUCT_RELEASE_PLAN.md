@@ -31,7 +31,24 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## Privacy localization and evidence-accurate copy — 2026-10-23
+## AI Insights: execution uncertainty is not retry permission — 2026-10-23
+
+The [AI waiting checkpoint](verification/2026-10-23-insights-execution-waiting.md)
+fixes an actual UI request path: pending/reconciliation/non-retryable responses
+previously offered generation Retry. Fixed NL/EN waiting copy now links to
+read-only status instead. Approved lost/proxy/incomplete responses remain
+unknown, not failed-before-execution. A same-page synchronous single-flight/
+no-retry latch never unlocks from a later clear observation; stale-owner
+results remain inert. No backend, pricing, refund or retry authority changed.
+
+26 new checks and96 scoped checks pass; full serial Node26.12.1 is975 tests:
+974 pass/1 absent-Vite-graph failure, still red. Six JS/JSX identities match
+syntax parsing, exit0/no OOM. No frontend graph/browser was installed. Actual
+rendered behavior, durable cross-remount approval/request identity, public
+owned-ingress/pool lifecycle and the complete product/release gate remain open.
+Main/inspection remain separate and maintenance stays PAUSED.
+
+## Previous: privacy localization and evidence-accurate copy — 2026-10-23
 
 The [localization checkpoint](verification/2026-10-23-privacy-localization.md)
 adds complete visible-source NL/EN copy for privacy and deletion-receipt pages,

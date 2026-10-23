@@ -1,5 +1,15 @@
 # Acceptance Tests
 
+The [AI execution waiting checkpoint](verification/2026-10-23-insights-execution-waiting.md)
+records96 scoped passes and a full serial Node26.12.1 result of974 passes/1
+absent-Vite-graph failure. Known pending/reconciliation/non-retryable and approved
+uncertain responses must not render or dispatch generation Retry. The same-page
+latch is not durable idempotency; read-only clear status never grants permission
+to resubmit, cancel or refund. Native API parsing/callback and syntax checks are
+not React/browser proof. Required desktop/mobile NL/EN waiting/status navigation,
+real request-count/owner-switch/reload checks, lint/build and all full release
+gates remain open.
+
 The [privacy localization checkpoint](verification/2026-10-23-privacy-localization.md)
 records97 targeted passes and a full Node26.12.1 result of948 passes/1 absent-
 Vite-graph failure. Both privacy pages now localize visible source copy; recovery

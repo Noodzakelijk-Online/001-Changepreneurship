@@ -37,6 +37,7 @@ import {
 } from "@/utils/retryCooldown.js";
 import { useI18n } from '@/contexts/I18nContext.jsx';
 import { reviewAiUsageQuote } from '@/lib/aiUsageQuote.js';
+import { createInsightsRequestGate } from './insightsExecutionState.js';
 import "./AIInsightsPage.css";
 
 Chart.register(RadarController, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
@@ -238,11 +239,14 @@ const ErrorState = ({
   requiresCredits = false,
   requiresBillingSettings = false,
   billingUrl = '/billing',
+  executionBlock = null,
 }) => {
   const { t } = useI18n();
   const cooldownSeconds = useRetryCooldown(rateLimited ? retryAt : null);
   const coolingDown = rateLimited && cooldownSeconds > 0;
-  const statusMessage = requiresCredits
+  const statusMessage = executionBlock
+    ? t(executionBlock.messageKey)
+    : requiresCredits
     ? t('insights.error.creditsRequired')
     : rateLimited
       ? t(coolingDown
@@ -258,7 +262,7 @@ const ErrorState = ({
       </span>
       <AlertTriangle aria-hidden="true" style={{ width: 40, height: 40, color: "#ad3f35" }} />
       <h2 style={{ color: "#15313c", fontSize: 20, fontWeight: 700 }}>
-        {t(requiresCredits
+        {t(executionBlock ? executionBlock.titleKey : requiresCredits
           ? 'insights.error.creditsTitle'
           : rateLimited
             ? 'insights.error.rateLimitTitle'
@@ -272,7 +276,16 @@ const ErrorState = ({
           {t('insights.error.rateLimitNoManualAction')}
         </p>
       )}
-      {requiresCredits || requiresBillingSettings ? (
+      {executionBlock ? (
+        <>
+          <p style={{ color: '#536775', fontSize: 13, textAlign: 'center', maxWidth: 420 }}>
+            {t('insights.execution.reviewGuidance')}
+          </p>
+          <Button asChild className="min-h-11">
+            <Link to="/consent-settings">{t('insights.execution.reviewStatus')}</Link>
+          </Button>
+        </>
+      ) : requiresCredits || requiresBillingSettings ? (
         <Button asChild className="min-h-11">
           <Link to={billingUrl}>{t(requiresCredits ? 'insights.error.addCredits' : 'insights.cost.billingSettings')}</Link>
         </Button>
@@ -488,6 +501,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
   const [consentError, setConsentError] = useState(null);
   const [expandedPane, setExpandedPane] = useState(null); // null | "ent" | "ven"
   const [refreshing, setRefreshing]     = useState(false);
+  const [reportRequestGate] = useState(createInsightsRequestGate);
 
   const entCompactRef = useRef(null);
   const venCompactRef = useRef(null);
@@ -531,6 +545,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
 
   // ── Fetch ────────────────────────────────────────────────────────────────
   const fetchReport = useCallback(async (forceRefresh = false, approvalToken = null) => {
+    if (reportRequestGate.blocked || reportRequestGate.busy) return;
     // Redirect immediately if no session token
     if (!apiService.isAuthenticated()) {
       navigate("/login", { replace: true, state: { from: "/ai-insights" } });
@@ -549,6 +564,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
       return;
     }
 
+    if (!reportRequestGate.begin()) return;
     const requestSequence = ++reportRequestSequence.current;
     const requestIsCurrent = () => (
       mountedRef.current && requestSequence === reportRequestSequence.current
@@ -573,6 +589,16 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
         discarded = true;
         return;
       }
+      if (result.status === 401) {
+        navigate("/login", { replace: true, state: { from: "/ai-insights" } });
+        return;
+      }
+      const executionBlock = reportRequestGate.observe(result, { approvedRequest: Boolean(approvalToken) });
+      if (executionBlock) {
+        setCostQuote(null);
+        setError({ executionBlock });
+        return;
+      }
       if (result.success && result.data?.report) {
         setCostQuote(null);
         setReport(result.data.report);
@@ -589,11 +615,6 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
       } else if (result.status === 428 && result.data?.approval_required) {
         setCostQuote(result.data.quote || null);
       } else {
-        // 401 / session expired → send to login
-        if (result.status === 401) {
-          navigate("/login", { replace: true, state: { from: "/ai-insights" } });
-          return;
-        }
         if (result.status === 429) {
           const retryAt = Math.max(
             readRetryDeadline(retryStorageKey) || 0,
@@ -628,14 +649,23 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
         discarded = true;
         return;
       }
-      setError({
-        message: err.message,
-        fallbackKey: 'insights.error.network',
-      });
+      // A lost approved POST response is not proof that execution did not run.
+      // No automatic retry, refund, cancellation or successful result is inferred.
+      if (approvalToken) {
+        const executionBlock = reportRequestGate.observe({ outcomeUnconfirmed: true });
+        setCostQuote(null);
+        setError({ executionBlock });
+      } else {
+        setError({
+          message: err.message,
+          fallbackKey: 'insights.error.network',
+        });
+      }
     } finally {
+      reportRequestGate.finish();
       if (!discarded && requestIsCurrent()) setLoading(false);
     }
-  }, [navigate, retryStorageKey, sessionToken]);
+  }, [navigate, retryStorageKey, sessionToken, reportRequestGate]);
 
   const grantAiConsent = useCallback(async () => {
     const requestSequence = ++consentRequestSequence.current;
@@ -807,6 +837,7 @@ const AIInsightsOwnerPage = ({ retryStorageKey, initialRetryAt, sessionToken }) 
       requiresCredits={error.requiresCredits}
       requiresBillingSettings={error.requiresBillingSettings}
       billingUrl={error.billingUrl}
+      executionBlock={error.executionBlock}
     />
   );
   if (costQuote && !report) {

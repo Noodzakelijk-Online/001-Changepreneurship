@@ -10,7 +10,7 @@ const fetchReportSource = source.slice(fetchReportStart, grantConsentStart);
 
 assert.ok(fetchReportStart > -1);
 assert.ok(grantConsentStart > fetchReportStart);
-assert.match(fetchReportSource, /\}, \[navigate, retryStorageKey, sessionToken\]\);/);
+assert.match(fetchReportSource, /\}, \[navigate, retryStorageKey, sessionToken, reportRequestGate\]\);/);
 assert.doesNotMatch(fetchReportSource, /\[navigate,\s*t\]/);
 assert.doesNotMatch(fetchReportSource, /\bt\(/);
 assert.match(fetchReportSource, /result\.status === 401/);
