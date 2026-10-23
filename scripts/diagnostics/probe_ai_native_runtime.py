@@ -6,6 +6,7 @@ remote-cancellation acceptance. Test command injection is private/parent-only.
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
@@ -27,7 +28,7 @@ WORKER = ROOT / 'changepreneurship-backend/src/services/ai_network_worker.py'
 
 
 @contextmanager
-def loopback(mode='success'):
+def loopback(mode='success', *, response_content=None, usage=(2, 3), request_bodies=None):
     started, stop = Event(), Event()
     requests = []
 
@@ -40,13 +41,15 @@ def loopback(mode='success'):
             assert 0 < length <= runtime.MAX_REQUEST_BYTES
             body = json.loads(self.rfile.read(length))
             assert body['model'] == 'synthetic-native'
+            if request_bodies is not None:
+                request_bodies.append(body)
             requests.append(self.path)
             started.set()
             encoded = json.dumps({'id': 'synthetic', 'object': 'chat.completion',
                 'created': 1, 'model': 'synthetic-native', 'choices': [{'index': 0,
                 'finish_reason': 'stop', 'message': {'role': 'assistant',
-                'content': '{"synthetic":"response"}'}}],
-                'usage': {'prompt_tokens': 2, 'completion_tokens': 3, 'total_tokens': 5}}).encode()
+                'content': '{"synthetic":"response"}' if response_content is None else response_content}}],
+                'usage': {'prompt_tokens': usage[0], 'completion_tokens': usage[1], 'total_tokens': sum(usage)}}).encode()
             self.send_response(500 if mode == 'http-error' else 200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(encoded)))
@@ -139,8 +142,9 @@ class NativeRuntimeProbe(unittest.TestCase):
             return result, list(posts), started.is_set(), elapsed
 
     def test_01_success_requires_response_and_confirmed_zero_exit(self):
-        result, posts, _, _ = self.run_case()
-        self.assertEqual(result.provider_outcome, 'SUCCEEDED')
+        result, posts, _, elapsed = self.run_case()
+        self.assertEqual(result.provider_outcome, 'SUCCEEDED',
+            {'reason': result.reason, 'posts': len(posts), 'elapsed_seconds': elapsed})
         self.assertEqual(result.response['input_tokens'], 2)
         self.assertEqual(result.response['output_tokens'], 3)
         self.assertEqual(posts, ['/openai/v1/chat/completions'])
@@ -152,9 +156,10 @@ class NativeRuntimeProbe(unittest.TestCase):
         self.assertEqual(posts, [])
 
     def test_03_live_sdk_stop_preserves_unknown(self):
-        result, posts, _, _ = self.run_case(server_mode='stall', stop_after_post=True)
+        result, posts, _, elapsed = self.run_case(server_mode='stall', stop_after_post=True)
         self.assertEqual(result.provider_outcome, 'UNKNOWN')
-        self.assertEqual(result.reason, 'STOP_REQUESTED')
+        self.assertEqual(result.reason, 'STOP_REQUESTED',
+            {'reason': result.reason, 'posts': len(posts), 'elapsed_seconds': elapsed})
         self.assertEqual(len(posts), 1)
 
     def test_04_stalled_sdk_deadline_confirms_local_exit(self):
@@ -270,7 +275,13 @@ class NativeRuntimeProbe(unittest.TestCase):
             self.assertTrue(result.local_exit_confirmed and result.cleanup_confirmed)
 
     def test_16_supervisor_hardkill_stops_guarded_real_sdk_child(self):
-        from probe_ai_worker_lifetime import ProcessWatch
+        # Isolated Python (-I) intentionally excludes the script directory.
+        # Load this exact sibling, not an ambient module with the same name.
+        specification = spec_from_file_location('cp_native_lifetime_probe',
+            Path(__file__).with_name('probe_ai_worker_lifetime.py'))
+        lifetime = module_from_spec(specification)
+        specification.loader.exec_module(lifetime)
+        ProcessWatch = lifetime.ProcessWatch
         events = Queue()
         supervisor = watch = reader = None
         with loopback('stall') as (port, started, posts):

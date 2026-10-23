@@ -8,6 +8,7 @@ This does not test PostgreSQL lock ordering, refunds or remote cancellation.
 import argparse
 import ctypes
 from importlib.metadata import version
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
@@ -17,8 +18,6 @@ import signal
 import subprocess
 import sys
 from threading import Thread
-
-from probe_ai_sdk_deadline import local_server
 
 SCRIPT = str(Path(__file__).resolve())
 
@@ -228,6 +227,13 @@ def supervisor(arguments):
 
 
 def probe(arguments):
+    # ProcessWatch is also imported by isolated diagnostics; importing this
+    # module must not require a sibling HTTP harness on the ambient sys.path.
+    specification = spec_from_file_location('cp_lifetime_sdk_deadline',
+        Path(__file__).with_name('probe_ai_sdk_deadline.py'))
+    deadline_probe = module_from_spec(specification)
+    specification.loader.exec_module(deadline_probe)
+    local_server = deadline_probe.local_server
     events = Queue()
     requests = []
     watch = process = reader = None

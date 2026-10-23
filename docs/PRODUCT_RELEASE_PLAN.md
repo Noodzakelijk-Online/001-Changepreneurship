@@ -159,6 +159,32 @@ activation still requires typed trusted context, transaction handoff, actual
 claim-bound publication and whole-phase budgets; waiting UI/full release gates
 remain open. Main/inspection, retained data and the paused heartbeat are unchanged.
 
+## Private registered insights service context — 2026-10-23
+
+The [registered insights service checkpoint](verification/2026-10-23-registered-insights-service-context.md)
+binds authenticated-caller scalar inputs, the exact frozen provider request and
+one unchanged absolute deadline without silently ending any caller transaction.
+The actual native controller's committed outcome and exact execution claim are
+validated before report parsing and retained separately when output is rejected.
+No direct-SDK fallback or cache/financial mutation is added to this entrypoint.
+Two actual Flask serialization counterexamples drove a plain immutable/slotted
+context/result repair; a repr-redacted dataclass was not sufficient. The context
+is not authentication and must never be reconstructed from public/provider JSON.
+
+Final exact-source checks passed **230 focused cases**: 39 service/PG, 13
+controller/PG, 120 route regressions, 10 genuine SDK transport, eight PG uncertainty
+and 20 native runtime cases on each of Windows and Linux. Initial Windows timing
+failures remain recorded, not declared permanently fixed by the passing rerun;
+isolated sibling-import defects were repaired without extending deadlines. All
+workloads ran one at a time, without paid providers or production data.
+
+This is an internal service seam, **not actual HTTP-route activation**. Route
+transaction handoff, claim-bound settlement/publication, whole-phase budgets,
+honest waiting API/NL+EN UI and the complete release/retained-data/operator gates
+remain open. The full 44-component/13-foundation scope is unchanged. There is no
+main/inspection promotion, deployment, retained-data deletion, daemon/global
+upgrade or reactivation of the explicitly paused version heartbeat.
+
 ## Approved real AI-deadline probes — 2026-10-20
 
 Robert explicitly approved bounded real subprocess/offline-SDK and targeted
