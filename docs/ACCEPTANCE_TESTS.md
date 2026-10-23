@@ -1,5 +1,18 @@
 # Acceptance Tests
 
+The [approval-consumption checkpoint](verification/2026-10-23-insights-approval-consumption.md)
+records245 final SQLite/offline-SDK passes and6 actual PostgreSQL passes, with
+matching production bytes. One signed approval must create at most one durable
+reservation, including concurrent submission, refund, resolved status and lost
+commit acknowledgement. New requests cannot take over unresolved version2
+reservations or clear their immutable identity. Historical NULL-identity recovery
+remains covered separately. Incremental isolated-schema migration checks are
+not full-chain/retained-restore acceptance. Native HTTP verification remains RED:
+first2 pass/1 warmup failure, expanded0 pass/3 failures before execution. The new
+second-process replay assertions were not reached. Final Node is974 pass/1
+missing-Vite-graph failure; no gate is waived. Runtime warmup, cross-process
+replay, browser, durable outcome/operator recovery and full release gates remain.
+
 The [AI execution waiting checkpoint](verification/2026-10-23-insights-execution-waiting.md)
 records96 scoped passes and a full serial Node26.12.1 result of974 passes/1
 absent-Vite-graph failure. Known pending/reconciliation/non-retryable and approved

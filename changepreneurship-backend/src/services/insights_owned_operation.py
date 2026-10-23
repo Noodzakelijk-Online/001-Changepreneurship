@@ -199,7 +199,7 @@ def run_owned_approved(owner, data):
                 max_age=routes.INSIGHTS_QUOTE_MAX_AGE_SECONDS)
         except BadSignature:
             return _unavailable()
-        if (not isinstance(signed, dict) or signed.get('user_id') != owner or signed.get('version') != 1
+        if (not isinstance(signed, dict) or signed.get('user_id') != owner or signed.get('version') != 2
                 or not isinstance(signed.get('attempt_key'), str)
                 or re.fullmatch(re.escape(AI_INSIGHTS_ATTEMPT_PREFIX) + r'[0-9a-f]{64}',
                     signed['attempt_key']) is None):
@@ -212,10 +212,16 @@ def run_owned_approved(owner, data):
         attempt = routes._insights_attempt_key(service, owner, prompt)
         usage = quote(prompt.quote_text, service.MAX_OUTPUT_TOKENS,
             framing_tokens=routes.INSIGHTS_REPORT_CHAT_FRAMING_TOKEN_BOUND)
-        cost = routes._insights_cost_quote(owner, attempt, data.get('refresh', False), service, usage)
+        cost = routes._insights_cost_quote(owner, attempt, data.get('refresh', False), service, usage,
+            issue_approval=False)
         if cost['blocked_by_per_action_cap'] or not routes._insights_approval_is_valid(
                 data['approval_token'], user_id=owner, attempt_key=attempt,
                 force_refresh=data.get('refresh', False), service=service, usage_quote=usage, cost_quote=cost):
+            return _unavailable()
+        approval_binding = routes._insights_approval_binding(data['approval_token'],
+            user_id=owner, attempt_key=attempt, force_refresh=data.get('refresh', False),
+            service=service, usage_quote=usage, cost_quote=cost)
+        if approval_binding is None:
             return _unavailable()
         lock = service.generation_lock(owner, prompt)
         if lock is None or not lock.acquire(blocking=False):
@@ -237,8 +243,11 @@ def run_owned_approved(owner, data):
             description=AI_INSIGHTS_CREDIT_DESCRIPTION, input_tokens=usage['input_tokens'],
             output_tokens=usage['output_tokens'], provider='groq', model=service.groq_model,
             attempt_key=attempt, markup_multiplier=cost['markup_multiplier'],
+            insights_approval=approval_binding,
             outer_binding=invocation.outer_binding)
         if not allowed:
+            if info.get('error') in ('AI_APPROVAL_ALREADY_USED', 'AI_APPROVAL_INVALID'):
+                return routes._insights_approval_rejected(info['error'])
             if info.get('error') in ('INSUFFICIENT_CREDITS', 'MONTHLY_CAP_REACHED'):
                 return jsonify(success=False, error_code='AI_CREDIT_LIMIT', retryable=False,
                     credits_charged=False), 402

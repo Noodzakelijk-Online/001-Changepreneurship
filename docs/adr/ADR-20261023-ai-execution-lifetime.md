@@ -253,6 +253,24 @@ copy is NL/EN; surrounding privacy localization and actual browser verification
 remain open.82 scoped backend passes and918 frontend passes/1 absent-dependency
 failure are not full acceptance or production activation.
 
+## One-use approval consumption — 2026-10-23
+
+The [approval-consumption checkpoint](../verification/2026-10-23-insights-approval-consumption.md)
+now adds version2 signed random approval identity, atomically fingerprinted in
+the financial reservation. Both consumers bind exact quote/expiry; SQL uniqueness
+and immutability survive settlement/refund. New requests cannot recover or
+automatically compensate unresolved version2 reservations. This does not grant
+executor, disclosure, retry, refund or operator reconciliation authority and is
+not durable outcome/report recovery. Historical rows remain NULL and retain
+separate tested behavior. Downgrade cannot discard consumed identities.
+
+245 final SQLite/offline-SDK and6 actual PostgreSQL checks pass. Native HTTP is
+still RED:2/3 first selection,0/3 expanded, with outer-control warmup failures
+before execution. Second-process replay assertions are unreached. Original
+startup/request/node budgets remain; cause and full runtime acceptance are open.
+No public activation, retained migration or promotion follows. Earlier scoped
+green runtime checkpoints above are historical, not current full-gate proof.
+
 ## Required acceptance before activation
 
 The current internal integration wires independent primary/sealer control into

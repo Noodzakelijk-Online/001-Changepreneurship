@@ -291,10 +291,11 @@ def _refund_unresolved_attempt_locked(
 ) -> None:
     # Automatic reconciliation has no executor claim. Preflight before any
     # amount mutation, even when called outside the owner-wide marker scan.
-    if (entry.user_id != account.user_id or entry.account_id != account.id
+    if (entry.approval_fingerprint is not None
+            or entry.user_id != account.user_id or entry.account_id != account.id
             or db.session.query(AIExecution.id).filter_by(
                 reservation_id=entry.id, user_id=entry.user_id).first() is not None):
-        raise UnresolvedAIExecution('Registered execution requires reconciliation')
+        raise UnresolvedAIExecution('Execution approval requires original reconciliation authority')
     _roll_monthly_cycle(account)
     account.balance += entry.billed_credits
     if entry.created_at >= account.cycle_started_at:
@@ -365,6 +366,8 @@ def get_reconciliation_attempt(
     )
     if entry is None:
         return None
+    if entry.approval_fingerprint is not None:
+        raise UnresolvedAIExecution('Consumed approval requires original execution authority')
     if not registered_execution_allows_transition(entry.id, user_id, require_success=True,
             execution_claim=execution_claim, attempt_key=attempt_key):
         raise UnresolvedAIExecution('Registered execution requires reconciliation')
@@ -517,6 +520,14 @@ def _reconcile_attempts_locked(
     non_current_reconciliation_attempts = []
     non_current_ambiguous_attempts = []
     for unresolved_attempt in unresolved_attempts:
+        if unresolved_attempt.approval_fingerprint is not None:
+            # A new request cannot take over a v2 reservation's disposition.
+            # Only the original request/execution authority may finish its
+            # direct settlement/refund/publication path. No timeout or replay
+            # creates recovery authority, even after a prior lock was released.
+            return {'error': 'ACTION_MANUAL_RECONCILIATION_REQUIRED',
+                'balance': public_amount(account.balance), 'required': public_amount(required),
+                'pending_entry_id': unresolved_attempt.id}
         unresolved_description = unresolved_attempt.description
         parsed_description = _parse_attempt_reconciliation_description(
             unresolved_description,
@@ -647,6 +658,7 @@ def charge(
     attempt_key: Optional[str] = None,
     markup_multiplier: float | None = None,
     outer_binding=None,
+    insights_approval=None,
 ) -> tuple[bool, dict]:
     """
     Attempt to charge a metered action. Returns (allowed, info).
@@ -675,6 +687,23 @@ def charge(
     markup_multiplier = current_multiplier
     account = get_or_create_account(user_id, for_update=True)
     credits_needed = billed_credits_for(actual_cost_eur, markup_multiplier)
+
+    if insights_approval is not None:
+        from src.services.insights_approval import InsightsApprovalBinding
+        if (action_type != 'ai_insights_report' or type(insights_approval) is not InsightsApprovalBinding
+                or not insights_approval.matches(user_id=user_id, attempt_key=attempt_key,
+                    actual_cost_eur=actual_cost_eur, billed_credits=credits_needed,
+                    input_tokens=input_tokens, output_tokens=output_tokens, provider=provider,
+                    model=model, markup_multiplier=markup_multiplier)):
+            db.session.rollback()
+            return False, {'error': 'AI_APPROVAL_INVALID'}
+        # All statuses count: resolving/refunding a reservation never grants
+        # a second execution from the same approval. Global uniqueness is the
+        # final concurrent guard; no executor/receipt authority is reconstructed.
+        if db.session.query(CreditLedgerEntry.id).filter_by(
+                approval_fingerprint=insights_approval.fingerprint).first() is not None:
+            db.session.rollback()
+            return False, {'error': 'AI_APPROVAL_ALREADY_USED'}
 
     if action_type == 'ai_insights_report':
         from src.services.owner_http_operation_service import (
@@ -709,6 +738,15 @@ def charge(
             db.session.commit()
             return False, blocked
 
+    # Recheck after any SQL waits/reconciliation. Expiry is never renewed by
+    # waiting for the account lock or by recalculating the current quote.
+    if insights_approval is not None and not insights_approval.matches(
+            user_id=user_id, attempt_key=attempt_key, actual_cost_eur=actual_cost_eur,
+            billed_credits=credits_needed, input_tokens=input_tokens, output_tokens=output_tokens,
+            provider=provider, model=model, markup_multiplier=markup_multiplier):
+        db.session.rollback()
+        return False, {'error': 'AI_APPROVAL_INVALID'}
+
     if credits_needed > 0:
         if account.balance < credits_needed:
             db.session.commit()
@@ -737,6 +775,7 @@ def charge(
         action_type=action_type,
         category=category,
         description=attempt_key or description,
+        approval_fingerprint=insights_approval.fingerprint if insights_approval is not None else None,
         actual_cost_eur=approximate_cost,
         actual_cost_eur_exact=precise_cost,
         calculation_version='attributable_v2',

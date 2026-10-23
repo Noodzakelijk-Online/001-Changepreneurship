@@ -7,6 +7,8 @@ from enum import Enum
 import hashlib
 import json
 import time
+from datetime import UTC, timedelta
+from uuid import uuid4
 from threading import Event, Thread
 
 from flask import Blueprint, current_app, jsonify, request
@@ -342,7 +344,7 @@ def _insights_approval_serializer():
     )
 
 
-def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quote):
+def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quote, *, issue_approval=True):
     """Build the server-authoritative quote and bind it to this exact report."""
     markup_multiplier = credit_service.markup_multiplier_for_user(user_id)
     credits = credit_service.estimate_credits(
@@ -379,7 +381,8 @@ def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quo
         monthly_remaining is None or monthly_remaining >= credits
     )
     payload = {
-        'version': 1,
+        'version': 2,
+        'approval_id': str(uuid4()) if issue_approval else None,
         'user_id': user_id,
         'attempt_key': attempt_key,
         'refresh': force_refresh,
@@ -395,7 +398,7 @@ def _insights_cost_quote(user_id, attempt_key, force_refresh, service, usage_quo
         'per_action_cap_currency': cap_currency,
         'per_action_cap_requires_approval': cap_can_be_approved,
     }
-    approval_token = _insights_approval_serializer().dumps(payload)
+    approval_token = _insights_approval_serializer().dumps(payload) if issue_approval else None
     return {
         'approval_token': approval_token,
         'refresh': force_refresh,
@@ -439,8 +442,16 @@ def _insights_approval_is_valid(
         )
     except BadSignature:
         return False
+    from src.services.insights_approval import approval_fingerprint
+    try:
+        if not isinstance(approved, dict):
+            return False
+        approval_fingerprint(approved.get('approval_id'))
+    except (ValueError, TypeError, AttributeError):
+        return False
     expected = {
-        'version': 1,
+        'version': 2,
+        'approval_id': approved['approval_id'],
         'user_id': user_id,
         'attempt_key': attempt_key,
         'refresh': force_refresh,
@@ -471,6 +482,51 @@ def _insights_approval_is_valid(
         ),
     }
     return approved == expected
+
+
+def _insights_approval_binding(approval_token, **expected):
+    """Only a verified exact quote can become a private reservation binding."""
+    if not _insights_approval_is_valid(approval_token, **expected):
+        return None
+    from src.services.insights_approval import InsightsApprovalBinding, approval_fingerprint
+    approved, issued_at = _insights_approval_serializer().loads(approval_token,
+        max_age=INSIGHTS_QUOTE_MAX_AGE_SECONDS, return_timestamp=True)
+    return InsightsApprovalBinding(
+        user_id=approved['user_id'], attempt_key=approved['attempt_key'],
+        fingerprint=approval_fingerprint(approved['approval_id']),
+        expires_at=issued_at.astimezone(UTC) + timedelta(seconds=INSIGHTS_QUOTE_MAX_AGE_SECONDS),
+        actual_cost_eur=exact_amount(approved['actual_cost_eur']),
+        billed_credits=exact_amount(approved['billed_credits']),
+        input_tokens=approved['input_tokens'], output_tokens=approved['output_tokens'],
+        provider=approved['provider'], model=approved['model'],
+        markup_multiplier=exact_amount(approved['markup_multiplier']))
+
+
+def _insights_approval_rejected(error_code):
+    return jsonify(success=False, error='This approval cannot authorize another AI request. Review its status before requesting a new estimate.',
+        error_code=error_code, retryable=False), 409
+
+
+def _insights_approval_was_consumed(user_id, approval_token):
+    """Read-only replay denial before any legacy compensation/cache recovery.
+
+    Signature/owner/UUID are sufficient only to DENY a consumed identity. This
+    never validates a new approval, extends expiry or recreates execution claims.
+    Even an expired, genuinely signed consumed token cannot trigger recovery.
+    """
+    if not isinstance(approval_token, str) or not approval_token:
+        return False
+    from src.services.insights_approval import approval_fingerprint
+    try:
+        payload = _insights_approval_serializer().loads(approval_token)
+        if (not isinstance(payload, dict) or payload.get('version') != 2
+                or payload.get('user_id') != user_id):
+            return False
+        fingerprint = approval_fingerprint(payload.get('approval_id'))
+    except (BadSignature, ValueError, TypeError, AttributeError):
+        return False
+    return db.session.query(CreditLedgerEntry.id).filter_by(
+        approval_fingerprint=fingerprint).first() is not None
 
 
 def _generate_insights_report(
@@ -1101,6 +1157,9 @@ def get_insights_report():
                 'success': False,
                 'error': 'approval_token must be a string',
             }), 400
+        if approved and _insights_approval_was_consumed(user.id, approval_token):
+            db.session.rollback()
+            return _insights_approval_rejected('AI_APPROVAL_ALREADY_USED')
         from src.services.insights_http_runtime import _is_pending_transport
         if _is_pending_transport(current_app):
             # Only the fixed owned worker can install the private invocation.
@@ -1472,6 +1531,7 @@ def get_insights_report():
                         force_refresh,
                         service,
                         usage_quote,
+                        issue_approval=False,
                     )
                     if cost_quote['blocked_by_per_action_cap']:
                         return jsonify({
@@ -1498,6 +1558,8 @@ def get_insights_report():
                             cost_quote=cost_quote,
                         )
                     ):
+                        cost_quote = _insights_cost_quote(user.id, attempt_key,
+                            force_refresh, service, usage_quote)
                         return jsonify({
                             'success': False,
                             'approval_required': True,
@@ -1506,7 +1568,13 @@ def get_insights_report():
                             'quote': cost_quote,
                             'credits_charged': False,
                         }), 428
+                    approval_binding = _insights_approval_binding(approval_token,
+                        user_id=user.id, attempt_key=attempt_key, force_refresh=force_refresh,
+                        service=service, usage_quote=usage_quote, cost_quote=cost_quote)
+                    if approval_binding is None:
+                        return _insights_approval_rejected('AI_APPROVAL_INVALID')
                     charge_request = {
+                        'insights_approval': approval_binding,
                         'user_id': user.id,
                         'action_type': 'ai_insights_report',
                         'category': CATEGORY_AI_REASONING,
@@ -1543,6 +1611,8 @@ def get_insights_report():
                             return _insights_personal_data_unavailable()
                         allowed, info = credit_service.charge(**charge_request)
                     if not allowed:
+                        if info.get('error') in ('AI_APPROVAL_ALREADY_USED', 'AI_APPROVAL_INVALID'):
+                            return _insights_approval_rejected(info['error'])
                         if info.get('error') == 'ACTION_IN_PROGRESS':
                             return jsonify({
                                 'success': False,

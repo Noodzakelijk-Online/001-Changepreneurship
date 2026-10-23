@@ -31,7 +31,29 @@ and approval must be recorded in the promotion PR. Main remains unchanged
 until the condition is met; subsequent promotions retain the normal Nicolai-only
 gate. See the exception recorded in `CONTRIBUTING.md`.
 
-## AI Insights: execution uncertainty is not retry permission — 2026-10-23
+## AI Insights: durable one-use approval consumption — 2026-10-23
+
+The [approval-consumption checkpoint](verification/2026-10-23-insights-approval-consumption.md)
+adds signed version2 UUID identity consumed atomically with the existing ledger
+reservation/debit. Both real consumers bind the exact quote and original expiry;
+database uniqueness/immutability prevents reuse after settlement or refund.
+Expired consumed tokens are denied before legacy recovery. Unresolved version2
+reservations cannot be taken over or automatically compensated by a new request;
+historical recovery remains separately tested. No new retention table, token/
+prompt/report storage, retry/refund claim or operator recovery policy is created.
+
+Final SQLite/offline-SDK selection passes245 checks; actual disposable PostgreSQL
+passes6 concurrency/native-constraint/incremental-migration checks. Production
+source identities match. First native HTTP selection is2 pass/1 warmup failure;
+expanded verification is0 pass/3 warmup failures, before execution. New second-
+native-process replay assertions remain unreached. Startup10/request15/node120
+limits are unchanged; root cause is open. Final Node26.12.1 is974 pass/1 absent-
+Vite-graph failure, still RED. No full candidate gate, public activation,
+retained migration, deployment or main/inspection promotion follows. Full
+recovered product scope, durable outcome/operator recovery and browser/release
+acceptance remain open. Maintenance stays PAUSED.
+
+## Previous: AI execution uncertainty is not retry permission — 2026-10-23
 
 The [AI waiting checkpoint](verification/2026-10-23-insights-execution-waiting.md)
 fixes an actual UI request path: pending/reconciliation/non-retryable responses

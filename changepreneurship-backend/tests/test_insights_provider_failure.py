@@ -70,6 +70,19 @@ def _explicitly_approve_metered_insights_in_legacy_scenarios(monkeypatch):
         '_insights_approval_is_valid',
         lambda *_args, **_kwargs: True,
     )
+    # These legacy cases isolate provider lifecycle, not cryptographic approval.
+    # New replay/cost tests deliberately do not import this autouse fixture.
+    def private_test_binding(_token, **expected):
+        from datetime import UTC
+        from src.services.insights_approval import InsightsApprovalBinding, approval_fingerprint
+        from src.utils.exact_amount import exact_amount
+        usage, cost = expected['usage_quote'], expected['cost_quote']
+        return InsightsApprovalBinding(expected['user_id'], expected['attempt_key'],
+            approval_fingerprint(str(uuid4())), datetime.now(UTC) + timedelta(minutes=10),
+            exact_amount(usage['actual_cost_eur']), exact_amount(cost['max_billed_credits']),
+            usage['input_tokens'], usage['output_tokens'], 'groq', expected['service'].groq_model,
+            exact_amount(cost['markup_multiplier']))
+    monkeypatch.setattr(ai_routes, '_insights_approval_binding', private_test_binding)
 
     def post_with_explicit_approval(client, *args, **kwargs):
         path = args[0] if args else kwargs.get('path')
@@ -114,6 +127,31 @@ class _FakeRedisLock:
             raise RuntimeError('lock is no longer owned')
         return True
 
+
+@pytest.fixture
+def approval_reservation_version(request, monkeypatch):
+    """Keep pre-v2 NULL-row recovery coverage, alongside strict v2 behavior."""
+    if request.param == 'historical':
+        real_charge = ai_routes.credit_service.charge
+        def historical_charge(**kwargs):
+            kwargs.pop('insights_approval', None)
+            return real_charge(**kwargs)
+        monkeypatch.setattr(ai_routes.credit_service, 'charge', historical_charge)
+    return request.param
+
+
+def _assert_v2_recovery_waits(app, user_id, responses, before, after, starting_balance):
+    for response in responses:
+        assert response.status_code == 503
+        assert response.json['error_code'] == 'BILLING_RECONCILIATION_REQUIRED'
+        assert response.json['retryable'] is False
+        assert 'report' not in response.json and 'usage_receipt' not in response.json
+    assert after == before, 'No new provider, charge, refund, publication or resolution'
+    with app.app_context():
+        row = CreditLedgerEntry.query.one()
+        assert row.approval_fingerprint is not None and row.status == 'CHARGED'
+        assert row.description.startswith(AI_INSIGHTS_ATTEMPT_PREFIX)
+        assert _numeric_balance(user_id)['balance'] == starting_balance - row.billed_credits
 
 class _FakeRedis:
     def __init__(self):
@@ -2914,11 +2952,13 @@ def test_serialization_failure_refunds_settlement_before_identical_retry(
     [False, True],
     ids=['cache-absent', 'stale-cache-visible'],
 )
+@pytest.mark.parametrize('approval_reservation_version', ['historical', 'v2'], indirect=True)
 def test_failed_compensation_without_exact_cache_recovers_under_generation_boundary(
     app,
     client,
     monkeypatch,
     stale_cache_visible,
+    approval_reservation_version,
 ):
     registration = _register(client)
     user_id = registration['user']['id']
@@ -3014,12 +3054,17 @@ def test_failed_compensation_without_exact_cache_recovers_under_generation_bound
         headers=headers,
         json={'refresh': True},
     )
+    after_failure = dict(counters)
     recovered = client.post('/api/ai/insights-report', headers=headers, json={})
     replay = client.post('/api/ai/insights-report', headers=headers, json={})
 
     assert failed.status_code == 503
     assert failed.json['error_code'] == 'BILLING_RECONCILIATION_REQUIRED'
     assert failed.json['retryable'] is True
+    if approval_reservation_version == 'v2':
+        _assert_v2_recovery_waits(app, user_id, [recovered, replay],
+            after_failure, counters, starting_balance)
+        return
     assert recovered.status_code == 200
     assert recovered.json['from_cache'] is False, counters
     assert recovered.json['report']['venture']['idea_name'] == (
@@ -3048,10 +3093,12 @@ def test_failed_compensation_without_exact_cache_recovers_under_generation_bound
     assert ending_balance == starting_balance - charged_credits
 
 
+@pytest.mark.parametrize('approval_reservation_version', ['historical', 'v2'], indirect=True)
 def test_failed_compensation_with_exact_cache_resolves_without_redispatch(
     app,
     client,
     monkeypatch,
+    approval_reservation_version,
 ):
     registration = _register(client)
     user_id = registration['user']['id']
@@ -3137,6 +3184,7 @@ def test_failed_compensation_with_exact_cache_resolves_without_redispatch(
         headers=headers,
         json={'refresh': True},
     )
+    after_failure = dict(counters)
     recovered = client.post(
         '/api/ai/insights-report',
         headers=headers,
@@ -3147,6 +3195,10 @@ def test_failed_compensation_with_exact_cache_resolves_without_redispatch(
     assert failed.status_code == 503
     assert failed.json['error_code'] == 'BILLING_RECONCILIATION_REQUIRED'
     assert failed.json['retryable'] is True
+    if approval_reservation_version == 'v2':
+        _assert_v2_recovery_waits(app, user_id, [recovered, replay],
+            after_failure, counters, starting_account['balance'])
+        return
     assert recovered.status_code == 200
     assert recovered.json['from_cache'] is True
     assert recovered.json['usage_receipt']['status'] == 'CHARGED'

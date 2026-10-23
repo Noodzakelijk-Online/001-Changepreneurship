@@ -200,6 +200,9 @@ def test_actual_registered_approved_http_retains_authority_until_acceptance(
             assert rows == [] and AIExecution.query.filter_by(user_id=owner).count() == 0
         else:
             assert len(rows) == 1 and rows[0].status == 'CHARGED' and rows[0].refunded_at is None
+            from src.services.insights_approval import approval_fingerprint
+            signed_approval = ai_routes._insights_approval_serializer().loads(approval)
+            assert rows[0].approval_fingerprint == approval_fingerprint(signed_approval['approval_id'])
             marker = credit_service._parse_attempt_reconciliation_description(rows[0].description)
             if mode in ('success', 'redis-lease-loss'):
                 assert marker is None and rows[0].description == AI_INSIGHTS_CREDIT_DESCRIPTION
@@ -220,3 +223,31 @@ def test_actual_registered_approved_http_retains_authority_until_acceptance(
                     assert marker is None and rows[0].description == AI_INSIGHTS_CREDIT_DESCRIPTION
                 else:
                     assert marker is not None
+    if mode == 'success':
+        # A brand-new native HTTP owner/process must not turn the same signed
+        # approval into another charge, SDK child or reconstructed success.
+        with LOOPBACK.loopback(response_content=json.dumps(_valid_report()), usage=(40, 30)) as (port, _, replay_posts):
+            monkeypatch.setattr(runtime, '_worker_command', lambda: original_command[:4] +
+                [str(wrapper), original_command[4], original_command[5], str(port),
+                    'success', str(tmp_path / 'replay-control.txt')])
+            replay_runner = runtime.InsightsHTTPRunner(configuration, startup_deadline=monotonic() + 10)
+            try:
+                replay = replay_runner.request(method='POST', headers=headers, body=body,
+                    peer='192.0.2.18', deadline=monotonic() + 15)
+                assert replay.status == 'response', replay.reason
+                assert replay.local_exit_confirmed and replay.cleanup_confirmed
+                assert replay.value['status_code'] == 409
+                rejected = json.loads(base64.b64decode(replay.value['body']))
+                assert rejected['error_code'] == 'AI_APPROVAL_ALREADY_USED'
+                assert rejected['retryable'] is False
+                assert 'report' not in rejected and 'usage_receipt' not in rejected
+                assert 'credits_charged' not in rejected
+                assert replay_posts == []
+            finally:
+                replay_runner.close(deadline=monotonic() + 1)
+        with app.app_context():
+            assert CreditLedgerEntry.query.filter_by(user_id=owner).count() == 1
+            assert AIExecution.query.filter_by(user_id=owner).count() == 1
+            operations = OwnerHTTPOperation.query.filter_by(user_id=owner).all()
+            assert len(operations) == 2
+            assert all(operation.exit_confirmed_at is not None for operation in operations)
